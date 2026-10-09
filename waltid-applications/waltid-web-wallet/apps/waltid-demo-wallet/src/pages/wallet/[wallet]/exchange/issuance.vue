@@ -179,7 +179,7 @@ if (query.accept) {
   acceptCredential();
 }
 
-useTitle(`Claim credentials - walt.id`);
+useTitle(`Claim credentials - RedGealc`);
 definePageMeta({
   layout: window.innerWidth > 650 ? "desktop-without-sidebar" : false,
 });

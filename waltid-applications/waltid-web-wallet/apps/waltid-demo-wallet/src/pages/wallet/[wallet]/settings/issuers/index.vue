@@ -59,6 +59,6 @@ definePageMeta({
   layout: window.innerWidth > 650 ? "desktop" : "mobile",
 });
 useHead({
-  title: "Issuers - walt.id",
+  title: "Issuers - RedGealc",
 });
 </script>

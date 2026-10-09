@@ -330,7 +330,7 @@ if (query.accept) {
   acceptCredential();
 }
 
-useTitle(`Claim credentials - walt.id`);
+useTitle(`Claim credentials - RedGealc`);
 </script>
 
 <style scoped></style>

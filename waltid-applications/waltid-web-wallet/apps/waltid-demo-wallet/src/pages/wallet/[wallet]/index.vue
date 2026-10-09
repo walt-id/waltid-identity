@@ -99,7 +99,7 @@ const {
 refreshNuxtData();
 
 definePageMeta({
-  title: "Wallet dashboard - walt.id",
+  title: "Wallet dashboard - RedGealc",
   layout: window.innerWidth > 650 ? "desktop" : "mobile",
 });
 </script>

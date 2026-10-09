@@ -7,7 +7,7 @@
       <div class="w-full">
         <img
           :src="logoImage"
-          alt="walt.id logo"
+          alt="RedGealc logo"
           class="h-8 w-auto mx-auto mt-5"
         />
       </div>
@@ -195,7 +195,7 @@
             <h1
               class="bg-gradient-to-r from-[#0573F0] to-[#03449E] inline-block text-transparent bg-clip-text text-sm"
             >
-              by walt.id
+              by RedGealc
             </h1>
           </div>
         </div>
@@ -324,7 +324,7 @@
 
               <div class="flex justify-center items-center mt-5 gap-2">
                 <h1 class="text-center text-sm text-gray-400">
-                  Powered by walt.id
+                  Powered by RedGealc
                 </h1>
                 <svg
                   width="16"
@@ -545,7 +545,7 @@ function closeModal() {
 }
 
 definePageMeta({
-  title: "Register for your wallet - walt.id",
+  title: "Register for your wallet - RedGealc",
   layout: "minimal",
   auth: {
     unauthenticatedOnly: true,
@@ -554,7 +554,7 @@ definePageMeta({
 });
 
 useHead({
-  title: "Register for your wallet - walt.id",
+  title: "Register for your wallet - RedGealc",
 });
 </script>
 

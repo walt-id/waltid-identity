@@ -4,7 +4,7 @@
       <div class="w-full">
         <img
           :src="logoImage"
-          alt="walt.id logo"
+          alt="RedGealc logo"
           class="h-8 w-auto mx-auto mt-5"
         />
       </div>

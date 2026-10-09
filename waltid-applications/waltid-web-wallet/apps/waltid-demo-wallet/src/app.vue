@@ -1,7 +1,7 @@
 <template>
   <Html :lang="locale" class="h-full">
     <Head>
-      <Link :href="logoImg" rel="icon" type="text/xml" />
+      <Link :href="logoImg" rel="icon" type="image/png" />
     </Head>
     <!--<head>
           <link rel="icon" type="text/xml" href="/svg/walt-s.svg">

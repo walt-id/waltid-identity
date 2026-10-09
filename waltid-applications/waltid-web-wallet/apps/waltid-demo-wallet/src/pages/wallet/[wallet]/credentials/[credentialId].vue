@@ -233,7 +233,7 @@ async function deleteCredential() {
   await navigateTo({ path: `/wallet/${currentWallet.value}` });
 }
 
-useHead({ title: "View credential - walt.id" });
+useHead({ title: "View credential - RedGealc" });
 definePageMeta({
   layout: window.innerWidth > 650 ? "desktop-without-sidebar" : false,
 });

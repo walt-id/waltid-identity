@@ -70,7 +70,7 @@ if (wallets) {
 const config = useRuntimeConfig();
 
 useHead({
-  title: "Wallet selection - walt.id",
+  title: "Wallet selection - RedGealc",
 });
 
 if (process.client) {
@@ -208,7 +208,7 @@ if (process.client) {
 }
 
 definePageMeta({
-  title: "Select your wallet - walt.id",
+  title: "Select your wallet - RedGealc",
   layout: "default-reduced-nav",
 });
 </script>

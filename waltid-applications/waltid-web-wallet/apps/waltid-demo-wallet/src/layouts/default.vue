@@ -264,7 +264,7 @@
                   <img
                     alt=""
                     class="h-8 w-8 rounded-full"
-                    src="/svg/walt-s.svg"
+                    src="/icons/redgealc-icon-96x96.png"
                   />
                   <!-- src="https://images.unsplash.com/photo-1494790108377-be9c29b29330?ixlib=rb-1.2.1&ixid=eyJhcHBfaWQiOjEyMDd9&auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"/> -->
                   <span

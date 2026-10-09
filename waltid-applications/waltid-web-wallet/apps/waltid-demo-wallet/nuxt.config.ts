@@ -81,48 +81,48 @@ export default defineNuxtConfig({
         registerType: "autoUpdate",
         // notification-worker.js
         manifest: {
-            name: "walt.id wallet",
-            short_name: "walt.id",
+            name: "RedGealc wallet",
+            short_name: "RedGealc",
             display: "standalone",
             theme_color: "#0573f0",
             icons: [
                 {
-                    src: "/icons/android-icon-36x36.png",
+                    src: "/icons/redgealc-icon-36x36.png",
                     sizes: "36x36",
                     type: "image/png",
                 },
                 {
-                    src: "/icons/android-icon-48x48.png",
+                    src: "/icons/redgealc-icon-48x48.png",
                     sizes: "48x48",
                     type: "image/png",
                 },
                 {
-                    src: "/icons/android-icon-72x72.png",
+                    src: "/icons/redgealc-icon-72x72.png",
                     sizes: "72x72",
                     type: "image/png",
                 },
                 {
-                    src: "/icons/android-icon-96x96.png",
+                    src: "/icons/redgealc-icon-96x96.png",
                     sizes: "96x96",
                     type: "image/png",
                 },
                 {
-                    src: "/icons/android-icon-144x144.png",
+                    src: "/icons/redgealc-icon-144x144.png",
                     sizes: "144x144",
                     type: "image/png",
                 },
                 {
-                    src: "/icons/waltid-icon-192x192.png",
+                    src: "/icons/redgealc-icon-192x192.png",
                     sizes: "192x192",
                     type: "image/png"
                 },
                 {
-                    src: "/icons/waltid-icon-512x512.png",
+                    src: "/icons/redgealc-icon-512x512.png",
                     sizes: "512x512",
                     type: "image/png"
                 },
                 {
-                    src: "/icons/waltid-icon-512x512.png",
+                    src: "/icons/redgealc-icon-512x512.png",
                     sizes: "512x512",
                     type: "image/png",
                     purpose: "any maskable"

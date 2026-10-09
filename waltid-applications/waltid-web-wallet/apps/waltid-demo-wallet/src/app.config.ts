@@ -1,9 +1,9 @@
 export default defineAppConfig({
     enableCloudTenants: false,
     localTenant: {
-        name : "walt.id GmbH",
-        logoImage : "/svg/waltid.svg",
-        inWalletLogoImage : "/svg/walt-s.svg",
+        name : "RedGealc",
+        logoImage : "/icons/redgealc-logo.png",
+        inWalletLogoImage : "/icons/redgealc-logo.png",
         bgImage : "/images/start-page-background.png",
         showWaltidLoadingSpinner : true,
     }
