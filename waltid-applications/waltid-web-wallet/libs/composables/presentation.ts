@@ -1,4 +1,4 @@
-import {encodeDisclosure} from "./disclosures.ts";
+import {encodeDisclosure, parseDisclosures} from "./disclosures.ts";
 import {useCurrentWallet} from "./accountWallet.ts";
 import {computed, type Ref, ref, watch} from "vue";
 import {decodeRequest} from "./siop-requests.ts";
@@ -189,6 +189,15 @@ export async function usePresentation(query: any) {
   }
 
   const disclosures: Ref<{ [key: string]: any[] }> = ref({});
+  if (isOpenId4Vp) {
+    // Start with everything ticked; the wallet-api intersects this with the claims the verifier's
+    // DCQL query selected, so unticking an attribute removes it from the presentation.
+    for (const credential of matchedCredentials) {
+      if (credential.disclosures) {
+        disclosures.value[credential.id] = parseDisclosures(credential.disclosures);
+      }
+    }
+  }
   const encodedDisclosures = computed(() => {
     if (JSON.stringify(disclosures.value) === "{}") return null;
 
@@ -246,7 +255,7 @@ export async function usePresentation(query: any) {
       //did: String, // todo: choose DID of shared credential // for now wallet-api chooses the default wallet did
       presentationRequest: resolvedRequest,
       selectedCredentials: selectedCredentialIds.value,
-      disclosures: isOpenId4Vp ? null : encodedDisclosures.value,
+      disclosures: encodedDisclosures.value,
     };
 
     const response = await fetch(

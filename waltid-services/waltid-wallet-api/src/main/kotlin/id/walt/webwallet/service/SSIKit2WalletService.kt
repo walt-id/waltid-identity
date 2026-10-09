@@ -41,6 +41,8 @@ import id.walt.certificate.x509.truststore.InMemoryTrustStore
 import id.walt.openid4vp.clientidprefix.ClientIdError
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.webwallet.config.TrustedCAConfig
+import id.walt.credentials.signatures.sdjwt.SdJwtSelectiveDisclosure
+import id.walt.dcql.DcqlDisclosure
 import id.walt.dcql.DcqlMatcher
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.webwallet.FeatureCatalog
@@ -1190,7 +1192,8 @@ class SSIKit2WalletService(
                     query = query,
                     credentials = walletCredentials,
                     selectedCredentialIds = parameter.selectedCredentials.toSet(),
-                ).also { selectedMatches = it }
+                ).let { applyUserSelectedDisclosures(it, parameter.disclosures) }
+                    .also { selectedMatches = it }
                     .ifEmpty { throw IllegalArgumentException("No matching credentials found for the presentation request") }
             },
             holderPoliciesToRun = null,
@@ -1212,6 +1215,47 @@ class SSIKit2WalletService(
                 selectedMatches = selectedMatches,
             )
             redirect
+        }
+    }
+
+    /**
+     * Narrows the DCQL-selected SD-JWT disclosures to the ones the user ticked in the wallet UI
+     * (`disclosures`: credentialId -> encoded disclosures). `null` keeps the DCQL selection as is.
+     * Never adds anything: it can only drop disclosures the verifier's query had selected.
+     * Disclosures are compared by claim name, since the UI re-encodes the JSON array (bytes may
+     * differ from the issuer's encoding) and DCQL matches may carry only the name.
+     */
+    private fun applyUserSelectedDisclosures(
+        matches: Map<String, List<DcqlMatcher.DcqlMatchResult>>,
+        userDisclosures: Map<String, List<String>>?,
+    ): Map<String, List<DcqlMatcher.DcqlMatchResult>> {
+        if (userDisclosures == null) return matches
+
+        val namesByCredential = userDisclosures.mapValues { (_, encoded) ->
+            encoded.mapNotNullTo(mutableSetOf()) { disclosure ->
+                runCatching {
+                    val bytes = Base64.getUrlDecoder().decode(disclosure.replace('+', '-').replace('/', '_'))
+                    Json.parseToJsonElement(bytes.decodeToString()).jsonArray[1].jsonPrimitive.content
+                }.getOrNull()
+            }
+        }
+
+        return matches.mapValues { (_, results) ->
+            results.map { result ->
+                val credentialId = result.credential.id
+                val allowedNames = namesByCredential[credentialId]
+                val selected = result.selectedDisclosures
+                if (allowedNames == null || selected == null) result
+                else result.copy(
+                    selectedDisclosures = selected.filterValues { value ->
+                        when (value) {
+                            is SdJwtSelectiveDisclosure -> value.name in allowedNames
+                            is DcqlDisclosure -> value.name in allowedNames
+                            else -> true
+                        }
+                    }
+                )
+            }
         }
     }
 
