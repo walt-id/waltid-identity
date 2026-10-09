@@ -99,14 +99,15 @@
                   class="mt-1 h-4 w-4 text-[#0573F0]" />
                 <CredentialDisclosure :credential="credential" :disclosureModalState="disclosureModalState"
                   :disclosures="disclosures" :selection="selection" :toggleDisclosure="toggleDisclosure"
-                  :addDisclosure="addDisclosure" :removeDisclosure="removeDisclosure" />
+                  :addDisclosure="addDisclosure" :removeDisclosure="removeDisclosure"
+                  :requiredClaims="requiredClaims" />
               </div>
             </div>
             <div v-else>
               <CredentialDisclosure :credential="groupedCredentialsByType[credentialType][0]"
                 :disclosureModalState="disclosureModalState" :disclosures="disclosures" :selection="selection"
                 :toggleDisclosure="toggleDisclosure" :addDisclosure="addDisclosure"
-                :removeDisclosure="removeDisclosure" />
+                :removeDisclosure="removeDisclosure" :requiredClaims="requiredClaims" />
             </div>
           </div>
         </div>
@@ -149,6 +150,7 @@ const {
   toggleDisclosure,
   addDisclosure,
   removeDisclosure,
+  requiredClaims,
   matchedCredentials,
   index,
   transactionDataItems,
@@ -227,7 +229,7 @@ if (query.accept) {
   acceptPresentation();
 }
 
-useTitle(`Present credentials - walt.id`);
+useTitle(`Present credentials - RedGealc`);
 definePageMeta({
   layout: window.innerWidth > 650 ? "desktop-without-sidebar" : false,
 });

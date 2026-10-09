@@ -167,6 +167,7 @@ export async function usePresentation(query: any) {
       : "Presentation request is missing presentation_definition.";
     throw new Error(failMessage.value);
   }
+  const requiredClaims = isOpenId4Vp ? extractRequiredClaims(presentationRequestPayload) : [];
   const requestForCredentialMatching = isOpenId4Vp
     ? (resolvedRequest as string)
     : originalRequest;
@@ -223,6 +224,8 @@ export async function usePresentation(query: any) {
   }
 
   function removeDisclosure(credentialId: string, disclosure: string) {
+    // Claims the verifier requires can never be withheld.
+    if (requiredClaims.includes((disclosure as any)[1])) return;
     disclosures.value[credentialId] = disclosures.value[credentialId].filter(
       (elem) => elem[0] != disclosure[0],
     );
@@ -318,10 +321,32 @@ export async function usePresentation(query: any) {
     toggleDisclosure,
     addDisclosure,
     removeDisclosure,
+    requiredClaims,
     acceptPresentation,
     failed,
     failMessage,
   };
+}
+
+/**
+ * Top-level claim names the verifier's DCQL query requires: every entry of a credential query's
+ * `claims` array, except those explicitly flagged `"required": false`.
+ */
+function extractRequiredClaims(dcqlQuery: string): string[] {
+  try {
+    const query = typeof dcqlQuery === "string" ? JSON.parse(dcqlQuery) : dcqlQuery;
+    const names = new Set<string>();
+    for (const credentialQuery of query?.credentials ?? []) {
+      for (const claim of credentialQuery?.claims ?? []) {
+        if (claim?.required === false) continue;
+        const head = Array.isArray(claim?.path) ? claim.path[0] : undefined;
+        if (typeof head === "string") names.add(head);
+      }
+    }
+    return [...names];
+  } catch {
+    return [];
+  }
 }
 
 function extractPresentationParams(request: string): URLSearchParams {

@@ -20,7 +20,7 @@
                     Disclose All
                     <input type="checkbox" :disabled="!selection[credential.id]"
                         class="h-4 w-4 rounded border-gray-300 text-primary-400 focus:ring-primary-500"
-                        @click="disclosures[credential.id] = ($event.target as HTMLInputElement)?.checked ? disclosureList : []"
+                        @click="disclosures[credential.id] = ($event.target as HTMLInputElement)?.checked ? disclosureList : disclosureList.filter(isRequired)"
                         :checked="disclosures[credential.id]?.length === disclosureList?.length" />
                 </div>
                 <div v-else>
@@ -49,14 +49,15 @@
                                     disclosure[1].slice(1)
                                 }}
                             </span>
+                            <span v-if="isRequired(disclosure)" class="ml-2 text-xs text-gray-400">(required)</span>
                         </label>
                     </div>
                     <div class="ml-3 flex h-6 items-center">
                         <input :id="`disclosure-${credential.id}-${disclosure[0]}`"
                             :name="`disclosure-${disclosure[0]}`"
                             class="h-4 w-4 rounded border-gray-300 text-primary-400 focus:ring-primary-500"
-                            type="checkbox" :disabled="!selection[credential.id]"
-                            :checked="disclosures[credential.id] && disclosures[credential.id].find((elem: Array<string>) => elem[0] === disclosure[0])"
+                            type="checkbox" :disabled="!selection[credential.id] || isRequired(disclosure)"
+                            :checked="isRequired(disclosure) || (disclosures[credential.id] && disclosures[credential.id].find((elem: Array<string>) => elem[0] === disclosure[0]))"
                             @click="($event.target as HTMLInputElement)?.checked ? addDisclosure(credential.id, disclosure) : removeDisclosure(credential.id, disclosure)" />
                     </div>
                 </div>
@@ -87,7 +88,11 @@ const props = defineProps<{
     toggleDisclosure: (credentialId: string) => void;
     addDisclosure: (credentialId: string, disclosure: string) => void;
     removeDisclosure: (credentialId: string, disclosure: string) => void;
+    requiredClaims?: string[];
 }>();
+
+// Claims the verifier requires are always disclosed: shown ticked and not editable.
+const isRequired = (disclosure: Array<string>) => (props.requiredClaims ?? []).includes(disclosure[1]);
 
 const type = computed(() => {
     const parsed = resolveCredentialPayload(props.credential);
