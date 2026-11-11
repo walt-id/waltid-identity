@@ -8,6 +8,8 @@ import id.walt.credentials.issuance.MdlAgeValidation
 import id.walt.mdoc.issuance.MdlBirthYear
 import id.walt.issuer2.service.openid4vci.IssuerTypeMetadataCatalogue
 import id.walt.sdjwt.metadata.type.validateIssuanceInput
+import id.walt.openid4vci.preauthorized.InvalidPreAuthorizedOfferLifetimeException
+import io.ktor.server.plugins.BadRequestException
 
 import id.walt.issuer2.config.Issuer2ServiceConfig
 import id.walt.issuer2.config.issuer2MdocValidityPolicy
@@ -169,7 +171,14 @@ class CredentialOfferService(
             }
         }
         val sessionId = request.sessionId ?: UUID.randomUUID().toString()
-        val expiresAt = expirationTimestamp(request.expiresInSeconds)
+        val expiresAt = when (request.authMethod) {
+            AuthenticationMethod.PRE_AUTHORIZED -> try {
+                config.preAuthorizedCodePolicy.offerExpiresAt(request.expiresInSeconds, Clock.System.now())
+            } catch (e: InvalidPreAuthorizedOfferLifetimeException) {
+                throw BadRequestException(e.message.orEmpty(), e)
+            }
+            AuthenticationMethod.AUTHORIZED -> expirationTimestamp(request.expiresInSeconds)
+        }
         val notifications = resolvedCredentials.map { it.third }.distinct().singleOrNull()
         require(resolvedCredentials.all { it.third == notifications }) {
             "All credentials in an issuance session must resolve to the same notification configuration"
