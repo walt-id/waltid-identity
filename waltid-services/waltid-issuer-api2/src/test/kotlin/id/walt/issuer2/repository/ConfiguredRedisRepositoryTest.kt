@@ -56,6 +56,8 @@ import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.par.DefaultPARRecord
 import id.walt.openid4vci.repository.preauthorized.DefaultPreAuthorizedCodeRecord
+import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRedemptionState
+import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeStatus
 import id.walt.openid4vci.repository.refresh.DefaultRefreshTokenRecord
 import id.walt.openid4vci.requests.authorization.DefaultAuthorizationRequest
 import id.walt.openid4vci.requests.token.DefaultAccessTokenRequest
@@ -513,9 +515,13 @@ class ConfiguredRedisRepositoryTest {
             assertFalse(authorizationCodeRepository.consume(pending, null, pending.retainUntil))
 
             preAuthorizedCodeRepository.save(preAuthorizedCode)
+            val attempted = PreAuthorizedCodeRedemptionState(1, PreAuthorizedCodeStatus.ACTIVE)
+            assertTrue(preAuthorizedCodeRepository.compareAndSetRedemptionState(preAuthorizedCode, attempted))
             val restartedPreAuthorizedCodeRepository = ConfiguredPreAuthorizedCodeRepository()
-            assertEquals(preAuthorizedCode, restartedPreAuthorizedCodeRepository.get(preAuthorizedCode.code))
-            assertEquals(preAuthorizedCode, restartedPreAuthorizedCodeRepository.consume(preAuthorizedCode.code))
+            val reloaded = assertNotNull(restartedPreAuthorizedCodeRepository.get(preAuthorizedCode.code))
+            assertEquals(preAuthorizedCode.copy(redemptionState = attempted), reloaded)
+            val redeemed = attempted.copy(status = PreAuthorizedCodeStatus.REDEEMED)
+            assertTrue(restartedPreAuthorizedCodeRepository.compareAndSetRedemptionState(reloaded, redeemed))
             assertNull(preAuthorizedCodeRepository.get(preAuthorizedCode.code))
 
             parRepository.save(pushedAuthorizationRequest)
@@ -535,7 +541,6 @@ class ConfiguredRedisRepositoryTest {
             assertEquals(rotatedRefreshToken, refreshTokenRepository.get(rotatedRefreshToken.tokenSignature))
         } finally {
             sessionRepository.remove(session.sessionId)
-            preAuthorizedCodeRepository.consume(preAuthorizedCode.code)
             parRepository.consume(pushedAuthorizationRequest.requestId, Clock.System.now())
         }
     }
