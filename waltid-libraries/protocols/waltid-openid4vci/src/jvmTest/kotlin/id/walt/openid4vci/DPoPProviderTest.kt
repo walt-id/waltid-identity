@@ -226,7 +226,7 @@ class DPoPProviderTest {
         assertNull(accessIssuer.lastClaims[JwtPayloadClaims.CONFIRMATION])
 
         required = true
-        val preAuthorizedCode = config.preAuthorizedCodeIssuer.issue(
+        val preAuthorizedCode = provider.preAuthorizedCodeIssuer.issue(
             PreAuthorizedCodeIssueRequest(scopes = setOf("credential"), session = DefaultSession(subject = "wallet")),
         ).code
         val grants = listOf(
@@ -448,7 +448,7 @@ class DPoPProviderTest {
         val walletKey = JWKKey.generate(KeyType.secp256r1)
 
         suspend fun newGrant(): Map<String, List<String>> {
-            val code = config.preAuthorizedCodeIssuer.issue(
+            val code = provider.preAuthorizedCodeIssuer.issue(
                 PreAuthorizedCodeIssueRequest(
                     scopes = setOf("credential"),
                     audience = setOf(ISSUER),
