@@ -597,8 +597,7 @@ class Issuer2AttestationChallengeTest {
         suspend fun session(method: AuthenticationMethod): DefaultSession {
             val now = Clock.System.now()
             val expiresAt = if (method == AuthenticationMethod.PRE_AUTHORIZED) {
-                val policy = config.preAuthorizedCodePolicy
-                policy.offerExpiresAt(policy.maxLifetimeSeconds, now)
+                now + config.preAuthorizedCode.defaultLifetimeSeconds.seconds
             } else {
                 now + 10.minutes
             }

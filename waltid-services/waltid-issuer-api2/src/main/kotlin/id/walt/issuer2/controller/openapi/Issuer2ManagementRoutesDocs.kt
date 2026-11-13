@@ -97,7 +97,7 @@ object Issuer2ManagementRoutesDocs {
               Missing, null, or `OMIT` with overrides returns Bad Request.
             - Migration: send `"issuerStateMode": "INCLUDE"` to preserve previous OSS behavior and recover
               the original offer session. Without it, authorization creates a profile-derived session.
-            - Pre-authorized offers use the configured default and maximum (both 300 seconds by default). Authorized offers default to 600 seconds and accept `-1` for no expiry.
+            - For pre-authorized offers, `expiresInSeconds` defaults to the issuer's configured lifetime and accepts a positive value up to its maximum (both 300 seconds by default). Authorized offers default to 600 seconds and accept `-1` for no expiry.
               To carry a custom offer deadline through authorization-code redemption, select `INCLUDE`
               and return the supplied `issuer_state`. With `OMIT`, the new profile-derived session gets its own 600 seconds.
 
