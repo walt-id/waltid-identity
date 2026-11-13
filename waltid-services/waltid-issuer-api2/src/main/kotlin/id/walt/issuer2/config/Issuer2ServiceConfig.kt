@@ -13,7 +13,7 @@ import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeC
 import id.walt.openid4vci.clientauth.ClientAuthenticationConfig
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifierConfig
 import id.walt.openid4vci.metadata.issuer.BatchCredentialIssuance
-import id.walt.openid4vci.preauthorized.PreAuthorizedCodePolicy
+import id.walt.openid4vci.preauthorized.PreAuthorizedCodeConfig
 import kotlinx.coroutines.runBlocking
 import id.walt.openid4vci.validation.requireValidParErrorCallbacks
 
@@ -46,7 +46,7 @@ data class Issuer2ServiceConfig(
     val crlDistribution: CrlDistributionConfig? = null,
     /** Issuer-managed client IDs and their exact HTTPS callbacks for errors from rejected PAR authorization visits. */
     @IntroducedAt("2") val registeredParErrorCallbacks: Map<String, String> = emptyMap(),
-    val preAuthorizedCodePolicy: PreAuthorizedCodePolicy = PreAuthorizedCodePolicy(),
+    val preAuthorizedCode: PreAuthorizedCodeConfig = PreAuthorizedCodeConfig(),
 ) : WaltConfig() {
     /** Preserves the full JVM constructor from before metadata signing configuration. */
     constructor(
