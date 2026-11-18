@@ -34,6 +34,8 @@ class InvalidTokenCredentialAuthorization private constructor(val request: Acces
     constructor(request: AccessTokenRequest, message: String) :
         this(request, OAuthError(OAuthErrorCodes.INVALID_REQUEST, message))
 
+    constructor(request: AccessTokenRequest, message: String, errorCode: String) : this(request, OAuthError(errorCode, message))
+
     companion object {
         val inactiveSessionError = OAuthError(OAuthErrorCodes.INVALID_GRANT, "Issuance session is no longer active. Restart authorization.")
 
