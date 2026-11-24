@@ -12,6 +12,7 @@ import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
@@ -181,6 +182,8 @@ data class ETSITrustListPolicy(
                 }
             }
 
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: ETSITrustListPolicyException) {
             // Return as-is — preserve the original message rather than re-wrapping.
             return Result.failure(e)
