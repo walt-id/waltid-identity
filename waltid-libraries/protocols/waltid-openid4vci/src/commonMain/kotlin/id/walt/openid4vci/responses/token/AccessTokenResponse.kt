@@ -4,7 +4,6 @@ import id.walt.openid4vci.responses.OpenId4VciResponseHeaders
 import id.walt.openid4vci.core.TOKEN_TYPE_BEARER
 import id.walt.openid4vci.clientauth.attestation.VerifiedClientAttestation
 import id.walt.openid4vci.errors.OAuthError
-import id.walt.openid4vci.preauthorized.PreAuthorizedCodeFailure
 import id.walt.openid4vci.requests.authorization.AuthorizationDetail
 import id.walt.openid4vci.requests.token.AccessTokenRequest
 import kotlinx.serialization.json.add
@@ -82,6 +81,9 @@ suspend fun AccessTokenResponse.withOptions(
 ): AccessTokenResponse =
     withAuthorizationDetails(options.resolveAuthorizationDetails(request))
 
+/** Grant-specific information for the embedding issuer. OAuth clients receive the standard error. */
+interface TokenGrantFailure
+
 sealed class AccessTokenResponseResult {
     data class Success(
         val request: AccessTokenRequest,
@@ -98,7 +100,7 @@ sealed class AccessTokenResponseResult {
         val request: AccessTokenRequest,
         val error: OAuthError,
         /** Library outcome for the embedding issuer. HTTP responses serialize [error]. */
-        val preAuthorizedCodeFailure: PreAuthorizedCodeFailure? = null,
+        val grantFailure: TokenGrantFailure? = null,
     ) : AccessTokenResponseResult()
 
     fun isSuccess(): Boolean = this is Success
