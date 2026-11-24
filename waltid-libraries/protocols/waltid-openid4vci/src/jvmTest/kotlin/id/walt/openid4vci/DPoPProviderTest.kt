@@ -1,6 +1,7 @@
 package id.walt.openid4vci
 
 import id.walt.openid4vci.repository.authorization.AuthorizationGrant
+import id.walt.openid4vci.preauthorized.requirePreAuthorizedCodeIssuer
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.ShaUtils
@@ -228,7 +229,7 @@ class DPoPProviderTest {
         assertNull(accessIssuer.lastClaims[JwtPayloadClaims.CONFIRMATION])
 
         required = true
-        val preAuthorizedCode = provider.preAuthorizedCodeIssuer.issue(
+        val preAuthorizedCode = provider.requirePreAuthorizedCodeIssuer().issue(
             PreAuthorizedCodeIssueRequest(scopes = setOf("credential"), session = DefaultSession(subject = "wallet")),
         ).code
         val grants = listOf(
@@ -450,7 +451,7 @@ class DPoPProviderTest {
         val walletKey = JWKKey.generate(KeyType.secp256r1)
 
         suspend fun newGrant(): Map<String, List<String>> {
-            val code = provider.preAuthorizedCodeIssuer.issue(
+            val code = provider.requirePreAuthorizedCodeIssuer().issue(
                 PreAuthorizedCodeIssueRequest(
                     scopes = setOf("credential"),
                     audience = setOf(ISSUER),

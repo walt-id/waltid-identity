@@ -9,7 +9,6 @@ import id.walt.mdoc.issuance.MdlBirthYear
 import id.walt.issuer2.service.openid4vci.IssuerTypeMetadataCatalogue
 import id.walt.sdjwt.metadata.type.validateIssuanceInput
 import id.walt.openid4vci.preauthorized.InvalidPreAuthorizedCodeLifetimeException
-import io.ktor.server.plugins.BadRequestException
 
 import id.walt.issuer2.config.Issuer2ServiceConfig
 import id.walt.issuer2.config.issuer2MdocValidityPolicy
