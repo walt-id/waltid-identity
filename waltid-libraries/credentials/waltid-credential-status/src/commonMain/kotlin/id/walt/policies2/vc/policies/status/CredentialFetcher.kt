@@ -107,7 +107,7 @@ class CredentialFetcher(
             attributes.put(StatusOriginalUrl, Url(url))
             header(HttpHeaders.Accept, request.representation.accept)
         }.execute { response ->
-            check(response.status.isSuccess()) { "Status-list endpoint returned unexpected status: ${response.status}" }
+            check(response.status.isSuccess()) { "Status-list endpoint returned unexpected status: ${response.status.value}" }
             val receivedAt = now()
             val bytes = response.readBoundedStatusBytes(limits.maxResponseBytes)
             val content = if (response.contentType()?.let {
