@@ -192,11 +192,12 @@ struct UnavailableWalletCoreBridge: WalletCoreBridge {
 
 @available(macOS 10.15, *)
 extension WalletCoreBridge {
-    func credentialSummaries() async throws -> [CredentialSummary] { try await credentials().map(CredentialSummary.init) }
-    func credential(id: String) async throws -> Credential? { try await credentials().first { $0.id == id } }
-}
+    func credentialStatusMaintenanceEnrollment() async throws -> CredentialStatusMaintenanceEnrollment? { nil }
+    func setCredentialStatusMaintenance(_ preference: CredentialStatusMaintenancePreference) async throws -> CredentialStatusMaintenanceEnrollment? { nil }
+    func reconcileCredentialStatusMaintenance(automaticChecks: Bool, resumePaused: Bool) async throws -> CredentialStatusMaintenanceEnrollment? { nil }
+    func invalidateCredentialStatusSnapshot() async throws {}
+    func acknowledgeCredentialStatusNotice(credentialID: String, version: String) async throws {}
 
-extension WalletCoreBridge {
     var signingIdentityCore: any SigningIdentityCore { UnavailableSigningIdentityCore() }
 }
 
