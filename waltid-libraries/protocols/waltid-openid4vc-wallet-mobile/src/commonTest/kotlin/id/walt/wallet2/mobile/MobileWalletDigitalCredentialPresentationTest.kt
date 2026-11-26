@@ -1259,6 +1259,20 @@ class MobileWalletDigitalCredentialPresentationTest {
         override suspend fun removeCredential(id: String): Boolean = credentials.remove(id) != null
     }
 
+    /** Registry that keeps the last published projection so tests can read real entry ids back. */
+    private class CapturingRegistry : MobileWalletCredentialRegistry {
+        var records: List<MobileWalletCredentialRegistryRecord> = emptyList()
+        override val capabilities = UnavailableMobileWalletCredentialRegistry.capabilities
+
+        override suspend fun replace(
+            registryId: String,
+            records: List<MobileWalletCredentialRegistryRecord>,
+        ): MobileWalletCredentialRegistrationResult {
+            this.records = records
+            return MobileWalletCredentialRegistrationResult.Applied(records.size)
+        }
+    }
+
     private companion object {
         const val IMAGE_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
         val IMAGE_BYTES = IMAGE_BASE64.decodeFromBase64()
