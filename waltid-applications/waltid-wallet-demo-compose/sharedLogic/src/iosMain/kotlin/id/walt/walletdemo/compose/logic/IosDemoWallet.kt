@@ -36,7 +36,7 @@ fun createIosDemoWallet(
         val pinStore = createIosDemoPinStore(config.walletId)
         val legacy = providerPreferences.load() == null && pinStore.hasPin()
         val transactionDataProfiles = config.resolveDemoTransactionDataProfiles()
-        MobileDemoWallet(
+        SdkDemoWallet(
             WalletFactory(nfcHostPlatformAdapter).open(
                 WalletConfiguration(
                     walletId = config.walletId,
