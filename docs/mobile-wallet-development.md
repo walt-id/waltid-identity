@@ -135,11 +135,13 @@ Kotlin:
 ```kotlin
 WalletConfiguration(
     walletId = "consumer-wallet",
-    walletProvider = WalletProviderConfig(
-        baseUrl = "https://{org}.enterprise-sandbox.waltid.dev",
-        servicePath = "{org}.{tenant}.wallet-provider",
-        bearerToken = enterpriseSessionToken,
-        composition = WalletProviderConfig.Composition.WalletInstanceAndKey,
+    issuance = IssuanceConfiguration(
+        walletProvider = WalletProviderConfig(
+            baseUrl = "https://{org}.enterprise-sandbox.waltid.dev",
+            servicePath = "{org}.{tenant}.wallet-provider",
+            bearerToken = enterpriseSessionToken,
+            composition = WalletProviderConfig.Composition.WalletInstanceAndKey,
+        ),
     ),
 )
 ```
@@ -149,18 +151,24 @@ Swift:
 ```swift
 WalletConfiguration(
     walletID: "consumer-wallet",
-    walletProvider: WalletProviderConfiguration(
-        baseURL: "https://{org}.enterprise-sandbox.waltid.dev",
-        servicePath: "{org}.{tenant}.wallet-provider",
-        bearerToken: enterpriseSessionToken,
-        composition: .walletInstanceAndKey
+    issuance: .init(
+        walletProvider: WalletProviderConfiguration(
+            baseURL: "https://{org}.enterprise-sandbox.waltid.dev",
+            servicePath: "{org}.{tenant}.wallet-provider",
+            bearerToken: enterpriseSessionToken,
+            composition: .walletInstanceAndKey
+        )
     )
 )
 ```
 
 ### Choose during onboarding
 
-Leave the fixed provider unset. Local signing-key discovery and deferred listing can run before selection. Finish setup before starting issuance through any entry point. The first successful resolution, including opt-out, belongs to this wallet handle. Throw if the decision is unavailable so another attempt can retry. Reopen to change services.
+| App | Where to set it |
+|-----|-----------------|
+| Compose Android | `demoWalletConfig()` in `waltid-applications/waltid-wallet-demo-compose/androidApp/src/main/java/id/walt/walletdemo/compose/android/DemoWalletConfiguration.kt` |
+| Compose iOS | `DemoWalletConfig(...)` in `waltid-applications/waltid-wallet-demo-compose/sharedUI/src/iosMain/kotlin/id/walt/walletdemo/compose/ui/WalletDemoIos.kt` |
+| Native iOS | `WalletConfiguration.Issuance.walletProvider` in `waltid-applications/waltid-wallet-demo-ios/iosApp/iosApp/ViewModels/WalletViewModel.swift` |
 
 In these examples the host supplies verifier trust, the confirmed public route and protected session storage. Returning no route means explicit opt-out. Returning no bearer omits the header. Throw on storage failure. Each provider request reads the current session, so replacement needs no restart. The default provider transport does not follow redirects.
 
