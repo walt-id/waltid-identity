@@ -19,8 +19,9 @@ protocol WalletClient {
     func reviewPresentation(
         previewHandle: PresentationPreviewHandle,
         selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection]
-    ) async throws -> PreparedPresentationReview
+        selectedDisclosureOptions: [PresentationDisclosureSelection],
+        did: String?
+    ) async throws -> ReviewedPresentationClaims
     func credentialStatusUpdates() async throws -> AsyncThrowingStream<CredentialStatusSnapshot, Error>
     func credentialStatusSnapshot() async throws -> CredentialStatusSnapshot?
     func reconcileBackgroundStatus(automaticChecks: Bool, resumePaused: Bool) async throws -> CredentialStatusMaintenanceEnrollment?
@@ -86,8 +87,9 @@ extension WalletClient {
     func reviewPresentation(
         previewHandle: PresentationPreviewHandle,
         selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection]
-    ) async throws -> PreparedPresentationReview {
+        selectedDisclosureOptions: [PresentationDisclosureSelection],
+        did: String?
+    ) async throws -> ReviewedPresentationClaims {
         throw WalletError.invalidInput("Effective review is unavailable")
     }
     func credentialStatusUpdates() async throws -> AsyncThrowingStream<CredentialStatusSnapshot, Error> { AsyncThrowingStream { $0.finish() } }

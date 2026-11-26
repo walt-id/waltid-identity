@@ -133,7 +133,7 @@ Use a provisioned origin and service path. The historical hosted demo constants 
 Kotlin:
 
 ```kotlin
-MobileWalletConfig(
+WalletConfiguration(
     walletId = "consumer-wallet",
     walletProvider = WalletProviderConfig(
         baseUrl = "https://{org}.enterprise-sandbox.waltid.dev",
