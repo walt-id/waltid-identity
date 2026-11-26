@@ -56,6 +56,8 @@ interface DemoWallet {
     suspend fun listCredentials(): List<WalletDemoCredential>
     suspend fun approveSigning(sessionId: String): WalletDemoIssuanceOutcome = error("Signing approval unavailable")
     suspend fun declineSigning(sessionId: String): WalletDemoIssuanceOutcome = error("Signing decline unavailable")
+    suspend fun listCredentialSummaries(): List<WalletDemoCredential> = listCredentials()
+    suspend fun credential(id: String): WalletDemoCredential? = listCredentials().firstOrNull { it.id == id }
     suspend fun listDeferredIssuance(): List<WalletDemoDeferredCredential>
     suspend fun startIssuance(offerUrl: String, redirectUri: String, did: String?): WalletDemoIssuanceSession
     suspend fun beginAuthorizationIssuance(
