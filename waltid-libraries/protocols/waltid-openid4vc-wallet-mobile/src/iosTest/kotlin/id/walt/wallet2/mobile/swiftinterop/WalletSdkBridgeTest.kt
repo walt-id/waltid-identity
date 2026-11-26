@@ -746,7 +746,7 @@ class WalletSdkBridgeTest {
         override suspend fun credentialSummaries(): List<id.walt.wallet2.data.WalletCredentialSummary> = emptyList()
         override suspend fun credentialRead(credentialId: String) = credentialReads().firstOrNull { it.credential.id == credentialId }
         override suspend fun credentialReads(): List<MobileWalletCredentialRead> = credentials().map {
-            MobileWalletCredentialRead(it, CredentialStatus.references(), Clock.System.now().toString())
+            MobileWalletCredentialRead(it, CredentialStatus.references(), Clock.System.now())
         }
         var statusFlow: Flow<WalletCredentialStatusSnapshot> = emptyFlow()
         override val credentialStatuses: Flow<WalletCredentialStatusSnapshot>
