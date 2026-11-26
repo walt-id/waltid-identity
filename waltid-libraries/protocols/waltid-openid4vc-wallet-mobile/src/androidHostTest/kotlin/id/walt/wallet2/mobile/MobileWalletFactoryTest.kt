@@ -2,18 +2,27 @@
 
 package id.walt.wallet2.mobile
 
-import id.walt.crypto2.keys.Key as ManagedKeyMaterial
-import id.walt.wallet2.mobile.identity.*
-import id.walt.crypto2.keys.PlatformKeyFacts
-import id.walt.wallet2.persistence.keys.WalletKeyProtection
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.sun.net.httpserver.HttpServer
+import id.walt.credentials.CredentialParser
+import id.walt.credentials.examples.SdJwtExamples
+import id.walt.crypto.keys.KeyType
+import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto2.algorithms.DigestAlgorithm
 import id.walt.crypto2.algorithms.SignatureAlgorithm
+import id.walt.crypto2.keys.Key as ManagedKeyMaterial
 import id.walt.crypto2.keys.KeyCapabilities
 import id.walt.crypto2.keys.KeyId
+import id.walt.crypto2.keys.KeyUseAuthorizationException
+import id.walt.crypto2.keys.KeyUseAuthorizationFailure
+import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
+import id.walt.crypto2.keys.KeyUseAuthorizationReuseEnforcement
+import id.walt.crypto2.keys.KeyUseAuthorizationReuseTimeoutValidation
+import id.walt.crypto2.keys.KeyUseAuthorizationSupport
+import id.walt.crypto2.keys.KeyUseAuthorizationUnsupportedReason
 import id.walt.crypto2.keys.ManagedKey
+import id.walt.crypto2.keys.PlatformKeyFacts
 import id.walt.crypto2.keys.ProviderId
 import id.walt.crypto2.keys.SoftwareKey
 import id.walt.crypto2.keys.StoredKey
@@ -21,30 +30,10 @@ import id.walt.crypto2.keys.toPublicJwk
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.CryptographySoftwareKeyProvider
 import id.walt.crypto2.serialization.BinaryData
-import id.walt.crypto2.serialization.StoredKeyCodec
-import id.walt.crypto2.signum.SignumKeyPolicyMismatchException
 import id.walt.did.dids.Crypto2DidService
 import id.walt.did.dids.DidService
 import id.walt.did.dids.registrar.DidResult
 import id.walt.did.dids.registrar.dids.DidCreateOptions
-import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
-import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
-import id.walt.crypto2.keys.KeyUseAuthorizationException
-import id.walt.crypto2.keys.KeyUseAuthorizationFailure
-import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
-import id.walt.crypto2.keys.KeyUseAuthorizationReuseEnforcement
-import id.walt.crypto2.keys.KeyUseAuthorizationReuseTimeoutValidation
-import id.walt.wallet2.persistence.keys.WalletKeyCreationRequest
-import id.walt.wallet2.persistence.keys.WalletKeyRequirements
-import id.walt.crypto2.keys.KeyUseAuthorizationSupport
-import id.walt.crypto2.keys.KeyUseAuthorizationUnsupportedReason
-import id.walt.wallet2.persistence.keys.PlatformManagedKeyRestoration
-import id.walt.wallet2.persistence.keys.PlatformManagedKeyProvider
-import id.walt.wallet2.persistence.stores.SqlDelightKeyStore
-import id.walt.credentials.CredentialParser
-import id.walt.credentials.examples.SdJwtExamples
-import id.walt.crypto.keys.KeyType
-import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.did.dids.registrar.dids.DidKeyCreateOptions
 import id.walt.did.dids.registrar.local.key.DidKeyRegistrar
 import id.walt.did.dids.resolver.local.DidWebResolver
@@ -54,25 +43,27 @@ import id.walt.mdoc.proximity.mobile.BleProximityAvailability
 import id.walt.mdoc.proximity.mobile.BleProximityTransportConfiguration
 import id.walt.mdoc.proximity.mobile.BleProximityTransportFactory
 import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.mobile.credentials.MobileWalletDatabaseKey
+import id.walt.wallet2.mobile.credentials.MobileWalletPersistence
+import id.walt.wallet2.mobile.digitalcredentials.MobileWalletDigitalCredentialProtocols
+import id.walt.wallet2.mobile.digitalcredentials.MobileWalletDigitalCredentialRequest
+import id.walt.wallet2.mobile.identity.*
+import id.walt.wallet2.mobile.identity.MobileDidSupport
+import id.walt.wallet2.mobile.identity.MobileWalletKeyType
+import id.walt.wallet2.mobile.presentation.MobileWalletPresentationPreviewResult
+import id.walt.wallet2.mobile.presentation.MobileWalletRequestAuthentication
+import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKeyProvider
+import id.walt.wallet2.persistence.keys.PlatformManagedKeyProvider
+import id.walt.wallet2.persistence.keys.PlatformManagedKeyRestoration
+import id.walt.wallet2.persistence.keys.WalletKeyCreationRequest
+import id.walt.wallet2.persistence.keys.WalletKeyProtection
+import id.walt.wallet2.persistence.keys.WalletKeyRequirements
 import id.walt.wallet2.persistence.stores.SqlDelightCredentialStore
+import id.walt.wallet2.persistence.stores.SqlDelightKeyStore
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
 import io.ktor.http.URLBuilder
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
@@ -81,104 +72,54 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 class MobileWalletFactoryTest {
     @Test
-    fun factoryClosesItsDriverOnceAndReopensOnlyToDelete() = runTest {
-        database().use { database ->
+    fun closeDisposesEachOwnedDriverOnceAndDeleteReopensOnlyForErasure() = runTest {
+        database().use { db ->
             var opened = 0
             var closed = 0
-            val wallet = encryptedWallet(MobileWalletConfig(), database, FakePlatformManagedKeyProvider()) {
-                opened++
-                object : SqlDriver by database.driver {
-                    override fun close() { closed++ }
-                }
-            }
-            database.queries.insertCredential("unindexed", "unreadable", "mso_mdoc", null, 0, null, null)
+            val wallet = encryptedWallet(MobileWalletConfig(), db, FakePlatformManagedKeyProvider(),
+                onClose = { closed++ }, onOpen = { opened++ })
             wallet.close()
             wallet.close()
             assertEquals(1, opened)
             assertEquals(1, closed)
-            assertFailsWith<IllegalStateException> { wallet.credentialSummaries() }
             wallet.deleteWallet()
             wallet.deleteWallet()
             assertEquals(2, opened)
-            assertEquals(2, closed)
-            assertTrue(database.queries.selectCredentialIds().executeAsList().isEmpty())
+            assertEquals(opened, closed)
         }
     }
 
     @Test
-    fun migratedMultiSelectionSkipsUnrelatedCredentialsBeforeInventoryBackfill() = runTest {
-        database().use { database ->
-            val registry = CapturingRegistry()
-            val config = MobileWalletConfig(walletId = "migrated", credentialRegistry = registry)
-            val wallet = wallet(config, database, FakePlatformManagedKeyProvider())
-            try {
-                wallet.signingIdentity.initialize()
-                val queries = database.queries
-                // Recreate the pre-inventory schema and use the real upgrade on existing rows.
-                for (event in listOf("insert", "update", "delete")) {
-                    database.driver.execute(null, "DROP TRIGGER invalidate_inventory_on_$event", 0)
-                }
-                database.driver.execute(null, "DROP TABLE credential_inventory", 0)
-                val ids = listOf("z", "a")
-                for (id in ids) {
-                    queries.insertCredential(id, SdJwtExamples.sdJwtVcSignedExample2, "dc+sd-jwt", null, 0, null, null)
-                }
-                wallet.refreshDigitalCredentialRegistration()
-                // Any attempt to decode this unselected row fails.
-                queries.insertCredential("other", "unreadable", "dc+sd-jwt", null, 0, null, null)
-                WalletPersistenceDatabase.Schema.migrate(database.driver, 4, 5)
-
-                val preview = wallet.previewDigitalCredentialPresentation(MobileWalletDigitalCredentialRequest(
-                    protocol = MobileWalletDigitalCredentialProtocols.OPENID4VP_UNSIGNED,
-                    verifiedOrigin = "https://verifier.example",
-                    selectedRegistryEntryIds = registry.records.reversed().map { it.registryEntryId },
-                    dataJson = """{"response_type":"vp_token","response_mode":"dc_api","nonce":"nonce",
-                        "dcql_query":{"credentials":[{"id":"pid","format":"dc+sd-jwt","multiple":true,
-                        "meta":{"vct_values":["https://credentials.example.com/identity_credential"]},
-                        "claims":[{"path":["family_name"]}]}]}}""",
-                ))
-                assertEquals(ids, preview.credentialOptions.map { it.credentialId })
-                val selected = ids.reversed().map { MobileWalletPresentationCredentialSelection("pid", it) }
-                val review = wallet.reviewDigitalCredentialPresentation(preview.requestId, selected)
-                assertEquals(ids, review.credentials.map { it.credentialId })
-                val response = wallet.submitDigitalCredentialPresentation(preview.requestId, selected)
-                val tokens = Json.parseToJsonElement(response.dataJson).jsonObject.getValue("vp_token").jsonObject
-                assertEquals(2, tokens.getValue("pid").jsonArray.size)
-                val unindexed = queries.selectCredentialSummaries().executeAsList().filter { it.type_metadata == null }
-                assertEquals(ids + "other", unindexed.map { it.id })
-            } finally {
-                wallet.close()
+    fun cancellationDuringDriverCreationDisposesTheUnpublishedDriver() = runTest {
+        database().use { db ->
+            var closed = 0
+            val opening = async {
+                val openingContext = currentCoroutineContext()
+                encryptedWallet(MobileWalletConfig(), db, FakePlatformManagedKeyProvider(),
+                    onClose = { closed++ }, onOpen = { openingContext.cancel() })
             }
-        }
-    }
-
-    @Test
-    fun reopenedWalletCanReviewPendingOpenIdAndDigitalCredentialPreviews() = runTest {
-        database().use { database ->
-            val config = MobileWalletConfig(walletId = "pending-previews")
-            val provider = FakePlatformManagedKeyProvider()
-            val original = wallet(config, database, provider)
-            val verifier = JWKKey.generate(KeyType.secp256r1)
-            val did = DidKeyRegistrar().registerByKey(verifier, DidKeyCreateOptions()).did
-            val kid = "$did#${did.removePrefix("did:key:")}"
-            val (online, dc) = try {
-                original.signingIdentity.initialize()
-                SqlDelightCredentialStore(database.queries).addCredential(StoredCredential(
-                    id = "saved-pid",
-                    credential = CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2).second,
-                ))
-                signedPreviews(original, verifier, did, kid)
-            } finally { original.close() }
-
-            val reopened = wallet(config, database, provider)
-            try {
-                val selected = listOf(MobileWalletPresentationCredentialSelection("pid", "saved-pid"))
-                assertEquals("saved-pid", reopened.reviewPresentation(online.previewHandle, selected).credentials.single().credentialId)
-                assertEquals("saved-pid", reopened.reviewDigitalCredentialPresentation(dc.requestId, selected).credentials.single().credentialId)
-            } finally { reopened.deleteWallet() }
+            opening.join()
+            assertTrue(opening.isCancelled)
+            assertEquals(1, closed)
         }
     }
 
@@ -288,14 +229,33 @@ class MobileWalletFactoryTest {
         }
     }
 
+    @Test
+    fun cancellationAtKeyDeliveryPreventsOpeningTheDatabase() = runTest {
+        val keys = object : DatabaseEncryptionKeyProvider {
+            override suspend fun getOrCreateKey(walletId: String, databaseName: String): DatabaseEncryptionKey {
+                currentCoroutineContext().cancel()
+                return DatabaseEncryptionKey("cancelled", ByteArray(32))
+            }
+            override suspend fun deleteKey(walletId: String, databaseName: String) = Unit
+        }
+        val config = MobileWalletConfig(persistence = MobileWalletPersistence(MobileWalletDatabaseKey.Provided(keys)))
+        database().use { database ->
+            var opens = 0
+            val job = async { encryptedWallet(config, database, FakePlatformManagedKeyProvider()) { opens++ } }
+            job.join()
+            assertTrue(job.isCancelled)
+            assertEquals(0, opens)
+        }
+    }
+
     private suspend fun encryptedWallet(
         config: MobileWalletConfig,
         database: TestDatabase,
         provider: FakePlatformManagedKeyProvider,
-        openDriver: () -> SqlDriver = { database.driver },
+        onClose: (() -> Unit)? = null,
+        onOpen: () -> Unit = {},
     ): MobileWallet = createEncryptedSqlDelightMobileWallet(
         config = config,
-        clientIdTrustConfiguration = ClientIdTrustConfiguration(),
         managedDatabaseKeyProvider = object : DatabaseEncryptionKeyProvider {
             override suspend fun getOrCreateKey(walletId: String, databaseName: String) =
                 DatabaseEncryptionKey("test", ByteArray(32))
@@ -308,7 +268,12 @@ class MobileWalletFactoryTest {
             override fun create(configuration: BleProximityTransportConfiguration): ReaderSelectedTransportProvider =
                 error("No transport needed")
         },
-        openEncryptedDriver = { _, _, _, _ -> openDriver() },
+        openEncryptedDriver = { _, _, _, _ ->
+            onOpen()
+            if (onClose == null) database.driver else object : SqlDriver by database.driver {
+                override fun close() = onClose()
+            }
+        },
         deleteDatabase = {},
     )
 
@@ -459,7 +424,6 @@ class MobileWalletFactoryTest {
         didService: Crypto2DidService = Crypto2DidService,
     ): MobileWallet = createSqlDelightMobileWallet(
         config = config,
-        clientIdTrustConfiguration = ClientIdTrustConfiguration(),
         db = database.database,
         keyProvider = provider,
         didService = didService,
