@@ -43,9 +43,8 @@ Register the provider in the wallet configuration.
 import WalletSDK
 import WalletSDKKeychainRecovery
 
-let configuration = WalletConfiguration(signingIdentity: .init(
-    recoveryProviders: [KeychainIdentityRecovery(namespace: "my-wallet")]
-))
+let recovery = try KeychainIdentityRecovery(namespace: "my-wallet")
+let configuration = WalletConfiguration(signingIdentity: .init(recoveryProviders: [recovery]))
 ```
 
 Apps can replace this integration with ``IdentityRecoveryProvider``. Providers
