@@ -14,6 +14,7 @@ import id.walt.credentials.status.StatusListRepresentation
 import id.walt.credentials.status.StatusProtocol
 import id.walt.policies2.vc.policies.status.CredentialFetcher
 import id.walt.policies2.vc.policies.status.StatusListContent
+import id.walt.policies2.vc.policies.status.StatusListHttpException
 import id.walt.policies2.vc.policies.status.model.IETFEntry
 import id.walt.policies2.vc.policies.status.model.StatusContent
 import id.walt.policies2.vc.policies.status.model.StatusEntry
@@ -25,7 +26,12 @@ import id.walt.policies2.vc.policies.status.runStatusCheck
 import id.walt.policies2.vc.policies.status.signature.PidRevocationServiceAuthorizer
 import id.walt.policies2.vc.policies.status.signature.StatusListSignatureVerifier
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
+import id.walt.webdatafetching.ssrf.BlockedAddressException
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -93,7 +99,17 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
             requiresJwt -> fetcher.fetch(entry.uri, StatusListRepresentation.TOKEN_JWT)
             effectiveProfile != null -> fetcher.fetch(entry.uri, effectiveProfile)
             else -> fetcher.fetch(entry.uri)
-        }.getOrElse { throw StatusRetrievalError(it.message ?: "Status credential download error") }
+        }
+            .getOrElse { cause ->
+                val message = when (cause) {
+                    is CancellationException -> throw cause
+                    is HttpRequestTimeoutException, is ConnectTimeoutException, is SocketTimeoutException -> "Status-list request timed out"
+                    is BlockedAddressException -> "Status-list destination is blocked"
+                    is StatusListHttpException -> "Status-list endpoint returned unexpected status: ${cause.status}"
+                    else -> "Status credential download error"
+                }
+                throw StatusRetrievalError(message)
+            }
 
         // A freshly served list may become valid during retrieval. Check at full precision after fetching it.
         val evaluatedAt = now()

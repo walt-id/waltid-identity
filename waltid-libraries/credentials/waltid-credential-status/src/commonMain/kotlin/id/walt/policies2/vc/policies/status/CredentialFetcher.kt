@@ -107,7 +107,7 @@ class CredentialFetcher(
             attributes.put(StatusOriginalUrl, Url(url))
             header(HttpHeaders.Accept, request.representation.accept)
         }.execute { response ->
-            check(response.status.isSuccess()) { "Status-list endpoint returned unexpected status: ${response.status.value}" }
+            if (!response.status.isSuccess()) throw StatusListHttpException(response.status.value)
             val receivedAt = now()
             val bytes = response.readBoundedStatusBytes(limits.maxResponseBytes)
             val content = if (response.contentType()?.let {
@@ -175,6 +175,9 @@ class CredentialFetcher(
         val byteSize: Int,
     )
 }
+
+internal class StatusListHttpException(val status: Int) :
+    IllegalStateException("Status-list endpoint returned unexpected status: $status")
 
 internal object HttpCacheControl {
     fun remainingFreshness(
