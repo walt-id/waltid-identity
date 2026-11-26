@@ -68,9 +68,8 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
     override suspend fun startIssuance(offerUrl: String, redirectUri: String) =
         wallet().startIssuance(offerUrl, redirectUri)
 
-    override suspend fun issuanceReviewState(sessionId: String) = wallet().issuanceReviewState(sessionId)
-    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>) =
-        wallet().beginAuthorizationIssuance(sessionId, credentials)
+    override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>) =
+        wallet().beginAuthorizationIssuance(sessionId, redirectUri, credentials)
 
     override suspend fun approveSigning(sessionId: String) = wallet().approveSigning(sessionId)
     override suspend fun declineSigning(sessionId: String) = wallet().declineSigning(sessionId)
@@ -83,20 +82,6 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
         wallet().continueAuthorizationIssuance(sessionId, callbackUri)
 
     override suspend fun cancelIssuance(sessionId: String) = wallet().cancelIssuance(sessionId)
-
-    override suspend fun rejectIssuedCredential(
-        notificationId: String,
-        accessToken: String,
-        credentialIssuerBaseUrl: String?,
-        notificationEndpoint: String?,
-        eventDescription: String?,
-    ) = wallet().rejectIssuedCredential(
-        notificationId = notificationId,
-        accessToken = accessToken,
-        credentialIssuerBaseUrl = credentialIssuerBaseUrl,
-        notificationEndpoint = notificationEndpoint,
-        eventDescription = eventDescription,
-    )
 
     override suspend fun resumeDeferredIssuance(deferredCredentialId: String) =
         wallet().resumeDeferredIssuance(deferredCredentialId)
