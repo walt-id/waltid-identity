@@ -1,5 +1,6 @@
 package id.walt.wallet2.handlers
 
+import id.walt.wallet2.issuance.receiptMetadata
 import io.ktor.client.HttpClient
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.IssuerCertificateChainException
@@ -202,6 +203,7 @@ internal suspend fun Wallet.prepareIssuedCredentials(
     holderBindingKnown: Boolean = true,
     expectedConfiguration: CredentialConfiguration? = null,
     typeMetadataHttpClient: HttpClient? = null,
+    credentialIssuer: String? = null,
 ): List<StoredCredential> {
     require(rawCredentials.isNotEmpty()) { "Credential response contained no credentials" }
     require(!proofRequired || rawCredentials.size <= bindings.size) { "Issuer returned more credentials than requested" }
@@ -226,6 +228,8 @@ internal suspend fun Wallet.prepareIssuedCredentials(
     // Before holder binding and type metadata, so no type metadata an untrusted issuer names is fetched. Resolving
     // the issuer key can still fetch a DID document for a JWT that carries x5c with a DID iss; without x5c it is not tried.
     trust?.let { parsedCredentials.forEach { credential -> it.requireTrustedIssuer(credential) } }
+    receiptTrust?.let { policy -> parsedCredentials.forEach { policy.verify(credentialIssuer, it) } }
+    val storedMetadata = receiptMetadata(metadata, credentialIssuer.takeIf { receiptTrust != null })
     return parsedCredentials.map { parsed ->
         require(holderBindingKnown || parsed !is MdocsCredential) {
             "Exact issuance holder-key material is required when storing an mdoc"
@@ -238,7 +242,7 @@ internal suspend fun Wallet.prepareIssuedCredentials(
         if (bindings.isEmpty()) {
             require(parsed !is MdocsCredential) { "Exact issuance holder-key material is required when storing an mdoc" }
             require(identities.isEmpty()) { "Issued credential is bound to an unrequested holder key" }
-            return@map StoredCredential(Uuid.random().toString(), parsed, label, Clock.System.now(), metadata).withTypeMetadata(typeMetadataHttpClient)
+            return@map StoredCredential(Uuid.random().toString(), parsed, label, Clock.System.now(), storedMetadata).withTypeMetadata(typeMetadataHttpClient)
         }
         val match = if (identities.isEmpty()) {
             require(!proofRequired) { "Issued credential contains no verifiable holder binding" }
@@ -248,7 +252,7 @@ internal suspend fun Wallet.prepareIssuedCredentials(
                 ?: error("Issued credential is bound to an unrequested holder key")
         }
         if (proofRequired) remaining.remove(match)
-        val stored = StoredCredential(Uuid.random().toString(), parsed, label, Clock.System.now(), metadata).withTypeMetadata(typeMetadataHttpClient)
+        val stored = StoredCredential(Uuid.random().toString(), parsed, label, Clock.System.now(), storedMetadata).withTypeMetadata(typeMetadataHttpClient)
         if (identities.isEmpty()) stored else withVerifiedIssuanceHolderKeyBinding(stored, match.material)
     }
 }
