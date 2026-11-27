@@ -692,8 +692,8 @@ class WalletDemoController(
                 replacementStarted = true
                 deleteWalletAndReconcileBackground()
                 val result = wallet.bootstrap(target)
-                check(result.signingProtection == target) {
-                    "Reprovisioned wallet did not apply the selected signing protection"
+                if (result.signingProtection != target) {
+                    throw WalletDemoKeyOperationException("Reprovisioned wallet did not apply the selected signing protection")
                 }
                 val credentials = wallet.listCredentials()
                 result to credentials
@@ -1192,6 +1192,8 @@ class WalletDemoController(
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
+            } catch (error: ReviewedOfferUnavailable) {
+                completeIssuanceOutcome(ready, request, error.outcome)
             } catch (error: Throwable) {
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     it.withFailedOperation(
