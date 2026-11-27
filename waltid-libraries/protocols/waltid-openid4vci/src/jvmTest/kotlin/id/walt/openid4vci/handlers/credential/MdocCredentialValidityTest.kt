@@ -88,19 +88,21 @@ class MdocCredentialValidityTest {
     @Test
     fun `accepts signed at the leaf certificate boundaries and rejects signing outside them`() = runTest {
         val notBefore = "2026-09-08T12:00:00Z"
-        val notAfter = "2026-09-09T00:00:00Z"
+        val notAfter = "2026-09-09T05:00:00Z"
         val fixture = fixture(notBefore, notAfter)
         assertEquals(Instant.parse(notBefore), fixture.issue(notBefore).signed)
-        assertEquals(Instant.parse(notAfter), fixture.issue(notAfter).signed)
+        assertEquals(Instant.parse("2026-09-09T00:00:00Z"), fixture.issue(notAfter).signed)
 
-        val tooEarly = assertFailsWith<IllegalArgumentException> {
-            fixture.issueResult(now = "2026-09-08T11:59:59Z", roundValidityToTwelveHours = false)
+        for (roundValidity in listOf(true, false)) {
+            val tooEarly = assertFailsWith<IllegalArgumentException> {
+                fixture.issueResult(now = "2026-09-08T11:59:59Z", roundValidityToTwelveHours = roundValidity)
+            }
+            assertTrue(tooEarly.message.orEmpty().contains("notBefore"))
+            val tooLate = assertFailsWith<IllegalArgumentException> {
+                fixture.issueResult(now = "2026-09-09T05:00:01Z", roundValidityToTwelveHours = roundValidity)
+            }
+            assertTrue(tooLate.message.orEmpty().contains("notAfter"))
         }
-        assertTrue(tooEarly.message.orEmpty().contains("notBefore"))
-        val tooLate = assertFailsWith<IllegalArgumentException> {
-            fixture.issueResult(now = "2026-09-09T12:00:00Z")
-        }
-        assertTrue(tooLate.message.orEmpty().contains("notAfter"))
     }
 
     @Test

@@ -252,6 +252,8 @@ class MdocCredentialHandler(
 
         val issuedAt = issuanceInstant()
         val leafValidity = certificates.first().data.validity
+        // Rounding or clamping the recorded timestamp can hide issuance outside the certificate window.
+        requireMdocSignedWithinCertificateValidity(issuedAt, leafValidity)
         val roundedValidity = if (roundValidityToTwelveHours) {
             roundedMdocValidity(issuedAt, leafValidity, validFrom = null, validUntil = null)
         } else null
