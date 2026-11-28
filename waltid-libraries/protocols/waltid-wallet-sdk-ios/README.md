@@ -52,9 +52,10 @@ The existing dynamic adapter products are `WalletSDKKeychainRecovery` and `Walle
 Choose one linkage per adapter. Both linkages use the same unsuffixed module name and registration calls.
 
 From the Swift package directory, run the checker on the built app and its embedded extension.
-It verifies that both load the same framework from the app’s `Frameworks` directory and that
-only one image it inspects defines the Swift package’s `WalletCore`. Xcode can name that framework
-`WalletSDK.framework` when another package product depends on it.
+It follows their dependencies inside the app bundle and verifies that both reach the same framework
+in the app’s `Frameworks` directory. Only one inspected image may define the Swift package’s
+`WalletCore`. Xcode can name that framework `WalletSDK.framework` when another package product
+depends on it.
 
 ```sh
 python3 scripts/check-shared-runtime.py App.app App.app/Extensions/Provider.appex

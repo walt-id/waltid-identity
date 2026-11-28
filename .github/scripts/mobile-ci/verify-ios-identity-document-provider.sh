@@ -68,6 +68,7 @@ fail() {
   failures=$((failures + 1))
 }
 
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 cd "$project_dir"
 
 # The team is asserted on resolved build settings rather than on project.pbxproj, because it may be
@@ -127,7 +128,7 @@ appex_xcent="$intermediates/IdentityDocumentProvider.build/IdentityDocumentProvi
 # The extension must ship inside the app. An unembedded .appex builds cleanly and is simply never
 # offered by iOS.
 if [[ -d "$appex" ]]; then
-  python3 "../../../waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-shared-runtime.py" "$app" "$appex" ||
+  python3 "$script_dir/../../../waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-shared-runtime.py" "$app" "$appex" ||
     fail "App and provider must load one shared WalletCore"
 else
   fail "IdentityDocumentProvider.appex is not embedded at $appex"

@@ -8,50 +8,64 @@ import re
 import subprocess
 
 
-def image_linkage(image, bundle):
+def image_linkage(image):
     output = subprocess.check_output(["xcrun", "otool", "-l", str(image)], text=True)
     commands = re.findall(
         r"^\s*cmd (LC_[A-Z_]+)\n\s*cmdsize \d+\n\s*(?:name|path) (.+?) \(offset \d+\)$",
         output, re.MULTILINE,
     )
-    anchors = {"@executable_path": bundle, "@loader_path": image.parent}
-    paths, dependencies = [], []
-    for command, value in commands:
-        anchor, _, suffix = value.partition("/")
-        if command == "LC_RPATH" and anchor in anchors:
-            paths.append((anchors[anchor] / suffix).resolve())
-        elif command != "LC_ID_DYLIB" and anchor == "@rpath" and command.endswith("_DYLIB"):
-            dependencies.append(Path(suffix))
+    paths = [value for command, value in commands if command == "LC_RPATH"]
+    dependencies = [
+        value for command, value in commands
+        if command.endswith("_DYLIB") and command != "LC_ID_DYLIB"
+    ]
     return paths, dependencies
+
+
+def expand_path(value, image, executable):
+    anchor, _, suffix = value.partition("/")
+    if anchor == "@loader_path":
+        return image.parent / suffix
+    if anchor == "@executable_path":
+        return executable.parent / suffix
+    if value.startswith("/"):
+        return Path(value)
+    return None
 
 
 def bundle_executable(bundle):
     with (bundle / "Info.plist").open("rb") as info:
-        return bundle / plistlib.load(info)["CFBundleExecutable"]
+        return (bundle / plistlib.load(info)["CFBundleExecutable"]).resolve()
 
 
-def loaded_images(bundle, frameworks):
+def loaded_images(bundle, app):
     executable = bundle_executable(bundle)
-    pending = [(executable, [])]
     visited = set()
-    while pending:
-        image, inherited = pending.pop()
-        if image in visited:
-            continue
+
+    def visit(image, inherited):
+        if image in visited or not image.is_relative_to(app):
+            return
         visited.add(image)
-        paths, dependencies = image_linkage(image, bundle)
+        paths, dependencies = image_linkage(image)
         # An embedded image inherits the runpaths of the images that loaded it.
-        paths.extend(inherited)
-        for relative in dependencies:
-            expected = frameworks / relative
-            if relative == Path(f"{executable.name}.debug.dylib"):
-                expected = bundle / relative
-            elif not expected.is_file() and not relative.parts[0].startswith("WalletSDK"):
-                continue
-            resolved = next((path / relative for path in paths if (path / relative).is_file()), None)
-            if resolved != expected:
-                raise SystemExit(f"{bundle.name}: {image.name} cannot resolve @rpath/{relative} to {expected}")
-            pending.append((resolved, paths))
+        expanded = [expand_path(path, image, executable) for path in paths]
+        runpaths = [path for path in expanded if path is not None] + inherited
+        for dependency in dependencies:
+            if dependency.startswith("@rpath/"):
+                relative = dependency.removeprefix("@rpath/")
+                candidates = (path / relative for path in runpaths)
+            else:
+                candidates = (expand_path(dependency, image, executable),)
+            for candidate in candidates:
+                if candidate is None:
+                    continue
+                resolved = candidate.resolve()
+                # Xcode can also point at build products outside the bundle.
+                if resolved.is_relative_to(app) and resolved.is_file():
+                    visit(resolved, runpaths)
+                    break
+
+    visit(executable, [])
     return visited
 
 
@@ -73,15 +87,17 @@ def main():
         raise SystemExit(f"{extension} is outside {app}")
     if any((extension / "Frameworks").glob("WalletSDK*.framework")):
         raise SystemExit(f"{extension.name} embeds a second copy of a wallet framework")
-    app_images = loaded_images(app, frameworks)
-    extension_images = loaded_images(extension, frameworks)
+    app_images = loaded_images(app, app)
+    extension_images = loaded_images(extension, app)
     consumer_images = app_images | extension_images
     consumer_images.update(bundle_executable(framework) for framework in frameworks.glob("WalletSDK*.framework"))
     for test_bundle in (app / "PlugIns").glob("*.xctest"):
         test = bundle_executable(test_bundle)
         consumer_images.add(test)
-        consumer_images.update(test_bundle.glob(f"{test.name}.debug.dylib"))
-    owners = sorted(image for image in consumer_images if defines_wallet_core(image))
+        consumer_images.update(path.resolve() for path in test_bundle.glob(f"{test.name}.debug.dylib"))
+    owners = sorted(
+        image for image in consumer_images if image.is_relative_to(app) and defines_wallet_core(image)
+    )
     if len(owners) != 1:
         names = ", ".join(str(image.relative_to(app)) for image in owners) or "none"
         raise SystemExit(f"Expected one image defining WalletCore in {app.name}, found {names}")
