@@ -7,11 +7,17 @@ import id.walt.credentials.status.StatusTestIssuer
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.history.HistoryFacts
+import id.walt.wallet2.history.HistoryLinks
+import id.walt.wallet2.history.HistoryOutcome
+import id.walt.wallet2.history.HistoryReason
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceResult
 import id.walt.wallet2.mobile.credentials.StatusMaintenanceEnrollmentStore
+import id.walt.wallet2.mobile.credentials.StatusMaintenanceBinding
 import id.walt.wallet2.mobile.credentials.managedCredentialStatusTrustPolicy
 import id.walt.wallet2.mobile.credentials.runCredentialStatusMaintenance
+import id.walt.wallet2.mobile.history.SqlWalletHistory
 import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
 import id.walt.wallet2.persistence.stores.SqlDelightCredentialStore
 import id.walt.wallet2.persistence.stores.SqlDelightStatusMaintenanceStore
@@ -56,6 +62,38 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
 class StatusMaintenanceIntegrationTest {
+    @Test
+    fun maintenanceRecordsOnlyActualAggregateFetchesAndDefersWhenHistoryIsLocked() = withWallet {
+        val issuer = add("first")
+        store.addCredential(StoredCredential("another-card", issuer.credential(index = 1)))
+        val key = ByteArray(32) { 17 }
+        val history = SqlWalletHistory(queries, "review", key.copyOf())
+        try {
+            assertEquals(CredentialStatusMaintenanceResult.Deferred, wake(auditKey = { null }))
+            assertTrue(requests.isEmpty())
+            assertTrue(history.page("StatusListSync", null, 10).entries.isEmpty())
+
+            wake(auditKey = { key.copyOf() })
+            val fetched = history.page("StatusListSync", null, 10).entries.single()
+            assertEquals(HistoryFacts(HistoryOutcome.Completed), fetched.facts)
+            assertEquals(HistoryLinks(), fetched.links)
+            wake(auditKey = { key.copyOf() })
+            assertEquals(listOf(issuer.uri), requests)
+            assertEquals(listOf(fetched), history.page("StatusListSync", null, 10).entries)
+
+            val unavailable = add("unavailable")
+            beforeResponse = { throw java.io.IOException("Synthetic failure") }
+            wake(auditKey = { key.copyOf() })
+            val events = history.page("StatusListSync", null, 10).entries
+            assertEquals(listOf(issuer.uri, unavailable.uri), requests)
+            assertEquals(listOf(HistoryFacts(HistoryOutcome.Failed, HistoryReason.NetworkUnavailable), fetched.facts),
+                events.map { it.facts })
+            assertEquals(HistoryLinks(), events.first().links)
+        } finally {
+            history.close()
+        }
+    }
+
     @Test
     fun coldWorkersMovePastNonRetainableEvidence() = withWallet {
         val first = add("a", cache = "no-store", value = 1u)
@@ -539,8 +577,9 @@ class StatusMaintenanceIntegrationTest {
         fun service(policy: String? = null, credentials: WalletCredentialStore = store) =
             WalletCredentialStatusService(Wallet("review", credentialStores = listOf(credentials)), client, trustPolicyId = policy)
 
-        suspend fun wake(maxItems: Int = 25, budget: Duration = 10.seconds) =
-            runCredentialStatusMaintenance(binding, maxItems, budget, open = { open() }, httpClient = client)
+        suspend fun wake(maxItems: Int = 25, budget: Duration = 10.seconds,
+                         auditKey: ((StatusMaintenanceBinding) -> ByteArray?)? = null) =
+            runCredentialStatusMaintenance(binding, maxItems, budget, open = { open() }, httpClient = client, auditKey = auditKey)
     }
 
     private fun withWallet(test: suspend Fixture.() -> Unit) = runBlocking {
