@@ -23,8 +23,13 @@ internal class AuditedKeyProvider(
         }
 
     override suspend fun deleteManagedKey(stored: StoredKey.Managed) {
-        val level = provider.keyFacts(stored).securityLevel.name
-        observe("Destruction", stored.id.value, { provider.deleteManagedKey(stored) }) { level }
+        observe("Destruction", stored.id.value, {
+            val level = try { provider.keyFacts(stored).securityLevel.name }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { null }
+            provider.deleteManagedKey(stored)
+            level
+        }) { it }
     }
 
     override suspend fun deleteUncommittedKey(request: WalletKeyCreationRequest, imported: Boolean) {

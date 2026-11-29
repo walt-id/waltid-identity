@@ -1,6 +1,7 @@
 package id.walt.wallet2.mobile.presentation
 
 import id.walt.crypto2.keys.*
+import id.walt.wallet2.history.*
 import id.walt.wallet2.handlers.WalletScaPresentationAuthorizer
 import id.walt.wallet2.persistence.keys.PlatformManagedKeyProvider
 import id.waltid.openid4vp.wallet.presentation.ScaAuthenticationMethods
@@ -9,6 +10,7 @@ import id.waltid.openid4vp.wallet.presentation.ScaPresentation
 /** Binds payment evidence to native signing, using a fresh single-use authorization for timed keys. */
 internal class NativeScaPresentationAuthorizer(
     private val provider: PlatformManagedKeyProvider,
+    private val audit: WalletHistoryWriter? = null,
 ) : WalletScaPresentationAuthorizer {
     override suspend fun authorize(key: Key, presentation: ScaPresentation): ScaAuthenticationMethods =
         evidence(key, presentation, allowTimed = false)
@@ -53,8 +55,12 @@ internal class NativeScaPresentationAuthorizer(
         )
     }
 
-    private fun unavailable(reason: String): Nothing = throw KeyUseAuthorizationException(
-        KeyUseAuthorizationFailure.UnsupportedCombination,
-        "TS12 authentication evidence is unavailable: $reason",
-    )
+    private suspend fun unavailable(reason: String): Nothing {
+        audit?.record(WalletHistoryEvent(type = "SecurityException", facts = HistoryFacts(
+            HistoryOutcome.Failed, HistoryReason.AuthenticationRejected, operation = "Payment authentication")))
+        throw KeyUseAuthorizationException(
+            KeyUseAuthorizationFailure.UnsupportedCombination,
+            "TS12 authentication evidence is unavailable: $reason",
+        )
+    }
 }

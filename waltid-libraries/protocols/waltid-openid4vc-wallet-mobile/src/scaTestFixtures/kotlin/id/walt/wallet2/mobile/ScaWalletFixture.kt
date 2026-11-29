@@ -57,7 +57,8 @@ internal data class ScaWalletFixture(val wallet: Wallet, val request: JsonObject
     }
 }
 
-internal suspend fun scaWalletFixture(key: Key, provider: PlatformManagedKeyProvider): ScaWalletFixture {
+internal suspend fun scaWalletFixture(key: Key, provider: PlatformManagedKeyProvider,
+    audit: id.walt.wallet2.history.WalletHistoryWriter? = null): ScaWalletFixture {
     val issuer = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
         GenerateSoftwareKeyRequest(KeyId("synthetic-issuer"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)),
     )
@@ -140,7 +141,7 @@ internal suspend fun scaWalletFixture(key: Key, provider: PlatformManagedKeyProv
     val wallet = Wallet(
         walletId = "synthetic-sca-wallet", keyStore = keys, didStore = InMemoryDidStore(), credentialStore = credentials,
         transactionDataProfiles = listOf(TransactionDataProfile("urn:eudi:sca:payment:1")),
-        scaAuthorizer = NativeScaPresentationAuthorizer(provider),
+        scaAuthorizer = NativeScaPresentationAuthorizer(provider, audit),
         preferredLocales = listOf("en"),
         paymentCredentialIssuers = listOf(PaymentCredentialIssuer("https://issuer.example",
             requireNotNull(issuer.capabilities.publicKeyExporter).exportPublicKey().toPublicJwk(issuer.spec)

@@ -44,6 +44,7 @@ class BatchIssuanceE2ETest {
         launchAndUnlock(context, device)
         val previousIds = device.credentialCardTags()
 
+
         sendDeepLink(context, offer.offerUrl)
         assertNotNull("Offer review missing: ${latestStatus(device)}",
             waitForResource(device, "wallet.offerAcceptButton", 60_000))
@@ -88,6 +89,24 @@ class BatchIssuanceE2ETest {
         screenshot(device, "history-list")
         clickByTag(device, "history.close")
         assertNotNull("Clock missing on return", waitForResource(device, "wallet.transactionHistory", 10_000))
+    }
+
+    @Test
+    fun homeClockOpensHistoryWithNearbyAvailable() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val device = UiDevice.getInstance(instrumentation)
+        launchAndUnlock(instrumentation.targetContext, device)
+        val clock = requireNotNull(waitForResource(device, "wallet.transactionHistory", 10_000))
+        val nearby = requireNotNull(waitForResource(device, "wallet.proximityStartButton", 10_000))
+        val settings = requireNotNull(waitForResource(device, "wallet.settingsButton", 10_000))
+        assertEquals("Transaction history", clock.contentDescription)
+        assertTrue(nearby.visibleBounds.right <= clock.visibleBounds.left)
+        assertTrue(clock.visibleBounds.right <= settings.visibleBounds.left)
+        screenshot(device, "home-history-clock")
+        clock.click()
+        assertNotNull("The Home clock must open the full list directly", waitForResource(device, "history.filter", 10_000))
+        clickByTag(device, "history.close")
+        assertNotNull("History must return to Home", waitForResource(device, "wallet.transactionHistory", 10_000))
     }
 
     private fun screenshot(device: UiDevice, name: String) {

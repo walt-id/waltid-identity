@@ -17,6 +17,7 @@ data class DemoWalletConfig(
     val paymentCredentialIssuerKeys: Map<String, String> = emptyMap(),
     /** App-provisioned public issuer profiles, loaded at build or test launch. */
     val migrationProfilesJson: String? = null,
+    val historyTestCaPem: String? = null,
 )
 
 object DemoPublicBackendDefaults {

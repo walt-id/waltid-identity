@@ -285,10 +285,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=18740)
     parser.add_argument("--profiles", required=True, type=Path, help="Output public trust profiles for QA builds")
+    parser.add_argument("--wrpac-anchor", type=Path, help="Write the disposable public verifier CA for QA builds")
     options = parser.parse_args()
     server = HTTPServer(("127.0.0.1", options.port), MigrationHandler)
     server.control = False
     server.fixture = MigrationIssuer(f"http://localhost:{server.server_port}")
+    if options.wrpac_anchor:
+        options.wrpac_anchor.write_text(server.fixture.history_verifier.anchor)
     options.profiles.write_bytes(encoded(server.fixture.profiles()))
     print(f"Migration fixture ready at {server.fixture.url}", flush=True)
     server.serve_forever()

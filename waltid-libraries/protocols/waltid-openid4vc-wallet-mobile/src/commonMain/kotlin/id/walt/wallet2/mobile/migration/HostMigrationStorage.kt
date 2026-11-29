@@ -3,6 +3,7 @@ package id.walt.wallet2.mobile.migration
 import id.walt.wallet2.mobile.persistence.*
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.history.*
+import id.walt.wallet2.mobile.history.ProtectedWalletHistory
 import id.walt.wallet2.mobile.history.HistoryAuthentication
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -14,8 +15,8 @@ import kotlinx.serialization.json.jsonPrimitive
 
 internal class HostMigrationStorage(private val records: HostRecords, private val credentials: HostCredentialStore,
     private val auth: HistoryAuthentication,
-) : MigrationStorage, WalletHistoryStore {
-    override val log: WalletHistoryStore get() = this
+) : MigrationStorage, ProtectedWalletHistory {
+    override val log: ProtectedWalletHistory get() = this
     override fun close() = auth.close()
     @Serializable private data class Metadata(val imported: Long, val links: String?, val tag: String)
     private fun meta(seq: String) = WalletRecordKey("history-auth", seq)
@@ -36,15 +37,23 @@ internal class HostMigrationStorage(private val records: HostRecords, private va
         write(meta(seq), Json.encodeToString(Metadata(source, links, auth.tag(row, links))))
     }
 
-    override suspend fun record(event: WalletHistoryEvent) = records.transaction {
-        if (get(purgeKey(event.id)) != null) return@transaction
+    override suspend fun record(event: WalletHistoryEvent) = records.transaction { writeEvent(event) }
+
+    override suspend fun recordPreparedReport(source: HistoryEntry, report: WalletHistoryEvent) = records.transaction {
+        val current = get(historyId(source.id))?.let { row(it) }?.let(auth::decode)
+        check(current == source) { "History changed while preparing the report" }
+        writeEvent(report)
+    }
+
+    private suspend fun HostRecords.Transaction.writeEvent(event: WalletHistoryEvent) {
+        if (get(purgeKey(event.id)) != null) return
         val seq = get(historyId(event.id)) ?: next("history")
         val content = event.portable().toString()
         val links = Json.encodeToString(event.links)
         val prior = row(seq)
         if (prior != null) {
             val entry = auth.decode(prior)
-            if (prior.record == content && links == prior.links) return@transaction
+            if (prior.record == content && links == prior.links) return
             event.requireUpdateOf(entry)
         }
         write(historyId(event.id), seq)

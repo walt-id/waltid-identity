@@ -9,14 +9,14 @@ From the Identity checkout run the following commands. Reserve port 18740 and us
 ```sh
 python3 -m venv /tmp/wallet-migration-venv
 /tmp/wallet-migration-venv/bin/pip install cryptography Pillow
-/tmp/wallet-migration-venv/bin/python waltid-applications/mobile-e2e-fixtures/migration/issuer.py --profiles /tmp/wallet-migration-profiles.json
+/tmp/wallet-migration-venv/bin/python waltid-applications/mobile-e2e-fixtures/migration/issuer.py --profiles /tmp/wallet-migration-profiles.json --wrpac-anchor /tmp/wallet-history-ca.pem
 ```
 
 In another terminal select the test Android emulator in `ANDROID_SERIAL`, forward the fixture, and install the preview debug host. For each iOS project open its `iosApp` scheme in Debug and set the **WALLET_MIGRATION_PROFILES** launch environment variable to the **contents** of the generated public JSON file. The native project consumes the release WalletCore framework.
 
 ```sh
 adb reverse tcp:18740 tcp:18740
-./gradlew -PenableAndroidBuild=true -PwalletMigrationProfilesFile=/tmp/wallet-migration-profiles.json :waltid-applications:waltid-wallet-demo-compose:androidApp:installPreviewDebug
+./gradlew -PenableAndroidBuild=true -PwalletMigrationProfilesFile=/tmp/wallet-migration-profiles.json -PwalletHistoryTestCaFile=/tmp/wallet-history-ca.pem :waltid-applications:waltid-wallet-demo-compose:androidApp:installPreviewDebug
 ./gradlew -PenableIosBuild=true :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:assembleWalletCoreReleaseXCFramework
 ```
 
@@ -31,6 +31,14 @@ Open each URL in the source device's browser and follow **Open credential offer*
 | `http://localhost:18740/service/badge` | Device-bound staff badge |
 
 For a selected restore request, use **Visit issuer**, follow **Open credential offer** to return to ordinary issuance. The host can also accept the service's copied offer through **Credential offer from issuer** and **Review issuer offer**. Complete the normal issuance consent screen. `http://localhost:18740/counts` shows successful issued types in order and verified presentations. To present the restored visitor pass, open `http://localhost:18740/verify`, choose **Present given name**, and approve the request.
+
+## Transaction history and reporting
+
+Use the preview Android build with `-PwalletHistoryTestCaFile=/tmp/wallet-history-ca.pem` alongside the migration profile property. For both debug iOS schemes set the launch environment variable `WALLET_HISTORY_TEST_CA_PEM` to the contents of the public PEM file produced by the same issuer process. The generated CA authenticates this disposable verifier. Each fixture restart requires provisioning the new CA.
+
+1. Open `http://localhost:18740/service/mixed`. Select one PID and one staff badge. The issuer returns the PID immediately and defers the badge. Restart the wallet, open the Home clock and open the issuance entry. Following **View pending issuance** leaves the counters at `/counts` unchanged. After the displayed retry interval, explicitly finish in Pending and check that both exact saved cards appear on the original entry.
+2. Get the signed request with `curl -fsS http://localhost:18740/history/presentation`. Open the returned `request` URL in the wallet. Withhold birth date. The independent verifier decodes given name, family name and the age-over-18 proof. Compare the `fields` response at `/history/result/{state}` with the wallet’s sharing detail. The verified organization is **Synthetic History Verifier**, **NTRAT-QA-1166**, Austria. Repeat with `/history/mismatched-client` and check unavailable identity.
+3. Prepare a report and review its excerpt. Cancel sharing once, then use an explicitly chosen local destination. Export the publicly enrolled receipt key separately and run `node scripts/e2e/verify-wallet-receipt.mjs trusted-public.jwk receipt.jws`. A modified signature or different trusted key fails. Export the encrypted log with history selected, purge the original and check the next export and the reopened wallet.
 
 ## Automated wallet journey
 

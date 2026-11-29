@@ -46,7 +46,7 @@ internal fun openPersistentWallet(
     deleteLocalPersistence: suspend () -> Unit,
 ): Wallet {
     return Wallet(
-        scaAuthorizer = NativeScaPresentationAuthorizer(keyProvider),
+        scaAuthorizer = NativeScaPresentationAuthorizer(keyProvider, migration.log),
         walletId = config.walletId,
         createSigningIdentityManager = { lifecycle, onActive ->
             SigningIdentityManager(

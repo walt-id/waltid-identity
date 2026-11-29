@@ -18,6 +18,8 @@ import org.jetbrains.compose.resources.painterResource
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import id.walt.walletdemo.compose.logic.WalletDemoUiState
@@ -66,8 +68,8 @@ internal fun WalletHeader(
                 }
             }
             onHistory?.let { open ->
-                WalletHeaderButton(open, Modifier.testTag("wallet.transactionHistory")) {
-                    Icon(painterResource(Res.drawable.settings_history), "Transaction history")
+                WalletHeaderButton(open, Modifier.testTag("wallet.transactionHistory").semantics { contentDescription = "Transaction history" }) {
+                    Icon(painterResource(Res.drawable.settings_history), contentDescription = null)
                 }
             }
             onSettings?.let { settings ->

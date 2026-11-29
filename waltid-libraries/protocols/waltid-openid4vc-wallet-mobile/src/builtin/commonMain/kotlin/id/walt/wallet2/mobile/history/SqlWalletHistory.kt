@@ -10,7 +10,7 @@ internal class SqlWalletHistory(
     private val queries: WalletPersistenceQueries,
     walletId: String,
     databaseKey: ByteArray,
-) : WalletHistoryStore {
+) : ProtectedWalletHistory {
     private val auth = HistoryAuthentication(walletId, databaseKey)
     private fun row(id: String) = queries.walletHistoryEntry(id, ::Row).executeAsOneOrNull()
     fun close() = auth.close()
@@ -30,8 +30,15 @@ internal class SqlWalletHistory(
         }
     }
 
-    override suspend fun record(event: WalletHistoryEvent) = queries.transaction {
-        if (queries.walletHistoryWasPurged(auth.mac("purged", event.id)).executeAsOne()) return@transaction
+    override suspend fun record(event: WalletHistoryEvent) = queries.transaction { writeEvent(event) }
+
+    override suspend fun recordPreparedReport(source: HistoryEntry, report: WalletHistoryEvent) = queries.transaction {
+        check(row(source.id)?.let(auth::decode) == source) { "History changed while preparing the report" }
+        writeEvent(report)
+    }
+
+    private fun writeEvent(event: WalletHistoryEvent) {
+        if (queries.walletHistoryWasPurged(auth.mac("purged", event.id)).executeAsOne()) return
         val existing = row(event.id)
         val data = event.portable().toString()
         val links = Json.encodeToString(HistoryLinks.serializer(), event.links)
@@ -39,7 +46,7 @@ internal class SqlWalletHistory(
             queries.appendMigrationHistory(event.id, data, 0)
         } else {
             val prior = auth.decode(existing)
-            if (existing.record == data && existing.links == links) return@transaction
+            if (existing.record == data && existing.links == links) return
             event.requireUpdateOf(prior)
             queries.updateLocalWalletHistory(data, event.id)
         }

@@ -8,7 +8,7 @@ import kotlin.test.*
 import kotlin.time.Instant
 
 /** Run unchanged against SQLCipher, the host adapter, and independently reopened connections. */
-internal suspend fun historyStoreConformance(open: suspend () -> WalletHistoryStore, unrelated: WalletHistoryStore) {
+internal suspend fun historyStoreConformance(open: suspend () -> ProtectedWalletHistory, unrelated: ProtectedWalletHistory) {
     val store = open()
     val moment = Instant.parse("2026-01-02T10:11:12Z")
     val deleted = WalletHistoryEvent("synthetic-deletion", moment, "CredentialDeletion", HistoryFacts(HistoryOutcome.Completed))
@@ -38,6 +38,10 @@ internal suspend fun historyStoreConformance(open: suspend () -> WalletHistorySt
     assertTrue(reopened.details().reportable)
     assertFalse(store.purge("unknown-event"))
     assertTrue(store.purge(declined.id))
+    val report = WalletHistoryEvent(type = "DPAReport", facts = HistoryFacts(HistoryOutcome.Prepared),
+        links = HistoryLinks(relatedId = declined.id))
+    assertFails { store.recordPreparedReport(reopened, report) }
+    assertNull(open().get(report.id))
     store.record(declined)
     assertNull(open().get(declined.id))
     assertNull(unrelated.get(deleted.id))

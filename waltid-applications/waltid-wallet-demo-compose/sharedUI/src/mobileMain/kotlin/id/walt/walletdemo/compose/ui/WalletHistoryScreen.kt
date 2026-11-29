@@ -1,6 +1,12 @@
 package id.walt.walletdemo.compose.ui
 
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import id.walt.wallet2.history.*
@@ -146,18 +153,29 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         }
     }
     if (initialEntry != null && route.isEmpty()) LaunchedEffect(Unit) { close() }
-    if (visible != null) WalletReviewHost(!busy, { if (initialEntry != null) close() else route = emptyList(); receipt = null }) {
-        SystemBackHandler(true) { if (!busy) back() }
-        val backGesture = if (hasSystemBackNavigation || busy) Modifier else Modifier.pointerInput(visible) {
-            var fromEdge = false
-            var distance = 0f
-            detectHorizontalDragGestures(
-                onDragStart = { start -> fromEdge = start.x < 40.dp.toPx(); distance = 0f },
-                onHorizontalDrag = { _, delta -> if (fromEdge) distance += delta },
-                onDragEnd = { if (fromEdge && distance >= 72.dp.toPx() && route.lastOrNull() == visible) back() },
-            )
+    if (visible != null) WalletReviewHost(!busy, { if (initialEntry != null) close() else route = emptyList(); receipt = null },
+        dismissOnBackPress = route.size <= 1) {
+        val popVisiblePage = { if (route.lastOrNull() == visible) back() }
+        NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = !busy, onBackCompleted = popVisiblePage)
+        // The UIKit sheet is a separate Compose window and does not forward its edge pan
+        // to the presenting controller. Consume only a positive drag starting at its edge.
+        val edgeBack = if (hasSystemBackNavigation || busy) Modifier else Modifier.pointerInput(visible) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (down.position.x > 32.dp.toPx()) return@awaitEachGesture
+                var distance = 0f
+                val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, delta ->
+                    if (delta > 0f) { distance = delta; change.consume() }
+                } ?: return@awaitEachGesture
+                val released = horizontalDrag(start.id) { change ->
+                    distance += change.positionChange().x
+                    change.consume()
+                }
+                if (released && distance >= 54.dp.toPx()) popVisiblePage()
+            }
         }
-        Column(Modifier.fillMaxWidth().then(backGesture).padding(16.dp)) {
+        Column(Modifier.fillMaxWidth().then(edgeBack)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).padding(16.dp)) {
             TextButton({ back() }, Modifier.testTag("history.back"), enabled = !busy) { Text("Back") }
             pages.SaveableStateProvider(visible) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),

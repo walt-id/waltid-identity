@@ -17,7 +17,7 @@ internal data class SelectedMigrationItem(val row: MigrationItemRecord, val cred
 
 /** Commit boundaries for changes to the inventory the user actually reviewed. */
 internal interface MigrationStorage {
-    val log: id.walt.wallet2.history.WalletHistoryStore
+    val log: id.walt.wallet2.mobile.history.ProtectedWalletHistory
     fun close()
     suspend fun revision(): MigrationRevision
     suspend fun checkCredentialBudget(maxCount: Int, maxBytes: Int)

@@ -3,6 +3,27 @@ import XCTest
 /// Runs against the coordinated Enterprise mobile fixture, using the real wallet and issuer.
 @MainActor
 final class BatchIssuanceE2ETests: XCTestCase {
+    func testHistoryClockWithLargeTextAndNoCredentials() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: ["WALLET_ID": "empty-history-\(UUID().uuidString)",
+                                "ATTESTATION_BASE_URL": "", "TRANSACTION_DATA_PROFILES_URL": ""])
+        XCTAssertEqual(ui.waitUntilWalletReady(timeout: 60), "Wallet ready")
+        let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "wallet.credentialCard."))
+        XCTAssertEqual(cards.count, 0)
+        let clock = app.buttons["wallet.transactionHistory"]
+        let settings = app.buttons["wallet.settingsButton"]
+        let nearby = app.buttons["wallet.proximityStartButton"]
+        XCTAssertTrue(clock.isHittable && settings.isHittable && nearby.isHittable, app.debugDescription)
+        XCTAssertEqual(clock.label, "Transaction history")
+        XCTAssertLessThanOrEqual(nearby.frame.maxX, clock.frame.minX + 1)
+        XCTAssertLessThanOrEqual(clock.frame.maxX, settings.frame.minX + 1)
+        attachScreenshot(app, name: "Empty wallet Home at accessibility text size")
+        clock.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["history.filter"].firstMatch.waitForExistence(timeout: 10))
+    }
+
     func testExplicitCopiesSurviveRelaunch() async throws {
         continueAfterFailure = false
         guard let fixtureURL = ProcessInfo.processInfo.environment["ENTERPRISE_MOBILE_FIXTURE_BASE_URL"] else {
@@ -64,6 +85,12 @@ final class BatchIssuanceE2ETests: XCTestCase {
         event.tap()
         XCTAssertTrue(app.descendants(matching: .any)["history.details"].firstMatch.waitForExistence(timeout: 10))
         attachScreenshot(app, name: "Retained issuance detail")
+        func swipeBackInSheet() {
+            // The moving sheet exports its layout frame before its bottom anchor is applied.
+            // Start inside the visible surface, above the home indicator, in screen coordinates.
+            let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.015, dy: 0.85))
+            edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.85)))
+        }
         for identifier in storedIDs.sorted() {
             let cardID = String(identifier.dropFirst("wallet.credentialCard.".count))
             let card = app.descendants(matching: .any)["history.card." + cardID].firstMatch
@@ -73,7 +100,7 @@ final class BatchIssuanceE2ETests: XCTestCase {
                     if element.exists, element.isHittable, viewport.contains(element.frame) { return }
                     let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
                     let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-                    start.press(forDuration: 0.1, thenDragTo: end)
+                    start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
                 }
                 XCTAssertTrue(element.exists && element.isHittable, app.debugDescription)
             }
@@ -81,20 +108,26 @@ final class BatchIssuanceE2ETests: XCTestCase {
             card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let current = app.descendants(matching: .any)["history.credential." + cardID].firstMatch
             XCTAssertTrue(current.waitForExistence(timeout: 10), app.debugDescription)
+            let claims = app.buttons["wallet.claimGroup.Credential_data"]
+            if claims.exists && claims.value as? String == "Expanded" {
+                scrollTo(claims)
+                claims.tap()
+                let collapsed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Collapsed"), object: claims)
+                XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed, app.debugDescription)
+            }
             let technical = app.descendants(matching: .any)["credential-technical-details"].firstMatch
             scrollTo(technical)
             technical.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let technicalPage = app.staticTexts["history.technical." + cardID]
             XCTAssertTrue(technicalPage.waitForExistence(timeout: 10), app.debugDescription)
-            let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5))
-            edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+            swipeBackInSheet()
             XCTAssertTrue(current.waitForExistence(timeout: 10), app.debugDescription)
-            scrollTo(technical)
-            app.descendants(matching: .any)["history.back"].firstMatch.tap()
-            scrollTo(card)
+            swipeBackInSheet()
+            XCTAssertTrue(app.descendants(matching: .any)["history.details"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+            XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
         }
-        app.descendants(matching: .any)["history.back"].firstMatch.tap()
-        XCTAssertTrue(app.descendants(matching: .any)[original].firstMatch.waitForExistence(timeout: 10))
+        swipeBackInSheet()
+        XCTAssertTrue(app.descendants(matching: .any)[original].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
         app.descendants(matching: .any)["history.close"].firstMatch.tap()
         XCTAssertTrue(app.buttons["wallet.transactionHistory"].waitForExistence(timeout: 10))
     }

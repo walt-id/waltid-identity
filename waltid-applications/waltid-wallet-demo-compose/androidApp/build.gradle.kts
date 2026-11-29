@@ -49,6 +49,7 @@ android {
         buildConfigField("String", "ATTESTATION_BEARER_TOKEN", "\"${providers.gradleProperty("attestation.bearerToken").getOrElse("")}\"")
         buildConfigField("String", "ATTESTATION_HOST_HEADER", "\"${providers.gradleProperty("attestation.hostHeader").getOrElse("")}\"")
         buildConfigField("String", "TRANSACTION_DATA_PROFILES_URL", "\"${providers.gradleProperty("transactionDataProfiles.url").getOrElse(publicDemoTransactionDataProfilesUrl)}\"")
+        buildConfigField("String", "HISTORY_TEST_CA_BASE64", "\"\"")
         buildConfigField("String", "MIGRATION_PROFILES_BASE64", "\"\"")
         buildConfigField("boolean", "ITB_PAYMENT_TRUST", "false")
         buildConfigField("String", "WALLET_SIGNING_PROTECTION_MODE", "\"$walletSigningProtectionMode\"")
@@ -106,6 +107,10 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
         val contents = providers.fileContents(rootProject.layout.projectDirectory.file(path)).asBytes.get()
         val encoded = Base64.getEncoder().encodeToString(contents)
         fields.put("MIGRATION_PROFILES_BASE64", BuildConfigField("String", "\"" + encoded + "\"", null))
+    }
+    providers.gradleProperty("walletHistoryTestCaFile").orNull?.let { path ->
+        val pem = providers.fileContents(rootProject.layout.projectDirectory.file(path)).asBytes.get()
+        fields.put("HISTORY_TEST_CA_BASE64", BuildConfigField("String", "\"" + Base64.getEncoder().encodeToString(pem) + "\"", null))
     }
     if (providers.gradleProperty("itbDemoPaymentTrust").orNull == "true") {
         fields.put("ITB_PAYMENT_TRUST", BuildConfigField("boolean", "true", null))
