@@ -1,7 +1,10 @@
 {
   "date": "2026-11-29",
-  "base": "528ff6d5cb4816a2e03990676efe927f2997eb49",
-  "implementationRevision": "d019bc446d8ea8966a98ec02dd4a065aa11ccb6f",
+  "base": "5ecf6223de3b961b48966e63e6da5bd82fb92fed",
+  "implementationRevision": "4d473ebb527833645a79bb6d263bf158e8a50530",
+  "androidBuildRevision": "d019bc446d8ea8966a98ec02dd4a065aa11ccb6f",
+  "androidInputsUnchangedSinceMeasurement": true,
+  "parentIntegration": "Swift migration documentation updated; new iOS archives, app restarts, imports, extensions and upgrade exercised.",
   "consumerInputs": {
     "iosRelease": "5c62e2cc6d5f10db88dfc9550a134b332f00dc7774cf308da05dca9a2aff799a",
     "androidRelease": "c930402ae61cd58a52948b8acef5363d76fc2613c3e47f08dba9b78f5f5d194b",
@@ -171,7 +174,7 @@
       "archiveBinaries": {
         "PersistenceConsumer.app": {
           "bytes": 273136,
-          "sha256": "f8c6e6cd95d652edb8000d69dc78736043953675ef2a451857585c7d0200fbe6",
+          "sha256": "5515c809403618904192eeceb7f1314a9275388ff7cfab5d77c742ba896c7aa3",
           "symbols": [],
           "sqlcipherLoads": []
         },
@@ -183,13 +186,13 @@
         },
         "PersistenceConsumer.app/Frameworks/WalletSDKShared.framework": {
           "bytes": 48852048,
-          "sha256": "cbaefaf892f95519575a326209d8198b556305b094a7b5dfabc0651e76b70fd7",
+          "sha256": "6d53bef5ae52b41d4bf5c949de88dfc5319babce0ecddd5b4e12c8c0c9179272",
           "symbols": [],
           "sqlcipherLoads": []
         },
         "PersistenceConsumer.app/PlugIns/PersistenceAction.appex": {
           "bytes": 112040,
-          "sha256": "bb04f028a6f1a095fa644cb185124ab4d08d3de4a237cbdecf472553a696c3cb",
+          "sha256": "fc1e495edff40f781a23b53e22a645b809543c27b1779b4ec4de59b4e856d40e",
           "symbols": [],
           "sqlcipherLoads": []
         }
@@ -204,7 +207,7 @@
           "sqlcipherSymbols": []
         }
       },
-      "simulatorExecutableSHA256": "f1ab56aaab0706885f850739815b66169a93f46f6e3cbf23dcbe911a1af3cca7",
+      "simulatorExecutableSHA256": "8fa5cbee107dc503c8e3c1c9648f7f97f1b20ff1d1ccb9166837ea884fc98e1e",
       "operations": [
         "Erased",
         "Received 1",
@@ -271,7 +274,7 @@
       "archiveBinaries": {
         "PersistenceConsumer.app": {
           "bytes": 197384,
-          "sha256": "708d4b3e3bac2f9b3a1118ec9942a267d286ade5dbcb2a558fed1b2a455df58f",
+          "sha256": "98a0ec1c529a9be19a729d0d5318a19c1f279b41292b499d9b1a29e623db8d83",
           "symbols": [],
           "sqlcipherLoads": []
         },
@@ -313,7 +316,7 @@
         },
         "PersistenceConsumer.app/Frameworks/WalletSDKShared.framework": {
           "bytes": 50007400,
-          "sha256": "e03bbc9e0ee2db29aeb0d4fb713167f71fad528f81fddffd2b5f44e8b9049979",
+          "sha256": "cc3788f81ebaec35b8bf72f631c3d5b516f5d03d419cc12e23e4a038d9d475fc",
           "symbols": [],
           "sqlcipherLoads": [
             "@rpath/SQLCipher.framework/SQLCipher"
@@ -321,7 +324,7 @@
         },
         "PersistenceConsumer.app/PlugIns/PersistenceAction.appex": {
           "bytes": 72832,
-          "sha256": "ae4dace53f6478e6515a4617f8e2f2a6099c07a514da6c815d824356eaaa540b",
+          "sha256": "52272be5cc784bece76ba7c3e43e5ccc81329f43729e0cbc1df0190ad78b72e1",
           "symbols": [],
           "sqlcipherLoads": []
         }
@@ -336,7 +339,7 @@
           "sqlcipherSymbols": []
         }
       },
-      "simulatorExecutableSHA256": "ab78350e33798f5b4afa5fd05f7e33036660916538ae637e04aa22f37d3f300d",
+      "simulatorExecutableSHA256": "d908d8999fef20c5ff7b14d8835750e9d9ea6999ebc16a2e92f691c26ad8aced",
       "operations": [
         "Erased",
         "Received 1",
@@ -412,10 +415,10 @@
       "originalDatabaseBytesPreservedBeforeOpen": true,
       "protectedWitnessPreserved": true,
       "simulatorReassignedContainerDirectory": true,
-      "seedDatabaseSHA256": "f4693599a22e036111a67c0d4e06ec2d9a767bb18b590847e6202c124721af38",
+      "seedDatabaseSHA256": "b618cc44e11cae44e8672650d0575741d6f4937728db02563fe5ca4fc4db2904",
       "executableSHA256": {
-        "seed": "e96ceb151e271c2ef293cd6477edd46ab56611846b332a8ab3dfc6c63b82866a",
-        "verify": "8f214c7055725b060a40d1876a13885f6d9a7920a7e2241984cead92a7c6211c"
+        "seed": "24428b66e6147331d6d99ba1bdaac29005fd60eda8d62222007cbdfebf919519",
+        "verify": "469342a6c478f45520565f73ad02c2138a5a5a891b996b5ca9c0f0d73e275973"
       },
       "verified": [
         "DID",

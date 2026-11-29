@@ -1,5 +1,5 @@
 # ``MigrationItem/init(from:)``
 
-Decodes the reviewed credential entry using its portable representation.
+Decodes the identity, issuer and action of a reviewed credential entry.
 
-- Parameter decoder: Decoder positioned at the reviewed credential entry.
+- Parameter decoder: Decoder positioned at the entry supplied by the wallet.
