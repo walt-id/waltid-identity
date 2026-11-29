@@ -30,6 +30,8 @@ struct WalletMigrationView: View {
     let onboarding: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    private enum PassphraseField { case passphrase, confirmation }
+    @FocusState private var focusedField: PassphraseField?
     @State private var wallet: Wallet?
     @State private var source: URL?
     @State private var testDocument: URL?
@@ -67,12 +69,8 @@ struct WalletMigrationView: View {
                     if export.historyStartsAfterUpgrade { Text("History starts after the wallet upgrade.") }
                 }
                 Section {
-                    SecureField("Passphrase", text: $passphrase)
-                        .textContentType(.newPassword).frame(minHeight: 44)
-                        .accessibilityLabel("Passphrase").accessibilityIdentifier("wallet.migrationPassword")
-                    SecureField("Confirm passphrase", text: $confirmation)
-                        .textContentType(.newPassword).frame(minHeight: 44)
-                        .accessibilityLabel("Confirm passphrase").accessibilityIdentifier("wallet.migrationConfirmation")
+                    passwordInput(.passphrase, creating: true)
+                    passwordInput(.confirmation, creating: true)
                     if !confirmation.isEmpty && confirmation != passphrase { Text("Enter the same passphrase in both fields.").foregroundStyle(.red) }
                     Button("Save encrypted file") { run { try await stage(export) } }
                         .disabled(passphrase.isEmpty || passphrase != confirmation)
@@ -92,9 +90,7 @@ struct WalletMigrationView: View {
                 }
             } else if let source {
                 Section {
-                    SecureField("Passphrase", text: $passphrase)
-                        .textContentType(.password).frame(minHeight: 44)
-                        .accessibilityLabel("Passphrase").accessibilityIdentifier("wallet.migrationPassword")
+                    passwordInput(.passphrase, creating: false)
                     Button("Unlock file") { run {
                         guard let wallet else { return }
                         let access = source.startAccessingSecurityScopedResource()
@@ -141,6 +137,19 @@ struct WalletMigrationView: View {
             if let testDocument { try? FileManager.default.removeItem(at: testDocument) }
             if let review { Task { await review.discard() } }
         }
+    }
+
+    private func passwordInput(_ field: PassphraseField, creating: Bool) -> some View {
+        let confirming = field == .confirmation
+        let label: LocalizedStringKey = confirming ? "Confirm passphrase" : "Passphrase"
+        return SecureField(label, text: confirming ? $confirmation : $passphrase)
+            .textContentType(creating ? .newPassword : .password)
+            .focused($focusedField, equals: field)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .onTapGesture { focusedField = field }
+            .accessibilityLabel(label)
+            .accessibilityIdentifier(confirming ? "wallet.migrationConfirmation" : "wallet.migrationPassword")
     }
 
     @ViewBuilder private var nextStep: some View {
