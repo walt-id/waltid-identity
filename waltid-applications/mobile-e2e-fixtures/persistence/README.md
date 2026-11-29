@@ -31,7 +31,7 @@ Each output directory contains the resolution log, download inventory and `inspe
 Start the controlled issuer in a separate terminal. The profile file contains the fixture's public trust configuration.
 
 ```sh
-python3 "$QA/../migration/issuer.py" --port 18760 --profiles "$OUT/release-profiles.json"
+python3 "$QA/../migration/issuer.py" --port 18760 --profiles "$OUT/release-profiles.json" --wrpac-anchor "$OUT/receipt-test-ca.pem"
 ```
 
 ```sh
@@ -46,9 +46,12 @@ The driver force-stops the application with its wallet open after issuance, veri
 
 ```sh
 for mode in host builtin; do
-  python3 "$QA/exercise-ios.py" "$mode" --simulator "$SIMULATOR_UDID" --release "$OUT/ios-$mode"
+  python3 "$QA/exercise-ios.py" "$mode" --simulator "$SIMULATOR_UDID" --release "$OUT/ios-$mode" \
+    --history --wrpac-anchor "$OUT/receipt-test-ca.pem"
 done
 ```
+
+The optional `--history` journey provisions the fixture’s public WRPAC anchor and withholds date of birth. The release consumer checks the claims decoded by the verifier, reopens its offline record, verifies the receipt with CryptoKit and its independently enrolled public key, records a cancelled handoff and purges the selected entry. Further launches confirm erasure and inspect an unauthenticated request. The executable and results for each storage distribution are recorded in `journey.json`.
 
 The Swift driver installs the release app, terminates it after each operation and checks one accepted presentation. The host configuration also exercises async reads and writes, cancellation, a thrown locked-store error, conditional rollback and wallet-scoped erasure. On either release app, tap **Share** and choose **Wallet storage check**. Expect **Sharing checked** after the action extension opens the same identity and observes the foreground grant policy. The generated Xcode scheme includes `SharingUITests` for this check. To inspect optional key recovery and custody products in the same app and extension, repeat the host archive with `release-ios.py host --with-adapters` in another empty output directory.
 
