@@ -327,10 +327,16 @@ class WalletMigrationJourneyTest {
         val auditRequest = get("/history/presentation").jsonObject
         val reviewRequest = assertIs<PresentationPreviewResult.Ready>(
             destination.previewPresentation(auditRequest.getValue("request").jsonPrimitive.content)).preview
+        val reviewId = reviewRequest.previewHandle.historyEntryId
+        val beforeConsent = assertNotNull(destination.historyEntry(reviewId))
+        assertEquals(HistoryOutcome.Pending, beforeConsent.facts?.outcome)
+        assertTrue(beforeConsent.facts?.disclosed.orEmpty().isEmpty())
         val auditApproval = destination.reviewPresentation(reviewRequest.previewHandle,
             PresentationSelection(listOf(reviewRequest.credentialOptions.single().selection), disclosures = emptyList()))
         assertIs<PresentationResult.Transmitted.Succeeded>(destination.submitPresentation(auditApproval))
         val auditEntry = destination.historyPage("Presentation").entries.first()
+        assertEquals(reviewId, auditEntry.id)
+        assertEquals(beforeConsent.time, auditEntry.time)
         val facts = assertNotNull(auditEntry.facts)
         val received = get("/history/result/" + auditRequest.getValue("state").jsonPrimitive.content)
             .jsonObject.getValue("fields").jsonArray.map { it.jsonPrimitive.content }.toSet()

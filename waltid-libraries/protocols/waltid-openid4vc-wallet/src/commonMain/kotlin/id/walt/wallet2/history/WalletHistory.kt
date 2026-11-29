@@ -52,6 +52,7 @@ data class HistoryFacts(
     val notification: HistoryNotification? = null,
     val operation: String? = null,
     val protection: String? = null,
+    val trustedReaderNames: List<String> = emptyList(),
     val issuer: String? = null,
     val issuerMetadataSigned: Boolean? = null,
     val offered: List<String> = emptyList(),

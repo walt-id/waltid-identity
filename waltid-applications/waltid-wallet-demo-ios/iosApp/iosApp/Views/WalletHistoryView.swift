@@ -64,6 +64,27 @@ struct WalletHistoryView: View {
     }
 }
 
+struct ActiveRequestHistory: View {
+    @ObservedObject var viewModel: WalletViewModel
+    let id: String
+    let close: () -> Void
+    @State private var wallet: Wallet?
+    @State private var failed = false
+
+    var body: some View {
+        WalletNavigationContainer {
+            if let wallet {
+                HistoryEventScreen(wallet: wallet, viewModel: viewModel, id: id, visited: [id],
+                                   removed: { _ in close() }, close: close, activeRequest: true)
+            } else if failed {
+                Text("Transaction history is unavailable.").toolbar { Button("Close", action: close) }
+            } else { ProgressView() }
+        }.task {
+            do { wallet = try await viewModel.migrationWallet() } catch { failed = true }
+        }
+    }
+}
+
 private struct HistoryEventScreen: View {
     let wallet: Wallet
     @ObservedObject var viewModel: WalletViewModel
@@ -71,6 +92,7 @@ private struct HistoryEventScreen: View {
     let visited: Set<String>
     let removed: (String) -> Void
     let close: () -> Void
+    var activeRequest = false
     @State private var record: WalletHistoryDetail?
     @State private var receipt: WalletTransactionReceipt?
     @State private var confirm = false
@@ -112,7 +134,7 @@ private struct HistoryEventScreen: View {
                             sharing = true
                         } }
                     } else {
-                        Button("Report this request") { act { receipt = try await wallet.prepareHistoryReport(id: id) } }
+                        Button(activeRequest ? "Prepare signed receipt" : "Report this request") { act { receipt = try await wallet.prepareHistoryReport(id: id) } }
                     }
                 }
                 Button("Delete entry", role: .destructive) { confirm = true }

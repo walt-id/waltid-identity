@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.ui
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import id.walt.wallet2.history.*
@@ -27,14 +29,14 @@ import kotlinx.coroutines.launch
 internal expect fun rememberReceiptShare(): (String, onCancel: () -> Unit) -> Unit
 
 @Composable
-internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<WalletDemoCredential>, close: () -> Unit) {
+internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<WalletDemoCredential>, close: () -> Unit, initialEntry: String? = null) {
     var wallet by remember { mutableStateOf<Wallet?>(null) }
     var type by rememberSaveable { mutableStateOf<String?>(null) }
     var loaded by rememberSaveable(type) { mutableIntStateOf(1) }
     var refresh by remember { mutableIntStateOf(0) }
     var rows by remember(type) { mutableStateOf(emptyList<HistoryEntry>()) }
     var next by remember(type) { mutableStateOf<String?>(null) }
-    var route by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var route by rememberSaveable(initialEntry) { mutableStateOf(listOfNotNull(initialEntry?.let { "event:" + it })) }
     var entry by remember { mutableStateOf<HistoryEntry?>(null) }
     var receipt by remember { mutableStateOf<WalletReceipt?>(null) }
     var pending by remember { mutableStateOf<String?>(null) }
@@ -49,7 +51,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
     val selected = route.lastOrNull { it.startsWith("event:") }?.removePrefix("event:")
     val visible = route.lastOrNull()
     fun back() {
-        if (route.isEmpty()) close() else { route = route.dropLast(1); receipt = null }
+        if (route.isEmpty() || initialEntry != null && route.size == 1) close() else { route = route.dropLast(1); receipt = null }
     }
     fun push(target: String) { if (target !in route) { route = route + target; error = null } }
     fun action(block: suspend () -> Unit) {
@@ -66,6 +68,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         catch (_: Exception) { error = "Unlock this wallet to read its history." }
     }
     LaunchedEffect(wallet, type, refresh) {
+        if (initialEntry != null) return@LaunchedEffect
         val current = wallet ?: return@LaunchedEffect
         try {
             var cursor: String? = null
@@ -83,7 +86,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
     }
     LaunchedEffect(wallet, route, credentials) {
         val current = wallet ?: return@LaunchedEffect
-        entry = null
+        if (entry?.id != selected) entry = null
         pending = null
         if (selected == null) return@LaunchedEffect
         try {
@@ -111,7 +114,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         catch (_: Exception) { error = "Transaction details are unavailable." }
     }
     SystemBackHandler(route.isEmpty()) { back() }
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+    if (initialEntry == null) Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         WalletScreenHeader("Transaction history", leading = { WalletHeaderButton(close, Modifier.testTag("history.close")) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to wallet")
         } })
@@ -139,58 +142,72 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
             } }, enabled = !busy) { Text("Load more") } }
         }
     }
-    if (visible != null) WalletReviewHost(!busy, { route = emptyList(); receipt = null }) {
+    if (initialEntry != null && route.isEmpty()) LaunchedEffect(Unit) { close() }
+    if (visible != null) WalletReviewHost(!busy, { if (initialEntry != null) close() else route = emptyList(); receipt = null }) {
         SystemBackHandler(true) { if (!busy) back() }
-        pages.SaveableStateProvider(visible) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton({ back() }, Modifier.testTag("history.back"), enabled = !busy) { Text("Back") }
-                error?.let { Text(it) }
-                val item = entry
-                when {
-                    visible == "receipt" -> receipt?.let { signed ->
-                        Text("Review signed receipt", style = MaterialTheme.typography.titleLarge)
-                        item?.details()?.rows?.forEach { ListItem({ Text(it.label) }, supportingContent = { Text(it.value) }) }
-                        TextButton({ action {
-                            val id = requireNotNull(signed.reportId)
-                            val current = requireNotNull(wallet)
-                            current.recordReportHandoff(id, false)
-                            share(signed.jws) { scope.launch { current.recordReportHandoff(id, true) } }
-                        } }, enabled = !busy) { Text("Share signed receipt") }
-                    }
-                    visible.startsWith("card:") || visible.startsWith("technical:") -> {
-                        val id = visible.substringAfter(':')
-                        val card = credentials.firstOrNull { it.id == id }
-                        if (card != null && item?.links?.credentialIds?.contains(id) == true) {
-                            val details = remember(card) { card.toCredentialDetails() }
-                            if (visible.startsWith("technical:")) CredentialTechnicalInformation(details)
-                            else CredentialDetailsBody(details, { push("technical:" + id) })
+        val backGesture = if (hasSystemBackNavigation || busy) Modifier else Modifier.pointerInput(visible) {
+            var fromEdge = false
+            var distance = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { start -> fromEdge = start.x < 40.dp.toPx(); distance = 0f },
+                onHorizontalDrag = { _, delta -> if (fromEdge) distance += delta },
+                onDragEnd = { if (fromEdge && distance >= 72.dp.toPx()) back() },
+            )
+        }
+        Column(Modifier.fillMaxWidth().then(backGesture).padding(16.dp)) {
+            TextButton({ back() }, Modifier.testTag("history.back"), enabled = !busy) { Text("Back") }
+            pages.SaveableStateProvider(visible) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    error?.let { Text(it) }
+                    val item = entry
+                    when {
+                        visible == "receipt" -> receipt?.let { signed ->
+                            Text("Review signed receipt", style = MaterialTheme.typography.titleLarge)
+                            item?.details()?.rows?.forEach { ListItem({ Text(it.label) }, supportingContent = { Text(it.value) }) }
+                            TextButton({ action {
+                                val id = requireNotNull(signed.reportId)
+                                val current = requireNotNull(wallet)
+                                current.recordReportHandoff(id, false)
+                                share(signed.jws) { scope.launch { current.recordReportHandoff(id, true) } }
+                            } }, enabled = !busy) { Text("Share signed receipt") }
                         }
-                    }
-                    visible.startsWith("pending:") -> pending?.let {
-                        Text("Pending issuance", style = MaterialTheme.typography.titleLarge)
-                        Text(it)
-                    }
-                    item != null -> {
-                        val detail = item.details()
-                        Text(detail.title, Modifier.testTag("history.details"), style = MaterialTheme.typography.titleLarge)
-                        WalletSection { detail.rows.forEach { fact -> ListItem({ Text(fact.label) }, supportingContent = { Text(fact.value) }) } }
-                        item.links.credentialIds.forEach { id ->
-                            if (credentials.any { it.id == id }) WalletNavigationRow("View current credential", { push("card:" + id) }, Modifier.testTag("history.card." + id))
-                            else Text("Original credential unavailable")
+                        visible.startsWith("card:") || visible.startsWith("technical:") -> {
+                            val id = visible.substringAfter(':')
+                            val card = credentials.firstOrNull { it.id == id }
+                            if (card != null && item?.links?.credentialIds?.contains(id) == true) {
+                                val details = remember(card) { card.toCredentialDetails() }
+                                if (visible.startsWith("technical:")) CredentialTechnicalInformation(details)
+                                else Column(Modifier.testTag("history.credential." + id)) {
+                                    CredentialDetailsBody(details, { push("technical:" + id) })
+                                }
+                            }
                         }
-                        (item.links.pendingIds + listOfNotNull(item.links.pendingId)).distinct().forEach { id ->
-                            WalletNavigationRow("View pending issuance", { push("pending:" + id) }, Modifier.testTag("history.pending." + id))
+                        visible.startsWith("pending:") -> pending?.let {
+                            Text("Pending issuance", style = MaterialTheme.typography.titleLarge)
+                            Text(it)
                         }
-                        item.links.relatedId?.takeIf { "event:" + it !in route }?.let { id ->
-                            WalletNavigationRow("View related transaction", { push("event:" + id) })
+                        item != null -> {
+                            val detail = item.details()
+                            Text(detail.title, Modifier.testTag("history.details"), style = MaterialTheme.typography.titleLarge)
+                            item.links.credentialIds.forEachIndexed { index, id ->
+                                if (credentials.any { it.id == id }) WalletNavigationRow(if (item.links.credentialIds.size > 1) "View current credential · copy ${index + 1}" else "View current credential", { push("card:" + id) }, Modifier.testTag("history.card." + id))
+                                else Text("Original credential unavailable")
+                            }
+                            WalletSection { detail.rows.forEach { fact -> ListItem({ Text(fact.label) }, supportingContent = { Text(fact.value) }) } }
+                            (item.links.pendingIds + listOfNotNull(item.links.pendingId)).distinct().forEach { id ->
+                                WalletNavigationRow("View pending issuance", { push("pending:" + id) }, Modifier.testTag("history.pending." + id))
+                            }
+                            item.links.relatedId?.takeIf { "event:" + it !in route }?.let { id ->
+                                WalletNavigationRow("View related transaction", { push("event:" + id) })
+                            }
+                            if (detail.reportable) TextButton({ action {
+                                receipt = requireNotNull(wallet).prepareHistoryReport(item.id)
+                                push("receipt")
+                                refresh++
+                            } }, enabled = !busy) { Text(if (initialEntry != null) "Prepare signed receipt" else "Report this request") }
+                            TextButton({ confirmPurge = true }, enabled = !busy) { Text("Delete entry", color = MaterialTheme.colorScheme.error) }
                         }
-                        if (detail.reportable) TextButton({ action {
-                            receipt = requireNotNull(wallet).prepareHistoryReport(item.id)
-                            push("receipt")
-                            refresh++
-                        } }, enabled = !busy) { Text("Report this request") }
-                        TextButton({ confirmPurge = true }, enabled = !busy) { Text("Delete entry", color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }

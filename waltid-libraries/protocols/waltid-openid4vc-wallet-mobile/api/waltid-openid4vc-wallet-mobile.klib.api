@@ -3606,6 +3606,8 @@ final class id.walt.wallet2.mobile.presentation/PresentationPreview { // id.walt
 final class id.walt.wallet2.mobile.presentation/PresentationPreviewHandle { // id.walt.wallet2.mobile.presentation/PresentationPreviewHandle|null[0]
     constructor <init>(kotlin/String) // id.walt.wallet2.mobile.presentation/PresentationPreviewHandle.<init>|<init>(kotlin.String){}[0]
 
+    final val historyEntryId // id.walt.wallet2.mobile.presentation/PresentationPreviewHandle.historyEntryId|{}historyEntryId[0]
+        final fun <get-historyEntryId>(): kotlin/String // id.walt.wallet2.mobile.presentation/PresentationPreviewHandle.historyEntryId.<get-historyEntryId>|<get-historyEntryId>(){}[0]
     final val value // id.walt.wallet2.mobile.presentation/PresentationPreviewHandle.value|{}value[0]
         final fun <get-value>(): kotlin/String // id.walt.wallet2.mobile.presentation/PresentationPreviewHandle.value.<get-value>|<get-value>(){}[0]
 

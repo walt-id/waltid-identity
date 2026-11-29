@@ -837,6 +837,7 @@ object WalletPresentFunctionality2 {
         transactionDataTypeRegistry: TransactionDataTypeRegistry,
         scaAuthorizer: ScaPresentationAuthorizer?,
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
+        evidence: PresentationEvidence? = null,
     ): Result<DcApiCredentialResponse> = runCatching {
         requireCurrentPresentationReview()
         val authorizationRequest = request.authorizationRequest
@@ -868,6 +869,7 @@ object WalletPresentFunctionality2 {
         if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
         requireCurrentPresentationReview()
         DcApiWallet.buildResponse(request, vpToken, idToken).also {
+            evidence?.prepared(request.observedRequest(), vpToken, credentials)
             requireCurrentPresentationReview()
             if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
         }

@@ -51,7 +51,11 @@ fun HistoryEntry.details(): HistoryDetail {
         })
         if (reportable) {
             val party = facts?.relyingParty
-            row("Relying party", party?.legalName ?: "Authenticated identity unavailable")
+            if (facts?.operation?.startsWith("Nearby") == true) {
+                val names = facts.trustedReaderNames
+                if (names.isEmpty()) row("Reader", "Authenticated reader unavailable")
+                else names.forEach { row("Trusted reader", it) }
+            } else row("Relying party", party?.legalName ?: "Authenticated identity unavailable")
             row("Registered identifier", party?.identifier)
             row("Member State", party?.memberState)
             party?.contacts?.forEach { row("Certificate contact", it) }

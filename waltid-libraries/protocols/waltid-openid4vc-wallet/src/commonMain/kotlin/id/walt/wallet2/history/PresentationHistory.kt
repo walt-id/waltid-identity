@@ -9,15 +9,18 @@ import id.waltid.openid4vp.wallet.presentation.PresentationEvidence
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
 import kotlinx.serialization.json.*
 
+internal fun presentationAttempt(request: ResolvedAuthorizationRequest?) = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(
+        outcome = HistoryOutcome.Pending, reason = HistoryReason.Interrupted,
+        relyingParty = request.historyParty(), requested = request?.authorizationRequest?.dcqlQuery.requestedHistoryPaths(),
+    ))
+
 /** One operation owns the evidence across resolution, response construction and transport. */
 internal class PresentationHistory(
     private val writer: WalletHistoryWriter,
     request: ResolvedAuthorizationRequest?,
+    retainedEvent: WalletHistoryEvent? = null,
 ) : PresentationEvidence {
-    private var event = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(
-        outcome = HistoryOutcome.Pending, reason = HistoryReason.Interrupted,
-        relyingParty = request.historyParty(), requested = request?.authorizationRequest?.dcqlQuery.requestedHistoryPaths(),
-    ))
+    private var event = retainedEvent ?: presentationAttempt(request)
     private var prepared: List<HistoryClaim> = emptyList()
 
     suspend fun begin() = writer.record(event)
@@ -47,9 +50,7 @@ internal class PresentationHistory(
                     }
                     CredentialFormat.MSO_MDOC -> {
                         val doc = MdocParser.parseToDocument(token.jsonPrimitive.content)
-                        doc.issuerSigned.namespaces.orEmpty().forEach { (namespace, items) ->
-                            items.entries.forEach { emitted += HistoryClaim(doc.docType, listOf(namespace, it.value.elementIdentifier)) }
-                        }
+                        emitted += doc.disclosedHistoryPaths()
                     }
                     else -> Unit
                 }
@@ -62,6 +63,15 @@ internal class PresentationHistory(
             constructed = prepared))
         writer.record(event)
     }
+
+    // A DC API result is returned to its platform caller. There is no verifier acknowledgement here.
+    suspend fun preparedForHost() = writer.record(event.copy(facts = event.facts.copy(
+        outcome = HistoryOutcome.Prepared, reason = HistoryReason.DeliveryUnknown, disclosed = emptyList(),
+    )))
+
+    suspend fun retryableFailure() = writer.record(event.copy(facts = event.facts.copy(
+        outcome = HistoryOutcome.Pending, reason = HistoryReason.ProtocolFailure, disclosed = emptyList(),
+    )))
 
     suspend fun finish(result: WalletPresentResult?) {
         val facts = when {
@@ -90,3 +100,14 @@ internal fun subjectPaths(type: String, payload: JsonObject): List<HistoryClaim>
     payload.filterKeys { it !in setOf("iss", "iat", "exp", "nbf", "jti", "vct", "cnf", "status", "_sd", "_sd_alg") }
         .forEach { (name, value) -> visit(value, listOf(name)) }
 }
+
+
+/** Field identifiers present in the constructed ISO response, including device-signed elements. */
+fun id.walt.mdoc.objects.document.Document.disclosedHistoryPaths(): List<HistoryClaim> = buildList {
+    issuerSigned.namespaces.orEmpty().forEach { (namespace, items) ->
+        items.entries.forEach { add(HistoryClaim(docType, listOf(namespace, it.value.elementIdentifier))) }
+    }
+    deviceSigned?.namespaces?.value?.entries.orEmpty().forEach { (namespace, items) ->
+        items.entries.forEach { add(HistoryClaim(docType, listOf(namespace, it.key))) }
+    }
+}.distinct()

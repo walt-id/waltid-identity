@@ -91,7 +91,9 @@ class BatchIssuanceE2ETest {
     }
 
     private fun screenshot(device: UiDevice, name: String) {
-        val directory = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "batch-evidence")
+        val root = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let(::File)
+            ?: InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null)
+        val directory = File(root, "batch-evidence")
         check(directory.isDirectory || directory.mkdirs())
         assertTrue("Screenshot capture failed", device.takeScreenshot(File(directory, "$name.png")))
     }

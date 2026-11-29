@@ -60,28 +60,39 @@ final class BatchIssuanceE2ETests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(event.waitForExistence(timeout: 10))
         let original = event.identifier
+        attachScreenshot(app, name: "Filtered transaction history")
         event.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["history.details"].firstMatch.waitForExistence(timeout: 10))
         attachScreenshot(app, name: "Retained issuance detail")
         for identifier in storedIDs.sorted() {
             let cardID = String(identifier.dropFirst("wallet.credentialCard.".count))
             let card = app.descendants(matching: .any)["history.card." + cardID].firstMatch
             func scrollTo(_ element: XCUIElement) {
-                for _ in 0..<8 where !element.isHittable { app.swipeUp() }
-                XCTAssertTrue(element.isHittable, app.debugDescription)
+                let viewport = app.frame.insetBy(dx: 0, dy: 72)
+                for _ in 0..<8 {
+                    if element.exists, element.isHittable, viewport.contains(element.frame) { return }
+                    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+                    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+                    start.press(forDuration: 0.1, thenDragTo: end)
+                }
+                XCTAssertTrue(element.exists && element.isHittable, app.debugDescription)
             }
             scrollTo(card)
-            card.tap()
+            card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let current = app.descendants(matching: .any)["history.credential." + cardID].firstMatch
+            XCTAssertTrue(current.waitForExistence(timeout: 10), app.debugDescription)
             let technical = app.descendants(matching: .any)["credential-technical-details"].firstMatch
             scrollTo(technical)
             technical.tap()
-            app.descendants(matching: .any)["history.back"].firstMatch.tap()
+            let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5))
+            edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+            XCTAssertTrue(current.waitForExistence(timeout: 10), app.debugDescription)
             scrollTo(technical)
             app.descendants(matching: .any)["history.back"].firstMatch.tap()
             scrollTo(card)
         }
         app.descendants(matching: .any)["history.back"].firstMatch.tap()
         XCTAssertTrue(app.descendants(matching: .any)[original].firstMatch.waitForExistence(timeout: 10))
-        attachScreenshot(app, name: "Filtered transaction history")
         app.descendants(matching: .any)["history.close"].firstMatch.tap()
         XCTAssertTrue(app.buttons["wallet.transactionHistory"].waitForExistence(timeout: 10))
     }

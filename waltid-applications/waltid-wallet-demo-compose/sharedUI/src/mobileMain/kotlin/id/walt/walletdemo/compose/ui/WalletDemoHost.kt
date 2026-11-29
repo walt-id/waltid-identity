@@ -127,7 +127,11 @@ fun WalletDemoHost(
     val history: WalletHistoryDestination? = migrationWallet?.let { open ->
         { close -> WalletHistoryScreen(open, credentials, close) }
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalWalletMigration provides migrationContent, LocalWalletHistory provides history) {
+    val requestHistory: WalletRequestHistoryDestination? = migrationWallet?.let { open ->
+        { id, close -> WalletHistoryScreen(open, credentials, close, initialEntry = id) }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalWalletMigration provides migrationContent,
+        LocalWalletHistory provides history, LocalWalletRequestHistory provides requestHistory) {
     WalletDemoAppHost(
         controller = controller,
         branding = branding,

@@ -17,6 +17,7 @@ public struct WalletHistoryFacts: Codable, Sendable {
     public let requested, selected, unavoidable, disclosed, constructed: [WalletHistoryClaim]
     public let issuer: String?
     public let issuerMetadataSigned: Bool?
+    public let trustedReaderNames: [String]?
     public let offered: [String]
     public let selectedCopies: [String: Int]
     public let copiesRequested, copiesSaved: Int?

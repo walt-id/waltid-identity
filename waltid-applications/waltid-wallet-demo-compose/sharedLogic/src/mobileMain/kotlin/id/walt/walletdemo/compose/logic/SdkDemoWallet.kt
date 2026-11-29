@@ -316,7 +316,7 @@ internal class SdkDemoWallet(
             is PresentationPreviewResult.Invalid ->
                 WalletDemoPresentationPreviewResult.Invalid(
                 WalletDemoPresentationError(
-                        previewHandle = WalletDemoPresentationPreviewHandle(result.previewHandle.value),
+                        previewHandle = WalletDemoPresentationPreviewHandle(result.previewHandle.value, result.previewHandle.historyEntryId),
                         verifierMetadata = result.request.verifierMetadata?.toDemoMetadata(),
                         clientId = result.request.clientId,
                         responseUri = result.request.responseUri,
@@ -453,7 +453,7 @@ internal fun DemoWalletConfig.toWalletAttestationConfig(): WalletAttestationConf
 
 private fun PresentationPreview.toDemoPreview(): WalletDemoPresentationPreview =
     WalletDemoPresentationPreview(
-        previewHandle = WalletDemoPresentationPreviewHandle(previewHandle.value),
+        previewHandle = WalletDemoPresentationPreviewHandle(previewHandle.value, previewHandle.historyEntryId),
         requiresPaymentConsent = request.transactionData.any { it.type == "urn:eudi:sca:payment:1" } && credentialOptions.any { it.credential.format == "dc+sd-jwt" },
         verifierMetadata = request.verifierMetadata?.toDemoMetadata(),
         clientId = request.clientId,
