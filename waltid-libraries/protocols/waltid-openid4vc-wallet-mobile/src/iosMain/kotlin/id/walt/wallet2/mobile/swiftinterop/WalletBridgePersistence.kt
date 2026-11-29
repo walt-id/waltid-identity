@@ -268,3 +268,15 @@ private fun WalletDidEntry.toBridgeStoredDid() = WalletBridgeStoredDid(
     did = did,
     documentJson = Json.encodeToString(JsonObject.serializer(), document),
 )
+
+/** Transfers a native host callback failure through NSError with its actionable wallet meaning. */
+public object WalletBridgeHostStorageErrors {
+    /** Marks the operation as cancelled without reporting an unavailable store. */
+    @Throws(kotlinx.coroutines.CancellationException::class)
+    public fun cancel(): Nothing = throw kotlinx.coroutines.CancellationException("Host storage operation cancelled")
+
+    /** Raises the typed Kotlin exception recognized by the wallet bridge. */
+    @Throws(id.walt.wallet2.mobile.persistence.HostWalletStorageException::class)
+    public fun raise(reason: id.walt.wallet2.mobile.persistence.HostWalletStorageFailure): Nothing =
+        throw id.walt.wallet2.mobile.persistence.HostWalletStorageException(reason)
+}

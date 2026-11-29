@@ -23,7 +23,8 @@ class WalletMigrationUiTest {
         val context = instrumentation.targetContext
         require(context.packageName == "id.walt.wallet.compose.test")
         val device = UiDevice.getInstance(instrumentation)
-        val base = "http://localhost:18740/"
+        val port = InstrumentationRegistry.getArguments().getString("migrationPort") ?: "18740"
+        val base = "http://localhost:$port/"
         val password = URL(base + "interop").openStream().bufferedReader().use {
             Json.parseToJsonElement(it.readText()).jsonObject.getValue("passphrase").jsonPrimitive.content
         }

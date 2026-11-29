@@ -1,5 +1,8 @@
 package id.walt.wallet2.mobile.migration
 
+import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.status.statusFingerprint
+import id.walt.wallet2.persistence.db.Pending_override_deletions
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.persistence.db.Migration_restore_items
 import id.walt.wallet2.persistence.db.WalletPersistenceQueries
@@ -67,7 +70,9 @@ internal class SqlMigrationStorage(private val queries: WalletPersistenceQueries
         queries.migrationState().executeAsOne().visiting_item?.let { queries.migrationItem(it).executeAsOneOrNull()?.decode() }
     }
 
-    override suspend fun releaseUnaccepted(session: String) = queries.releaseUnacceptedMigrationSession(session)
+    override suspend fun releaseUnaccepted(session: String) {
+        queries.releaseUnacceptedMigrationSession(session)
+    }
 
     override suspend fun link(row: MigrationItemRecord, session: String, fromVisit: Boolean) = queries.transaction {
         if (fromVisit && queries.migrationState().executeAsOne().visiting_item != row.id) return@transaction
@@ -80,16 +85,41 @@ internal class SqlMigrationStorage(private val queries: WalletPersistenceQueries
         queries.finishMigrationIssuance(credential, session)
     }
 
-    override suspend fun deleteWithHistory(id: String, event: JsonObject): Boolean {
+    override suspend fun deleteWithHistory(record: StoredCredential, event: JsonObject): Boolean {
+        val id = record.id
         if (credentials !is SqlDelightCredentialStore) {
-            return credentials.removeCredential(id).also { if (it) queries.transaction { append(event, imported = false) } }
+            val pending = queries.transactionWithResult {
+                queries.prepareOverrideDeletion(id, record.statusFingerprint(), event.toString())
+                queries.overrideDeletion(id).executeAsOne()
+            }
+            return finishOverrideDeletion(pending)
         }
         return queries.transactionWithResult {
-            if (queries.selectCredentialById(id).executeAsOneOrNull() == null) return@transactionWithResult false
+            val current = queries.selectCredentialById(id).executeAsOneOrNull() ?: return@transactionWithResult false
+            if (current.serialized_credential != record.originalValue()) return@transactionWithResult false
             queries.deleteCredentialStatus(id)
             queries.deleteCredentialById(id)
             append(event, imported = false)
             true
+        }
+    }
+
+    override suspend fun recoverOverrideDeletions() {
+        if (credentials is SqlDelightCredentialStore) return
+        while (true) finishOverrideDeletion(queries.nextOverrideDeletion().executeAsOneOrNull() ?: return)
+    }
+
+    private suspend fun finishOverrideDeletion(pending: Pending_override_deletions): Boolean {
+        val id = pending.credential_id
+        val current = credentials.getCredential(id)
+        val sameVersion = current == null || current.statusFingerprint() == pending.fingerprint
+        if (current != null && sameVersion) credentials.removeCredential(id)
+        return queries.transactionWithResult {
+            val outstanding = queries.overrideDeletion(id).executeAsOneOrNull()
+            if (outstanding?.event != pending.event) return@transactionWithResult false
+            if (sameVersion) append(Json.parseToJsonElement(pending.event).jsonObject, imported = false)
+            queries.finishOverrideDeletion(id, pending.event)
+            sameVersion
         }
     }
 }

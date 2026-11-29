@@ -37,6 +37,7 @@ python3 "$script_dir/verify_test_results.py" \
   --reports "$identity_dir/waltid-libraries/crypto/waltid-crypto2-signum/build/outputs/androidTest-results/**/*.xml"
 python3 "$script_dir/verify_test_results.py" \
   --require-class id.walt.wallet2.mobile.test.WalletMigrationJourneyTest \
+    id.walt.wallet2.mobile.test.PersistenceContinuationTest id.walt.wallet2.mobile.test.PersistenceConformanceTest \
   --reports "$identity_dir/waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/build/outputs/androidTest-results/**/*.xml"
 
 # The SDK journey leaves its actual encrypted document with the same in-memory issuer.

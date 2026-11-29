@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.migration
 
+import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.mobile.persistence.*
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
@@ -134,8 +135,8 @@ internal class HostMigrationStorage(private val records: HostRecords, private va
         }
     }
 
-    override suspend fun deleteWithHistory(id: String, event: JsonObject) = records.transaction {
-        if (!credentials.remove(this, id)) return@transaction false
+    override suspend fun deleteWithHistory(record: StoredCredential, event: JsonObject) = records.transaction {
+        if (!credentials.matches(this, record) || !credentials.remove(this, record.id)) return@transaction false
         append(event)
         true
     }

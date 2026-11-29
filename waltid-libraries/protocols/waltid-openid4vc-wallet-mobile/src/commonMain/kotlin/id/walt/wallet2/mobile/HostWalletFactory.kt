@@ -31,7 +31,7 @@ internal suspend fun openHostWallet(config: WalletConfiguration, store: HostWall
     val erasing = WalletRecordKey("lifecycle", "erasing")
 
     suspend fun open(owner: WalletStorageLease?): Pair<Wallet, Boolean> {
-        val connection = store.open(config.walletId)
+        val connection = hostStoreCall { store.open(config.walletId) }
         try {
             currentCoroutineContext().ensureActive()
             val records = HostRecords(connection)
@@ -39,11 +39,11 @@ internal suspend fun openHostWallet(config: WalletConfiguration, store: HostWall
             val journal = HostSigningIdentityJournal(records)
             journal.read() // Reject damaged identity metadata before initialization can generate a replacement.
             val credentials = HostCredentialStore(records)
-            val cleanup = WalletPersistenceOwner(connection::close, { open(null).first }, owner,
+            val cleanup = WalletPersistenceOwner({ hostStoreCall { connection.close() } }, { open(null).first }, owner,
                 reserveHostErasure = {
-                    connection.reserveErasure()
+                    hostStoreCall { connection.reserveErasure() }
                     records.transaction { write(erasing, "1") }
-                }, eraseHost = connection::erase)
+                }, eraseHost = { hostStoreCall { connection.erase() } })
             val wallet = openPersistentWallet(config, platform.keys, HostSigningKeyStore(platform.keys, records, journal),
                 HostDidStore(records, journal), journal, credentials, HostIssuanceSessionStore(records),
                 HostMigrationStorage(records, credentials), true, null, Crypto2DidService,

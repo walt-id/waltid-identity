@@ -41,6 +41,8 @@ internal suspend fun openEncryptedSqlDelightWallet(
         walletId: String,
     ) -> SqlDriver,
     deleteDatabase: (databaseName: String) -> Unit,
+    existingManagedKey: ((walletId: String, databaseName: String) -> DatabaseEncryptionKey?)? = null,
+    databaseExists: (databaseName: String) -> Boolean = { false },
     registry: CredentialRegistry = config.digitalCredentials.registry ?: UnavailableCredentialRegistry,
     registrationProjection: RegistryProjection = RegistryProjection.Full,
     maintenanceLocation: (databaseName: String) -> String? = { null },
@@ -58,7 +60,13 @@ internal suspend fun openEncryptedSqlDelightWallet(
     val lease = WalletStorageLease(databaseLocation, keyNamespace,
         listOfNotNull(persistence.credentialStore, persistence.didStore))
     suspend fun open(owner: WalletStorageLease?): Wallet {
-        val encryptionKey = databaseKeyProvider.getOrCreateKey(config.walletId, databaseName)
+        val encryptionKey = if (persistence.databaseKeySource == DatabaseKeySource.Managed &&
+            existingManagedKey != null && databaseExists(databaseName)) {
+            existingManagedKey(config.walletId, databaseName)
+                ?: throw id.walt.wallet2.persistence.encryption.WalletPersistenceException.DatabaseKeyMissing(config.walletId)
+        } else {
+            databaseKeyProvider.getOrCreateKey(config.walletId, databaseName)
+        }
         // An app-provided key source may complete normally after its caller has cancelled.
         currentCoroutineContext().ensureActive()
         val driver = openEncryptedDriver(

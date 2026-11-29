@@ -1,0 +1,5 @@
+CREATE TABLE pending_override_deletions (
+    credential_id TEXT NOT NULL PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    event TEXT NOT NULL
+);

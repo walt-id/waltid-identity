@@ -85,7 +85,7 @@ class BuiltInUpgradeFixture {
             } else {
                 val saved = Json.parseToJsonElement(witness.readText()).jsonObject
                 assertEquals(4, saved.getValue("schema").jsonPrimitive.int)
-                assertEquals(5L, WalletPersistenceDatabase.Schema.version)
+                assertEquals(6L, WalletPersistenceDatabase.Schema.version)
                 assertEquals(saved.getValue("did").jsonPrimitive.content, identity.did)
                 assertEquals(saved.getValue("keyId").jsonPrimitive.content, identity.keyId)
                 val credential = requireNotNull(store.getCredential(id))

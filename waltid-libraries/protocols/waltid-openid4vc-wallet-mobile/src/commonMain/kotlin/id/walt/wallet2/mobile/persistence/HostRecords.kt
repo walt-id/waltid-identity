@@ -16,7 +16,7 @@ internal class HostRecords(private val connection: HostWalletConnection) {
     suspend fun get(key: WalletRecordKey): String? = read(key)?.value?.decode()
 
     suspend fun read(key: WalletRecordKey): WalletRecord? {
-        val records = connection.read(listOf(key))
+        val records = hostStoreCall { connection.read(listOf(key)) }
         require(records.size <= 1 && records.all { it.key == key && it.value.version.isNotEmpty() }) {
             "Store returned a record outside the requested key"
         }
@@ -24,7 +24,7 @@ internal class HostRecords(private val connection: HostWalletConnection) {
     }
 
     suspend fun page(collection: String, after: String?, limit: Int): List<Pair<String, String>> {
-        val page = connection.page(collection, after, limit)
+        val page = hostStoreCall { connection.page(collection, after, limit) }
         require(page.size <= limit && page.all { it.key.collection == collection && it.value.version.isNotEmpty() }) {
             "Store returned an invalid wallet page"
         }
@@ -77,13 +77,17 @@ internal class HostRecords(private val connection: HostWalletConnection) {
                 val value = content?.let { WalletRecordValue(Uuid.random().toString(), Json.encodeToString(RecordEnvelope(1, it))) }
                 WalletRecordChange(key, value)
             }
-            return connection.commit(conditions, updates)
+            return hostStoreCall { connection.commit(conditions, updates) }
         }
     }
 
     private fun WalletRecordValue.decode(): String {
-        val envelope = Json.decodeFromString<RecordEnvelope>(payload)
-        require(envelope.version == 1) { "Unsupported wallet record version" }
+        val envelope = try {
+            Json.decodeFromString<RecordEnvelope>(payload)
+        } catch (failure: kotlinx.serialization.SerializationException) {
+            throw HostWalletStorageException(HostWalletStorageFailure.CORRUPT, failure)
+        }
+        if (envelope.version != 1) throw HostWalletStorageException(HostWalletStorageFailure.CORRUPT)
         return envelope.value
     }
 

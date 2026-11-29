@@ -1,3 +1,8 @@
+@file:OptIn(ExperimentalAbiValidation::class)
+
+import org.jetbrains.kotlin.gradle.dsl.abi.BinariesSource
+import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
+
 plugins {
     id("waltid.mobile.library")
     id("waltid.publish.maven")
@@ -9,6 +14,7 @@ waltidMobile { androidNamespace.set("id.walt.wallet2.mobile.keys") }
 
 kotlin {
     explicitApi()
+    abiValidation { binariesSource.set(BinariesSource.MAIN_COMPILATION) }
     sourceSets {
         commonMain.dependencies {
             api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet"))

@@ -45,6 +45,6 @@ command("install", "-r", args.candidate_apk)
 if uid != identity() or schema != 4:
     raise RuntimeError("The replacement must preserve the application's UID and original schema-4 wallet")
 instrument("verify")
-args.output.write_text(json.dumps({"schemaBefore": schema, "schemaAfter": 5, "sameAppUID": True,
+args.output.write_text(json.dumps({"schemaBefore": schema, "schemaAfter": 6, "sameAppUID": True,
     "seedApkSHA256": sha(args.seed_apk), "candidateApkSHA256": sha(args.candidate_apk),
     "verified": ["DID", "original key ID", "issuer signature", "holder subject", "pending record", "status revision", "erasure"]}, indent=2) + "\n")

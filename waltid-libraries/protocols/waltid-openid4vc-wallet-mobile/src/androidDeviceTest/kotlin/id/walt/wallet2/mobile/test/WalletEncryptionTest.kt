@@ -189,6 +189,39 @@ class WalletEncryptionTest {
     }
 
     @Test
+    fun damagedDatabaseAndMissingEnvelopeNeverReplaceTheOriginalWallet() = runBlocking {
+        val id = "android-corruption-" + java.util.UUID.randomUUID()
+        val name = "wallet_$id"
+        val config = WalletConfiguration(walletId = id, keyAuthorization = WalletKeyAuthorization(KeyUseAuthorizationPolicy.None))
+        val factory = WalletFactory(context)
+        val provider = AndroidDatabaseEncryptionKeyProvider(context)
+        val original = factory.open(config)
+        val identity = original.signingIdentity.initialize() as SigningIdentityOperationResult.Active
+        original.close()
+        val file = databaseFiles("$name.db").single { it.isFile && it.name == "$name.db" }
+        val backup = file.readBytes()
+        val recoveredKey = requireNotNull(provider.readExistingKey(id, name))
+        try {
+            val damaged = backup.copyOf().also { it.fill(0, 0, minOf(4096, it.size)) }
+            file.writeBytes(damaged)
+            assertFailsWith<WalletPersistenceException.DatabaseUnlockFailed> { factory.open(config) }
+            assertContentEquals(damaged, file.readBytes())
+            file.writeBytes(backup)
+            provider.deleteKey(id, name)
+            assertFailsWith<WalletPersistenceException.DatabaseKeyMissing> { factory.open(config) }
+            assertNull(provider.readExistingKey(id, name))
+            assertContentEquals(backup, file.readBytes())
+            val recovered = factory.open(config.copy(persistence = WalletPersistence(
+                databaseKeySource = DatabaseKeySource.Provided(RecordingDatabaseKeyProvider(recoveredKey)))))
+            assertEquals(identity.identity, (recovered.signingIdentity.initialize() as SigningIdentityOperationResult.Active).identity)
+            recovered.deleteLocalData()
+        } finally {
+            DriverFactory(context).deleteDatabase(name)
+            provider.deleteKey(id, name)
+        }
+    }
+
+    @Test
     fun deleteWalletRemovesManagedAndroidDatabaseAndKey() = runBlocking {
         val walletId = "android-encryption-delete-test"
         val databaseName = "wallet_$walletId"
