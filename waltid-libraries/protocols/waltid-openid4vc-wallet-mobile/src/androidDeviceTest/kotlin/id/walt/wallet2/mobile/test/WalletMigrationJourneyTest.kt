@@ -251,6 +251,31 @@ class WalletMigrationJourneyTest {
                 destination.close()
                 factory.open(destinationConfig).also { destination = it }
             }
+            val mixedOffer = offer("mixed")
+            val mixed = assertIs<IssuanceSession.PreAuthorized>(destination.startIssuance(mixedOffer))
+            val partial = assertIs<WalletIssuanceOutcome.Deferred>(mixed.accept(clientId = "wal1166-mixed", credentials =
+                listOf("pid", "badge").map { IssuanceCredentialSelection(it, IssuanceHolders.NewKeys(1)) }))
+            val savedFromMixedOffer = partial.storedCredentialIds.single()
+            val pending = partial.credentials.single().id
+            val retained = destination.historyPage("CredentialIssuance").entries.first()
+            assertEquals(listOf(savedFromMixedOffer), retained.links.credentialIds)
+            assertEquals(listOf(pending), retained.links.pendingIds)
+            assertEquals(mapOf("pid" to 1, "badge" to 1), retained.facts?.selectedCopies)
+            val requests = get("/counts").jsonObject.getValue("protocolRequests")
+            destination.close()
+            destination = factory.open(destinationConfig)
+            assertEquals(retained, destination.historyEntry(retained.id))
+            assertEquals("badge", destination.listDeferredIssuance().single { it.id == pending }.credentialConfigurationId)
+            assertEquals(requests, get("/counts").jsonObject.getValue("protocolRequests"))
+            // Respect the retry interval returned by this issuer before the explicit poll.
+            kotlinx.coroutines.delay(requireNotNull(partial.credentials.single().intervalSeconds) * 1_000L)
+            assertIs<WalletIssuanceOutcome.Stored>(destination.resumeDeferredIssuance(DeferredIssuanceId(pending)))
+            val completed = assertNotNull(destination.historyEntry(retained.id))
+            assertEquals(retained.time, completed.time)
+            assertEquals(HistoryOutcome.Completed, completed.facts?.outcome)
+            assertEquals(2, completed.links.credentialIds.distinct().size)
+            assertTrue(savedFromMixedOffer in completed.links.credentialIds)
+            assertTrue(completed.links.pendingIds.isEmpty())
             val firstEvent = destination.transactionHistoryPage(limit = 1).single()
             assertEquals(fullHistory.first(), firstEvent)
             assertEquals(destination.transactionHistory().drop(1), destination.transactionHistoryPage(firstEvent.getValue("transactionIdentifier").jsonPrimitive.content))

@@ -83,7 +83,9 @@ final class BatchIssuanceE2ETests: XCTestCase {
             XCTAssertTrue(current.waitForExistence(timeout: 10), app.debugDescription)
             let technical = app.descendants(matching: .any)["credential-technical-details"].firstMatch
             scrollTo(technical)
-            technical.tap()
+            technical.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let technicalPage = app.staticTexts["history.technical." + cardID]
+            XCTAssertTrue(technicalPage.waitForExistence(timeout: 10), app.debugDescription)
             let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5))
             edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
             XCTAssertTrue(current.waitForExistence(timeout: 10), app.debugDescription)

@@ -74,7 +74,7 @@ private fun SavedCredentialRow(credential: WalletDemoCredential) {
 }
 
 @Composable
-private fun PendingCredentialRow(credential: WalletDemoDeferredCredential, busy: Boolean, onResume: (String) -> Unit) {
+internal fun PendingCredentialRow(credential: WalletDemoDeferredCredential, busy: Boolean, onResume: (String) -> Unit) {
     val display = remember(credential.displayMetadataJson) { credential.credentialDisplay() }
     val fallback = stringResource(Res.string.issuance_pending_credential)
     val art = display?.toCardArt(credential.id, fallback) ?: CredentialCardArtModel(credential.id, fallback)

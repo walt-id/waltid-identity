@@ -1270,6 +1270,8 @@ class WalletViewModel: ObservableObject {
         statusMessage = WalletStatusText.walletReady
     }
 
+    func refreshHistoryCredentials() async throws { credentials = try await walletClient.credentials() }
+
     func migrationWallet() async throws -> Wallet { try await walletClient.migrationWallet() }
 
     func reviewMigrationIssuance(_ session: IssuanceSession) {

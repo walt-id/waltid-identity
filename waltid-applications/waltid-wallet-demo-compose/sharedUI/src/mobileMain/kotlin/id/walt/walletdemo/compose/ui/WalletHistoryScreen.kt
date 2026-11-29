@@ -19,6 +19,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import id.walt.wallet2.history.*
 import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.issuance.DeferredIssuanceId
+import id.walt.walletdemo.compose.logic.WalletDemoDeferredCredential
+import id.walt.walletdemo.compose.logic.toDemoDeferredCredential
 import id.walt.walletdemo.compose.logic.WalletDemoCredential
 import id.walt.walletdemo.compose.logic.toCredentialDetails
 import id.walt.walletdemo.compose.ui.components.*
@@ -29,7 +32,7 @@ import kotlinx.coroutines.launch
 internal expect fun rememberReceiptShare(): (String, onCancel: () -> Unit) -> Unit
 
 @Composable
-internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<WalletDemoCredential>, close: () -> Unit, initialEntry: String? = null) {
+internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<WalletDemoCredential>, close: () -> Unit, initialEntry: String? = null, onCredentialsChanged: () -> Unit = {}) {
     var wallet by remember { mutableStateOf<Wallet?>(null) }
     var type by rememberSaveable { mutableStateOf<String?>(null) }
     var loaded by rememberSaveable(type) { mutableIntStateOf(1) }
@@ -39,7 +42,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
     var route by rememberSaveable(initialEntry) { mutableStateOf(listOfNotNull(initialEntry?.let { "event:" + it })) }
     var entry by remember { mutableStateOf<HistoryEntry?>(null) }
     var receipt by remember { mutableStateOf<WalletReceipt?>(null) }
-    var pending by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf<WalletDemoDeferredCredential?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmPurge by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -84,7 +87,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = "Transaction history is unavailable." }
     }
-    LaunchedEffect(wallet, route, credentials) {
+    LaunchedEffect(wallet, route, credentials, refresh) {
         val current = wallet ?: return@LaunchedEffect
         if (entry?.id != selected) entry = null
         pending = null
@@ -108,7 +111,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                 val id = visible.substringAfter(':')
                 val item = current.listDeferredIssuance().firstOrNull { it.id == id && (id == retained.links.pendingId || id in retained.links.pendingIds) }
                 if (item == null) { back(); error = "Pending issuance no longer available." }
-                else pending = listOfNotNull(item.credentialConfigurationId, item.status.name).joinToString(" · ")
+                else pending = item.toDemoDeferredCredential()
             } else if (visible == "receipt" && receipt == null) back()
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = "Transaction details are unavailable." }
@@ -151,7 +154,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
             detectHorizontalDragGestures(
                 onDragStart = { start -> fromEdge = start.x < 40.dp.toPx(); distance = 0f },
                 onHorizontalDrag = { _, delta -> if (fromEdge) distance += delta },
-                onDragEnd = { if (fromEdge && distance >= 72.dp.toPx()) back() },
+                onDragEnd = { if (fromEdge && distance >= 72.dp.toPx() && route.lastOrNull() == visible) back() },
             )
         }
         Column(Modifier.fillMaxWidth().then(backGesture).padding(16.dp)) {
@@ -177,15 +180,28 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                             val card = credentials.firstOrNull { it.id == id }
                             if (card != null && item?.links?.credentialIds?.contains(id) == true) {
                                 val details = remember(card) { card.toCredentialDetails() }
-                                if (visible.startsWith("technical:")) CredentialTechnicalInformation(details)
-                                else Column(Modifier.testTag("history.credential." + id)) {
+                                if (visible.startsWith("technical:")) Column {
+                                    Text("Technical details", Modifier.testTag("history.technical." + id),
+                                        style = MaterialTheme.typography.titleLarge)
+                                    CredentialTechnicalInformation(details)
+                                } else Column(Modifier.testTag("history.credential." + id)) {
                                     CredentialDetailsBody(details, { push("technical:" + id) })
                                 }
                             }
                         }
-                        visible.startsWith("pending:") -> pending?.let {
+                        visible.startsWith("pending:") -> pending?.let { continuation ->
                             Text("Pending issuance", style = MaterialTheme.typography.titleLarge)
-                            Text(it)
+                            PendingCredentialRow(continuation, busy) { id -> action {
+                                val current = requireNotNull(wallet)
+                                val origin = current.historyEntry(requireNotNull(selected))
+                                if (origin != null && (id == origin.links.pendingId || id in origin.links.pendingIds) &&
+                                    current.listDeferredIssuance().any { it.id == id }) {
+                                    current.resumeDeferredIssuance(DeferredIssuanceId(id))
+                                    onCredentialsChanged()
+                                }
+                                refresh++
+                                back()
+                            } }
                         }
                         item != null -> {
                             val detail = item.details()

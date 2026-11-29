@@ -1043,7 +1043,8 @@ class WalletIssuanceSessionService(
             active.resolved.offeredCredentials.map { it.credentialConfigurationId },
             active.resolved.issuerMetadata.metadata, active.keyMaterial, active.did)
         history?.advanceIssuance(active.public.id) { facts, links ->
-            val copies = active.selections.orEmpty().associate { it.selection.credentialConfigurationId to it.bindings.size }
+            val copies = active.selections.orEmpty().groupBy { it.selection.credentialConfigurationId }
+                .mapValues { (_, targets) -> targets.sumOf { it.bindings.size } }
             facts.copy(selectedCopies = copies, copiesRequested = copies.values.sum()) to links
         }
     }

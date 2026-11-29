@@ -125,7 +125,7 @@ fun WalletDemoHost(
             onDeferred = { id -> controller.resumeDeferredCredential(id); close() })
     }
     val history: WalletHistoryDestination? = migrationWallet?.let { open ->
-        { close -> WalletHistoryScreen(open, credentials, close) }
+        { close -> WalletHistoryScreen(open, credentials, close, onCredentialsChanged = controller::refreshCredentialsFromStore) }
     }
     val requestHistory: WalletRequestHistoryDestination? = migrationWallet?.let { open ->
         { id, close -> WalletHistoryScreen(open, credentials, close, initialEntry = id) }

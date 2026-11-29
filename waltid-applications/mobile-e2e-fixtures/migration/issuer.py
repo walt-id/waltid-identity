@@ -33,7 +33,9 @@ class MigrationIssuer(Issuer):
         self.issued, self.verified = [], []
         self.authorization_states, self.codes, self.pending = {}, {}, {}
         self.deferred_tokens = set()
+        self.mixed_remaining = {}
         self.deferred_deliveries = 0
+        self.protocol_requests = {path: 0 for path in ("/token", "/credential", "/deferred")}
         self.interop_password = secrets.token_urlsafe(24)
         self.documents = {}
         self.outage, self.values = False, {}
@@ -58,10 +60,11 @@ class MigrationIssuer(Issuer):
                 "credential_endpoint": self.url + "/credential", "deferred_credential_endpoint": self.url + "/deferred", "nonce_endpoint": self.url + "/nonce", "credential_configurations_supported": configs}
 
     def offer(self, configuration):
-        if configuration not in TYPES:
+        configurations = ["pid", "badge"] if configuration == "mixed" else [configuration]
+        if any(item not in TYPES for item in configurations):
             raise FixtureError("unknown_configuration")
         code = self.remember(self.offers, configuration)
-        value = {"credential_issuer": self.url, "credential_configuration_ids": [configuration], "grants": {GRANT: {"pre-authorized_code": code}}}
+        value = {"credential_issuer": self.url, "credential_configuration_ids": configurations, "grants": {GRANT: {"pre-authorized_code": code}}}
         return {"credentialOffer": "openid-credential-offer://?" + urlencode({"credential_offer": encoded(value).decode()})}
 
     def authorization_offer(self):
@@ -96,8 +99,10 @@ class MigrationIssuer(Issuer):
         return {"access_token": token, "token_type": "Bearer", "expires_in": 300}
 
     def credential(self, token, request):
-        config, client_id = self.lookup(self.tokens, token)
-        if request.get("credential_configuration_id") != config:
+        grant, client_id = self.lookup(self.tokens, token)
+        config = request.get("credential_configuration_id")
+        allowed = self.mixed_remaining.setdefault(token, {"pid", "badge"}) if grant == "mixed" else (grant,)
+        if config not in allowed:
             raise FixtureError("unknown_credential_configuration")
         now = int(time.time())
         disclosure = b64(encoded([secrets.token_urlsafe(16), "given_name", "Alex"]))
@@ -121,7 +126,12 @@ class MigrationIssuer(Issuer):
         r, s = decode_dss_signature(self.key.sign(signing_input.encode(), ec.ECDSA(hashes.SHA256())))
         wire = signing_input + "." + b64(r.to_bytes(32) + s.to_bytes(32)) + "~" + "~".join(disclosures) + "~"
         self.issued.append(config)
-        del self.tokens[token]
+        if grant == "mixed":
+            allowed.remove(config)
+            if not allowed:
+                del self.mixed_remaining[token]
+        if grant != "mixed" or not allowed:
+            del self.tokens[token]
         return {"credentials": [{"credential": wire}]}
 
     def history_request(self, mismatch):
@@ -203,15 +213,21 @@ class MigrationHandler(Handler):
                     "response_types_supported": ["code"], "code_challenge_methods_supported": ["S256"],
                     "token_endpoint_auth_methods_supported": ["none"], "pre-authorized_grant_anonymous_access_supported": True})
             bearer = self.headers.get("Authorization", "").removeprefix("Bearer ")
-            if method == "POST" and (path == "/deferred" or path == "/credential" and bearer in fixture.deferred_tokens):
+            if method == "POST" and path in fixture.protocol_requests:
+                fixture.protocol_requests[path] += 1
+            if method == "POST" and path in ("/credential", "/deferred"):
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 65536:
                     raise FixtureError("invalid_request")
                 body = json.loads(self.rfile.read(length))
                 if path == "/credential":
+                    grant, _ = fixture.lookup(fixture.tokens, bearer)
                     credential = fixture.credential(bearer, body)
+                    if bearer not in fixture.deferred_tokens and not (
+                            grant == "mixed" and body.get("credential_configuration_id") == "badge"):
+                        return self.reply(credential)
                     transaction = fixture.remember(fixture.pending, (bearer, credential))
-                    fixture.deferred_tokens.remove(bearer)
+                    fixture.deferred_tokens.discard(bearer)
                     return self.reply({"transaction_id": transaction, "interval": 1}, 202)
                 tx = body["transaction_id"]
                 expected, result = fixture.lookup(fixture.pending, tx)
@@ -241,7 +257,7 @@ class MigrationHandler(Handler):
             if method == "GET" and path == "/profiles":
                 return self.reply(fixture.profiles())
             if method == "GET" and path == "/counts":
-                return self.reply({"issued": fixture.issued, "verified": len(fixture.verified), "deferredDeliveries": fixture.deferred_deliveries})
+                return self.reply({"issued": fixture.issued, "verified": len(fixture.verified), "deferredDeliveries": fixture.deferred_deliveries, "protocolRequests": fixture.protocol_requests})
             if method == "GET" and path == "/verify":
                 request = html.escape(fixture.presentation()["request"], quote=True)
                 page = f'<!doctype html><title>Migration Test Verifier</title><h1>Visitor pass</h1><a href="{request}">Present given name</a>'

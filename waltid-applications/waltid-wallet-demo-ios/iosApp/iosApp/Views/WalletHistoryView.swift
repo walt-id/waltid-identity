@@ -117,7 +117,9 @@ private struct HistoryEventScreen: View {
                     } else { Text("Original credential unavailable") }
                 }
                 ForEach(Array(Set(record.entry.links.pendingIds + [record.entry.links.pendingId].compactMap { $0 })).sorted(), id: \.self) { pending in
-                    NavigationLink("View pending issuance") { HistoryPendingView(wallet: wallet, id: pending) }
+                    NavigationLink("View pending issuance") {
+                        HistoryPendingView(wallet: wallet, id: pending, origin: id, refreshed: refreshPendingOutcome)
+                    }
                         .accessibilityIdentifier("history.pending." + pending)
                 }
                 if let related = record.entry.links.relatedId, !visited.contains(related) {
@@ -160,6 +162,11 @@ private struct HistoryEventScreen: View {
         }
     }
 
+    @MainActor private func refreshPendingOutcome() async throws {
+        record = try await wallet.historyEntry(id: id)
+        try await viewModel.refreshHistoryCredentials()
+    }
+
     @MainActor private func act(_ operation: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
         busy = true
@@ -198,12 +205,43 @@ private struct HistoryCardView: View {
 
 private struct HistoryPendingView: View {
     let wallet: Wallet
-    let id: String
-    @State private var label: String?
+    let id, origin: String
+    let refreshed: @MainActor () async throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var pending: DeferredCredential?
+    @State private var message: String?
+    @State private var busy = false
+
     var body: some View {
-        Text(label ?? "Pending issuance unavailable").navigationTitle("Pending issuance").task {
-            do { label = try await wallet.listDeferredIssuance().first { $0.id.rawValue == id }?.credentialConfigurationID }
-            catch { label = "Pending issuance unavailable" }
+        VStack(alignment: .leading) {
+            if let message { Text(message) }
+            if let pending {
+                IssuanceResultContent(receipt: nil, saved: [], pending: [pending], busy: busy) { item in
+                    guard !busy else { return }
+                    busy = true
+                    Task { @MainActor in
+                        defer { busy = false }
+                        do {
+                            if try await current()?.id == item.id {
+                                _ = try await wallet.resumeDeferredIssuance(item.id)
+                            }
+                            try await refreshed()
+                            dismiss()
+                        } catch { message = "The wallet could not complete this action." }
+                    }
+                }
+            }
+        }.navigationTitle("Pending issuance").task {
+            do {
+                pending = try await current()
+                if pending == nil { try await refreshed(); dismiss() }
+            } catch { message = "Pending issuance unavailable" }
         }
+    }
+
+    private func current() async throws -> DeferredCredential? {
+        guard let links = try await wallet.historyEntry(id: origin)?.entry.links,
+              links.pendingId == id || links.pendingIds.contains(id) else { return nil }
+        return try await wallet.listDeferredIssuance().first { $0.id.rawValue == id }
     }
 }
