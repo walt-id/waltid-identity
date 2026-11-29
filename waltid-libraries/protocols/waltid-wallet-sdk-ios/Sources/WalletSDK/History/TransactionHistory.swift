@@ -43,7 +43,7 @@ public struct WalletHistoryPage: Decodable, Sendable {
 }
 
 public struct WalletHistoryDetail: Decodable, Sendable {
-    public struct Row: Decodable, Sendable { public let label, value: String }
+    public struct Row: Codable, Sendable { public let label, value: String }
     public struct Content: Decodable, Sendable {
         public let title: String
         public let rows: [Row]
@@ -54,9 +54,15 @@ public struct WalletHistoryDetail: Decodable, Sendable {
 }
 
 public struct WalletTransactionReceipt: Codable, Sendable {
+    public struct Review: Codable, Sendable {
+        public let rows: [WalletHistoryDetail.Row]
+        public let signedJson: String
+    }
+
     public let reportId: String?
     public let jws: String
     public let verificationKey: [String: String]
+    public let review: Review?
 }
 
 protocol HistoryCore: Sendable {

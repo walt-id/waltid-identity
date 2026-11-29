@@ -33,6 +33,11 @@ public class WalletBridgeHistory internal constructor(private val wallet: Wallet
     public suspend fun enrollKey(): WalletBridgeResult<String> = walletBridgeCall { wallet.enrollReceiptVerificationKey().toString() }
 
     /** Sign one excerpt after the user requests it. */
-    public suspend fun receipt(id: String): WalletBridgeResult<String> =
-        walletBridgeCall { json.encodeToString(WalletReceipt.serializer(), wallet.prepareHistoryReport(id)) }
+    public suspend fun receipt(id: String): WalletBridgeResult<String> = walletBridgeCall {
+        val receipt = wallet.prepareHistoryReport(id)
+        buildJsonObject {
+            json.encodeToJsonElement(receipt).jsonObject.forEach { (key, value) -> put(key, value) }
+            put("review", json.encodeToJsonElement(receipt.review()))
+        }.toString()
+    }
 }

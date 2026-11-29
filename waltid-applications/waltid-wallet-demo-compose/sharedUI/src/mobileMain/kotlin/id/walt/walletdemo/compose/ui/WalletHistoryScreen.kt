@@ -233,14 +233,27 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                     val item = entry
                     when {
                         visible == "receipt" -> receipt?.let { signed ->
+                            val review = remember(signed.jws) { signed.review() }
+                            var showPayload by remember(signed.jws) { mutableStateOf(false) }
+                            var handedOff by remember(signed.jws) { mutableStateOf(false) }
+                            fun cancelReport() = action {
+                                requireNotNull(wallet).recordReportHandoff(requireNotNull(signed.reportId), true)
+                                if (receipt?.reportId == signed.reportId && route.lastOrNull() == "receipt") back()
+                            }
                             Text("Review signed receipt", style = MaterialTheme.typography.titleLarge)
-                            item?.details()?.rows?.forEach { ListItem({ Text(it.label) }, supportingContent = { Text(it.value) }) }
-                            TextButton({ action {
-                                val id = requireNotNull(signed.reportId)
-                                val current = requireNotNull(wallet)
-                                current.recordReportHandoff(id, false)
-                                share(signed.jws) { scope.launch { current.recordReportHandoff(id, true) } }
-                            } }, enabled = !busy) { Text("Share signed receipt") }
+                            review.rows.forEach { ListItem({ Text(it.label) }, supportingContent = { Text(it.value) }) }
+                            TextButton({ showPayload = !showPayload }) { Text(if (showPayload) "Hide signed data" else "Show signed data") }
+                            if (showPayload) Text(review.signedJson)
+                            if (!handedOff) {
+                                TextButton({ action {
+                                    requireNotNull(wallet).recordReportHandoff(requireNotNull(signed.reportId), false)
+                                    handedOff = true
+                                    share(signed.jws, ::cancelReport)
+                                } }, enabled = !busy) { Text("Share signed receipt") }
+                            }
+                            TextButton(::cancelReport, enabled = !busy) {
+                                Text(if (handedOff) "I cancelled sharing" else "Cancel report")
+                            }
                         }
                         visible.startsWith("card:") || visible.startsWith("technical:") -> {
                             val id = visible.substringAfter(':')

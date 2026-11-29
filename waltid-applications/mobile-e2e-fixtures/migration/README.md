@@ -36,6 +36,17 @@ For a selected restore request, use **Visit issuer**, follow **Open credential o
 
 Use the preview Android build with `-PwalletHistoryTestCaFile=/tmp/wallet-history-ca.pem` alongside the migration profile property. For both debug iOS schemes set the launch environment variable `WALLET_HISTORY_TEST_CA_PEM` to the contents of the public PEM file produced by the same issuer process. The generated CA authenticates this disposable verifier. Each fixture restart requires provisioning the new CA.
 
+With the issuer still running, exercise the signed-request dashboard in each real iOS demo. Set `SIMULATOR_UDID` to a booted disposable iPhone and run the following from Identity. The UI test provisions the public fixture trust, leaves birth date withheld, compares the independently received fields, cancels the receipt handoff and verifies erasure after restarting.
+
+```sh
+for demo in waltid-wallet-demo-ios waltid-wallet-demo-compose; do
+  TEST_RUNNER_WALLET_HISTORY_FIXTURE_URL=http://127.0.0.1:18740 xcodebuild test \
+    -project "waltid-applications/$demo/iosApp/iosApp.xcodeproj" -scheme iosApp -configuration Debug \
+    -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" -parallel-testing-enabled NO \
+    -only-testing:iosAppUITests/WalletHistoryReportingE2ETests
+done
+```
+
 1. Open `http://localhost:18740/service/mixed`. Select one PID and one staff badge. The issuer returns the PID immediately and defers the badge. Restart the wallet, open the Home clock and open the issuance entry. Following **View pending issuance** leaves the counters at `/counts` unchanged. After the displayed retry interval, explicitly finish in Pending and check that both exact saved cards appear on the original entry.
 2. Get the signed request with `curl -fsS http://localhost:18740/history/presentation`. Open the returned `request` URL in the wallet. Withhold birth date. The independent verifier decodes given name, family name and the age-over-18 proof. Compare the `fields` response at `/history/result/{state}` with the wallet’s sharing detail. The verified organization is **Synthetic History Verifier**, **NTRAT-QA-1166**, Austria. Repeat with `/history/mismatched-client` and check unavailable identity.
 3. Prepare a report and review its excerpt. Cancel sharing once, then use an explicitly chosen local destination. Export the publicly enrolled receipt key separately and run `node scripts/e2e/verify-wallet-receipt.mjs trusted-public.jwk receipt.jws`. A modified signature or different trusted key fails. Export the encrypted log with history selected, purge the original and check the next export and the reopened wallet.

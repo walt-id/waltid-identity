@@ -12,6 +12,25 @@ import kotlinx.serialization.json.*
 @Serializable
 data class WalletReceipt(val jws: String, val verificationKey: JsonObject, val reportId: String? = null)
 
+/** Human-readable rows and the exact UTF-8 payload of a locally prepared receipt. */
+@Serializable
+data class WalletReceiptReview(val rows: List<HistoryDetailRow>, val signedJson: String)
+
+/** Reads the bytes the wallet is about to share. Recipients authenticate them with [WalletReceiptSigner.verify]. */
+fun WalletReceipt.review(): WalletReceiptReview {
+    val signedJson = CompactJws.decodeUnverified(jws).payload.decodeToString()
+    val payload = Json.parseToJsonElement(signedJson).jsonObject
+    fun field(name: String) = payload.getValue(name).jsonPrimitive.content
+    require(field("version") == "1")
+    val entry = HistoryEntry(
+        id = field("transactionIdentifier"), time = field("time"), type = field("transactionType"),
+        result = field("transactionResult"), provenance = HistoryProvenance.valueOf(field("provenance")),
+        facts = payload["evidence"]?.let { Json.decodeFromJsonElement<HistoryFacts>(it) },
+        recordedDetails = payload["sourceRecord"]?.let { Json.decodeFromJsonElement<List<HistoryDetailRow>>(it) }.orEmpty(),
+    )
+    return WalletReceiptReview(entry.details().rows, signedJson)
+}
+
 object WalletReceiptSigner {
     const val MEDIA_TYPE = "wallet-transaction-receipt+jwt"
 
