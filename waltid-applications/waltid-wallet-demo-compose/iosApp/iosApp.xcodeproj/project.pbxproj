@@ -37,6 +37,8 @@
 		C0DE00000000000000001112 /* SharedWalletConfigurationAssertions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000001102 /* SharedWalletConfigurationAssertions.swift */; };
 		C0DE00000000000000001113 /* WalletSDKShared in Frameworks */ = {isa = PBXBuildFile; productRef = C0DE00000000000000001141 /* WalletSDKShared */; };
 		C0DE00000000000000001114 /* WalletDemoIdentityDocumentSupport in Frameworks */ = {isa = PBXBuildFile; productRef = C0DE00000000000000001142 /* WalletDemoIdentityDocumentSupport */; };
+		A18740000000000000000032 /* WalletMigrationFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18740000000000000000030 /* WalletMigrationFixture.swift */; };
+		A18740000000000000000034 /* wallet-migration-reference.json in Resources */ = {isa = PBXBuildFile; fileRef = A18740000000000000000031 /* wallet-migration-reference.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -117,6 +119,8 @@
 		C0DE00000000000000001101 /* SharedWalletConfigurationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedWalletConfigurationTests.swift; sourceTree = "<group>"; };
 		C0DE00000000000000001102 /* SharedWalletConfigurationAssertions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedWalletConfigurationAssertions.swift; sourceTree = "<group>"; };
 		C0DE00000000000000001103 /* iosAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = iosAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A18740000000000000000030 /* WalletMigrationFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WalletMigrationFixture.swift; path = "../../../mobile-e2e-fixtures/ios/WalletMigrationFixture.swift"; sourceTree = "<group>"; };
+		A18740000000000000000031 /* wallet-migration-reference.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "wallet-migration-reference.json"; path = "../../../mobile-e2e-fixtures/migration/wallet-migration-reference.json"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -210,6 +214,8 @@
 			children = (
 				A14440000000000000000002 /* BatchIssuanceE2ETests.swift */,
 				A14440000000000000000004 /* EnterpriseMobileFixture.swift */,
+				A18740000000000000000030 /* WalletMigrationFixture.swift */,
+				A18740000000000000000031 /* wallet-migration-reference.json */,
 				A18740000000000000000010 /* WalletMigrationUITests.swift */,
 				C0DE00000000000000000002 /* PublicDemoBackendE2ETests.swift */,
 				C01333000000000000000001 /* WalletGalleryEvidence.swift */,
@@ -296,6 +302,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = C0DE00000000000000000901 /* Build configuration list for PBXNativeTarget "iosAppUITests" */;
 			buildPhases = (
+				A18740000000000000000036 /* Resources */,
 				C0DE00000000000000000601 /* Sources */,
 				C0DE00000000000000000301 /* Frameworks */,
 			);
@@ -398,6 +405,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A18740000000000000000036 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A18740000000000000000034 /* wallet-migration-reference.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
@@ -439,6 +454,7 @@
 			files = (
 				A14440000000000000000001 /* BatchIssuanceE2ETests.swift in Sources */,
 				A14440000000000000000003 /* EnterpriseMobileFixture.swift in Sources */,
+				A18740000000000000000032 /* WalletMigrationFixture.swift in Sources */,
 				A18740000000000000000011 /* WalletMigrationUITests.swift in Sources */,
 				C0DE00000000000000000102 /* PublicDemoBackendE2ETests.swift in Sources */,
 				C01333000000000000000101 /* WalletGalleryEvidence.swift in Sources */,

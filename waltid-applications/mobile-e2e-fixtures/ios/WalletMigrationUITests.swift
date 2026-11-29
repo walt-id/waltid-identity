@@ -4,22 +4,13 @@ import XCTest
 @MainActor
 final class WalletMigrationUITests: XCTestCase {
     func testOnboardingSelectionAndSettingsResume() async throws {
-        guard ProcessInfo.processInfo.environment["WALLET_MIGRATION_INTEROP"] == "1" else {
-            throw XCTSkip("Run the controlled migration fixture and Android producer")
-        }
         continueAfterFailure = false
-        let base = URL(string: "http://127.0.0.1:18740")!
-        func get(_ path: String) async throws -> Data {
-            let (data, response) = try await URLSession.shared.data(from: base.appendingPathComponent(path))
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CocoaError(.fileReadUnknown) }
-            return data
-        }
-        let credentials = try JSONDecoder().decode([String: String].self, from: await get("interop"))
-        let passphrase = try XCTUnwrap(credentials["passphrase"])
+        let fixture = try await WalletMigrationFixture.load(for: Self.self)
+        let passphrase = fixture.passphrase
         let walletID = "ui-migration-" + UUID().uuidString
         let environment = ["E2E_WALLET_ID": walletID, "WALLET_ID": walletID,
-                           "WALLET_MIGRATION_PROFILES": String(decoding: try await get("profiles"), as: UTF8.self),
-                           "E2E_MIGRATION_DOCUMENT": try await get("interop/kotlin").base64EncodedString()]
+                           "WALLET_MIGRATION_PROFILES": String(decoding: fixture.profiles, as: UTF8.self),
+                           "E2E_MIGRATION_DOCUMENT": fixture.document.base64EncodedString()]
         let app = XCUIApplication()
         defer { app.terminate() }
         let ui = WalletE2EUI(app: app)

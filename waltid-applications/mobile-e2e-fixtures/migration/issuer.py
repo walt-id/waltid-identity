@@ -22,7 +22,7 @@ TYPES = {"pass": "urn:example:migration:visitor", "pid": "urn:eudi:pid:wal1874:t
 
 
 class MigrationIssuer(Issuer):
-    def __init__(self, origin):
+    def __init__(self, origin, public_vector=None):
         self.url = origin
         self.key = ec.generate_private_key(ec.SECP256R1())
         numbers = self.key.public_key().public_numbers()
@@ -30,9 +30,15 @@ class MigrationIssuer(Issuer):
         self.lock = RLock()
         self.offers, self.tokens, self.nonces, self.presentations = {}, {}, {}, {}
         self.issued, self.verified = [], []
-        self.interop_password = secrets.token_urlsafe(24)
+        self.public_vector = public_vector
+        # The checked-in interoperability example is intentionally unlockable by anyone.
+        self.interop_password = "wallet-migration-public-example" if public_vector else secrets.token_urlsafe(24)
         self.documents = {}
         self.outage, self.values = False, {}
+
+    def kotlin_reference(self):
+        return {"passphrase": self.interop_password, "profiles": self.profiles(),
+                "document": self.documents["/interop/kotlin"].decode("ascii")}
 
     def profiles(self):
         return [{"authority": {"type": "sd-jwt-vc", "credentialIssuer": self.url, "signedIssuer": self.url,
@@ -65,7 +71,9 @@ class MigrationIssuer(Issuer):
             raise FixtureError("unknown_credential_configuration")
         now = int(time.time())
         disclosure = b64(encoded([secrets.token_urlsafe(16), "given_name", "Alex"]))
-        payload = {"iss": self.url, "iat": now, "exp": now + 86400, "jti": secrets.token_hex(16), "vct": TYPES[config],
+        # Keep the archived visitor pass usable in simulator tests until 2100.
+        expires = 4102444800 if self.public_vector and config == "pass" else now + 86400
+        payload = {"iss": self.url, "iat": now, "exp": expires, "jti": secrets.token_hex(16), "vct": TYPES[config],
                    "_sd_alg": "sha-256", "_sd": [b64(hashlib.sha256(disclosure.encode()).digest())]}
         if config != "pass":
             proofs = request.get("proofs", {}).get("jwt", [])
@@ -118,12 +126,16 @@ class MigrationHandler(Handler):
         try:
             if method == "GET" and path == "/interop":
                 return self.reply({"passphrase": fixture.interop_password})
+            if method == "GET" and path == "/interop/reference" and "/interop/kotlin" in fixture.documents:
+                return self.reply(fixture.kotlin_reference())
             if path in ("/interop/kotlin", "/interop/swift"):
                 if method == "POST":
                     length = int(self.headers.get("Content-Length", "0"))
                     if not 0 < length <= 5_594_456:
                         raise FixtureError("invalid_test_document")
                     fixture.documents[path] = self.rfile.read(length)
+                    if path == "/interop/kotlin" and fixture.public_vector:
+                        fixture.public_vector.write_text(json.dumps(fixture.kotlin_reference(), indent=2) + "\n")
                     return self.reply({})
                 if method == "GET" and path in fixture.documents:
                     return self.reply(fixture.documents[path], content_type="application/octet-stream")
@@ -159,10 +171,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=18740)
     parser.add_argument("--profiles", required=True, type=Path, help="Output public trust profiles for QA builds")
+    parser.add_argument("--public-vector", type=Path, help="Write a public synthetic Kotlin export for the iOS test bundles")
     options = parser.parse_args()
     server = HTTPServer(("127.0.0.1", options.port), MigrationHandler)
     server.control = False
-    server.fixture = MigrationIssuer(f"http://localhost:{server.server_port}")
+    server.fixture = MigrationIssuer(f"http://localhost:{server.server_port}", options.public_vector)
     options.profiles.write_bytes(encoded(server.fixture.profiles()))
     print(f"Migration fixture ready at {server.fixture.url}", flush=True)
     server.serve_forever()

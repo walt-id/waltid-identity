@@ -15,28 +15,19 @@ import CryptoKit
 /// These are integration tests (not E2E UI tests) - they test the library directly
 /// without UI automation.
 final class WalletIntegrationTests: XCTestCase {
-    /// Consumes the real Android wallet export and sends a Swift export back to the Android reader.
+    /// Restores a Kotlin wallet export and authenticates the Swift re-export. Live runs also hand it back to Android.
     func testMigrationKotlinFileRoundTrip() async throws {
-        guard ProcessInfo.processInfo.environment["WALLET_MIGRATION_INTEROP"] == "1" else {
-            throw XCTSkip("Run the migration fixture and Android producer first")
-        }
-        let base = URL(string: "http://127.0.0.1:18740")!
-        func get(_ path: String) async throws -> Data {
-            let (data, response) = try await URLSession.shared.data(from: base.appendingPathComponent(path))
-            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
-            return data
-        }
-        let profiles = try JSONDecoder().decode([MigrationCredentialProfile].self, from: await get("profiles"))
-        let secrets = try JSONDecoder().decode([String: String].self, from: await get("interop"))
-        let password = try XCTUnwrap(secrets["passphrase"])
-        var phase = "open destination"
+        let fixture = try await WalletMigrationFixture.load(for: Self.self)
+        let profiles = try JSONDecoder().decode([MigrationCredentialProfile].self, from: fixture.profiles)
+        let password = fixture.passphrase
+        var phase = "open destination wallet"
         let wallet = try await Wallet(configuration: .init(walletID: "migration-" + UUID().uuidString,
             issuance: .init(migrationProfiles: profiles)))
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         do {
             phase = "read Kotlin document"
-            try await get("interop/kotlin").write(to: file, options: .atomic)
+            try fixture.document.write(to: file, options: .atomic)
             phase = "authenticate Kotlin document"
             let review = try await wallet.previewMigrationImport(from: file, passphrase: password)
             XCTAssertEqual(review.items.filter { $0.action == .requestFromIssuer }.count, 2)
@@ -50,11 +41,13 @@ final class WalletIntegrationTests: XCTestCase {
             XCTAssertEqual(export.items.count, 1)
             phase = "encrypt Swift document"
             try await wallet.exportMigration(export, includingValuesFor: Set(export.items.map(\.id)), passphrase: password, to: file)
-            var request = URLRequest(url: base.appendingPathComponent("interop/swift"))
-            request.httpMethod = "POST"
+            phase = "authenticate Swift export"
+            let roundTrip = try await wallet.previewMigrationImport(from: file, passphrase: password)
+            XCTAssertEqual(roundTrip.items.map(\.action), [.restoreFromFile])
+            XCTAssertEqual(roundTrip.historyCount, review.historyCount)
+            await roundTrip.discard()
             phase = "handoff Swift document"
-            let (_, response) = try await URLSession.shared.upload(for: request, fromFile: file)
-            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+            try await fixture.shareSwiftExport(at: file)
         } catch {
             XCTFail("Migration failed during \(phase): \(error)")
             try? await wallet.deleteLocalData()

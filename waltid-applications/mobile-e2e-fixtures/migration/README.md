@@ -49,3 +49,11 @@ To run the source-to-onboarding journey locally in one invocation, use the same 
 ```
 
 For cross-platform testing, keep the manual fixture running and use the Gradle command directly. The journey produces a synthetic encrypted file for Swift. Run `iosAppTests/WalletIntegrationTests/testMigrationKotlinFileRoundTrip` in the native iOS project with `WALLET_MIGRATION_INTEROP=1` in the **test runner** environment. Rerun the Android test with `-Pandroid.testInstrumentationRunnerArguments.migrationReadSwift=true` to authenticate the new Swift export. The in-memory interop endpoints accept a bounded encrypted sample. They disappear when the fixture exits. Both iOS projects also run `iosAppUITests/WalletMigrationUITests/testOnboardingSelectionAndSettingsResume` with the same test-runner environment and file. The tests cover fresh onboarding, cancellation, per-item and history consent, and pending work after relaunch.
+
+### iOS simulator suites
+
+Both demo test bundles include `wallet-migration-reference.json`. The normal suites authenticate this Kotlin-produced document, exercise onboarding consent and resume, and check the Swift re-export without starting a server. The vector contains one signed synthetic visitor pass, two issuer descriptors and one deletion. Its example passphrase and issuer verification key are public. The fixture signer is generated in memory. The visitor pass in this archived example expires in 2100.
+
+To regenerate it, start the fixture using the setup above and add `--public-vector waltid-applications/mobile-e2e-fixtures/migration/wallet-migration-reference.json` to the issuer command. Run `WalletMigrationJourneyTest` against that server. The Kotlin wallet posts its encrypted export and the fixture writes the matching public profiles and example passphrase alongside it. Ordinary live runs generate a fresh passphrase and short-lived credentials.
+
+With `WALLET_MIGRATION_INTEROP=1`, the same iOS tests read a fresh Kotlin export from the running fixture and send the Swift export back for Android to authenticate. Set `WALLET_MIGRATION_INTEROP_URL` in the test-runner environment when the fixture uses a different local port.
