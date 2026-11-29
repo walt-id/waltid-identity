@@ -87,7 +87,14 @@ class CertificateMetadataSignerTest {
             fixture.config(listOf(fixture.leaf, fixture.intermediate, fixture.intermediate)) to "unordered",
             MetadataCertificateFixture(notAfter = Instant.now().minusSeconds(10)).config() to "expired",
             MetadataCertificateFixture(notBefore = Instant.now().plusSeconds(10)).config() to "not-yet-valid",
-            MetadataCertificateFixture(leafUsage = KeyUsage.keyAgreement).config() to "digital signatures",
+            MetadataCertificateFixture(
+                leafUsage = KeyUsage.keyAgreement,
+                leafPolicyOids = listOf("0.4.0.194118.1.2"),
+            ).config() to "digital signatures",
+            MetadataCertificateFixture(
+                leafUsage = KeyUsage.nonRepudiation,
+                leafPolicyOids = listOf("0.4.0.194118.1.1"),
+            ).config() to "digital signatures",
             MetadataCertificateFixture(intermediateIsCa = false).config() to "CA constraints",
             MetadataCertificateFixture(intermediateUsage = KeyUsage.digitalSignature).config() to "CA constraints",
         )

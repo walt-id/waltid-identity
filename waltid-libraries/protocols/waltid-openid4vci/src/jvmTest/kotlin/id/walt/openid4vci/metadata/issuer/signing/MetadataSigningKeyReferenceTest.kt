@@ -1,5 +1,6 @@
 package id.walt.openid4vci.metadata.issuer.signing
 
+import id.walt.certificate.x509.extension.KeyUsageExtension.KeyUsage
 import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.crypto2.keys.Key
 import id.walt.openid4vci.metadata.issuer.signing.MetadataSigningMethod
@@ -68,8 +69,11 @@ class MetadataSigningKeyReferenceTest {
     }
 
     @Test
-    fun `configured certificates sign with a reference without any key export`() = runTest {
-        val fixture = MetadataCertificateFixture()
+    fun `referenced Type A access certificate signs metadata without key export`() = runTest {
+        val fixture = MetadataCertificateFixture(
+            leafUsage = KeyUsage.nonRepudiation,
+            leafPolicyOids = listOf("1.3.6.1.4.1.32473.1", "0.4.0.194118.1.2"),
+        )
         val original = fixture.crypto2SigningKey()
         val remote = object : Key by original {
             override val capabilities = original.capabilities.copy(

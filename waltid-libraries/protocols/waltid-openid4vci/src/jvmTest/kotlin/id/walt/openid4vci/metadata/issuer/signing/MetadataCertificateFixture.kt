@@ -4,6 +4,7 @@ import id.walt.openid4vci.metadata.issuer.signing.MetadataSigningMethod
 import id.walt.crypto2.CryptoRuntime
 import id.walt.certificate.x509.builder.X509CertificateDataBuilder
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.certificate.x509.extension.CertificatePoliciesExtension.Companion.extensionCertificatePolicies
 import id.walt.certificate.x509.extension.KeyUsageExtension.Companion.extensionKeyUsage
 import id.walt.certificate.x509.extension.KeyUsageExtension.KeyUsage
 import id.walt.crypto2.algorithms.DigestAlgorithm
@@ -43,13 +44,14 @@ class MetadataCertificateFixture(
     intermediateUsage: KeyUsage = KeyUsage.keyCertSign,
     curve: String = "secp256r1",
     providedKeyPair: KeyPair? = null,
+    leafPolicyOids: List<String> = emptyList(),
 ) {
     val keyPair: KeyPair = providedKeyPair ?: generateKey(curve)
     private val rootKey = generateKey()
     private val intermediateKey = generateKey()
     val root = certificate("Root", "Root", rootKey, rootKey, true, KeyUsage.keyCertSign)
     val intermediate = certificate("Intermediate", "Root", intermediateKey, rootKey, intermediateIsCa, intermediateUsage)
-    val leaf = certificate("Metadata", "Intermediate", keyPair, intermediateKey, false, leafUsage)
+    val leaf = certificate("Metadata", "Intermediate", keyPair, intermediateKey, false, leafUsage, leafPolicyOids)
     val chain = listOf(leaf, intermediate)
 
     suspend fun crypto2SigningKey() = CryptoRuntime(defaultSoftwareKeyProviders()).let { runtime ->
@@ -71,6 +73,7 @@ class MetadataCertificateFixture(
 
     private fun certificate(
         subject: String, issuer: String, subjectKey: KeyPair, issuerKey: KeyPair, ca: Boolean, usage: KeyUsage?,
+        policyOids: List<String> = emptyList(),
     ): X509Certificate = runBlocking {
         // Use the walt.id builder directly so negative tests can issue a leaf under an
         // intermediate with deliberately invalid CA/key-usage constraints.
@@ -86,6 +89,9 @@ class MetadataCertificateFixture(
             subjectPublicKey(restoreKey(subjectKey))
             extensionBasicConstraints { critical = true; cA = ca }
             usage?.let { extensionKeyUsage { critical = true; addKeyUsage(it) } }
+            if (policyOids.isNotEmpty()) {
+                extensionCertificatePolicies { policyOids.forEach(::addPolicy) }
+            }
         }
         val certificate = X509CertificateUtil.services.certificateSigner.signCertificate(
             restoreKey(issuerKey),
