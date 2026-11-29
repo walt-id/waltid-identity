@@ -4892,6 +4892,15 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeError { // id.walt.w
     }
 }
 
+final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory|null[0]
+    final suspend fun enrollKey(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory.enrollKey|enrollKey(){}[0]
+    final suspend fun entry(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory.entry|entry(kotlin.String){}[0]
+    final suspend fun handoff(kotlin/String, kotlin/Boolean): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory.handoff|handoff(kotlin.String;kotlin.Boolean){}[0]
+    final suspend fun page(kotlin/String?, kotlin/String?, kotlin/Int): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory.page|page(kotlin.String?;kotlin.String?;kotlin.Int){}[0]
+    final suspend fun purge(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory.purge|purge(kotlin.String){}[0]
+    final suspend fun receipt(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory.receipt|receipt(kotlin.String){}[0]
+}
+
 final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration|null[0]
     constructor <init>(id.walt.wallet2.mobile.issuance/WalletAttestationConfig? = ..., id.walt.wallet2.mobile.issuance/WalletProviderConfig? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuerMetadataTrustResolver? = ..., kotlin/String? = ..., kotlin/String? = ...) // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.<init>|<init>(id.walt.wallet2.mobile.issuance.WalletAttestationConfig?;id.walt.wallet2.mobile.issuance.WalletProviderConfig?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeIssuerMetadataTrustResolver?;kotlin.String?;kotlin.String?){}[0]
 
@@ -5049,6 +5058,7 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration { // id.wa
     final suspend fun reviewExport(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.reviewExport|reviewExport(){}[0]
     final suspend fun submitOffer(kotlin/String, kotlin/String, id.walt.wallet2.mobile.issuance/IssuanceRequest): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.submitOffer|submitOffer(kotlin.String;kotlin.String;id.walt.wallet2.mobile.issuance.IssuanceRequest){}[0]
     final suspend fun write(kotlin/String, kotlin.collections/List<kotlin/String>, kotlin/String, kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/Unit> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.write|write(kotlin.String;kotlin.collections.List<kotlin.String>;kotlin.String;kotlin.String){}[0]
+    final suspend fun writeHistory(kotlin/String, kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/Unit> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.writeHistory|writeHistory(kotlin.String;kotlin.String){}[0]
 }
 
 final class id.walt.wallet2.mobile.swiftinterop/WalletBridgePaymentCredentialIssuer { // id.walt.wallet2.mobile.swiftinterop/WalletBridgePaymentCredentialIssuer|null[0]
@@ -5249,6 +5259,8 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge { // id.walt.wal
         final fun <get-credentialStatuses>(): kotlinx.coroutines.flow/Flow<id.walt.wallet2.mobile.swiftinterop/WalletBridgeCredentialStatusUpdate> // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge.credentialStatuses.<get-credentialStatuses>|<get-credentialStatuses>(){}[0]
     final val events // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge.events|{}events[0]
         final fun <get-events>(): kotlinx.coroutines.flow/Flow<id.walt.wallet2.mobile/WalletEvent> // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge.events.<get-events>|<get-events>(){}[0]
+    final val history // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge.history|{}history[0]
+        final fun <get-history>(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeHistory? // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge.history.<get-history>|<get-history>(){}[0]
     final val migration // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge.migration|{}migration[0]
         final fun <get-migration>(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration? // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge.migration.<get-migration>|<get-migration>(){}[0]
 
@@ -5343,19 +5355,26 @@ final class id.walt.wallet2.mobile/Wallet { // id.walt.wallet2.mobile/Wallet|nul
     final suspend fun deleteLocalData() // id.walt.wallet2.mobile/Wallet.deleteLocalData|deleteLocalData(){}[0]
     final suspend fun discardDigitalCredentialPreview(kotlin/String) // id.walt.wallet2.mobile/Wallet.discardDigitalCredentialPreview|discardDigitalCredentialPreview(kotlin.String){}[0]
     final suspend fun discardPresentationPreview(id.walt.wallet2.mobile.presentation/PresentationPreviewHandle) // id.walt.wallet2.mobile/Wallet.discardPresentationPreview|discardPresentationPreview(id.walt.wallet2.mobile.presentation.PresentationPreviewHandle){}[0]
+    final suspend fun enrollReceiptVerificationKey(): kotlinx.serialization.json/JsonObject // id.walt.wallet2.mobile/Wallet.enrollReceiptVerificationKey|enrollReceiptVerificationKey(){}[0]
     final suspend fun exportMigration(id.walt.wallet2.mobile.migration/MigrationExportReview, kotlin.collections/Set<kotlin/String>, kotlin/CharArray, kotlinx.io/Sink) // id.walt.wallet2.mobile/Wallet.exportMigration|exportMigration(id.walt.wallet2.mobile.migration.MigrationExportReview;kotlin.collections.Set<kotlin.String>;kotlin.CharArray;kotlinx.io.Sink){}[0]
+    final suspend fun exportTransactionLog(kotlin/CharArray, kotlinx.io/Sink) // id.walt.wallet2.mobile/Wallet.exportTransactionLog|exportTransactionLog(kotlin.CharArray;kotlinx.io.Sink){}[0]
+    final suspend fun historyEntry(kotlin/String): id.walt.wallet2.history/HistoryEntry? // id.walt.wallet2.mobile/Wallet.historyEntry|historyEntry(kotlin.String){}[0]
+    final suspend fun historyPage(kotlin/String? = ..., kotlin/String? = ..., kotlin/Int = ...): id.walt.wallet2.history/HistoryPage // id.walt.wallet2.mobile/Wallet.historyPage|historyPage(kotlin.String?;kotlin.String?;kotlin.Int){}[0]
     final suspend fun invalidateCredentialStatusSnapshot() // id.walt.wallet2.mobile/Wallet.invalidateCredentialStatusSnapshot|invalidateCredentialStatusSnapshot(){}[0]
     final suspend fun keyUseAuthorizationPreflight(id.walt.wallet2.mobile.identity/WalletKeyType = ..., id.walt.crypto2.keys/KeyUseAuthorizationPolicy = ...): id.walt.crypto2.keys/KeyUseAuthorizationSupport // id.walt.wallet2.mobile/Wallet.keyUseAuthorizationPreflight|keyUseAuthorizationPreflight(id.walt.wallet2.mobile.identity.WalletKeyType;id.walt.crypto2.keys.KeyUseAuthorizationPolicy){}[0]
     final suspend fun listDeferredIssuance(): kotlin.collections/List<id.walt.wallet2.handlers/WalletIssuanceContinuation> // id.walt.wallet2.mobile/Wallet.listDeferredIssuance|listDeferredIssuance(){}[0]
     final suspend fun pendingMigrationRestores(): kotlin.collections/List<id.walt.wallet2.mobile.migration/MigrationRestore> // id.walt.wallet2.mobile/Wallet.pendingMigrationRestores|pendingMigrationRestores(){}[0]
     final suspend fun prepareDigitalCredentialPaymentConsent(kotlin/String, id.walt.wallet2.mobile.presentation/PresentationSelection, kotlin/String? = ...): id.walt.wallet2.consent/PreparedPaymentConsent? // id.walt.wallet2.mobile/Wallet.prepareDigitalCredentialPaymentConsent|prepareDigitalCredentialPaymentConsent(kotlin.String;id.walt.wallet2.mobile.presentation.PresentationSelection;kotlin.String?){}[0]
+    final suspend fun prepareHistoryReport(kotlin/String): id.walt.wallet2.history/WalletReceipt // id.walt.wallet2.mobile/Wallet.prepareHistoryReport|prepareHistoryReport(kotlin.String){}[0]
     final suspend fun previewAnnexCPresentation(id.walt.wallet2.mobile.digitalcredentials/AnnexCRequest): id.walt.wallet2.mobile.digitalcredentials/AnnexCPreview // id.walt.wallet2.mobile/Wallet.previewAnnexCPresentation|previewAnnexCPresentation(id.walt.wallet2.mobile.digitalcredentials.AnnexCRequest){}[0]
     final suspend fun previewDigitalCredentialPresentation(id.walt.wallet2.mobile.digitalcredentials/DigitalCredentialRequest): id.walt.wallet2.mobile.digitalcredentials/DigitalCredentialPreview // id.walt.wallet2.mobile/Wallet.previewDigitalCredentialPresentation|previewDigitalCredentialPresentation(id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialRequest){}[0]
     final suspend fun previewMigrationImport(kotlinx.io/Source, kotlin/CharArray): id.walt.wallet2.mobile.migration/MigrationImportReview // id.walt.wallet2.mobile/Wallet.previewMigrationImport|previewMigrationImport(kotlinx.io.Source;kotlin.CharArray){}[0]
     final suspend fun previewPresentation(kotlin/String): id.walt.wallet2.mobile.presentation/PresentationPreviewResult // id.walt.wallet2.mobile/Wallet.previewPresentation|previewPresentation(kotlin.String){}[0]
     final suspend fun proximityPresentationCapabilities(id.walt.wallet2.mobile.proximity/ProximityConfiguration = ...): id.walt.wallet2.mobile.proximity/ProximityCapabilities // id.walt.wallet2.mobile/Wallet.proximityPresentationCapabilities|proximityPresentationCapabilities(id.walt.wallet2.mobile.proximity.ProximityConfiguration){}[0]
+    final suspend fun purgeHistoryEntry(kotlin/String): kotlin/Boolean // id.walt.wallet2.mobile/Wallet.purgeHistoryEntry|purgeHistoryEntry(kotlin.String){}[0]
     final suspend fun purgeTransactionHistory() // id.walt.wallet2.mobile/Wallet.purgeTransactionHistory|purgeTransactionHistory(){}[0]
     final suspend fun reconcileCredentialStatusMaintenance(kotlin/Boolean, kotlin/Boolean = ...): id.walt.wallet2.mobile.credentials/CredentialStatusMaintenanceEnrollment? // id.walt.wallet2.mobile/Wallet.reconcileCredentialStatusMaintenance|reconcileCredentialStatusMaintenance(kotlin.Boolean;kotlin.Boolean){}[0]
+    final suspend fun recordReportHandoff(kotlin/String, kotlin/Boolean) // id.walt.wallet2.mobile/Wallet.recordReportHandoff|recordReportHandoff(kotlin.String;kotlin.Boolean){}[0]
     final suspend fun refreshCredentialStatuses(kotlin.collections/List<kotlin/String>? = ..., id.walt.wallet2.status/CredentialStatusRefreshMode = ...): kotlin.collections/List<id.walt.wallet2.status/CredentialStatusRefreshResult> // id.walt.wallet2.mobile/Wallet.refreshCredentialStatuses|refreshCredentialStatuses(kotlin.collections.List<kotlin.String>?;id.walt.wallet2.status.CredentialStatusRefreshMode){}[0]
     final suspend fun refreshDigitalCredentialRegistration(): id.walt.wallet2.mobile.digitalcredentials/CredentialRegistrationResult // id.walt.wallet2.mobile/Wallet.refreshDigitalCredentialRegistration|refreshDigitalCredentialRegistration(){}[0]
     final suspend fun rejectPresentation(id.walt.wallet2.mobile.presentation/PresentationPreviewHandle, id.walt.wallet2.mobile.presentation/PresentationErrorCode? = ..., kotlin/String? = ...): id.walt.wallet2.mobile.presentation/PresentationResult // id.walt.wallet2.mobile/Wallet.rejectPresentation|rejectPresentation(id.walt.wallet2.mobile.presentation.PresentationPreviewHandle;id.walt.wallet2.mobile.presentation.PresentationErrorCode?;kotlin.String?){}[0]

@@ -56,7 +56,8 @@ fun HistoryEntry.details(): HistoryDetail {
             row("Member State", party?.memberState)
             party?.contacts?.forEach { row("Certificate contact", it) }
         }
-        if (facts == null) { row("Decision", "Decision details weren’t recorded") } else {
+        addAll(recordedDetails)
+        if (facts == null) { if (recordedDetails.isEmpty()) row("Decision", "Decision details weren’t recorded") } else {
             row("Operation", facts.operation)
             row("Protection", facts.protection)
             row("Reason", facts.reason?.name)

@@ -1,6 +1,10 @@
 package id.walt.wallet2.mobile.test
 
 import androidx.test.platform.app.InstrumentationRegistry
+import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.truststore.InMemoryTrustStore
+import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
+import id.walt.wallet2.history.*
 import id.walt.persistence.consumer.AndroidHostStore
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
@@ -101,9 +105,13 @@ class WalletMigrationJourneyTest {
         }.getInputStream().bufferedReader().use { Json.parseToJsonElement(it.readText()) }
         fun offer(type: String) = IssuanceRequest(CredentialOfferInput.Uri(get("/offer/" + type).jsonObject.getValue("credentialOffer").jsonPrimitive.content))
         val profiles = Json.decodeFromJsonElement<List<MigrationCredentialProfile>>(get("/profiles"))
+        // Provision the independent test CA from the controlled fixture, never from the request's x5c.
+        val verifierCa = X509CertificateUtil.parseCertificatePem(get("/history/trust").jsonObject.getValue("pem").jsonPrimitive.content)
+        val verifierTrust = ClientIdTrustConfiguration(x509TrustAnchors = InMemoryTrustStore(listOf(verifierCa)))
         fun config(id: String = "migration-" + Uuid.random(), trusted: List<MigrationCredentialProfile> = profiles,
                    persistence: WalletPersistence = backend) = WalletConfiguration(walletId = id, persistence = persistence,
             keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),
+            presentation = PresentationConfiguration(verifierTrust),
             issuance = IssuanceConfiguration(migrationProfiles = trusted))
         val factory = WalletFactory(context)
         val sourceConfig = config()
@@ -166,7 +174,7 @@ class WalletMigrationJourneyTest {
                     destination.previewMigrationImport(it, password)
                 }
                 assertEquals(MigrationAction.RestoreFromFile, swiftReview.items.single().action)
-                assertEquals(1, swiftReview.historyCount)
+                assertEquals(history.size, swiftReview.historyCount)
                 swiftReview.discard()
             }
             SystemFileSystem.source(path).buffered().use { input ->
@@ -178,58 +186,9 @@ class WalletMigrationJourneyTest {
             assertTrue(destination.credentials().isEmpty())
             assertTrue(destination.transactionHistory().isEmpty())
             assertEquals(firstCount + 4, counts().size)
-            // Different presentations of the same signed credential ID require explicit conflict resolution.
-            val alreadyStored = InMemoryCredentialStore()
-            val limited = id.walt.credentials.CredentialParser.detectAndParse(wire.substringBefore('~') + "~").second
-            alreadyStored.addCredential(StoredCredential("local-copy", limited))
-            val conflictWallet = factory.open(config(persistence = WalletPersistence(credentialStore = alreadyStored)))
-            try {
-                val conflictReview = SystemFileSystem.source(path).buffered().use { conflictWallet.previewMigrationImport(it, password) }
-                val valueId = conflictReview.items.single { it.action == MigrationAction.RestoreFromFile }.id
-                val receipt = conflictWallet.applyMigrationImport(conflictReview, MigrationImportSelection(setOf(valueId), false))
-                assertEquals(MigrationDisposition.Conflict, receipt.items.single { it.item.id == valueId }.disposition)
-                assertEquals("local-copy", conflictWallet.credentials().single().id)
-            } finally { conflictWallet.deleteLocalData() }
-            // A host store can accept the write before a process failure. Reopen reconciles the staged ID.
-            val backing = InMemoryCredentialStore()
-            var hostWrites = 0
-            var interruptDeletion = true
-            val interrupted = object : WalletCredentialStore by backing {
-                override suspend fun removeCredential(id: String): Boolean {
-                    val removed = backing.removeCredential(id)
-                    if (removed && interruptDeletion) {
-                        interruptDeletion = false
-                        throw IllegalStateException("Interrupted after override deletion")
-                    }
-                    return removed
-                }
-
-                override suspend fun addCredential(entry: StoredCredential) {
-                    backing.addCredential(entry)
-                    hostWrites++
-                    if (hostWrites == 1) throw IllegalStateException("Interrupted after host store write")
-                }
+            checkCredentialOverrides(factory, path, password, wire) { store ->
+                config(persistence = WalletPersistence(credentialStore = store))
             }
-            val hostConfig = config(persistence = WalletPersistence(credentialStore = interrupted))
-            var hostWallet = factory.open(hostConfig)
-            try {
-                val hostReview = SystemFileSystem.source(path).buffered().use { hostWallet.previewMigrationImport(it, password) }
-                val directId = hostReview.items.single { it.action == MigrationAction.RestoreFromFile }.id
-                assertFailsWith<IllegalStateException> {
-                    hostWallet.applyMigrationImport(hostReview, MigrationImportSelection(setOf(directId), false))
-                }
-                hostWallet.close()
-                hostWallet = factory.open(hostConfig)
-                assertEquals(1, hostWallet.credentials().size)
-                assertTrue(hostWallet.transactionHistory().isEmpty())
-                assertEquals(1, hostWrites)
-                val importedId = hostWallet.credentials().single().id
-                assertFailsWith<IllegalStateException> { hostWallet.deleteCredential(importedId) }
-                hostWallet.close()
-                hostWallet = factory.open(hostConfig)
-                assertTrue(hostWallet.credentials().isEmpty())
-                assertEquals(1, hostWallet.transactionHistory().size)
-            } finally { hostWallet.deleteLocalData() }
             // Onboarding opens the importer before creating a new signing identity.
             val preview = review()
             val selection = MigrationImportSelection(preview.items.mapTo(mutableSetOf()) { it.id }, true)
@@ -285,10 +244,16 @@ class WalletMigrationJourneyTest {
             assertEquals(beforeVerified + 1, get("/counts").jsonObject.getValue("verified").jsonPrimitive.int)
             assertTrue(destination.deleteCredential(match.credential.id))
             val fullHistory = destination.transactionHistory()
-            assertEquals(history.size + 1, fullHistory.size)
+            assertEquals(history, fullHistory.take(history.size))
+            assertEquals("CredentialDeletion", fullHistory.last().getValue("transactionType").jsonPrimitive.content)
+            assertTrue(fullHistory.drop(history.size).any { it["transactionType"] == JsonPrimitive("Presentation") })
+            checkReportedPresentation(destination, password, ::get) {
+                destination.close()
+                factory.open(destinationConfig).also { destination = it }
+            }
             val firstEvent = destination.transactionHistoryPage(limit = 1).single()
             assertEquals(fullHistory.first(), firstEvent)
-            assertEquals(fullHistory.drop(1), destination.transactionHistoryPage(firstEvent.getValue("transactionIdentifier").jsonPrimitive.content))
+            assertEquals(destination.transactionHistory().drop(1), destination.transactionHistoryPage(firstEvent.getValue("transactionIdentifier").jsonPrimitive.content))
         } finally {
             password.fill(0.toChar())
             file.delete()
@@ -296,4 +261,105 @@ class WalletMigrationJourneyTest {
             destination.deleteLocalData()
         }
     }
+
+    private suspend fun checkCredentialOverrides(
+        factory: WalletFactory, path: Path, password: CharArray, wire: String,
+        overrideConfig: (WalletCredentialStore) -> WalletConfiguration,
+    ) {
+        // Different presentations of the same signed credential ID require explicit conflict resolution.
+        val alreadyStored = InMemoryCredentialStore()
+        val limited = id.walt.credentials.CredentialParser.detectAndParse(wire.substringBefore('~') + "~").second
+        alreadyStored.addCredential(StoredCredential("local-copy", limited))
+        val conflictWallet = factory.open(overrideConfig(alreadyStored))
+        try {
+            val conflictReview = SystemFileSystem.source(path).buffered().use { conflictWallet.previewMigrationImport(it, password) }
+            val valueId = conflictReview.items.single { it.action == MigrationAction.RestoreFromFile }.id
+            val receipt = conflictWallet.applyMigrationImport(conflictReview, MigrationImportSelection(setOf(valueId), false))
+            assertEquals(MigrationDisposition.Conflict, receipt.items.single { it.item.id == valueId }.disposition)
+            assertEquals("local-copy", conflictWallet.credentials().single().id)
+        } finally { conflictWallet.deleteLocalData() }
+        // A host store can accept the write before a process failure. Reopen reconciles the staged ID.
+        val backing = InMemoryCredentialStore()
+        var hostWrites = 0
+        var interruptDeletion = true
+        val interrupted = object : WalletCredentialStore by backing {
+            override suspend fun removeCredential(id: String): Boolean {
+                val removed = backing.removeCredential(id)
+                if (removed && interruptDeletion) {
+                    interruptDeletion = false
+                    throw IllegalStateException("Interrupted after override deletion")
+                }
+                return removed
+            }
+
+            override suspend fun addCredential(entry: StoredCredential) {
+                backing.addCredential(entry)
+                hostWrites++
+                if (hostWrites == 1) throw IllegalStateException("Interrupted after host store write")
+            }
+        }
+        val hostConfig = overrideConfig(interrupted)
+        var hostWallet = factory.open(hostConfig)
+        try {
+            val hostReview = SystemFileSystem.source(path).buffered().use { hostWallet.previewMigrationImport(it, password) }
+            val directId = hostReview.items.single { it.action == MigrationAction.RestoreFromFile }.id
+            assertFailsWith<IllegalStateException> {
+                hostWallet.applyMigrationImport(hostReview, MigrationImportSelection(setOf(directId), false))
+            }
+            hostWallet.close()
+            hostWallet = factory.open(hostConfig)
+            assertEquals(1, hostWallet.credentials().size)
+            assertTrue(hostWallet.transactionHistory().isEmpty())
+            assertEquals(1, hostWrites)
+            val importedId = hostWallet.credentials().single().id
+            assertFailsWith<IllegalStateException> { hostWallet.deleteCredential(importedId) }
+            hostWallet.close()
+            hostWallet = factory.open(hostConfig)
+            assertTrue(hostWallet.credentials().isEmpty())
+            assertEquals(1, hostWallet.transactionHistory().size)
+        } finally { hostWallet.deleteLocalData() }
+    }
+
+    private suspend fun checkReportedPresentation(
+        initial: Wallet, password: CharArray, get: (String) -> JsonElement, reopen: suspend () -> Wallet,
+    ) {
+        var destination = initial
+        val auditRequest = get("/history/presentation").jsonObject
+        val reviewRequest = assertIs<PresentationPreviewResult.Ready>(
+            destination.previewPresentation(auditRequest.getValue("request").jsonPrimitive.content)).preview
+        val auditApproval = destination.reviewPresentation(reviewRequest.previewHandle,
+            PresentationSelection(listOf(reviewRequest.credentialOptions.single().selection), disclosures = emptyList()))
+        assertIs<PresentationResult.Transmitted.Succeeded>(destination.submitPresentation(auditApproval))
+        val auditEntry = destination.historyPage("Presentation").entries.first()
+        val facts = assertNotNull(auditEntry.facts)
+        val received = get("/history/result/" + auditRequest.getValue("state").jsonPrimitive.content)
+            .jsonObject.getValue("fields").jsonArray.map { it.jsonPrimitive.content }.toSet()
+        assertEquals(setOf("given_name", "family_name", "age_over_18"), received)
+        assertEquals(received, facts.disclosed.map { it.path.single() }.toSet())
+        assertTrue(facts.requested.any { it.path == listOf("birth_date") })
+        assertFalse(facts.disclosed.any { it.path == listOf("birth_date") })
+        assertEquals("Synthetic History Verifier", facts.relyingParty?.legalName)
+        assertEquals("NTRAT-QA-1166", facts.relyingParty?.identifier)
+        assertEquals("AT", facts.relyingParty?.memberState)
+        destination = reopen()
+        assertEquals(auditEntry, destination.historyEntry(auditEntry.id))
+        val enrolledPublicKey = destination.enrollReceiptVerificationKey()
+        val signed = destination.prepareHistoryReport(auditEntry.id)
+        assertEquals(enrolledPublicKey, signed.verificationKey)
+        destination.recordReportHandoff(requireNotNull(signed.reportId), cancelled = true)
+        val exportedLog = Buffer()
+        destination.exportTransactionLog(password, exportedLog)
+        val decodedLog = Json.parseToJsonElement(MigrationDocument.read(exportedLog, password).decodeToString()).jsonArray
+        assertTrue(decodedLog.any { it.jsonObject["transactionIdentifier"] == JsonPrimitive(auditEntry.id) })
+        assertFalse(decodedLog.toString().contains("2000-01-01"))
+        assertTrue(destination.purgeHistoryEntry(auditEntry.id))
+        assertNull(destination.historyEntry(auditEntry.id))
+        val afterPurge = Buffer()
+        destination.exportTransactionLog(password, afterPurge)
+        assertFalse(MigrationDocument.read(afterPurge, password).decodeToString().contains(auditEntry.id))
+        val badRequest = get("/history/mismatched-client").jsonObject.getValue("request").jsonPrimitive.content
+        assertFails { destination.previewPresentation(badRequest) }
+        assertNull(destination.historyPage("Presentation").entries.first().facts?.relyingParty)
+    }
+
 }

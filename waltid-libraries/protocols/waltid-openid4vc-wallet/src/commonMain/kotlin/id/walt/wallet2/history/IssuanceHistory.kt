@@ -8,6 +8,14 @@ import kotlin.time.Instant
 internal fun issuanceHistoryId(session: String) =
     SHA256().digest(("walt.id/issuance/history/v1/" + session).encodeToByteArray()).toHexString()
 
+/** Bind a reviewed migration issuer visit to its original local issuance operation. */
+suspend fun WalletHistoryStore.markMigrationReissuance(session: String) {
+    val entry = get(issuanceHistoryId(session)) ?: return
+    if (entry.type != "CredentialIssuance" || entry.provenance != HistoryProvenance.Wallet) return
+    record(WalletHistoryEvent(entry.id, Instant.parse(requireNotNull(entry.time)), "CredentialReissuance",
+        requireNotNull(entry.facts), entry.links))
+}
+
 internal suspend fun WalletHistoryStore.advanceIssuance(session: String,
     change: (HistoryFacts, HistoryLinks) -> Pair<HistoryFacts, HistoryLinks>) {
     val row = get(issuanceHistoryId(session)) ?: return

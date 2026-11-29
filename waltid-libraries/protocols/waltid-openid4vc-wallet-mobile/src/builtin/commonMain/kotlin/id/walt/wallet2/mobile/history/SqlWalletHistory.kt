@@ -18,6 +18,7 @@ internal class SqlWalletHistory(
     /** Insert a validated portability record in the caller's transaction. A collision cannot change its origin. */
     fun appendPortable(event: JsonObject, imported: Boolean) = queries.transaction {
         val id = event.getValue("transactionIdentifier").jsonPrimitive.content
+        if (queries.walletHistoryWasPurged(auth.mac("purged", id)).executeAsOne()) return@transaction
         val existing = row(id)
         if (existing == null) {
             queries.appendMigrationHistory(id, event.toString(), if (imported) 1 else 0)
@@ -75,6 +76,18 @@ internal class SqlWalletHistory(
         }
         val page = found.take(limit)
         HistoryPage(page.map { it.second }, if (found.size > limit) auth.cursorFor(page.last().first, type) else null)
+    }
+
+    fun purgeAll() = queries.transaction {
+        var before = Long.MAX_VALUE
+        while (true) {
+            val rows = queries.walletHistoryWindow(before, 64, ::Row).executeAsList()
+            if (rows.isEmpty()) break
+            rows.forEach { queries.rememberPurgedWalletHistory(auth.mac("purged", it.id)) }
+            before = rows.last().sequence
+        }
+        queries.purgeMigrationHistory()
+        queries.markHistoryComplete()
     }
 
     fun verifiedPortable(id: String): JsonObject {

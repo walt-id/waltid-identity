@@ -107,6 +107,7 @@ struct MigrationStepData: Decodable, Sendable {
 }
 
 protocol MigrationCore: Sendable {
+    func writeHistory(passphrase: String, path: String) async throws
     func migrationReview() async throws -> MigrationReviewData
     func write(token: String, ids: [String], passphrase: String, path: String) async throws
     func preview(path: String, passphrase: String) async throws -> MigrationReviewData
@@ -133,11 +134,24 @@ public extension Wallet {
     /// Writes a complete encrypted file and then publishes it to the chosen destination.
     func exportMigration(_ review: MigrationExportReview, includingValuesFor ids: Set<String>,
                          passphrase: String, to destination: URL) async throws {
+        try await publishEncryptedFile(to: destination) { path in
+            try await migration.write(token: review.data.token, ids: Array(ids), passphrase: passphrase, path: path)
+        }
+    }
+
+    /// Exports the encrypted TS10 transaction log to the holder's chosen local file.
+    func exportTransactionLog(passphrase: String, to destination: URL) async throws {
+        try await publishEncryptedFile(to: destination) { path in
+            try await migration.writeHistory(passphrase: passphrase, path: path)
+        }
+    }
+
+    private func publishEncryptedFile(to destination: URL, write: (String) async throws -> Void) async throws {
         guard destination.isFileURL else { throw WalletError.invalidInput("Choose a local document URL") }
         let manager = FileManager.default
         let staging = destination.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".tmp")
         defer { try? manager.removeItem(at: staging) }
-        try await migration.write(token: review.data.token, ids: Array(ids), passphrase: passphrase, path: staging.path)
+        try await write(staging.path)
         try Task.checkCancellation()
         if manager.fileExists(atPath: destination.path) { _ = try manager.replaceItemAt(destination, withItemAt: staging) }
         else { try manager.moveItem(at: staging, to: destination) }

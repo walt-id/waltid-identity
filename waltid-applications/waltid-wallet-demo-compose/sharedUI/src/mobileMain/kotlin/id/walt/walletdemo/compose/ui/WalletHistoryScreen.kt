@@ -103,7 +103,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                 }
             } else if (visible?.startsWith("pending:") == true) {
                 val id = visible.substringAfter(':')
-                val item = current.listDeferredIssuance().firstOrNull { it.id == id && id == retained.links.pendingId }
+                val item = current.listDeferredIssuance().firstOrNull { it.id == id && (id == retained.links.pendingId || id in retained.links.pendingIds) }
                 if (item == null) { back(); error = "Pending issuance no longer available." }
                 else pending = listOfNotNull(item.credentialConfigurationId, item.status.name).joinToString(" · ")
             } else if (visible == "receipt" && receipt == null) back()
@@ -112,15 +112,15 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
     }
     SystemBackHandler(route.isEmpty()) { back() }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        WalletScreenHeader("Transaction history", leading = { WalletHeaderButton(close) {
+        WalletScreenHeader("Transaction history", leading = { WalletHeaderButton(close, Modifier.testTag("history.close")) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to wallet")
         } })
         Box {
-            TextButton({ filters = true }) { Text(type ?: "All transactions") }
+            TextButton({ filters = true }, Modifier.testTag("history.filter")) { Text(type ?: "All transactions") }
             DropdownMenu(filters, { filters = false }) {
                 (listOf<String?>(null, "Presentation", "CredentialIssuance", "CredentialReissuance", "CredentialDeletion",
                     "DPAReport", "KeyLifecycle", "StatusListSync", "SecurityException") + rows.map { it.type }).distinct().forEach { filter ->
-                    DropdownMenuItem({ Text(filter ?: "All transactions") }, { type = filter; filters = false })
+                    DropdownMenuItem({ Text(filter ?: "All transactions") }, { type = filter; filters = false }, Modifier.testTag("history.filter." + (filter ?: "all")))
                 }
             }
         }
@@ -144,7 +144,7 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         pages.SaveableStateProvider(visible) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextButton({ back() }, enabled = !busy) { Text("Back") }
+                TextButton({ back() }, Modifier.testTag("history.back"), enabled = !busy) { Text("Back") }
                 error?.let { Text(it) }
                 val item = entry
                 when {
@@ -173,13 +173,15 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                     }
                     item != null -> {
                         val detail = item.details()
-                        Text(detail.title, style = MaterialTheme.typography.titleLarge)
+                        Text(detail.title, Modifier.testTag("history.details"), style = MaterialTheme.typography.titleLarge)
                         WalletSection { detail.rows.forEach { fact -> ListItem({ Text(fact.label) }, supportingContent = { Text(fact.value) }) } }
                         item.links.credentialIds.forEach { id ->
-                            if (credentials.any { it.id == id }) WalletNavigationRow("View current credential", { push("card:" + id) })
+                            if (credentials.any { it.id == id }) WalletNavigationRow("View current credential", { push("card:" + id) }, Modifier.testTag("history.card." + id))
                             else Text("Original credential unavailable")
                         }
-                        item.links.pendingId?.let { id -> WalletNavigationRow("View pending issuance", { push("pending:" + id) }) }
+                        (item.links.pendingIds + listOfNotNull(item.links.pendingId)).distinct().forEach { id ->
+                            WalletNavigationRow("View pending issuance", { push("pending:" + id) }, Modifier.testTag("history.pending." + id))
+                        }
                         item.links.relatedId?.takeIf { "event:" + it !in route }?.let { id ->
                             WalletNavigationRow("View related transaction", { push("event:" + id) })
                         }

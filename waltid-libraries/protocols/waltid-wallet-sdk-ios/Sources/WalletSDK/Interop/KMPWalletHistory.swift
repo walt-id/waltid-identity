@@ -25,6 +25,7 @@ extension KMPWalletCoreBridge: HistoryCore {
     func reportHandoff(id: String, cancelled: Bool) async throws {
         let _: Bool = try await historyValue(walletHistory.handoff(id: id, cancelled: cancelled))
     }
+    func enrollReceiptKey() async throws -> [String: String] { try await historyValue(walletHistory.enrollKey()) }
     func prepareReceipt(id: String) async throws -> WalletTransactionReceipt { try await historyValue(walletHistory.receipt(id: id)) }
 }
 #endif

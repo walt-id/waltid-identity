@@ -2,6 +2,7 @@ package id.walt.wallet2.history
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -79,6 +80,7 @@ data class HistoryEntry(
     val id: String, val time: String?, val type: String, val result: String,
     val provenance: HistoryProvenance, val facts: HistoryFacts? = null,
     val links: HistoryLinks = HistoryLinks(),
+    val recordedDetails: List<HistoryDetailRow> = emptyList(),
 ) {
     val reportable: Boolean get() = type in setOf("Presentation", "W2WPresentation", "PseudonymPresentation")
 }
@@ -92,7 +94,12 @@ data class WalletHistoryEvent(
     val type: String, val facts: HistoryFacts, val links: HistoryLinks = HistoryLinks(),
 ) {
     fun requireUpdateOf(prior: HistoryEntry) {
-        require(prior.provenance == HistoryProvenance.Wallet && prior.type == type && prior.time == time.toString())
+        require(prior.provenance == HistoryProvenance.Wallet && prior.time == time.toString())
+        if (prior.type == "CredentialIssuance" && type == "CredentialReissuance") {
+            require(prior.facts == facts && prior.links == links)
+            return
+        }
+        require(prior.type == type)
         val previous = requireNotNull(prior.facts)
         require(previous.outcome in setOf(HistoryOutcome.Pending, HistoryOutcome.Prepared,
             HistoryOutcome.DeliveryUnconfirmed, HistoryOutcome.HandoffStarted) ||
@@ -109,7 +116,17 @@ data class WalletHistoryEvent(
     fun portable(): JsonObject = buildJsonObject {
         put("transactionIdentifier", id)
         put("time", time.toString())
-        put("transactionType", type)
+        val localKind = type in setOf("KeyLifecycle", "StatusListSync", "SecurityException")
+        put("transactionType", if (localKind) "OtherTransaction" else type)
+        if (localKind) {
+            put("walletHistoryKind", type)
+            put("otherTransaction", buildJsonObject { put("description", facts.operation ?: type) })
+        }
+        if (type == "CredentialIssuance" || type == "CredentialReissuance") {
+            put("credentialIssuance", buildJsonObject {
+                facts.copiesRequested?.let { put("credentialNumberRequested", it) }
+            })
+        }
         put("transactionResult", if (facts.outcome == HistoryOutcome.Completed) "Completed" else "NotCompleted")
         put("walletHistoryVersion", 1)
         put("walletHistory", Json.encodeToJsonElement(HistoryFacts.serializer(), facts))
@@ -130,7 +147,10 @@ data class WalletHistoryEvent(
             put("listOfClaimsPresented", paths(facts.disclosed))
             facts.reason?.let { put("reasonOfNoncompletion", it.name) }
             facts.relyingParty?.let {
-                put("interactingPartyName", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(it.legalName))))
+                put("interactingPartyName", buildJsonObject { put("lang", "und"); put("content", it.legalName) })
+                put("interactingPartyType", "ServiceProvider")
+                put("interactingPartyIdentifier", buildJsonObject { put("type", "urn:oid:2.5.4.97"); put("identifier", it.identifier) })
+                if (it.contacts.isNotEmpty()) put("interactingPartyContact", JsonArray((listOf(it.memberState) + it.contacts).map(::JsonPrimitive)))
             }
         })
     }

@@ -46,6 +46,16 @@ public class WalletBridgeMigration internal constructor(private val wallet: Wall
             }
         } }
 
+    /** Encrypts the transaction log alone into a host-owned staging file. */
+    public suspend fun writeHistory(passphrase: String, path: String): WalletBridgeResult<Unit> = walletBridgeCall {
+        withContext(Dispatchers.Default) {
+            val chars = passphrase.toCharArray()
+            try {
+                SystemFileSystem.sink(Path(path)).buffered().use { wallet.exportTransactionLog(chars, it) }
+            } finally { chars.fill(0.toChar()) }
+        }
+    }
+
     /** Opens the local source, authenticates it and retains one private snapshot. */
     public suspend fun preview(path: String, passphrase: String): WalletBridgeResult<String> = walletBridgeCall { mutex.withLock {
         val review = withContext(Dispatchers.Default) {

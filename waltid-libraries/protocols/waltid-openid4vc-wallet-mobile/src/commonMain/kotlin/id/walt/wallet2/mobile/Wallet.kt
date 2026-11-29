@@ -199,6 +199,10 @@ public class Wallet internal constructor(
     public suspend fun exportMigration(review: MigrationExportReview, includeValuesFor: Set<String>, passphrase: CharArray,
         destination: Sink): Unit = lifecycle.use { migration.export(review, includeValuesFor, passphrase, destination) }
 
+    /** Exports only the holder's transaction log as the encrypted TS10 section 4.1 array. */
+    public suspend fun exportTransactionLog(passphrase: CharArray, destination: Sink): Unit =
+        lifecycle.use { migration.exportHistory(passphrase, destination) }
+
     /** Authenticates the complete document and creates a wallet-owned, single-use review. */
     public suspend fun previewMigrationImport(source: Source, passphrase: CharArray): MigrationImportReview =
         lifecycle.use { migration.preview(source, passphrase) }
@@ -261,6 +265,11 @@ public class Wallet internal constructor(
             migration.log.record(report)
             receipt.copy(reportId = report.id)
         }
+    }
+
+    /** Creates or opens the protected receipt key for explicit public-key enrollment. */
+    public suspend fun enrollReceiptVerificationKey(): kotlinx.serialization.json.JsonObject = lifecycle.use {
+        reportMutex.withLock { WalletReceiptSigner.publicVerificationKey(requireNotNull(receiptKey).invoke()) }
     }
 
     /** Records an explicitly initiated OS handoff or an observed cancellation. Neither establishes DPA delivery. */

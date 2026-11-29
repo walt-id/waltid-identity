@@ -62,6 +62,7 @@ protocol HistoryCore: Sendable {
     func readEntry(id: String) async throws -> WalletHistoryDetail?
     func purgeEntry(id: String) async throws -> Bool
     func reportHandoff(id: String, cancelled: Bool) async throws
+    func enrollReceiptKey() async throws -> [String: String]
     func prepareReceipt(id: String) async throws -> WalletTransactionReceipt
 }
 
@@ -81,5 +82,7 @@ public extension Wallet {
     func historyEntry(id: String) async throws -> WalletHistoryDetail? { try await history.readEntry(id: id) }
     func purgeHistoryEntry(id: String) async throws -> Bool { try await history.purgeEntry(id: id) }
     func recordReportHandoff(reportID: String, cancelled: Bool) async throws { try await history.reportHandoff(id: reportID, cancelled: cancelled) }
+    /// Opens the wallet’s protected receipt key and returns public material for enrollment.
+    func enrollReceiptVerificationKey() async throws -> [String: String] { try await history.enrollReceiptKey() }
     func prepareHistoryReport(id: String) async throws -> WalletTransactionReceipt { try await history.prepareReceipt(id: id) }
 }

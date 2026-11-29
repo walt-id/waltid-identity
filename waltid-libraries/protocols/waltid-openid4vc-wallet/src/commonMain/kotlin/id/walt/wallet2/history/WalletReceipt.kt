@@ -15,6 +15,10 @@ data class WalletReceipt(val jws: String, val verificationKey: JsonObject, val r
 object WalletReceiptSigner {
     const val MEDIA_TYPE = "wallet-transaction-receipt+jwt"
 
+    /** Enroll this public material through an independently authenticated wallet channel. */
+    suspend fun publicVerificationKey(key: Key): JsonObject =
+        JsonObject(Jwk.parse(key.exportPublicJwk()).filterKeys { it in setOf("kty", "crv", "x", "y") })
+
     suspend fun sign(entry: HistoryEntry, key: Key): WalletReceipt {
         require(entry.reportable && entry.provenance != HistoryProvenance.Legacy) { "No authenticated reportable entry" }
         val publicKey = key.exportPublicJwk()
@@ -32,8 +36,7 @@ object WalletReceiptSigner {
             put("typ", MEDIA_TYPE)
             put("kid", kid)
         })
-        val publicMembers = Jwk.parse(publicKey).filterKeys { it in setOf("kty", "crv", "x", "y") }
-        return WalletReceipt(compact, JsonObject(publicMembers))
+        return WalletReceipt(compact, publicVerificationKey(key))
     }
 
     /** The recipient supplies a key trusted for the wallet-receipt purpose independently of the envelope. */

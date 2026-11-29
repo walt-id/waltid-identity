@@ -50,6 +50,45 @@ final class BatchIssuanceE2ETests: XCTestCase {
         ui.assertExists(identifierPrefix: "wallet.credentialCard.", timeout: max(0, walletReadyDeadline.timeIntervalSinceNow))
         XCTAssertEqual(Set(cards.allElementsBoundByIndex.map(\.identifier)), storedIDs)
         attachScreenshot(app, name: "Same credentials after relaunch")
+
+        ui.tapButton(identifier: "wallet.transactionHistory", fallbackLabel: "Transaction history")
+        let filter = app.descendants(matching: .any)["history.filter"].firstMatch
+        XCTAssertTrue(filter.waitForExistence(timeout: 10))
+        filter.tap()
+        let issuanceFilter = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@ OR label == %@", "history.filter.CredentialIssuance", "CredentialIssuance")
+        ).firstMatch
+        XCTAssertTrue(issuanceFilter.waitForExistence(timeout: 10))
+        issuanceFilter.tap()
+        let event = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "history.row.")
+        ).firstMatch
+        XCTAssertTrue(event.waitForExistence(timeout: 10))
+        let original = event.identifier
+        event.tap()
+        attachScreenshot(app, name: "Retained issuance detail")
+        for identifier in storedIDs.sorted() {
+            let cardID = String(identifier.dropFirst("wallet.credentialCard.".count))
+            let card = app.descendants(matching: .any)["history.card." + cardID].firstMatch
+            func scrollTo(_ element: XCUIElement) {
+                for _ in 0..<8 where !element.isHittable { app.swipeUp() }
+                XCTAssertTrue(element.isHittable, app.debugDescription)
+            }
+            scrollTo(card)
+            card.tap()
+            let technical = app.descendants(matching: .any)["credential-technical-details"].firstMatch
+            scrollTo(technical)
+            technical.tap()
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            scrollTo(technical)
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            scrollTo(card)
+        }
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)[original].firstMatch.waitForExistence(timeout: 10))
+        attachScreenshot(app, name: "Filtered transaction history")
+        app.descendants(matching: .any)["history.close"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["wallet.transactionHistory"].waitForExistence(timeout: 10))
     }
 
     private func attachScreenshot(_ app: XCUIApplication, name: String) {

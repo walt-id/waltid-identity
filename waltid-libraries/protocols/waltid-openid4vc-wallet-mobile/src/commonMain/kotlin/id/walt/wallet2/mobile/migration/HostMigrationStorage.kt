@@ -135,6 +135,7 @@ internal class HostMigrationStorage(private val records: HostRecords, private va
 
     private suspend fun HostRecords.Transaction.append(event: JsonObject, imported: Boolean) {
         val id = event.getValue("transactionIdentifier").jsonPrimitive.content
+        if (get(purgeKey(id)) != null) return
         val index = historyId(id)
         val previous = get(index)
         if (previous != null) {

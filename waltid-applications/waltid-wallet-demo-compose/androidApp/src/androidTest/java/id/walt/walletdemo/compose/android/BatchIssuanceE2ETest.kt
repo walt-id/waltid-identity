@@ -2,6 +2,8 @@ package id.walt.walletdemo.compose.android
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
 import androidx.test.uiautomator.UiDevice
 import id.walt.mobile.test.EnterpriseMobileTest
 import id.walt.mobile.test.backend.EnterpriseMobileFixtureClient
@@ -64,6 +66,28 @@ class BatchIssuanceE2ETest {
         relaunchAndUnlock(context, device)
         assertTrue("Stored credentials missing after Activity relaunch", device.credentialCardTags().containsAll(receivedIds))
         screenshot(device, "batch-relaunched")
+        clickByTag(device, "wallet.transactionHistory")
+        clickByTag(device, "history.filter")
+        requireNotNull(device.wait(Until.findObject(By.text("CredentialIssuance")), 10_000)).click()
+        val entry = device.wait(Until.findObject(By.text("Issuance details")), 15_000)
+        assertNotNull("Retained issuance missing", entry)
+        entry.click()
+        assertResourceVisibleAfterScrolling(device, "history.details", "Issuance detail did not open", 10_000)
+        screenshot(device, "history-issuance")
+        val cardIds = receivedIds.map { it.removePrefix("wallet.credentialCard.") }
+        for (card in cardIds) {
+            clickByTag(device, "history.card." + card)
+            clickByTag(device, "credential-technical-details")
+            device.pressBack()
+            assertResourceVisibleAfterScrolling(device, "credential-technical-details", "Back did not restore card", 10_000)
+            device.pressBack()
+            assertResourceVisibleAfterScrolling(device, "history.card." + card, "Back did not restore issuance", 10_000)
+        }
+        device.pressBack()
+        assertNotNull("Back did not restore filtered history", waitForResource(device, "history.filter", 10_000))
+        screenshot(device, "history-list")
+        clickByTag(device, "history.close")
+        assertNotNull("Clock missing on return", waitForResource(device, "wallet.transactionHistory", 10_000))
     }
 
     private fun screenshot(device: UiDevice, name: String) {

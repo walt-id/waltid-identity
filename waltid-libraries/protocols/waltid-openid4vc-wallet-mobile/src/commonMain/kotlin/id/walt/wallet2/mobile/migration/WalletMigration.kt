@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.migration
 
+import id.walt.wallet2.history.markMigrationReissuance
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.mobile.Wallet
@@ -150,6 +151,7 @@ internal class WalletMigration(
     /** The host credential store may have accepted a write just before process death. */
     suspend fun recover() = mutex.withLock {
         storage.recoverOverrideDeletions()
+        storage.items().filter { it.state == "Pending" }.mapNotNull { it.sessionId }.distinct().forEach { log.markMigrationReissuance(it) }
         finishStaged()
     }
 
@@ -214,6 +216,7 @@ internal class WalletMigration(
         val row = storage.visitingItem() ?: return@withLock
         if (row.state == "Pending" && row.sessionId == null && matches(session, row.item)) {
             storage.link(row, session.id.value, fromVisit = true)
+            log.markMigrationReissuance(session.id.value)
         }
     }
 
@@ -235,6 +238,7 @@ internal class WalletMigration(
         try {
             require(matches(session, item)) { "This issuer offer does not match the selected credential" }
             storage.link(row, session.id.value)
+            log.markMigrationReissuance(session.id.value)
             session
         } catch (failure: Throwable) {
             withContext(kotlinx.coroutines.NonCancellable) { wallet.cancelIssuance(session.id) }
@@ -301,6 +305,16 @@ internal class WalletMigration(
                 cursor = event.requiredString("transactionIdentifier")
             }
         } while (page.size == 64)
+    }
+
+    suspend fun exportHistory(password: CharArray, destination: Sink) = withContext(Dispatchers.Default) {
+        val bytes = mutex.withLock {
+            val start = storage.revision()
+            val entries = history()
+            require(storage.revision() == start) { "Wallet history changed. Start the export again." }
+            JsonArray(entries).toString().encodeToByteArray()
+        }
+        try { MigrationDocument.write(bytes, password, destination) } finally { bytes.fill(0) }
     }
 
     suspend fun purgeHistory() = storage.purgeHistory()

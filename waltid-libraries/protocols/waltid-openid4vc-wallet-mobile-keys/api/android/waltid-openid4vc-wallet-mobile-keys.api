@@ -391,6 +391,13 @@ public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public final class id/walt/wallet2/persistence/encryption/AndroidDatabaseEncryptionKeyProvider : id/walt/wallet2/persistence/encryption/DatabaseEncryptionKeyProvider {
+	public fun <init> (Landroid/content/Context;)V
+	public fun deleteKey (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getOrCreateKey (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun readExistingKey (Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/persistence/encryption/DatabaseEncryptionKey;
+}
+
 public final class id/walt/wallet2/persistence/encryption/DatabaseEncryptionKey {
 	public fun <init> (Ljava/lang/String;[B)V
 	public final fun component1 ()Ljava/lang/String;

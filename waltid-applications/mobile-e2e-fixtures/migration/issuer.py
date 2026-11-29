@@ -14,6 +14,7 @@ from http.server import HTTPServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "status"))
 from issuer import GRANT, FixtureError, Handler, Issuer, b64, encoded, unb64
+from history_verifier import HistoryVerifier
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
@@ -36,6 +37,7 @@ class MigrationIssuer(Issuer):
         self.interop_password = secrets.token_urlsafe(24)
         self.documents = {}
         self.outage, self.values = False, {}
+        self.history_verifier = HistoryVerifier(origin)
 
     def profiles(self):
         return [{"authority": {"type": "sd-jwt-vc", "credentialIssuer": self.url, "signedIssuer": self.url,
@@ -101,6 +103,12 @@ class MigrationIssuer(Issuer):
         disclosure = b64(encoded([secrets.token_urlsafe(16), "given_name", "Alex"]))
         payload = {"iss": self.url, "iat": now, "exp": now + 86400, "jti": secrets.token_hex(16), "vct": TYPES[config],
                    "_sd_alg": "sha-256", "_sd": [b64(hashlib.sha256(disclosure.encode()).digest())]}
+        disclosures = [disclosure]
+        if config == "pid":
+            for field, value in (("family_name", "Example"), ("birth_date", "2000-01-01")):
+                disclosures.append(b64(encoded([secrets.token_urlsafe(16), field, value])))
+            payload["age_over_18"] = True
+            payload["_sd"] = [b64(hashlib.sha256(item.encode()).digest()) for item in disclosures]
         if config != "pass":
             proofs = request.get("proofs", {}).get("jwt", [])
             if len(proofs) != 1:
@@ -111,14 +119,20 @@ class MigrationIssuer(Issuer):
         header = {"alg": "ES256", "typ": "dc+sd-jwt"}
         signing_input = b64(encoded(header)) + "." + b64(encoded(payload))
         r, s = decode_dss_signature(self.key.sign(signing_input.encode(), ec.ECDSA(hashes.SHA256())))
-        wire = signing_input + "." + b64(r.to_bytes(32) + s.to_bytes(32)) + "~" + disclosure + "~"
+        wire = signing_input + "." + b64(r.to_bytes(32) + s.to_bytes(32)) + "~" + "~".join(disclosures) + "~"
         self.issued.append(config)
         del self.tokens[token]
         return {"credentials": [{"credential": wire}]}
 
+    def history_request(self, mismatch):
+        nonce = secrets.token_urlsafe(24)
+        client = self.history_verifier.client_id(b64, mismatch)
+        state = self.remember(self.presentations, (nonce, True, client))
+        return self.history_verifier.request(self.url, state, nonce, TYPES["pid"], b64, encoded, client)
+
     def presentation(self, bound=False):
         nonce = secrets.token_urlsafe(24)
-        state = self.remember(self.presentations, (nonce, bound))
+        state = self.remember(self.presentations, (nonce, bound, None))
         endpoint = self.url + "/response"
         query = {"credentials": [{"id": "pid" if bound else "visitor", "format": "dc+sd-jwt", "meta": {"vct_values": [TYPES["pid" if bound else "pass"]]},
                                    "require_cryptographic_holder_binding": bound, "claims": [{"path": ["given_name"]}]}]}
@@ -128,7 +142,7 @@ class MigrationIssuer(Issuer):
 
     def verify(self, fields):
         state = fields["state"][0]
-        nonce, bound = self.lookup(self.presentations, state)
+        nonce, bound, history_client = self.lookup(self.presentations, state)
         wire = json.loads(fields["vp_token"][0])["pid" if bound else "visitor"][0]
         jwt, *disclosures = wire.split("~")
         head, body, signature = jwt.split(".")
@@ -145,7 +159,7 @@ class MigrationIssuer(Issuer):
             proof_claims = json.loads(unb64(payload))
             sd_hash = b64(hashlib.sha256(wire[:len(wire) - len(proof)].encode()).digest())
             if (header.get("alg") != "ES256" or header.get("typ") != "kb+jwt" or proof_claims.get("sd_hash") != sd_hash
-                    or proof_claims.get("aud") != "redirect_uri:" + self.url + "/response"
+                    or proof_claims.get("aud") != (history_client or "redirect_uri:" + self.url + "/response")
                     or proof_claims.get("nonce") != nonce or abs(time.time() - proof_claims["iat"]) > 300):
                 raise FixtureError("invalid_holder_proof")
             # Verify against the key inside the original issuer-signed credential.
@@ -162,6 +176,13 @@ class MigrationIssuer(Issuer):
         if not any(b64(hashlib.sha256(value.encode()).digest()) in claims["_sd"] and
                    json.loads(unb64(value))[1:] == ["given_name", "Alex"] for value in disclosures if value):
             raise FixtureError("missing_disclosure")
+        if history_client:
+            names = {k for k in claims if k not in ("iss", "iat", "exp", "jti", "vct", "cnf", "_sd", "_sd_alg")}
+            for disclosure in filter(None, disclosures):
+                if b64(hashlib.sha256(disclosure.encode()).digest()) not in claims["_sd"]:
+                    raise FixtureError("unverified_disclosure")
+                names.add(json.loads(unb64(disclosure))[1])
+            self.history_verifier.results[state] = sorted(names)
         del self.presentations[state]
         self.verified.append(claims["jti"])
         return {}
@@ -211,6 +232,12 @@ class MigrationHandler(Handler):
                 if method == "GET" and path in fixture.documents:
                     return self.reply(fixture.documents[path], content_type="application/octet-stream")
                 return self.reply({"error": "no_document"}, 404)
+            if method == "GET" and path == "/history/trust":
+                return self.reply({"pem": fixture.history_verifier.anchor})
+            if method == "GET" and path in ("/history/presentation", "/history/mismatched-client"):
+                return self.reply(fixture.history_request(path.endswith("mismatched-client")))
+            if method == "GET" and path.startswith("/history/result/"):
+                return self.reply({"fields": fixture.history_verifier.results.get(path.rsplit("/", 1)[1], [])})
             if method == "GET" and path == "/profiles":
                 return self.reply(fixture.profiles())
             if method == "GET" and path == "/counts":

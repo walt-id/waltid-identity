@@ -21,8 +21,8 @@ struct WalletHistoryView: View {
             List {
                 Picker("Filter", selection: $filter) {
                     Text("All transactions").tag(nil as String?)
-                    ForEach(Array(Set(types + rows.map(\.type))).sorted(), id: \.self) { Text($0).tag(Optional($0)) }
-                }
+                    ForEach(Array(Set(types + rows.map(\.type))).sorted(), id: \.self) { Text($0).tag(Optional($0)).accessibilityIdentifier("history.filter." + $0) }
+                }.accessibilityIdentifier("history.filter")
                 if let message { Text(message) }
                 if rows.isEmpty && !loading { Text("No transactions") }
                 ForEach(rows) { row in
@@ -35,7 +35,7 @@ struct WalletHistoryView: View {
                 }
                 if cursor != nil { Button("Load more") { Task { await load(reset: false) } }.disabled(loading) }
             }.navigationTitle("Transaction history")
-                .toolbar { ToolbarItem(placement: .navigationBarLeading) { Button("Back", action: close) } }
+                .toolbar { ToolbarItem(placement: .navigationBarLeading) { Button("Back", action: close).accessibilityIdentifier("history.close") } }
         }.task(id: filter) { await load(reset: true) }
         .sheet(item: $selected) { row in
             if let wallet {
@@ -91,10 +91,12 @@ private struct HistoryEventScreen: View {
                 ForEach(record.entry.links.credentialIds, id: \.self) { card in
                     if viewModel.credentials.contains(where: { $0.id == card }) {
                         NavigationLink("View current credential") { HistoryCardView(viewModel: viewModel, id: card) }
+                            .accessibilityIdentifier("history.card." + card)
                     } else { Text("Original credential unavailable") }
                 }
-                if let pending = record.entry.links.pendingId {
+                ForEach(Array(Set(record.entry.links.pendingIds + [record.entry.links.pendingId].compactMap { $0 })).sorted(), id: \.self) { pending in
                     NavigationLink("View pending issuance") { HistoryPendingView(wallet: wallet, id: pending) }
+                        .accessibilityIdentifier("history.pending." + pending)
                 }
                 if let related = record.entry.links.relatedId, !visited.contains(related) {
                     NavigationLink("View related transaction") {
@@ -116,7 +118,7 @@ private struct HistoryEventScreen: View {
                 Button("Delete entry", role: .destructive) { confirm = true }
             }
         }.disabled(busy).navigationTitle(record?.detail.title ?? "Transaction details").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("Close", action: close) } }
+        .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("Close", action: close).accessibilityIdentifier("history.back") } }
         .task { do {
             record = try await wallet.historyEntry(id: id)
             if record == nil { removed(id); dismiss() }

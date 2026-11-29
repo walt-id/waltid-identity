@@ -33,7 +33,7 @@ internal class SqlMigrationStorage(private val queries: WalletPersistenceQueries
         } }
     }
 
-    override suspend fun purgeHistory() = queries.transaction { queries.purgeMigrationHistory(); queries.markHistoryComplete() }
+    override suspend fun purgeHistory() = log.purgeAll()
 
     private fun Migration_restore_items.decode() = MigrationItemRecord(id, document_id, migrationJson.decodeFromString(item), state, credential_id, session_id)
     override suspend fun items() = queries.migrationItems().executeAsList().map { it.decode() }

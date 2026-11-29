@@ -97,6 +97,7 @@ kotlin {
             implementation(identityLibs.ktor.client.core)
         }
         commonTest {
+            kotlin.srcDir("src/testFixtures/kotlin")
             kotlin.srcDir("src/scaTestFixtures/kotlin")
             kotlin.srcDir("../../sdjwt/waltid-sdjwt/src/typeMetadataTestFixtures/kotlin")
             kotlin.srcDir("../../credentials/waltid-mdoc-proximity/src/commonTestFixtures/kotlin")
@@ -159,6 +160,7 @@ kotlin {
         }
         if (enableAndroidBuild && !hostOnly) {
             val androidDeviceTest = getByName("androidDeviceTest") {
+                kotlin.srcDir("src/testFixtures/kotlin")
                 kotlin.srcDir("../../../waltid-applications/mobile-e2e-fixtures/persistence/android/src/host/kotlin")
                 kotlin.srcDir("../../../waltid-services/waltid-openid4vp-conformance-runners/src/deviceShared/kotlin")
                 kotlin.srcDir("src/scaTestFixtures/kotlin")
@@ -200,6 +202,7 @@ kotlin {
             }
             binaries.framework("physicalFixtures", listOf(NativeBuildType.RELEASE)) {
                 compilation = fixtures
+                export(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys"))
                 baseName = "WalletCore"
                 isStatic = true
                 binaryOption("bundleId", "id.walt.wallet.core.physical-fixtures")
@@ -226,6 +229,7 @@ kotlin {
             }
             binaries.framework("bridgeFixtures", listOf(NativeBuildType.RELEASE)) {
                 compilation = fixtures
+                export(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys"))
                 baseName = "WalletCore"
                 isStatic = true
                 binaryOption("bundleId", "id.walt.wallet.core.bridge-fixtures")

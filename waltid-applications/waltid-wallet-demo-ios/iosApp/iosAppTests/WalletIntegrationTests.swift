@@ -40,7 +40,7 @@ final class WalletIntegrationTests: XCTestCase {
             phase = "authenticate Kotlin document"
             let review = try await wallet.previewMigrationImport(from: file, passphrase: password)
             XCTAssertEqual(review.items.filter { $0.action == .requestFromIssuer }.count, 2)
-            XCTAssertEqual(review.historyCount, 1)
+            XCTAssertGreaterThan(review.historyCount, 1)
             let transferable = try XCTUnwrap(review.items.first { $0.action == .restoreFromFile })
             phase = "commit visitor pass"
             let receipt = try await wallet.applyMigrationImport(review, selection: .init(itemIDs: [transferable.id], restoreHistory: true))
@@ -48,6 +48,7 @@ final class WalletIntegrationTests: XCTestCase {
             phase = "review Swift export"
             let export = try await wallet.reviewMigrationExport()
             XCTAssertEqual(export.items.count, 1)
+            XCTAssertEqual(export.historyCount, review.historyCount)
             phase = "encrypt Swift document"
             try await wallet.exportMigration(export, includingValuesFor: Set(export.items.map(\.id)), passphrase: password, to: file)
             var request = URLRequest(url: base.appendingPathComponent("interop/swift"))
