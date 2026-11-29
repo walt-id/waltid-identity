@@ -370,14 +370,6 @@ private struct HistoryEventScreen: View {
         }
     }
 
-    @MainActor private func cancelReport(_ prepared: WalletTransactionReceipt) {
-        act {
-            if let report = prepared.reportId { try await wallet.recordReportHandoff(reportID: report, cancelled: true) }
-            receipt = nil
-            handedOff = false
-        }
-    }
-
     @MainActor private func refreshPendingOutcome() async throws {
         record = try await wallet.historyEntry(id: id)
         try await viewModel.refreshHistoryCredentials()
