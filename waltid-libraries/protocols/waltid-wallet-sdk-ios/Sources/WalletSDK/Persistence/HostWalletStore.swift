@@ -80,3 +80,15 @@ public struct WalletRecordChange: Sendable {
     /// Creates a replacement or deletion.
     public init(key: WalletRecordKey, value: WalletRecordValue?) { self.key = key; self.value = value }
 }
+
+/// Report an actionable failure from an application-owned wallet store.
+public enum HostWalletStorageError: Error, Sendable {
+    /// The user or OS must unlock protected data.
+    case locked
+    /// The host cannot currently reach its store.
+    case unavailable
+    /// The host detected invalid or damaged data.
+    case corrupt
+    /// Another connection prevents the requested exclusive operation.
+    case inUse
+}

@@ -147,7 +147,10 @@ internal class WalletMigration(
         } }
 
     /** The host credential store may have accepted a write just before process death. */
-    suspend fun recover() = mutex.withLock { finishStaged() }
+    suspend fun recover() = mutex.withLock {
+        storage.recoverOverrideDeletions()
+        finishStaged()
+    }
 
     private suspend fun finishStaged() {
         for (row in storage.items().filter { it.state == "Staged" }) {
@@ -277,7 +280,7 @@ internal class WalletMigration(
                 put("credentialIssuerName", ref.issuerName)
             }
         }
-        storage.deleteWithHistory(id, event)
+        storage.deleteWithHistory(record, event)
     }
 
     suspend fun historyPage(afterId: String?, limit: Int): List<JsonObject> {

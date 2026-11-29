@@ -108,7 +108,8 @@ public class WalletBridgeError internal constructor(
                 throwable is CancellationException -> WalletBridgeErrorCategory.cancelled
                 throwable is IllegalArgumentException -> WalletBridgeErrorCategory.invalidInput
                 throwable is PreviewSessionException -> WalletBridgeErrorCategory.invalidInput
-                throwable is WalletPersistenceException || throwable is WalletStorageInUseException -> WalletBridgeErrorCategory.storage
+                throwable is id.walt.wallet2.mobile.persistence.HostWalletStorageException ||
+                    throwable is WalletPersistenceException || throwable is WalletStorageInUseException -> WalletBridgeErrorCategory.storage
                 else -> WalletBridgeErrorCategory.internalFailure
             }
 

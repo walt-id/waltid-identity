@@ -88,20 +88,6 @@ final enum class id.walt.wallet2.mobile.digitalcredentials/IosIdentityDocumentRe
     final fun values(): kotlin/Array<id.walt.wallet2.mobile.digitalcredentials/IosIdentityDocumentRegistrationStatus> // id.walt.wallet2.mobile.digitalcredentials/IosIdentityDocumentRegistrationStatus.values|values#static(){}[0]
 }
 
-final enum class id.walt.wallet2.mobile.identity/IdentityProviderFailure : kotlin/Enum<id.walt.wallet2.mobile.identity/IdentityProviderFailure> { // id.walt.wallet2.mobile.identity/IdentityProviderFailure|null[0]
-    enum entry ConfirmationPending // id.walt.wallet2.mobile.identity/IdentityProviderFailure.ConfirmationPending|null[0]
-    enum entry Conflict // id.walt.wallet2.mobile.identity/IdentityProviderFailure.Conflict|null[0]
-    enum entry InteractionRequired // id.walt.wallet2.mobile.identity/IdentityProviderFailure.InteractionRequired|null[0]
-    enum entry Rejected // id.walt.wallet2.mobile.identity/IdentityProviderFailure.Rejected|null[0]
-    enum entry TemporarilyUnavailable // id.walt.wallet2.mobile.identity/IdentityProviderFailure.TemporarilyUnavailable|null[0]
-
-    final val entries // id.walt.wallet2.mobile.identity/IdentityProviderFailure.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<id.walt.wallet2.mobile.identity/IdentityProviderFailure> // id.walt.wallet2.mobile.identity/IdentityProviderFailure.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): id.walt.wallet2.mobile.identity/IdentityProviderFailure // id.walt.wallet2.mobile.identity/IdentityProviderFailure.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<id.walt.wallet2.mobile.identity/IdentityProviderFailure> // id.walt.wallet2.mobile.identity/IdentityProviderFailure.values|values#static(){}[0]
-}
-
 final enum class id.walt.wallet2.mobile.identity/LocalRecoveryMaterialRetention : kotlin/Enum<id.walt.wallet2.mobile.identity/LocalRecoveryMaterialRetention> { // id.walt.wallet2.mobile.identity/LocalRecoveryMaterialRetention|null[0]
     enum entry DiscardAfterConfirmation // id.walt.wallet2.mobile.identity/LocalRecoveryMaterialRetention.DiscardAfterConfirmation|null[0]
     enum entry Retain // id.walt.wallet2.mobile.identity/LocalRecoveryMaterialRetention.Retain|null[0]
@@ -126,56 +112,6 @@ final enum class id.walt.wallet2.mobile.identity/RecoveryConfirmation : kotlin/E
     final object Companion : kotlinx.serialization.internal/SerializerFactory { // id.walt.wallet2.mobile.identity/RecoveryConfirmation.Companion|null[0]
         final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/RecoveryConfirmation> // id.walt.wallet2.mobile.identity/RecoveryConfirmation.Companion.serializer|serializer(){}[0]
         final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // id.walt.wallet2.mobile.identity/RecoveryConfirmation.Companion.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
-    }
-}
-
-final enum class id.walt.wallet2.mobile.identity/RecoveryProtection : kotlin/Enum<id.walt.wallet2.mobile.identity/RecoveryProtection> { // id.walt.wallet2.mobile.identity/RecoveryProtection|null[0]
-    enum entry ApplicationEncrypted // id.walt.wallet2.mobile.identity/RecoveryProtection.ApplicationEncrypted|null[0]
-    enum entry OperatingSystemEndToEnd // id.walt.wallet2.mobile.identity/RecoveryProtection.OperatingSystemEndToEnd|null[0]
-    enum entry OperatingSystemProtected // id.walt.wallet2.mobile.identity/RecoveryProtection.OperatingSystemProtected|null[0]
-
-    final val entries // id.walt.wallet2.mobile.identity/RecoveryProtection.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<id.walt.wallet2.mobile.identity/RecoveryProtection> // id.walt.wallet2.mobile.identity/RecoveryProtection.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): id.walt.wallet2.mobile.identity/RecoveryProtection // id.walt.wallet2.mobile.identity/RecoveryProtection.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<id.walt.wallet2.mobile.identity/RecoveryProtection> // id.walt.wallet2.mobile.identity/RecoveryProtection.values|values#static(){}[0]
-
-    final object Companion : kotlinx.serialization.internal/SerializerFactory { // id.walt.wallet2.mobile.identity/RecoveryProtection.Companion|null[0]
-        final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/RecoveryProtection> // id.walt.wallet2.mobile.identity/RecoveryProtection.Companion.serializer|serializer(){}[0]
-        final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // id.walt.wallet2.mobile.identity/RecoveryProtection.Companion.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
-    }
-}
-
-final enum class id.walt.wallet2.mobile.identity/RecoveryReceipt : kotlin/Enum<id.walt.wallet2.mobile.identity/RecoveryReceipt> { // id.walt.wallet2.mobile.identity/RecoveryReceipt|null[0]
-    enum entry AcceptedLocally // id.walt.wallet2.mobile.identity/RecoveryReceipt.AcceptedLocally|null[0]
-    enum entry ConfirmedByProvider // id.walt.wallet2.mobile.identity/RecoveryReceipt.ConfirmedByProvider|null[0]
-
-    final val entries // id.walt.wallet2.mobile.identity/RecoveryReceipt.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<id.walt.wallet2.mobile.identity/RecoveryReceipt> // id.walt.wallet2.mobile.identity/RecoveryReceipt.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): id.walt.wallet2.mobile.identity/RecoveryReceipt // id.walt.wallet2.mobile.identity/RecoveryReceipt.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<id.walt.wallet2.mobile.identity/RecoveryReceipt> // id.walt.wallet2.mobile.identity/RecoveryReceipt.values|values#static(){}[0]
-
-    final object Companion : kotlinx.serialization.internal/SerializerFactory { // id.walt.wallet2.mobile.identity/RecoveryReceipt.Companion|null[0]
-        final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/RecoveryReceipt> // id.walt.wallet2.mobile.identity/RecoveryReceipt.Companion.serializer|serializer(){}[0]
-        final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // id.walt.wallet2.mobile.identity/RecoveryReceipt.Companion.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
-    }
-}
-
-final enum class id.walt.wallet2.mobile.identity/RecoveryScope : kotlin/Enum<id.walt.wallet2.mobile.identity/RecoveryScope> { // id.walt.wallet2.mobile.identity/RecoveryScope|null[0]
-    enum entry Cloud // id.walt.wallet2.mobile.identity/RecoveryScope.Cloud|null[0]
-    enum entry Custom // id.walt.wallet2.mobile.identity/RecoveryScope.Custom|null[0]
-    enum entry DeviceTransfer // id.walt.wallet2.mobile.identity/RecoveryScope.DeviceTransfer|null[0]
-
-    final val entries // id.walt.wallet2.mobile.identity/RecoveryScope.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<id.walt.wallet2.mobile.identity/RecoveryScope> // id.walt.wallet2.mobile.identity/RecoveryScope.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): id.walt.wallet2.mobile.identity/RecoveryScope // id.walt.wallet2.mobile.identity/RecoveryScope.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<id.walt.wallet2.mobile.identity/RecoveryScope> // id.walt.wallet2.mobile.identity/RecoveryScope.values|values#static(){}[0]
-
-    final object Companion : kotlinx.serialization.internal/SerializerFactory { // id.walt.wallet2.mobile.identity/RecoveryScope.Companion|null[0]
-        final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/RecoveryScope> // id.walt.wallet2.mobile.identity/RecoveryScope.Companion.serializer|serializer(){}[0]
-        final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // id.walt.wallet2.mobile.identity/RecoveryScope.Companion.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
     }
 }
 
@@ -225,23 +161,6 @@ final enum class id.walt.wallet2.mobile.identity/SigningIdentityKeyPolicy : kotl
     final object Companion : kotlinx.serialization.internal/SerializerFactory { // id.walt.wallet2.mobile.identity/SigningIdentityKeyPolicy.Companion|null[0]
         final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/SigningIdentityKeyPolicy> // id.walt.wallet2.mobile.identity/SigningIdentityKeyPolicy.Companion.serializer|serializer(){}[0]
         final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // id.walt.wallet2.mobile.identity/SigningIdentityKeyPolicy.Companion.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
-    }
-}
-
-final enum class id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage : kotlin/Enum<id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage> { // id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage|null[0]
-    enum entry EncryptedDatabase // id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage.EncryptedDatabase|null[0]
-    enum entry HardwareBacked // id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage.HardwareBacked|null[0]
-    enum entry NativeStorage // id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage.NativeStorage|null[0]
-
-    final val entries // id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage> // id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage // id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage> // id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage.values|values#static(){}[0]
-
-    final object Companion : kotlinx.serialization.internal/SerializerFactory { // id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage.Companion|null[0]
-        final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage> // id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage.Companion.serializer|serializer(){}[0]
-        final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage.Companion.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
     }
 }
 
@@ -309,6 +228,19 @@ final enum class id.walt.wallet2.mobile.migration/MigrationIssuerType : kotlin/E
 
     final fun valueOf(kotlin/String): id.walt.wallet2.mobile.migration/MigrationIssuerType // id.walt.wallet2.mobile.migration/MigrationIssuerType.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<id.walt.wallet2.mobile.migration/MigrationIssuerType> // id.walt.wallet2.mobile.migration/MigrationIssuerType.values|values#static(){}[0]
+}
+
+final enum class id.walt.wallet2.mobile.persistence/HostWalletStorageFailure : kotlin/Enum<id.walt.wallet2.mobile.persistence/HostWalletStorageFailure> { // id.walt.wallet2.mobile.persistence/HostWalletStorageFailure|null[0]
+    enum entry CORRUPT // id.walt.wallet2.mobile.persistence/HostWalletStorageFailure.CORRUPT|null[0]
+    enum entry IN_USE // id.walt.wallet2.mobile.persistence/HostWalletStorageFailure.IN_USE|null[0]
+    enum entry LOCKED // id.walt.wallet2.mobile.persistence/HostWalletStorageFailure.LOCKED|null[0]
+    enum entry UNAVAILABLE // id.walt.wallet2.mobile.persistence/HostWalletStorageFailure.UNAVAILABLE|null[0]
+
+    final val entries // id.walt.wallet2.mobile.persistence/HostWalletStorageFailure.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<id.walt.wallet2.mobile.persistence/HostWalletStorageFailure> // id.walt.wallet2.mobile.persistence/HostWalletStorageFailure.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): id.walt.wallet2.mobile.persistence/HostWalletStorageFailure // id.walt.wallet2.mobile.persistence/HostWalletStorageFailure.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<id.walt.wallet2.mobile.persistence/HostWalletStorageFailure> // id.walt.wallet2.mobile.persistence/HostWalletStorageFailure.values|values#static(){}[0]
 }
 
 final enum class id.walt.wallet2.mobile.presentation/DisclosureDisposition : kotlin/Enum<id.walt.wallet2.mobile.presentation/DisclosureDisposition> { // id.walt.wallet2.mobile.presentation/DisclosureDisposition|null[0]
@@ -835,6 +767,10 @@ final enum class id.walt.wallet2.mobile/WalletEventStatus : kotlin/Enum<id.walt.
     final fun values(): kotlin/Array<id.walt.wallet2.mobile/WalletEventStatus> // id.walt.wallet2.mobile/WalletEventStatus.values|values#static(){}[0]
 }
 
+abstract fun interface id.walt.wallet2.mobile.persistence/HostWalletStore { // id.walt.wallet2.mobile.persistence/HostWalletStore|null[0]
+    abstract suspend fun open(kotlin/String): id.walt.wallet2.mobile.persistence/HostWalletConnection // id.walt.wallet2.mobile.persistence/HostWalletStore.open|open(kotlin.String){}[0]
+}
+
 abstract fun interface id.walt.wallet2.mobile.proximity.trust/ProximityCrlFetcher { // id.walt.wallet2.mobile.proximity.trust/ProximityCrlFetcher|null[0]
     abstract suspend fun fetch(kotlin/String, kotlin/Int): id.walt.wallet2.mobile.proximity.trust/ProximityCrlFetchResult // id.walt.wallet2.mobile.proximity.trust/ProximityCrlFetcher.fetch|fetch(kotlin.String;kotlin.Int){}[0]
 }
@@ -871,26 +807,13 @@ abstract interface id.walt.wallet2.mobile.digitalcredentials/CredentialRegistry 
     open suspend fun registerCreationOptions(): id.walt.wallet2.mobile.digitalcredentials/CredentialRegistrationResult // id.walt.wallet2.mobile.digitalcredentials/CredentialRegistry.registerCreationOptions|registerCreationOptions(){}[0]
 }
 
-abstract interface id.walt.wallet2.mobile.identity/IdentityKeyCustodian { // id.walt.wallet2.mobile.identity/IdentityKeyCustodian|null[0]
-    abstract val displayName // id.walt.wallet2.mobile.identity/IdentityKeyCustodian.displayName|{}displayName[0]
-        abstract fun <get-displayName>(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityKeyCustodian.displayName.<get-displayName>|<get-displayName>(){}[0]
-    abstract val id // id.walt.wallet2.mobile.identity/IdentityKeyCustodian.id|{}id[0]
-        abstract fun <get-id>(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityKeyCustodian.id.<get-id>|<get-id>(){}[0]
-
-    abstract suspend fun importKey(id.walt.wallet2.mobile.identity/SigningIdentity, id.walt.crypto2.keys/EncodedKey.Jwk): id.walt.wallet2.mobile.identity/IdentityCustodyReceipt // id.walt.wallet2.mobile.identity/IdentityKeyCustodian.importKey|importKey(id.walt.wallet2.mobile.identity.SigningIdentity;id.walt.crypto2.keys.EncodedKey.Jwk){}[0]
-}
-
-abstract interface id.walt.wallet2.mobile.identity/IdentityRecoveryProvider { // id.walt.wallet2.mobile.identity/IdentityRecoveryProvider|null[0]
-    abstract val displayName // id.walt.wallet2.mobile.identity/IdentityRecoveryProvider.displayName|{}displayName[0]
-        abstract fun <get-displayName>(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityRecoveryProvider.displayName.<get-displayName>|<get-displayName>(){}[0]
-    abstract val id // id.walt.wallet2.mobile.identity/IdentityRecoveryProvider.id|{}id[0]
-        abstract fun <get-id>(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityRecoveryProvider.id.<get-id>|<get-id>(){}[0]
-
-    abstract suspend fun availability(): id.walt.wallet2.mobile.identity/RecoveryAvailability // id.walt.wallet2.mobile.identity/IdentityRecoveryProvider.availability|availability(){}[0]
-    abstract suspend fun delete(kotlin/String): id.walt.wallet2.mobile.identity/RecoveryReceipt // id.walt.wallet2.mobile.identity/IdentityRecoveryProvider.delete|delete(kotlin.String){}[0]
-    abstract suspend fun list(): kotlin.collections/List<kotlin/String> // id.walt.wallet2.mobile.identity/IdentityRecoveryProvider.list|list(){}[0]
-    abstract suspend fun retrieve(kotlin/String): id.walt.wallet2.mobile.identity/IdentityRecoveryData? // id.walt.wallet2.mobile.identity/IdentityRecoveryProvider.retrieve|retrieve(kotlin.String){}[0]
-    abstract suspend fun store(kotlin/String, id.walt.wallet2.mobile.identity/IdentityRecoveryData): id.walt.wallet2.mobile.identity/RecoveryReceipt // id.walt.wallet2.mobile.identity/IdentityRecoveryProvider.store|store(kotlin.String;id.walt.wallet2.mobile.identity.IdentityRecoveryData){}[0]
+abstract interface id.walt.wallet2.mobile.persistence/HostWalletConnection { // id.walt.wallet2.mobile.persistence/HostWalletConnection|null[0]
+    abstract suspend fun close() // id.walt.wallet2.mobile.persistence/HostWalletConnection.close|close(){}[0]
+    abstract suspend fun commit(kotlin.collections/List<id.walt.wallet2.mobile.persistence/WalletRecordCondition>, kotlin.collections/List<id.walt.wallet2.mobile.persistence/WalletRecordChange>): kotlin/Boolean // id.walt.wallet2.mobile.persistence/HostWalletConnection.commit|commit(kotlin.collections.List<id.walt.wallet2.mobile.persistence.WalletRecordCondition>;kotlin.collections.List<id.walt.wallet2.mobile.persistence.WalletRecordChange>){}[0]
+    abstract suspend fun erase() // id.walt.wallet2.mobile.persistence/HostWalletConnection.erase|erase(){}[0]
+    abstract suspend fun page(kotlin/String, kotlin/String?, kotlin/Int): kotlin.collections/List<id.walt.wallet2.mobile.persistence/WalletRecord> // id.walt.wallet2.mobile.persistence/HostWalletConnection.page|page(kotlin.String;kotlin.String?;kotlin.Int){}[0]
+    abstract suspend fun read(kotlin.collections/List<id.walt.wallet2.mobile.persistence/WalletRecordKey>): kotlin.collections/List<id.walt.wallet2.mobile.persistence/WalletRecord> // id.walt.wallet2.mobile.persistence/HostWalletConnection.read|read(kotlin.collections.List<id.walt.wallet2.mobile.persistence.WalletRecordKey>){}[0]
+    abstract suspend fun reserveErasure() // id.walt.wallet2.mobile.persistence/HostWalletConnection.reserveErasure|reserveErasure(){}[0]
 }
 
 abstract interface id.walt.wallet2.mobile.proximity/ProximityApplicationProfile { // id.walt.wallet2.mobile.proximity/ProximityApplicationProfile|null[0]
@@ -1111,70 +1034,6 @@ sealed interface id.walt.wallet2.mobile.digitalcredentials/IosIdentityDocumentPr
     }
 }
 
-sealed interface id.walt.wallet2.mobile.identity/RecoveryAvailability { // id.walt.wallet2.mobile.identity/RecoveryAvailability|null[0]
-    final class Available : id.walt.wallet2.mobile.identity/RecoveryAvailability { // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available|null[0]
-        constructor <init>(id.walt.wallet2.mobile.identity/RecoveryProtection, id.walt.wallet2.mobile.identity/RecoveryScope) // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.<init>|<init>(id.walt.wallet2.mobile.identity.RecoveryProtection;id.walt.wallet2.mobile.identity.RecoveryScope){}[0]
-
-        final val protection // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.protection|{}protection[0]
-            final fun <get-protection>(): id.walt.wallet2.mobile.identity/RecoveryProtection // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.protection.<get-protection>|<get-protection>(){}[0]
-        final val scope // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.scope|{}scope[0]
-            final fun <get-scope>(): id.walt.wallet2.mobile.identity/RecoveryScope // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.scope.<get-scope>|<get-scope>(){}[0]
-
-        final fun component1(): id.walt.wallet2.mobile.identity/RecoveryProtection // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.component1|component1(){}[0]
-        final fun component2(): id.walt.wallet2.mobile.identity/RecoveryScope // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.component2|component2(){}[0]
-        final fun copy(id.walt.wallet2.mobile.identity/RecoveryProtection = ..., id.walt.wallet2.mobile.identity/RecoveryScope = ...): id.walt.wallet2.mobile.identity/RecoveryAvailability.Available // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.copy|copy(id.walt.wallet2.mobile.identity.RecoveryProtection;id.walt.wallet2.mobile.identity.RecoveryScope){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.toString|toString(){}[0]
-
-        final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<id.walt.wallet2.mobile.identity/RecoveryAvailability.Available> { // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.$serializer|null[0]
-            final val descriptor // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.$serializer.descriptor|{}descriptor[0]
-                final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
-
-            final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.$serializer.childSerializers|childSerializers(){}[0]
-            final fun deserialize(kotlinx.serialization.encoding/Decoder): id.walt.wallet2.mobile.identity/RecoveryAvailability.Available // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
-            final fun serialize(kotlinx.serialization.encoding/Encoder, id.walt.wallet2.mobile.identity/RecoveryAvailability.Available) // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;id.walt.wallet2.mobile.identity.RecoveryAvailability.Available){}[0]
-        }
-
-        final object Companion { // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.Companion|null[0]
-            final val $childSerializers // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.Companion.$childSerializers|{}$childSerializers[0]
-
-            final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/RecoveryAvailability.Available> // id.walt.wallet2.mobile.identity/RecoveryAvailability.Available.Companion.serializer|serializer(){}[0]
-        }
-    }
-
-    final class Unavailable : id.walt.wallet2.mobile.identity/RecoveryAvailability { // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable|null[0]
-        constructor <init>(kotlin/String) // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.<init>|<init>(kotlin.String){}[0]
-
-        final val reason // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.reason|{}reason[0]
-            final fun <get-reason>(): kotlin/String // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.reason.<get-reason>|<get-reason>(){}[0]
-
-        final fun component1(): kotlin/String // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.component1|component1(){}[0]
-        final fun copy(kotlin/String = ...): id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.copy|copy(kotlin.String){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.toString|toString(){}[0]
-
-        final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable> { // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.$serializer|null[0]
-            final val descriptor // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.$serializer.descriptor|{}descriptor[0]
-                final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
-
-            final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.$serializer.childSerializers|childSerializers(){}[0]
-            final fun deserialize(kotlinx.serialization.encoding/Decoder): id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
-            final fun serialize(kotlinx.serialization.encoding/Encoder, id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable) // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;id.walt.wallet2.mobile.identity.RecoveryAvailability.Unavailable){}[0]
-        }
-
-        final object Companion { // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.Companion|null[0]
-            final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable> // id.walt.wallet2.mobile.identity/RecoveryAvailability.Unavailable.Companion.serializer|serializer(){}[0]
-        }
-    }
-
-    final object Companion : kotlinx.serialization.internal/SerializerFactory { // id.walt.wallet2.mobile.identity/RecoveryAvailability.Companion|null[0]
-        final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/RecoveryAvailability> // id.walt.wallet2.mobile.identity/RecoveryAvailability.Companion.serializer|serializer(){}[0]
-        final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // id.walt.wallet2.mobile.identity/RecoveryAvailability.Companion.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
-    }
-}
-
 sealed interface id.walt.wallet2.mobile.identity/SigningIdentityAttestationRequest { // id.walt.wallet2.mobile.identity/SigningIdentityAttestationRequest|null[0]
     final class Native : id.walt.wallet2.mobile.identity/SigningIdentityAttestationRequest { // id.walt.wallet2.mobile.identity/SigningIdentityAttestationRequest.Native|null[0]
         constructor <init>(id.walt.crypto2.serialization/BinaryData) // id.walt.wallet2.mobile.identity/SigningIdentityAttestationRequest.Native.<init>|<init>(id.walt.crypto2.serialization.BinaryData){}[0]
@@ -1308,109 +1167,6 @@ sealed interface id.walt.wallet2.mobile.identity/SigningIdentityOperationResult 
         final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.identity/SigningIdentityOperationResult.Pending.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.identity/SigningIdentityOperationResult.Pending.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentityOperationResult.Pending.toString|toString(){}[0]
-    }
-}
-
-sealed interface id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState { // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState|null[0]
-    final class Recovered : id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState { // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered|null[0]
-        constructor <init>(id.walt.wallet2.mobile.identity/IdentityBackupReference) // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.<init>|<init>(id.walt.wallet2.mobile.identity.IdentityBackupReference){}[0]
-
-        final val reference // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.reference|{}reference[0]
-            final fun <get-reference>(): id.walt.wallet2.mobile.identity/IdentityBackupReference // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.reference.<get-reference>|<get-reference>(){}[0]
-
-        final fun component1(): id.walt.wallet2.mobile.identity/IdentityBackupReference // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.component1|component1(){}[0]
-        final fun copy(id.walt.wallet2.mobile.identity/IdentityBackupReference = ...): id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.copy|copy(id.walt.wallet2.mobile.identity.IdentityBackupReference){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.toString|toString(){}[0]
-
-        final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered> { // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.$serializer|null[0]
-            final val descriptor // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.$serializer.descriptor|{}descriptor[0]
-                final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
-
-            final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.$serializer.childSerializers|childSerializers(){}[0]
-            final fun deserialize(kotlinx.serialization.encoding/Decoder): id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
-            final fun serialize(kotlinx.serialization.encoding/Encoder, id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered) // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;id.walt.wallet2.mobile.identity.SigningIdentityRecoveryState.Recovered){}[0]
-        }
-
-        final object Companion { // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.Companion|null[0]
-            final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered> // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Recovered.Companion.serializer|serializer(){}[0]
-        }
-    }
-
-    final class RemovalRequested : id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState { // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested|null[0]
-        constructor <init>(id.walt.wallet2.mobile.identity/IdentityBackupReference, id.walt.wallet2.mobile.identity/RecoveryReceipt) // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.<init>|<init>(id.walt.wallet2.mobile.identity.IdentityBackupReference;id.walt.wallet2.mobile.identity.RecoveryReceipt){}[0]
-
-        final val receipt // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.receipt|{}receipt[0]
-            final fun <get-receipt>(): id.walt.wallet2.mobile.identity/RecoveryReceipt // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.receipt.<get-receipt>|<get-receipt>(){}[0]
-        final val reference // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.reference|{}reference[0]
-            final fun <get-reference>(): id.walt.wallet2.mobile.identity/IdentityBackupReference // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.reference.<get-reference>|<get-reference>(){}[0]
-
-        final fun component1(): id.walt.wallet2.mobile.identity/IdentityBackupReference // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.component1|component1(){}[0]
-        final fun component2(): id.walt.wallet2.mobile.identity/RecoveryReceipt // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.component2|component2(){}[0]
-        final fun copy(id.walt.wallet2.mobile.identity/IdentityBackupReference = ..., id.walt.wallet2.mobile.identity/RecoveryReceipt = ...): id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.copy|copy(id.walt.wallet2.mobile.identity.IdentityBackupReference;id.walt.wallet2.mobile.identity.RecoveryReceipt){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.toString|toString(){}[0]
-
-        final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested> { // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.$serializer|null[0]
-            final val descriptor // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.$serializer.descriptor|{}descriptor[0]
-                final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
-
-            final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.$serializer.childSerializers|childSerializers(){}[0]
-            final fun deserialize(kotlinx.serialization.encoding/Decoder): id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
-            final fun serialize(kotlinx.serialization.encoding/Encoder, id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested) // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;id.walt.wallet2.mobile.identity.SigningIdentityRecoveryState.RemovalRequested){}[0]
-        }
-
-        final object Companion { // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.Companion|null[0]
-            final val $childSerializers // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.Companion.$childSerializers|{}$childSerializers[0]
-
-            final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested> // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.RemovalRequested.Companion.serializer|serializer(){}[0]
-        }
-    }
-
-    final class Submitted : id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState { // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted|null[0]
-        constructor <init>(id.walt.wallet2.mobile.identity/IdentityBackupReference, id.walt.wallet2.mobile.identity/RecoveryReceipt) // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.<init>|<init>(id.walt.wallet2.mobile.identity.IdentityBackupReference;id.walt.wallet2.mobile.identity.RecoveryReceipt){}[0]
-
-        final val receipt // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.receipt|{}receipt[0]
-            final fun <get-receipt>(): id.walt.wallet2.mobile.identity/RecoveryReceipt // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.receipt.<get-receipt>|<get-receipt>(){}[0]
-        final val reference // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.reference|{}reference[0]
-            final fun <get-reference>(): id.walt.wallet2.mobile.identity/IdentityBackupReference // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.reference.<get-reference>|<get-reference>(){}[0]
-
-        final fun component1(): id.walt.wallet2.mobile.identity/IdentityBackupReference // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.component1|component1(){}[0]
-        final fun component2(): id.walt.wallet2.mobile.identity/RecoveryReceipt // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.component2|component2(){}[0]
-        final fun copy(id.walt.wallet2.mobile.identity/IdentityBackupReference = ..., id.walt.wallet2.mobile.identity/RecoveryReceipt = ...): id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.copy|copy(id.walt.wallet2.mobile.identity.IdentityBackupReference;id.walt.wallet2.mobile.identity.RecoveryReceipt){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.toString|toString(){}[0]
-
-        final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted> { // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.$serializer|null[0]
-            final val descriptor // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.$serializer.descriptor|{}descriptor[0]
-                final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
-
-            final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.$serializer.childSerializers|childSerializers(){}[0]
-            final fun deserialize(kotlinx.serialization.encoding/Decoder): id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
-            final fun serialize(kotlinx.serialization.encoding/Encoder, id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted) // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;id.walt.wallet2.mobile.identity.SigningIdentityRecoveryState.Submitted){}[0]
-        }
-
-        final object Companion { // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.Companion|null[0]
-            final val $childSerializers // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.Companion.$childSerializers|{}$childSerializers[0]
-
-            final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted> // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Submitted.Companion.serializer|serializer(){}[0]
-        }
-    }
-
-    final object Companion : kotlinx.serialization.internal/SerializerFactory { // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Companion|null[0]
-        final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState> // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Companion.serializer|serializer(){}[0]
-        final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Companion.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
-    }
-
-    final object Disabled : id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState, kotlinx.serialization.internal/SerializerFactory { // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Disabled|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Disabled.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Disabled.hashCode|hashCode(){}[0]
-        final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Disabled> // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Disabled.serializer|serializer(){}[0]
-        final fun serializer(kotlin/Array<out kotlinx.serialization/KSerializer<*>>...): kotlinx.serialization/KSerializer<*> // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Disabled.serializer|serializer(kotlin.Array<out|kotlinx.serialization.KSerializer<*>>...){}[0]
-        final fun toString(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState.Disabled.toString|toString(){}[0]
     }
 }
 
@@ -1608,6 +1364,37 @@ sealed interface id.walt.wallet2.mobile.persistence/DatabaseKeySource { // id.wa
         final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.persistence/DatabaseKeySource.Managed.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.persistence/DatabaseKeySource.Managed.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // id.walt.wallet2.mobile.persistence/DatabaseKeySource.Managed.toString|toString(){}[0]
+    }
+}
+
+sealed interface id.walt.wallet2.mobile.persistence/WalletPersistence { // id.walt.wallet2.mobile.persistence/WalletPersistence|null[0]
+    final class BuiltIn : id.walt.wallet2.mobile.persistence/WalletPersistence { // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn|null[0]
+        constructor <init>(id.walt.wallet2.mobile.persistence/DatabaseKeySource = ..., id.walt.wallet2.data/WalletCredentialStore? = ..., id.walt.wallet2.data/WalletDidStore? = ...) // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn.<init>|<init>(id.walt.wallet2.mobile.persistence.DatabaseKeySource;id.walt.wallet2.data.WalletCredentialStore?;id.walt.wallet2.data.WalletDidStore?){}[0]
+
+        final val credentialStore // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn.credentialStore|{}credentialStore[0]
+            final fun <get-credentialStore>(): id.walt.wallet2.data/WalletCredentialStore? // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn.credentialStore.<get-credentialStore>|<get-credentialStore>(){}[0]
+        final val databaseKeySource // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn.databaseKeySource|{}databaseKeySource[0]
+            final fun <get-databaseKeySource>(): id.walt.wallet2.mobile.persistence/DatabaseKeySource // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn.databaseKeySource.<get-databaseKeySource>|<get-databaseKeySource>(){}[0]
+        final val didStore // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn.didStore|{}didStore[0]
+            final fun <get-didStore>(): id.walt.wallet2.data/WalletDidStore? // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn.didStore.<get-didStore>|<get-didStore>(){}[0]
+
+        final fun component1(): id.walt.wallet2.mobile.persistence/DatabaseKeySource // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn.component1|component1(){}[0]
+        final fun component2(): id.walt.wallet2.data/WalletCredentialStore? // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn.component2|component2(){}[0]
+        final fun component3(): id.walt.wallet2.data/WalletDidStore? // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn.component3|component3(){}[0]
+        final fun copy(id.walt.wallet2.mobile.persistence/DatabaseKeySource = ..., id.walt.wallet2.data/WalletCredentialStore? = ..., id.walt.wallet2.data/WalletDidStore? = ...): id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn.copy|copy(id.walt.wallet2.mobile.persistence.DatabaseKeySource;id.walt.wallet2.data.WalletCredentialStore?;id.walt.wallet2.data.WalletDidStore?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn.toString|toString(){}[0]
+    }
+
+    final class HostManaged : id.walt.wallet2.mobile.persistence/WalletPersistence { // id.walt.wallet2.mobile.persistence/WalletPersistence.HostManaged|null[0]
+        final val store // id.walt.wallet2.mobile.persistence/WalletPersistence.HostManaged.store|{}store[0]
+            final fun <get-store>(): id.walt.wallet2.mobile.persistence/HostWalletStore // id.walt.wallet2.mobile.persistence/WalletPersistence.HostManaged.store.<get-store>|<get-store>(){}[0]
+    }
+
+    final object Companion { // id.walt.wallet2.mobile.persistence/WalletPersistence.Companion|null[0]
+        final fun hostManaged(id.walt.wallet2.mobile.persistence/HostWalletStore): id.walt.wallet2.mobile.persistence/WalletPersistence.HostManaged // id.walt.wallet2.mobile.persistence/WalletPersistence.Companion.hostManaged|hostManaged(id.walt.wallet2.mobile.persistence.HostWalletStore){}[0]
+        final fun invoke(id.walt.wallet2.mobile.persistence/DatabaseKeySource = ..., id.walt.wallet2.data/WalletCredentialStore? = ..., id.walt.wallet2.data/WalletDidStore? = ...): id.walt.wallet2.mobile.persistence/WalletPersistence.BuiltIn // id.walt.wallet2.mobile.persistence/WalletPersistence.Companion.invoke|invoke(id.walt.wallet2.mobile.persistence.DatabaseKeySource;id.walt.wallet2.data.WalletCredentialStore?;id.walt.wallet2.data.WalletDidStore?){}[0]
     }
 }
 
@@ -3005,170 +2792,6 @@ final class id.walt.wallet2.mobile.digitalcredentials/WalletAppGroupAccess { // 
     final fun toString(): kotlin/String // id.walt.wallet2.mobile.digitalcredentials/WalletAppGroupAccess.toString|toString(){}[0]
 }
 
-final class id.walt.wallet2.mobile.identity/IdentityBackupReference { // id.walt.wallet2.mobile.identity/IdentityBackupReference|null[0]
-    constructor <init>(kotlin/String, kotlin/String) // id.walt.wallet2.mobile.identity/IdentityBackupReference.<init>|<init>(kotlin.String;kotlin.String){}[0]
-
-    final val providerId // id.walt.wallet2.mobile.identity/IdentityBackupReference.providerId|{}providerId[0]
-        final fun <get-providerId>(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityBackupReference.providerId.<get-providerId>|<get-providerId>(){}[0]
-    final val recordId // id.walt.wallet2.mobile.identity/IdentityBackupReference.recordId|{}recordId[0]
-        final fun <get-recordId>(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityBackupReference.recordId.<get-recordId>|<get-recordId>(){}[0]
-
-    final fun component1(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityBackupReference.component1|component1(){}[0]
-    final fun component2(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityBackupReference.component2|component2(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ...): id.walt.wallet2.mobile.identity/IdentityBackupReference // id.walt.wallet2.mobile.identity/IdentityBackupReference.copy|copy(kotlin.String;kotlin.String){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.identity/IdentityBackupReference.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.identity/IdentityBackupReference.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityBackupReference.toString|toString(){}[0]
-
-    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<id.walt.wallet2.mobile.identity/IdentityBackupReference> { // id.walt.wallet2.mobile.identity/IdentityBackupReference.$serializer|null[0]
-        final val descriptor // id.walt.wallet2.mobile.identity/IdentityBackupReference.$serializer.descriptor|{}descriptor[0]
-            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // id.walt.wallet2.mobile.identity/IdentityBackupReference.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
-
-        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // id.walt.wallet2.mobile.identity/IdentityBackupReference.$serializer.childSerializers|childSerializers(){}[0]
-        final fun deserialize(kotlinx.serialization.encoding/Decoder): id.walt.wallet2.mobile.identity/IdentityBackupReference // id.walt.wallet2.mobile.identity/IdentityBackupReference.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
-        final fun serialize(kotlinx.serialization.encoding/Encoder, id.walt.wallet2.mobile.identity/IdentityBackupReference) // id.walt.wallet2.mobile.identity/IdentityBackupReference.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;id.walt.wallet2.mobile.identity.IdentityBackupReference){}[0]
-    }
-
-    final object Companion { // id.walt.wallet2.mobile.identity/IdentityBackupReference.Companion|null[0]
-        final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/IdentityBackupReference> // id.walt.wallet2.mobile.identity/IdentityBackupReference.Companion.serializer|serializer(){}[0]
-    }
-}
-
-final class id.walt.wallet2.mobile.identity/IdentityCustodyReceipt { // id.walt.wallet2.mobile.identity/IdentityCustodyReceipt|null[0]
-    constructor <init>(kotlin/String, kotlin/String) // id.walt.wallet2.mobile.identity/IdentityCustodyReceipt.<init>|<init>(kotlin.String;kotlin.String){}[0]
-
-    final val keyReference // id.walt.wallet2.mobile.identity/IdentityCustodyReceipt.keyReference|{}keyReference[0]
-        final fun <get-keyReference>(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityCustodyReceipt.keyReference.<get-keyReference>|<get-keyReference>(){}[0]
-    final val publicJwk // id.walt.wallet2.mobile.identity/IdentityCustodyReceipt.publicJwk|{}publicJwk[0]
-        final fun <get-publicJwk>(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityCustodyReceipt.publicJwk.<get-publicJwk>|<get-publicJwk>(){}[0]
-
-    final fun component1(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityCustodyReceipt.component1|component1(){}[0]
-    final fun component2(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityCustodyReceipt.component2|component2(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ...): id.walt.wallet2.mobile.identity/IdentityCustodyReceipt // id.walt.wallet2.mobile.identity/IdentityCustodyReceipt.copy|copy(kotlin.String;kotlin.String){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.identity/IdentityCustodyReceipt.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.identity/IdentityCustodyReceipt.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityCustodyReceipt.toString|toString(){}[0]
-}
-
-final class id.walt.wallet2.mobile.identity/IdentityCustodyReference { // id.walt.wallet2.mobile.identity/IdentityCustodyReference|null[0]
-    constructor <init>(kotlin/String, kotlin/String) // id.walt.wallet2.mobile.identity/IdentityCustodyReference.<init>|<init>(kotlin.String;kotlin.String){}[0]
-
-    final val custodianId // id.walt.wallet2.mobile.identity/IdentityCustodyReference.custodianId|{}custodianId[0]
-        final fun <get-custodianId>(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityCustodyReference.custodianId.<get-custodianId>|<get-custodianId>(){}[0]
-    final val keyReference // id.walt.wallet2.mobile.identity/IdentityCustodyReference.keyReference|{}keyReference[0]
-        final fun <get-keyReference>(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityCustodyReference.keyReference.<get-keyReference>|<get-keyReference>(){}[0]
-
-    final fun component1(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityCustodyReference.component1|component1(){}[0]
-    final fun component2(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityCustodyReference.component2|component2(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ...): id.walt.wallet2.mobile.identity/IdentityCustodyReference // id.walt.wallet2.mobile.identity/IdentityCustodyReference.copy|copy(kotlin.String;kotlin.String){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.identity/IdentityCustodyReference.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.identity/IdentityCustodyReference.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityCustodyReference.toString|toString(){}[0]
-
-    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<id.walt.wallet2.mobile.identity/IdentityCustodyReference> { // id.walt.wallet2.mobile.identity/IdentityCustodyReference.$serializer|null[0]
-        final val descriptor // id.walt.wallet2.mobile.identity/IdentityCustodyReference.$serializer.descriptor|{}descriptor[0]
-            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // id.walt.wallet2.mobile.identity/IdentityCustodyReference.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
-
-        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // id.walt.wallet2.mobile.identity/IdentityCustodyReference.$serializer.childSerializers|childSerializers(){}[0]
-        final fun deserialize(kotlinx.serialization.encoding/Decoder): id.walt.wallet2.mobile.identity/IdentityCustodyReference // id.walt.wallet2.mobile.identity/IdentityCustodyReference.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
-        final fun serialize(kotlinx.serialization.encoding/Encoder, id.walt.wallet2.mobile.identity/IdentityCustodyReference) // id.walt.wallet2.mobile.identity/IdentityCustodyReference.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;id.walt.wallet2.mobile.identity.IdentityCustodyReference){}[0]
-    }
-
-    final object Companion { // id.walt.wallet2.mobile.identity/IdentityCustodyReference.Companion|null[0]
-        final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/IdentityCustodyReference> // id.walt.wallet2.mobile.identity/IdentityCustodyReference.Companion.serializer|serializer(){}[0]
-    }
-}
-
-final class id.walt.wallet2.mobile.identity/IdentityProviderException : kotlin/Exception { // id.walt.wallet2.mobile.identity/IdentityProviderException|null[0]
-    constructor <init>(id.walt.wallet2.mobile.identity/IdentityProviderFailure) // id.walt.wallet2.mobile.identity/IdentityProviderException.<init>|<init>(id.walt.wallet2.mobile.identity.IdentityProviderFailure){}[0]
-
-    final val failure // id.walt.wallet2.mobile.identity/IdentityProviderException.failure|{}failure[0]
-        final fun <get-failure>(): id.walt.wallet2.mobile.identity/IdentityProviderFailure // id.walt.wallet2.mobile.identity/IdentityProviderException.failure.<get-failure>|<get-failure>(){}[0]
-}
-
-final class id.walt.wallet2.mobile.identity/IdentityRecoveryData { // id.walt.wallet2.mobile.identity/IdentityRecoveryData|null[0]
-    constructor <init>(kotlin/ByteArray) // id.walt.wallet2.mobile.identity/IdentityRecoveryData.<init>|<init>(kotlin.ByteArray){}[0]
-
-    final fun copyBytes(): kotlin/ByteArray // id.walt.wallet2.mobile.identity/IdentityRecoveryData.copyBytes|copyBytes(){}[0]
-    final fun toString(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityRecoveryData.toString|toString(){}[0]
-
-    final object Companion { // id.walt.wallet2.mobile.identity/IdentityRecoveryData.Companion|null[0]
-        final const val MAX_BYTES // id.walt.wallet2.mobile.identity/IdentityRecoveryData.Companion.MAX_BYTES|{}MAX_BYTES[0]
-            final fun <get-MAX_BYTES>(): kotlin/Int // id.walt.wallet2.mobile.identity/IdentityRecoveryData.Companion.MAX_BYTES.<get-MAX_BYTES>|<get-MAX_BYTES>(){}[0]
-    }
-}
-
-final class id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus { // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus|null[0]
-    constructor <init>(kotlin/String, kotlin/String, id.walt.wallet2.mobile.identity/RecoveryAvailability) // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus.<init>|<init>(kotlin.String;kotlin.String;id.walt.wallet2.mobile.identity.RecoveryAvailability){}[0]
-
-    final val availability // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus.availability|{}availability[0]
-        final fun <get-availability>(): id.walt.wallet2.mobile.identity/RecoveryAvailability // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus.availability.<get-availability>|<get-availability>(){}[0]
-    final val displayName // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus.displayName|{}displayName[0]
-        final fun <get-displayName>(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus.displayName.<get-displayName>|<get-displayName>(){}[0]
-    final val id // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus.id|{}id[0]
-        final fun <get-id>(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus.id.<get-id>|<get-id>(){}[0]
-
-    final fun component1(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus.component1|component1(){}[0]
-    final fun component2(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus.component2|component2(){}[0]
-    final fun component3(): id.walt.wallet2.mobile.identity/RecoveryAvailability // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus.component3|component3(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., id.walt.wallet2.mobile.identity/RecoveryAvailability = ...): id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus.copy|copy(kotlin.String;kotlin.String;id.walt.wallet2.mobile.identity.RecoveryAvailability){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // id.walt.wallet2.mobile.identity/IdentityRecoveryProviderStatus.toString|toString(){}[0]
-}
-
-final class id.walt.wallet2.mobile.identity/SigningIdentity { // id.walt.wallet2.mobile.identity/SigningIdentity|null[0]
-    constructor <init>(kotlin/String, kotlin/String, kotlin/String, kotlin/String, id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage, id.walt.crypto2.keys/KeyUseAuthorizationPolicy, id.walt.crypto2.keys/PlatformKeyFacts, id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState = ..., kotlin.collections/List<id.walt.wallet2.mobile.identity/IdentityCustodyReference> = ...) // id.walt.wallet2.mobile.identity/SigningIdentity.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;kotlin.String;id.walt.wallet2.mobile.identity.SigningIdentityKeyStorage;id.walt.crypto2.keys.KeyUseAuthorizationPolicy;id.walt.crypto2.keys.PlatformKeyFacts;id.walt.wallet2.mobile.identity.SigningIdentityRecoveryState;kotlin.collections.List<id.walt.wallet2.mobile.identity.IdentityCustodyReference>){}[0]
-
-    final val authorization // id.walt.wallet2.mobile.identity/SigningIdentity.authorization|{}authorization[0]
-        final fun <get-authorization>(): id.walt.crypto2.keys/KeyUseAuthorizationPolicy // id.walt.wallet2.mobile.identity/SigningIdentity.authorization.<get-authorization>|<get-authorization>(){}[0]
-    final val custody // id.walt.wallet2.mobile.identity/SigningIdentity.custody|{}custody[0]
-        final fun <get-custody>(): kotlin.collections/List<id.walt.wallet2.mobile.identity/IdentityCustodyReference> // id.walt.wallet2.mobile.identity/SigningIdentity.custody.<get-custody>|<get-custody>(){}[0]
-    final val did // id.walt.wallet2.mobile.identity/SigningIdentity.did|{}did[0]
-        final fun <get-did>(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentity.did.<get-did>|<get-did>(){}[0]
-    final val id // id.walt.wallet2.mobile.identity/SigningIdentity.id|{}id[0]
-        final fun <get-id>(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentity.id.<get-id>|<get-id>(){}[0]
-    final val keyFacts // id.walt.wallet2.mobile.identity/SigningIdentity.keyFacts|{}keyFacts[0]
-        final fun <get-keyFacts>(): id.walt.crypto2.keys/PlatformKeyFacts // id.walt.wallet2.mobile.identity/SigningIdentity.keyFacts.<get-keyFacts>|<get-keyFacts>(){}[0]
-    final val keyId // id.walt.wallet2.mobile.identity/SigningIdentity.keyId|{}keyId[0]
-        final fun <get-keyId>(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentity.keyId.<get-keyId>|<get-keyId>(){}[0]
-    final val publicJwk // id.walt.wallet2.mobile.identity/SigningIdentity.publicJwk|{}publicJwk[0]
-        final fun <get-publicJwk>(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentity.publicJwk.<get-publicJwk>|<get-publicJwk>(){}[0]
-    final val recovery // id.walt.wallet2.mobile.identity/SigningIdentity.recovery|{}recovery[0]
-        final fun <get-recovery>(): id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState // id.walt.wallet2.mobile.identity/SigningIdentity.recovery.<get-recovery>|<get-recovery>(){}[0]
-    final val storage // id.walt.wallet2.mobile.identity/SigningIdentity.storage|{}storage[0]
-        final fun <get-storage>(): id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage // id.walt.wallet2.mobile.identity/SigningIdentity.storage.<get-storage>|<get-storage>(){}[0]
-
-    final fun component1(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentity.component1|component1(){}[0]
-    final fun component2(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentity.component2|component2(){}[0]
-    final fun component3(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentity.component3|component3(){}[0]
-    final fun component4(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentity.component4|component4(){}[0]
-    final fun component5(): id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage // id.walt.wallet2.mobile.identity/SigningIdentity.component5|component5(){}[0]
-    final fun component6(): id.walt.crypto2.keys/KeyUseAuthorizationPolicy // id.walt.wallet2.mobile.identity/SigningIdentity.component6|component6(){}[0]
-    final fun component7(): id.walt.crypto2.keys/PlatformKeyFacts // id.walt.wallet2.mobile.identity/SigningIdentity.component7|component7(){}[0]
-    final fun component8(): id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState // id.walt.wallet2.mobile.identity/SigningIdentity.component8|component8(){}[0]
-    final fun component9(): kotlin.collections/List<id.walt.wallet2.mobile.identity/IdentityCustodyReference> // id.walt.wallet2.mobile.identity/SigningIdentity.component9|component9(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., id.walt.wallet2.mobile.identity/SigningIdentityKeyStorage = ..., id.walt.crypto2.keys/KeyUseAuthorizationPolicy = ..., id.walt.crypto2.keys/PlatformKeyFacts = ..., id.walt.wallet2.mobile.identity/SigningIdentityRecoveryState = ..., kotlin.collections/List<id.walt.wallet2.mobile.identity/IdentityCustodyReference> = ...): id.walt.wallet2.mobile.identity/SigningIdentity // id.walt.wallet2.mobile.identity/SigningIdentity.copy|copy(kotlin.String;kotlin.String;kotlin.String;kotlin.String;id.walt.wallet2.mobile.identity.SigningIdentityKeyStorage;id.walt.crypto2.keys.KeyUseAuthorizationPolicy;id.walt.crypto2.keys.PlatformKeyFacts;id.walt.wallet2.mobile.identity.SigningIdentityRecoveryState;kotlin.collections.List<id.walt.wallet2.mobile.identity.IdentityCustodyReference>){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.identity/SigningIdentity.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.identity/SigningIdentity.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentity.toString|toString(){}[0]
-
-    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<id.walt.wallet2.mobile.identity/SigningIdentity> { // id.walt.wallet2.mobile.identity/SigningIdentity.$serializer|null[0]
-        final val descriptor // id.walt.wallet2.mobile.identity/SigningIdentity.$serializer.descriptor|{}descriptor[0]
-            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // id.walt.wallet2.mobile.identity/SigningIdentity.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
-
-        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // id.walt.wallet2.mobile.identity/SigningIdentity.$serializer.childSerializers|childSerializers(){}[0]
-        final fun deserialize(kotlinx.serialization.encoding/Decoder): id.walt.wallet2.mobile.identity/SigningIdentity // id.walt.wallet2.mobile.identity/SigningIdentity.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
-        final fun serialize(kotlinx.serialization.encoding/Encoder, id.walt.wallet2.mobile.identity/SigningIdentity) // id.walt.wallet2.mobile.identity/SigningIdentity.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;id.walt.wallet2.mobile.identity.SigningIdentity){}[0]
-    }
-
-    final object Companion { // id.walt.wallet2.mobile.identity/SigningIdentity.Companion|null[0]
-        final val $childSerializers // id.walt.wallet2.mobile.identity/SigningIdentity.Companion.$childSerializers|{}$childSerializers[0]
-
-        final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.mobile.identity/SigningIdentity> // id.walt.wallet2.mobile.identity/SigningIdentity.Companion.serializer|serializer(){}[0]
-    }
-}
-
 final class id.walt.wallet2.mobile.identity/SigningIdentityBackupOption { // id.walt.wallet2.mobile.identity/SigningIdentityBackupOption|null[0]
     final val identityId // id.walt.wallet2.mobile.identity/SigningIdentityBackupOption.identityId|{}identityId[0]
         final fun <get-identityId>(): kotlin/String // id.walt.wallet2.mobile.identity/SigningIdentityBackupOption.identityId.<get-identityId>|<get-identityId>(){}[0]
@@ -3672,23 +3295,65 @@ final class id.walt.wallet2.mobile.migration/MigrationRestore { // id.walt.walle
     final suspend fun nextReissuance(): id.walt.wallet2.mobile.migration/MigrationReissuanceStep // id.walt.wallet2.mobile.migration/MigrationRestore.nextReissuance|nextReissuance(){}[0]
 }
 
-final class id.walt.wallet2.mobile.persistence/WalletPersistence { // id.walt.wallet2.mobile.persistence/WalletPersistence|null[0]
-    constructor <init>(id.walt.wallet2.mobile.persistence/DatabaseKeySource = ..., id.walt.wallet2.data/WalletCredentialStore? = ..., id.walt.wallet2.data/WalletDidStore? = ...) // id.walt.wallet2.mobile.persistence/WalletPersistence.<init>|<init>(id.walt.wallet2.mobile.persistence.DatabaseKeySource;id.walt.wallet2.data.WalletCredentialStore?;id.walt.wallet2.data.WalletDidStore?){}[0]
+final class id.walt.wallet2.mobile.persistence/HostWalletStorageException : kotlin/IllegalStateException { // id.walt.wallet2.mobile.persistence/HostWalletStorageException|null[0]
+    constructor <init>(id.walt.wallet2.mobile.persistence/HostWalletStorageFailure, kotlin/Throwable? = ...) // id.walt.wallet2.mobile.persistence/HostWalletStorageException.<init>|<init>(id.walt.wallet2.mobile.persistence.HostWalletStorageFailure;kotlin.Throwable?){}[0]
 
-    final val credentialStore // id.walt.wallet2.mobile.persistence/WalletPersistence.credentialStore|{}credentialStore[0]
-        final fun <get-credentialStore>(): id.walt.wallet2.data/WalletCredentialStore? // id.walt.wallet2.mobile.persistence/WalletPersistence.credentialStore.<get-credentialStore>|<get-credentialStore>(){}[0]
-    final val databaseKeySource // id.walt.wallet2.mobile.persistence/WalletPersistence.databaseKeySource|{}databaseKeySource[0]
-        final fun <get-databaseKeySource>(): id.walt.wallet2.mobile.persistence/DatabaseKeySource // id.walt.wallet2.mobile.persistence/WalletPersistence.databaseKeySource.<get-databaseKeySource>|<get-databaseKeySource>(){}[0]
-    final val didStore // id.walt.wallet2.mobile.persistence/WalletPersistence.didStore|{}didStore[0]
-        final fun <get-didStore>(): id.walt.wallet2.data/WalletDidStore? // id.walt.wallet2.mobile.persistence/WalletPersistence.didStore.<get-didStore>|<get-didStore>(){}[0]
+    final val reason // id.walt.wallet2.mobile.persistence/HostWalletStorageException.reason|{}reason[0]
+        final fun <get-reason>(): id.walt.wallet2.mobile.persistence/HostWalletStorageFailure // id.walt.wallet2.mobile.persistence/HostWalletStorageException.reason.<get-reason>|<get-reason>(){}[0]
+}
 
-    final fun component1(): id.walt.wallet2.mobile.persistence/DatabaseKeySource // id.walt.wallet2.mobile.persistence/WalletPersistence.component1|component1(){}[0]
-    final fun component2(): id.walt.wallet2.data/WalletCredentialStore? // id.walt.wallet2.mobile.persistence/WalletPersistence.component2|component2(){}[0]
-    final fun component3(): id.walt.wallet2.data/WalletDidStore? // id.walt.wallet2.mobile.persistence/WalletPersistence.component3|component3(){}[0]
-    final fun copy(id.walt.wallet2.mobile.persistence/DatabaseKeySource = ..., id.walt.wallet2.data/WalletCredentialStore? = ..., id.walt.wallet2.data/WalletDidStore? = ...): id.walt.wallet2.mobile.persistence/WalletPersistence // id.walt.wallet2.mobile.persistence/WalletPersistence.copy|copy(id.walt.wallet2.mobile.persistence.DatabaseKeySource;id.walt.wallet2.data.WalletCredentialStore?;id.walt.wallet2.data.WalletDidStore?){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.persistence/WalletPersistence.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.persistence/WalletPersistence.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // id.walt.wallet2.mobile.persistence/WalletPersistence.toString|toString(){}[0]
+final class id.walt.wallet2.mobile.persistence/WalletRecord { // id.walt.wallet2.mobile.persistence/WalletRecord|null[0]
+    constructor <init>(id.walt.wallet2.mobile.persistence/WalletRecordKey, id.walt.wallet2.mobile.persistence/WalletRecordValue) // id.walt.wallet2.mobile.persistence/WalletRecord.<init>|<init>(id.walt.wallet2.mobile.persistence.WalletRecordKey;id.walt.wallet2.mobile.persistence.WalletRecordValue){}[0]
+
+    final val key // id.walt.wallet2.mobile.persistence/WalletRecord.key|{}key[0]
+        final fun <get-key>(): id.walt.wallet2.mobile.persistence/WalletRecordKey // id.walt.wallet2.mobile.persistence/WalletRecord.key.<get-key>|<get-key>(){}[0]
+    final val value // id.walt.wallet2.mobile.persistence/WalletRecord.value|{}value[0]
+        final fun <get-value>(): id.walt.wallet2.mobile.persistence/WalletRecordValue // id.walt.wallet2.mobile.persistence/WalletRecord.value.<get-value>|<get-value>(){}[0]
+}
+
+final class id.walt.wallet2.mobile.persistence/WalletRecordChange { // id.walt.wallet2.mobile.persistence/WalletRecordChange|null[0]
+    constructor <init>(id.walt.wallet2.mobile.persistence/WalletRecordKey, id.walt.wallet2.mobile.persistence/WalletRecordValue?) // id.walt.wallet2.mobile.persistence/WalletRecordChange.<init>|<init>(id.walt.wallet2.mobile.persistence.WalletRecordKey;id.walt.wallet2.mobile.persistence.WalletRecordValue?){}[0]
+
+    final val key // id.walt.wallet2.mobile.persistence/WalletRecordChange.key|{}key[0]
+        final fun <get-key>(): id.walt.wallet2.mobile.persistence/WalletRecordKey // id.walt.wallet2.mobile.persistence/WalletRecordChange.key.<get-key>|<get-key>(){}[0]
+    final val value // id.walt.wallet2.mobile.persistence/WalletRecordChange.value|{}value[0]
+        final fun <get-value>(): id.walt.wallet2.mobile.persistence/WalletRecordValue? // id.walt.wallet2.mobile.persistence/WalletRecordChange.value.<get-value>|<get-value>(){}[0]
+}
+
+final class id.walt.wallet2.mobile.persistence/WalletRecordCondition { // id.walt.wallet2.mobile.persistence/WalletRecordCondition|null[0]
+    constructor <init>(id.walt.wallet2.mobile.persistence/WalletRecordKey, kotlin/String?) // id.walt.wallet2.mobile.persistence/WalletRecordCondition.<init>|<init>(id.walt.wallet2.mobile.persistence.WalletRecordKey;kotlin.String?){}[0]
+
+    final val key // id.walt.wallet2.mobile.persistence/WalletRecordCondition.key|{}key[0]
+        final fun <get-key>(): id.walt.wallet2.mobile.persistence/WalletRecordKey // id.walt.wallet2.mobile.persistence/WalletRecordCondition.key.<get-key>|<get-key>(){}[0]
+    final val version // id.walt.wallet2.mobile.persistence/WalletRecordCondition.version|{}version[0]
+        final fun <get-version>(): kotlin/String? // id.walt.wallet2.mobile.persistence/WalletRecordCondition.version.<get-version>|<get-version>(){}[0]
+}
+
+final class id.walt.wallet2.mobile.persistence/WalletRecordKey { // id.walt.wallet2.mobile.persistence/WalletRecordKey|null[0]
+    constructor <init>(kotlin/String, kotlin/String) // id.walt.wallet2.mobile.persistence/WalletRecordKey.<init>|<init>(kotlin.String;kotlin.String){}[0]
+
+    final val collection // id.walt.wallet2.mobile.persistence/WalletRecordKey.collection|{}collection[0]
+        final fun <get-collection>(): kotlin/String // id.walt.wallet2.mobile.persistence/WalletRecordKey.collection.<get-collection>|<get-collection>(){}[0]
+    final val id // id.walt.wallet2.mobile.persistence/WalletRecordKey.id|{}id[0]
+        final fun <get-id>(): kotlin/String // id.walt.wallet2.mobile.persistence/WalletRecordKey.id.<get-id>|<get-id>(){}[0]
+
+    final fun component1(): kotlin/String // id.walt.wallet2.mobile.persistence/WalletRecordKey.component1|component1(){}[0]
+    final fun component2(): kotlin/String // id.walt.wallet2.mobile.persistence/WalletRecordKey.component2|component2(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ...): id.walt.wallet2.mobile.persistence/WalletRecordKey // id.walt.wallet2.mobile.persistence/WalletRecordKey.copy|copy(kotlin.String;kotlin.String){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.persistence/WalletRecordKey.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.persistence/WalletRecordKey.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // id.walt.wallet2.mobile.persistence/WalletRecordKey.toString|toString(){}[0]
+}
+
+final class id.walt.wallet2.mobile.persistence/WalletRecordValue { // id.walt.wallet2.mobile.persistence/WalletRecordValue|null[0]
+    constructor <init>(kotlin/String, kotlin/String) // id.walt.wallet2.mobile.persistence/WalletRecordValue.<init>|<init>(kotlin.String;kotlin.String){}[0]
+
+    final val payload // id.walt.wallet2.mobile.persistence/WalletRecordValue.payload|{}payload[0]
+        final fun <get-payload>(): kotlin/String // id.walt.wallet2.mobile.persistence/WalletRecordValue.payload.<get-payload>|<get-payload>(){}[0]
+    final val version // id.walt.wallet2.mobile.persistence/WalletRecordValue.version|{}version[0]
+        final fun <get-version>(): kotlin/String // id.walt.wallet2.mobile.persistence/WalletRecordValue.version.<get-version>|<get-version>(){}[0]
+
+    final fun toString(): kotlin/String // id.walt.wallet2.mobile.persistence/WalletRecordValue.toString|toString(){}[0]
 }
 
 final class id.walt.wallet2.mobile.presentation/MetadataDisplay { // id.walt.wallet2.mobile.presentation/MetadataDisplay|null[0]
@@ -5377,6 +5042,7 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration { // id.wa
     final suspend fun apply(kotlin/String, kotlin.collections/List<kotlin/String>, kotlin/Boolean): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.apply|apply(kotlin.String;kotlin.collections.List<kotlin.String>;kotlin.Boolean){}[0]
     final suspend fun beginVisit(kotlin/String, kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.beginVisit|beginVisit(kotlin.String;kotlin.String){}[0]
     final suspend fun discard(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/Unit> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.discard|discard(kotlin.String){}[0]
+    final suspend fun historyPage(kotlin/String?, kotlin/Int): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin.collections/List<kotlin/String>> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.historyPage|historyPage(kotlin.String?;kotlin.Int){}[0]
     final suspend fun next(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.next|next(kotlin.String){}[0]
     final suspend fun pending(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.pending|pending(){}[0]
     final suspend fun preview(kotlin/String, kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.preview|preview(kotlin.String;kotlin.String){}[0]
@@ -5405,7 +5071,7 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgePaymentCredentialIss
 }
 
 final class id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence { // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence|null[0]
-    constructor <init>(id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKeyProvider? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeCredentialStore? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeDidStore? = ...) // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.<init>|<init>(id.walt.wallet2.mobile.swiftinterop.WalletBridgeDatabaseEncryptionKeyProvider?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeCredentialStore?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeDidStore?){}[0]
+    constructor <init>(id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKeyProvider? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeCredentialStore? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeDidStore? = ..., id.walt.wallet2.mobile.persistence/HostWalletStore? = ...) // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.<init>|<init>(id.walt.wallet2.mobile.swiftinterop.WalletBridgeDatabaseEncryptionKeyProvider?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeCredentialStore?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeDidStore?;id.walt.wallet2.mobile.persistence.HostWalletStore?){}[0]
 
     final val credentialStore // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.credentialStore|{}credentialStore[0]
         final fun <get-credentialStore>(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeCredentialStore? // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.credentialStore.<get-credentialStore>|<get-credentialStore>(){}[0]
@@ -5413,11 +5079,14 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence { // id.
         final fun <get-databaseKeyProvider>(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKeyProvider? // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.databaseKeyProvider.<get-databaseKeyProvider>|<get-databaseKeyProvider>(){}[0]
     final val didStore // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.didStore|{}didStore[0]
         final fun <get-didStore>(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeDidStore? // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.didStore.<get-didStore>|<get-didStore>(){}[0]
+    final val hostStore // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.hostStore|{}hostStore[0]
+        final fun <get-hostStore>(): id.walt.wallet2.mobile.persistence/HostWalletStore? // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.hostStore.<get-hostStore>|<get-hostStore>(){}[0]
 
     final fun component1(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKeyProvider? // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.component1|component1(){}[0]
     final fun component2(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeCredentialStore? // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.component2|component2(){}[0]
     final fun component3(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeDidStore? // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.component3|component3(){}[0]
-    final fun copy(id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKeyProvider? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeCredentialStore? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeDidStore? = ...): id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.copy|copy(id.walt.wallet2.mobile.swiftinterop.WalletBridgeDatabaseEncryptionKeyProvider?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeCredentialStore?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeDidStore?){}[0]
+    final fun component4(): id.walt.wallet2.mobile.persistence/HostWalletStore? // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.component4|component4(){}[0]
+    final fun copy(id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKeyProvider? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeCredentialStore? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeDidStore? = ..., id.walt.wallet2.mobile.persistence/HostWalletStore? = ...): id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.copy|copy(id.walt.wallet2.mobile.swiftinterop.WalletBridgeDatabaseEncryptionKeyProvider?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeCredentialStore?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeDidStore?;id.walt.wallet2.mobile.persistence.HostWalletStore?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgePersistence.toString|toString(){}[0]
@@ -5527,12 +5196,14 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeStatusMaintenanceRes
 }
 
 final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential|null[0]
-    constructor <init>(kotlin/String, kotlin/String, kotlin/String, kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ...) // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;kotlin.String?;kotlin.String?;kotlin.String?){}[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String, kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ...) // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?){}[0]
 
     final val addedAt // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.addedAt|{}addedAt[0]
         final fun <get-addedAt>(): kotlin/String? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.addedAt.<get-addedAt>|<get-addedAt>(){}[0]
     final val format // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.format|{}format[0]
         final fun <get-format>(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.format.<get-format>|<get-format>(){}[0]
+    final val holderKeyBindingJson // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.holderKeyBindingJson|{}holderKeyBindingJson[0]
+        final fun <get-holderKeyBindingJson>(): kotlin/String? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.holderKeyBindingJson.<get-holderKeyBindingJson>|<get-holderKeyBindingJson>(){}[0]
     final val id // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.id|{}id[0]
         final fun <get-id>(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.id.<get-id>|<get-id>(){}[0]
     final val label // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.label|{}label[0]
@@ -5548,7 +5219,8 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential { /
     final fun component4(): kotlin/String? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.component4|component4(){}[0]
     final fun component5(): kotlin/String? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.component5|component5(){}[0]
     final fun component6(): kotlin/String? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.component6|component6(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ...): id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.copy|copy(kotlin.String;kotlin.String;kotlin.String;kotlin.String?;kotlin.String?;kotlin.String?){}[0]
+    final fun component7(): kotlin/String? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.component7|component7(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ..., kotlin/String? = ...): id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.copy|copy(kotlin.String;kotlin.String;kotlin.String;kotlin.String?;kotlin.String?;kotlin.String?;kotlin.String?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoredCredential.toString|toString(){}[0]
@@ -5598,6 +5270,7 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge { // id.walt.wal
     final suspend fun credentialStatusMaintenanceEnrollment(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<id.walt.wallet2.mobile.swiftinterop/WalletBridgeStatusMaintenanceEnrollment> // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge.credentialStatusMaintenanceEnrollment|credentialStatusMaintenanceEnrollment(){}[0]
     final suspend fun credentialStatusSnapshot(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge.credentialStatusSnapshot|credentialStatusSnapshot(){}[0]
     final suspend fun credentials(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin.collections/List<id.walt.wallet2.mobile.credentials/WalletCredential>> // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge.credentials|credentials(){}[0]
+    final suspend fun credentialsPage(kotlin/String?, kotlin/Int): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin.collections/List<id.walt.wallet2.mobile.credentials/WalletCredential>> // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge.credentialsPage|credentialsPage(kotlin.String?;kotlin.Int){}[0]
     final suspend fun deleteCredential(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/Boolean> // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge.deleteCredential|deleteCredential(kotlin.String){}[0]
     final suspend fun deleteSigningIdentityRecovery(id.walt.wallet2.mobile.identity/SigningIdentityRecoveryCandidate): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<id.walt.wallet2.mobile.identity/RecoveryReceipt> // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge.deleteSigningIdentityRecovery|deleteSigningIdentityRecovery(id.walt.wallet2.mobile.identity.SigningIdentityRecoveryCandidate){}[0]
     final suspend fun deleteWallet(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/Unit> // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge.deleteWallet|deleteWallet(){}[0]
@@ -5665,6 +5338,7 @@ final class id.walt.wallet2.mobile/Wallet { // id.walt.wallet2.mobile/Wallet|nul
     final suspend fun credentialStatusMaintenanceEnrollment(): id.walt.wallet2.mobile.credentials/CredentialStatusMaintenanceEnrollment? // id.walt.wallet2.mobile/Wallet.credentialStatusMaintenanceEnrollment|credentialStatusMaintenanceEnrollment(){}[0]
     final suspend fun credentialStatusSnapshot(): id.walt.wallet2.status/WalletCredentialStatusSnapshot // id.walt.wallet2.mobile/Wallet.credentialStatusSnapshot|credentialStatusSnapshot(){}[0]
     final suspend fun credentials(): kotlin.collections/List<id.walt.wallet2.mobile.credentials/WalletCredential> // id.walt.wallet2.mobile/Wallet.credentials|credentials(){}[0]
+    final suspend fun credentialsPage(kotlin/String? = ..., kotlin/Int = ...): kotlin.collections/List<id.walt.wallet2.mobile.credentials/WalletCredential> // id.walt.wallet2.mobile/Wallet.credentialsPage|credentialsPage(kotlin.String?;kotlin.Int){}[0]
     final suspend fun deleteCredential(kotlin/String): kotlin/Boolean // id.walt.wallet2.mobile/Wallet.deleteCredential|deleteCredential(kotlin.String){}[0]
     final suspend fun deleteLocalData() // id.walt.wallet2.mobile/Wallet.deleteLocalData|deleteLocalData(){}[0]
     final suspend fun discardDigitalCredentialPreview(kotlin/String) // id.walt.wallet2.mobile/Wallet.discardDigitalCredentialPreview|discardDigitalCredentialPreview(kotlin.String){}[0]
@@ -5700,6 +5374,7 @@ final class id.walt.wallet2.mobile/Wallet { // id.walt.wallet2.mobile/Wallet|nul
     final suspend fun submitStatusReviewedAnnexCPresentation(id.walt.wallet2.mobile.digitalcredentials/AnnexCSubmission, kotlin.collections/Map<kotlin/String, kotlin/String>): id.walt.wallet2.mobile.digitalcredentials/DigitalCredentialResponse // id.walt.wallet2.mobile/Wallet.submitStatusReviewedAnnexCPresentation|submitStatusReviewedAnnexCPresentation(id.walt.wallet2.mobile.digitalcredentials.AnnexCSubmission;kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
     final suspend fun submitStatusReviewedDigitalCredentialPresentation(kotlin/String, id.walt.wallet2.mobile.presentation/PresentationSelection, kotlin.collections/Map<kotlin/String, kotlin/String>, kotlin/String? = ..., kotlin/String? = ...): id.walt.wallet2.mobile.digitalcredentials/DigitalCredentialResponse // id.walt.wallet2.mobile/Wallet.submitStatusReviewedDigitalCredentialPresentation|submitStatusReviewedDigitalCredentialPresentation(kotlin.String;id.walt.wallet2.mobile.presentation.PresentationSelection;kotlin.collections.Map<kotlin.String,kotlin.String>;kotlin.String?;kotlin.String?){}[0]
     final suspend fun transactionHistory(): kotlin.collections/List<kotlinx.serialization.json/JsonObject> // id.walt.wallet2.mobile/Wallet.transactionHistory|transactionHistory(){}[0]
+    final suspend fun transactionHistoryPage(kotlin/String? = ..., kotlin/Int = ...): kotlin.collections/List<kotlinx.serialization.json/JsonObject> // id.walt.wallet2.mobile/Wallet.transactionHistoryPage|transactionHistoryPage(kotlin.String?;kotlin.Int){}[0]
 }
 
 final class id.walt.wallet2.mobile/WalletConfiguration { // id.walt.wallet2.mobile/WalletConfiguration|null[0]
@@ -5794,6 +5469,11 @@ final object id.walt.wallet2.mobile.proximity/UnconfiguredProximityCredentialSta
 
 final object id.walt.wallet2.mobile.proximity/UnconfiguredProximityReaderTrustEvaluator : id.walt.wallet2.mobile.proximity/ProximityReaderTrustEvaluator { // id.walt.wallet2.mobile.proximity/UnconfiguredProximityReaderTrustEvaluator|null[0]
     final suspend fun evaluate(id.walt.wallet2.mobile.proximity/ProximityReaderEvidence): id.walt.wallet2.mobile.proximity/ProximityReaderTrustDecision // id.walt.wallet2.mobile.proximity/UnconfiguredProximityReaderTrustEvaluator.evaluate|evaluate(id.walt.wallet2.mobile.proximity.ProximityReaderEvidence){}[0]
+}
+
+final object id.walt.wallet2.mobile.swiftinterop/WalletBridgeHostStorageErrors { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHostStorageErrors|null[0]
+    final fun cancel(): kotlin/Nothing // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHostStorageErrors.cancel|cancel(){}[0]
+    final fun raise(id.walt.wallet2.mobile.persistence/HostWalletStorageFailure): kotlin/Nothing // id.walt.wallet2.mobile.swiftinterop/WalletBridgeHostStorageErrors.raise|raise(id.walt.wallet2.mobile.persistence.HostWalletStorageFailure){}[0]
 }
 
 final object id.walt.wallet2.mobile.swiftinterop/WalletIdentityProviderErrors { // id.walt.wallet2.mobile.swiftinterop/WalletIdentityProviderErrors|null[0]

@@ -62,6 +62,7 @@ kotlin {
             binaries.framework {
                 baseName = "WalletCore"
                 isStatic = true
+                export(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys"))
                 binaryOption("bundleId", "id.walt.wallet.core")
                 walletCoreXcFramework.add(this)
             }
@@ -81,8 +82,8 @@ kotlin {
             api(identityLibs.kotlinx.io.core)
             implementation(identityLibs.signum.indispensable)
             api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet"))
-            if (hostOnly) api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys"))
-            else api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile"))
+            api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys"))
+            if (!hostOnly) api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile"))
             api(project(":waltid-libraries:waltid-did"))
             implementation(project(":waltid-libraries:credentials:waltid-mdoc-proximity"))
             api(project(":waltid-libraries:credentials:waltid-mdoc-reader-trust"))

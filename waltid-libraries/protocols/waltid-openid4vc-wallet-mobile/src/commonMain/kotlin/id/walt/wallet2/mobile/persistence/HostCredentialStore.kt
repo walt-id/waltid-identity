@@ -58,6 +58,11 @@ internal class HostCredentialStore(private val records: HostRecords) : WalletCre
         advanceInventoryRevision()
     }
 
+    suspend fun matches(tx: HostRecords.Transaction, expected: StoredCredential): Boolean {
+        val payload = tx.get(credential(expected.id)) ?: return false
+        return Json.decodeFromString<CredentialPayload>(payload).signed == expected.credential.original()
+    }
+
     override suspend fun removeCredential(id: String) = records.transaction { remove(this, id) }
     suspend fun remove(tx: HostRecords.Transaction, id: String): Boolean = with(tx) {
         if (get(credential(id)) == null) return false

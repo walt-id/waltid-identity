@@ -10,7 +10,7 @@ public final class id/walt/wallet2/mobile/AndroidWalletNfcConfiguration {
 }
 
 public final class id/walt/wallet2/mobile/Wallet {
-	public synthetic fun <init> (Ljava/lang/String;Lid/walt/wallet2/persistence/keys/PolicyAwareWalletKeyStore;Lid/walt/wallet2/data/WalletDidStore;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/handlers/WalletIssuanceSessionStore;Lkotlin/jvm/functions/Function3;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lkotlin/jvm/functions/Function3;Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/waltid/openid4vci/wallet/attestation/WalletAttestationProvider;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Ljava/util/List;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Ljava/util/List;Lid/walt/openid4vp/clientidprefix/ClientIdTrustConfiguration;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistry;Lid/walt/wallet2/mobile/digitalcredentials/RegistryProjection;Lid/walt/mdoc/readertrust/ReaderTrustEvaluator;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lid/walt/wallet2/mobile/WalletPersistenceOwner;Lkotlin/jvm/functions/Function1;Lid/walt/wallet2/mobile/credentials/StatusMaintenanceEnrollmentStore;ZLid/walt/mdoc/proximity/mobile/BleProximityTransportFactory;Lid/walt/mdoc/proximity/mobile/NfcHostPlatformAdapter;Lid/walt/mdoc/proximity/mobile/WifiAwareProximityTransportFactory;Lio/ktor/client/HttpClient;Lid/walt/wallet2/handlers/WalletScaPresentationAuthorizer;Ljava/util/List;Lio/ktor/client/HttpClient;Lid/walt/wallet2/mobile/migration/WalletMigration;Lkotlin/jvm/functions/Function2;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Lid/walt/wallet2/persistence/keys/PolicyAwareWalletKeyStore;Lid/walt/wallet2/data/WalletDidStore;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/handlers/WalletIssuanceSessionStore;Lkotlin/jvm/functions/Function3;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lkotlin/jvm/functions/Function3;Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/waltid/openid4vci/wallet/attestation/WalletAttestationProvider;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Ljava/util/List;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Ljava/util/List;Lid/walt/openid4vp/clientidprefix/ClientIdTrustConfiguration;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistry;Lid/walt/wallet2/mobile/digitalcredentials/RegistryProjection;Lid/walt/mdoc/readertrust/ReaderTrustEvaluator;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lid/walt/wallet2/mobile/WalletPersistenceOwner;Lkotlin/jvm/functions/Function1;Lid/walt/wallet2/mobile/credentials/StatusEnrollment;ZLid/walt/mdoc/proximity/mobile/BleProximityTransportFactory;Lid/walt/mdoc/proximity/mobile/NfcHostPlatformAdapter;Lid/walt/mdoc/proximity/mobile/WifiAwareProximityTransportFactory;Lio/ktor/client/HttpClient;Lid/walt/wallet2/handlers/WalletScaPresentationAuthorizer;Ljava/util/List;Lio/ktor/client/HttpClient;Lid/walt/wallet2/mobile/migration/WalletMigration;Lkotlin/jvm/functions/Function2;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun acknowledgeCredentialStatusNotice (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun annexCRequest (Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialRequest;)Lid/walt/wallet2/mobile/digitalcredentials/AnnexCRequest;
 	public final fun applyMigrationImport (Lid/walt/wallet2/mobile/migration/MigrationImportReview;Lid/walt/wallet2/mobile/migration/MigrationImportSelection;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -26,6 +26,8 @@ public final class id/walt/wallet2/mobile/Wallet {
 	public final fun credentialStatusMaintenanceEnrollment (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun credentialStatusSnapshot (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun credentials (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun credentialsPage (Ljava/lang/String;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun credentialsPage$default (Lid/walt/wallet2/mobile/Wallet;Ljava/lang/String;ILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun deleteCredential (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun deleteLocalData (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun digitalCredentialCapabilities ()Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialCapabilities;
@@ -79,6 +81,8 @@ public final class id/walt/wallet2/mobile/Wallet {
 	public final fun submitStatusReviewedDigitalCredentialPresentation (Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/PresentationSelection;Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun submitStatusReviewedDigitalCredentialPresentation$default (Lid/walt/wallet2/mobile/Wallet;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/PresentationSelection;Ljava/util/Map;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun transactionHistory (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun transactionHistoryPage (Ljava/lang/String;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun transactionHistoryPage$default (Lid/walt/wallet2/mobile/Wallet;Ljava/lang/String;ILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
 public final class id/walt/wallet2/mobile/WalletConfiguration {
@@ -740,205 +744,12 @@ public final class id/walt/wallet2/mobile/digitalcredentials/WalletAppGroupAcces
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class id/walt/wallet2/mobile/identity/IdentityBackupReference {
-	public static final field Companion Lid/walt/wallet2/mobile/identity/IdentityBackupReference$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/identity/IdentityBackupReference;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/IdentityBackupReference;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/IdentityBackupReference;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getProviderId ()Ljava/lang/String;
-	public final fun getRecordId ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final synthetic class id/walt/wallet2/mobile/identity/IdentityBackupReference$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
-	public static final field INSTANCE Lid/walt/wallet2/mobile/identity/IdentityBackupReference$$serializer;
-	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
-	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lid/walt/wallet2/mobile/identity/IdentityBackupReference;
-	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
-	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
-	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lid/walt/wallet2/mobile/identity/IdentityBackupReference;)V
-	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
-	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/IdentityBackupReference$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/IdentityCustodyReceipt {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/identity/IdentityCustodyReceipt;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/IdentityCustodyReceipt;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/IdentityCustodyReceipt;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getKeyReference ()Ljava/lang/String;
-	public final fun getPublicJwk ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class id/walt/wallet2/mobile/identity/IdentityCustodyReference {
-	public static final field Companion Lid/walt/wallet2/mobile/identity/IdentityCustodyReference$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/identity/IdentityCustodyReference;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/IdentityCustodyReference;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/IdentityCustodyReference;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getCustodianId ()Ljava/lang/String;
-	public final fun getKeyReference ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final synthetic class id/walt/wallet2/mobile/identity/IdentityCustodyReference$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
-	public static final field INSTANCE Lid/walt/wallet2/mobile/identity/IdentityCustodyReference$$serializer;
-	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
-	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lid/walt/wallet2/mobile/identity/IdentityCustodyReference;
-	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
-	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
-	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lid/walt/wallet2/mobile/identity/IdentityCustodyReference;)V
-	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
-	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/IdentityCustodyReference$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
-public abstract interface class id/walt/wallet2/mobile/identity/IdentityKeyCustodian {
-	public abstract fun getDisplayName ()Ljava/lang/String;
-	public abstract fun getId ()Ljava/lang/String;
-	public abstract fun importKey (Lid/walt/wallet2/mobile/identity/SigningIdentity;Lid/walt/crypto2/keys/EncodedKey$Jwk;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-}
-
-public final class id/walt/wallet2/mobile/identity/IdentityProviderException : java/lang/Exception {
-	public fun <init> (Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;)V
-	public final fun getFailure ()Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
-}
-
-public final class id/walt/wallet2/mobile/identity/IdentityProviderFailure : java/lang/Enum {
-	public static final field ConfirmationPending Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
-	public static final field Conflict Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
-	public static final field InteractionRequired Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
-	public static final field Rejected Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
-	public static final field TemporarilyUnavailable Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
-	public static fun values ()[Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
-}
-
-public final class id/walt/wallet2/mobile/identity/IdentityRecoveryData {
-	public static final field Companion Lid/walt/wallet2/mobile/identity/IdentityRecoveryData$Companion;
-	public static final field MAX_BYTES I
-	public fun <init> ([B)V
-	public final fun copyBytes ()[B
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class id/walt/wallet2/mobile/identity/IdentityRecoveryData$Companion {
-}
-
-public abstract interface class id/walt/wallet2/mobile/identity/IdentityRecoveryProvider {
-	public abstract fun availability (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public abstract fun delete (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public abstract fun getDisplayName ()Ljava/lang/String;
-	public abstract fun getId ()Ljava/lang/String;
-	public abstract fun list (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public abstract fun retrieve (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public abstract fun store (Ljava/lang/String;Lid/walt/wallet2/mobile/identity/IdentityRecoveryData;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-}
-
-public final class id/walt/wallet2/mobile/identity/IdentityRecoveryProviderStatus {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/RecoveryAvailability;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Lid/walt/wallet2/mobile/identity/RecoveryAvailability;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/RecoveryAvailability;)Lid/walt/wallet2/mobile/identity/IdentityRecoveryProviderStatus;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/IdentityRecoveryProviderStatus;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/RecoveryAvailability;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/IdentityRecoveryProviderStatus;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAvailability ()Lid/walt/wallet2/mobile/identity/RecoveryAvailability;
-	public final fun getDisplayName ()Ljava/lang/String;
-	public final fun getId ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class id/walt/wallet2/mobile/identity/LocalRecoveryMaterialRetention : java/lang/Enum {
 	public static final field DiscardAfterConfirmation Lid/walt/wallet2/mobile/identity/LocalRecoveryMaterialRetention;
 	public static final field Retain Lid/walt/wallet2/mobile/identity/LocalRecoveryMaterialRetention;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lid/walt/wallet2/mobile/identity/LocalRecoveryMaterialRetention;
 	public static fun values ()[Lid/walt/wallet2/mobile/identity/LocalRecoveryMaterialRetention;
-}
-
-public abstract interface class id/walt/wallet2/mobile/identity/RecoveryAvailability {
-	public static final field Companion Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Companion;
-}
-
-public final class id/walt/wallet2/mobile/identity/RecoveryAvailability$Available : id/walt/wallet2/mobile/identity/RecoveryAvailability {
-	public static final field Companion Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available$Companion;
-	public fun <init> (Lid/walt/wallet2/mobile/identity/RecoveryProtection;Lid/walt/wallet2/mobile/identity/RecoveryScope;)V
-	public final fun component1 ()Lid/walt/wallet2/mobile/identity/RecoveryProtection;
-	public final fun component2 ()Lid/walt/wallet2/mobile/identity/RecoveryScope;
-	public final fun copy (Lid/walt/wallet2/mobile/identity/RecoveryProtection;Lid/walt/wallet2/mobile/identity/RecoveryScope;)Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available;Lid/walt/wallet2/mobile/identity/RecoveryProtection;Lid/walt/wallet2/mobile/identity/RecoveryScope;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getProtection ()Lid/walt/wallet2/mobile/identity/RecoveryProtection;
-	public final fun getScope ()Lid/walt/wallet2/mobile/identity/RecoveryScope;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final synthetic class id/walt/wallet2/mobile/identity/RecoveryAvailability$Available$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
-	public static final field INSTANCE Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available$$serializer;
-	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
-	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available;
-	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
-	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
-	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available;)V
-	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
-	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/RecoveryAvailability$Available$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/RecoveryAvailability$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable : id/walt/wallet2/mobile/identity/RecoveryAvailability {
-	public static final field Companion Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable$Companion;
-	public fun <init> (Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;)Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getReason ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final synthetic class id/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
-	public static final field INSTANCE Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable$$serializer;
-	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
-	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable;
-	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
-	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
-	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable;)V
-	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
-	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
 public final class id/walt/wallet2/mobile/identity/RecoveryConfirmation : java/lang/Enum {
@@ -951,91 +762,6 @@ public final class id/walt/wallet2/mobile/identity/RecoveryConfirmation : java/l
 }
 
 public final class id/walt/wallet2/mobile/identity/RecoveryConfirmation$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/RecoveryProtection : java/lang/Enum {
-	public static final field ApplicationEncrypted Lid/walt/wallet2/mobile/identity/RecoveryProtection;
-	public static final field Companion Lid/walt/wallet2/mobile/identity/RecoveryProtection$Companion;
-	public static final field OperatingSystemEndToEnd Lid/walt/wallet2/mobile/identity/RecoveryProtection;
-	public static final field OperatingSystemProtected Lid/walt/wallet2/mobile/identity/RecoveryProtection;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lid/walt/wallet2/mobile/identity/RecoveryProtection;
-	public static fun values ()[Lid/walt/wallet2/mobile/identity/RecoveryProtection;
-}
-
-public final class id/walt/wallet2/mobile/identity/RecoveryProtection$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/RecoveryReceipt : java/lang/Enum {
-	public static final field AcceptedLocally Lid/walt/wallet2/mobile/identity/RecoveryReceipt;
-	public static final field Companion Lid/walt/wallet2/mobile/identity/RecoveryReceipt$Companion;
-	public static final field ConfirmedByProvider Lid/walt/wallet2/mobile/identity/RecoveryReceipt;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lid/walt/wallet2/mobile/identity/RecoveryReceipt;
-	public static fun values ()[Lid/walt/wallet2/mobile/identity/RecoveryReceipt;
-}
-
-public final class id/walt/wallet2/mobile/identity/RecoveryReceipt$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/RecoveryScope : java/lang/Enum {
-	public static final field Cloud Lid/walt/wallet2/mobile/identity/RecoveryScope;
-	public static final field Companion Lid/walt/wallet2/mobile/identity/RecoveryScope$Companion;
-	public static final field Custom Lid/walt/wallet2/mobile/identity/RecoveryScope;
-	public static final field DeviceTransfer Lid/walt/wallet2/mobile/identity/RecoveryScope;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lid/walt/wallet2/mobile/identity/RecoveryScope;
-	public static fun values ()[Lid/walt/wallet2/mobile/identity/RecoveryScope;
-}
-
-public final class id/walt/wallet2/mobile/identity/RecoveryScope$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/SigningIdentity {
-	public static final field Companion Lid/walt/wallet2/mobile/identity/SigningIdentity$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lid/walt/crypto2/keys/PlatformKeyFacts;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;Ljava/util/List;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lid/walt/crypto2/keys/PlatformKeyFacts;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Ljava/lang/String;
-	public final fun component4 ()Ljava/lang/String;
-	public final fun component5 ()Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;
-	public final fun component6 ()Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;
-	public final fun component7 ()Lid/walt/crypto2/keys/PlatformKeyFacts;
-	public final fun component8 ()Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;
-	public final fun component9 ()Ljava/util/List;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lid/walt/crypto2/keys/PlatformKeyFacts;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;Ljava/util/List;)Lid/walt/wallet2/mobile/identity/SigningIdentity;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/SigningIdentity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lid/walt/crypto2/keys/PlatformKeyFacts;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;Ljava/util/List;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/SigningIdentity;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAuthorization ()Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;
-	public final fun getCustody ()Ljava/util/List;
-	public final fun getDid ()Ljava/lang/String;
-	public final fun getId ()Ljava/lang/String;
-	public final fun getKeyFacts ()Lid/walt/crypto2/keys/PlatformKeyFacts;
-	public final fun getKeyId ()Ljava/lang/String;
-	public final fun getPublicJwk ()Ljava/lang/String;
-	public final fun getRecovery ()Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;
-	public final fun getStorage ()Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final synthetic class id/walt/wallet2/mobile/identity/SigningIdentity$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
-	public static final field INSTANCE Lid/walt/wallet2/mobile/identity/SigningIdentity$$serializer;
-	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
-	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lid/walt/wallet2/mobile/identity/SigningIdentity;
-	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
-	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
-	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lid/walt/wallet2/mobile/identity/SigningIdentity;)V
-	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
-	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/SigningIdentity$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
@@ -1212,20 +938,6 @@ public final class id/walt/wallet2/mobile/identity/SigningIdentityKeyPolicy$Comp
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
-public final class id/walt/wallet2/mobile/identity/SigningIdentityKeyStorage : java/lang/Enum {
-	public static final field Companion Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage$Companion;
-	public static final field EncryptedDatabase Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;
-	public static final field HardwareBacked Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;
-	public static final field NativeStorage Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;
-	public static fun values ()[Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;
-}
-
-public final class id/walt/wallet2/mobile/identity/SigningIdentityKeyStorage$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
 public final class id/walt/wallet2/mobile/identity/SigningIdentityManager {
 	public final fun backup (Lid/walt/wallet2/mobile/identity/SigningIdentityBackupOption;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun backupOptions (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -1316,107 +1028,6 @@ public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryProvid
 	public final fun getReason ()Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
-}
-
-public abstract interface class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState {
-	public static final field Companion Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Companion;
-}
-
-public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Disabled : id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState {
-	public static final field INSTANCE Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Disabled;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Recovered : id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState {
-	public static final field Companion Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Recovered$Companion;
-	public fun <init> (Lid/walt/wallet2/mobile/identity/IdentityBackupReference;)V
-	public final fun component1 ()Lid/walt/wallet2/mobile/identity/IdentityBackupReference;
-	public final fun copy (Lid/walt/wallet2/mobile/identity/IdentityBackupReference;)Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Recovered;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Recovered;Lid/walt/wallet2/mobile/identity/IdentityBackupReference;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Recovered;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getReference ()Lid/walt/wallet2/mobile/identity/IdentityBackupReference;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final synthetic class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Recovered$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
-	public static final field INSTANCE Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Recovered$$serializer;
-	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
-	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Recovered;
-	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
-	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
-	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Recovered;)V
-	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
-	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Recovered$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$RemovalRequested : id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState {
-	public static final field Companion Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$RemovalRequested$Companion;
-	public fun <init> (Lid/walt/wallet2/mobile/identity/IdentityBackupReference;Lid/walt/wallet2/mobile/identity/RecoveryReceipt;)V
-	public final fun component1 ()Lid/walt/wallet2/mobile/identity/IdentityBackupReference;
-	public final fun component2 ()Lid/walt/wallet2/mobile/identity/RecoveryReceipt;
-	public final fun copy (Lid/walt/wallet2/mobile/identity/IdentityBackupReference;Lid/walt/wallet2/mobile/identity/RecoveryReceipt;)Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$RemovalRequested;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$RemovalRequested;Lid/walt/wallet2/mobile/identity/IdentityBackupReference;Lid/walt/wallet2/mobile/identity/RecoveryReceipt;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$RemovalRequested;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getReceipt ()Lid/walt/wallet2/mobile/identity/RecoveryReceipt;
-	public final fun getReference ()Lid/walt/wallet2/mobile/identity/IdentityBackupReference;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final synthetic class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$RemovalRequested$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
-	public static final field INSTANCE Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$RemovalRequested$$serializer;
-	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
-	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$RemovalRequested;
-	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
-	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
-	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$RemovalRequested;)V
-	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
-	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$RemovalRequested$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Submitted : id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState {
-	public static final field Companion Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Submitted$Companion;
-	public fun <init> (Lid/walt/wallet2/mobile/identity/IdentityBackupReference;Lid/walt/wallet2/mobile/identity/RecoveryReceipt;)V
-	public final fun component1 ()Lid/walt/wallet2/mobile/identity/IdentityBackupReference;
-	public final fun component2 ()Lid/walt/wallet2/mobile/identity/RecoveryReceipt;
-	public final fun copy (Lid/walt/wallet2/mobile/identity/IdentityBackupReference;Lid/walt/wallet2/mobile/identity/RecoveryReceipt;)Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Submitted;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Submitted;Lid/walt/wallet2/mobile/identity/IdentityBackupReference;Lid/walt/wallet2/mobile/identity/RecoveryReceipt;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Submitted;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getReceipt ()Lid/walt/wallet2/mobile/identity/RecoveryReceipt;
-	public final fun getReference ()Lid/walt/wallet2/mobile/identity/IdentityBackupReference;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final synthetic class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Submitted$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
-	public static final field INSTANCE Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Submitted$$serializer;
-	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
-	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Submitted;
-	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
-	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
-	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Submitted;)V
-	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
-	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
-}
-
-public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Submitted$Companion {
-	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
 public final class id/walt/wallet2/mobile/identity/SigningIdentityRestorationOption {
@@ -1982,20 +1593,101 @@ public final class id/walt/wallet2/mobile/persistence/DatabaseKeySource$Provided
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class id/walt/wallet2/mobile/persistence/WalletPersistence {
+public abstract interface class id/walt/wallet2/mobile/persistence/HostWalletConnection {
+	public abstract fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun commit (Ljava/util/List;Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun erase (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun page (Ljava/lang/String;Ljava/lang/String;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun read (Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun reserveErasure (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class id/walt/wallet2/mobile/persistence/HostWalletStorageException : java/lang/IllegalStateException {
+	public fun <init> (Lid/walt/wallet2/mobile/persistence/HostWalletStorageFailure;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Lid/walt/wallet2/mobile/persistence/HostWalletStorageFailure;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getReason ()Lid/walt/wallet2/mobile/persistence/HostWalletStorageFailure;
+}
+
+public final class id/walt/wallet2/mobile/persistence/HostWalletStorageFailure : java/lang/Enum {
+	public static final field CORRUPT Lid/walt/wallet2/mobile/persistence/HostWalletStorageFailure;
+	public static final field IN_USE Lid/walt/wallet2/mobile/persistence/HostWalletStorageFailure;
+	public static final field LOCKED Lid/walt/wallet2/mobile/persistence/HostWalletStorageFailure;
+	public static final field UNAVAILABLE Lid/walt/wallet2/mobile/persistence/HostWalletStorageFailure;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lid/walt/wallet2/mobile/persistence/HostWalletStorageFailure;
+	public static fun values ()[Lid/walt/wallet2/mobile/persistence/HostWalletStorageFailure;
+}
+
+public abstract interface class id/walt/wallet2/mobile/persistence/HostWalletStore {
+	public abstract fun open (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract interface class id/walt/wallet2/mobile/persistence/WalletPersistence {
+	public static final field Companion Lid/walt/wallet2/mobile/persistence/WalletPersistence$Companion;
+}
+
+public final class id/walt/wallet2/mobile/persistence/WalletPersistence$BuiltIn : id/walt/wallet2/mobile/persistence/WalletPersistence {
 	public fun <init> ()V
 	public fun <init> (Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/data/WalletDidStore;)V
 	public synthetic fun <init> (Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/data/WalletDidStore;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;
 	public final fun component2 ()Lid/walt/wallet2/data/WalletCredentialStore;
 	public final fun component3 ()Lid/walt/wallet2/data/WalletDidStore;
-	public final fun copy (Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/data/WalletDidStore;)Lid/walt/wallet2/mobile/persistence/WalletPersistence;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/persistence/WalletPersistence;Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/data/WalletDidStore;ILjava/lang/Object;)Lid/walt/wallet2/mobile/persistence/WalletPersistence;
+	public final fun copy (Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/data/WalletDidStore;)Lid/walt/wallet2/mobile/persistence/WalletPersistence$BuiltIn;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/persistence/WalletPersistence$BuiltIn;Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/data/WalletDidStore;ILjava/lang/Object;)Lid/walt/wallet2/mobile/persistence/WalletPersistence$BuiltIn;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCredentialStore ()Lid/walt/wallet2/data/WalletCredentialStore;
 	public final fun getDatabaseKeySource ()Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;
 	public final fun getDidStore ()Lid/walt/wallet2/data/WalletDidStore;
 	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class id/walt/wallet2/mobile/persistence/WalletPersistence$Companion {
+	public final fun hostManaged (Lid/walt/wallet2/mobile/persistence/HostWalletStore;)Lid/walt/wallet2/mobile/persistence/WalletPersistence$HostManaged;
+	public final fun invoke (Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/data/WalletDidStore;)Lid/walt/wallet2/mobile/persistence/WalletPersistence$BuiltIn;
+	public static synthetic fun invoke$default (Lid/walt/wallet2/mobile/persistence/WalletPersistence$Companion;Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/data/WalletDidStore;ILjava/lang/Object;)Lid/walt/wallet2/mobile/persistence/WalletPersistence$BuiltIn;
+}
+
+public final class id/walt/wallet2/mobile/persistence/WalletPersistence$HostManaged : id/walt/wallet2/mobile/persistence/WalletPersistence {
+	public final fun getStore ()Lid/walt/wallet2/mobile/persistence/HostWalletStore;
+}
+
+public final class id/walt/wallet2/mobile/persistence/WalletRecord {
+	public fun <init> (Lid/walt/wallet2/mobile/persistence/WalletRecordKey;Lid/walt/wallet2/mobile/persistence/WalletRecordValue;)V
+	public final fun getKey ()Lid/walt/wallet2/mobile/persistence/WalletRecordKey;
+	public final fun getValue ()Lid/walt/wallet2/mobile/persistence/WalletRecordValue;
+}
+
+public final class id/walt/wallet2/mobile/persistence/WalletRecordChange {
+	public fun <init> (Lid/walt/wallet2/mobile/persistence/WalletRecordKey;Lid/walt/wallet2/mobile/persistence/WalletRecordValue;)V
+	public final fun getKey ()Lid/walt/wallet2/mobile/persistence/WalletRecordKey;
+	public final fun getValue ()Lid/walt/wallet2/mobile/persistence/WalletRecordValue;
+}
+
+public final class id/walt/wallet2/mobile/persistence/WalletRecordCondition {
+	public fun <init> (Lid/walt/wallet2/mobile/persistence/WalletRecordKey;Ljava/lang/String;)V
+	public final fun getKey ()Lid/walt/wallet2/mobile/persistence/WalletRecordKey;
+	public final fun getVersion ()Ljava/lang/String;
+}
+
+public final class id/walt/wallet2/mobile/persistence/WalletRecordKey {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/persistence/WalletRecordKey;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/persistence/WalletRecordKey;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/persistence/WalletRecordKey;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCollection ()Ljava/lang/String;
+	public final fun getId ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class id/walt/wallet2/mobile/persistence/WalletRecordValue {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun getPayload ()Ljava/lang/String;
+	public final fun getVersion ()Ljava/lang/String;
 	public fun toString ()Ljava/lang/String;
 }
 

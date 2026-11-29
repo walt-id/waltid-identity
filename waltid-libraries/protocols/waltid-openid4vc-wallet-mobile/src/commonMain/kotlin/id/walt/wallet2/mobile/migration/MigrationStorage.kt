@@ -30,5 +30,6 @@ internal interface MigrationStorage {
     suspend fun releaseUnaccepted(session: String)
     suspend fun link(row: MigrationItemRecord, session: String, fromVisit: Boolean = false)
     suspend fun finishIssuance(credential: String, session: String)
-    suspend fun deleteWithHistory(id: String, event: JsonObject): Boolean
+    suspend fun deleteWithHistory(record: StoredCredential, event: JsonObject): Boolean
+    suspend fun recoverOverrideDeletions() {}
 }

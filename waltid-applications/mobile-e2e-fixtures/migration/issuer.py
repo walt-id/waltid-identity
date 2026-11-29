@@ -30,6 +30,9 @@ class MigrationIssuer(Issuer):
         self.lock = RLock()
         self.offers, self.tokens, self.nonces, self.presentations = {}, {}, {}, {}
         self.issued, self.verified = [], []
+        self.authorization_states, self.codes, self.pending = {}, {}, {}
+        self.deferred_tokens = set()
+        self.deferred_deliveries = 0
         self.interop_password = secrets.token_urlsafe(24)
         self.documents = {}
         self.outage, self.values = False, {}
@@ -50,7 +53,7 @@ class MigrationIssuer(Issuer):
                 config.update(cryptographic_binding_methods_supported=["jwk"], proof_types_supported={"jwt": {"proof_signing_alg_values_supported": ["ES256"]}})
             configs[name] = config
         return {"credential_issuer": self.url, "display": [{"name": "Migration Test Issuer", "locale": "en"}],
-                "credential_endpoint": self.url + "/credential", "nonce_endpoint": self.url + "/nonce", "credential_configurations_supported": configs}
+                "credential_endpoint": self.url + "/credential", "deferred_credential_endpoint": self.url + "/deferred", "nonce_endpoint": self.url + "/nonce", "credential_configurations_supported": configs}
 
     def offer(self, configuration):
         if configuration not in TYPES:
@@ -58,6 +61,37 @@ class MigrationIssuer(Issuer):
         code = self.remember(self.offers, configuration)
         value = {"credential_issuer": self.url, "credential_configuration_ids": [configuration], "grants": {GRANT: {"pre-authorized_code": code}}}
         return {"credentialOffer": "openid-credential-offer://?" + urlencode({"credential_offer": encoded(value).decode()})}
+
+    def authorization_offer(self):
+        state = self.remember(self.authorization_states, True)
+        value = {"credential_issuer": self.url, "credential_configuration_ids": ["pid"],
+                 "grants": {"authorization_code": {"issuer_state": state}}}
+        return {"credentialOffer": "openid-credential-offer://?" + urlencode({"credential_offer": encoded(value).decode()})}
+
+    def authorize(self, parameters):
+        state = parameters["issuer_state"][0]
+        self.lookup(self.authorization_states, state)
+        if (parameters["response_type"] != ["code"] or parameters["code_challenge_method"] != ["S256"]
+                or parameters["redirect_uri"] != ["wallet1876://callback"]):
+            raise FixtureError("invalid_authorization")
+        client = parameters["client_id"][0]
+        code = self.remember(self.codes, (client, parameters["code_challenge"][0]))
+        del self.authorization_states[state]
+        query = urlencode({"code": code, "state": parameters["state"][0], "iss": self.url})
+        return {"callback": "wallet1876://callback?" + query}
+
+    def token(self, parameters):
+        if parameters.get("grant_type") != ["authorization_code"]:
+            return super().token(parameters)
+        code = parameters["code"][0]
+        client, challenge = self.lookup(self.codes, code)
+        if (parameters.get("client_id") != [client] or parameters.get("redirect_uri") != ["wallet1876://callback"]
+                or b64(hashlib.sha256(parameters["code_verifier"][0].encode()).digest()) != challenge):
+            raise FixtureError("invalid_grant")
+        del self.codes[code]
+        token = self.remember(self.tokens, ("pid", client))
+        self.deferred_tokens.add(token)
+        return {"access_token": token, "token_type": "Bearer", "expires_in": 300}
 
     def credential(self, token, request):
         config, client_id = self.lookup(self.tokens, token)
@@ -138,6 +172,33 @@ class MigrationHandler(Handler):
         path = urlsplit(self.path).path
         fixture = self.server.fixture
         try:
+            if method == "GET" and path == "/persistence/offer":
+                return self.reply(fixture.authorization_offer())
+            if method == "GET" and path == "/authorize":
+                return self.reply(fixture.authorize(parse_qs(urlsplit(self.path).query)))
+            if method == "GET" and path == "/.well-known/oauth-authorization-server":
+                return self.reply({"issuer": fixture.url, "authorization_endpoint": fixture.url + "/authorize",
+                    "token_endpoint": fixture.url + "/token", "grant_types_supported": [GRANT, "authorization_code"],
+                    "response_types_supported": ["code"], "code_challenge_methods_supported": ["S256"],
+                    "token_endpoint_auth_methods_supported": ["none"], "pre-authorized_grant_anonymous_access_supported": True})
+            bearer = self.headers.get("Authorization", "").removeprefix("Bearer ")
+            if method == "POST" and (path == "/deferred" or path == "/credential" and bearer in fixture.deferred_tokens):
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 65536:
+                    raise FixtureError("invalid_request")
+                body = json.loads(self.rfile.read(length))
+                if path == "/credential":
+                    credential = fixture.credential(bearer, body)
+                    transaction = fixture.remember(fixture.pending, (bearer, credential))
+                    fixture.deferred_tokens.remove(bearer)
+                    return self.reply({"transaction_id": transaction, "interval": 1}, 202)
+                tx = body["transaction_id"]
+                expected, result = fixture.lookup(fixture.pending, tx)
+                if bearer != expected:
+                    raise FixtureError("invalid_token")
+                del fixture.pending[tx]
+                fixture.deferred_deliveries += 1
+                return self.reply(result)
             if method == "GET" and path == "/interop":
                 return self.reply({"passphrase": fixture.interop_password})
             if path in ("/interop/kotlin", "/interop/swift"):
@@ -153,7 +214,7 @@ class MigrationHandler(Handler):
             if method == "GET" and path == "/profiles":
                 return self.reply(fixture.profiles())
             if method == "GET" and path == "/counts":
-                return self.reply({"issued": fixture.issued, "verified": len(fixture.verified)})
+                return self.reply({"issued": fixture.issued, "verified": len(fixture.verified), "deferredDeliveries": fixture.deferred_deliveries})
             if method == "GET" and path == "/verify":
                 request = html.escape(fixture.presentation()["request"], quote=True)
                 page = f'<!doctype html><title>Migration Test Verifier</title><h1>Visitor pass</h1><a href="{request}">Present given name</a>'

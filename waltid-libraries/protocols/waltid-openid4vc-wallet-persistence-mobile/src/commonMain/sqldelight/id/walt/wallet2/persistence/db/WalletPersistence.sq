@@ -337,3 +337,22 @@ WHERE active.wallet_id = ? AND record.phase = 'Active';
 
 setActiveIdentity:
 INSERT OR REPLACE INTO wallet_active_identity (wallet_id, identity_id, key_id, did) VALUES (?, ?, ?, ?);
+
+-- The override and SQLCipher cannot share a transaction. Capture consent before the external effect.
+CREATE TABLE pending_override_deletions (
+    credential_id TEXT NOT NULL PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    event TEXT NOT NULL
+);
+
+prepareOverrideDeletion:
+INSERT OR IGNORE INTO pending_override_deletions(credential_id, fingerprint, event) VALUES (?, ?, ?);
+
+overrideDeletion:
+SELECT * FROM pending_override_deletions WHERE credential_id = ?;
+
+nextOverrideDeletion:
+SELECT * FROM pending_override_deletions ORDER BY credential_id LIMIT 1;
+
+finishOverrideDeletion:
+DELETE FROM pending_override_deletions WHERE credential_id = ? AND event = ?;

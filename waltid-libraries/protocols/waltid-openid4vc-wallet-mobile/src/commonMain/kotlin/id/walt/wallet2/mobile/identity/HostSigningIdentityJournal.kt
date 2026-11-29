@@ -43,7 +43,9 @@ internal class HostSigningIdentityJournal(private val records: HostRecords) : Si
         }
     }
 
-    suspend fun active(): SigningIdentity? = read()?.takeIf { it.phase == IdentityPhase.Active }?.identity
+    suspend fun active(): SigningIdentity? = read()?.let { record ->
+        if (record.phase == IdentityPhase.Active) record.identity else record.previous?.identity
+    }
 }
 
 internal class HostSigningKeyStore(

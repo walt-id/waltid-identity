@@ -8,7 +8,8 @@ final class WalletMigrationUITests: XCTestCase {
             throw XCTSkip("Run the controlled migration fixture and Android producer")
         }
         continueAfterFailure = false
-        let base = URL(string: "http://127.0.0.1:18740")!
+        let port = ProcessInfo.processInfo.environment["WALLET_MIGRATION_FIXTURE_PORT"] ?? "18740"
+        let base = URL(string: "http://127.0.0.1:\(port)")!
         func get(_ path: String) async throws -> Data {
             let (data, response) = try await URLSession.shared.data(from: base.appendingPathComponent(path))
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CocoaError(.fileReadUnknown) }

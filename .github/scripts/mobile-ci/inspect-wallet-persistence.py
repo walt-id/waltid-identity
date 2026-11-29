@@ -27,15 +27,19 @@ def digest(path):
 
 def android_entries(archive):
     abis = set()
+    licenses = []
     libraries = []
     for entry in archive.infolist():
+        leaf = Path(entry.filename).name.lower()
+        if leaf.startswith(("notice", "license", "licence")) and not entry.is_dir():
+            licenses.append(entry.filename)
         match = NATIVE_LIB.search(entry.filename)
         if match:
             abi, name = match.groups()
             abis.add(abi)
             if "sqlcipher" in name.lower():
                 libraries.append(entry.filename)
-    return {"abis": sorted(abis), "sqlcipher": sorted(libraries)}
+    return {"abis": sorted(abis), "sqlcipher": sorted(libraries), "notices": sorted(licenses)}
 
 
 def android(args):
@@ -68,6 +72,9 @@ def android(args):
     passed = (bool(graph) == bool(fetched) == expected and covered
               and sql_abis(bundle["sqlcipher"]) == expected_abis
               and sql_abis(name for apk in delivered.values() for name in apk["sqlcipher"]) == expected_abis)
+    cipher_notice = lambda paths: any("sqlcipher" in Path(path).name.lower() for path in paths)
+    delivered_notices = {n for apk in delivered.values() for n in apk["notices"]}
+    passed = passed and cipher_notice(bundle["notices"]) == expected and cipher_notice(delivered_notices) == expected
     return {"pass": passed, "resolved": graph, "fetched": fetched, "bundle": bundle,
             "bundleBytes": args.bundle.stat().st_size, "bundleSHA256": digest(args.bundle),
             "apkSets": {p.name: {"bytes": p.stat().st_size, "sha256": digest(p)} for p in args.apk_sets},
@@ -139,7 +146,10 @@ def ios(args):
     slice_linked = any(s["symbols"] or s["sqlcipherLoads"] for s in slices.values())
     passed = (expected == any("sqlcipher" in pin.lower() for pin in pins) == bool(fetched)
               and bool(linked) == expected and (expected or not slice_linked))
-    return {"pass": passed, "resolved": sorted(pins), "fetchedSQLCipher": fetched, "slices": slices,
+    files = [p for p in apps.rglob("*") if p.is_file()]
+    notices = sorted(str(p.relative_to(apps)) for p in files if re.search(r"sqlcipher\.txt|^(notice|licen[cs]e)", p.name, re.I))
+    passed = passed and any("sqlcipher" in Path(name).name.lower() for name in notices) == expected
+    return {"pass": passed, "installedAppBytes": sum(p.stat().st_size for p in files), "notices": notices, "resolved": sorted(pins), "fetchedSQLCipher": fetched, "slices": slices,
             "archive": binaries, "linkMaps": maps}
 
 

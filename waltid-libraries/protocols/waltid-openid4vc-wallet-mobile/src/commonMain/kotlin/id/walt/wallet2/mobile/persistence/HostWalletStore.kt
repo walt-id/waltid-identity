@@ -63,3 +63,25 @@ public class WalletRecordCondition(public val key: WalletRecordKey, public val v
 
 /** Put [value] at [key], or remove that record when [value] is null. */
 public class WalletRecordChange(public val key: WalletRecordKey, public val value: WalletRecordValue?)
+
+/** Action the integrating app can take when its storage cannot complete a wallet operation. */
+public enum class HostWalletStorageFailure {
+    /** Protected data is currently locked. */ LOCKED,
+    /** The backend cannot currently be reached. */ UNAVAILABLE,
+    /** Stored wallet data failed an integrity or format check. */ CORRUPT,
+    /** Another open connection holds the wallet or its erasure reservation. */ IN_USE,
+}
+
+/** A redacted storage error from a host adapter or the SDK's versioned record reader. */
+public class HostWalletStorageException(public val reason: HostWalletStorageFailure, cause: Throwable? = null) :
+    IllegalStateException("Host wallet storage: ${reason.name.lowercase()}", cause)
+
+internal suspend inline fun <T> hostStoreCall(block: () -> T): T = try {
+    block()
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (failure: HostWalletStorageException) {
+    throw failure
+} catch (failure: Exception) {
+    throw HostWalletStorageException(HostWalletStorageFailure.UNAVAILABLE, failure)
+}
