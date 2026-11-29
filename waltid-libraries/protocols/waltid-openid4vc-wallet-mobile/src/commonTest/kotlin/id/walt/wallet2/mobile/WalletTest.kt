@@ -454,9 +454,9 @@ class WalletTest {
         assertTrue(config.presentation.transactionDataProfiles.isEmpty())
         assertTrue(config.presentation.paymentCredentialIssuers.isEmpty())
         assertNull(config.presentation.verifierTrust.x509TrustAnchors)
-        assertIs<DatabaseKeySource.Managed>(config.persistence.databaseKeySource)
-        assertEquals(null, config.persistence.credentialStore)
-        assertEquals(null, config.persistence.didStore)
+        assertIs<DatabaseKeySource.Managed>((config.persistence as WalletPersistence.BuiltIn).databaseKeySource)
+        assertEquals(null, (config.persistence as WalletPersistence.BuiltIn).credentialStore)
+        assertEquals(null, (config.persistence as WalletPersistence.BuiltIn).didStore)
     }
 
     @Test

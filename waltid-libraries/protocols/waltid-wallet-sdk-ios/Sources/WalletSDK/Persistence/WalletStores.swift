@@ -20,6 +20,9 @@ public struct StoredCredential: Equatable, Identifiable, Sendable {
     /// Optional arbitrary metadata as a JSON string.
     public let metadataJSON: String?
 
+    /// SDK-encoded holder binding. Store this value with the signed credential and return it on reload.
+    public let holderKeyBindingJSON: String?
+
     /// Creates a credential entry for custom Swift credential stores.
     ///
     /// - Parameters:
@@ -31,13 +34,15 @@ public struct StoredCredential: Equatable, Identifiable, Sendable {
     ///   - label: User-facing credential label when available.
     ///   - addedAt: Date the credential was added to the wallet when available.
     ///   - metadataJSON: Optional arbitrary metadata as a JSON string.
+    ///   - holderKeyBindingJSON: Versioned SDK record that identifies the credential's presentation key.
     public init(
         id: String,
         serializedCredential: String,
         format: String,
         label: String? = nil,
         addedAt: Date? = nil,
-        metadataJSON: String? = nil
+        metadataJSON: String? = nil,
+        holderKeyBindingJSON: String? = nil
     ) {
         self.id = id
         self.serializedCredential = serializedCredential
@@ -45,6 +50,7 @@ public struct StoredCredential: Equatable, Identifiable, Sendable {
         self.label = label
         self.addedAt = addedAt
         self.metadataJSON = metadataJSON
+        self.holderKeyBindingJSON = holderKeyBindingJSON
     }
 }
 

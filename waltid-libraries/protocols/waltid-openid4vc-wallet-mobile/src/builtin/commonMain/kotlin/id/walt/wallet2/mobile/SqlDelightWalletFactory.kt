@@ -1,8 +1,6 @@
 package id.walt.wallet2.mobile
 
 import app.cash.sqldelight.db.SqlDriver
-import id.walt.crypto2.keys.KeyId
-import id.walt.crypto2.keys.KeyUsage
 import id.walt.did.dids.Crypto2DidService
 import id.walt.mdoc.proximity.mobile.BleProximityTransportFactory
 import id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter
@@ -14,20 +12,16 @@ import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistry
 import id.walt.wallet2.mobile.digitalcredentials.UnavailableCredentialRegistry
 import id.walt.wallet2.mobile.digitalcredentials.RegistryProjection
 import id.walt.wallet2.mobile.identity.WalletDidSupport
-import id.walt.wallet2.mobile.identity.SigningIdentityManager
-import id.walt.wallet2.mobile.identity.toKeySpec
-import id.walt.wallet2.mobile.presentation.NativeScaPresentationAuthorizer
+import id.walt.wallet2.mobile.identity.SqlSigningIdentityJournal
+import id.walt.wallet2.mobile.migration.SqlMigrationStorage
 import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKeyProvider
 import id.walt.wallet2.persistence.keys.PlatformManagedKeyProvider
-import id.walt.wallet2.persistence.keys.WalletKeyCreationRequest
-import id.walt.wallet2.persistence.keys.WalletKeyRequirements
 import id.walt.wallet2.persistence.stores.SqlDelightCredentialStore
 import id.walt.wallet2.persistence.stores.SqlDelightDidStore
 import id.walt.wallet2.persistence.stores.SqlDelightIssuanceSessionStore
 import id.walt.wallet2.persistence.stores.SqlDelightKeyStore
-import kotlin.uuid.Uuid
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
@@ -55,13 +49,14 @@ internal suspend fun openEncryptedSqlDelightWallet(
 ): Wallet {
     // Resolver state belongs to this process, including when all wallet keys already exist.
     WalletDidSupport.ensureInitialized()
+    val persistence = config.persistence as id.walt.wallet2.mobile.persistence.WalletPersistence.BuiltIn
     val databaseName = "wallet_${config.walletId}"
-    val databaseKeyProvider = when (val databaseKeySource = config.persistence.databaseKeySource) {
+    val databaseKeyProvider = when (val databaseKeySource = persistence.databaseKeySource) {
         is DatabaseKeySource.Managed -> managedDatabaseKeyProvider
         is DatabaseKeySource.Provided -> databaseKeySource.provider
     }
     val lease = WalletStorageLease(databaseLocation, keyNamespace,
-        listOfNotNull(config.persistence.credentialStore, config.persistence.didStore))
+        listOfNotNull(persistence.credentialStore, persistence.didStore))
     suspend fun open(owner: WalletStorageLease?): Wallet {
         val encryptionKey = databaseKeyProvider.getOrCreateKey(config.walletId, databaseName)
         // An app-provided key source may complete normally after its caller has cancelled.
@@ -69,7 +64,7 @@ internal suspend fun openEncryptedSqlDelightWallet(
         val driver = openEncryptedDriver(
             databaseName,
             encryptionKey,
-            config.persistence.databaseKeySource is DatabaseKeySource.Managed,
+            persistence.databaseKeySource is DatabaseKeySource.Managed,
             config.walletId,
         )
         return try {
@@ -118,76 +113,21 @@ internal fun openSqlDelightWallet(
     registry: CredentialRegistry = config.digitalCredentials.registry ?: UnavailableCredentialRegistry,
     registrationProjection: RegistryProjection = RegistryProjection.Full,
 ): Wallet {
+    val persistence = config.persistence as id.walt.wallet2.mobile.persistence.WalletPersistence.BuiltIn
     val queries = db.walletPersistenceQueries
-    val managedStatus = config.persistence.databaseKeySource == DatabaseKeySource.Managed && config.persistence.credentialStore == null
+    val managedStatus = persistence.databaseKeySource == DatabaseKeySource.Managed && persistence.credentialStore == null
     val keyStore = SqlDelightKeyStore(keyProvider, queries, config.walletId)
-    val credentialStore = config.persistence.credentialStore ?: SqlDelightCredentialStore(queries)
-    val didStore = config.persistence.didStore?.let { delegate ->
+    val credentialStore = persistence.credentialStore ?: SqlDelightCredentialStore(queries)
+    val didStore = persistence.didStore?.let { delegate ->
         object : WalletDidStore by delegate {
             override suspend fun getDefaultDid(): String? =
                 queries.selectActiveIdentity(config.walletId).executeAsOneOrNull()?.did
         }
     } ?: SqlDelightDidStore(queries, config.walletId)
     val issuanceSessionStore = SqlDelightIssuanceSessionStore(queries)
-    return Wallet(
-        scaAuthorizer = NativeScaPresentationAuthorizer(keyProvider),
-        walletId = config.walletId,
-        createSigningIdentityManager = { lifecycle, onActive ->
-            SigningIdentityManager(
-                config.walletId, config.signingIdentity, config.keyAuthorization.policy, config.keyAuthorization.prompt,
-                keyStore, didStore, keyProvider, queries, didService, onActive, lifecycle,
-            )
-        },
-        keyStore = keyStore,
-        didStore = didStore,
-        managedCredentialStatus = managedStatus,
-        statusMaintenance = StatusMaintenanceEnrollmentStore(config.walletId, queries) {
-            if (managedStatus) maintenanceLocation() else null
-        },
-        credentialStore = credentialStore,
-        migrationStore = id.walt.wallet2.mobile.migration.WalletMigration(queries, credentialStore, config.issuance.migrationProfiles, config.issuance.receiptTrust),
-        issuanceSessionStore = issuanceSessionStore,
-        runKeyUseAuthorizationPreflight = { keyType, policy ->
-            keyStore.preflight(
-                WalletKeyRequirements(
-                    spec = keyType.toKeySpec(),
-                    usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
-                    authorizationPolicy = policy,
-                )
-            )
-        },
-        defaultKeyUseAuthorizationPolicy = config.keyAuthorization.policy,
-        generateAndPersistHolderKey = { keyType, policy ->
-            keyStore.generateKey(WalletKeyCreationRequest(
-                id = KeyId("wallet_holder_${Uuid.random()}"),
-                requirements = WalletKeyRequirements(keyType.toKeySpec(), setOf(KeyUsage.SIGN, KeyUsage.VERIFY), policy),
-                prompt = config.keyAuthorization.prompt,
-            ))
-        },
-        attestationConfig = config.issuance.attestation,
-        walletProviderConfig = config.issuance.walletProvider,
-        preferredLocales = config.preferredLocales,
-        receiptTrust = config.issuance.receiptTrust,
-        transactionDataProfiles = config.presentation.transactionDataProfiles,
-        paymentCredentialIssuers = config.presentation.paymentCredentialIssuers,
-        clientIdTrustConfiguration = config.presentation.verifierTrust,
-        credentialIssuerMetadataTrustResolver = config.issuance.metadataTrustResolver,
-        onEvent = config.onEvent,
-        credentialRegistry = registry,
-        registrationProjection = registrationProjection,
-        onDigitalCredentialRegistryChanged = config.digitalCredentials.onRegistrationChanged,
-        readerTrustEvaluator = config.digitalCredentials.readerTrustEvaluator,
-        proximityTransportFactory = proximityTransportFactory,
-        proximityNfcHostPlatformAdapter = proximityNfcHostPlatformAdapter,
-        proximityWifiAwareTransportFactory = proximityWifiAwareTransportFactory,
-        persistenceOwner = persistenceOwner,
-        deleteLocalPersistence = deleteLocalPersistence,
-    )
+    return openPersistentWallet(config, keyProvider, keyStore, didStore, SqlSigningIdentityJournal(config.walletId, queries),
+        credentialStore, issuanceSessionStore, SqlMigrationStorage(queries, credentialStore), managedStatus,
+        StatusMaintenanceEnrollmentStore(config.walletId, queries) { if (managedStatus) maintenanceLocation() else null },
+        didService, registry, registrationProjection, proximityTransportFactory, proximityNfcHostPlatformAdapter,
+        proximityWifiAwareTransportFactory, persistenceOwner, deleteLocalPersistence)
 }
-
-/** Resources allocated by the platform factory. A closed wallet reopens storage only for explicit erasure. */
-internal class WalletPersistenceOwner(
-    val close: () -> Unit,
-    val openForDeletion: suspend () -> Wallet,
-    val storageLease: WalletStorageLease? = null,
-)

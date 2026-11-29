@@ -42,9 +42,14 @@ public class SqlDelightCredentialStore private constructor(
      * Emits all stored credentials from the mobile database.
      */
     override suspend fun listCredentials(): Flow<StoredCredential> = flow {
-        queries.selectAllCredentials().executeAsList().forEach { row ->
-            emit(row.toStoredCredential())
-        }
+        var after: String? = null
+        do {
+            val page = (after?.let { queries.nextCredentialPage(it, 64) } ?: queries.firstCredentialPage(64)).executeAsList()
+            for (row in page) {
+                emit(row.toStoredCredential())
+                after = row.id
+            }
+        } while (page.size == 64)
     }
 
     /**

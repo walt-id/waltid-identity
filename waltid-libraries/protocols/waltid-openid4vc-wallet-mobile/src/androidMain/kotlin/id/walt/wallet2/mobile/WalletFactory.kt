@@ -10,9 +10,9 @@ import id.walt.mdoc.proximity.mobile.AndroidMdocHostApduService
 import id.walt.mdoc.proximity.mobile.AndroidNfcHostPlatformAdapter
 import id.walt.mdoc.proximity.mobile.AndroidWifiAwareProximityTransportFactory
 import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialRegistry
-import id.walt.wallet2.persistence.encryption.AndroidDatabaseEncryptionKeyProvider
+import id.walt.wallet2.mobile.digitalcredentials.RegistryProjection
+import id.walt.wallet2.mobile.persistence.WalletPersistence
 import id.walt.wallet2.persistence.keys.AndroidPlatformKeyProvider
-import id.walt.wallet2.persistence.stores.DriverFactory
 import kotlinx.serialization.ExperimentalSerializationApi
 
 /**
@@ -42,7 +42,6 @@ public actual class WalletFactory(
      */
     public actual suspend fun open(config: WalletConfiguration): Wallet {
         val applicationContext = context.applicationContext
-        val driverFactory = DriverFactory(applicationContext)
         val nfcHostAdapter = nfcConfiguration?.let { nfc ->
             val service = ComponentName(applicationContext, nfc.serviceClass)
             AndroidNfcHostPlatformAdapter(applicationContext, service) {
@@ -52,19 +51,14 @@ public actual class WalletFactory(
         val registry = config.digitalCredentials.resolveRegistry {
             AndroidDigitalCredentialRegistry(applicationContext)
         }
-        return openEncryptedSqlDelightWallet(
-            config = config,
-            databaseLocation = applicationContext.getDatabasePath("wallet_${config.walletId}.db").canonicalPath,
-            keyNamespace = "${applicationContext.packageName}/${config.walletId}",
-            registry = registry,
-            managedDatabaseKeyProvider = AndroidDatabaseEncryptionKeyProvider(applicationContext),
-            platformKeyProvider = AndroidPlatformKeyProvider(applicationContext, interactionContextProvider),
-            proximityTransportFactory = AndroidBleProximityTransportFactory(applicationContext),
-            proximityNfcHostPlatformAdapter = nfcHostAdapter,
-            proximityWifiAwareTransportFactory = AndroidWifiAwareProximityTransportFactory(applicationContext),
-            openEncryptedDriver = driverFactory::createEncryptedDriver,
-            deleteDatabase = driverFactory::deleteDatabase,
-            maintenanceLocation = driverFactory::existingLocation,
+        val platform = WalletPlatformServices(
+            AndroidPlatformKeyProvider(applicationContext, interactionContextProvider), registry, RegistryProjection.Full,
+            AndroidBleProximityTransportFactory(applicationContext), nfcHostAdapter, AndroidWifiAwareProximityTransportFactory(applicationContext),
+            "${applicationContext.packageName}/${config.walletId}",
         )
+        return when (val persistence = config.persistence) {
+            is WalletPersistence.HostManaged -> openHostWallet(config, persistence.store, platform)
+            is WalletPersistence.BuiltIn -> openBuiltInWallet(config, platform, applicationContext)
+        }
     }
 }

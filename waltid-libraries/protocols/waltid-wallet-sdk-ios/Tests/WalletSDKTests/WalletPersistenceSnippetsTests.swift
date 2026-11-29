@@ -37,7 +37,7 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
 
         deleteAfterTest(wallet)
         let configuration = await wallet.configuration
-        XCTAssertTrue(configuration.persistence.databaseKeySource.isProvided)
+        XCTAssertTrue(configuration.persistence.databaseKeySource?.isProvided == true)
     }
 
     func testCustomCredentialStoreSnippetCompiles() async throws {
@@ -112,7 +112,7 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
 
         deleteAfterTest(wallet)
         let configuration = await wallet.configuration
-        XCTAssertTrue(configuration.persistence.databaseKeySource.isProvided)
+        XCTAssertTrue(configuration.persistence.databaseKeySource?.isProvided == true)
         XCTAssertNotNil(configuration.persistence.credentialStore)
         XCTAssertNotNil(configuration.persistence.didStore)
     }

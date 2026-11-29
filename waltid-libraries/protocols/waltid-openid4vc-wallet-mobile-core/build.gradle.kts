@@ -1,0 +1,1 @@
+../waltid-openid4vc-wallet-mobile/build.gradle.kts

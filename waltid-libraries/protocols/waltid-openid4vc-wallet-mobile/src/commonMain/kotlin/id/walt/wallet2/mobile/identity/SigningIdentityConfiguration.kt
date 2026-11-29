@@ -57,10 +57,6 @@ public enum class SigningIdentityKeyPolicy {
 /** Requested lifecycle. Only compatible complete options can be passed to creation. */
 public enum class SigningIdentityIntent { WithoutRecovery, Recoverable }
 
-/** Execution backend selected by a validated option. NativeStorage does not promise hardware. */
-@Serializable
-public enum class SigningIdentityKeyStorage { @kotlinx.serialization.SerialName("Hardware") HardwareBacked, NativeStorage, EncryptedDatabase }
-
 /** Does not erase an operational software signing key; it controls the additional recovery record only. */
 public enum class LocalRecoveryMaterialRetention { Retain, DiscardAfterConfirmation }
 

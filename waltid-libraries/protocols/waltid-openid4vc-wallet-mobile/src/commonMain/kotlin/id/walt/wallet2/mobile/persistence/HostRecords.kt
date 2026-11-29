@@ -1,0 +1,100 @@
+package id.walt.wallet2.mobile.persistence
+
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlin.uuid.Uuid
+
+/** The SDK owns the envelope, collection names and domain payloads. Hosts retain opaque values. */
+@Serializable
+private data class RecordEnvelope(val version: Int, val value: String)
+
+internal class HostRecords(private val connection: HostWalletConnection) {
+    suspend fun get(key: WalletRecordKey): String? = read(key)?.value?.decode()
+
+    suspend fun read(key: WalletRecordKey): WalletRecord? {
+        val records = connection.read(listOf(key))
+        require(records.size <= 1 && records.all { it.key == key && it.value.version.isNotEmpty() }) {
+            "Store returned a record outside the requested key"
+        }
+        return records.singleOrNull()
+    }
+
+    suspend fun page(collection: String, after: String?, limit: Int): List<Pair<String, String>> {
+        val page = connection.page(collection, after, limit)
+        require(page.size <= limit && page.all { it.key.collection == collection && it.value.version.isNotEmpty() }) {
+            "Store returned an invalid wallet page"
+        }
+        var previous = after
+        return page.map { record ->
+            previous?.let { require(compareUtf8(it, record.key.id) < 0) { "Unordered wallet page" } }
+            previous = record.key.id
+            record.key.id to record.value.decode()
+        }
+    }
+
+    fun entries(collection: String): Flow<Pair<String, String>> = flow {
+        var cursor: String? = null
+        do {
+            val page = page(collection, cursor, 64)
+            for (entry in page) emit(entry)
+            cursor = page.lastOrNull()?.first
+        } while (page.size == 64)
+    }
+
+    /** The block can be repeated after a competing commit. Only pure decisions and store reads belong here. */
+    suspend fun <T> transaction(block: suspend Transaction.() -> T): T {
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val transaction = Transaction()
+            val result = transaction.block()
+            currentCoroutineContext().ensureActive()
+            if (transaction.commit()) return result
+        }
+    }
+
+    internal inner class Transaction {
+        private val observed = mutableMapOf<WalletRecordKey, WalletRecord?>()
+        private val changes = mutableMapOf<WalletRecordKey, String?>()
+
+        suspend fun get(key: WalletRecordKey): String? {
+            if (key in changes) return changes[key]
+            if (key !in observed) observed[key] = read(key)
+            return observed[key]?.value?.decode()
+        }
+
+        suspend fun write(key: WalletRecordKey, value: String?) {
+            get(key)
+            changes[key] = value
+        }
+
+        suspend fun commit(): Boolean {
+            val conditions = observed.map { (key, record) -> WalletRecordCondition(key, record?.value?.version) }
+            val updates = changes.map { (key, content) ->
+                val value = content?.let { WalletRecordValue(Uuid.random().toString(), Json.encodeToString(RecordEnvelope(1, it))) }
+                WalletRecordChange(key, value)
+            }
+            return connection.commit(conditions, updates)
+        }
+    }
+
+    private fun WalletRecordValue.decode(): String {
+        val envelope = Json.decodeFromString<RecordEnvelope>(payload)
+        require(envelope.version == 1) { "Unsupported wallet record version" }
+        return envelope.value
+    }
+
+    // Kotlin compares UTF-16 code units. On-disk key order is unsigned UTF-8 on both platforms.
+    private fun compareUtf8(left: String, right: String): Int {
+        val a = left.encodeToByteArray()
+        val b = right.encodeToByteArray()
+        for (index in 0 until minOf(a.size, b.size)) {
+            val diff = (a[index].toInt() and 255) - (b[index].toInt() and 255)
+            if (diff != 0) return diff
+        }
+        return a.size.compareTo(b.size)
+    }
+}

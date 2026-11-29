@@ -2,6 +2,8 @@
 
 package id.walt.wallet2.mobile
 
+import kotlinx.coroutines.NonCancellable
+
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.mdoc.proximity.mobile.BleProximityTransportFactory
@@ -44,7 +46,7 @@ import id.walt.wallet2.mobile.migration.*
 import kotlinx.io.Source
 import kotlinx.io.Sink
 import id.walt.wallet2.mobile.credentials.CredentialWithStatus
-import id.walt.wallet2.mobile.credentials.StatusMaintenanceEnrollmentStore
+import id.walt.wallet2.mobile.credentials.StatusEnrollment
 import id.walt.wallet2.mobile.credentials.WalletCredential
 import id.walt.wallet2.mobile.credentials.managedCredentialStatusTrustPolicy
 import id.walt.wallet2.mobile.credentials.toWalletCredential
@@ -163,7 +165,7 @@ public class Wallet internal constructor(
     onDigitalCredentialRegistryChanged: suspend () -> Unit = {},
     private val persistenceOwner: WalletPersistenceOwner? = null,
     private val deleteLocalPersistence: suspend () -> Unit = {},
-    private val statusMaintenance: StatusMaintenanceEnrollmentStore? = null,
+    private val statusMaintenance: StatusEnrollment? = null,
     private val managedCredentialStatus: Boolean = false,
     private val proximityTransportFactory: BleProximityTransportFactory? = null,
     private val proximityNfcHostPlatformAdapter: NfcHostPlatformAdapter? = null,
@@ -226,6 +228,10 @@ public class Wallet internal constructor(
 
     /** Reads retained TS10 transactions from the wallet's encrypted log. */
     public suspend fun transactionHistory(): List<JsonObject> = lifecycle.use { migration.history() }
+
+    /** Returns up to 512 events, in commit order, following the given transaction identifier (exclusive). */
+    public suspend fun transactionHistoryPage(afterTransactionId: String? = null, limit: Int = 64): List<JsonObject> =
+        lifecycle.use { migration.historyPage(afterTransactionId, limit) }
 
     /** Erases retained local and previously imported history. */
     public suspend fun purgeTransactionHistory(): Unit = lifecycle.use { migration.purgeHistory() }
@@ -714,24 +720,40 @@ public class Wallet internal constructor(
      * Platform key/database removal cannot roll back. On failure, retry this method on the same
      * instance; other operations remain closed. Successful deletion is idempotent.
      */
-    public suspend fun deleteLocalData(): Unit = lifecycle.delete(admit = { persistenceOwner?.storageLease?.beginErase() }) {
+    public suspend fun deleteLocalData(): Unit = lifecycle.delete(admit = ::reserveStorageForErasure) {
+        val target = deletionHandle ?: this
         if (!localStoresCleared) {
-            val owner = persistenceOwner
-            if (persistenceClosed && owner != null) {
-                val reopened = owner.openForDeletion()
-                try {
-                    reopened.clearLocalStores()
-                } finally {
-                    reopened.close()
-                }
-            } else {
-                clearLocalStores()
-            }
+            target.clearLocalStores()
             localStoresCleared = true
         }
+        target.persistenceOwner?.eraseHost?.invoke()
+        if (target !== this) target.close()
         closePersistence()
         deleteLocalPersistence()
+        deletionHandle = null
         persistenceOwner?.storageLease?.finishErase()
+    }
+
+    private var deletionHandle: Wallet? = null
+    private var eraseReserved = false
+
+    private suspend fun reserveStorageForErasure() {
+        if (eraseReserved) return
+        val owner = persistenceOwner ?: return
+        owner.storageLease?.beginErase()
+        try {
+            val target = if (persistenceClosed) owner.openForDeletion().also { deletionHandle = it } else this
+            target.persistenceOwner?.reserveHostErasure?.invoke()
+            eraseReserved = true
+        } catch (failure: Throwable) {
+            withContext(NonCancellable) {
+                try { deletionHandle?.close() } finally {
+                    deletionHandle = null
+                    owner.storageLease?.cancelErase(reopen = !persistenceClosed)
+                }
+            }
+            throw failure
+        }
     }
 
     /**
@@ -768,7 +790,7 @@ public class Wallet internal constructor(
         }.alsoRefreshDigitalCredentialRegistration()
     }
 
-    private fun closePersistence() {
+    private suspend fun closePersistence() {
         if (persistenceClosed) return
         persistenceOwner?.close?.invoke()
         issuanceProviders.close()

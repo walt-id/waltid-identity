@@ -82,27 +82,49 @@ class MigrationIssuer(Issuer):
         del self.tokens[token]
         return {"credentials": [{"credential": wire}]}
 
-    def presentation(self):
-        state = self.remember(self.presentations, True)
+    def presentation(self, bound=False):
+        nonce = secrets.token_urlsafe(24)
+        state = self.remember(self.presentations, (nonce, bound))
         endpoint = self.url + "/response"
-        query = {"credentials": [{"id": "visitor", "format": "dc+sd-jwt", "meta": {"vct_values": [TYPES["pass"]]},
-                                   "require_cryptographic_holder_binding": False, "claims": [{"path": ["given_name"]}]}]}
+        query = {"credentials": [{"id": "pid" if bound else "visitor", "format": "dc+sd-jwt", "meta": {"vct_values": [TYPES["pid" if bound else "pass"]]},
+                                   "require_cryptographic_holder_binding": bound, "claims": [{"path": ["given_name"]}]}]}
         return {"request": "openid4vp://?" + urlencode({"client_id": "redirect_uri:" + endpoint, "response_uri": endpoint,
-            "response_type": "vp_token", "response_mode": "direct_post", "nonce": secrets.token_urlsafe(24), "state": state,
+            "response_type": "vp_token", "response_mode": "direct_post", "nonce": nonce, "state": state,
             "dcql_query": encoded(query).decode()})}
 
     def verify(self, fields):
         state = fields["state"][0]
-        self.lookup(self.presentations, state)
-        wire = json.loads(fields["vp_token"][0])["visitor"][0]
+        nonce, bound = self.lookup(self.presentations, state)
+        wire = json.loads(fields["vp_token"][0])["pid" if bound else "visitor"][0]
         jwt, *disclosures = wire.split("~")
         head, body, signature = jwt.split(".")
         raw = unb64(signature)
         self.key.public_key().verify(encode_dss_signature(int.from_bytes(raw[:32]), int.from_bytes(raw[32:])),
                                      (head + "." + body).encode(), ec.ECDSA(hashes.SHA256()))
         claims = json.loads(unb64(body))
-        if claims["iss"] != self.url or claims["vct"] != TYPES["pass"] or claims["exp"] < time.time():
+        if claims["iss"] != self.url or claims["vct"] != TYPES["pid" if bound else "pass"] or claims["exp"] < time.time():
             raise FixtureError("unexpected_credential")
+        if bound:
+            proof = disclosures.pop()
+            protected, payload, signature = proof.split(".")
+            header = json.loads(unb64(protected))
+            proof_claims = json.loads(unb64(payload))
+            sd_hash = b64(hashlib.sha256(wire[:len(wire) - len(proof)].encode()).digest())
+            if (header.get("alg") != "ES256" or header.get("typ") != "kb+jwt" or proof_claims.get("sd_hash") != sd_hash
+                    or proof_claims.get("aud") != "redirect_uri:" + self.url + "/response"
+                    or proof_claims.get("nonce") != nonce or abs(time.time() - proof_claims["iat"]) > 300):
+                raise FixtureError("invalid_holder_proof")
+            # Verify against the key inside the original issuer-signed credential.
+            holder = claims["cnf"]["jwk"]
+            if holder["kty"] != "EC" or holder["crv"] != "P-256":
+                raise FixtureError("unexpected_holder_key")
+            public = ec.EllipticCurvePublicNumbers(int.from_bytes(unb64(holder["x"]), "big"),
+                int.from_bytes(unb64(holder["y"]), "big"), ec.SECP256R1()).public_key()
+            raw = unb64(signature)
+            if len(raw) != 64:
+                raise FixtureError("invalid_holder_proof")
+            public.verify(encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big")),
+                          (protected + "." + payload).encode(), ec.ECDSA(hashes.SHA256()))
         if not any(b64(hashlib.sha256(value.encode()).digest()) in claims["_sd"] and
                    json.loads(unb64(value))[1:] == ["given_name", "Alex"] for value in disclosures if value):
             raise FixtureError("missing_disclosure")
@@ -136,8 +158,8 @@ class MigrationHandler(Handler):
                 request = html.escape(fixture.presentation()["request"], quote=True)
                 page = f'<!doctype html><title>Migration Test Verifier</title><h1>Visitor pass</h1><a href="{request}">Present given name</a>'
                 return self.reply(page.encode(), content_type="text/html; charset=utf-8")
-            if method == "GET" and path == "/presentation":
-                return self.reply(fixture.presentation())
+            if method == "GET" and path in ("/presentation", "/presentation/bound"):
+                return self.reply(fixture.presentation(bound=path.endswith("/bound")))
             if method == "GET" and path.startswith(("/offer/", "/service/")):
                 offer = fixture.offer(path.rsplit("/", 1)[1])
                 if path.startswith("/offer/"):

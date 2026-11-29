@@ -30,14 +30,13 @@ import id.walt.did.dids.registrar.dids.DidJwkCreateOptions
 import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.data.WalletDidStore
 import id.walt.wallet2.mobile.WalletLifecycle
-import id.walt.wallet2.persistence.db.WalletPersistenceQueries
 import id.walt.wallet2.persistence.keys.KeyUseAuthorizationPrompt
 import id.walt.wallet2.persistence.keys.PlatformManagedKeyProvider
 import id.walt.wallet2.persistence.keys.PlatformManagedKeyRestoration
 import id.walt.wallet2.persistence.keys.WalletKeyCreationRequest
 import id.walt.wallet2.persistence.keys.WalletKeyProtection
 import id.walt.wallet2.persistence.keys.WalletKeyRequirements
-import id.walt.wallet2.persistence.stores.SqlDelightKeyStore
+import id.walt.wallet2.persistence.stores.WalletSigningKeyStore
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -56,14 +55,13 @@ import kotlinx.serialization.json.JsonObject
  * Keep one writable wallet instance per database. Provider extensions may read established identities.
  */
 public class SigningIdentityManager internal constructor(
-    walletId: String,
     private val configuration: SigningIdentityConfiguration,
     private val defaultAuthorization: KeyUseAuthorizationPolicy,
     private val prompt: KeyUseAuthorizationPrompt,
-    private val keys: SqlDelightKeyStore,
+    private val keys: WalletSigningKeyStore,
     private val dids: WalletDidStore,
     private val native: PlatformManagedKeyProvider,
-    queries: WalletPersistenceQueries,
+    private val journal: SigningIdentityJournal,
     private val didService: Crypto2DidService,
     private val onActive: suspend () -> Unit,
     private val lifecycle: WalletLifecycle = WalletLifecycle(),
@@ -132,7 +130,7 @@ public class SigningIdentityManager internal constructor(
             val identity = describe(preparing, registered.did, publicJwk, key)
             proveOriginalKey(key, publicJwk)
             val prepared = preparing.prepared(identity, recovery)
-            journal.write(prepared)
+            journal.write(preparing, prepared)
             dids.addDid(WalletDidEntry(registered.did, registered.didDocument.toJsonObject()))
             finish(prepared)
         } catch (cause: Throwable) {
@@ -203,7 +201,7 @@ public class SigningIdentityManager internal constructor(
             val recovery = recoveryRecord(record) ?: return@withIdentity failed(SigningIdentityFailure.UnsupportedPolicy)
             val receipt = submit(provider, reference.recordId, recovery, record)
             val updated = identity.copy(recovery = SigningIdentityRecoveryState.Submitted(reference, receipt))
-            journal.write(record.copy(identity = updated, recovery = retained(recovery), backup = reference,
+            journal.write(record, record.copy(identity = updated, recovery = retained(recovery), backup = reference,
                 recoveryAvailability = option.recoveryAvailability, recoveryConfirmation = configuration.requiredConfirmation(record)))
             SigningIdentityOperationResult.Active(updated)
         } catch (cause: CancellationException) { throw cause }
@@ -237,7 +235,7 @@ public class SigningIdentityManager internal constructor(
             if (observed != key.capabilities.publicKeyExporter?.exportPublicKey()?.toSpkiDer(key.spec))
                 return@withIdentity SigningIdentityCustodyResult.Failed(SigningIdentityFailure.ProviderConflict)
             val reference = IdentityCustodyReference(custodian.id, receipt.keyReference)
-            journal.write(record.copy(identity = record.identity.copy(custody = (record.identity.custody + reference).distinct())))
+            journal.write(record, record.copy(identity = record.identity.copy(custody = (record.identity.custody + reference).distinct())))
             SigningIdentityCustodyResult.Imported(reference)
         } catch (cause: CancellationException) { throw cause }
         catch (cause: Exception) { SigningIdentityCustodyResult.Failed(recoveryProviderFailure(cause)) }
@@ -279,7 +277,7 @@ public class SigningIdentityManager internal constructor(
         val receipt = provider.delete(candidate.reference.recordId)
         val record = journal.read()
         if (record?.backup == candidate.reference && record.phase == IdentityPhase.Active) {
-            journal.write(record.copy(identity = requireNotNull(record.identity).copy(
+            journal.write(record, record.copy(identity = requireNotNull(record.identity).copy(
                 recovery = SigningIdentityRecoveryState.RemovalRequested(candidate.reference, receipt))))
         }
         receipt
@@ -340,7 +338,7 @@ public class SigningIdentityManager internal constructor(
                 val identity = describe(preparing, recovery.did, recovery.publicJwk, key).copy(
                     recovery = SigningIdentityRecoveryState.Recovered(option.reference))
                 val prepared = preparing.prepared(identity)
-                journal.write(prepared)
+                journal.write(preparing, prepared)
                 dids.addDid(WalletDidEntry(recovery.did, didService.resolve(recovery.did).getOrThrow()))
                 activate(prepared)
             } catch (cause: Throwable) {
@@ -379,7 +377,6 @@ public class SigningIdentityManager internal constructor(
         }
     }
 
-    private val journal = SigningIdentityJournal(walletId, queries)
 
     private val owner = Any()
 
@@ -545,18 +542,18 @@ public class SigningIdentityManager internal constructor(
         if (record.backup == null) return activate(record)
         if (!permitsRecovery(record)) return failed(SigningIdentityFailure.UnsupportedPolicy)
         val pending = record.awaitingBackup(SigningIdentityFailure.ProviderUnavailable)
-        journal.write(pending)
+        journal.write(record, pending)
         val provider = providers[record.backup.providerId] ?: return SigningIdentityOperationResult.Pending(record.id, pending.pendingReason)
         return try {
             if (provider.availability() != record.recoveryAvailability) return SigningIdentityOperationResult.Pending(record.id, pending.pendingReason)
             val recovery = requireNotNull(record.recovery)
             val receipt = submit(provider, record.backup.recordId, recovery, record)
             activate(record.copy(identity = requireNotNull(record.identity).copy(
-                recovery = SigningIdentityRecoveryState.Submitted(record.backup, receipt))))
+                recovery = SigningIdentityRecoveryState.Submitted(record.backup, receipt))), expected = pending)
         } catch (cause: CancellationException) { throw cause }
         catch (cause: Exception) {
             val reason = recoveryProviderFailure(cause)
-            journal.write(pending.copy(pendingReason = reason))
+            journal.write(pending, pending.copy(pendingReason = reason))
             SigningIdentityOperationResult.Pending(record.id, reason)
         }
     }
@@ -575,8 +572,8 @@ public class SigningIdentityManager internal constructor(
         } finally { expected.fill(0) }
     }
 
-    private fun activate(record: IdentityRecord): SigningIdentityOperationResult.Active =
-        SigningIdentityOperationResult.Active(journal.activate(record, retained(record.recovery), configuration.requiredConfirmation(record)))
+    private suspend fun activate(record: IdentityRecord, expected: IdentityRecord = record): SigningIdentityOperationResult.Active =
+        SigningIdentityOperationResult.Active(journal.activate(expected, record, retained(record.recovery), configuration.requiredConfirmation(record)))
 
     private suspend fun currentState(): SigningIdentityState {
         val record = journal.read()
@@ -653,7 +650,7 @@ public class SigningIdentityManager internal constructor(
         if (record.phase != IdentityPhase.Active || record.policy != SigningIdentityKeyPolicy.GeneralPurpose ||
             record.id != recovery.identityId || record.keyId != recovery.keyId || identity.did != recovery.did ||
             identity.publicJwk != recovery.publicJwk) return null
-        val stored = keys.storedKey(record.keyId) as? StoredKey.Managed ?: return null
+        val stored = keys.readStoredKey(record.keyId) as? StoredKey.Managed ?: return null
         return try {
             when (native.restoreManagedKey(stored)) {
                 is PlatformManagedKeyRestoration.Missing, is PlatformManagedKeyRestoration.Invalidated -> stored

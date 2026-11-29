@@ -179,6 +179,12 @@ class WalletEncryptionTest {
             )
         }
 
+        val reopened = DriverFactory(context).createEncryptedDriver(databaseName, rightKey, false, databaseName)
+        try {
+            assertEquals("did:example:right-key", WalletPersistenceDatabase(reopened).walletPersistenceQueries.selectAllDids().executeAsOne().did)
+        } finally {
+            reopened.close()
+        }
         context.deleteDatabase("$databaseName.db")
     }
 

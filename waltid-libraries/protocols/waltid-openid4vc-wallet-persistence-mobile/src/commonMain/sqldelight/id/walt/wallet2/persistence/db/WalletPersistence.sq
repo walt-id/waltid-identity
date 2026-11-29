@@ -254,6 +254,16 @@ SELECT * FROM migration_state WHERE singleton = 1;
 migrationHistory:
 SELECT record FROM migration_history ORDER BY rowid LIMIT :row_limit;
 
+migrationHistoryAfter:
+SELECT record FROM migration_history WHERE rowid > (SELECT rowid FROM migration_history WHERE id = :cursor)
+ORDER BY rowid LIMIT :row_limit;
+
+firstCredentialPage:
+SELECT * FROM credentials ORDER BY id LIMIT :row_limit;
+
+nextCredentialPage:
+SELECT * FROM credentials WHERE id > :cursor ORDER BY id LIMIT :row_limit;
+
 migrationHistoryById:
 SELECT record FROM migration_history WHERE id = ?;
 

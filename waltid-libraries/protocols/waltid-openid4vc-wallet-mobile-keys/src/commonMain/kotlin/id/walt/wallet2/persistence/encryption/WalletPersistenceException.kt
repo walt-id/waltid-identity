@@ -25,4 +25,7 @@ public sealed class WalletPersistenceException(
      */
     public class DatabaseKeyMissing(walletId: String) :
         WalletPersistenceException("Wallet '$walletId' database exists but its SDK-managed database key is missing")
+    /** This distribution requires a host store in the wallet configuration. */
+    public class BackendUnavailable(walletId: String) :
+        WalletPersistenceException("Wallet '$walletId' requires a host store with the core SDK")
 }

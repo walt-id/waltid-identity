@@ -1,0 +1,13 @@
+def script = gradle.startParameter.initScripts.find { it.name == 'upgrade.init.gradle' }
+def source = new File(script.parentFile, 'seed')
+gradle.beforeProject { project ->
+    if (project.name == 'waltid-openid4vc-wallet-mobile') {
+        project.plugins.withId('com.android.kotlin.multiplatform.library') {
+            project.kotlin.sourceSets.matching { it.name == 'androidDeviceTest' }.configureEach {
+                kotlin.srcDir(source)
+                def legacy = project.file("src/commonMain/kotlin/id/walt/wallet2/mobile/MobileWalletFactory.kt").isFile()
+                kotlin.srcDir(new File(script.parentFile, "seed-api/" + (legacy ? "legacy" : "current")))
+            }
+        }
+    }
+}
