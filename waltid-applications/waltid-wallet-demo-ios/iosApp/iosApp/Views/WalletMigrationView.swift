@@ -32,6 +32,7 @@ struct WalletMigrationView: View {
     @Environment(\.openURL) private var openURL
     @State private var wallet: Wallet?
     @State private var source: URL?
+    @State private var testDocument: URL?
     @State private var export: MigrationExportReview?
     @State private var review: MigrationImportReview?
     @State private var selected: Set<String> = []
@@ -75,7 +76,7 @@ struct WalletMigrationView: View {
             } else if let review {
                 Section { choices(review.items, exporting: false) }
                 Section {
-                    Toggle("Restore transaction history", isOn: $history)
+                    Toggle("Restore transaction history", isOn: $history).accessibilityIdentifier("wallet.migrationHistory")
                     Text("Transactions: \(review.historyCount)")
                     Button("Restore selection") { run {
                         guard let wallet else { return }
@@ -83,24 +84,24 @@ struct WalletMigrationView: View {
                         self.review = nil
                         restore = receipt
                         step = try await receipt.nextReissuance()
-                    } }.disabled(selected.isEmpty && !history)
+                    } }.disabled(selected.isEmpty && !history).accessibilityIdentifier("wallet.migrationApply")
                 }
             } else if let source {
                 Section {
-                    SecureField("Passphrase", text: $passphrase).textContentType(.password)
+                    SecureField("Passphrase", text: $passphrase).textContentType(.password).accessibilityIdentifier("wallet.migrationPassword")
                     Button("Unlock file") { run {
                         guard let wallet else { return }
                         let access = source.startAccessingSecurityScopedResource()
                         defer { if access { source.stopAccessingSecurityScopedResource() }; passphrase = "" }
                         review = try await wallet.previewMigrationImport(from: source, passphrase: passphrase)
                         self.source = nil
-                    } }.disabled(passphrase.isEmpty)
+                    } }.disabled(passphrase.isEmpty).accessibilityIdentifier("wallet.migrationUnlock")
                 }
             } else {
                 Section {
                     WalletMigrationMenu(onboarding: onboarding,
                         onExport: { run { saved = false; export = try await wallet?.reviewMigrationExport() } },
-                        onImport: { picking = true })
+                        onImport: chooseDocument)
                     ForEach(pending) { value in
                         Button("Pending issuer requests") { run { restore = value; step = try await value.nextReissuance() } }
                     }
@@ -131,16 +132,21 @@ struct WalletMigrationView: View {
         }
         .onDisappear {
             operation?.cancel(); passphrase = ""; confirmation = ""
+            if let testDocument { try? FileManager.default.removeItem(at: testDocument) }
             if let review { Task { await review.discard() } }
         }
     }
 
     @ViewBuilder private var nextStep: some View {
         switch step {
-        case .visitIssuer(let item, let url):
+        case .visitIssuer(let item, _):
             if onboarding { Text("Finish setting up the signing key to request credentials.") }
             else {
-                Button("Visit issuer") { openURL(url) }
+                Text([item.issuer, item.credentialType].compactMap { $0 }.joined(separator: " · ")).font(.headline)
+                Button("Visit issuer") { run {
+                    guard let wallet, let restore else { return }
+                    openURL(try await wallet.beginMigrationIssuerVisit(restoreID: restore.id, itemID: item.id))
+                } }
                 TextField("Credential offer from issuer", text: $offer).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Review issuer offer") { run {
                     guard let wallet, let restore, let url = URL(string: offer) else { throw WalletError.invalidInput("Choose the issuer offer") }
@@ -149,6 +155,11 @@ struct WalletMigrationView: View {
                 } }.disabled(offer.isEmpty)
             }
         case .reviewOffer(let session): Button("Review issuer offer") { viewModel.reviewMigrationIssuance(session); dismiss() }.disabled(onboarding)
+        case .resumeDeferred(let id):
+            Button("Resume issuance") { run {
+                guard let wallet, let credential = try await wallet.listDeferredIssuance().first(where: { $0.id == id }) else { return }
+                viewModel.resumeDeferredCredential(credential); dismiss()
+            } }.disabled(onboarding)
         case .awaitingIssuance: Text("Return to issuance to finish the pending request.")
         case .unavailable: Text("Unavailable")
         case .complete: Text("Restore complete")
@@ -167,7 +178,7 @@ struct WalletMigrationView: View {
                     if let issuer = item.issuer { Text(issuer).font(.subheadline) }
                     Text(actionLabel(item.action)).font(.footnote).foregroundStyle(.secondary)
                 }
-            }.disabled(!selectable)
+            }.disabled(!selectable).accessibilityIdentifier("wallet.migrationItem." + item.id)
         }
     }
 
@@ -177,6 +188,23 @@ struct WalletMigrationView: View {
 
     private func label(_ disposition: MigrationItemResult.Disposition) -> LocalizedStringKey {
         switch disposition { case .restored: "Restored"; case .skipped: "Skipped"; case .pending: "Request from issuer"; case .conflict: "Conflict"; case .reissued: "Reissued" }
+    }
+
+    private func chooseDocument() {
+        #if DEBUG && targetEnvironment(simulator)
+        if let value = ProcessInfo.processInfo.environment["E2E_MIGRATION_DOCUMENT"],
+           value.count <= 8_000_000, let data = Data(base64Encoded: value) {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("qa-" + UUID().uuidString + ".jwe")
+            do {
+                try data.write(to: file, options: .atomic)
+                source = file
+                testDocument = file
+                failed = false
+            } catch { failed = true }
+            return
+        }
+        #endif
+        picking = true
     }
 
     private func stage(_ review: MigrationExportReview) async throws {

@@ -132,6 +132,10 @@ class MigrationHandler(Handler):
                 return self.reply(fixture.profiles())
             if method == "GET" and path == "/counts":
                 return self.reply({"issued": fixture.issued, "verified": len(fixture.verified)})
+            if method == "GET" and path == "/verify":
+                request = html.escape(fixture.presentation()["request"], quote=True)
+                page = f'<!doctype html><title>Migration Test Verifier</title><h1>Visitor pass</h1><a href="{request}">Present given name</a>'
+                return self.reply(page.encode(), content_type="text/html; charset=utf-8")
             if method == "GET" and path == "/presentation":
                 return self.reply(fixture.presentation())
             if method == "GET" and path.startswith(("/offer/", "/service/")):

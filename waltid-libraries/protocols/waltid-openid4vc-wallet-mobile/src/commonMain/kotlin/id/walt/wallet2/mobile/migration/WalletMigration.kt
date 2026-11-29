@@ -203,29 +203,53 @@ internal class WalletMigration(
         val session = row.session_id
         if (session != null) {
             wallet.resumeIssuance(IssuanceSessionId(session))?.let { return@withLock MigrationReissuanceStep.ReviewOffer(it) }
+            wallet.migrationContinuation(session)?.let { return@withLock MigrationReissuanceStep.ResumeDeferred(it) }
             return@withLock MigrationReissuanceStep.AwaitingIssuance(session)
         }
         val profile = inventory.issuerFor(requireNotNull(item.reference)) ?: return@withLock MigrationReissuanceStep.Unavailable(item.display)
         MigrationReissuanceStep.VisitIssuer(item.display, profile.supplyPointURL)
     }
 
+    suspend fun beginVisit(documentId: String, itemId: String): String = mutex.withLock {
+        val row = requireNotNull(nextRow(documentId)) { "The request has already completed" }
+        val item = row.item()
+        require(row.session_id == null && item.display.id == itemId) { "Resume the current issuer request" }
+        val profile = requireNotNull(item.reference?.let(inventory::issuerFor)) { "Issuer registration is unavailable" }
+        queries.setMigrationVisit(row.id)
+        profile.supplyPointURL
+    }
+
+    /** A normal deep link can return from the browser after the process has restarted. */
+    suspend fun correlateVisit(session: IssuanceSession) = mutex.withLock {
+        val id = queries.migrationState().executeAsOne().visiting_item ?: return@withLock
+        val row = queries.migrationItem(id).executeAsOneOrNull() ?: return@withLock
+        if (row.state == "Pending" && row.session_id == null && matches(session, row.item())) link(session, row)
+    }
+
+    fun releaseUnaccepted(session: String) = queries.releaseUnacceptedMigrationSession(session)
+
+    private fun matches(session: IssuanceSession, item: JournalItem): Boolean {
+        val ref = item.reference ?: return false
+        val profile = inventory.issuerFor(ref) ?: return false
+        val credential = session.offer.credentials.singleOrNull() ?: return false
+        return session.offer.issuer.identifier == profile.authority.credentialIssuer &&
+            credential.format == ref.format && (credential.vct ?: credential.doctype) == ref.credentialIdentifier
+    }
+
+    private fun link(session: IssuanceSession, row: Migration_restore_items) = queries.transaction {
+        queries.linkMigrationSession(session.id.value, row.id)
+        check(queries.migrationItem(row.id).executeAsOne().session_id == session.id.value) { "Resume the current issuer request" }
+        queries.clearMigrationVisit(row.id)
+    }
+
     suspend fun submitOffer(wallet: Wallet, documentId: String, itemId: String, offer: IssuanceRequest): IssuanceSession = mutex.withLock {
         val row = requireNotNull(nextRow(documentId)) { "This issuer request has completed" }
         val item = row.item()
         require(item.display.id == itemId && row.session_id == null) { "Resume the current issuer request" }
-        val ref = requireNotNull(item.reference)
-        val profile = requireNotNull(inventory.issuerFor(ref)) { "The issuer is unavailable" }
-        val session = wallet.startIssuance(offer)
+        val session = wallet.startUnlinkedIssuance(offer)
         try {
-            val credential = session.offer.credentials.singleOrNull()
-            require(session.offer.issuer.identifier == profile.authority.credentialIssuer && credential != null &&
-                credential.format == ref.format && (credential.vct ?: credential.doctype) == ref.credentialIdentifier) {
-                "This issuer offer does not match the selected credential"
-            }
-            queries.transaction {
-                queries.linkMigrationSession(session.id.value, row.id)
-                check(queries.migrationItem(row.id).executeAsOne().session_id == session.id.value) { "Resume the current issuer request" }
-            }
+            require(matches(session, item)) { "This issuer offer does not match the selected credential" }
+            link(session, row)
             session
         } catch (failure: Throwable) {
             withContext(kotlinx.coroutines.NonCancellable) { wallet.cancelIssuance(session.id) }

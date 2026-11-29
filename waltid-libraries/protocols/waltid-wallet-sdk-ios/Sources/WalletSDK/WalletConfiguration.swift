@@ -107,6 +107,7 @@ public struct WalletConfiguration: Sendable {
         ///   - walletProvider: Enterprise service supplying wallet-instance or holder-key attestations.
         ///   - metadataTrustResolver: Verifier for signed Credential Issuer Metadata. The wallet requests signed metadata only when configured.
         ///   - receiptAuthorities: Independently provisioned issuer verification keys. Nil uses ordinary receipt.
+        ///   - migrationProfiles: Trusted issuer identities, service locations and value-transfer permissions for migration.
         ///   - keyAttestationProvider: Runtime attester for issuers requiring holder-key attestation. Supply it again when reopening the wallet.
         public init(
             attestation: WalletAttestationConfiguration? = nil,

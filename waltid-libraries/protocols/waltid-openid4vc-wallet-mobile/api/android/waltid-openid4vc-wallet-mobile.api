@@ -16,6 +16,7 @@ public final class id/walt/wallet2/mobile/Wallet {
 	public final fun applyMigrationImport (Lid/walt/wallet2/mobile/migration/MigrationImportReview;Lid/walt/wallet2/mobile/migration/MigrationImportSelection;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun attachKeyAttestationProvider (Lid/walt/wallet2/handlers/KeyAttestationProvider;)Lid/walt/wallet2/mobile/Wallet;
 	public final fun attachKeyAttestationProviderResolver (Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;)Lid/walt/wallet2/mobile/Wallet;
+	public final fun beginMigrationIssuerVisit (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun cancelIssuance (Lid/walt/wallet2/mobile/issuance/IssuanceSessionId;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun completeAuthorization (Lid/walt/wallet2/mobile/issuance/IssuanceAuthorizationId;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -1910,6 +1911,17 @@ public final class id/walt/wallet2/mobile/migration/MigrationReissuanceStep$Awai
 public final class id/walt/wallet2/mobile/migration/MigrationReissuanceStep$Complete : id/walt/wallet2/mobile/migration/MigrationReissuanceStep {
 	public static final field INSTANCE Lid/walt/wallet2/mobile/migration/MigrationReissuanceStep$Complete;
 	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class id/walt/wallet2/mobile/migration/MigrationReissuanceStep$ResumeDeferred : id/walt/wallet2/mobile/migration/MigrationReissuanceStep {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lid/walt/wallet2/mobile/migration/MigrationReissuanceStep$ResumeDeferred;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/migration/MigrationReissuanceStep$ResumeDeferred;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/migration/MigrationReissuanceStep$ResumeDeferred;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getContinuationId ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

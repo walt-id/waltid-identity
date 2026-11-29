@@ -1534,6 +1534,19 @@ sealed interface id.walt.wallet2.mobile.migration/MigrationReissuanceStep { // i
         final fun toString(): kotlin/String // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.AwaitingIssuance.toString|toString(){}[0]
     }
 
+    final class ResumeDeferred : id.walt.wallet2.mobile.migration/MigrationReissuanceStep { // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.ResumeDeferred|null[0]
+        constructor <init>(kotlin/String) // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.ResumeDeferred.<init>|<init>(kotlin.String){}[0]
+
+        final val continuationId // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.ResumeDeferred.continuationId|{}continuationId[0]
+            final fun <get-continuationId>(): kotlin/String // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.ResumeDeferred.continuationId.<get-continuationId>|<get-continuationId>(){}[0]
+
+        final fun component1(): kotlin/String // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.ResumeDeferred.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): id.walt.wallet2.mobile.migration/MigrationReissuanceStep.ResumeDeferred // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.ResumeDeferred.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.ResumeDeferred.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.ResumeDeferred.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.ResumeDeferred.toString|toString(){}[0]
+    }
+
     final class ReviewOffer : id.walt.wallet2.mobile.migration/MigrationReissuanceStep { // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.ReviewOffer|null[0]
         constructor <init>(id.walt.wallet2.mobile.issuance/IssuanceSession) // id.walt.wallet2.mobile.migration/MigrationReissuanceStep.ReviewOffer.<init>|<init>(id.walt.wallet2.mobile.issuance.IssuanceSession){}[0]
 
@@ -5362,6 +5375,7 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyUseAuthorizationP
 
 final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration|null[0]
     final suspend fun apply(kotlin/String, kotlin.collections/List<kotlin/String>, kotlin/Boolean): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.apply|apply(kotlin.String;kotlin.collections.List<kotlin.String>;kotlin.Boolean){}[0]
+    final suspend fun beginVisit(kotlin/String, kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.beginVisit|beginVisit(kotlin.String;kotlin.String){}[0]
     final suspend fun discard(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/Unit> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.discard|discard(kotlin.String){}[0]
     final suspend fun next(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.next|next(kotlin.String){}[0]
     final suspend fun pending(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeMigration.pending|pending(){}[0]
@@ -5642,6 +5656,7 @@ final class id.walt.wallet2.mobile/Wallet { // id.walt.wallet2.mobile/Wallet|nul
     final fun parseAnnexCDeviceRequest(kotlin/String): id.walt.wallet2.mobile.digitalcredentials/AnnexCParsedRequest // id.walt.wallet2.mobile/Wallet.parseAnnexCDeviceRequest|parseAnnexCDeviceRequest(kotlin.String){}[0]
     final suspend fun acknowledgeCredentialStatusNotice(kotlin/String, kotlin/String) // id.walt.wallet2.mobile/Wallet.acknowledgeCredentialStatusNotice|acknowledgeCredentialStatusNotice(kotlin.String;kotlin.String){}[0]
     final suspend fun applyMigrationImport(id.walt.wallet2.mobile.migration/MigrationImportReview, id.walt.wallet2.mobile.migration/MigrationImportSelection): id.walt.wallet2.mobile.migration/MigrationRestore // id.walt.wallet2.mobile/Wallet.applyMigrationImport|applyMigrationImport(id.walt.wallet2.mobile.migration.MigrationImportReview;id.walt.wallet2.mobile.migration.MigrationImportSelection){}[0]
+    final suspend fun beginMigrationIssuerVisit(kotlin/String, kotlin/String): kotlin/String // id.walt.wallet2.mobile/Wallet.beginMigrationIssuerVisit|beginMigrationIssuerVisit(kotlin.String;kotlin.String){}[0]
     final suspend fun cancelIssuance(id.walt.wallet2.mobile.issuance/IssuanceSessionId): id.walt.wallet2.handlers/WalletIssuanceOutcome // id.walt.wallet2.mobile/Wallet.cancelIssuance|cancelIssuance(id.walt.wallet2.mobile.issuance.IssuanceSessionId){}[0]
     final suspend fun close() // id.walt.wallet2.mobile/Wallet.close|close(){}[0]
     final suspend fun completeAuthorization(id.walt.wallet2.mobile.issuance/IssuanceAuthorizationId, kotlin/String): id.walt.wallet2.handlers/WalletIssuanceOutcome // id.walt.wallet2.mobile/Wallet.completeAuthorization|completeAuthorization(id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId;kotlin.String){}[0]

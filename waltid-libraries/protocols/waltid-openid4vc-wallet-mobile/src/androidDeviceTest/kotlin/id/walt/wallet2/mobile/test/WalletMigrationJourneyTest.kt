@@ -8,6 +8,10 @@ import id.walt.wallet2.mobile.identity.*
 import id.walt.wallet2.mobile.issuance.*
 import id.walt.wallet2.mobile.migration.*
 import id.walt.wallet2.mobile.presentation.*
+import id.walt.wallet2.mobile.persistence.WalletPersistence
+import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.*
 import kotlinx.io.files.Path
@@ -32,7 +36,57 @@ class WalletMigrationJourneyTest {
             ?: System.clearProperty("walt.ssrf.allowLoopback")
     }
 
+    @Test fun historyConsentStaleReviewsAndAtomicConflict() = runBlocking {
+        val factory = WalletFactory(InstrumentationRegistry.getInstrumentation().targetContext)
+        fun config() = WalletConfiguration(walletId = "migration-regression-" + Uuid.random())
+        val first = factory.open(config())
+        val second = factory.open(config())
+        val password = Uuid.random().toString().toCharArray()
+        fun event(id: String, outcome: String) = buildJsonObject {
+            put("transactionIdentifier", id); put("time", "2026-01-02T03:04:05Z")
+            put("transactionType", "CredentialDeletion"); put("transactionResult", outcome)
+            putJsonObject("credentialDeletion") {
+                put("credentialIdentifier", "urn:example:test")
+                put("credentialIssuerName", "Example"); putJsonObject("credentialIssuerIdentifier") {
+                    put("type", "urn:example:issuer"); put("identifier", "demo")
+                }
+            }
+        }
+        suspend fun document(vararg events: JsonObject): Buffer {
+            val json = buildJsonObject {
+                put("transactionLog", JsonArray(events.toList()))
+                put("listOfCredentials", JsonArray(emptyList())); put("nonDeviceBoundCredentials", JsonArray(emptyList()))
+            }
+            return Buffer().also { MigrationDocument.write(json.toString().encodeToByteArray(), password, it) }
+        }
+        val item = event("first", "Completed")
+        val include = MigrationImportSelection(emptySet(), true)
+        try {
+            val foreignReview = first.previewMigrationImport(document(item), password)
+            assertFailsWith<IllegalArgumentException> { second.applyMigrationImport(foreignReview, include) }
+            first.applyMigrationImport(foreignReview, MigrationImportSelection(emptySet(), false))
+            assertTrue(first.transactionHistory().isEmpty())
+            val discarded = first.previewMigrationImport(document(item), password)
+            val current = first.previewMigrationImport(document(item), password)
+            assertFailsWith<IllegalArgumentException> { first.applyMigrationImport(discarded, include) }
+            first.applyMigrationImport(current, include)
+            assertEquals(listOf(item), first.transactionHistory())
+            val conflict = first.previewMigrationImport(document(event("second", "Completed"), event("first", "NotCompleted")), password)
+            assertFailsWith<IllegalArgumentException> { first.applyMigrationImport(conflict, include) }
+            assertEquals(listOf(item), first.transactionHistory())
+            val beforePurge = first.previewMigrationImport(document(item), password)
+            first.purgeTransactionHistory()
+            assertFailsWith<IllegalArgumentException> { first.applyMigrationImport(beforePurge, include) }
+            assertEquals(0, first.reviewMigrationExport().historyCount)
+            assertTrue(second.transactionHistory().isEmpty())
+        } finally {
+            password.fill(0.toChar()); first.deleteLocalData(); second.deleteLocalData()
+        }
+    }
+
     @Test fun moveToFreshWalletAndReissuePidFirst() = runBlocking {
+        org.junit.Assume.assumeTrue("Run with the controlled migration issuer",
+            InstrumentationRegistry.getArguments().getString("migrationFixture") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val fixture = "http://localhost:18740"
         fun get(path: String): JsonElement = URL(fixture + path).openConnection().apply {
@@ -41,11 +95,13 @@ class WalletMigrationJourneyTest {
         }.getInputStream().bufferedReader().use { Json.parseToJsonElement(it.readText()) }
         fun offer(type: String) = IssuanceRequest(CredentialOfferInput.Uri(get("/offer/" + type).jsonObject.getValue("credentialOffer").jsonPrimitive.content))
         val profiles = Json.decodeFromJsonElement<List<MigrationCredentialProfile>>(get("/profiles"))
-        fun config() = WalletConfiguration(walletId = "migration-" + Uuid.random(),
+        fun config(id: String = "migration-" + Uuid.random(), trusted: List<MigrationCredentialProfile> = profiles,
+                   persistence: WalletPersistence = WalletPersistence()) = WalletConfiguration(walletId = id, persistence = persistence,
             keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),
-            issuance = IssuanceConfiguration(migrationProfiles = profiles))
+            issuance = IssuanceConfiguration(migrationProfiles = trusted))
         val factory = WalletFactory(context)
-        val source = factory.open(config())
+        val sourceConfig = config()
+        val source = factory.open(sourceConfig)
         val destinationConfig = config()
         var destination = factory.open(destinationConfig)
         val file = File.createTempFile("migration-", ".jwe", context.cacheDir)
@@ -65,6 +121,16 @@ class WalletMigrationJourneyTest {
             assertTrue(source.deleteCredential(removed))
             val history = source.transactionHistory()
             assertEquals("CredentialDeletion", history.last().getValue("transactionType").jsonPrimitive.content)
+            val legacy = factory.open(config(sourceConfig.walletId, trusted = emptyList()))
+            try {
+                val inventory = legacy.reviewMigrationExport()
+                assertEquals(3, inventory.items.count { it.action == MigrationAction.Unavailable })
+                val held = Buffer()
+                legacy.exportMigration(inventory, emptySet(), password, held)
+                val legacyReview = destination.previewMigrationImport(held, password)
+                assertTrue(legacyReview.items.isEmpty())
+                legacyReview.discard()
+            } finally { legacy.close() }
             val export = source.reviewMigrationExport()
             assertEquals(3, export.items.size)
             assertEquals(listOf(visitor), export.items.filter { it.action == MigrationAction.RestoreFromFile }.map { it.id })
@@ -74,6 +140,13 @@ class WalletMigrationJourneyTest {
             assertEquals(3, references.items.count { it.action == MigrationAction.RequestFromIssuer })
             references.discard()
             SystemFileSystem.sink(path).buffered().use { source.exportMigration(export, setOf(visitor), password, it) }
+            suspend fun authenticatedData(input: Source) = Json.decodeFromString<MigrationData>(
+                MigrationDocument.read(input, password).decodeToString())
+            val original = SystemFileSystem.source(path).buffered().use { authenticatedData(it) }
+            assertEquals(setOf("urn:eudi:pid:wal1874:test", "urn:example:migration:staff"),
+                original.listOfCredentials.mapTo(mutableSetOf()) { it.credentialIdentifier })
+            val wire = original.nonDeviceBoundCredentials.single().credential
+            assertTrue(wire.count { it == '~' } >= 2)
             val handoff = URL(fixture + "/interop/kotlin").openConnection() as java.net.HttpURLConnection
             try {
                 handoff.requestMethod = "POST"
@@ -99,6 +172,42 @@ class WalletMigrationJourneyTest {
             assertTrue(destination.credentials().isEmpty())
             assertTrue(destination.transactionHistory().isEmpty())
             assertEquals(firstCount + 4, counts().size)
+            // Different presentations of the same signed credential ID require explicit conflict resolution.
+            val alreadyStored = InMemoryCredentialStore()
+            val limited = id.walt.credentials.CredentialParser.detectAndParse(wire.substringBefore('~') + "~").second
+            alreadyStored.addCredential(StoredCredential("local-copy", limited))
+            val conflictWallet = factory.open(config(persistence = WalletPersistence(credentialStore = alreadyStored)))
+            try {
+                val conflictReview = SystemFileSystem.source(path).buffered().use { conflictWallet.previewMigrationImport(it, password) }
+                val valueId = conflictReview.items.single { it.action == MigrationAction.RestoreFromFile }.id
+                val receipt = conflictWallet.applyMigrationImport(conflictReview, MigrationImportSelection(setOf(valueId), false))
+                assertEquals(MigrationDisposition.Conflict, receipt.items.single { it.item.id == valueId }.disposition)
+                assertEquals("local-copy", conflictWallet.credentials().single().id)
+            } finally { conflictWallet.deleteLocalData() }
+            // A host store can accept the write before a process failure. Reopen reconciles the staged ID.
+            val backing = InMemoryCredentialStore()
+            var hostWrites = 0
+            val interrupted = object : WalletCredentialStore by backing {
+                override suspend fun addCredential(entry: StoredCredential) {
+                    backing.addCredential(entry)
+                    hostWrites++
+                    if (hostWrites == 1) throw IllegalStateException("Interrupted after host store write")
+                }
+            }
+            val hostConfig = config(persistence = WalletPersistence(credentialStore = interrupted))
+            var hostWallet = factory.open(hostConfig)
+            try {
+                val hostReview = SystemFileSystem.source(path).buffered().use { hostWallet.previewMigrationImport(it, password) }
+                val directId = hostReview.items.single { it.action == MigrationAction.RestoreFromFile }.id
+                assertFailsWith<IllegalStateException> {
+                    hostWallet.applyMigrationImport(hostReview, MigrationImportSelection(setOf(directId), false))
+                }
+                hostWallet.close()
+                hostWallet = factory.open(hostConfig)
+                assertEquals(1, hostWallet.credentials().size)
+                assertTrue(hostWallet.transactionHistory().isEmpty())
+                assertEquals(1, hostWrites)
+            } finally { hostWallet.deleteLocalData() }
             // Onboarding opens the importer before creating a new signing identity.
             val preview = review()
             val selection = MigrationImportSelection(preview.items.mapTo(mutableSetOf()) { it.id }, true)
@@ -106,13 +215,21 @@ class WalletMigrationJourneyTest {
             assertEquals(1, saved.items.count { it.disposition == MigrationDisposition.Restored })
             assertEquals(2, saved.items.count { it.disposition == MigrationDisposition.Pending })
             assertEquals(history, destination.transactionHistory())
+            val portable = destination.reviewMigrationExport()
+            val copy = Buffer()
+            destination.exportMigration(portable, setOf(portable.items.single().id), password, copy)
+            assertEquals(wire, authenticatedData(copy).nonDeviceBoundCredentials.single().credential)
             destination.close()
             destination = factory.open(destinationConfig)
             assertIs<SigningIdentityOperationResult.Active>(destination.signingIdentity.initialize())
             var restore = destination.pendingMigrationRestores().single()
             val pid = assertIs<MigrationReissuanceStep.VisitIssuer>(restore.nextReissuance())
             assertEquals("urn:eudi:pid:wal1874:test", pid.item.credentialType)
-            val session = destination.submitMigrationOffer(restore.id, pid.item.id, offer("pid"))
+            assertEquals(fixture + "/service/pid", destination.beginMigrationIssuerVisit(restore.id, pid.item.id))
+            destination.close()
+            destination = factory.open(destinationConfig)
+            // An ordinary incoming offer from this wallet's issuer visit binds before grant acceptance.
+            val session = destination.startIssuance(offer("pid"))
             destination.close()
             destination = factory.open(destinationConfig)
             restore = destination.pendingMigrationRestores().single()
@@ -121,6 +238,9 @@ class WalletMigrationJourneyTest {
             accept(resumed)
             val badge = assertIs<MigrationReissuanceStep.VisitIssuer>(restore.nextReissuance())
             assertEquals("urn:example:migration:staff", badge.item.credentialType)
+            val declined = destination.submitMigrationOffer(restore.id, badge.item.id, offer("badge"))
+            destination.cancelIssuance(declined.id)
+            assertIs<MigrationReissuanceStep.VisitIssuer>(restore.nextReissuance())
             accept(destination.submitMigrationOffer(restore.id, badge.item.id, offer("badge")))
             assertIs<MigrationReissuanceStep.Complete>(restore.nextReissuance())
             val repeated = review()

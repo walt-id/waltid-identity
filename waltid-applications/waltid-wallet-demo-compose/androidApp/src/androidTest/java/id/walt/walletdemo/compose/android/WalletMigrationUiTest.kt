@@ -1,0 +1,115 @@
+package id.walt.walletdemo.compose.android
+
+import android.content.ContentValues
+import android.provider.MediaStore
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.*
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.net.URL
+import java.util.UUID
+
+/** Uses the real Android document picker and an encrypted file produced by the SDK journey. */
+@RunWith(AndroidJUnit4::class)
+class WalletMigrationUiTest {
+    @Test fun onboardingConsentAndSettingsResume() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        assumeTrue("Use a disposable preview wallet with the controlled fixture",
+            InstrumentationRegistry.getArguments().getString("migrationUi") == "true")
+        val context = instrumentation.targetContext
+        require(context.packageName == "id.walt.wallet.compose.test")
+        val device = UiDevice.getInstance(instrumentation)
+        val base = "http://localhost:18740/"
+        val password = URL(base + "interop").openStream().bufferedReader().use {
+            Json.parseToJsonElement(it.readText()).jsonObject.getValue("passphrase").jsonPrimitive.content
+        }
+        val filename = "wallet-qa-" + UUID.randomUUID() + ".jwe"
+        val resolver = context.contentResolver
+        val uri = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+        }))
+        fun tagged(id: String) = requireNotNull(WalletComposeE2EHelper.waitForResourceAfterScrolling(device, id, 15_000)) { "Missing " + id }
+        fun chooseDocument(onboarding: Boolean = true) {
+            if (onboarding) tagged("wallet.onboardingImport").click()
+            tagged("wallet.migrationImport").click()
+            var document = device.wait(Until.findObject(By.text(filename)), 4_000)
+            if (document == null) {
+                val roots = device.findObject(By.desc("Show roots")) ?: device.findObject(By.desc("Show navigation drawer"))
+                roots?.click()
+                device.wait(Until.findObject(By.text("Downloads")), 4_000)?.click()
+                document = device.wait(Until.findObject(By.text(filename)), 10_000)
+            }
+            requireNotNull(document) { "Synthetic document missing from Files" }.click()
+        }
+        fun unlock(pass: String) {
+            tagged("wallet.migrationPassword").text = pass
+            tagged("wallet.migrationUnlock").click()
+        }
+        try {
+            requireNotNull(resolver.openOutputStream(uri)).use { out -> URL(base + "interop/kotlin").openStream().use { it.copyTo(out) } }
+            WalletComposeE2EHelper.launchAndUnlock(context, device, initializeSigningIdentity = false)
+            device.wait(Until.findObject(By.res("wallet.biometricSetupContinue")), 2_000)?.click()
+            chooseDocument()
+            unlock("incorrect test entry")
+            assertNotNull(device.wait(Until.findObject(By.textContains("Check the passphrase")), 12_000))
+            unlock(password)
+            tagged("wallet.migrationItem.value-0").click()
+            WalletGalleryEvidence.capture(device, "android-migration-authenticated-review")
+            device.pressBack()
+            chooseDocument()
+            unlock(password)
+            assertFalse(tagged("wallet.migrationApply").isEnabled)
+            tagged("wallet.migrationItem.value-0").click()
+            tagged("wallet.migrationItem.reference-0").click()
+            tagged("wallet.migrationItem.reference-1").click()
+            tagged("wallet.migrationHistory").click()
+            tagged("wallet.migrationApply").click()
+            assertNotNull(device.wait(Until.findObject(By.text("Restored")), 15_000))
+            WalletGalleryEvidence.capture(device, "android-migration-local-result")
+            device.pressBack()
+            WalletComposeE2EHelper.awaitWalletReady(device)
+            tagged("wallet.settingsButton").click()
+            tagged("wallet.settingsMigration").click()
+            assertTrue(tagged("wallet.migrationExport").isEnabled)
+            assertTrue(tagged("wallet.migrationImport").isEnabled)
+            fun fixture(path: String) = URL(base + path).openStream().bufferedReader().use {
+                Json.parseToJsonElement(it.readText()).jsonObject
+            }
+            fun counts() = fixture("counts").getValue("issued").jsonArray.map { it.jsonPrimitive.content }
+            fun pending() = requireNotNull(device.wait(Until.findObject(By.text("Pending issuer requests")), 15_000)).click()
+            fun settings() {
+                tagged("wallet.settingsButton").click()
+                tagged("wallet.settingsMigration").click()
+            }
+            val before = counts().size
+            for (type in listOf("pid", "badge")) {
+                pending()
+                requireNotNull(device.wait(Until.findObject(By.text("Visit issuer")), 10_000)).click()
+                val offer = fixture("offer/" + type).getValue("credentialOffer").jsonPrimitive.content
+                WalletComposeE2EHelper.sendDeepLink(context, offer)
+                tagged("wallet.offerAcceptButton").click()
+                requireNotNull(WalletComposeE2EHelper.waitForResource(device, "issuance-done", 90_000)).click()
+                settings()
+            }
+            assertEquals(listOf("pid", "badge"), counts().drop(before))
+            chooseDocument(onboarding = false)
+            unlock(password)
+            for (id in listOf("value-0", "reference-0", "reference-1")) tagged("wallet.migrationItem." + id).click()
+            tagged("wallet.migrationApply").click()
+            assertNotNull(device.wait(Until.findObject(By.text("Restore complete")), 10_000))
+            assertEquals(listOf("pid", "badge"), counts().drop(before))
+            val verified = fixture("counts").getValue("verified").jsonPrimitive.int
+            WalletComposeE2EHelper.sendDeepLink(context, fixture("presentation").getValue("request").jsonPrimitive.content)
+            tagged("wallet.presentationSubmitButton").click()
+            val deadline = android.os.SystemClock.elapsedRealtime() + 30_000
+            while (fixture("counts").getValue("verified").jsonPrimitive.int == verified &&
+                android.os.SystemClock.elapsedRealtime() < deadline) android.os.SystemClock.sleep(200)
+            assertEquals(verified + 1, fixture("counts").getValue("verified").jsonPrimitive.int)
+        } finally { resolver.delete(uri, null, null) }
+    }
+}

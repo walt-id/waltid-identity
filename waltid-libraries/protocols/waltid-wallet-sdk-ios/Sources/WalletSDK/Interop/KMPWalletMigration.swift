@@ -39,6 +39,10 @@ extension KMPWalletCoreBridge: MigrationCore {
     func pending() async throws -> [MigrationReceipt] { try await decoded(documents.pending()) }
     func next(id: String) async throws -> MigrationStepData { try await decoded(documents.next(id: id)) }
 
+    func beginVisit(restore: String, item: String) async throws -> String {
+        try await Self.successValue(documents.beginVisit(restoreId: restore, itemId: item), as: String.self, operation: "open issuer service")
+    }
+
     func submitOffer(restore: String, item: String, request: IssuanceRequest) async throws -> String {
         let input = WalletCore.IssuanceRequest(offer: WalletCore.CredentialOfferInputUri(value: request.offer.absoluteString),
             keyId: request.keyID, did: request.did, keyPolicy: request.keyPolicy.toKMPSigningIdentityPolicy())

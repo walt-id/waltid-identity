@@ -100,14 +100,15 @@ android {
     )
 }
 
-// The reference payment issuer is trusted only by a deliberately built Preview Debug APK.
-if (providers.gradleProperty("itbDemoPaymentTrust").orNull == "true") {
-    androidComponents.onVariants(androidComponents.selector().withBuildType("debug").withFlavor("environment" to "preview")) {
-        val migrationProfiles = providers.gradleProperty("walletMigrationProfilesFile").orNull?.let { path ->
-            Base64.getEncoder().encodeToString(rootProject.file(path).readBytes())
-        }.orEmpty()
-        requireNotNull(it.buildConfigFields).put("MIGRATION_PROFILES_BASE64", BuildConfigField("String", "\"" + migrationProfiles + "\"", null))
-        requireNotNull(it.buildConfigFields).put("ITB_PAYMENT_TRUST", BuildConfigField("boolean", "true", null))
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug").withFlavor("environment" to "preview")) { variant ->
+    val fields = requireNotNull(variant.buildConfigFields)
+    providers.gradleProperty("walletMigrationProfilesFile").orNull?.let { path ->
+        val contents = providers.fileContents(rootProject.layout.projectDirectory.file(path)).asBytes.get()
+        val encoded = Base64.getEncoder().encodeToString(contents)
+        fields.put("MIGRATION_PROFILES_BASE64", BuildConfigField("String", "\"" + encoded + "\"", null))
+    }
+    if (providers.gradleProperty("itbDemoPaymentTrust").orNull == "true") {
+        fields.put("ITB_PAYMENT_TRUST", BuildConfigField("boolean", "true", null))
     }
 }
 

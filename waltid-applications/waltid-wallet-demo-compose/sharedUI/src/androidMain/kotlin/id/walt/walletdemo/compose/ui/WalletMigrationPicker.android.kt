@@ -9,12 +9,24 @@ import kotlinx.coroutines.*
 import kotlinx.io.*
 import java.io.IOException
 
+internal class MigrationDraftOwner : androidx.lifecycle.ViewModel() { val draft = MigrationDraft() }
+
+@Composable internal actual fun rememberMigrationDraft(): MigrationDraft {
+    val activity = androidx.activity.compose.LocalActivity.current as? androidx.activity.ComponentActivity
+    return remember(activity) { activity?.let { androidx.lifecycle.ViewModelProvider(it)[MigrationDraftOwner::class.java].draft } ?: MigrationDraft() }
+}
+
+@Composable internal actual fun migrationRecreatingHost(): () -> Boolean {
+    val activity = androidx.activity.compose.LocalActivity.current
+    return { activity?.isChangingConfigurations == true }
+}
+
 @Composable
-internal actual fun rememberMigrationPicker(onPicked: (ByteArray) -> Unit, onSaved: () -> Unit,
+internal actual fun rememberMigrationPicker(draft: MigrationDraft, onPicked: (ByteArray) -> Unit, onSaved: () -> Unit,
     onError: () -> Unit, onCancel: () -> Unit): MigrationPicker {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
-    var staged by remember { mutableStateOf<ByteArray?>(null) }
+    var staged by draft.pendingExport
     val opened = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) onCancel() else scope.launch {
             try {
@@ -30,15 +42,19 @@ internal actual fun rememberMigrationPicker(onPicked: (ByteArray) -> Unit, onSav
         val bytes = staged
         staged = null
         if (uri == null) onCancel() else scope.launch {
+            var wasEmpty = false
             try {
                 withContext(Dispatchers.IO) {
+                    wasEmpty = resolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use {
+                        it.moveToFirst() && !it.isNull(0) && it.getLong(0) == 0L
+                    } == true
                     val contents = requireNotNull(bytes)
                     val output = resolver.openOutputStream(uri, "wt") ?: throw IOException()
                     output.use { it.write(contents); it.flush() }
                 }
                 onSaved()
             } catch (e: CancellationException) { throw e } catch (_: Exception) {
-                withContext(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
+                if (wasEmpty) withContext(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
                 onError()
             }
         }

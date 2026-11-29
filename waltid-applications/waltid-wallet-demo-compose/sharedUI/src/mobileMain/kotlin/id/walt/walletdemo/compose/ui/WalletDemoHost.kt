@@ -121,7 +121,8 @@ fun WalletDemoHost(
     val migrationContent: WalletMigrationDestination? = if (migrationWallet == null) null else { onboarding, close ->
         WalletMigrationScreen(migrationWallet, onboarding, close,
             onChanged = controller::refreshCredentialsFromStore,
-            onIssuance = { session -> controller.reviewMigrationIssuance(session.toDemoIssuanceSession()); close() })
+            onIssuance = { session -> controller.reviewMigrationIssuance(session.toDemoIssuanceSession()); close() },
+            onDeferred = { id -> controller.resumeDeferredCredential(id); close() })
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalWalletMigration provides migrationContent) {
     WalletDemoAppHost(
