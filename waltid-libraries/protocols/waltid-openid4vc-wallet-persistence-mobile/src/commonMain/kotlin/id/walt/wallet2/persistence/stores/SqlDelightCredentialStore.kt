@@ -44,12 +44,16 @@ public class SqlDelightCredentialStore private constructor(
     override suspend fun listCredentials(): Flow<StoredCredential> = flow {
         var after: String? = null
         do {
-            val page = (after?.let { queries.nextCredentialPage(it, 64) } ?: queries.firstCredentialPage(64)).executeAsList()
-            for (row in page) {
-                emit(row.toStoredCredential())
-                after = row.id
-            }
+            val page = credentialsPage(after, 64)
+            for (record in page) emit(record)
+            after = page.lastOrNull()?.id
         } while (page.size == 64)
+    }
+
+    override suspend fun credentialsPage(afterId: String?, limit: Int): List<StoredCredential> {
+        require(limit in 1..512)
+        val rows = afterId?.let { queries.nextCredentialPage(it, limit.toLong()) } ?: queries.firstCredentialPage(limit.toLong())
+        return rows.executeAsList().map { it.toStoredCredential() }
     }
 
     /**

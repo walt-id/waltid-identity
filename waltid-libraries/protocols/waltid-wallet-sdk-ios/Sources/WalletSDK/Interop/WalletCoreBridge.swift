@@ -28,6 +28,8 @@ protocol WalletCoreBridge: Sendable {
     func completeAuthorization(_ authorizationID: String, callback: URL) async throws -> IssuanceOutcome
     func cancelIssuance(sessionID: String) async throws -> IssuanceOutcome
     func resumeDeferredIssuance(deferredCredentialID: String) async throws -> IssuanceOutcome
+    func credentialsPage(afterID: String?, limit: Int32) async throws -> [Credential]
+    func transactionHistoryPage(afterID: String?, limit: Int32) async throws -> [Data]
     func credentials() async throws -> [Credential]
     func deleteCredential(id: String) async throws -> Bool
     func deleteLocalData() async throws
@@ -58,6 +60,8 @@ protocol WalletCoreBridge: Sendable {
 @available(macOS 10.15, *)
 extension WalletCoreBridge {
     var migrationCore: (any MigrationCore)? { nil }
+    func credentialsPage(afterID: String?, limit: Int32) async throws -> [Credential] { throw WalletError.internalFailure("Credential storage is unavailable") }
+    func transactionHistoryPage(afterID: String?, limit: Int32) async throws -> [Data] { throw WalletError.internalFailure("Transaction history is unavailable") }
 }
 
 @available(macOS 10.15, *)

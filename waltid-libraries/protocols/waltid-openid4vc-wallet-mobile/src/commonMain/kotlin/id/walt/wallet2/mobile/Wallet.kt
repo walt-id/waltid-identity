@@ -381,6 +381,11 @@ public class Wallet internal constructor(
         wallet.streamAllCredentials().map { it.toWalletCredential() }.toList()
     }
 
+    /** Reads up to 512 credentials in UTF-8 identifier order. Pass the last ID as the exclusive cursor. */
+    public suspend fun credentialsPage(afterId: String? = null, limit: Int = 64): List<WalletCredential> = lifecycle.use {
+        credentialStore.credentialsPage(afterId, limit).map { it.toWalletCredential() }
+    }
+
     /** Reads credentials with typed, local status metadata without rebuilding them for status updates. */
     public suspend fun credentialReads(): List<CredentialWithStatus> = lifecycle.use {
         wallet.readCredentialsWithStatus().map { read ->

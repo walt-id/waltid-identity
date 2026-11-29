@@ -43,6 +43,11 @@ internal class HostCredentialStore(private val records: HostRecords) : WalletCre
     override suspend fun getCredential(id: String) = records.get(credential(id))?.let { Json.decodeFromString<CredentialPayload>(it).decode(id) }
     override suspend fun listCredentials() = records.entries("credentials").map { (id, value) -> Json.decodeFromString<CredentialPayload>(value).decode(id) }
 
+    override suspend fun credentialsPage(afterId: String?, limit: Int): List<StoredCredential> {
+        require(limit in 1..512)
+        return records.page("credentials", afterId, limit).map { (id, value) -> Json.decodeFromString<CredentialPayload>(value).decode(id) }
+    }
+
     override suspend fun addCredential(entry: StoredCredential) = records.transaction { store(this, entry) }
     suspend fun store(tx: HostRecords.Transaction, entry: StoredCredential) = with(tx) {
         val key = credential(entry.id)

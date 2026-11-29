@@ -110,6 +110,7 @@ internal class DefaultWalletSdkBridgeOperations(
     override suspend fun resumeDeferredIssuance(deferredCredentialId: String): WalletIssuanceOutcome =
         wallet.resumeDeferredIssuance(DeferredIssuanceId(deferredCredentialId))
 
+    override suspend fun credentialsPage(afterId: String?, limit: Int): List<WalletCredential> = wallet.credentialsPage(afterId, limit)
     override suspend fun credentials(): List<WalletCredential> = wallet.credentials()
     override suspend fun credentialReads(): List<CredentialWithStatus> = wallet.credentialReads()
     override val credentialStatuses: Flow<WalletCredentialStatusSnapshot> get() = wallet.credentialStatuses
