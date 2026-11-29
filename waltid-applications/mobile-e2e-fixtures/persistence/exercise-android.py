@@ -3,8 +3,10 @@
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -27,7 +29,25 @@ def counts():
         return json.load(stream)
 
 def operation(name, expected):
-    command("shell", "am", "start", "-S", "-W", "-n", package + "/.WalletActivity", "--es", "operation", name)
+    command("shell", "am", "force-stop", package)
+    started = command("shell", "am", "start", "-W", "-f", "0x10008000",
+                      "-n", package + "/.WalletActivity")
+    if "Status: ok" not in started:
+        raise RuntimeError(f"Android could not launch {name}: {started}")
+    # Tap the visible release app once. Android may restore the launch intent during a package update.
+    for _ in range(12):
+        hierarchy = command("exec-out", "uiautomator", "dump", "/dev/tty").partition("</hierarchy>")
+        if hierarchy[1]:
+            tree = ET.fromstring(hierarchy[0] + hierarchy[1])
+            button = next((n for n in tree.iter("node") if n.get("package") == package
+                           and n.get("text") == name and n.get("enabled") == "true"), None)
+            if button is not None:
+                left, top, right, bottom = map(int, re.findall(r"-?\d+", button.get("bounds")))
+                command("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+                break
+        time.sleep(0.25)
+    else:
+        raise RuntimeError(f"Could not find the enabled {name} button")
     for _ in range(90):
         pid = subprocess.run([*adb, "shell", "pidof", package], text=True, capture_output=True).stdout.strip()
         if pid:
@@ -38,7 +58,7 @@ def operation(name, expected):
                     raise RuntimeError(f"{name}: {lines[-1]}")
                 return {"operation": name, "result": expected, "process": int(pid)}
         time.sleep(0.5)
-    raise RuntimeError(f"No completion from {name}")
+    raise RuntimeError(f"No completion from {name}: {started}")
 
 command("shell", "input", "keyevent", "KEYCODE_HOME")
 subprocess.run(["java", "-cp", args.bundletool_classpath.read_text().strip(),
@@ -48,6 +68,8 @@ operations = [operation("Erase", "Erased")]
 before = counts()
 for name, expected in [("Receive", "Received 1"), ("Count", "Stored 1"), ("Present", "Presented"), ("Erase", "Erased"), ("Count", "Stored 0")]:
     operations.append(operation(name, expected))
+if len({op["process"] for op in operations}) != len(operations):
+    raise RuntimeError("An operation reused a previous wallet process")
 after = counts()
 assert after["issued"][len(before["issued"]):] == ["pid"] and after["verified"] == before["verified"] + 1
 paths = [line.removeprefix("package:") for line in command("shell", "pm", "path", package).splitlines()]

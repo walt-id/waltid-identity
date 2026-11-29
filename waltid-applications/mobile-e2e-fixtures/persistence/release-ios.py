@@ -12,6 +12,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("mode", choices=["host", "builtin"])
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--simulator", required=True)
+parser.add_argument("--system-xcode", action="store_true", help="Use Xcode directly on hosted runners")
 parser.add_argument("--with-adapters", action="store_true", help="Also link and validate the optional recovery and custody products")
 args = parser.parse_args()
 out = args.output.resolve()
@@ -74,9 +75,13 @@ if args.with_adapters:
     for product in ("WalletSDKKeychainRecovery", "WalletSDKEnterpriseCustody"):
         spec["targets"]["PersistenceConsumer"]["dependencies"].append({"package": "SDK", "product": product, "embed": True})
 (out / "project.json").write_text(json.dumps(spec, indent=2))
-def run(cmd, filename):
+def run(cmd, filename, diagnostics=None):
     with (out / filename).open("w") as log:
-        subprocess.run(cmd, cwd=out, stdout=log, stderr=subprocess.STDOUT, check=True)
+        if diagnostics:
+            with (out / diagnostics).open("w") as errors:
+                subprocess.run(cmd, cwd=out, stdout=log, stderr=errors, check=True)
+        else:
+            subprocess.run(cmd, cwd=out, stdout=log, stderr=subprocess.STDOUT, check=True)
 run(["xcodegen", "generate", "--spec", "project.json"], "xcodegen.log")
 project = out / "PersistenceConsumer.xcodeproj"
 shared = ["-project", str(project), "-scheme", "PersistenceConsumer", "-configuration", "Release"]
@@ -95,7 +100,11 @@ run(["xcodebuild", *shared, *isolated, "-disableAutomaticPackageResolution", "-d
 simargs = {"projectPath": str(project), "scheme": "PersistenceConsumer", "simulatorId": args.simulator,
            "configuration": "Release", "derivedDataPath": str(out / "sim-derived"),
            "extraArgs": [*isolated, "-disableAutomaticPackageResolution", "ONLY_ACTIVE_ARCH=YES"]}
-run(["xcodebuildmcp", "simulator", "build", "--json", json.dumps(simargs), "--output", "json"], "simulator-build.log")
+if args.system_xcode:
+    run(["xcodebuild", *shared, *simargs["extraArgs"], "-destination", f"platform=iOS Simulator,id={args.simulator}",
+         "-derivedDataPath", simargs["derivedDataPath"], "build"], "simulator-build.log")
+else:
+    run(["xcodebuildmcp", "simulator", "build", "--json", json.dumps(simargs), "--output", "json"], "simulator-build.log")
 if not (out / "sim-derived/Build/Products/Release-iphonesimulator/PersistenceConsumer.app/PersistenceConsumer").is_file():
     raise RuntimeError("Simulator executable missing. Inspect simulator-build.log")
 app = archive / "Products/Applications/PersistenceConsumer.app"
@@ -105,4 +114,4 @@ maps = sorted(dd.rglob("*LinkMap*arm64*"))
 inspect = here.parents[2] / ".github/scripts/mobile-ci/inspect-wallet-persistence.py"
 run([sys.executable, str(inspect), args.mode, "ios", "--framework", str(package / "WalletCore.xcframework"),
      "--archive", str(archive), "--resolved", str(resolved_file), "--packages", str(out / "packages"),
-     "--resolution-log", str(out / "resolution.log"), "--link-maps", *map(str, maps)], "inspection.json")
+     "--resolution-log", str(out / "resolution.log"), "--link-maps", *map(str, maps)], "inspection.json", "inspection.log")

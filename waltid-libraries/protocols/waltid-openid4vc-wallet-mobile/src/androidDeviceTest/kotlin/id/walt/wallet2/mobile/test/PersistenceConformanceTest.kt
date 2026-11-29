@@ -39,6 +39,30 @@ class PersistenceConformanceTest {
     private fun peer(method: String, wallet: String, host: Boolean = false) = requireNotNull(context.contentResolver.call(
         Uri.parse("content://" + context.packageName + ".storage-peer"), method, wallet, Bundle().apply { putBoolean("host", host) }))
 
+    @Test fun damagedHostFileSurvivesOpenAndCanBeRecovered() = runBlocking {
+        val id = "recover-" + Uuid.random()
+        val factory = WalletFactory(context)
+        val store = AndroidHostStore(context)
+        val config = WalletConfiguration(walletId = id, persistence = WalletPersistence.hostManaged(store),
+            keyAuthorization = WalletKeyAuthorization(KeyUseAuthorizationPolicy.None))
+        val first = factory.open(config)
+        val identity = assertIs<SigningIdentityOperationResult.Active>(first.signingIdentity.initialize()).identity
+        first.close()
+        val name = java.security.MessageDigest.getInstance("SHA-256").digest(id.encodeToByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val file = File(context.noBackupFilesDir, "host-wallets/$name.sqlite")
+        val saved = file.readBytes()
+        val damaged = saved.copyOf().also { "invalid fixture!".encodeToByteArray().copyInto(it) }
+        try {
+            file.writeBytes(damaged)
+            assertEquals(HostWalletStorageFailure.CORRUPT, assertFailsWith<HostWalletStorageException> { store.open(id) }.reason)
+            assertContentEquals(damaged, file.readBytes())
+        } finally { file.writeBytes(saved) }
+        val reopened = factory.open(config)
+        try { assertEquals(identity, assertIs<SigningIdentityOperationResult.Active>(reopened.signingIdentity.initialize()).identity) }
+        finally { reopened.deleteLocalData() }
+    }
+
     @Test fun providerDeletionSurvivesTerminationAfterTheDatabaseIsGone() = runBlocking {
         val id = "interrupted-provider-" + Uuid.random()
         val pid = peer("interruptKeyDeletion", id).getInt("pid")

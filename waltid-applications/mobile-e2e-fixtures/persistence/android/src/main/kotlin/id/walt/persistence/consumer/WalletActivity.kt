@@ -2,6 +2,7 @@ package id.walt.persistence.consumer
 
 import android.app.Activity
 import android.os.Bundle
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -34,7 +35,15 @@ class WalletActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         System.setProperty("walt.ssrf.allowLoopback", "true") // This fixture only talks to its controlled localhost issuer.
-        controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        window.setDecorFitsSystemWindows(false)
+        controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
+        }
         result = TextView(this)
         controls.addView(result)
         action("Receive") { wallet ->
@@ -57,9 +66,6 @@ class WalletActivity : Activity() {
         action("Count") { wallet -> "Stored ${wallet.credentials().size}" }
         action("Erase") { wallet -> wallet.deleteLocalData(); "Erased" }
         setContentView(controls)
-        val operation = intent.getStringExtra("operation")
-        (0 until controls.childCount).map { controls.getChildAt(it) }.filterIsInstance<Button>()
-            .firstOrNull { it.text == operation }?.let { it.post { it.performClick() } }
     }
 
     private fun action(label: String, operation: suspend (Wallet) -> String) {

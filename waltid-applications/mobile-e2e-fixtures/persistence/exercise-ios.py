@@ -12,6 +12,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("mode", choices=["host", "builtin"])
 parser.add_argument("--simulator", required=True)
 parser.add_argument("--release", type=Path, required=True, help="Output of release-ios.py")
+parser.add_argument("--system-xcode", action="store_true", help="Drive the hosted runner through simctl")
 parser.add_argument("--interop", action="store_true", help="Also resume the Android producer's selected import across three process restarts")
 args = parser.parse_args()
 bundle = "id.walt.persistence.consumer"
@@ -19,9 +20,18 @@ app = args.release / "sim-derived/Build/Products/Release-iphonesimulator/Persist
 
 
 def simulator(action, **options):
-    options["simulatorId"] = args.simulator
-    subprocess.run(["xcodebuildmcp", "simulator", action, "--json", json.dumps(options)], check=True,
-                   stdout=subprocess.DEVNULL)
+    if args.system_xcode:
+        if action == "install":
+            parameters = ["install", args.simulator, options["appPath"]]
+        elif action == "launch-app":
+            parameters = ["launch", args.simulator, options["bundleId"], *options["launchArgs"]]
+        else:
+            parameters = ["terminate", args.simulator, options["bundleId"]]
+        command = ["xcrun", "simctl", *parameters]
+    else:
+        options["simulatorId"] = args.simulator
+        command = ["xcodebuildmcp", "simulator", action, "--json", json.dumps(options)]
+    subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
 
 
 def counts():
