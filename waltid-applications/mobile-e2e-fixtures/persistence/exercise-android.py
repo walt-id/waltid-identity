@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -40,7 +41,7 @@ def operation(name, expected):
         if hierarchy[1]:
             tree = ET.fromstring(hierarchy[0] + hierarchy[1])
             button = next((n for n in tree.iter("node") if n.get("package") == package
-                           and n.get("text") == name and n.get("enabled") == "true"), None)
+                           and n.get("text", "").casefold() == name.casefold() and n.get("enabled") == "true"), None)
             if button is not None:
                 left, top, right, bottom = map(int, re.findall(r"-?\d+", button.get("bounds")))
                 command("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
@@ -73,8 +74,20 @@ if len({op["process"] for op in operations}) != len(operations):
 after = counts()
 assert after["issued"][len(before["issued"]):] == ["pid"] and after["verified"] == before["verified"] + 1
 paths = [line.removeprefix("package:") for line in command("shell", "pm", "path", package).splitlines()]
+with zipfile.ZipFile(args.apks) as delivered:
+    hashes = {}
+    for entry in delivered.infolist():
+        if entry.filename.endswith(".apk"):
+            with delivered.open(entry) as stream:
+                hashes[hashlib.file_digest(stream, "sha256").hexdigest()] = entry.filename
+installed = {}
+for path in paths:
+    digest = command("shell", "sha256sum", path).split()[0]
+    if digest not in hashes:
+        raise RuntimeError(f"Installed {Path(path).name} did not come from the supplied APK set")
+    installed[Path(path).name] = {"deliveredEntry": hashes[digest], "sha256": digest}
 size = sum(int(command("shell", "stat", "-c", "%s", path)) for path in paths)
 args.output.write_text(json.dumps({"apkSetSHA256": hashlib.sha256(args.apks.read_bytes()).hexdigest(),
     "deviceABI": command("shell", "getprop", "ro.product.cpu.abi"), "installedAPKBytes": size,
-    "installedSplits": [Path(path).name for path in paths], "operations": operations,
+    "installedSplits": installed, "operations": operations,
     "issued": 1, "acceptedByVerifier": 1}, indent=2) + "\n")
