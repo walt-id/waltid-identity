@@ -54,14 +54,14 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         let party = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Synthetic History Verifier")).firstMatch
         reach(party)
         capture("Verified requester in saved sharing details")
-        let report = button("Report this request")
+        let report = element("history.prepareReport")
         reach(report)
         capture("Requested and shared fields")
-        report.tap()
-        let forward = button("Share signed receipt")
+        tapAfterScrolling(report)
+        let forward = element("history.shareReceipt")
         reach(forward)
-        XCTAssertTrue(button("Show signed data").exists)
-        forward.tap()
+        XCTAssertTrue(element("history.signedData").exists)
+        tapAfterScrolling(forward)
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.47))
         start.press(forDuration: 0.12, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)))
         let cancelledByHolder = button("I cancelled sharing")
@@ -116,8 +116,19 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
     }
 
     private func reach(_ element: XCUIElement) {
-        for _ in 0..<7 where !element.isHittable { app.swipeUp() }
-        XCTAssertTrue(element.isHittable)
+        for _ in 0..<10 where !element.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(element.isHittable, "Control unavailable: " + element.description)
+    }
+
+    private func tapAfterScrolling(_ control: XCUIElement) {
+        var previous = CGRect.null
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = control.frame
+            defer { previous = frame }
+            return control.isHittable && !frame.isEmpty && frame == previous
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 8), .completed)
+        control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     private func capture(_ name: String) {

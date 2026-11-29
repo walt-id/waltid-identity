@@ -242,16 +242,18 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                             }
                             Text("Review signed receipt", style = MaterialTheme.typography.titleLarge)
                             review.rows.forEach { ListItem({ Text(it.label) }, supportingContent = { Text(it.value) }) }
-                            TextButton({ showPayload = !showPayload }) { Text(if (showPayload) "Hide signed data" else "Show signed data") }
+                            TextButton({ showPayload = !showPayload }, Modifier.testTag("history.signedData")) {
+                                Text(if (showPayload) "Hide signed data" else "Show signed data")
+                            }
                             if (showPayload) Text(review.signedJson)
                             if (!handedOff) {
                                 TextButton({ action {
                                     requireNotNull(wallet).recordReportHandoff(requireNotNull(signed.reportId), false)
                                     handedOff = true
                                     share(signed.jws, ::cancelReport)
-                                } }, enabled = !busy) { Text("Share signed receipt") }
+                                } }, Modifier.testTag("history.shareReceipt"), enabled = !busy) { Text("Share signed receipt") }
                             }
-                            TextButton(::cancelReport, enabled = !busy) {
+                            TextButton(::cancelReport, Modifier.testTag("history.cancelReport"), enabled = !busy) {
                                 Text(if (handedOff) "I cancelled sharing" else "Cancel report")
                             }
                         }
@@ -301,7 +303,9 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
                                 receipt = requireNotNull(wallet).prepareHistoryReport(item.id)
                                 push("receipt")
                                 refresh++
-                            } }, enabled = !busy) { Text(if (initialEntry != null) "Prepare signed receipt" else "Report this request") }
+                            } }, Modifier.testTag("history.prepareReport"), enabled = !busy) {
+                                Text(if (initialEntry != null) "Prepare signed receipt" else "Report this request")
+                            }
                             TextButton({ confirmPurge = true }, enabled = !busy) { Text("Delete entry", color = MaterialTheme.colorScheme.error) }
                         }
                     }

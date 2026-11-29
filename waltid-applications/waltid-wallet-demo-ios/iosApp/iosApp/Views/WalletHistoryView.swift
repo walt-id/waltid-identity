@@ -309,20 +309,22 @@ private struct HistoryEventScreen: View {
                     if let receipt {
                         if let review = receipt.review {
                             DisclosureGroup("Show signed data") { Text(review.signedJson).font(.caption.monospaced()) }
+                                .accessibilityIdentifier("history.signedData")
                             if !handedOff {
                                 Button("Share signed receipt") { act {
                                     if let report = receipt.reportId { try await wallet.recordReportHandoff(reportID: report, cancelled: false) }
                                     handedOff = true
                                     sharing = true
-                                } }
+                                } }.accessibilityIdentifier("history.shareReceipt")
                             }
                         } else { Text("Receipt details are unavailable.") }
                         Button(handedOff ? "I cancelled sharing" : "Cancel report") { cancelReport(receipt) }
+                            .accessibilityIdentifier("history.cancelReport")
                     } else {
                         Button(activeRequest ? "Prepare signed receipt" : "Report this request") { act {
                             receipt = try await wallet.prepareHistoryReport(id: id)
                             handedOff = false
-                        } }
+                        } }.accessibilityIdentifier("history.prepareReport")
                     }
                 }
                 if receipt == nil { Button("Delete entry", role: .destructive) { confirm = true } }
