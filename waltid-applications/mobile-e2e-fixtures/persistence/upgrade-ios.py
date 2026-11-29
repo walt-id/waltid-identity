@@ -60,12 +60,21 @@ executables = {"seed": build("seed", sdk), "verify": build("verify", args.candid
 before = counts()
 wallet = "upgrade-" + uuid.uuid4().hex
 original_container = None
+seed_files = {}
+changed_container_path = False
 for phase, binary in executables.items():
     subprocess.run(xcode("install", appPath=str(binary.parent)), check=True, stdout=subprocess.DEVNULL)
     container = Path(subprocess.check_output(["xcrun", "simctl", "get_app_container", args.simulator, bundle, "data"], text=True).strip())
-    if original_container and container != original_container:
-        raise RuntimeError("The app data container changed during upgrade")
-    original_container = container
+    # iOS can assign a new sandbox directory UUID while preserving application data on update.
+    database = Path("Library/Application Support/databases") / ("wallet_" + wallet + ".db")
+    witness = Path("Library/Application Support/upgrade-witness")
+    if phase == "verify":
+        changed_container_path = container != original_container
+        for relative, digest in seed_files.items():
+            if hashlib.sha256((container / relative).read_bytes()).hexdigest() != digest:
+                raise RuntimeError("The update did not retain the seeded database and protected app witness")
+    else:
+        original_container = container
     receipt = container / "Library/Caches/upgrade-result"
     receipt.unlink(missing_ok=True)
     subprocess.run(xcode("launch-app", bundleId=bundle, launchArgs=["--upgrade", phase, wallet]), check=True, stdout=subprocess.DEVNULL)
@@ -78,10 +87,15 @@ for phase, binary in executables.items():
     else:
         raise RuntimeError(f"No completion from {phase}")
     subprocess.run(xcode("stop", bundleId=bundle), check=True, stdout=subprocess.DEVNULL)
+    if phase == "seed":
+        seed_files = {relative: hashlib.sha256((container / relative).read_bytes()).hexdigest()
+                      for relative in (database, witness)}
 after = counts()
 if after["issued"][len(before["issued"]):] != ["pid"] or after["verified"] != before["verified"] + 1:
     raise RuntimeError("Expected one issuance before upgrade and one accepted holder proof after upgrade")
-(root / "upgrade.json").write_text(json.dumps({"seedRevision": revision, "sameAppContainer": True,
+(root / "upgrade.json").write_text(json.dumps({"seedRevision": revision, "bundleIdentifier": bundle,
+    "sameAppRelativeDatabasePath": True, "originalDatabaseBytesPreservedBeforeOpen": True, "protectedWitnessPreserved": True,
+    "simulatorReassignedContainerDirectory": changed_container_path, "seedDatabaseSHA256": seed_files[database],
     "executableSHA256": {phase: hashlib.sha256(exe.read_bytes()).hexdigest() for phase, exe in executables.items()},
     "verified": ["DID", "credential ID", "pending session ID", "status maintenance grant", "original holder proof", "erasure"]},
     indent=2) + "\n")

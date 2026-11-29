@@ -4,6 +4,8 @@ Use synthetic wallets on a disposable emulator or simulator. The Android release
 
 Set `QA` to this directory's absolute path, `OUT` to a new output directory, and `ANDROID_SERIAL` to the disposable emulator. Use Python with the migration fixture's Cryptography and Pillow dependencies. Run Gradle commands from the Identity repository root.
 
+The [qualification receipt](qualification.json) records the release inputs, downloaded dependencies, distributed and installed binaries, and completed scenarios.
+
 ## Build and inspect
 
 Supply the Gradle distribution named by the repository wrapper, a file containing bundletool's Java classpath and the Android SDK aapt2 executable. A classpath file can contain just the absolute path to the matching bundletool-all JAR. The Apple probes require Xcode, XcodeGen, XcodeBuildMCP and a booted arm64 simulator. The release probes use empty, independent consumer caches and a single staging repository.
@@ -70,7 +72,7 @@ python3 "$QA/upgrade-ios.py" --baseline "$BASELINE_CHECKOUT" --candidate "$OUT/i
   --simulator "$SIMULATOR_UDID" --output "$OUT/ios-upgrade"
 ```
 
-Both builds use the same bundle ID and app container. The candidate checks the original DID, credential, pending issuance session and foreground status grant, presents to the verifier using the original binding and erases the wallet.
+Both builds use the same bundle ID. Before candidate open, the driver compares the original encrypted bytes at the same app-relative database path and the protected witness. iOS can reassign the sandbox directory UUID during an update. The candidate checks the original DID, credential, pending issuance session and foreground status grant, presents to the verifier using the original binding and erases the wallet.
 
 ## Resume a selected import and erase one of two wallets
 
