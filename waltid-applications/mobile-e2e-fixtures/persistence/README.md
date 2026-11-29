@@ -72,7 +72,7 @@ python3 "$QA/upgrade-ios.py" --baseline "$BASELINE_CHECKOUT" --candidate "$OUT/i
   --simulator "$SIMULATOR_UDID" --output "$OUT/ios-upgrade"
 ```
 
-Both builds use the same bundle ID and app container. The candidate checks the original DID, credential, pending issuance session and foreground status grant, presents to the verifier using the original binding and erases the wallet.
+Both builds use the same bundle ID. Before candidate open, the driver compares the original encrypted bytes at the same app-relative database path and the protected witness. iOS can reassign the sandbox directory UUID during an update. The candidate checks the original DID, credential, pending issuance session and foreground status grant, presents to the verifier using the original binding and erases the wallet.
 
 ## Resume a selected import and erase one of two wallets
 

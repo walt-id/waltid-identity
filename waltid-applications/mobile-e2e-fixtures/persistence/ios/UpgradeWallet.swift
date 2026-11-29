@@ -32,7 +32,8 @@ struct UpgradeWallet: App {
         let phase = args[index + 1]
         let config = WalletConfiguration(walletID: args[index + 2], keyAuthorization: .init(policy: .none), registersDigitalCredentials: false)
         let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let witness = cache.appendingPathComponent("upgrade-witness")
+        let witness = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("upgrade-witness")
         let result = cache.appendingPathComponent("upgrade-result")
         do {
             let wallet = try await Wallet(configuration: config)
