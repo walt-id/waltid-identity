@@ -44,6 +44,7 @@ internal suspend fun openEncryptedSqlDelightWallet(
     deleteDatabase: (databaseName: String) -> Unit,
     existingManagedKey: ((walletId: String, databaseName: String) -> DatabaseEncryptionKey?)? = null,
     databaseExists: (databaseName: String) -> Boolean = { false },
+    openFence: ((databaseName: String) -> BuiltInStorageFence)? = null,
     registry: CredentialRegistry = config.digitalCredentials.registry ?: UnavailableCredentialRegistry,
     registrationProjection: RegistryProjection = RegistryProjection.Full,
     maintenanceLocation: (databaseName: String) -> String? = { null },
@@ -60,7 +61,26 @@ internal suspend fun openEncryptedSqlDelightWallet(
     }
     val lease = WalletStorageLease(databaseLocation, keyNamespace,
         listOfNotNull(persistence.credentialStore, persistence.didStore))
-    suspend fun open(owner: WalletStorageLease?): Wallet {
+    // 0 is live. 1/2 admit managed/provided erasure. 3/4 allow file and key cleanup without
+    // opening or recreating the database after its records and provider signing keys are cleared.
+    val clearingRecords = if (persistence.databaseKeySource == DatabaseKeySource.Managed) 1 else 2
+    val removingFiles = clearingRecords + 2
+    suspend fun deleteFilesAndKey() {
+        deleteDatabase(databaseName)
+        databaseKeyProvider.deleteKey(config.walletId, databaseName)
+    }
+    suspend fun open(owner: WalletStorageLease?, fence: BuiltInStorageFence?): Pair<Wallet, Boolean> {
+        var stage = fence?.stage() ?: 0
+        check(stage == 0 || stage == clearingRecords || stage == removingFiles) {
+            "Reopen with the original database key provider to finish wallet erasure"
+        }
+        if (fence != null && stage == removingFiles) {
+            fence.reserve()
+            deleteFilesAndKey()
+            fence.stage(0)
+            stage = 0
+        }
+        if (fence != null && !databaseExists(databaseName)) fence.reserve()
         val encryptionKey = if (persistence.databaseKeySource == DatabaseKeySource.Managed &&
             existingManagedKey != null && databaseExists(databaseName)) {
             existingManagedKey(config.walletId, databaseName)
@@ -76,9 +96,17 @@ internal suspend fun openEncryptedSqlDelightWallet(
             persistence.databaseKeySource is DatabaseKeySource.Managed,
             config.walletId,
         )
+        var driverClosed = false
+        fun closeDriver() {
+            if (!driverClosed) {
+                driver.close()
+                driverClosed = true
+            }
+        }
         return try {
             currentCoroutineContext().ensureActive()
-            openSqlDelightWallet(
+            if (stage == 0) fence?.share()
+            val wallet = openSqlDelightWallet(
                 config = config,
                 db = WalletPersistenceDatabase(driver),
                 historyKey = encryptionKey.material,
@@ -89,23 +117,46 @@ internal suspend fun openEncryptedSqlDelightWallet(
                 proximityNfcHostPlatformAdapter = proximityNfcHostPlatformAdapter,
                 proximityWifiAwareTransportFactory = proximityWifiAwareTransportFactory,
                 maintenanceLocation = { maintenanceLocation(databaseName) },
-                persistenceOwner = WalletPersistenceOwner(driver::close, { open(null) }, owner),
-                deleteLocalPersistence = {
-                    deleteDatabase(databaseName)
-                    databaseKeyProvider.deleteKey(config.walletId, databaseName)
-                },
-            ).also { it.recoverMigration() }
+                persistenceOwner = WalletPersistenceOwner(
+                    close = { try { closeDriver() } finally { fence?.close() } },
+                    openForDeletion = {
+                        val fresh = openFence?.invoke(databaseName)
+                        try { open(null, fresh).first } catch (failure: Throwable) { fresh?.close(); throw failure }
+                    },
+                    storageLease = owner,
+                    reserveHostErasure = fence?.let { { it.reserve(); it.stage(clearingRecords) } },
+                    eraseHost = fence?.let { {
+                        it.stage(removingFiles)
+                        closeDriver()
+                        deleteFilesAndKey()
+                        it.stage(0)
+                    } },
+                ),
+                deleteLocalPersistence = { if (fence == null) deleteFilesAndKey() },
+            )
+            if (stage == 0) wallet.recoverMigration()
+            wallet to (stage != 0)
         } catch (failure: Throwable) {
-            try { driver.close() } catch (closeFailure: Throwable) { failure.addSuppressed(closeFailure) }
+            try { closeDriver() } catch (closeFailure: Throwable) { failure.addSuppressed(closeFailure) }
             throw failure
         }
     }
-    lease.open()
-    return try {
-        open(lease)
-    } catch (failure: Throwable) {
-        withContext(NonCancellable) { lease.close() }
-        throw failure
+    while (true) {
+        lease.open()
+        try {
+            val fence = openFence?.invoke(databaseName)
+            try {
+                val (wallet, erasing) = open(lease, fence)
+                if (!erasing) return wallet
+                try { wallet.deleteLocalData() } finally { wallet.close() }
+            } catch (failure: Throwable) {
+                fence?.close()
+                throw failure
+            }
+        } catch (failure: Throwable) {
+            withContext(NonCancellable) { lease.cancelErase(reopen = false) }
+            throw failure
+        }
     }
 }
 

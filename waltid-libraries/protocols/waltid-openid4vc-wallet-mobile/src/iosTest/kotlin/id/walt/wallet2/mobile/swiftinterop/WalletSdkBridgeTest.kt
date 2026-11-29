@@ -436,8 +436,8 @@ class WalletSdkBridgeTest {
         )
 
         assertIs<WalletBridgeResult.Success<WalletSdkBridge>>(result)
-        val persistence = capturedConfig?.persistence
-        val databaseKeySource = assertIs<DatabaseKeySource.Provided>(persistence?.databaseKeySource)
+        val persistence = assertIs<WalletPersistence.BuiltIn>(capturedConfig?.persistence)
+        val databaseKeySource = assertIs<DatabaseKeySource.Provided>(persistence.databaseKeySource)
         val key = databaseKeySource.provider.getOrCreateKey("swift-managed-wallet", "wallet_swift-managed-wallet")
 
         assertEquals(DatabaseEncryptionKey("swift-key", byteArrayOf(1, 2, 3)), key)
@@ -464,10 +464,10 @@ class WalletSdkBridgeTest {
         )
 
         assertIs<WalletBridgeResult.Success<WalletSdkBridge>>(result)
-        val persistence = capturedConfig?.persistence
-        assertIs<DatabaseKeySource.Managed>(persistence?.databaseKeySource)
-        assertNull(persistence?.didStore)
-        val credentialStore = persistence?.credentialStore
+        val persistence = assertIs<WalletPersistence.BuiltIn>(capturedConfig?.persistence)
+        assertIs<DatabaseKeySource.Managed>(persistence.databaseKeySource)
+        assertNull(persistence.didStore)
+        val credentialStore = persistence.credentialStore
         assertEquals(true, credentialStore?.removeCredential("credential-1"))
         assertEquals(listOf("credential-1"), bridgeCredentialStore.removedCredentialIds)
     }
@@ -492,9 +492,7 @@ class WalletSdkBridgeTest {
 
         assertIs<WalletBridgeResult.Success<WalletSdkBridge>>(result)
         val (_, parsedCredential) = CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2)
-        val credentialStore = requireNotNull(capturedConfig)
-            .persistence
-            .credentialStore
+        val credentialStore = assertIs<WalletPersistence.BuiltIn>(capturedConfig?.persistence).credentialStore
         val binding = HolderKeyBinding(
             keyReference = "urn:waltid:wallet-key:v1:store:0:c3dpZnQ",
             publicKeyThumbprint = PublicKeyThumbprint(value = "holder-test-reference"),
@@ -546,10 +544,10 @@ class WalletSdkBridgeTest {
         )
 
         assertIs<WalletBridgeResult.Success<WalletSdkBridge>>(result)
-        val persistence = requireNotNull(capturedConfig).persistence
-        assertIs<DatabaseKeySource.Managed>((persistence as WalletPersistence.BuiltIn).databaseKeySource)
+        val persistence = assertIs<WalletPersistence.BuiltIn>(capturedConfig?.persistence)
+        assertIs<DatabaseKeySource.Managed>(persistence.databaseKeySource)
 
-        val didStore = requireNotNull((persistence as WalletPersistence.BuiltIn).didStore)
+        val didStore = requireNotNull(persistence.didStore)
         assertEquals(
             WalletDidEntry("did:key:swift", Json.parseToJsonElement("""{"id":"did:key:swift"}""").jsonObject),
             didStore.getDid("did:key:swift"),
@@ -588,13 +586,13 @@ class WalletSdkBridgeTest {
         )
 
         assertIs<WalletBridgeResult.Success<WalletSdkBridge>>(result)
-        val persistence = capturedConfig?.persistence
-        val databaseKeySource = assertIs<DatabaseKeySource.Provided>(persistence?.databaseKeySource)
+        val persistence = assertIs<WalletPersistence.BuiltIn>(capturedConfig?.persistence)
+        val databaseKeySource = assertIs<DatabaseKeySource.Provided>(persistence.databaseKeySource)
         val key = databaseKeySource.provider.getOrCreateKey("swift-combined-wallet", "wallet_swift-combined-wallet")
 
         assertEquals(DatabaseEncryptionKey("swift-key", byteArrayOf(4, 5, 6)), key)
-        assertNull(persistence?.didStore)
-        assertEquals(true, persistence?.credentialStore?.removeCredential("credential-1"))
+        assertNull(persistence.didStore)
+        assertEquals(true, persistence.credentialStore?.removeCredential("credential-1"))
         assertEquals(listOf("credential-1"), bridgeCredentialStore.removedCredentialIds)
     }
 

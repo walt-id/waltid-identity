@@ -3,18 +3,27 @@ import Foundation
 /// Opens wallet-scoped connections to application-owned protected storage.
 public protocol HostWalletStore: Sendable {
     /// Reopens the same durable records for this wallet ID or throws a storage error.
+    /// - Parameter walletID: Stable identifier for this wallet.
     func open(walletID: String) async throws -> any HostWalletConnection
 }
 
 /// One independent connection. Conditional writes and erasure must coordinate across all processes.
 public protocol HostWalletConnection: Sendable {
     /// Reads the existing records at these keys from one consistent snapshot.
+    /// - Parameter keys: Addresses to read from the same snapshot.
     func read(_ keys: [WalletRecordKey]) async throws -> [WalletRecord]
 
     /// Returns at most `limit` records sorted by unsigned UTF-8 ID, starting strictly after the cursor.
+    /// - Parameters:
+    ///   - collection: SDK-assigned collection name.
+    ///   - afterID: Exclusive ID cursor. Pass nil to start the collection.
+    ///   - limit: Maximum number of records to return.
     func page(collection: String, afterID: String?, limit: Int) async throws -> [WalletRecord]
 
     /// Checks all versions and commits all changes atomically and durably. A lost comparison returns false.
+    /// - Parameters:
+    ///   - conditions: Versions that must all match the snapshot at commit.
+    ///   - changes: Replacements and deletions to publish together.
     func commit(conditions: [WalletRecordCondition], changes: [WalletRecordChange]) async throws -> Bool
 
     /// Reserves this wallet for exclusive deletion before the SDK removes signing keys.
@@ -34,6 +43,9 @@ public struct WalletRecordKey: Sendable, Hashable {
     /// SDK-assigned identifier within the collection.
     public let id: String
     /// Creates an address returned by the store.
+    /// - Parameters:
+    ///   - collection: Collection returned by the SDK.
+    ///   - id: Opaque record identifier within that collection.
     public init(collection: String, id: String) { self.collection = collection; self.id = id }
 }
 
@@ -44,6 +56,9 @@ public struct WalletRecordValue: Sendable, CustomStringConvertible, CustomDebugS
     /// Versioned encoded wallet data.
     public let payload: String
     /// Creates a value read from storage.
+    /// - Parameters:
+    ///   - version: Unique write version preserved in storage.
+    ///   - payload: Opaque encoded wallet data.
     public init(version: String, payload: String) { self.version = version; self.payload = payload }
     /// Redacts sensitive wallet state.
     public var description: String { "WalletRecordValue(redacted)" }
@@ -58,6 +73,9 @@ public struct WalletRecord: Sendable {
     /// Stored payload and version.
     public let value: WalletRecordValue
     /// Creates a stored record.
+    /// - Parameters:
+    ///   - key: Address at which the record was read.
+    ///   - value: Version and payload read together.
     public init(key: WalletRecordKey, value: WalletRecordValue) { self.key = key; self.value = value }
 }
 
@@ -68,6 +86,9 @@ public struct WalletRecordCondition: Sendable {
     /// Required write version.
     public let version: String?
     /// Creates a version precondition.
+    /// - Parameters:
+    ///   - key: Address to compare.
+    ///   - version: Required current version. Nil requires absence.
     public init(key: WalletRecordKey, version: String?) { self.key = key; self.version = version }
 }
 
@@ -78,6 +99,9 @@ public struct WalletRecordChange: Sendable {
     /// Replacement value, or nil to remove the record.
     public let value: WalletRecordValue?
     /// Creates a replacement or deletion.
+    /// - Parameters:
+    ///   - key: Address to change.
+    ///   - value: Replacement record, or nil for deletion.
     public init(key: WalletRecordKey, value: WalletRecordValue?) { self.key = key; self.value = value }
 }
 

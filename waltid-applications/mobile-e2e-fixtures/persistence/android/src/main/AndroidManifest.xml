@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="Wallet persistence fixture" android:allowBackup="false"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:networkSecurityConfig="@xml/fixture_network">
         <activity android:name=".WalletActivity" android:exported="true">
             <intent-filter>

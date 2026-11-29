@@ -3,6 +3,8 @@ package id.walt.persistence.consumer
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseCorruptException
+import android.os.UserManager
 import android.database.sqlite.SQLiteDatabase.CREATE_IF_NECESSARY
 import android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
 import id.walt.wallet2.mobile.persistence.*
@@ -13,7 +15,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
@@ -24,8 +25,11 @@ internal fun Context.persistence(): WalletPersistence = WalletPersistence.hostMa
 /** Synthetic fixture data uses credential-encrypted private app storage and is excluded from backup. */
 internal class AndroidHostStore(private val context: Context) : HostWalletStore {
     override suspend fun open(walletId: String): HostWalletConnection = withContext(Dispatchers.IO) {
+        if (!context.getSystemService(UserManager::class.java).isUserUnlocked) {
+            throw HostWalletStorageException(HostWalletStorageFailure.LOCKED)
+        }
         val directory = File(context.noBackupFilesDir, "host-wallets")
-        check(directory.isDirectory || directory.mkdirs())
+        check(directory.mkdirs() || directory.isDirectory)
         val name = MessageDigest.getInstance("SHA-256").digest(walletId.encodeToByteArray())
             .joinToString("") { "%02x".format(it) }
         val database = File(directory, "$name.sqlite")
@@ -33,7 +37,7 @@ internal class AndroidHostStore(private val context: Context) : HostWalletStore 
         try {
             // Android's default corruption handler can delete a database on open.
             val db = SQLiteDatabase.openDatabase(database.path, null, OPEN_READWRITE or CREATE_IF_NECESSARY,
-                { throw IOException("The host wallet database is corrupt") })
+                { throw HostWalletStorageException(HostWalletStorageFailure.CORRUPT) })
             try {
                 db.execSQL("PRAGMA synchronous=FULL")
                 db.execSQL("CREATE TABLE IF NOT EXISTS records (collection TEXT NOT NULL, id TEXT NOT NULL, " +
@@ -45,6 +49,7 @@ internal class AndroidHostStore(private val context: Context) : HostWalletStore 
             }
         } catch (failure: Throwable) {
             lease.close()
+            if (failure is SQLiteDatabaseCorruptException) throw HostWalletStorageException(HostWalletStorageFailure.CORRUPT, failure)
             throw failure
         }
     }
@@ -152,14 +157,14 @@ private class WalletLease private constructor(private val file: File, private va
     private class Entry(val channel: FileChannel, var lock: FileLock, var users: Int = 1, var exclusive: Boolean = false)
 
     fun reserve() = synchronized(entries) {
-        check(entry.users == 1) { "Another handle is using the host wallet" }
-        val admission = entry.channel.tryLock(0, 1, false) ?: error("Host wallet admission is busy")
+        if (entry.users != 1) throw HostWalletStorageException(HostWalletStorageFailure.IN_USE)
+        val admission = entry.channel.tryLock(0, 1, false) ?: throw HostWalletStorageException(HostWalletStorageFailure.IN_USE)
         admission.use {
             entry.lock.release()
             val exclusive = entry.channel.tryLock(1, 1, false)
             if (exclusive == null) {
                 entry.lock = entry.channel.lock(1, 1, true)
-                error("Another process is using the host wallet")
+                throw HostWalletStorageException(HostWalletStorageFailure.IN_USE)
             }
             entry.lock = exclusive
             entry.exclusive = true
@@ -178,15 +183,15 @@ private class WalletLease private constructor(private val file: File, private va
 
         fun open(file: File): WalletLease = synchronized(entries) {
             entries[file]?.let { entry ->
-                check(!entry.exclusive) { "Host wallet is being erased" }
+                if (entry.exclusive) throw HostWalletStorageException(HostWalletStorageFailure.IN_USE)
                 entry.users++
                 return@synchronized WalletLease(file, entry)
             }
             val channel = RandomAccessFile(file, "rw").channel
             try {
-                val admission = channel.tryLock(0, 1, false) ?: error("Host wallet admission is busy")
+                val admission = channel.tryLock(0, 1, false) ?: throw HostWalletStorageException(HostWalletStorageFailure.IN_USE)
                 admission.use {
-                    val read = channel.tryLock(1, 1, true) ?: error("Host wallet is being erased")
+                    val read = channel.tryLock(1, 1, true) ?: throw HostWalletStorageException(HostWalletStorageFailure.IN_USE)
                     val entry = Entry(channel, read)
                     entries[file] = entry
                     WalletLease(file, entry)

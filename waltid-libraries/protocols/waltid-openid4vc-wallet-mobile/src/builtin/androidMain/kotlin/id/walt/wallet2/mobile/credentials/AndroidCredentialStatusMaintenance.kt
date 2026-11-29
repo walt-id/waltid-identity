@@ -3,6 +3,9 @@ package id.walt.wallet2.mobile.credentials
 import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.os.UserManager
+import id.walt.wallet2.mobile.AndroidStorageFence
+import id.walt.wallet2.mobile.WalletStorageInUseException
+import id.walt.wallet2.mobile.withMaintenanceFence
 import id.walt.wallet2.persistence.encryption.AndroidDatabaseEncryptionKeyProvider
 import id.walt.wallet2.persistence.stores.DriverFactory
 import kotlin.time.Duration
@@ -26,10 +29,16 @@ public suspend fun refreshDueStatusesForExistingWallet(
         runCredentialStatusMaintenance(binding, maxItems, budget, open = { enrolled ->
             val key = AndroidDatabaseEncryptionKeyProvider(application)
                 .readExistingKey(enrolled.walletId, enrolled.databaseName)
-            key?.let { DriverFactory(application).openExistingEncryptedDriver(enrolled.databaseName, enrolled.location, it, enrolled.walletId) }
+            key?.let {
+                withMaintenanceFence(AndroidStorageFence.open(application, enrolled.databaseName)) {
+                    DriverFactory(application).openExistingEncryptedDriver(enrolled.databaseName, enrolled.location, it, enrolled.walletId)
+                }
+            }
         }, auditKey = { enrolled -> AndroidDatabaseEncryptionKeyProvider(application)
             .readExistingKey(enrolled.walletId, enrolled.databaseName)?.material })
     } catch (_: SQLiteException) {
+        CredentialStatusMaintenanceResult.Deferred
+    } catch (_: WalletStorageInUseException) {
         CredentialStatusMaintenanceResult.Deferred
     }
 }

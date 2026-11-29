@@ -13,6 +13,7 @@ internal suspend fun openBuiltInWallet(config: WalletConfiguration, platform: Wa
         platformKeyProvider = platform.keys, proximityTransportFactory = platform.ble, proximityNfcHostPlatformAdapter = platform.nfc,
         proximityWifiAwareTransportFactory = platform.wifi, openEncryptedDriver = driver::createEncryptedDriver,
         databaseExists = driver::databaseExists, existingManagedKey = keys::readExistingKey,
+        openFence = { AndroidStorageFence.open(context, it) },
         deleteDatabase = driver::deleteDatabase, maintenanceLocation = driver::existingLocation,
     )
 }
