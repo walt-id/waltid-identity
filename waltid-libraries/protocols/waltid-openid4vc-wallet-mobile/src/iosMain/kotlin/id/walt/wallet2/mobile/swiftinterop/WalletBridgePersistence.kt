@@ -5,12 +5,16 @@ package id.walt.wallet2.mobile.swiftinterop
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.signatures.sdjwt.SelectivelyDisclosableVerifiableCredential
+import id.walt.wallet2.data.HolderKeyBinding
+import id.walt.wallet2.data.HolderKeyBindingErrorCode
+import id.walt.wallet2.data.HolderKeyBindingException
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.data.WalletDidStore
 import id.walt.wallet2.mobile.WalletStoreAdapter
 import id.walt.wallet2.mobile.WalletStoreOwner
+import id.walt.wallet2.mobile.persistence.HostWalletStore
 import id.walt.wallet2.mobile.persistence.DatabaseKeySource
 import id.walt.wallet2.mobile.persistence.WalletPersistence
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
@@ -27,6 +31,7 @@ import kotlinx.serialization.json.jsonObject
  * Persistence configuration exposed to the Swift wallet bridge.
  *
  * @property databaseKeyProvider Supplies the encrypted database key. The platform manages it when absent.
+ * @property hostStore Complete, wallet-scoped host backend. Exclusive of the database and individual overrides.
  * @property credentialStore Optional credential-store override exposed by the Swift facade.
  * @property didStore Optional DID-store override exposed by the Swift facade.
  */
@@ -34,7 +39,12 @@ public data class WalletBridgePersistence(
     public val databaseKeyProvider: WalletBridgeDatabaseEncryptionKeyProvider? = null,
     public val credentialStore: WalletBridgeCredentialStore? = null,
     public val didStore: WalletBridgeDidStore? = null,
-)
+    public val hostStore: HostWalletStore? = null,
+) {
+    init {
+        require(hostStore == null || databaseKeyProvider == null && credentialStore == null && didStore == null)
+    }
+}
 
 /**
  * Database key material returned by a Swift-owned database key provider.
@@ -71,6 +81,7 @@ public interface WalletBridgeDatabaseEncryptionKeyProvider {
  * @property label Optional user-facing credential label.
  * @property addedAt Optional ISO-8601 timestamp for when the credential was added.
  * @property metadataJson Optional arbitrary metadata as a JSON string.
+ * @property holderKeyBindingJson Versioned holder binding retained verbatim by the host.
  */
 public data class WalletBridgeStoredCredential(
     public val id: String,
@@ -79,6 +90,7 @@ public data class WalletBridgeStoredCredential(
     public val label: String? = null,
     public val addedAt: String? = null,
     public val metadataJson: String? = null,
+    public val holderKeyBindingJson: String? = null,
 )
 
 /** Identifies the live host storage behind a Swift credential or DID store adapter. */
@@ -152,7 +164,7 @@ public interface WalletBridgeDidStore {
     public suspend fun removeDid(did: String): Boolean
 }
 
-internal fun WalletBridgePersistence.toWalletPersistence(): WalletPersistence = WalletPersistence(
+internal fun WalletBridgePersistence.toWalletPersistence(): WalletPersistence = hostStore?.let(WalletPersistence::hostManaged) ?: WalletPersistence(
     databaseKeySource = databaseKeyProvider?.let { DatabaseKeySource.Provided(BridgeDatabaseEncryptionKeyProvider(it)) }
         ?: DatabaseKeySource.Managed,
     credentialStore = credentialStore?.let(::BridgeCredentialStore),
@@ -221,6 +233,14 @@ private suspend fun WalletBridgeStoredCredential.toStoredCredential(): StoredCre
         label = label,
         addedAt = addedAt?.let(Instant::parse),
         metadata = metadataJson?.let { Json.decodeFromString(JsonObject.serializer(), it) },
+        holderKeyBinding = holderKeyBindingJson?.let { encoded ->
+            try {
+                Json.decodeFromString(HolderKeyBinding.serializer(), encoded)
+            } catch (cause: IllegalArgumentException) {
+                throw HolderKeyBindingException(HolderKeyBindingErrorCode.BINDING_INVALID, id,
+                    "Credential has an invalid persisted holder-key binding", cause)
+            }
+        },
     )
 }
 
@@ -231,6 +251,7 @@ private fun StoredCredential.toBridgeStoredCredential() = WalletBridgeStoredCred
     label = label,
     addedAt = addedAt?.toString(),
     metadataJson = metadata?.let { Json.encodeToString(JsonObject.serializer(), it) },
+    holderKeyBindingJson = holderKeyBinding?.let { Json.encodeToString(HolderKeyBinding.serializer(), it) },
 )
 
 private fun DigitalCredential.serializedForBridgeStorage(): String =

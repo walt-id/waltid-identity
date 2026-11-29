@@ -4,11 +4,15 @@ import Foundation
 
 extension WalletPersistence {
     func toKMPPersistence() -> WalletBridgePersistence {
-        WalletBridgePersistence(
-            databaseKeyProvider: databaseKeySource.toKMPDatabaseKeyProvider(),
-            credentialStore: credentialStore.map { KMPWalletCredentialStoreAdapter(store: $0) },
-            didStore: didStore.map { KMPWalletDidStoreAdapter(store: $0) }
-        )
+        switch self {
+        case let .builtIn(source, credentials, dids):
+            return WalletBridgePersistence(databaseKeyProvider: source.toKMPDatabaseKeyProvider(),
+                credentialStore: credentials.map { KMPWalletCredentialStoreAdapter(store: $0) },
+                didStore: dids.map { KMPWalletDidStoreAdapter(store: $0) }, hostStore: nil)
+        case let .hostManaged(store):
+            return WalletBridgePersistence(databaseKeyProvider: nil, credentialStore: nil, didStore: nil,
+                hostStore: KMPHostWalletStore(store))
+        }
     }
 }
 
@@ -104,8 +108,13 @@ private extension StoredCredential {
             serializedCredential: serializedCredential,
             format: format,
             label: label,
-            addedAt: addedAt.map { ISO8601DateFormatter().string(from: $0) },
-            metadataJson: metadataJSON
+            addedAt: addedAt.map { date in
+                let formatter = ISO8601DateFormatter()
+                formatter.formatOptions.insert(.withFractionalSeconds)
+                return formatter.string(from: date)
+            },
+            metadataJson: metadataJSON,
+            holderKeyBindingJson: holderKeyBindingJSON
         )
     }
 }
@@ -118,7 +127,8 @@ private extension WalletBridgeStoredCredential {
             format: format,
             label: label,
             addedAt: addedAt.flatMap(parseWalletISO8601Date),
-            metadataJSON: metadataJson
+            metadataJSON: metadataJson,
+            holderKeyBindingJSON: holderKeyBindingJson
         )
     }
 }

@@ -24,7 +24,7 @@ class WalletPersistenceSnippetsTest {
         // doc-snippet:end kotlin-default-persistence
 
         assertEquals("consumer-wallet", config.walletId)
-        assertIs<DatabaseKeySource.Managed>(config.persistence.databaseKeySource)
+        assertIs<DatabaseKeySource.Managed>((config.persistence as WalletPersistence.BuiltIn).databaseKeySource)
     }
 
     @Test
@@ -51,7 +51,7 @@ class WalletPersistenceSnippetsTest {
         )
         // doc-snippet:end kotlin-provided-database-key
 
-        assertIs<DatabaseKeySource.Provided>(config.persistence.databaseKeySource)
+        assertIs<DatabaseKeySource.Provided>((config.persistence as WalletPersistence.BuiltIn).databaseKeySource)
     }
 
     @Test
@@ -65,7 +65,7 @@ class WalletPersistenceSnippetsTest {
         )
         // doc-snippet:end kotlin-custom-credential-store
 
-        assertSame(appCredentialStore, config.persistence.credentialStore)
+        assertSame(appCredentialStore, (config.persistence as WalletPersistence.BuiltIn).credentialStore)
     }
 
     @Test
@@ -80,8 +80,8 @@ class WalletPersistenceSnippetsTest {
         )
         // doc-snippet:end kotlin-store-overrides
 
-        assertSame(appCredentialStore, config.persistence.credentialStore)
-        assertSame(appDidStore, config.persistence.didStore)
+        assertSame(appCredentialStore, (config.persistence as WalletPersistence.BuiltIn).credentialStore)
+        assertSame(appDidStore, (config.persistence as WalletPersistence.BuiltIn).didStore)
     }
 }
 

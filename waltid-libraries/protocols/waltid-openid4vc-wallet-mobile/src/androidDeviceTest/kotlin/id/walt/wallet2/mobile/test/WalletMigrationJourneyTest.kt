@@ -1,6 +1,7 @@
 package id.walt.wallet2.mobile.test
 
 import androidx.test.platform.app.InstrumentationRegistry
+import id.walt.persistence.consumer.AndroidHostStore
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.mobile.*
@@ -84,11 +85,16 @@ class WalletMigrationJourneyTest {
         }
     }
 
-    @Test fun moveToFreshWalletAndReissuePidFirst() = runBlocking {
+    @Test fun moveToFreshWalletAndReissuePidFirst() = runJourney(WalletPersistence())
+
+    @Test fun hostManagedImportResumesOriginalIssuerSession() =
+        runJourney(WalletPersistence.hostManaged(AndroidHostStore(InstrumentationRegistry.getInstrumentation().targetContext)))
+
+    private fun runJourney(backend: WalletPersistence) = runBlocking {
         org.junit.Assume.assumeTrue("Run with the controlled migration issuer",
             InstrumentationRegistry.getArguments().getString("migrationFixture") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val fixture = "http://localhost:18740"
+        val fixture = "http://localhost:" + (InstrumentationRegistry.getArguments().getString("migrationPort") ?: "18740")
         fun get(path: String): JsonElement = URL(fixture + path).openConnection().apply {
             connectTimeout = 5000
             readTimeout = 5000
@@ -96,7 +102,7 @@ class WalletMigrationJourneyTest {
         fun offer(type: String) = IssuanceRequest(CredentialOfferInput.Uri(get("/offer/" + type).jsonObject.getValue("credentialOffer").jsonPrimitive.content))
         val profiles = Json.decodeFromJsonElement<List<MigrationCredentialProfile>>(get("/profiles"))
         fun config(id: String = "migration-" + Uuid.random(), trusted: List<MigrationCredentialProfile> = profiles,
-                   persistence: WalletPersistence = WalletPersistence()) = WalletConfiguration(walletId = id, persistence = persistence,
+                   persistence: WalletPersistence = backend) = WalletConfiguration(walletId = id, persistence = persistence,
             keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),
             issuance = IssuanceConfiguration(migrationProfiles = trusted))
         val factory = WalletFactory(context)
