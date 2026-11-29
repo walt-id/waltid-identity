@@ -24,11 +24,16 @@ interface ProximityDemoWallet : DemoWallet, ProximityPresentationBackend
 @Serializable
 internal data class BrowserIssuance(val sessionId: String, val authorizationId: String)
 
+/** Additional wallet capabilities available when the mobile host opens encrypted local storage. */
+interface MobileDemoWallet : ProximityDemoWallet {
+    suspend fun migrationWallet(): id.walt.wallet2.mobile.Wallet
+}
+
 internal class LazyProximityDemoWallet(
     private val readAuthorization: () -> String?,
     private val writeAuthorization: (String?) -> Unit,
-    createWallet: suspend () -> ProximityDemoWallet,
-) : LazyDemoWallet<ProximityDemoWallet>(createWallet), ProximityDemoWallet {
+    createWallet: suspend () -> MobileDemoWallet,
+) : LazyDemoWallet<MobileDemoWallet>(createWallet), MobileDemoWallet {
     private fun pending(): BrowserIssuance? = readAuthorization()?.let { Json.decodeFromString<BrowserIssuance>(it) }
 
     override fun pendingAuthorizationId(): String? = pending()?.authorizationId
@@ -53,6 +58,8 @@ internal class LazyProximityDemoWallet(
         super.deleteWallet()
         writeAuthorization(null)
     }
+
+    override suspend fun migrationWallet() = wallet().migrationWallet()
 
     override suspend fun proximityPresentationCapabilities(
         configuration: ProximityConfiguration,

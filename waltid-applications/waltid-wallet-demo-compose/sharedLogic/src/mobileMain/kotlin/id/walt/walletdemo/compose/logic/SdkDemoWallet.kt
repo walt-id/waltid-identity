@@ -51,7 +51,9 @@ internal class SdkDemoWallet(
     private val isIos: Boolean = false,
     private val onRegistrationRefreshed: suspend () -> Unit = {},
     private val preferredSigningProtection: WalletDemoSigningProtection = WalletDemoSigningProtection.Biometric,
-) : ProximityDemoWallet {
+) : MobileDemoWallet {
+    override suspend fun migrationWallet(): Wallet = wallet
+
     override suspend fun proximityPresentationCapabilities(
         configuration: ProximityConfiguration,
     ): ProximityCapabilities =

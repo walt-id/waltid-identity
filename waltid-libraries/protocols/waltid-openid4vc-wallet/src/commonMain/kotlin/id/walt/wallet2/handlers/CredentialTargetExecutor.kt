@@ -117,7 +117,8 @@ internal suspend fun executeCredentialTargets(
                         val value = it.credential
                         if (value is JsonPrimitive) value.content else value.toString()
                     }, selected.bindings, label, metadata, proofRequired = algorithms != null,
-                        expectedConfiguration = configuration, typeMetadataHttpClient = httpClient, credentialIssuer = issuerMetadata.credentialIssuer)
+                        expectedConfiguration = configuration, typeMetadataHttpClient = httpClient, credentialIssuer = issuerMetadata.credentialIssuer,
+                        issuanceSessionId = sessionId)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {

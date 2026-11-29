@@ -15,6 +15,9 @@ import id.walt.walletdemo.compose.logic.createAndroidDemoSigningProtectionStore
  * different transaction-data or signing-protection policies.
  */
 internal fun demoWalletConfig(): DemoWalletConfig = DemoWalletConfig(
+    migrationProfilesJson = BuildConfig.MIGRATION_PROFILES_BASE64.takeIf(String::isNotEmpty)?.let {
+        android.util.Base64.decode(it, android.util.Base64.DEFAULT).decodeToString()
+    },
     attestationBaseUrl = BuildConfig.ATTESTATION_BASE_URL,
     attestationAttesterPath = BuildConfig.ATTESTATION_ATTESTER_PATH,
     attestationBearerToken = BuildConfig.ATTESTATION_BEARER_TOKEN,

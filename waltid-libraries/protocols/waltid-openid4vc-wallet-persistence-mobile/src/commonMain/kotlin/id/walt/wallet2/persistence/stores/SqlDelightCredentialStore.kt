@@ -51,6 +51,11 @@ public class SqlDelightCredentialStore private constructor(
      * Stores a credential and its display metadata.
      */
     override suspend fun addCredential(entry: StoredCredential) {
+        storeInTransaction(entry)
+    }
+
+    /** Writes through the same SQL connection as a wallet migration receipt. May join its transaction. */
+    public fun storeInTransaction(entry: StoredCredential) {
         val rawString = entry.credential.serializedForWalletPersistence()
         queries.transaction {
             if (queries.selectCredentialById(entry.id).executeAsOneOrNull()?.serialized_credential != rawString) {

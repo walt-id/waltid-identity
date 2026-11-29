@@ -25,6 +25,8 @@ public data class WalletBridgeIssuanceConfiguration(
     public val receiptAuthoritiesJson: String? = null,
     /** Native host resolver for issuer-specific key attestations. */
     public val keyAttestationProviderResolver: WalletBridgeKeyAttestationProviderResolver? = null,
+    /** Trusted migration profiles supplied by the native host. */
+    public val migrationProfilesJson: String? = null,
 )
 
 /** Trusted signer details returned after Swift verifies signed Credential Issuer Metadata. */
@@ -67,6 +69,7 @@ internal fun WalletBridgeIssuanceConfiguration.toIssuanceConfiguration(): Issuan
     attestation = attestation,
     keyAttestationProviderResolver = keyAttestationProviderResolver?.toKeyAttestationProviderResolver(),
     walletProvider = walletProvider,
+    migrationProfiles = migrationProfilesJson?.let { Json.decodeFromString<List<id.walt.wallet2.mobile.migration.MigrationCredentialProfile>>(it) }.orEmpty(),
     receiptTrust = receiptAuthoritiesJson?.let { CredentialReceiptTrust(Json.decodeFromString<List<CredentialReceiptAuthority>>(it)) },
     metadataTrustResolver = issuerMetadataTrustResolver?.let { bridgeResolver ->
         CredentialIssuerMetadataTrustResolver { compactJwt, expectedCredentialIssuer ->

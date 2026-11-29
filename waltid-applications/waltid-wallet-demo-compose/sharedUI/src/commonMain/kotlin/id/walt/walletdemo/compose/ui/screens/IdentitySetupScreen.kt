@@ -36,6 +36,7 @@ internal fun IdentitySetupScreen(
     progress: String? = null,
     biometricAvailability: DemoBiometricAvailability = DemoBiometricAvailability.Available,
     biometricKind: DemoBiometricKind = DemoBiometricKind.Generic,
+    onImport: (() -> Unit)? = null,
 ) {
     val refreshing = progress != null
     val options = (setup as? WalletDemoIdentitySetup.Choose)?.options.orEmpty()
@@ -146,6 +147,7 @@ internal fun IdentitySetupScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     setup.message?.let { Text(it) }
                                     if (selected != null) WalletSection(stringResource(Res.string.setup_summary), selected.recovery.detail) {
+                                        if (summary && onImport != null) WalletNavigationRow(stringResource(Res.string.migration_import), onImport, enabled = !refreshing)
                                         SigningKeySummary(
                                             if (selected.recovery.id == "new") stringResource(Res.string.setup_no_backup) else selected.recovery.title,
                                             selected.storage.title, intendedApproval?.title ?: selected.approval.title, enabled = !refreshing,

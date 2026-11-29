@@ -30,7 +30,7 @@ fun createIosDemoWallet(
     crossProcessAccess: WalletAppGroupAccess,
     nfcHostPlatformAdapter: NfcHostPlatformAdapter,
     onDigitalCredentialRegistryChanged: suspend () -> Unit,
-): ProximityDemoWallet {
+): MobileDemoWallet {
 
     val defaults = platform.Foundation.NSUserDefaults.standardUserDefaults
     val key = "wallet.browser-issuance.${config.walletId}"
@@ -57,6 +57,7 @@ fun createIosDemoWallet(
                         platform = id.walt.crypto2.keys.PlatformKeyConfiguration.IosKeychain(accessGroup = crossProcessAccess.keychainAccessGroup),
                     ),
                     issuance = IssuanceConfiguration(
+                    migrationProfiles = config.migrationProfilesJson?.let { kotlinx.serialization.json.Json.decodeFromString<List<id.walt.wallet2.mobile.migration.MigrationCredentialProfile>>(it) }.orEmpty(),
                         attestation = config.toWalletAttestationConfig(),
                         walletProvider = config.toWalletProviderConfig(),
                         keyAttestationProviderResolver = DemoKeyAttestationProviders(),

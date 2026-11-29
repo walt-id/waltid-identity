@@ -76,6 +76,7 @@ suspend fun openAndroidDemoWallet(
                     alternativeAuthorizations = config.signingProtectionMode.alternativeAuthorizations(),
                 ),
                 issuance = IssuanceConfiguration(
+                    migrationProfiles = config.migrationProfilesJson?.let { kotlinx.serialization.json.Json.decodeFromString<List<id.walt.wallet2.mobile.migration.MigrationCredentialProfile>>(it) }.orEmpty(),
                     attestation = config.toWalletAttestationConfig(),
                     walletProvider = config.toWalletProviderConfig(),
                     keyAttestationProviderResolver = DemoKeyAttestationProviders(),
@@ -95,7 +96,7 @@ fun createAndroidDemoWallet(
     context: Context,
     config: DemoWalletConfig = DemoWalletConfig(),
     interactionContextProvider: () -> FragmentActivity? = { null },
-): ProximityDemoWallet {
+): MobileDemoWallet {
 
     return lazyAndroidDemoWallet(context, config.walletId) {
         openAndroidDemoWallet(context, config, interactionContextProvider).let { created ->

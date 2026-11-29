@@ -22,6 +22,8 @@ public data class IssuanceConfiguration(
     public val receiptTrust: CredentialReceiptTrust? = null,
     /** Issuer-specific key attestation, with [walletProvider] as the fallback when configured for keys. */
     public val keyAttestationProviderResolver: KeyAttestationProviderResolver? = null,
+    /** Issuer-provisioned legal identities, receipt keys and portability permissions. */
+    public val migrationProfiles: List<id.walt.wallet2.mobile.migration.MigrationCredentialProfile> = emptyList(),
 ) {
     init {
         attestation?.let { requireServiceEndpoint(it.baseUrl, it.attesterPath, it.hostHeader) }

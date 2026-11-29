@@ -1,0 +1,43 @@
+# Wallet migration test issuer
+
+This synthetic OID4VCI issuer and OID4VP verifier run on loopback. Keep one process running for the entire migration. A restart generates a new signing key. The public profile file provisions independent issuer trust in each test wallet. Use Python 3.11 or newer with `cryptography` and `Pillow`.
+
+## Prepare the wallets
+
+From the Identity checkout run the following commands. Reserve port 18740 and use disposable wallets on one Android emulator and two iOS simulator builds.
+
+```sh
+python3 -m venv /tmp/wallet-migration-venv
+/tmp/wallet-migration-venv/bin/pip install cryptography Pillow
+/tmp/wallet-migration-venv/bin/python waltid-applications/mobile-e2e-fixtures/migration/issuer.py --profiles /tmp/wallet-migration-profiles.json
+```
+
+In another terminal select the test Android emulator in `ANDROID_SERIAL`, forward the fixture, and install the preview debug host. For each iOS project open its `iosApp` scheme in Debug and set the **WALLET_MIGRATION_PROFILES** launch environment variable to the **contents** of the generated public JSON file. The native project consumes the release WalletCore framework.
+
+```sh
+adb reverse tcp:18740 tcp:18740
+./gradlew -PenableAndroidBuild=true -PwalletMigrationProfilesFile=/tmp/wallet-migration-profiles.json :waltid-applications:waltid-wallet-demo-compose:androidApp:installPreviewDebug
+./gradlew -PenableIosBuild=true :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:assembleWalletCoreReleaseXCFramework
+```
+
+Use `waltid-applications/waltid-wallet-demo-compose/iosApp/iosApp.xcodeproj` for Compose iOS and `waltid-applications/waltid-wallet-demo-ios/iosApp/iosApp.xcodeproj` for native SwiftUI. Give each source wallet a signing identity. Start each destination with a fresh wallet. Use simulator clones or separate test app installations to keep source and destination independent.
+
+Open each URL in the source device's browser and follow **Open credential offer**. Accept in the wallet's normal receive screen. The visitor pass carries a selectively disclosed given name. The PID and staff badge are bound to the source holder. Issue one additional visitor pass, then delete the extra from its details screen to record a transaction. Use **Settings → Import and export** to export. In the destination, separate history consent appears after the encrypted file is unlocked.
+
+| Fixture service | Credential |
+| --- | --- |
+| `http://localhost:18740/service/pass` | Transferable visitor pass |
+| `http://localhost:18740/service/pid` | Device-bound test PID |
+| `http://localhost:18740/service/badge` | Device-bound staff badge |
+
+For a selected restore request, use **Visit issuer**, copy the service's new offer into **Credential offer from issuer**, and choose **Review issuer offer**. Complete the normal issuance consent screen. `http://localhost:18740/counts` shows successful issued types in order and verified presentations.
+
+## Automated wallet journey
+
+With port 18740 free and an Android emulator selected, the wrapper starts a fresh fixture, forwards the device and cleans up both resources. The connected wallet-mobile CI phase runs the same test.
+
+```sh
+/tmp/wallet-migration-venv/bin/python waltid-applications/mobile-e2e-fixtures/migration/with-issuer.py -- ./gradlew -PenableAndroidBuild=true :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.class=id.walt.wallet2.mobile.test.WalletMigrationJourneyTest
+```
+
+For cross-platform testing, keep the manual fixture running and use the Gradle command directly. The journey produces a synthetic encrypted file for Swift. Run `iosAppTests/WalletIntegrationTests/testMigrationKotlinFileRoundTrip` in the native iOS project with `WALLET_MIGRATION_INTEROP=1` in the **test runner** environment. Rerun the Android test with `-Pandroid.testInstrumentationRunnerArguments.migrationReadSwift=true` to authenticate the new Swift export. The in-memory interop endpoints accept a bounded encrypted sample. They disappear when the fixture exits.

@@ -1,3 +1,4 @@
+import java.util.Base64
 import com.android.build.api.variant.BuildConfigField
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -48,6 +49,7 @@ android {
         buildConfigField("String", "ATTESTATION_BEARER_TOKEN", "\"${providers.gradleProperty("attestation.bearerToken").getOrElse("")}\"")
         buildConfigField("String", "ATTESTATION_HOST_HEADER", "\"${providers.gradleProperty("attestation.hostHeader").getOrElse("")}\"")
         buildConfigField("String", "TRANSACTION_DATA_PROFILES_URL", "\"${providers.gradleProperty("transactionDataProfiles.url").getOrElse(publicDemoTransactionDataProfilesUrl)}\"")
+        buildConfigField("String", "MIGRATION_PROFILES_BASE64", "\"\"")
         buildConfigField("boolean", "ITB_PAYMENT_TRUST", "false")
         buildConfigField("String", "WALLET_SIGNING_PROTECTION_MODE", "\"$walletSigningProtectionMode\"")
     }
@@ -101,6 +103,10 @@ android {
 // The reference payment issuer is trusted only by a deliberately built Preview Debug APK.
 if (providers.gradleProperty("itbDemoPaymentTrust").orNull == "true") {
     androidComponents.onVariants(androidComponents.selector().withBuildType("debug").withFlavor("environment" to "preview")) {
+        val migrationProfiles = providers.gradleProperty("walletMigrationProfilesFile").orNull?.let { path ->
+            Base64.getEncoder().encodeToString(rootProject.file(path).readBytes())
+        }.orEmpty()
+        requireNotNull(it.buildConfigFields).put("MIGRATION_PROFILES_BASE64", BuildConfigField("String", "\"" + migrationProfiles + "\"", null))
         requireNotNull(it.buildConfigFields).put("ITB_PAYMENT_TRUST", BuildConfigField("boolean", "true", null))
     }
 }

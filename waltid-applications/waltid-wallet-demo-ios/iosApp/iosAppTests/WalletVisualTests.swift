@@ -437,6 +437,13 @@ final class WalletVisualTests: XCTestCase {
             id: empty ? "wallet.home.empty" : "wallet.home.credential")
     }
 
+    func testSettingsMigration() throws {
+        try capture(NavigationView {
+            Form { Section { WalletMigrationMenu(onboarding: false, onExport: {}, onImport: {}) } }
+                .navigationTitle("Import and export").navigationBarTitleDisplayMode(.inline)
+        }.navigationViewStyle(.stack), id: "settings.migration.default")
+    }
+
     func testSettingsRoot() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: IdentityDocumentSharedConfiguration.appGroupIdentifier))
         let keys = [DemoSharingSettings.showDcApiPresentationPreviewKey, DemoSharingSettings.proximityTransportProfileKey,

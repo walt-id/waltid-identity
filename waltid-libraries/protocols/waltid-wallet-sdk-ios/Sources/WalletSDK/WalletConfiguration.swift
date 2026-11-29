@@ -95,6 +95,8 @@ public struct WalletConfiguration: Sendable {
         public var metadataTrustResolver: (any IssuerMetadataTrustResolver)?
         /// Optional receipt authorities. An empty configured list denies all credential receipts.
         public var receiptAuthorities: [CredentialReceiptAuthority]?
+        /// Issuer-provisioned credential types, service addresses and transfer permissions.
+        public var migrationProfiles: [MigrationCredentialProfile]
 
         /// Runtime attester for issuers requiring holder-key attestation. Supply it again when reopening the wallet.
         public var keyAttestationProvider: (any KeyAttestationProviderResolver)?
@@ -111,12 +113,14 @@ public struct WalletConfiguration: Sendable {
             walletProvider: WalletProviderConfiguration? = nil,
             metadataTrustResolver: (any IssuerMetadataTrustResolver)? = nil,
             receiptAuthorities: [CredentialReceiptAuthority]? = nil,
+            migrationProfiles: [MigrationCredentialProfile] = [],
             keyAttestationProvider: (any KeyAttestationProviderResolver)? = nil
         ) {
             self.attestation = attestation
             self.walletProvider = walletProvider
             self.metadataTrustResolver = metadataTrustResolver
             self.receiptAuthorities = receiptAuthorities
+            self.migrationProfiles = migrationProfiles
             self.keyAttestationProvider = keyAttestationProvider
         }
     }
