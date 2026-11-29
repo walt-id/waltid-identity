@@ -9,6 +9,10 @@ public enum WalletPersistence: Sendable {
     case hostManaged(any HostWalletStore)
 
     /// Creates the standard encrypted-database configuration. Omit all arguments to use a platform-managed key.
+    /// - Parameters:
+    ///   - databaseKeySource: Source of the SQLCipher database key.
+    ///   - credentialStore: Optional application-owned credential store.
+    ///   - didStore: Optional application-owned DID store.
     public init(databaseKeySource: DatabaseKeySource = .managed,
                 credentialStore: (any WalletCredentialStore)? = nil, didStore: (any WalletDidStore)? = nil) {
         self = .builtIn(databaseKeySource: databaseKeySource, credentialStore: credentialStore, didStore: didStore)

@@ -211,12 +211,18 @@ public actor Wallet {
     }
 
     /// Reads credential metadata in identifier order. Pass the last ID to continue the page.
+    /// - Parameters:
+    ///   - afterID: Exclusive credential ID cursor. Pass nil for the first page.
+    ///   - limit: Maximum number of credentials, from 1 through 512.
     public func credentialsPage(afterID: String? = nil, limit: Int = 64) async throws -> [Credential] {
         guard (1...512).contains(limit) else { throw WalletError.invalidInput("The page size must be between 1 and 512") }
         return try await bridge.credentialsPage(afterID: afterID, limit: Int32(limit))
     }
 
     /// Reads transaction JSON in commit order. Use the last transactionIdentifier as the next cursor.
+    /// - Parameters:
+    ///   - afterTransactionID: Exclusive identifier of the last returned transaction.
+    ///   - limit: Maximum number of events, from 1 through 512.
     public func transactionHistoryPage(afterTransactionID: String? = nil, limit: Int = 64) async throws -> [Data] {
         guard (1...512).contains(limit) else { throw WalletError.invalidInput("The page size must be between 1 and 512") }
         return try await bridge.transactionHistoryPage(afterID: afterTransactionID, limit: Int32(limit))

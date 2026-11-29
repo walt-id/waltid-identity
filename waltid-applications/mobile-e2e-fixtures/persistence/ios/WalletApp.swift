@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import WalletSDKShared
 
 @main
@@ -16,7 +17,7 @@ private struct ConsumerView: View {
     var body: some View {
         VStack {
             Text(result).accessibilityIdentifier("result")
-            ForEach(["Receive", "Count", "Present", "Erase"], id: \.self) { operation in
+            ForEach(["Receive", "Count", "Present", "Erase", "Share"], id: \.self) { operation in
                 Button(operation) { Task { await run(operation) } }.disabled(busy)
             }
         }.task {
@@ -46,19 +47,53 @@ private struct ConsumerView: View {
         return endpoint
     }
 
+    private func checkExtension() async throws {
+        let shared = try await Wallet(configuration: SharedWallet.configuration())
+        do {
+            guard case .active = try await shared.signingIdentity.initialize() else { throw ConsumerError.identity }
+            _ = try await shared.setCredentialStatusMaintenance(.enabled)
+            let expected = try await SharedWallet.verification(shared)
+            let receipt = try SharedWallet.receipt()
+            if FileManager.default.fileExists(atPath: receipt.path) { try FileManager.default.removeItem(at: receipt) }
+            guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+                  let parent = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { throw ConsumerError.operation }
+            let picker = UIActivityViewController(activityItems: ["Read the shared synthetic wallet"], applicationActivities: nil)
+            picker.popoverPresentationController?.sourceView = parent.view
+            let completed = await withCheckedContinuation { continuation in
+                picker.completionWithItemsHandler = { _, completed, _, _ in continuation.resume(returning: completed) }
+                parent.present(picker, animated: true)
+            }
+            guard completed && (try? Data(contentsOf: receipt)) == expected else { throw ConsumerError.extensionResult }
+            try FileManager.default.removeItem(at: receipt)
+            try await shared.deleteLocalData()
+        } catch {
+            try? await shared.close()
+            throw error
+        }
+    }
+
     private func run(_ operation: String) async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
         do {
+            #if OPTIONAL_ADAPTERS
+            try checkOptionalProducts()
+            #endif
             let current: Wallet
             if let wallet { current = wallet }
             else {
+                let profiles = operation.hasPrefix("Import") ? try await MigrationRestart.profiles() : []
                 current = try await Wallet(configuration: .init(walletID: "persistence-qa", persistence: storage,
-                    keyAuthorization: .init(policy: .none), registersDigitalCredentials: false))
+                    keyAuthorization: .init(policy: .none), issuance: .init(migrationProfiles: profiles), registersDigitalCredentials: false))
                 wallet = current
             }
             switch operation {
+            case "Share":
+                try await checkExtension()
+                result = "Sharing checked"
+            case "ImportVisit", "ImportOffer", "ImportFinish", "ImportCheck":
+                result = try await MigrationRestart.run(operation, wallet: current)
             #if HOST_STORAGE
             case "Conformance":
                 let directory = FileManager.default.temporaryDirectory.appendingPathComponent("host-conformance", isDirectory: true)
@@ -98,4 +133,4 @@ private struct ConsumerView: View {
     }
 }
 
-private enum ConsumerError: Error { case fixture, identity, issuance, review, presentation, operation }
+private enum ConsumerError: Error { case fixture, identity, issuance, review, presentation, operation, extensionResult }

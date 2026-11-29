@@ -12,6 +12,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("mode", choices=["host", "builtin"])
 parser.add_argument("--simulator", required=True)
 parser.add_argument("--release", type=Path, required=True, help="Output of release-ios.py")
+parser.add_argument("--interop", action="store_true", help="Also resume the Android producer's selected import across three process restarts")
 args = parser.parse_args()
 bundle = "id.walt.persistence.consumer"
 app = args.release / "sim-derived/Build/Products/Release-iphonesimulator/PersistenceConsumer.app"
@@ -36,6 +37,10 @@ steps = [("Erase", "Erased"), ("Receive", "Received 1"), ("Count", "Stored 1"), 
          ("Erase", "Erased"), ("Count", "Stored 0")]
 if args.mode == "host":
     steps.append(("Conformance", "Conformance passed"))
+if args.interop:
+    steps.extend([("ImportVisit", "Import awaiting issuer"), ("ImportOffer", "Import offer linked"),
+                  ("ImportFinish", "Import completed once"), ("ImportCheck", "Two credentials and selected history"),
+                  ("Erase", "Erased")])
 operations = []
 before = counts()
 for operation, expected in steps:
@@ -53,9 +58,10 @@ for operation, expected in steps:
     simulator("stop", bundleId=bundle)
     operations.append({"operation": operation, "result": observed})
 after = counts()
-if after["issued"][len(before["issued"]):] != ["pid"] or after["verified"] != before["verified"] + 1:
+issued = 2 if args.interop else 1
+if after["issued"][len(before["issued"]):] != ["pid"] * issued or after["verified"] != before["verified"] + 1:
     raise RuntimeError("Unexpected issuance or verifier acceptance count")
 (args.release / "journey.json").write_text(json.dumps({
     "simulator": args.simulator, "simulatorExecutableSHA256": hashlib.sha256((app / "PersistenceConsumer").read_bytes()).hexdigest(),
-    "operations": operations, "issued": 1, "acceptedByVerifier": 1
+    "operations": operations, "issued": issued, "acceptedByVerifier": 1, "importResumed": args.interop
 }, indent=2) + "\n")

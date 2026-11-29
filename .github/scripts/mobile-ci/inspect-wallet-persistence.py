@@ -124,8 +124,11 @@ def ios(args):
         binaries[str(dylib.relative_to(apps))] = native_evidence(dylib)
     if args.resolved.is_file():
         pins = [pin["identity"] for pin in json.loads(args.resolved.read_text())["pins"]]
-    elif args.mode == "host" and args.resolution_log and "Resolved source packages:" in args.resolution_log.read_text():
-        pins = []  # Xcode omits Package.resolved when the complete graph has only local packages.
+    elif (args.packages / "workspace-state.json").is_file() and args.resolution_log and "Resolved source packages:" in args.resolution_log.read_text():
+        # Xcode 27 can keep completed consumer resolution solely under the isolated SourcePackages directory.
+        state = json.loads((args.packages / "workspace-state.json").read_text())
+        pins = [item["packageRef"]["identity"] for item in state["object"]["dependencies"]
+                if item["packageRef"]["kind"] != "fileSystem"]
     else:
         raise ValueError("Missing SwiftPM resolution evidence")
     checkouts = args.packages / "checkouts"

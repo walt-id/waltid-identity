@@ -1,6 +1,9 @@
 package id.walt.wallet2.mobile.credentials
 
 import id.walt.wallet2.mobile.digitalcredentials.WalletAppGroupAccess
+import id.walt.wallet2.mobile.IosStorageFence
+import id.walt.wallet2.mobile.WalletStorageInUseException
+import id.walt.wallet2.mobile.withMaintenanceFence
 import id.walt.wallet2.persistence.encryption.IosDatabaseEncryptionKeyProvider
 import id.walt.wallet2.persistence.stores.DriverFactory
 import kotlin.time.Duration
@@ -12,11 +15,19 @@ public suspend fun refreshDueStatusesForExistingWallet(
     crossProcessAccess: WalletAppGroupAccess? = null,
     maxItems: Int = 25,
     budget: Duration = 20.seconds,
-): CredentialStatusMaintenanceResult = runCredentialStatusMaintenance(binding, maxItems, budget, open = { enrolled ->
-    val factory = DriverFactory().apply { crossProcessAccess?.let { useAppGroup(it.appGroupIdentifier) } }
-    if (enrolled.location != factory.existingLocation()) null else {
-        val key = IosDatabaseEncryptionKeyProvider(crossProcessAccess?.keychainAccessGroup)
-            .readExistingKey(enrolled.walletId, enrolled.databaseName)
-        key?.let { factory.openExistingEncryptedDriver(enrolled.databaseName, enrolled.location, it, enrolled.walletId) }
-    }
-})
+): CredentialStatusMaintenanceResult = try {
+    runCredentialStatusMaintenance(binding, maxItems, budget, open = { enrolled ->
+        val factory = DriverFactory().apply { crossProcessAccess?.let { useAppGroup(it.appGroupIdentifier) } }
+        if (enrolled.location != factory.existingLocation()) null else {
+            val key = IosDatabaseEncryptionKeyProvider(crossProcessAccess?.keychainAccessGroup)
+                .readExistingKey(enrolled.walletId, enrolled.databaseName)
+            key?.let {
+                withMaintenanceFence(IosStorageFence.open(crossProcessAccess?.appGroupIdentifier, enrolled.databaseName)) {
+                    factory.openExistingEncryptedDriver(enrolled.databaseName, enrolled.location, it, enrolled.walletId)
+                }
+            }
+        }
+    })
+} catch (_: WalletStorageInUseException) {
+    CredentialStatusMaintenanceResult.Deferred
+}

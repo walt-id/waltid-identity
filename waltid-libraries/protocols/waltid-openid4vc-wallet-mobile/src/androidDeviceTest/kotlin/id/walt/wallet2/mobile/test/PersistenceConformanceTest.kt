@@ -1,6 +1,11 @@
 package id.walt.wallet2.mobile.test
 
 import androidx.test.platform.app.InstrumentationRegistry
+import android.net.Uri
+import android.os.Bundle
+import id.walt.credentials.formats.W3C11
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.persistence.consumer.AndroidHostStore
 import id.walt.wallet2.handlers.AtomicWalletIssuanceSessionCreationStore
@@ -8,6 +13,10 @@ import id.walt.wallet2.handlers.WalletIssuanceSessionRecord
 import id.walt.wallet2.handlers.WalletIssuanceSessionRecordKind
 import id.walt.wallet2.mobile.WalletConfiguration
 import id.walt.wallet2.mobile.WalletFactory
+import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
+import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
+import id.walt.wallet2.stores.inmemory.InMemoryDidStore
 import id.walt.wallet2.mobile.identity.SigningIdentityOperationResult
 import id.walt.wallet2.mobile.identity.WalletKeyAuthorization
 import id.walt.wallet2.mobile.persistence.*
@@ -26,6 +35,52 @@ class PersistenceConformanceTest {
 
     @Test fun sqlCipherWallet() = checkBackend(host = false)
     @Test fun applicationOwnedWallet() = checkBackend(host = true)
+
+    private fun peer(method: String, wallet: String, host: Boolean = false) = requireNotNull(context.contentResolver.call(
+        Uri.parse("content://" + context.packageName + ".storage-peer"), method, wallet, Bundle().apply { putBoolean("host", host) }))
+
+    @Test fun providerDeletionSurvivesTerminationAfterTheDatabaseIsGone() = runBlocking {
+        val id = "interrupted-provider-" + Uuid.random()
+        val pid = peer("interruptKeyDeletion", id).getInt("pid")
+        withTimeout(10_000) { while (File("/proc/$pid").exists()) delay(50) }
+        val factory = WalletFactory(context)
+        assertFailsWith<IllegalStateException> { factory.open(WalletConfiguration(walletId = id)) }
+        val provider = TestDatabaseKey()
+        val wallet = factory.open(WalletConfiguration(walletId = id, persistence = WalletPersistence(DatabaseKeySource.Provided(provider))))
+        assertEquals(listOf("delete", "get"), provider.calls)
+        wallet.deleteLocalData()
+        assertEquals(listOf("delete", "get", "delete"), provider.calls)
+    }
+
+    @Test fun individualAndCombinedOverridesReopenAndKeepTheirBackgroundPolicy() = runBlocking {
+        val factory = WalletFactory(context)
+        val credentials = InMemoryCredentialStore()
+        val dids = InMemoryDidStore()
+        val stored = StoredCredential("external-pid", W3C11(credentialData = Json.parseToJsonElement(
+            """{"@context":["https://www.w3.org/2018/credentials/v1"],"type":["VerifiableCredential"],"issuer":"did:example:fixture","credentialSubject":{"id":"did:example:holder"}}"""
+        ).jsonObject, signature = null, signed = null))
+        for (backend in listOf(WalletPersistence(credentialStore = credentials), WalletPersistence(didStore = dids),
+            WalletPersistence(credentialStore = credentials, didStore = dids))) {
+            val config = WalletConfiguration(walletId = "overrides-" + Uuid.random(), persistence = backend,
+                keyAuthorization = WalletKeyAuthorization(KeyUseAuthorizationPolicy.None))
+            val wallet = factory.open(config)
+            val identity = assertIs<SigningIdentityOperationResult.Active>(wallet.signingIdentity.initialize()).identity
+            backend.credentialStore?.addCredential(stored)
+            if (backend.didStore != null) assertNotNull(dids.getDid(identity.did))
+            val grant = wallet.setCredentialStatusMaintenance(CredentialStatusMaintenancePreference.ENABLED)?.binding
+            assertEquals(backend.credentialStore == null, grant != null)
+            wallet.close()
+            val reopened = factory.open(config)
+            try {
+                assertEquals(identity, assertIs<SigningIdentityOperationResult.Active>(reopened.signingIdentity.initialize()).identity)
+                assertEquals(if (backend.credentialStore == null) emptyList() else listOf(stored.id),
+                    reopened.credentialsPage(limit = 1).map { it.id })
+                assertEquals(grant, reopened.credentialStatusMaintenanceEnrollment()?.binding)
+            } finally { reopened.deleteLocalData() }
+            assertNull(credentials.getCredential(stored.id))
+            assertNull(dids.getDid(identity.did))
+        }
+    }
 
     private fun checkBackend(host: Boolean) = runBlocking {
         val factory = WalletFactory(context)
@@ -51,8 +106,15 @@ class PersistenceConformanceTest {
             return SqlDelightIssuanceSessionStore(WalletPersistenceDatabase(driver).walletPersistenceQueries)
         }
         try {
+            val grant = original.setCredentialStatusMaintenance(CredentialStatusMaintenancePreference.ENABLED)
+            assertEquals(!host, grant?.binding != null)
             val identity = assertIs<SigningIdentityOperationResult.Active>(original.signingIdentity.initialize()).identity
             val unrelated = assertIs<SigningIdentityOperationResult.Active>(other.signingIdentity.initialize()).identity
+            assertNotEquals(android.os.Process.myPid(), peer("hold", config.walletId, host).getInt("pid"))
+            try {
+                assertFailsWith<IllegalStateException> { original.deleteLocalData() }
+                assertEquals(identity, assertIs<SigningIdentityOperationResult.Active>(original.signingIdentity.initialize()).identity)
+            } finally { peer("release", config.walletId, host) }
             val peer = factory.open(config)
             try {
                 assertFailsWith<IllegalStateException> { original.deleteLocalData() }
