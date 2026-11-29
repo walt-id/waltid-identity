@@ -454,7 +454,7 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
         return try outcome.toSwiftIssuanceOutcome()
     }
 
-    private static func successAnyValue(
+    static func successAnyValue(
         _ result: any WalletBridgeResult,
         operation: String
     ) throws -> Any {

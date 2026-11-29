@@ -364,7 +364,7 @@ public actor Wallet {
         self.bridge = bridge
     }
 
-    private let bridge: any WalletCoreBridge
+    let bridge: any WalletCoreBridge
 
 }
 

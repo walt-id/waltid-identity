@@ -993,6 +993,9 @@ class WalletViewModel: ObservableObject {
                         bearerToken: attestationBearerToken,
                         hostHeader: attestationHostHeader
                     ),
+                    migrationProfiles: try ProcessInfo.processInfo.environment["WALLET_MIGRATION_PROFILES"].map {
+                        try JSONDecoder().decode([MigrationCredentialProfile].self, from: Data($0.utf8))
+                    } ?? [],
                     keyAttestationProvider: DemoKeyAttestationProviders()
                 ),
                 presentation: presentation,
@@ -1265,6 +1268,17 @@ class WalletViewModel: ObservableObject {
         isError = false
         statusTab = nil
         statusMessage = WalletStatusText.walletReady
+    }
+
+    func migrationWallet() async throws -> Wallet { try await walletClient.migrationWallet() }
+
+    func reviewMigrationIssuance(_ session: IssuanceSession) {
+        startNewReceiveFlow()
+        selectedTab = .receive
+        issuanceSession = ReviewedIssuanceOffer(id: session.id, offer: session.offer)
+        offerPreview = session.offer
+        issuanceCopyCounts = Dictionary(uniqueKeysWithValues: session.offer.credentials.map { ($0.configurationID, 1) })
+        setSuccess(WalletStatusText.reviewCredentialOffer, tab: .receive)
     }
 
     func previewOffer() {

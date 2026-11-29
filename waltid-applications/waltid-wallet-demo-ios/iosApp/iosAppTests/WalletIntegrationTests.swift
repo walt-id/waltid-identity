@@ -15,6 +15,43 @@ import CryptoKit
 /// These are integration tests (not E2E UI tests) - they test the library directly
 /// without UI automation.
 final class WalletIntegrationTests: XCTestCase {
+    /// Consumes the real Android wallet export and sends a Swift export back to the Android reader.
+    func testMigrationKotlinFileRoundTrip() async throws {
+        guard ProcessInfo.processInfo.environment["WALLET_MIGRATION_INTEROP"] == "1" else {
+            throw XCTSkip("Run the migration fixture and Android producer first")
+        }
+        let base = URL(string: "http://localhost:18740")!
+        func get(_ path: String) async throws -> Data {
+            let (data, response) = try await URLSession.shared.data(from: base.appendingPathComponent(path))
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+            return data
+        }
+        let profiles = try JSONDecoder().decode([MigrationCredentialProfile].self, from: await get("profiles"))
+        let secrets = try JSONDecoder().decode([String: String].self, from: await get("interop"))
+        let password = try XCTUnwrap(secrets["passphrase"])
+        let wallet = try await Wallet(configuration: .init(walletID: "migration-" + UUID().uuidString,
+            issuance: .init(migrationProfiles: profiles)))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        do {
+            try await get("interop/kotlin").write(to: file, options: .atomic)
+            let review = try await wallet.previewMigrationImport(from: file, passphrase: password)
+            XCTAssertEqual(review.items.filter { $0.action == .requestFromIssuer }.count, 2)
+            XCTAssertEqual(review.historyCount, 1)
+            let transferable = try XCTUnwrap(review.items.first { $0.action == .restoreFromFile })
+            let receipt = try await wallet.applyMigrationImport(review, selection: .init(itemIDs: [transferable.id], restoreHistory: true))
+            XCTAssertEqual(receipt.items.filter { $0.disposition == .restored }.count, 1)
+            let export = try await wallet.reviewMigrationExport()
+            XCTAssertEqual(export.items.count, 1)
+            try await wallet.exportMigration(export, includingValuesFor: Set(export.items.map(\.id)), passphrase: password, to: file)
+            var request = URLRequest(url: base.appendingPathComponent("interop/swift"))
+            request.httpMethod = "POST"
+            let (_, response) = try await URLSession.shared.upload(for: request, fromFile: file)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        } catch { try? await wallet.deleteLocalData(); throw error }
+        try await wallet.deleteLocalData()
+    }
+
     func testDemoItbAttestationSignatureKeyNonceAndUnassessedClaims() async throws {
         let resolver = DemoKeyAttestationProviders()
         let selected = try await resolver.resolve(credentialIssuer: DemoKeyAttestationProviders.itbIssuer)

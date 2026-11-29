@@ -19,7 +19,8 @@ excluded_classes=(
   id.walt.crypto2.signum.AndroidInteractiveAuthorizationTest
 )
 # Preserve Enterprise isolation and any caller annotation exclusion.
-"$identity_dir/gradlew" -p "$identity_dir" \
+"${MIGRATION_PYTHON:-python3}" "$identity_dir/waltid-applications/mobile-e2e-fixtures/migration/with-issuer.py" -- \
+  "$identity_dir/gradlew" -p "$identity_dir" \
   :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:connectedAndroidDeviceTest \
   :waltid-libraries:crypto:waltid-crypto2-signum:connectedAndroidDeviceTest \
   "-Pandroid.testInstrumentationRunnerArguments.notAnnotation=id.walt.mobile.test.EnterpriseMobileTest,id.walt.mobile.test.PhysicalDeviceTest${ANDROID_TEST_NOT_ANNOTATION:+,$ANDROID_TEST_NOT_ANNOTATION}" \
@@ -31,4 +32,5 @@ python3 "$script_dir/verify_test_results.py" \
   --require-class id.walt.crypto2.signum.AndroidSignumKeyBackendDeviceTest \
   --reports "$identity_dir/waltid-libraries/crypto/waltid-crypto2-signum/build/outputs/androidTest-results/**/*.xml"
 python3 "$script_dir/verify_test_results.py" \
+  --require-class id.walt.wallet2.mobile.test.WalletMigrationJourneyTest \
   --reports "$identity_dir/waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/build/outputs/androidTest-results/**/*.xml"

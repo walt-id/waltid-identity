@@ -19,6 +19,8 @@ public data class IssuanceConfiguration(
     public val metadataTrustResolver: CredentialIssuerMetadataTrustResolver? = null,
     /** Optional issuer authentication before credential storage and OS indexing. */
     public val receiptTrust: CredentialReceiptTrust? = null,
+    /** Issuer-provisioned legal identities, receipt keys and portability permissions. */
+    public val migrationProfiles: List<id.walt.wallet2.mobile.migration.MigrationCredentialProfile> = emptyList(),
 ) {
     init {
         attestation?.let { requireServiceEndpoint(it.baseUrl, it.attesterPath, it.hostHeader) }

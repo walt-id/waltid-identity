@@ -139,7 +139,9 @@ internal class WalletVisualScenarios(
             platformTheme {
                 WalletDemoTheme {
                     Surface(modifier = Modifier.fillMaxSize()) {
-                        CompositionLocalProvider(LocalCredentialStatusUi provides statusContext, content = body)
+                        CompositionLocalProvider(LocalCredentialStatusUi provides statusContext,
+                            LocalWalletMigration provides { onboarding, _ -> WalletMigrationMenu(onboarding, true, {}, {}) },
+                            content = body)
                     }
                 }
             }
@@ -625,6 +627,11 @@ internal class WalletVisualScenarios(
         onNodeWithTag(WalletUiTestTags.SettingsSigningKey).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.SettingsDigitalCredentialsApi).assertIsDisplayed()
         when (destination) {
+            "migration" -> {
+                onNodeWithTag("wallet.settingsMigration").performClick()
+                onNodeWithTag("wallet.migrationExport").assertIsDisplayed().assertIsEnabled()
+                onNodeWithTag("wallet.migrationImport").assertIsDisplayed().assertIsEnabled()
+            }
             "credential_status", "credential_status_help" -> {
                 onNodeWithTag("settings-credential-status").performClick()
                 if (destination == "credential_status_help") onNodeWithTag("settings-credential-status-how").performClick()

@@ -85,6 +85,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Install the controlled migration issuer for wallet tests
+        if: matrix.phase == 'wallet-mobile'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/migration-issuer"
+          "$RUNNER_TEMP/migration-issuer/bin/pip" install --disable-pip-version-check cryptography pillow
+          echo "MIGRATION_PYTHON=$RUNNER_TEMP/migration-issuer/bin/python" >> "$GITHUB_ENV"
+
       - name: Configure Android device test phase
         id: android-device-phase
         run: ./waltid-identity/.github/scripts/mobile-ci/configure-android-device-phase.sh "${{ matrix.phase }}"

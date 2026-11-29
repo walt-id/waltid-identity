@@ -47,6 +47,10 @@ class MainActivity : FragmentActivity() {
         )
 
         walletConfig = demoWalletConfig().let { config ->
+            if (BuildConfig.DEBUG && BuildConfig.FLAVOR == "preview" && config.migrationProfilesJson?.contains("http://localhost:18740/service/") == true) {
+                // The controlled fixture runs behind adb reverse on this explicit QA variant.
+                System.setProperty("walt.ssrf.allowLoopback", "true")
+            }
             val override = intent.getStringExtra(WALLET_SIGNING_PROTECTION_MODE_EXTRA)
             if (override == null) config else config.copy(
                 signingProtectionMode = WalletDemoSigningProtectionMode.parse(override),
@@ -77,7 +81,7 @@ class MainActivity : FragmentActivity() {
         }
 
         setContent {
-            WalletDemoHost(controller, proximityController, readerTrustSettingsController)
+            WalletDemoHost(controller, proximityController, readerTrustSettingsController, migrationWallet = activityModel.wallet::migrationWallet)
         }
     }
 

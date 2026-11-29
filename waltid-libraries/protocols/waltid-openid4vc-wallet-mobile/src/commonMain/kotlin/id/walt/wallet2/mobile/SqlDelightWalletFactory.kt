@@ -89,7 +89,7 @@ internal suspend fun openEncryptedSqlDelightWallet(
                     deleteDatabase(databaseName)
                     databaseKeyProvider.deleteKey(config.walletId, databaseName)
                 },
-            )
+            ).also { it.recoverMigration() }
         } catch (failure: Throwable) {
             try { driver.close() } catch (closeFailure: Throwable) { failure.addSuppressed(closeFailure) }
             throw failure
@@ -145,6 +145,7 @@ internal fun openSqlDelightWallet(
             if (managedStatus) maintenanceLocation() else null
         },
         credentialStore = credentialStore,
+        migrationStore = id.walt.wallet2.mobile.migration.WalletMigration(queries, credentialStore, config.issuance.migrationProfiles, config.issuance.receiptTrust),
         issuanceSessionStore = issuanceSessionStore,
         runKeyUseAuthorizationPreflight = { keyType, policy ->
             keyStore.preflight(

@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Loopback-only OID4VCI issuer and OID4VP verifier for synthetic wallet migration QA."""
+import argparse
+import hashlib
+import html
+import json
+import secrets
+import sys
+import time
+from pathlib import Path
+from threading import RLock
+from urllib.parse import parse_qs, urlencode, urlsplit
+from http.server import HTTPServer
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "status"))
+from issuer import GRANT, FixtureError, Handler, Issuer, b64, encoded, unb64
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
+
+TYPES = {"pass": "urn:example:migration:visitor", "pid": "urn:eudi:pid:wal1874:test", "badge": "urn:example:migration:staff"}
+
+
+class MigrationIssuer(Issuer):
+    def __init__(self, origin):
+        self.url = origin
+        self.key = ec.generate_private_key(ec.SECP256R1())
+        numbers = self.key.public_key().public_numbers()
+        self.jwk = {"kty": "EC", "crv": "P-256", "x": b64(numbers.x.to_bytes(32)), "y": b64(numbers.y.to_bytes(32))}
+        self.lock = RLock()
+        self.offers, self.tokens, self.nonces, self.presentations = {}, {}, {}, {}
+        self.issued, self.verified = [], []
+        self.interop_password = secrets.token_urlsafe(24)
+        self.documents = {}
+        self.outage, self.values = False, {}
+
+    def profiles(self):
+        return [{"authority": {"type": "sd-jwt-vc", "credentialIssuer": self.url, "signedIssuer": self.url,
+                               "publicJwk": encoded(self.jwk).decode()},
+                 "credentialType": value, "issuerName": "Migration Test Issuer", "identifierScheme": "urn:example:test-issuers",
+                 "identifier": "wal1874", "issuerType": "PIDProvider" if key == "pid" else "NonQEAAProvider",
+                 "supplyPointURL": self.url + "/service/" + key, "permitsValueTransfer": key == "pass"} for key, value in TYPES.items()]
+
+    def metadata(self):
+        configs = {}
+        for name, value in TYPES.items():
+            config = {"format": "dc+sd-jwt", "vct": value, "scope": name, "credential_signing_alg_values_supported": ["ES256"],
+                      "credential_metadata": {"display": [{"name": {"pid": "Test PID", "badge": "Staff badge", "pass": "Visitor pass"}[name]}]}}
+            if name != "pass":
+                config.update(cryptographic_binding_methods_supported=["jwk"], proof_types_supported={"jwt": {"proof_signing_alg_values_supported": ["ES256"]}})
+            configs[name] = config
+        return {"credential_issuer": self.url, "display": [{"name": "Migration Test Issuer", "locale": "en"}],
+                "credential_endpoint": self.url + "/credential", "nonce_endpoint": self.url + "/nonce", "credential_configurations_supported": configs}
+
+    def offer(self, configuration):
+        if configuration not in TYPES:
+            raise FixtureError("unknown_configuration")
+        code = self.remember(self.offers, configuration)
+        value = {"credential_issuer": self.url, "credential_configuration_ids": [configuration], "grants": {GRANT: {"pre-authorized_code": code}}}
+        return {"credentialOffer": "openid-credential-offer://?" + urlencode({"credential_offer": encoded(value).decode()})}
+
+    def credential(self, token, request):
+        config, client_id = self.lookup(self.tokens, token)
+        if request.get("credential_configuration_id") != config:
+            raise FixtureError("unknown_credential_configuration")
+        now = int(time.time())
+        disclosure = b64(encoded([secrets.token_urlsafe(16), "given_name", "Alex"]))
+        payload = {"iss": self.url, "iat": now, "exp": now + 86400, "jti": secrets.token_hex(16), "vct": TYPES[config],
+                   "_sd_alg": "sha-256", "_sd": [b64(hashlib.sha256(disclosure.encode()).digest())]}
+        if config != "pass":
+            proofs = request.get("proofs", {}).get("jwt", [])
+            if len(proofs) != 1:
+                raise FixtureError("invalid_proof")
+            holder, nonce = self.holder(proofs[0], client_id)
+            payload["cnf"] = {"jwk": holder}
+            del self.nonces[nonce]
+        header = {"alg": "ES256", "typ": "dc+sd-jwt"}
+        signing_input = b64(encoded(header)) + "." + b64(encoded(payload))
+        r, s = decode_dss_signature(self.key.sign(signing_input.encode(), ec.ECDSA(hashes.SHA256())))
+        wire = signing_input + "." + b64(r.to_bytes(32) + s.to_bytes(32)) + "~" + disclosure + "~"
+        self.issued.append(config)
+        del self.tokens[token]
+        return {"credentials": [{"credential": wire}]}
+
+    def presentation(self):
+        state = self.remember(self.presentations, True)
+        endpoint = self.url + "/response"
+        query = {"credentials": [{"id": "visitor", "format": "dc+sd-jwt", "meta": {"vct_values": [TYPES["pass"]]},
+                                   "require_cryptographic_holder_binding": False, "claims": [{"path": ["given_name"]}]}]}
+        return {"request": "openid4vp://?" + urlencode({"client_id": "redirect_uri:" + endpoint, "response_uri": endpoint,
+            "response_type": "vp_token", "response_mode": "direct_post", "nonce": secrets.token_urlsafe(24), "state": state,
+            "dcql_query": encoded(query).decode()})}
+
+    def verify(self, fields):
+        state = fields["state"][0]
+        self.lookup(self.presentations, state)
+        wire = json.loads(fields["vp_token"][0])["visitor"][0]
+        jwt, *disclosures = wire.split("~")
+        head, body, signature = jwt.split(".")
+        raw = unb64(signature)
+        self.key.public_key().verify(encode_dss_signature(int.from_bytes(raw[:32]), int.from_bytes(raw[32:])),
+                                     (head + "." + body).encode(), ec.ECDSA(hashes.SHA256()))
+        claims = json.loads(unb64(body))
+        if claims["iss"] != self.url or claims["vct"] != TYPES["pass"] or claims["exp"] < time.time():
+            raise FixtureError("unexpected_credential")
+        if not any(b64(hashlib.sha256(value.encode()).digest()) in claims["_sd"] and
+                   json.loads(unb64(value))[1:] == ["given_name", "Alex"] for value in disclosures if value):
+            raise FixtureError("missing_disclosure")
+        del self.presentations[state]
+        self.verified.append(claims["jti"])
+        return {}
+
+
+class MigrationHandler(Handler):
+    def dispatch(self, method):
+        path = urlsplit(self.path).path
+        fixture = self.server.fixture
+        try:
+            if method == "GET" and path == "/interop":
+                return self.reply({"passphrase": fixture.interop_password})
+            if path in ("/interop/kotlin", "/interop/swift"):
+                if method == "POST":
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < length <= 5_594_456:
+                        raise FixtureError("invalid_test_document")
+                    fixture.documents[path] = self.rfile.read(length)
+                    return self.reply({})
+                if method == "GET" and path in fixture.documents:
+                    return self.reply(fixture.documents[path], content_type="application/octet-stream")
+                return self.reply({"error": "no_document"}, 404)
+            if method == "GET" and path == "/profiles":
+                return self.reply(fixture.profiles())
+            if method == "GET" and path == "/counts":
+                return self.reply({"issued": fixture.issued, "verified": len(fixture.verified)})
+            if method == "GET" and path == "/presentation":
+                return self.reply(fixture.presentation())
+            if method == "GET" and path.startswith(("/offer/", "/service/")):
+                offer = fixture.offer(path.rsplit("/", 1)[1])
+                if path.startswith("/offer/"):
+                    return self.reply(offer)
+                url = html.escape(offer["credentialOffer"], quote=True)
+                page = f'<!doctype html><title>Migration Test Issuer</title><h1>Migration Test Issuer</h1><a href="{url}">Open credential offer</a><p>Copy the offer into the selected wallet issuer request.</p><textarea readonly>{url}</textarea>'
+                return self.reply(page.encode(), content_type="text/html; charset=utf-8")
+            if method == "POST" and path == "/response":
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 65536:
+                    raise FixtureError("invalid_request")
+                return self.reply(fixture.verify(parse_qs(self.rfile.read(length).decode())))
+        except Exception:
+            return self.reply({"error": "invalid_fixture_request"}, 400)
+        super().dispatch(method)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=18740)
+    parser.add_argument("--profiles", required=True, type=Path, help="Output public trust profiles for QA builds")
+    options = parser.parse_args()
+    server = HTTPServer(("127.0.0.1", options.port), MigrationHandler)
+    server.control = False
+    server.fixture = MigrationIssuer(f"http://localhost:{server.server_port}")
+    options.profiles.write_bytes(encoded(server.fixture.profiles()))
+    print(f"Migration fixture ready at {server.fixture.url}", flush=True)
+    server.serve_forever()

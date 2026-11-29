@@ -18,9 +18,16 @@ interface ProximityPresentationBackend {
 /** Mobile demo backend that adds the Wallet SDK proximity capability without transport internals. */
 interface ProximityDemoWallet : DemoWallet, ProximityPresentationBackend
 
+/** Additional wallet capabilities available when the mobile host opens encrypted local storage. */
+interface MobileDemoWallet : ProximityDemoWallet {
+    suspend fun migrationWallet(): id.walt.wallet2.mobile.Wallet
+}
+
 internal class LazyProximityDemoWallet(
-    createWallet: suspend () -> ProximityDemoWallet,
-) : LazyDemoWallet<ProximityDemoWallet>(createWallet), ProximityDemoWallet {
+    createWallet: suspend () -> MobileDemoWallet,
+) : LazyDemoWallet<MobileDemoWallet>(createWallet), MobileDemoWallet {
+    override suspend fun migrationWallet() = wallet().migrationWallet()
+
     override suspend fun proximityPresentationCapabilities(
         configuration: ProximityConfiguration,
     ): ProximityCapabilities =

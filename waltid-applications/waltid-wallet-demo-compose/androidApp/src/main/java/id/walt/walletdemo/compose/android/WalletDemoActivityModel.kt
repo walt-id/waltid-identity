@@ -26,7 +26,7 @@ internal class WalletDemoActivityModel(
 ) : ViewModel() {
     private val applicationContext = context.applicationContext
     private var activityReference = WeakReference(activity)
-    private val wallet = createAndroidDemoWallet(context.applicationContext, config) { activityReference.get() }
+    val wallet = createAndroidDemoWallet(context.applicationContext, config) { activityReference.get() }
     private val sharingSettings = createAndroidDemoSharingSettingsStore(context.applicationContext)
 
     val readerTrustSettingsController = DemoReaderTrustSettingsController(

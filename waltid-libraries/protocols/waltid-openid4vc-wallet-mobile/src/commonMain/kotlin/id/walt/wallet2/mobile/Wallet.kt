@@ -40,6 +40,9 @@ import id.walt.wallet2.handlers.WalletScaPresentationAuthorizer
 import id.walt.wallet2.issuance.CredentialReceiptTrust
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceEnrollment
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
+import id.walt.wallet2.mobile.migration.*
+import kotlinx.io.Source
+import kotlinx.io.Sink
 import id.walt.wallet2.mobile.credentials.CredentialWithStatus
 import id.walt.wallet2.mobile.credentials.StatusMaintenanceEnrollmentStore
 import id.walt.wallet2.mobile.credentials.WalletCredential
@@ -173,6 +176,7 @@ public class Wallet internal constructor(
     private val scaAuthorizer: WalletScaPresentationAuthorizer? = null,
     paymentCredentialIssuers: List<PaymentCredentialIssuer> = emptyList(),
     paymentMetadataHttpClient: HttpClient? = null,
+    private val migrationStore: WalletMigration? = null,
     createSigningIdentityManager: ((WalletLifecycle, suspend () -> Unit) -> SigningIdentityManager)? = null,
 ) {
     /**
@@ -180,6 +184,44 @@ public class Wallet internal constructor(
      */
     public val events: Flow<WalletEvent>
         get() = lifecycle.observe(eventStream.events)
+
+    private val migration: WalletMigration get() = requireNotNull(migrationStore) { "Open this wallet with WalletFactory to migrate data" }
+
+    /** Reviews the wallet inventory before the holder chooses which credential values may leave the wallet. */
+    public suspend fun reviewMigrationExport(): MigrationExportReview = lifecycle.use { migration.reviewExport() }
+
+    /** Writes a TS10 compact JWE to the borrowed sink. The host closes and publishes the document. */
+    public suspend fun exportMigration(review: MigrationExportReview, includeValuesFor: Set<String>, passphrase: CharArray,
+        destination: Sink): Unit = lifecycle.use { migration.export(review, includeValuesFor, passphrase, destination) }
+
+    /** Authenticates the complete document and creates a wallet-owned, single-use review. */
+    public suspend fun previewMigrationImport(source: Source, passphrase: CharArray): MigrationImportReview =
+        lifecycle.use { migration.preview(source, passphrase) }
+
+    /** Commits the selected local contents and queues issuer requests after consent. */
+    public suspend fun applyMigrationImport(review: MigrationImportReview, selection: MigrationImportSelection): MigrationRestore =
+        lifecycle.use {
+            migration.apply(this, review, selection).also {
+                wallet.notifyCredentialStatusInventoryChanged()
+                registration.afterMutation()
+            }
+        }
+
+    /** Reopens durable, unfinished restores after restart. */
+    public suspend fun pendingMigrationRestores(): List<MigrationRestore> = lifecycle.use { migration.pending(this) }
+
+    /** Reviews an actual offer obtained during a selected issuer visit. */
+    public suspend fun submitMigrationOffer(restoreId: String, itemId: String, offer: IssuanceRequest): IssuanceSession =
+        lifecycle.use { migration.submitOffer(this, restoreId, itemId, offer) }
+
+    internal suspend fun nextMigrationReissuance(id: String): MigrationReissuanceStep = lifecycle.use { migration.next(this, id) }
+    internal suspend fun recoverMigration() { migrationStore?.recover() }
+
+    /** Reads retained TS10 transactions from the wallet's encrypted log. */
+    public suspend fun transactionHistory(): List<JsonObject> = lifecycle.use { migration.history() }
+
+    /** Erases retained local and previously imported history. */
+    public suspend fun purgeTransactionHistory(): Unit = lifecycle.use { migration.purgeHistory() }
 
     /** Signing identity creation, backup and restoration; recovery integrations are explicitly configured. */
     public val signingIdentity: SigningIdentityManager
@@ -373,6 +415,7 @@ public class Wallet internal constructor(
 
     /** Closes this instance to new operations and cancels status work without deleting stored data. */
     public suspend fun close(): Unit = lifecycle.close {
+        migrationStore?.close()
         WalletPresentationHandler.closeInstancePreviews(wallet)
         wallet.closeCredentialStatusService()
         proximityCoordinator.shutdown()
@@ -413,7 +456,7 @@ public class Wallet internal constructor(
      * the credential, regardless of whether the platform registry could be updated afterwards.
      */
     public suspend fun deleteCredential(credentialId: String): Boolean = lifecycle.use {
-        val removed = credentialStore.removeCredential(credentialId)
+        val removed = migrationStore?.deleteCredential(credentialId) ?: credentialStore.removeCredential(credentialId)
         wallet.notifyCredentialStatusInventoryChanged()
         registration.afterMutation()
         return@use removed
@@ -753,6 +796,7 @@ public class Wallet internal constructor(
         didStore = didStore,
         credentialStores = listOf(credentialStore),
     ).attachReceiptTrust(receiptTrust).attachIssuanceSessionState(issuanceSessionState).also { created ->
+        migrationStore?.let { created.attachIssuanceSaveValidation(it::verifyIssuance) }
         if (managedCredentialStatus) created.configureCredentialStatusService {
             WalletCredentialStatusService.managed(it, ::managedCredentialStatusTrustPolicy)
         }

@@ -394,6 +394,10 @@ task configures the required `adb reverse` ports while the fixture is running.
 iOS requires Xcode and a matching simulator destination. If no destination is
 provided, the Enterprise Gradle task defaults to `platform=iOS Simulator,name=iPhone 16`.
 
+## Encrypted wallet migration
+
+The [wallet migration fixture](../waltid-applications/mobile-e2e-fixtures/migration/README.md) provides the controlled issuer, verifier, three credential profiles, Android wallet journey and Kotlin/Swift file handoff. The wallet-mobile device lane exercises SQLCipher persistence and checks issuer request order across a wallet restart.
+
 ## API documentation checks
 
 The SDK-facing Kotlin mobile modules use KDoc and Dokka for Kotlin API

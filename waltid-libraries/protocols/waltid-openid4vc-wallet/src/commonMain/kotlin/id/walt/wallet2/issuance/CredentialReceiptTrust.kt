@@ -63,6 +63,12 @@ class CredentialReceiptTrust(authorities: List<CredentialReceiptAuthority>) {
         false
     }
 
+    /** Authenticates the signed credential for this protocol issuer and binds its durable origin. */
+    suspend fun authenticateForStorage(credentialIssuer: String, stored: StoredCredential): StoredCredential {
+        verify(credentialIssuer, stored.credential)
+        return stored.copy(metadata = receiptMetadata(stored.metadata, credentialIssuer))
+    }
+
     internal suspend fun verify(origin: String?, credential: DigitalCredential) {
         try {
             val candidates = pins.filter { it.authority.credentialIssuer == origin }

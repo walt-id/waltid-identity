@@ -1,0 +1,203 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import WalletSDK
+import WalletDemoSharingUI
+
+private struct EncryptedWalletFile: FileDocument {
+    static let readableContentTypes: [UTType] = [.data]
+    let contents: Data
+    init(contents: Data) { self.contents = contents }
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        contents = data
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: contents) }
+}
+
+struct WalletMigrationMenu: View {
+    let onboarding: Bool
+    let onExport: () -> Void
+    let onImport: () -> Void
+
+    var body: some View {
+        if !onboarding { Button("Export wallet data", action: onExport).accessibilityIdentifier("wallet.migrationExport") }
+        Button(onboarding ? "Choose file" : "Import wallet data", action: onImport).accessibilityIdentifier("wallet.migrationImport")
+    }
+}
+
+struct WalletMigrationView: View {
+    @ObservedObject var viewModel: WalletViewModel
+    let onboarding: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var wallet: Wallet?
+    @State private var source: URL?
+    @State private var export: MigrationExportReview?
+    @State private var review: MigrationImportReview?
+    @State private var selected: Set<String> = []
+    @State private var history = false
+    @State private var passphrase = ""
+    @State private var confirmation = ""
+    @State private var encrypted: EncryptedWalletFile?
+    @State private var picking = false
+    @State private var saving = false
+    @State private var busy = false
+    @State private var failed = false
+    @State private var saved = false
+    @State private var restore: MigrationRestore?
+    @State private var pending: [MigrationRestore] = []
+    @State private var step: MigrationReissuanceStep?
+    @State private var offer = ""
+    @State private var operation: Task<Void, Never>?
+
+    var body: some View {
+        Form {
+            if let receipt = restore {
+                Section {
+                    ForEach(receipt.items, id: \.item.id) { entry in
+                        VStack(alignment: .leading) { Text(entry.item.credentialType); Text(label(entry.disposition)).foregroundStyle(.secondary) }
+                    }
+                    nextStep
+                }
+            } else if let export {
+                Section("Include eligible credential values") { choices(export.items, exporting: true) }
+                Section {
+                    Text("Transactions: \(export.historyCount)")
+                    if export.historyStartsAfterUpgrade { Text("History starts after the wallet upgrade.") }
+                }
+                Section {
+                    SecureField("Passphrase", text: $passphrase).textContentType(.newPassword)
+                    SecureField("Confirm passphrase", text: $confirmation).textContentType(.newPassword)
+                    if !confirmation.isEmpty && confirmation != passphrase { Text("Enter the same passphrase in both fields.").foregroundStyle(.red) }
+                    Button("Save encrypted file") { run { try await stage(export) } }
+                        .disabled(passphrase.isEmpty || passphrase != confirmation)
+                }
+            } else if let review {
+                Section { choices(review.items, exporting: false) }
+                Section {
+                    Toggle("Restore transaction history", isOn: $history)
+                    Text("Transactions: \(review.historyCount)")
+                    Button("Restore selection") { run {
+                        guard let wallet else { return }
+                        let receipt = try await wallet.applyMigrationImport(review, selection: .init(itemIDs: selected, restoreHistory: history))
+                        self.review = nil
+                        restore = receipt
+                        step = try await receipt.nextReissuance()
+                    } }.disabled(selected.isEmpty && !history)
+                }
+            } else if let source {
+                Section {
+                    SecureField("Passphrase", text: $passphrase).textContentType(.password)
+                    Button("Unlock file") { run {
+                        guard let wallet else { return }
+                        let access = source.startAccessingSecurityScopedResource()
+                        defer { if access { source.stopAccessingSecurityScopedResource() }; passphrase = "" }
+                        review = try await wallet.previewMigrationImport(from: source, passphrase: passphrase)
+                        self.source = nil
+                    } }.disabled(passphrase.isEmpty)
+                }
+            } else {
+                Section {
+                    WalletMigrationMenu(onboarding: onboarding,
+                        onExport: { run { saved = false; export = try await wallet?.reviewMigrationExport() } },
+                        onImport: { picking = true })
+                    ForEach(pending) { value in
+                        Button("Pending issuer requests") { run { restore = value; step = try await value.nextReissuance() } }
+                    }
+                    if saved { Text("Encrypted file saved") }
+                }
+            }
+            if failed { Section { Text(step == nil ? "Check the passphrase, file and available storage, then try again." :
+                    "Check the issuer service and use its offer for the selected credential.").foregroundStyle(.red) } }
+            if busy { ProgressView() }
+        }
+        .disabled(busy || wallet == nil)
+        .navigationTitle(onboarding ? "Import wallet data" : "Import and export").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { if onboarding { Button("Close") { dismiss() } } } }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
+            do { source = try result.get(); failed = false; selected = []; history = false; saved = false }
+            catch { if !isCancellation(error) { failed = true } }
+        }
+        .fileExporter(isPresented: $saving, document: encrypted, contentType: .data, defaultFilename: "wallet-migration.jwe") { result in
+            encrypted = nil
+            switch result {
+            case .success: saved = true; export = nil; selected = []
+            case .failure(let error): if !isCancellation(error) { failed = true }
+            }
+        }
+        .task {
+            do { let value = try await viewModel.migrationWallet(); wallet = value; pending = try await value.pendingMigrationRestores() }
+            catch { if !isCancellation(error) { failed = true } }
+        }
+        .onDisappear {
+            operation?.cancel(); passphrase = ""; confirmation = ""
+            if let review { Task { await review.discard() } }
+        }
+    }
+
+    @ViewBuilder private var nextStep: some View {
+        switch step {
+        case .visitIssuer(let item, let url):
+            if onboarding { Text("Finish setting up the signing key to request credentials.") }
+            else {
+                Button("Visit issuer") { openURL(url) }
+                TextField("Credential offer from issuer", text: $offer).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Review issuer offer") { run {
+                    guard let wallet, let restore, let url = URL(string: offer) else { throw WalletError.invalidInput("Choose the issuer offer") }
+                    let session = try await wallet.submitMigrationOffer(restoreID: restore.id, itemID: item.id, request: .init(offer: url))
+                    viewModel.reviewMigrationIssuance(session); dismiss()
+                } }.disabled(offer.isEmpty)
+            }
+        case .reviewOffer(let session): Button("Review issuer offer") { viewModel.reviewMigrationIssuance(session); dismiss() }.disabled(onboarding)
+        case .awaitingIssuance: Text("Return to issuance to finish the pending request.")
+        case .unavailable: Text("Unavailable")
+        case .complete: Text("Restore complete")
+        case nil: EmptyView()
+        }
+    }
+
+    private func choices(_ items: [MigrationItem], exporting: Bool) -> some View {
+        ForEach(items) { item in
+            let selectable = item.action != .unavailable && (!exporting || item.action == .restoreFromFile)
+            Toggle(isOn: Binding(get: { selected.contains(item.id) }, set: { yes in
+                if yes { selected.insert(item.id) } else { selected.remove(item.id) }
+            })) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.credentialType)
+                    if let issuer = item.issuer { Text(issuer).font(.subheadline) }
+                    Text(actionLabel(item.action)).font(.footnote).foregroundStyle(.secondary)
+                }
+            }.disabled(!selectable)
+        }
+    }
+
+    private func actionLabel(_ action: MigrationItem.Action) -> LocalizedStringKey {
+        switch action { case .restoreFromFile: "Restore from file"; case .requestFromIssuer: "Request from issuer"; case .unavailable: "Unavailable" }
+    }
+
+    private func label(_ disposition: MigrationItemResult.Disposition) -> LocalizedStringKey {
+        switch disposition { case .restored: "Restored"; case .skipped: "Skipped"; case .pending: "Request from issuer"; case .conflict: "Conflict"; case .reissued: "Reissued" }
+    }
+
+    private func stage(_ review: MigrationExportReview) async throws {
+        guard let wallet else { return }
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: path); passphrase = ""; confirmation = "" }
+        try await wallet.exportMigration(review, includingValuesFor: selected, passphrase: passphrase, to: path)
+        encrypted = EncryptedWalletFile(contents: try Data(contentsOf: path, options: .mappedIfSafe))
+        saving = true
+    }
+
+    private func isCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? CocoaError)?.code == .userCancelled
+    }
+
+    private func run(_ work: @escaping @MainActor () async throws -> Void) {
+        guard !busy else { return }
+        failed = false; busy = true
+        operation = Task { @MainActor in
+            defer { busy = false }
+            do { try await work() } catch { if !isCancellation(error) { failed = true } }
+        }
+    }
+}
