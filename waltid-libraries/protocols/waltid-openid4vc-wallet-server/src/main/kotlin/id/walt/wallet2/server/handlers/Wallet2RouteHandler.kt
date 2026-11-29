@@ -905,9 +905,11 @@ object Wallet2RouteHandler {
                         request { pathParameter<String>("walletId"); body<RejectPresentationByRequestUrlRequest>() }
                         response { HttpStatusCode.OK to { body<WalletPresentResult>() }; HttpStatusCode.ServiceUnavailable to { description = Wallet2OpenApiDocs.REQUEST_TRUST_SOURCE_UNAVAILABLE } }
                     }) {
+                        val wallet = call.resolveOrRespond(resolver, getAccountId) ?: return@post
                         val req = call.receive<RejectPresentationByRequestUrlRequest>()
                         call.respond(
                             WalletPresentationHandler.rejectPresentationByRequestUrl(
+                                wallet = wallet,
                                 request = req,
                                 clientIdTrustConfiguration = clientIdTrustConfiguration,
                             )

@@ -10,4 +10,5 @@ data class RequestObjectAuthentication(
     val algorithm: String,
     /** JOSE key identifier from the authenticated Request Object, when supplied. */
     val keyId: String?,
+    val relyingParty: id.walt.openid4vp.clientidprefix.AuthenticatedRelyingParty? = null,
 )

@@ -93,6 +93,7 @@ kotlin {
             implementation(identityLibs.kotlinx.serialization.json)
             implementation(identityLibs.kotlinx.datetime)
             implementation(identityLibs.kotlincrypto.hash.sha2)
+            implementation(identityLibs.kotlincrypto.macs.hmac.sha2)
             implementation(identityLibs.ktor.client.core)
         }
         commonTest {

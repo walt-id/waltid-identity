@@ -461,6 +461,7 @@ class WalletFactoryTest {
     ): Wallet = openSqlDelightWallet(
         config = config,
         db = database.database,
+        historyKey = ByteArray(32) { 7 },
         keyProvider = provider,
         didService = didService,
         deleteLocalPersistence = {},

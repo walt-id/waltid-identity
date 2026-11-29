@@ -1233,6 +1233,7 @@ object WalletPresentFunctionality2 {
         expectedRequestObjectAudience: String = AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE,
         scaAuthorizer: ScaPresentationAuthorizer?,
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
+        evidence: id.waltid.openid4vp.wallet.presentation.PresentationEvidence? = null,
     ): Result<WalletPresentResult> = walletPresentHandlingWithKey(
         holderKey,
         holderDid,
@@ -1250,6 +1251,7 @@ object WalletPresentFunctionality2 {
         expectedRequestObjectAudience,
         scaAuthorizer,
         credentialHolderKeyResolver,
+        evidence,
     )
 
     suspend fun walletPresentHandling(
@@ -1338,6 +1340,7 @@ object WalletPresentFunctionality2 {
         expectedRequestObjectAudience: String = AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE,
         scaAuthorizer: ScaPresentationAuthorizer?,
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
+        evidence: id.waltid.openid4vp.wallet.presentation.PresentationEvidence? = null,
     ): Result<WalletPresentResult> = walletPresentHandlingWithKey(
         null,
         holderDid,
@@ -1355,6 +1358,7 @@ object WalletPresentFunctionality2 {
         expectedRequestObjectAudience,
         scaAuthorizer,
         credentialHolderKeyResolver,
+        evidence,
     )
 
     private suspend fun walletPresentHandlingWithKey(
@@ -1382,6 +1386,7 @@ object WalletPresentFunctionality2 {
         expectedRequestObjectAudience: String,
         scaAuthorizer: ScaPresentationAuthorizer?,
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
+        evidence: id.waltid.openid4vp.wallet.presentation.PresentationEvidence?,
     ): Result<WalletPresentResult> {
         log.trace { "- Start of Wallet Present Handling -" }
         log.trace { "Wallet presentation will use key $holderKey, and did $holderDid" }
@@ -1501,6 +1506,7 @@ object WalletPresentFunctionality2 {
         requireCurrentPresentationReview()
         // Step 4: Send response.
         if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
+        evidence?.prepared(resolvedRequest, vpToken, credentials)
         val afterVpToken = walletPhaseStart.elapsedNow()
         return sendAuthorizationResponse(
             authorizationRequest,

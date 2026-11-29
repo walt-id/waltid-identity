@@ -43,6 +43,8 @@ import id.walt.wallet2.issuance.CredentialReceiptTrust
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceEnrollment
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
 import id.walt.wallet2.mobile.migration.*
+import id.walt.wallet2.history.*
+import kotlinx.coroutines.sync.withLock
 import kotlinx.io.Source
 import kotlinx.io.Sink
 import id.walt.wallet2.mobile.credentials.CredentialWithStatus
@@ -179,6 +181,7 @@ public class Wallet internal constructor(
     paymentCredentialIssuers: List<PaymentCredentialIssuer> = emptyList(),
     paymentMetadataHttpClient: HttpClient? = null,
     private val migrationStore: WalletMigration? = null,
+    private val receiptKey: (suspend () -> id.walt.crypto2.keys.Key)? = null,
     createSigningIdentityManager: ((WalletLifecycle, suspend () -> Unit) -> SigningIdentityManager)? = null,
 ) {
     /**
@@ -232,6 +235,31 @@ public class Wallet internal constructor(
     /** Returns up to 512 events, in commit order, following the given transaction identifier (exclusive). */
     public suspend fun transactionHistoryPage(afterTransactionId: String? = null, limit: Int = 64): List<JsonObject> =
         lifecycle.use { migration.historyPage(afterTransactionId, limit) }
+    /** Reads one page in newest-recorded order, applying the filter before counting the page. */
+    public suspend fun historyPage(type: String? = null, cursor: String? = null, limit: Int = 50): id.walt.wallet2.history.HistoryPage =
+        lifecycle.use { migration.log.page(type, cursor, limit) }
+
+    /** Opens passive details in this wallet. */
+    public suspend fun historyEntry(id: String): id.walt.wallet2.history.HistoryEntry? = lifecycle.use { migration.log.get(id) }
+
+    /** Deletes the selected local record and its links. Future exports omit the entry. */
+    public suspend fun purgeHistoryEntry(id: String): Boolean = lifecycle.use { migration.log.purge(id) }
+
+    private val reportMutex = kotlinx.coroutines.sync.Mutex()
+
+    /** Checks local integrity before signing. The user chooses the recipient after reviewing the receipt. */
+    public suspend fun prepareHistoryReport(id: String): WalletReceipt = lifecycle.use {
+        reportMutex.withLock {
+            val entry = requireNotNull(migration.log.get(id)) { "History entry unavailable" }
+            require(entry.reportable && entry.provenance != HistoryProvenance.Legacy)
+            val receipt = WalletReceiptSigner.sign(entry, requireNotNull(receiptKey).invoke())
+            check(migration.log.get(id) == entry) { "History changed while preparing the report" }
+            migration.log.record(WalletHistoryEvent(type = "DPAReport",
+                facts = HistoryFacts(HistoryOutcome.Prepared),
+                links = HistoryLinks(relatedId = id)))
+            receipt
+        }
+    }
 
     /** Erases retained local and previously imported history. */
     public suspend fun purgeTransactionHistory(): Unit = lifecycle.use { migration.purgeHistory() }
@@ -835,6 +863,7 @@ public class Wallet internal constructor(
         keyStores = listOf(keyStore),
         didStore = didStore,
         credentialStores = listOf(credentialStore),
+        history = migrationStore?.log,
     ).attachReceiptTrust(receiptTrust).attachIssuanceSessionState(issuanceSessionState).also { created ->
         migrationStore?.let { created.attachIssuanceSaveValidation(it::verifyIssuance) }
         if (managedCredentialStatus) created.configureCredentialStatusService {

@@ -88,6 +88,9 @@ data class Wallet(
      * instead of the first DID in the store.
      */
     val defaultDidId: String? = null,
+
+    /** Records wallet-owned outcomes independently of subscribers to the progress stream. */
+    val history: id.walt.wallet2.history.WalletHistoryWriter? = null,
 ) {
     private val credentialStatusMutex = Mutex()
     private var statusService: WalletCredentialStatusService? = null

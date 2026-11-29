@@ -765,6 +765,7 @@ class SigningIdentityManagerTest {
         fun reopen(signingIdentity: SigningIdentityConfiguration = config.signingIdentity) = openSqlDelightWallet(
             config = config.copy(signingIdentity = signingIdentity),
             db = db,
+            historyKey = ByteArray(32) { 7 },
             keyProvider = native,
             didService = Crypto2DidService,
             deleteLocalPersistence = {},

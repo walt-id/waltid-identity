@@ -1,0 +1,49 @@
+package id.walt.wallet2.history
+
+import id.walt.crypto2.jose.CompactJws
+import id.walt.crypto2.jose.Jwk
+import id.walt.crypto2.jose.JwsAlgorithm
+import id.walt.crypto2.jose.exportPublicJwk
+import id.walt.crypto2.keys.Key
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+
+/** A machine-readable, single-entry report and the public material needed to identify the signing key. */
+@Serializable
+data class WalletReceipt(val jws: String, val verificationKey: JsonObject)
+
+object WalletReceiptSigner {
+    const val MEDIA_TYPE = "wallet-transaction-receipt+jwt"
+
+    suspend fun sign(entry: HistoryEntry, key: Key): WalletReceipt {
+        require(entry.reportable && entry.provenance != HistoryProvenance.Legacy) { "No authenticated reportable entry" }
+        val publicKey = key.exportPublicJwk()
+        val kid = Jwk.sha256Thumbprint(publicKey)
+        val payload = buildJsonObject {
+            put("version", 1)
+            put("transactionIdentifier", entry.id)
+            put("time", requireNotNull(entry.time))
+            put("transactionType", entry.type)
+            put("transactionResult", entry.result)
+            put("provenance", entry.provenance.name)
+            entry.facts?.let { put("evidence", Json.encodeToJsonElement(HistoryFacts.serializer(), it)) }
+        }
+        val compact = CompactJws.sign(payload.toString().encodeToByteArray(), key, JwsAlgorithm.ES256, buildJsonObject {
+            put("typ", MEDIA_TYPE)
+            put("kid", kid)
+        })
+        val publicMembers = Jwk.parse(publicKey).filterKeys { it in setOf("kty", "crv", "x", "y") }
+        return WalletReceipt(compact, JsonObject(publicMembers))
+    }
+
+    /** The recipient supplies a key trusted for the wallet-receipt purpose independently of the envelope. */
+    suspend fun verify(jws: String, trustedKey: Key): JsonObject {
+        val verified = CompactJws.verify(jws, trustedKey, JwsAlgorithm.ES256)
+        val header = CompactJws.decodeUnverified(jws).protectedHeader
+        require(header["typ"] == JsonPrimitive(MEDIA_TYPE) &&
+            header["kid"] == JsonPrimitive(Jwk.sha256Thumbprint(trustedKey.exportPublicJwk())))
+        return Json.parseToJsonElement(verified.payload.decodeToString()).jsonObject.also {
+            require(it["version"] == JsonPrimitive(1))
+        }
+    }
+}

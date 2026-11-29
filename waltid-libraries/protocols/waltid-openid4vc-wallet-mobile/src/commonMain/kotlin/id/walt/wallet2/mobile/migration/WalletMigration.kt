@@ -26,6 +26,7 @@ internal class WalletMigration(
     profiles: List<MigrationCredentialProfile>,
     private val receiptTrust: id.walt.wallet2.issuance.CredentialReceiptTrust?,
 ) {
+    val log get() = storage.log
     private val inventory = MigrationInventory(profiles.toList())
     private val mutex = Mutex()
     private var exporting: Pair<String, Revision>? = null
@@ -104,7 +105,7 @@ internal class WalletMigration(
     }
 
     private suspend fun discard(token: String) = mutex.withLock { if (importing?.token == token) importing = null }
-    fun close() { importing = null; exporting = null }
+    fun close() { importing = null; exporting = null; storage.close() }
 
     suspend fun apply(wallet: Wallet, review: MigrationImportReview, selection: MigrationImportSelection): MigrationRestore =
         withContext(Dispatchers.Default) { mutex.withLock {
@@ -268,13 +269,13 @@ internal class WalletMigration(
 
     suspend fun deleteCredential(id: String): Boolean = mutex.withLock {
         val record = credentials.getCredential(id) ?: return@withLock false
-        val ref = inventory.describe(record).reference ?: return@withLock credentials.removeCredential(id)
+        val ref = inventory.describe(record).reference
         val event = buildJsonObject {
             put("transactionIdentifier", Uuid.random().toString())
             put("time", Clock.System.now().toString())
             put("transactionType", "CredentialDeletion")
             put("transactionResult", "Completed")
-            putJsonObject("credentialDeletion") {
+            if (ref != null) putJsonObject("credentialDeletion") {
                 put("credentialIdentifier", ref.credentialIdentifier)
                 put("credentialIssuerIdentifier", ref.issuerIdentifier)
                 put("credentialIssuerName", ref.issuerName)

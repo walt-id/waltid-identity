@@ -1,0 +1,141 @@
+package id.walt.wallet2.history
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+/** A credential type and a path within it. Mdoc paths start with the namespace. */
+@Serializable
+data class HistoryClaim(val credentialType: String, val path: List<String>) {
+    init {
+        require(credentialType.length in 1..1024 && path.size in 1..32)
+        require(path.all { it.length in 1..256 })
+    }
+}
+
+/** Identity established by the request verifier from the authenticated leaf. */
+@Serializable
+data class HistoryRelyingParty(
+    val legalName: String, val identifier: String, val memberState: String,
+    val certificateSha256: String, val contacts: List<String> = emptyList(),
+)
+
+@Serializable
+enum class HistoryOutcome {
+    Pending, Completed, Declined, Failed, DeliveryUnconfirmed, Prepared, HandoffStarted, Cancelled,
+}
+
+@Serializable
+enum class HistoryReason { UserDeclined, AuthenticationRejected, KeyUnavailable, StorageUnavailable, NetworkUnavailable, IntegrityFailure, Interrupted, DeliveryUnknown }
+
+@Serializable
+enum class HistoryNotification { Unattempted, Unconfirmed, Delivered, PreparedForHost }
+
+/** Values and protocol payloads are deliberately absent. Only producers that observed a stage populate it. */
+@Serializable
+data class HistoryFacts(
+    val outcome: HistoryOutcome,
+    val reason: HistoryReason? = null,
+    val relyingParty: HistoryRelyingParty? = null,
+    val requested: List<HistoryClaim> = emptyList(),
+    val selected: List<HistoryClaim> = emptyList(),
+    val unavoidable: List<HistoryClaim> = emptyList(),
+    val disclosed: List<HistoryClaim> = emptyList(),
+    val constructed: List<HistoryClaim> = emptyList(),
+    val notification: HistoryNotification? = null,
+    val operation: String? = null,
+    val protection: String? = null,
+    val copiesRequested: Int? = null,
+    val copiesSaved: Int? = null,
+) {
+    init {
+        require(copiesRequested == null || copiesRequested >= 0)
+        require(copiesSaved == null || copiesSaved >= 0)
+    }
+}
+
+/** Local references never enter a portable log or a report. */
+@Serializable
+data class HistoryLinks(
+    val credentialIds: List<String> = emptyList(), val pendingId: String? = null,
+    val relatedId: String? = null,
+)
+
+@Serializable
+enum class HistoryProvenance { Wallet, Imported, Legacy }
+
+@Serializable
+data class HistoryEntry(
+    val id: String, val time: String?, val type: String, val result: String,
+    val provenance: HistoryProvenance, val facts: HistoryFacts? = null,
+    val links: HistoryLinks = HistoryLinks(),
+) {
+    val reportable: Boolean get() = type in setOf("Presentation", "W2WPresentation", "PseudonymPresentation")
+}
+
+@Serializable
+data class HistoryPage(val entries: List<HistoryEntry>, val nextCursor: String?)
+
+/** Logical operation identity and observation time survive a retry and a later outcome. */
+data class WalletHistoryEvent(
+    val id: String = Uuid.random().toString(), val time: Instant = Clock.System.now(),
+    val type: String, val facts: HistoryFacts, val links: HistoryLinks = HistoryLinks(),
+) {
+    fun requireUpdateOf(prior: HistoryEntry) {
+        require(prior.provenance == HistoryProvenance.Wallet && prior.type == type && prior.time == time.toString())
+        val previous = requireNotNull(prior.facts)
+        require(previous.outcome in setOf(HistoryOutcome.Pending, HistoryOutcome.Prepared,
+            HistoryOutcome.DeliveryUnconfirmed, HistoryOutcome.HandoffStarted) ||
+            (previous.outcome == HistoryOutcome.Declined && previous.copy(notification = facts.notification) == facts &&
+                previous.notification in setOf(HistoryNotification.Unattempted, HistoryNotification.Unconfirmed))) {
+            "Completed history cannot be replaced"
+        }
+    }
+
+    fun portable(): JsonObject = buildJsonObject {
+        put("transactionIdentifier", id)
+        put("time", time.toString())
+        put("transactionType", type)
+        put("transactionResult", if (facts.outcome == HistoryOutcome.Completed) "Completed" else "NotCompleted")
+        put("walletHistoryVersion", 1)
+        put("walletHistory", Json.encodeToJsonElement(HistoryFacts.serializer(), facts))
+        if (type == "Presentation") put("presentation", buildJsonObject {
+            fun paths(items: List<HistoryClaim>) = kotlinx.serialization.json.buildJsonArray {
+                items.groupBy { it.credentialType }.forEach { (credential, fields) ->
+                    add(buildJsonObject {
+                        put("credentialIdentifier", credential)
+                        put("claims", kotlinx.serialization.json.buildJsonArray {
+                            fields.distinct().forEach { field -> add(JsonPrimitive(field.path.joinToString("/") {
+                                it.replace("~", "~0").replace("/", "~1")
+                            }.let { "/$it" })) }
+                        })
+                    })
+                }
+            }
+            put("listOfClaimsRequested", paths(facts.requested))
+            put("listOfClaimsPresented", paths(facts.disclosed))
+            facts.reason?.let { put("reasonOfNoncompletion", it.name) }
+            facts.relyingParty?.let {
+                put("interactingPartyName", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(it.legalName))))
+            }
+        })
+    }
+}
+
+/** Bound to one authenticated wallet. Updates may only advance a previously retained operation. */
+fun interface WalletHistoryWriter {
+    suspend fun record(event: WalletHistoryEvent)
+}
+
+/** A cursor belongs to its wallet and filter. The next page is empty only when there are no matching entries left. */
+interface WalletHistoryStore : WalletHistoryWriter {
+    suspend fun page(type: String?, cursor: String?, limit: Int): HistoryPage
+    suspend fun get(id: String): HistoryEntry?
+    suspend fun purge(id: String): Boolean
+}

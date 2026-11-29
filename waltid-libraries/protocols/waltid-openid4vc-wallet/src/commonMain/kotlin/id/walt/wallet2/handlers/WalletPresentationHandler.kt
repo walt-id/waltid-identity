@@ -6,6 +6,7 @@ import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.SdJwtCredential
 import id.walt.crypto2.keys.Key as Crypto2Key
 import id.walt.crypto2.keys.KeyUsage
+import id.walt.wallet2.history.*
 import id.walt.dcql.DcqlMatcher
 import id.walt.dcql.RawDcqlCredential
 import id.walt.dcql.RequiredCredentialUnavailableException
@@ -1100,16 +1101,16 @@ object WalletPresentationHandler {
         val detectedError = (preview as? PreviewedPresentation.Invalid)?.error
         val errorCode = detectedError?.code?.code ?: request.errorCode
             ?: WalletPresentFunctionality2.OID4VPErrorCode.ACCESS_DENIED.code
-        PresentationRequestValidator.requireErrorResponseCanBeSent(preview.resolvedAuthorizationRequest)
-        onEvent(WalletSessionEvent.presentation_request_parsed)
-
-        val result = WalletPresentFunctionality2.walletRejectHandling(
-            authorizationRequest = authorizationRequest,
-            error = errorCode,
-            errorDescription = request.errorDescription.takeIf { detectedError == null },
-        )
-
-        return result.emitPresentationOutcome(onEvent)
+        val event = declinedRequest(preview.resolvedAuthorizationRequest)
+        wallet.history?.record(event)
+        return notifyDecline(wallet.history, event, onEvent) {
+            PresentationRequestValidator.requireErrorResponseCanBeSent(preview.resolvedAuthorizationRequest)
+            WalletPresentFunctionality2.walletRejectHandling(
+                authorizationRequest = authorizationRequest,
+                error = errorCode,
+                errorDescription = request.errorDescription.takeIf { detectedError == null },
+            )
+        }
     }
 
     /**
@@ -1123,23 +1124,50 @@ object WalletPresentationHandler {
         expectedRequestObjectAudience: String = AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE,
         unsignedRequestObjectPolicy: AuthorizationRequestResolver.UnsignedRequestObjectPolicy =
             AuthorizationRequestResolver.UnsignedRequestObjectPolicy.ALLOW_UNSIGNED,
+        wallet: Wallet? = null,
     ): WalletPresentResult {
-        val resolvedAuthorizationRequest = resolveAuthorizationRequest(
-            { WalletPresentationFormatRegistry.defaultCapabilities() },
-            request.requestUrl,
-            clientIdTrustConfiguration,
-            expectedRequestObjectAudience,
-            unsignedRequestObjectPolicy,
-        )
-        PresentationRequestValidator.requireErrorResponseCanBeSent(resolvedAuthorizationRequest)
+        val resolved = try {
+            resolveAuthorizationRequest({ WalletPresentationFormatRegistry.defaultCapabilities() }, request.requestUrl,
+                clientIdTrustConfiguration, expectedRequestObjectAudience, unsignedRequestObjectPolicy)
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            wallet?.history?.record(declinedRequest(null))
+            throw error
+        }
+        val event = declinedRequest(resolved)
+        wallet?.history?.record(event)
+        return notifyDecline(wallet?.history, event, onEvent) {
+            PresentationRequestValidator.requireErrorResponseCanBeSent(resolved)
+            WalletPresentFunctionality2.walletRejectHandling(
+                authorizationRequest = resolved.authorizationRequest,
+                error = request.errorCode ?: WalletPresentFunctionality2.OID4VPErrorCode.ACCESS_DENIED.code,
+                errorDescription = request.errorDescription,
+            )
+        }
+    }
+
+    private fun declinedRequest(resolved: ResolvedAuthorizationRequest?) = WalletHistoryEvent(
+        type = "Presentation",
+        facts = HistoryFacts(HistoryOutcome.Declined, HistoryReason.UserDeclined, relyingParty = resolved.historyParty(),
+            requested = resolved?.authorizationRequest?.dcqlQuery.requestedHistoryPaths(),
+            notification = HistoryNotification.Unattempted),
+    )
+
+    private suspend fun notifyDecline(
+        writer: WalletHistoryWriter?, event: WalletHistoryEvent, onEvent: suspend (WalletSessionEvent) -> Unit,
+        notify: suspend () -> Result<WalletPresentResult>,
+    ): WalletPresentResult {
         onEvent(WalletSessionEvent.presentation_request_parsed)
-        val errorCode = request.errorCode
-            ?: WalletPresentFunctionality2.OID4VPErrorCode.ACCESS_DENIED.code
-        val result = WalletPresentFunctionality2.walletRejectHandling(
-            authorizationRequest = resolvedAuthorizationRequest.authorizationRequest,
-            error = errorCode,
-            errorDescription = request.errorDescription,
-        )
+        writer?.record(event.copy(facts = event.facts.copy(notification = HistoryNotification.Unconfirmed)))
+        val result = notify()
+        val outcome = result.getOrNull()
+        val stage = when {
+            outcome?.transmissionSuccess == true -> HistoryNotification.Delivered
+            outcome?.getUrl != null || outcome?.formPostHtml != null -> HistoryNotification.PreparedForHost
+            else -> HistoryNotification.Unconfirmed
+        }
+        if (stage != HistoryNotification.Unconfirmed)
+            writer?.record(event.copy(facts = event.facts.copy(notification = stage)))
         return result.emitPresentationOutcome(onEvent)
     }
 
@@ -1184,7 +1212,10 @@ object WalletPresentationHandler {
         unsignedRequestObjectPolicy: AuthorizationRequestResolver.UnsignedRequestObjectPolicy =
             AuthorizationRequestResolver.UnsignedRequestObjectPolicy.ALLOW_UNSIGNED,
         scaAuthorizer: WalletScaPresentationAuthorizer? = null,
-    ): Result<WalletPresentResult> = memoizedSelection(selectCredentialsForQuery).let { selectOnce ->
+    ): Result<WalletPresentResult> {
+        val evidence = wallet.history?.let { PresentationHistory(it, resolvedAuthorizationRequest) }
+        evidence?.begin()
+        val result = try { memoizedSelection(selectCredentialsForQuery).let { selectOnce ->
         keyMaterial.crypto2Key?.let { crypto2Key ->
             WalletPresentFunctionality2.walletPresentHandling(
                 holderKey = crypto2Key,
@@ -1203,6 +1234,7 @@ object WalletPresentationHandler {
                     authorizer.forKey(crypto2Key)
                 },
                 credentialHolderKeyResolver = wallet.credentialHolderKeyResolver(isolatedCredentialsById, scaAuthorizer),
+                evidence = evidence,
             )
         } ?: WalletPresentFunctionality2.walletPresentHandling(
             holderKey = requireNotNull(keyMaterial.legacyKey) {
@@ -1222,7 +1254,16 @@ object WalletPresentationHandler {
             unsignedRequestObjectPolicy = unsignedRequestObjectPolicy,
             credentialHolderKeyResolver = wallet.credentialHolderKeyResolver(isolatedCredentialsById),
             scaAuthorizer = null,
+            evidence = evidence,
         )
+        } } catch (cancellation: kotlinx.coroutines.CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            evidence?.finish(null)
+            throw failure
+        }
+        evidence?.finish(result.getOrNull())
+        return result
     }
 
     private fun Wallet.credentialHolderKeyResolver(
