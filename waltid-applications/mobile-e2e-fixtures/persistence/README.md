@@ -4,6 +4,8 @@ Use synthetic wallets on a disposable emulator or simulator. The Android release
 
 Set `QA` to this directory's absolute path, `OUT` to a new output directory, and `ANDROID_SERIAL` to the disposable emulator. Use Python with the migration fixture's Cryptography and Pillow dependencies. Run Gradle commands from the Identity repository root.
 
+The [qualification receipt](qualification.json) records the release inputs, downloaded dependencies, distributed and installed binaries, and completed scenarios.
+
 ## Build and inspect
 
 Supply the Gradle distribution named by the repository wrapper, a file containing bundletool's Java classpath and the Android SDK aapt2 executable. A classpath file can contain just the absolute path to the matching bundletool-all JAR. The Apple probes require Xcode, XcodeGen, XcodeBuildMCP and a booted arm64 simulator. The release probes use empty, independent consumer caches and a single staging repository.

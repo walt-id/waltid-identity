@@ -79,7 +79,10 @@ with zipfile.ZipFile(args.apks) as delivered:
     for entry in delivered.infolist():
         if entry.filename.endswith(".apk"):
             with delivered.open(entry) as stream:
-                hashes[hashlib.file_digest(stream, "sha256").hexdigest()] = entry.filename
+                digest = hashlib.sha256()
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+                hashes[digest.hexdigest()] = entry.filename
 installed = {}
 for path in paths:
     digest = command("shell", "sha256sum", path).split()[0]
