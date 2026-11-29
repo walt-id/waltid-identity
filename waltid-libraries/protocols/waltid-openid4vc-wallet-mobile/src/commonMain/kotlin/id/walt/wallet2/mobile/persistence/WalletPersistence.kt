@@ -6,16 +6,25 @@ import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKeyProvider
 
 /** Selects the owner of a wallet's durable state. */
 public sealed interface WalletPersistence {
-    /** Built-in SQLCipher with optional, independently owned credential and DID stores. */
+    /**
+     * Built-in SQLCipher with optional, independently owned stores.
+     * @property databaseKeySource Owner of the database encryption key.
+     * @property credentialStore Host credential override. Null uses the encrypted database.
+     * @property didStore Host DID override. Null uses the encrypted database.
+     */
     public data class BuiltIn(
         public val databaseKeySource: DatabaseKeySource = DatabaseKeySource.Managed,
         public val credentialStore: WalletCredentialStore? = null,
         public val didStore: WalletDidStore? = null,
     ) : WalletPersistence
 
-    /** Every durable SDK record belongs to this host store. Signing keys retain their provider. */
+    /**
+     * All durable records are held by the application. Signing keys retain their provider.
+     * @property store Backend opened for each wallet ID.
+     */
     public class HostManaged internal constructor(public val store: HostWalletStore) : WalletPersistence
 
+    /** Factories for the two storage configurations. */
     public companion object {
         /** Standard SDK defaults and per-store overrides. */
         public operator fun invoke(

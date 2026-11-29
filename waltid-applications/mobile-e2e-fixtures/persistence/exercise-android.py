@@ -27,8 +27,7 @@ def counts():
         return json.load(stream)
 
 def operation(name, expected):
-    command("shell", "am", "force-stop", package)
-    command("shell", "am", "start", "-W", "-n", package + "/.WalletActivity", "--es", "operation", name)
+    command("shell", "am", "start", "-S", "-W", "-n", package + "/.WalletActivity", "--es", "operation", name)
     for _ in range(90):
         pid = subprocess.run([*adb, "shell", "pidof", package], text=True, capture_output=True).stdout.strip()
         if pid:
@@ -41,6 +40,7 @@ def operation(name, expected):
         time.sleep(0.5)
     raise RuntimeError(f"No completion from {name}")
 
+command("shell", "input", "keyevent", "KEYCODE_HOME")
 subprocess.run(["java", "-cp", args.bundletool_classpath.read_text().strip(),
                 "com.android.tools.build.bundletool.BundleToolMain", "install-apks",
                 "--apks=" + str(args.apks.resolve()), "--device-id=" + args.device], check=True)

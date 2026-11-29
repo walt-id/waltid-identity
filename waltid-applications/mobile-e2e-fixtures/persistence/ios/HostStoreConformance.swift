@@ -1,6 +1,14 @@
 import Foundation
 import WalletSDK
 
+private struct RefusingStore: HostWalletStore {
+    let cancelled: Bool
+    func open(walletID: String) async throws -> any HostWalletConnection {
+        if cancelled { throw CancellationError() }
+        throw HostWalletStorageError.locked
+    }
+}
+
 /// Exercises an integrator's async connection using independent handles and a second wallet.
 func checkHostStore(_ store: any HostWalletStore) async throws {
     let id = UUID().uuidString
@@ -52,4 +60,17 @@ func checkHostStore(_ store: any HostWalletStore) async throws {
     try await other.reserveErasure()
     try await other.erase()
     try await other.close()
+    for cancelled in [false, true] {
+        do {
+            _ = try await Wallet(configuration: .init(walletID: UUID().uuidString,
+                persistence: .hostManaged(RefusingStore(cancelled: cancelled)), registersDigitalCredentials: false))
+            try require(false)
+        } catch WalletError.storage(let message) {
+            try require(!cancelled && message.lowercased().contains("locked"))
+        } catch WalletError.cancelled {
+            try require(cancelled)
+        } catch is CancellationError {
+            try require(cancelled)
+        }
+    }
 }

@@ -47,21 +47,42 @@ public interface HostWalletConnection {
     public suspend fun close()
 }
 
-/** Wallet-local record address. Both components are opaque, case-sensitive SDK identifiers. */
+/**
+ * Wallet-local record address with opaque, case-sensitive identifiers.
+ * @property collection SDK-assigned record collection.
+ * @property id Unique address within the collection.
+ */
 public data class WalletRecordKey(public val collection: String, public val id: String)
 
-/** SDK-assigned unique write version and versioned, confidential payload. Preserve both exactly. */
+/**
+ * Preserve both fields exactly across writes and reads.
+ * @property version Unique SDK-assigned write version used for conditional updates.
+ * @property payload Versioned, confidential record encoded by the SDK.
+ */
 public class WalletRecordValue(public val version: String, public val payload: String) {
+    /** Redacts the contents of the stored record. */
     override fun toString(): String = "WalletRecordValue(redacted)"
 }
 
-/** One address and its current value returned by a snapshot read or a page. */
+/**
+ * A record returned by a snapshot read or ordered page.
+ * @property key Address of the stored record.
+ * @property value Contents and version observed in the same snapshot.
+ */
 public class WalletRecord(public val key: WalletRecordKey, public val value: WalletRecordValue)
 
-/** Version required for one record when the transaction commits. Null requires an absent record. */
+/**
+ * Precondition evaluated within the transaction.
+ * @property key Address to check.
+ * @property version Required version, or null to require absence.
+ */
 public class WalletRecordCondition(public val key: WalletRecordKey, public val version: String?)
 
-/** Put [value] at [key], or remove that record when [value] is null. */
+/**
+ * One change in a conditional transaction.
+ * @property key Address to change.
+ * @property value New contents, or null to delete the record.
+ */
 public class WalletRecordChange(public val key: WalletRecordKey, public val value: WalletRecordValue?)
 
 /** Action the integrating app can take when its storage cannot complete a wallet operation. */
@@ -72,7 +93,10 @@ public enum class HostWalletStorageFailure {
     /** Another open connection holds the wallet or its erasure reservation. */ IN_USE,
 }
 
-/** A redacted storage error from a host adapter or the SDK's versioned record reader. */
+/**
+ * A redacted storage error from a host adapter or the SDK's versioned record reader.
+ * @property reason Category the application can use to present recovery options.
+ */
 public class HostWalletStorageException(public val reason: HostWalletStorageFailure, cause: Throwable? = null) :
     IllegalStateException("Host wallet storage: ${reason.name.lowercase()}", cause)
 

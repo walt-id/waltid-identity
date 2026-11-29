@@ -15,9 +15,23 @@ struct HostDiskStore: HostWalletStore {
     }
 }
 
-private enum StoreError: Error {
-    case busy, closed, corrupt, unavailable
-    case sqlite(Int32)
+private enum StoreError {
+    static let busy = HostWalletStorageError.inUse
+    static let closed = HostWalletStorageError.unavailable
+    static let corrupt = HostWalletStorageError.corrupt
+    static var unavailable: HostWalletStorageError {
+        errno == EACCES || errno == EPERM ? .locked : .unavailable
+    }
+
+    static func sqlite(_ code: Int32) -> HostWalletStorageError {
+        switch code & 255 {
+        case SQLITE_CORRUPT, SQLITE_NOTADB: return .corrupt
+        case SQLITE_BUSY, SQLITE_LOCKED: return .inUse
+        case SQLITE_PERM, SQLITE_AUTH: return .locked
+        case SQLITE_CANTOPEN: return unavailable
+        default: return .unavailable
+        }
+    }
 }
 
 /// Each connection is an actor. SQLite coordinates commits across independent actors and processes.

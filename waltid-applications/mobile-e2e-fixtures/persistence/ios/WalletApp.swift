@@ -1,6 +1,6 @@
 import Foundation
 import SwiftUI
-import WalletSDK
+import WalletSDKShared
 
 @main
 struct PersistenceConsumer: App {
@@ -59,6 +59,12 @@ private struct ConsumerView: View {
                 wallet = current
             }
             switch operation {
+            #if HOST_STORAGE
+            case "Conformance":
+                let directory = FileManager.default.temporaryDirectory.appendingPathComponent("host-conformance", isDirectory: true)
+                try await checkHostStore(HostDiskStore(directory: directory))
+                result = "Conformance passed"
+            #endif
             case "Receive":
                 guard case .active = try await current.signingIdentity.initialize() else { throw ConsumerError.identity }
                 let offer = try await fixture("/offer/pid", key: "credentialOffer")

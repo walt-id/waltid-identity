@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Drive a release Swift app across real process restarts on a disposable iOS simulator."""
+import argparse
+import hashlib
+import json
+import subprocess
+import time
+from pathlib import Path
+from urllib.request import urlopen
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("mode", choices=["host", "builtin"])
+parser.add_argument("--simulator", required=True)
+parser.add_argument("--release", type=Path, required=True, help="Output of release-ios.py")
+args = parser.parse_args()
+bundle = "id.walt.persistence.consumer"
+app = args.release / "sim-derived/Build/Products/Release-iphonesimulator/PersistenceConsumer.app"
+
+
+def simulator(action, **options):
+    options["simulatorId"] = args.simulator
+    subprocess.run(["xcodebuildmcp", "simulator", action, "--json", json.dumps(options)], check=True,
+                   stdout=subprocess.DEVNULL)
+
+
+def counts():
+    with urlopen("http://localhost:18760/counts", timeout=5) as response:
+        return json.load(response)
+
+
+simulator("install", appPath=str(app.resolve()))
+data = subprocess.check_output(["xcrun", "simctl", "get_app_container", args.simulator, bundle, "data"],
+                               text=True).strip()
+receipt = Path(data) / "Library/Caches/persistence-result"
+steps = [("Erase", "Erased"), ("Receive", "Received 1"), ("Count", "Stored 1"), ("Present", "Presented"),
+         ("Erase", "Erased"), ("Count", "Stored 0")]
+if args.mode == "host":
+    steps.append(("Conformance", "Conformance passed"))
+operations = []
+before = counts()
+for operation, expected in steps:
+    receipt.unlink(missing_ok=True)
+    simulator("launch-app", bundleId=bundle, launchArgs=["--wallet-operation", operation])
+    for attempt in range(120):
+        if receipt.is_file():
+            observed = receipt.read_text().strip()
+            if observed != expected:
+                raise RuntimeError(f"{operation}: {observed}")
+            break
+        time.sleep(0.5)
+    else:
+        raise RuntimeError(f"No completion from {operation}")
+    simulator("stop", bundleId=bundle)
+    operations.append({"operation": operation, "result": observed})
+after = counts()
+if after["issued"][len(before["issued"]):] != ["pid"] or after["verified"] != before["verified"] + 1:
+    raise RuntimeError("Unexpected issuance or verifier acceptance count")
+(args.release / "journey.json").write_text(json.dumps({
+    "simulator": args.simulator, "simulatorExecutableSHA256": hashlib.sha256((app / "PersistenceConsumer").read_bytes()).hexdigest(),
+    "operations": operations, "issued": 1, "acceptedByVerifier": 1
+}, indent=2) + "\n")
