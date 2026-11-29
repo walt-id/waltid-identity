@@ -67,8 +67,12 @@ struct WalletMigrationView: View {
                     if export.historyStartsAfterUpgrade { Text("History starts after the wallet upgrade.") }
                 }
                 Section {
-                    SecureField("Passphrase", text: $passphrase).textContentType(.newPassword)
-                    SecureField("Confirm passphrase", text: $confirmation).textContentType(.newPassword)
+                    SecureField("Passphrase", text: $passphrase)
+                        .textContentType(.newPassword).frame(minHeight: 44)
+                        .accessibilityLabel("Passphrase").accessibilityIdentifier("wallet.migrationPassword")
+                    SecureField("Confirm passphrase", text: $confirmation)
+                        .textContentType(.newPassword).frame(minHeight: 44)
+                        .accessibilityLabel("Confirm passphrase").accessibilityIdentifier("wallet.migrationConfirmation")
                     if !confirmation.isEmpty && confirmation != passphrase { Text("Enter the same passphrase in both fields.").foregroundStyle(.red) }
                     Button("Save encrypted file") { run { try await stage(export) } }
                         .disabled(passphrase.isEmpty || passphrase != confirmation)
@@ -88,7 +92,9 @@ struct WalletMigrationView: View {
                 }
             } else if let source {
                 Section {
-                    SecureField("Passphrase", text: $passphrase).textContentType(.password).accessibilityIdentifier("wallet.migrationPassword")
+                    SecureField("Passphrase", text: $passphrase)
+                        .textContentType(.password).frame(minHeight: 44)
+                        .accessibilityLabel("Passphrase").accessibilityIdentifier("wallet.migrationPassword")
                     Button("Unlock file") { run {
                         guard let wallet else { return }
                         let access = source.startAccessingSecurityScopedResource()

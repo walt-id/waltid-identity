@@ -150,7 +150,7 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
                 } else {
                     MigrationPassword(passphrase, { passphrase = it }, stringResource(Res.string.migration_pass))
                     MigrationPassword(confirmation, { confirmation = it }, stringResource(Res.string.migration_confirm),
-                        confirmation.isNotEmpty() && confirmation != passphrase)
+                        confirmation.isNotEmpty() && confirmation != passphrase, tag = "wallet.migrationConfirmation")
                     WalletActions(primary = WalletAction(stringResource(Res.string.migration_save), { runAction {
                         val buffer = Buffer()
                         val chars = passphrase.toCharArray()
@@ -196,8 +196,11 @@ internal fun WalletMigrationMenu(onboarding: Boolean, enabled: Boolean, onExport
         Modifier.testTag("wallet.migrationImport"), enabled = enabled)
 }
 
-@Composable private fun MigrationPassword(value: String, update: (String) -> Unit, label: String, mismatch: Boolean = false) {
-    OutlinedTextField(value, update, Modifier.testTag("wallet.migrationPassword").fillMaxWidth(), label = { Text(label) }, singleLine = true,
+@Composable private fun MigrationPassword(
+    value: String, update: (String) -> Unit, label: String,
+    mismatch: Boolean = false, tag: String = "wallet.migrationPassword",
+) {
+    OutlinedTextField(value, update, Modifier.testTag(tag).fillMaxWidth(), label = { Text(label) }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(), isError = mismatch,
         supportingText = if (mismatch) ({ Text(stringResource(Res.string.migration_mismatch)) }) else null,
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password))
