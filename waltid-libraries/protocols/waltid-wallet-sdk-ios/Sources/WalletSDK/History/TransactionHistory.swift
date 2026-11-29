@@ -15,12 +15,17 @@ public struct WalletHistoryFacts: Codable, Sendable {
     public let reason, notification, operation, protection: String?
     public let relyingParty: WalletHistoryParty?
     public let requested, selected, unavoidable, disclosed, constructed: [WalletHistoryClaim]
+    public let issuer: String?
+    public let issuerMetadataSigned: Bool?
+    public let offered: [String]
+    public let selectedCopies: [String: Int]
     public let copiesRequested, copiesSaved: Int?
 }
 
 public struct WalletHistoryLinks: Codable, Sendable {
     public let credentialIds: [String]
     public let pendingId, relatedId: String?
+    public let pendingIds: [String]
 }
 
 public struct WalletHistoryEntry: Codable, Sendable, Identifiable {
@@ -47,6 +52,7 @@ public struct WalletHistoryDetail: Decodable, Sendable {
 }
 
 public struct WalletTransactionReceipt: Codable, Sendable {
+    public let reportId: String?
     public let jws: String
     public let verificationKey: [String: String]
 }
@@ -55,6 +61,7 @@ protocol HistoryCore: Sendable {
     func readHistory(type: String?, cursor: String?, limit: Int32) async throws -> WalletHistoryPage
     func readEntry(id: String) async throws -> WalletHistoryDetail?
     func purgeEntry(id: String) async throws -> Bool
+    func reportHandoff(id: String, cancelled: Bool) async throws
     func prepareReceipt(id: String) async throws -> WalletTransactionReceipt
 }
 
@@ -73,5 +80,6 @@ public extension Wallet {
 
     func historyEntry(id: String) async throws -> WalletHistoryDetail? { try await history.readEntry(id: id) }
     func purgeHistoryEntry(id: String) async throws -> Bool { try await history.purgeEntry(id: id) }
+    func recordReportHandoff(reportID: String, cancelled: Bool) async throws { try await history.reportHandoff(id: reportID, cancelled: cancelled) }
     func prepareHistoryReport(id: String) async throws -> WalletTransactionReceipt { try await history.prepareReceipt(id: id) }
 }

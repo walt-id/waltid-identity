@@ -8,6 +8,7 @@ struct CredentialsTabView: View {
     @Binding var selectedDetailsID: String?
     let cards: [CredentialCardItem]
     let onOpenSettings: () -> Void
+    var onOpenHistory: (() -> Void)? = nil
     var onScan: (() -> Void)? = nil
     var onShareNearby: (() -> Void)? = nil
     var nearbyPreparing = false
@@ -130,6 +131,11 @@ struct CredentialsTabView: View {
                                 Button(action: onScan) { WalletToolbarIcon("qrcode.viewfinder") }
                                     .accessibilityLabel("Scan or paste a link")
                                     .accessibilityIdentifier("wallet.scanButton")
+                            }
+                            if let onOpenHistory {
+                                Button(action: onOpenHistory) { WalletToolbarIcon("clock.arrow.circlepath") }
+                                    .accessibilityLabel("Transaction history")
+                                    .accessibilityIdentifier("wallet.transactionHistory")
                             }
                             Button(action: onOpenSettings) {
                                 WalletToolbarIcon("gearshape")

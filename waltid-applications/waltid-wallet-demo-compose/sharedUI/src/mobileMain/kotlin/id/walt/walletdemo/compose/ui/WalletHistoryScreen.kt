@@ -1,0 +1,205 @@
+package id.walt.walletdemo.compose.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import id.walt.wallet2.history.*
+import id.walt.wallet2.mobile.Wallet
+import id.walt.walletdemo.compose.logic.WalletDemoCredential
+import id.walt.walletdemo.compose.logic.toCredentialDetails
+import id.walt.walletdemo.compose.ui.components.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@Composable
+internal expect fun rememberReceiptShare(): (String, onCancel: () -> Unit) -> Unit
+
+@Composable
+internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<WalletDemoCredential>, close: () -> Unit) {
+    var wallet by remember { mutableStateOf<Wallet?>(null) }
+    var type by rememberSaveable { mutableStateOf<String?>(null) }
+    var loaded by rememberSaveable(type) { mutableIntStateOf(1) }
+    var refresh by remember { mutableIntStateOf(0) }
+    var rows by remember(type) { mutableStateOf(emptyList<HistoryEntry>()) }
+    var next by remember(type) { mutableStateOf<String?>(null) }
+    var route by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var entry by remember { mutableStateOf<HistoryEntry?>(null) }
+    var receipt by remember { mutableStateOf<WalletReceipt?>(null) }
+    var pending by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var confirmPurge by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var filters by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val pages = rememberSaveableStateHolder()
+    val share = rememberReceiptShare()
+    val selected = route.lastOrNull { it.startsWith("event:") }?.removePrefix("event:")
+    val visible = route.lastOrNull()
+    fun back() {
+        if (route.isEmpty()) close() else { route = route.dropLast(1); receipt = null }
+    }
+    fun push(target: String) { if (target !in route) { route = route + target; error = null } }
+    fun action(block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try { block() } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error = "The wallet could not complete this action." }
+            finally { busy = false }
+        }
+    }
+    LaunchedEffect(Unit) {
+        try { wallet = open() } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { error = "Unlock this wallet to read its history." }
+    }
+    LaunchedEffect(wallet, type, refresh) {
+        val current = wallet ?: return@LaunchedEffect
+        try {
+            var cursor: String? = null
+            val entries = mutableListOf<HistoryEntry>()
+            for (i in 0 until loaded) {
+                val page = current.historyPage(type, cursor, 32)
+                entries += page.entries
+                cursor = page.nextCursor
+                if (cursor == null) break
+            }
+            rows = entries
+            next = cursor
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { error = "Transaction history is unavailable." }
+    }
+    LaunchedEffect(wallet, route, credentials) {
+        val current = wallet ?: return@LaunchedEffect
+        entry = null
+        pending = null
+        if (selected == null) return@LaunchedEffect
+        try {
+            val retained = current.historyEntry(selected)
+            if (retained == null) {
+                route = route.take(route.indexOf("event:" + selected))
+                error = "Transaction no longer available."
+                refresh++
+                return@LaunchedEffect
+            }
+            entry = retained
+            if (visible?.startsWith("card:") == true || visible?.startsWith("technical:") == true) {
+                val id = visible.substringAfter(':')
+                if (id !in retained.links.credentialIds || credentials.none { it.id == id }) {
+                    route = route.take(route.lastIndexOf("event:" + selected) + 1)
+                    error = "Original credential unavailable"
+                }
+            } else if (visible?.startsWith("pending:") == true) {
+                val id = visible.substringAfter(':')
+                val item = current.listDeferredIssuance().firstOrNull { it.id == id && id == retained.links.pendingId }
+                if (item == null) { back(); error = "Pending issuance no longer available." }
+                else pending = listOfNotNull(item.credentialConfigurationId, item.status.name).joinToString(" · ")
+            } else if (visible == "receipt" && receipt == null) back()
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { error = "Transaction details are unavailable." }
+    }
+    SystemBackHandler(route.isEmpty()) { back() }
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        WalletScreenHeader("Transaction history", leading = { WalletHeaderButton(close) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to wallet")
+        } })
+        Box {
+            TextButton({ filters = true }) { Text(type ?: "All transactions") }
+            DropdownMenu(filters, { filters = false }) {
+                (listOf<String?>(null, "Presentation", "CredentialIssuance", "CredentialReissuance", "CredentialDeletion",
+                    "DPAReport", "KeyLifecycle", "StatusListSync", "SecurityException") + rows.map { it.type }).distinct().forEach { filter ->
+                    DropdownMenuItem({ Text(filter ?: "All transactions") }, { type = filter; filters = false })
+                }
+            }
+        }
+        if (route.isEmpty()) error?.let { Text(it, Modifier.padding(16.dp)) }
+        LazyColumn(state = listState, contentPadding = PaddingValues(16.dp)) {
+            if (rows.isEmpty()) item { Text(if (wallet == null) "Opening history…" else "No transactions") }
+            items(rows, key = { it.id }) { item ->
+                WalletNavigationRow(item.details().title, { push("event:" + item.id) },
+                    Modifier.testTag("history.row." + item.id), listOfNotNull(item.time, item.facts?.outcome?.name ?: item.result).joinToString(" · "))
+            }
+            if (next != null) item { TextButton({ action {
+                val page = requireNotNull(wallet).historyPage(type, requireNotNull(next), 32)
+                rows = rows + page.entries
+                next = page.nextCursor
+                loaded++
+            } }, enabled = !busy) { Text("Load more") } }
+        }
+    }
+    if (visible != null) WalletReviewHost(!busy, { route = emptyList(); receipt = null }) {
+        SystemBackHandler(true) { if (!busy) back() }
+        pages.SaveableStateProvider(visible) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton({ back() }, enabled = !busy) { Text("Back") }
+                error?.let { Text(it) }
+                val item = entry
+                when {
+                    visible == "receipt" -> receipt?.let { signed ->
+                        Text("Review signed receipt", style = MaterialTheme.typography.titleLarge)
+                        item?.details()?.rows?.forEach { ListItem({ Text(it.label) }, supportingContent = { Text(it.value) }) }
+                        TextButton({ action {
+                            val id = requireNotNull(signed.reportId)
+                            val current = requireNotNull(wallet)
+                            current.recordReportHandoff(id, false)
+                            share(signed.jws) { scope.launch { current.recordReportHandoff(id, true) } }
+                        } }, enabled = !busy) { Text("Share signed receipt") }
+                    }
+                    visible.startsWith("card:") || visible.startsWith("technical:") -> {
+                        val id = visible.substringAfter(':')
+                        val card = credentials.firstOrNull { it.id == id }
+                        if (card != null && item?.links?.credentialIds?.contains(id) == true) {
+                            val details = remember(card) { card.toCredentialDetails() }
+                            if (visible.startsWith("technical:")) CredentialTechnicalInformation(details)
+                            else CredentialDetailsBody(details, { push("technical:" + id) })
+                        }
+                    }
+                    visible.startsWith("pending:") -> pending?.let {
+                        Text("Pending issuance", style = MaterialTheme.typography.titleLarge)
+                        Text(it)
+                    }
+                    item != null -> {
+                        val detail = item.details()
+                        Text(detail.title, style = MaterialTheme.typography.titleLarge)
+                        WalletSection { detail.rows.forEach { fact -> ListItem({ Text(fact.label) }, supportingContent = { Text(fact.value) }) } }
+                        item.links.credentialIds.forEach { id ->
+                            if (credentials.any { it.id == id }) WalletNavigationRow("View current credential", { push("card:" + id) })
+                            else Text("Original credential unavailable")
+                        }
+                        item.links.pendingId?.let { id -> WalletNavigationRow("View pending issuance", { push("pending:" + id) }) }
+                        item.links.relatedId?.takeIf { "event:" + it !in route }?.let { id ->
+                            WalletNavigationRow("View related transaction", { push("event:" + id) })
+                        }
+                        if (detail.reportable) TextButton({ action {
+                            receipt = requireNotNull(wallet).prepareHistoryReport(item.id)
+                            push("receipt")
+                            refresh++
+                        } }, enabled = !busy) { Text("Report this request") }
+                        TextButton({ confirmPurge = true }, enabled = !busy) { Text("Delete entry", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+        }
+    }
+    if (confirmPurge) AlertDialog(onDismissRequest = { confirmPurge = false }, title = { Text("Delete this entry?") },
+        text = { Text("This removes the entry from this wallet’s history and future exports.") },
+        confirmButton = { TextButton({ confirmPurge = false; action {
+            requireNotNull(wallet).purgeHistoryEntry(requireNotNull(selected))
+            route = route.take(route.lastIndexOf("event:" + selected))
+            refresh++
+        } }) { Text("Delete entry") } },
+        dismissButton = { TextButton({ confirmPurge = false }) { Text("Cancel") } })
+}

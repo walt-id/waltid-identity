@@ -541,7 +541,14 @@ object WalletPresentationHandler {
         resolveAuthorizationRequest: suspend (Url) -> ResolvedAuthorizationRequest,
     ): PreviewPresentationResult {
         onEvent(WalletSessionEvent.presentation_request_parsed)
-        val resolvedAuthorizationRequest = resolveAuthorizationRequest(request.requestUrl)
+        val resolvedAuthorizationRequest = try { resolveAuthorizationRequest(request.requestUrl) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
+            val attempt = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(HistoryOutcome.Failed,
+                HistoryReason.RequestNotVerified))
+            wallet.history?.record(attempt)
+            throw e
+        }
         val authorizationRequest = resolvedAuthorizationRequest.authorizationRequest
         val validation = PresentationRequestValidator.validate(
             resolvedRequest = resolvedAuthorizationRequest,
@@ -1126,15 +1133,11 @@ object WalletPresentationHandler {
             AuthorizationRequestResolver.UnsignedRequestObjectPolicy.ALLOW_UNSIGNED,
         wallet: Wallet? = null,
     ): WalletPresentResult {
-        val resolved = try {
-            resolveAuthorizationRequest({ WalletPresentationFormatRegistry.defaultCapabilities() }, request.requestUrl,
-                clientIdTrustConfiguration, expectedRequestObjectAudience, unsignedRequestObjectPolicy)
-        } catch (error: Exception) {
-            if (error is kotlinx.coroutines.CancellationException) throw error
-            wallet?.history?.record(declinedRequest(null))
-            throw error
-        }
-        val event = declinedRequest(resolved)
+        val initial = declinedRequest(null)
+        wallet?.history?.record(initial)
+        val resolved = resolveAuthorizationRequest({ WalletPresentationFormatRegistry.defaultCapabilities() }, request.requestUrl,
+            clientIdTrustConfiguration, expectedRequestObjectAudience, unsignedRequestObjectPolicy)
+        val event = initial.copy(facts = declinedRequest(resolved).facts)
         wallet?.history?.record(event)
         return notifyDecline(wallet?.history, event, onEvent) {
             PresentationRequestValidator.requireErrorResponseCanBeSent(resolved)

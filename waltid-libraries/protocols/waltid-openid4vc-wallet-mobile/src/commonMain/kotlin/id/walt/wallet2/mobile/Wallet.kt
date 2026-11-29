@@ -235,15 +235,17 @@ public class Wallet internal constructor(
     /** Returns up to 512 events, in commit order, following the given transaction identifier (exclusive). */
     public suspend fun transactionHistoryPage(afterTransactionId: String? = null, limit: Int = 64): List<JsonObject> =
         lifecycle.use { migration.historyPage(afterTransactionId, limit) }
+    internal val retainedHistory: id.walt.wallet2.history.WalletHistoryStore get() = migration.log
+
     /** Reads one page in newest-recorded order, applying the filter before counting the page. */
     public suspend fun historyPage(type: String? = null, cursor: String? = null, limit: Int = 50): id.walt.wallet2.history.HistoryPage =
-        lifecycle.use { migration.log.page(type, cursor, limit) }
+        lifecycle.use { retainedHistory.page(type, cursor, limit) }
 
     /** Opens passive details in this wallet. */
-    public suspend fun historyEntry(id: String): id.walt.wallet2.history.HistoryEntry? = lifecycle.use { migration.log.get(id) }
+    public suspend fun historyEntry(id: String): id.walt.wallet2.history.HistoryEntry? = lifecycle.use { retainedHistory.get(id) }
 
     /** Deletes the selected local record and its links. Future exports omit the entry. */
-    public suspend fun purgeHistoryEntry(id: String): Boolean = lifecycle.use { migration.log.purge(id) }
+    public suspend fun purgeHistoryEntry(id: String): Boolean = lifecycle.use { retainedHistory.purge(id) }
 
     private val reportMutex = kotlinx.coroutines.sync.Mutex()
 
@@ -254,10 +256,24 @@ public class Wallet internal constructor(
             require(entry.reportable && entry.provenance != HistoryProvenance.Legacy)
             val receipt = WalletReceiptSigner.sign(entry, requireNotNull(receiptKey).invoke())
             check(migration.log.get(id) == entry) { "History changed while preparing the report" }
-            migration.log.record(WalletHistoryEvent(type = "DPAReport",
-                facts = HistoryFacts(HistoryOutcome.Prepared),
-                links = HistoryLinks(relatedId = id)))
-            receipt
+            val report = WalletHistoryEvent(type = "DPAReport", facts = HistoryFacts(HistoryOutcome.Prepared),
+                links = HistoryLinks(relatedId = id))
+            migration.log.record(report)
+            receipt.copy(reportId = report.id)
+        }
+    }
+
+    /** Records an explicitly initiated OS handoff or an observed cancellation. Neither establishes DPA delivery. */
+    public suspend fun recordReportHandoff(reportId: String, cancelled: Boolean): Unit = lifecycle.use {
+        reportMutex.withLock {
+            val current = requireNotNull(migration.log.get(reportId))
+            require(current.type == "DPAReport" && current.provenance == id.walt.wallet2.history.HistoryProvenance.Wallet)
+            val facts = requireNotNull(current.facts)
+            val outcome = if (cancelled) HistoryOutcome.Cancelled else HistoryOutcome.HandoffStarted
+            if (facts.outcome == outcome) return@withLock
+            require(facts.outcome == HistoryOutcome.Prepared || (cancelled && facts.outcome == HistoryOutcome.HandoffStarted))
+            migration.log.record(WalletHistoryEvent(current.id, kotlin.time.Instant.parse(requireNotNull(current.time)),
+                current.type, facts.copy(outcome = outcome), current.links))
         }
     }
 

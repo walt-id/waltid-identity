@@ -32,7 +32,7 @@ enum class HistoryOutcome {
 }
 
 @Serializable
-enum class HistoryReason { UserDeclined, AuthenticationRejected, KeyUnavailable, StorageUnavailable, NetworkUnavailable, IntegrityFailure, Interrupted, DeliveryUnknown }
+enum class HistoryReason { UserDeclined, RequestNotVerified, AuthenticationRejected, KeyUnavailable, StorageUnavailable, NetworkUnavailable, PendingIssuance, ProtocolFailure, IntegrityFailure, Interrupted, DeliveryUnknown }
 
 @Serializable
 enum class HistoryNotification { Unattempted, Unconfirmed, Delivered, PreparedForHost }
@@ -51,6 +51,10 @@ data class HistoryFacts(
     val notification: HistoryNotification? = null,
     val operation: String? = null,
     val protection: String? = null,
+    val issuer: String? = null,
+    val issuerMetadataSigned: Boolean? = null,
+    val offered: List<String> = emptyList(),
+    val selectedCopies: Map<String, Int> = emptyMap(),
     val copiesRequested: Int? = null,
     val copiesSaved: Int? = null,
 ) {
@@ -64,7 +68,7 @@ data class HistoryFacts(
 @Serializable
 data class HistoryLinks(
     val credentialIds: List<String> = emptyList(), val pendingId: String? = null,
-    val relatedId: String? = null,
+    val relatedId: String? = null, val pendingIds: List<String> = emptyList(),
 )
 
 @Serializable
@@ -92,8 +96,12 @@ data class WalletHistoryEvent(
         val previous = requireNotNull(prior.facts)
         require(previous.outcome in setOf(HistoryOutcome.Pending, HistoryOutcome.Prepared,
             HistoryOutcome.DeliveryUnconfirmed, HistoryOutcome.HandoffStarted) ||
-            (previous.outcome == HistoryOutcome.Declined && previous.copy(notification = facts.notification) == facts &&
-                previous.notification in setOf(HistoryNotification.Unattempted, HistoryNotification.Unconfirmed))) {
+            (previous.outcome == HistoryOutcome.Declined && previous.notification == HistoryNotification.Unattempted &&
+                previous.copy(notification = facts.notification,
+                    requested = if (previous.requested.isEmpty()) facts.requested else previous.requested,
+                    relyingParty = previous.relyingParty ?: facts.relyingParty) == facts) ||
+            (previous.outcome == HistoryOutcome.Declined && previous.notification == HistoryNotification.Unconfirmed &&
+                previous.copy(notification = facts.notification) == facts)) {
             "Completed history cannot be replaced"
         }
     }

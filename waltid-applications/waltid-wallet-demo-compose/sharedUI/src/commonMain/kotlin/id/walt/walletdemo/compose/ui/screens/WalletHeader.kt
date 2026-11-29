@@ -12,6 +12,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import id.walt.walletdemo.compose.ui.resources.Res
+import id.walt.walletdemo.compose.ui.resources.settings_history
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -35,6 +38,7 @@ internal fun WalletHeader(
     onBack: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
     title: String? = null,
+    onHistory: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -59,6 +63,11 @@ internal fun WalletHeader(
             onScan?.let { scan ->
                 WalletHeaderButton(onClick = scan, modifier = Modifier.testTag(WalletUiTestTags.ScanButton)) {
                     WalletIcon(WalletSymbol.Scan, "Scan or paste a link")
+                }
+            }
+            onHistory?.let { open ->
+                WalletHeaderButton(open, Modifier.testTag("wallet.transactionHistory")) {
+                    Icon(painterResource(Res.drawable.settings_history), "Transaction history")
                 }
             }
             onSettings?.let { settings ->

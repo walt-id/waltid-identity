@@ -68,6 +68,8 @@ internal fun WalletScreen(
         return
     }
     val openAuthorizationRequest = rememberAuthorizationRequestOpener()
+    val history = id.walt.walletdemo.compose.ui.LocalWalletHistory.current
+    var showingHistory by rememberSaveable((state.session as WalletSessionState.Ready).did) { mutableStateOf(false) }
     var showingSettings by rememberSaveable { mutableStateOf(false) }
     var showingScanner by rememberSaveable { mutableStateOf(false) }
     var detailsChrome by remember { mutableStateOf<CredentialDetailsChrome?>(null) }
@@ -102,6 +104,13 @@ internal fun WalletScreen(
         }
     }
 
+    if (showingHistory && history != null && state.externalFlow == null && !showingFlow && presentationContent == null) {
+        history { showingHistory = false }
+        return
+    }
+    LaunchedEffect(state.externalFlow, showingFlow, presentationContent != null) {
+        if (state.externalFlow != null || showingFlow || presentationContent != null) showingHistory = false
+    }
     if (showingSettings) {
         val ready = state.session as? WalletSessionState.Ready
         LaunchedEffect(ready?.did, ready?.keyId) {
@@ -149,6 +158,7 @@ internal fun WalletScreen(
                         state = collectionState,
                         onSettings = { onOpenSettings(); showingSettings = true },
                         onScan = { showingScanner = true },
+                        onHistory = history?.let { { showingHistory = true } },
                         onShareNearby = onStartProximityPresentation?.let { start ->
                             {
                                 controller.startNewPresentationFlow()

@@ -36,6 +36,13 @@ class PersistenceConformanceTest {
         val original = factory.open(config)
         val otherConfig = config.copy(walletId = "conformance-" + Uuid.random())
         val other = factory.open(otherConfig)
+        val companion = factory.open(config)
+        try {
+            id.walt.wallet2.mobile.history.historyStoreConformance({ companion.retainedHistory }, other.retainedHistory)
+        } finally { companion.close() }
+        assertEquals("synthetic-deletion", original.historyPage(type = "CredentialDeletion").entries.single().id)
+        assertNull(original.historyEntry("synthetic-request"))
+
         val dbKeys = AndroidDatabaseEncryptionKeyProvider(context)
         val dbName = "wallet_${config.walletId}"
         val rawConnections = mutableListOf<suspend () -> Unit>()

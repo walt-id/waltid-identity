@@ -10,7 +10,7 @@ import kotlinx.serialization.json.*
 
 /** A machine-readable, single-entry report and the public material needed to identify the signing key. */
 @Serializable
-data class WalletReceipt(val jws: String, val verificationKey: JsonObject)
+data class WalletReceipt(val jws: String, val verificationKey: JsonObject, val reportId: String? = null)
 
 object WalletReceiptSigner {
     const val MEDIA_TYPE = "wallet-transaction-receipt+jwt"

@@ -7,6 +7,7 @@ struct HomeView: View {
     @ObservedObject private var proximity: ProximityPresentationViewModel
     @State private var selectedCredentialDetailsID: String?
     @State private var showingSettings = false
+    @State private var showingHistory = false
     @State private var showingScanner = false
     @State private var dismissingSettings = false
     @State private var credentialCards: [CredentialCardItem] = []
@@ -63,6 +64,10 @@ struct HomeView: View {
                 .interactiveDismissDisabled(!proximity.canClose)
                 .walletSheetSizing()
         }
+        .fullScreenCover(isPresented: $showingHistory) {
+            WalletHistoryView(viewModel: viewModel, close: { showingHistory = false })
+        }
+        .onChange(of: viewModel.auth) { auth in if auth != .unlocked { showingHistory = false } }
         .fullScreenCover(isPresented: $showingSettings, onDismiss: { dismissingSettings = false }) {
             WalletNavigationContainer {
                 SettingsView(viewModel: viewModel)
@@ -80,6 +85,7 @@ struct HomeView: View {
         .onChange(of: NearbySheetSessionState(active: proximity.active, entryReady: proximity.hasEntryContent,
             closing: proximity.closing)) { _ in synchronizeNearbySheet() }
         .onChange(of: viewModel.externalFlow) { flow in
+            if flow != nil { showingHistory = false }
             if flow != nil && showingSettings {
                 dismissingSettings = true
                 showingSettings = false
@@ -141,7 +147,7 @@ struct HomeView: View {
 
     private var credentialsContent: some View {
         CredentialsTabView(viewModel: viewModel, selectedDetailsID: $selectedCredentialDetailsID, cards: credentialCards,
-            onOpenSettings: openSettings, onScan: { showingScanner = true }, onShareNearby: startNearbySharing,
+            onOpenSettings: openSettings, onOpenHistory: { showingHistory = true }, onScan: { showingScanner = true }, onShareNearby: startNearbySharing,
             nearbyPreparing: nearbySheet.isPreparing, nearbyEnabled: !proximity.closing,
             statusNotices: canShowStatusNotice ? viewModel.walletStatusNotices : [])
             .accessibilityHidden(showingTaskSheet || nearbySheet.keepsHomeVisible)

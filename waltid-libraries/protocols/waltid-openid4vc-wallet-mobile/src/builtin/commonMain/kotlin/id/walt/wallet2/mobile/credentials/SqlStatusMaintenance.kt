@@ -77,6 +77,7 @@ internal suspend fun runCredentialStatusMaintenance(
     budget: Duration,
     open: (StatusMaintenanceBinding) -> SqlDriver?,
     httpClient: HttpClient? = null,
+    auditKey: ((StatusMaintenanceBinding) -> ByteArray?)? = null,
 ): CredentialStatusMaintenanceResult {
     require(maxItems in 1..1000 && budget.isFinite() && budget.isPositive())
     val authorized = try {
@@ -91,10 +92,16 @@ internal suspend fun runCredentialStatusMaintenance(
     return try {
         withContext(Dispatchers.Default) {
             val driver = open(authorized) ?: return@withContext CredentialStatusMaintenanceResult.Ineligible
+            var log: id.walt.wallet2.mobile.history.SqlWalletHistory? = null
             try {
                 currentCoroutineContext().ensureActive()
                 val session = SqlDelightStatusMaintenanceStore.admit(driver, authorized.walletId, authorized.grantId)
                     ?: return@withContext CredentialStatusMaintenanceResult.Ineligible
+                if (auditKey != null) {
+                    val key = auditKey(authorized) ?: return@withContext CredentialStatusMaintenanceResult.Deferred
+                    log = id.walt.wallet2.mobile.history.SqlWalletHistory(
+                        id.walt.wallet2.persistence.db.WalletPersistenceDatabase(driver).walletPersistenceQueries, authorized.walletId, key)
+                }
                 var checked = 0
                 var unchanged = 0
                 var deferred = 0
@@ -114,6 +121,7 @@ internal suspend fun runCredentialStatusMaintenance(
                             }
                         },
                         onNoticeCommitted = { newNotice = true },
+                        history = log,
                     )
                     true
                 } == true
@@ -124,6 +132,7 @@ internal suspend fun runCredentialStatusMaintenance(
                 if (itemInProgress) deferred++
                 CredentialStatusMaintenanceResult.Finished(checked, unchanged, deferred + session.remaining(), newNotice)
             } finally {
+                log?.close()
                 driver.close()
             }
         }

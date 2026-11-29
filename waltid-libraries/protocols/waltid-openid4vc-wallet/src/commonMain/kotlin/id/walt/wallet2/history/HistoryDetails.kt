@@ -37,7 +37,7 @@ fun HistoryEntry.details(): HistoryDetail {
         row("Time", time ?: "Unavailable")
         row("Transaction type", type)
         val outcome = when (facts?.outcome) {
-            HistoryOutcome.Declined -> "Declined before sharing"
+            HistoryOutcome.Declined -> if (reportable) "Declined before sharing" else "Declined"
             HistoryOutcome.DeliveryUnconfirmed -> "Delivery unconfirmed"
             HistoryOutcome.HandoffStarted -> "Handoff started"
             HistoryOutcome.Pending -> "Outcome unknown"
@@ -60,6 +60,10 @@ fun HistoryEntry.details(): HistoryDetail {
             row("Operation", facts.operation)
             row("Protection", facts.protection)
             row("Reason", facts.reason?.name)
+            row("Issuer", facts.issuer)
+            row("Issuer metadata", facts.issuerMetadataSigned?.let { if (it) "Verified signature" else "Unsigned metadata" })
+            facts.offered.forEach { row("Offered", it) }
+            facts.selectedCopies.forEach { (configuration, count) -> row("Selected", configuration + " × " + count) }
             row("Requested copies", facts.copiesRequested?.toString())
             row("Saved copies", facts.copiesSaved?.toString())
             paths("Requested", facts.requested)

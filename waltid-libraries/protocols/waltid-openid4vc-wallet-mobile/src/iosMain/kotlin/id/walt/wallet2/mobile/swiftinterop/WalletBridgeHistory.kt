@@ -25,6 +25,10 @@ public class WalletBridgeHistory internal constructor(private val wallet: Wallet
     /** Purge the selected entry from the current wallet. */
     public suspend fun purge(id: String): WalletBridgeResult<String> = walletBridgeCall { wallet.purgeHistoryEntry(id).toString() }
 
+    /** Records the observable share-sheet stage for an existing report. */
+    public suspend fun handoff(id: String, cancelled: Boolean): WalletBridgeResult<String> =
+        walletBridgeCall { wallet.recordReportHandoff(id, cancelled); "true" }
+
     /** Sign one excerpt after the user requests it. */
     public suspend fun receipt(id: String): WalletBridgeResult<String> =
         walletBridgeCall { json.encodeToString(WalletReceipt.serializer(), wallet.prepareHistoryReport(id)) }

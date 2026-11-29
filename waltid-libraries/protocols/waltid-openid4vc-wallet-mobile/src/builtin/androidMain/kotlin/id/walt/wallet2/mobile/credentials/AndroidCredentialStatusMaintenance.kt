@@ -27,7 +27,8 @@ public suspend fun refreshDueStatusesForExistingWallet(
             val key = AndroidDatabaseEncryptionKeyProvider(application)
                 .readExistingKey(enrolled.walletId, enrolled.databaseName)
             key?.let { DriverFactory(application).openExistingEncryptedDriver(enrolled.databaseName, enrolled.location, it, enrolled.walletId) }
-        })
+        }, auditKey = { enrolled -> AndroidDatabaseEncryptionKeyProvider(application)
+            .readExistingKey(enrolled.walletId, enrolled.databaseName)?.material })
     } catch (_: SQLiteException) {
         CredentialStatusMaintenanceResult.Deferred
     }

@@ -1,5 +1,7 @@
 package id.walt.wallet2.handlers
 
+import id.walt.wallet2.history.*
+
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
@@ -152,6 +154,8 @@ class WalletIssuanceSessionService(
         return mutex.withLock { active.takeIf { sessions[sessionId] === it && it.state == SessionState.AWAITING_ACCEPTANCE }?.toOfferReview(attestationAssembler != null) }
     }
 
+    private val history get() = wallet.history as? WalletHistoryStore
+
     private suspend fun startSession(
         request: WalletIssuanceOfferRequest,
         preferredLocales: List<String>,
@@ -160,13 +164,27 @@ class WalletIssuanceSessionService(
     ): ActiveSession {
         parseManualClientAttestationHeaders(request.tokenRequestHeaders)
         ensureOpen()
-        val keyMaterial = resolveIssuanceKeyMaterial(request.key, request.keyId)
-        val resolved = request.resolveSessionOffer(httpClient, metadataTrustResolver, preferredLocales)
         val sessionId = Uuid.random().toString()
+        history?.record(WalletHistoryEvent(id = issuanceHistoryId(sessionId), type = "CredentialIssuance",
+            facts = HistoryFacts(HistoryOutcome.Pending, HistoryReason.Interrupted)))
+        val (keyMaterial, resolved) = try {
+            resolveIssuanceKeyMaterial(request.key, request.keyId) to request.resolveSessionOffer(httpClient, metadataTrustResolver, preferredLocales)
+        } catch (error: CancellationException) { throw error } catch (error: Exception) {
+            history?.advanceIssuance(sessionId) { facts, links ->
+                facts.copy(outcome = HistoryOutcome.Failed, reason = HistoryReason.ProtocolFailure) to links
+            }
+            throw error
+        }
         val publicSession = WalletIssuanceSession(
             id = sessionId,
             offer = resolved.toPreview(preferredLocales),
         )
+        history?.advanceIssuance(sessionId) { facts, links ->
+            val issuer = publicSession.offer.issuer
+            facts.copy(issuer = issuer.identifier.substringBefore('?').substringBefore('#').take(512),
+                issuerMetadataSigned = issuer.metadataProvenance is WalletIssuanceMetadataProvenance.Signed,
+                offered = publicSession.offer.credentials.map { it.configurationId.take(256) }) to links
+        }
         val selectedKeyId = request.keyId ?: if (request.key == null) {
             keyMaterial.keyId.takeIf { it.isNotBlank() }
                 ?: wallet.defaultKeyId
@@ -443,7 +461,7 @@ class WalletIssuanceSessionService(
         } catch (error: Exception) {
             log.error(error) { "Could not cancel issuance session '$sessionId'" }
             failed(sessionId, WalletIssuanceErrorCode.STORAGE)
-        }
+        }.also { if (it is WalletIssuanceOutcome.Cancelled) history?.issuanceResult(it) }
     }
 
     /**
@@ -595,6 +613,7 @@ class WalletIssuanceSessionService(
         if (!mutex.withLock { !runtime.closed && pollingDeferred.add(deferredCredentialId) }) return invalidSession(deferredCredentialId)
         try {
             return resumeDeferredClaimed(deferredCredentialId, beforeCredentialsStored, onCredentialStored).also {
+                history?.issuanceResult(it, deferredCredentialId)
                 if (it is WalletIssuanceOutcome.Stored) emitEvent(WalletSessionEvent.issuance_completed)
             }
         } finally {
@@ -870,7 +889,7 @@ class WalletIssuanceSessionService(
             failAndRemove(active, WalletIssuanceErrorCode.PROTOCOL, storedIds, deferredResults)
         } catch (_: Exception) {
             failAndRemove(active, WalletIssuanceErrorCode.ISSUER_RESPONSE, storedIds, deferredResults)
-        }
+        }.also { history?.issuanceResult(it) }
     }
 
     private suspend fun issueCredentials(
@@ -1023,6 +1042,10 @@ class WalletIssuanceSessionService(
         active.selections = wallet.resolveCredentialSelections(credentials,
             active.resolved.offeredCredentials.map { it.credentialConfigurationId },
             active.resolved.issuerMetadata.metadata, active.keyMaterial, active.did)
+        history?.advanceIssuance(active.public.id) { facts, links ->
+            val copies = active.selections.orEmpty().associate { it.selection.credentialConfigurationId to it.bindings.size }
+            facts.copy(selectedCopies = copies, copiesRequested = copies.values.sum()) to links
+        }
     }
 
     private suspend fun persistBindings(bindings: List<ResolvedCredentialHolderBinding>): List<PersistedHolderBinding> =

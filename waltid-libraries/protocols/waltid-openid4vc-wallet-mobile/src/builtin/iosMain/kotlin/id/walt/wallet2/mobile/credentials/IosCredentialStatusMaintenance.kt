@@ -19,4 +19,5 @@ public suspend fun refreshDueStatusesForExistingWallet(
             .readExistingKey(enrolled.walletId, enrolled.databaseName)
         key?.let { factory.openExistingEncryptedDriver(enrolled.databaseName, enrolled.location, it, enrolled.walletId) }
     }
-})
+}, auditKey = { enrolled -> IosDatabaseEncryptionKeyProvider(crossProcessAccess?.keychainAccessGroup)
+    .readExistingKey(enrolled.walletId, enrolled.databaseName)?.material })

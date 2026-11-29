@@ -50,9 +50,11 @@ internal suspend fun openHostWallet(config: WalletConfiguration, store: HostWall
                     hostStoreCall { connection.erase() }
                     platform.historyKeys.deleteKey(config.walletId, "wallet-history-v1")
                 })
-            val wallet = openPersistentWallet(config, platform.keys, HostSigningKeyStore(platform.keys, records, journal),
+            val migration = HostMigrationStorage(records, credentials, history)
+            val keys = id.walt.wallet2.mobile.history.AuditedKeyProvider(platform.keys, migration)
+            val wallet = openPersistentWallet(config, keys, HostSigningKeyStore(keys, records, journal),
                 HostDidStore(records, journal), journal, credentials, HostIssuanceSessionStore(records),
-                HostMigrationStorage(records, credentials, history), true, null, Crypto2DidService,
+                migration, true, null, Crypto2DidService,
                 platform.registry, platform.projection, platform.ble, platform.nfc, platform.wifi, cleanup, {})
             return wallet to erasePending
         } catch (failure: Throwable) {
