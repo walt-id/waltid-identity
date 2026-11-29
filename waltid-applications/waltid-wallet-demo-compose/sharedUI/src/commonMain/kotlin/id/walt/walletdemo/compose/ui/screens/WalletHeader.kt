@@ -19,6 +19,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -41,6 +45,7 @@ internal fun WalletHeader(
     onClose: (() -> Unit)? = null,
     title: String? = null,
     onHistory: (() -> Unit)? = null,
+    onReturnToHistoryClock: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -68,8 +73,12 @@ internal fun WalletHeader(
                 }
             }
             onHistory?.let { open ->
-                WalletHeaderButton(open, Modifier.testTag("wallet.transactionHistory").semantics { contentDescription = "Transaction history" }) {
+                val clock = remember { FocusRequester() }
+                WalletHeaderButton(open, Modifier.focusRequester(clock).testTag("wallet.transactionHistory").semantics { contentDescription = "Transaction history" }) {
                     Icon(painterResource(Res.drawable.settings_history), contentDescription = null)
+                }
+                LaunchedEffect(onReturnToHistoryClock != null) {
+                    if (onReturnToHistoryClock != null) { clock.requestFocus(); onReturnToHistoryClock() }
                 }
             }
             onSettings?.let { settings ->

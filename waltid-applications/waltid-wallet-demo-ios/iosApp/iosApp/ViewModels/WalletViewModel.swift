@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Combine
 import WalletDemoIdentityDocumentSupport
 import WalletDemoKeyAttestation
@@ -920,6 +921,11 @@ class WalletViewModel: ObservableObject {
     }
 
     private let walletClient: any WalletClient
+    private let historyWalletID: String
+    var historyNavigationScope: String? {
+        guard auth == .unlocked, isReady, !did.isEmpty else { return nil }
+        return Data(SHA256.hash(data: Data((historyWalletID + "\u{0}" + did).utf8))).base64EncodedString()
+    }
     private let signingProtectionStore: any WalletDemoSigningProtectionStore
     private let identityDocumentRegistrationUpdate: @Sendable () async throws -> Void
     private var identityDocumentRegistrationTask: Task<Void, Never>?
@@ -946,6 +952,7 @@ class WalletViewModel: ObservableObject {
             try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         }
     ) {
+        self.historyWalletID = walletID
         self.statusNow = statusNow
         self.statusSleep = statusSleep
         let resolvedStore = signingProtectionStore ?? UserDefaultsWalletDemoSigningProtectionStore(walletID: walletID)

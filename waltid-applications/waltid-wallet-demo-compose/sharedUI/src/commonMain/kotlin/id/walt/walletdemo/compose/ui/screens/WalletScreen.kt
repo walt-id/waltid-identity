@@ -69,7 +69,9 @@ internal fun WalletScreen(
     }
     val openAuthorizationRequest = rememberAuthorizationRequestOpener()
     val history = id.walt.walletdemo.compose.ui.LocalWalletHistory.current
-    var showingHistory by rememberSaveable((state.session as WalletSessionState.Ready).did) { mutableStateOf(false) }
+    val historyReturn = id.walt.walletdemo.compose.ui.LocalWalletHistoryReturn.current
+    var showingHistory by remember(historyReturn, (state.session as WalletSessionState.Ready).did) { mutableStateOf(historyReturn?.position != null) }
+    var focusHistoryClock by remember { mutableStateOf(false) }
     var showingSettings by rememberSaveable { mutableStateOf(false) }
     var showingScanner by rememberSaveable { mutableStateOf(false) }
     var detailsChrome by remember { mutableStateOf<CredentialDetailsChrome?>(null) }
@@ -105,11 +107,14 @@ internal fun WalletScreen(
     }
 
     if (showingHistory && history != null && state.externalFlow == null && !showingFlow && presentationContent == null) {
-        history { showingHistory = false }
+        history { historyReturn?.save(null); focusHistoryClock = true; showingHistory = false }
         return
     }
     LaunchedEffect(state.externalFlow, showingFlow, presentationContent != null) {
-        if (state.externalFlow != null || showingFlow || presentationContent != null) showingHistory = false
+        if (state.externalFlow != null || showingFlow || presentationContent != null) {
+            historyReturn?.save(null)
+            showingHistory = false
+        }
     }
     if (showingSettings) {
         val ready = state.session as? WalletSessionState.Ready
@@ -159,6 +164,7 @@ internal fun WalletScreen(
                         onSettings = { onOpenSettings(); showingSettings = true },
                         onScan = { showingScanner = true },
                         onHistory = history?.let { { showingHistory = true } },
+                        onReturnToHistoryClock = if (focusHistoryClock) ({ focusHistoryClock = false }) else null,
                         onShareNearby = onStartProximityPresentation?.let { start ->
                             {
                                 controller.startNewPresentationFlow()

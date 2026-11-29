@@ -9,6 +9,8 @@ struct CredentialsTabView: View {
     let cards: [CredentialCardItem]
     let onOpenSettings: () -> Void
     var onOpenHistory: (() -> Void)? = nil
+    var historyFocusReturn = 0
+    @AccessibilityFocusState private var historyClockFocused: Bool
     var onScan: (() -> Void)? = nil
     var onShareNearby: (() -> Void)? = nil
     var nearbyPreparing = false
@@ -136,6 +138,8 @@ struct CredentialsTabView: View {
                                 Button(action: onOpenHistory) { WalletToolbarIcon("clock.arrow.circlepath") }
                                     .accessibilityLabel("Transaction history")
                                     .accessibilityIdentifier("wallet.transactionHistory")
+                                    .accessibilityFocused($historyClockFocused)
+                                    .onChange(of: historyFocusReturn) { _ in historyClockFocused = true }
                             }
                             Button(action: onOpenSettings) {
                                 WalletToolbarIcon("gearshape")

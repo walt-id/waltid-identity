@@ -19,12 +19,20 @@ class WalletReceiptTest {
         val signer = key("one")
         val record = HistoryEntry("synthetic-event", "2026-01-01T00:00:00Z", "Presentation", "NotCompleted",
             HistoryProvenance.Wallet, HistoryFacts(HistoryOutcome.Declined, HistoryReason.UserDeclined,
-                requested = listOf(HistoryClaim("urn:example:pid", listOf("age_over_18")))),
+                requested = listOf(HistoryClaim("urn:example:pid", listOf("age_over_18"))),
+                approvedPayment = mapOf("payee.name" to "private-merchant")),
             HistoryLinks(listOf("private-card-id")))
         val receipt = WalletReceiptSigner.sign(record, signer)
         val payload = WalletReceiptSigner.verify(receipt.jws, signer)
         assertEquals(record.id, payload["transactionIdentifier"]?.jsonPrimitive?.content)
         assertFalse("private-card-id" in payload.toString())
+        assertFalse("private-merchant" in payload.toString())
+        val imported = record.copy(provenance = HistoryProvenance.Imported, facts = null,
+            recordedDetails = listOf(HistoryDetailRow("Requested", "PID · age_over_18"), HistoryDetailRow("Description", "unrelated")))
+        val excerpt = WalletReceiptSigner.verify(WalletReceiptSigner.sign(imported, signer).jws, signer)
+        assertEquals("Imported", excerpt.getValue("provenance").jsonPrimitive.content)
+        assertEquals("PID · age_over_18", excerpt.getValue("sourceRecord").jsonArray.single().jsonObject.getValue("value").jsonPrimitive.content)
+        assertFalse("unrelated" in excerpt.toString())
         assertFails { WalletReceiptSigner.verify(receipt.jws, key("two")) }
         val parts = receipt.jws.split('.').toMutableList()
         parts[1] = Base64.getUrlEncoder().withoutPadding().encodeToString(payload.toString().replace("age_over_18", "birth_date").toByteArray())

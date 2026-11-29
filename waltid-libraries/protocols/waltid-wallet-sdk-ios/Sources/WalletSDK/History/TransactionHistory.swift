@@ -21,6 +21,7 @@ public struct WalletHistoryFacts: Codable, Sendable {
     public let offered: [String]
     public let selectedCopies: [String: Int]
     public let copiesRequested, copiesSaved: Int?
+    public let approvedPayment: [String: String]?
 }
 
 public struct WalletHistoryLinks: Codable, Sendable {

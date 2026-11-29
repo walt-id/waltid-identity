@@ -187,7 +187,8 @@ fun walletDemoViewController(
                 }
             }
         }
-        WalletDemoHost(controller, proximityController, readerTrustSettingsController, migrationWallet = wallet::migrationWallet)
+        WalletDemoHost(controller, proximityController, readerTrustSettingsController,
+            migrationWallet = wallet::migrationWallet, historyWalletId = config.walletId)
     }
 }
 

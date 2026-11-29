@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.focusable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
@@ -20,6 +21,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.testTag
@@ -41,12 +44,15 @@ internal expect fun rememberReceiptShare(): (String, onCancel: () -> Unit) -> Un
 @Composable
 internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<WalletDemoCredential>, close: () -> Unit, initialEntry: String? = null, onCredentialsChanged: () -> Unit = {}) {
     var wallet by remember { mutableStateOf<Wallet?>(null) }
-    var type by rememberSaveable { mutableStateOf<String?>(null) }
-    var loaded by rememberSaveable(type) { mutableIntStateOf(1) }
+    val historyReturn = LocalWalletHistoryReturn.current.takeIf { initialEntry == null }
+    val restored = remember(historyReturn) { historyReturn?.position }
+    var type by rememberSaveable { mutableStateOf(restored?.filter) }
+    var loaded by rememberSaveable { mutableIntStateOf(restored?.pages ?: 1) }
     var refresh by remember { mutableIntStateOf(0) }
     var rows by remember(type) { mutableStateOf(emptyList<HistoryEntry>()) }
+    var listReady by remember(type) { mutableStateOf(false) }
     var next by remember(type) { mutableStateOf<String?>(null) }
-    var route by rememberSaveable(initialEntry) { mutableStateOf(listOfNotNull(initialEntry?.let { "event:" + it })) }
+    var route by rememberSaveable(initialEntry) { mutableStateOf(restored?.routes ?: listOfNotNull(initialEntry?.let { "event:" + it })) }
     var entry by remember { mutableStateOf<HistoryEntry?>(null) }
     var receipt by remember { mutableStateOf<WalletReceipt?>(null) }
     var pending by remember { mutableStateOf<WalletDemoDeferredCredential?>(null) }
@@ -55,11 +61,31 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
     var busy by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(restored?.index ?: 0, restored?.offset ?: 0)
+    var restoredList by remember { mutableStateOf(false) }
+    LaunchedEffect(historyReturn) {
+        if (historyReturn != null) snapshotFlow {
+            if (!restoredList || listState.isScrollInProgress) null else WalletHistoryPosition(
+                historyReturn.scope, type, loaded, route.takeWhile { it != "receipt" },
+                listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+        }.collect { if (it != null) historyReturn.save(it) }
+    }
     val pages = rememberSaveableStateHolder()
     val share = rememberReceiptShare()
     val selected = route.lastOrNull { it.startsWith("event:") }?.removePrefix("event:")
     val visible = route.lastOrNull()
+    var returnEntry by remember { mutableStateOf(restored?.routes?.firstOrNull()?.removePrefix("event:")) }
+    var returnIndex by remember { mutableIntStateOf(restored?.index ?: 0) }
+    val returnFocus = remember { FocusRequester() }
+    val focusTarget = if (visible == null && listReady && returnEntry != null) {
+        rows.firstOrNull { it.id == returnEntry }?.id ?: rows.getOrNull(returnIndex.coerceAtMost(rows.lastIndex))?.id ?: "empty"
+    } else null
+    LaunchedEffect(focusTarget) {
+        if (focusTarget != null && focusTarget != "empty" && listState.layoutInfo.visibleItemsInfo.none { it.key == focusTarget }) {
+            val index = rows.indexOfFirst { it.id == focusTarget }
+            if (index >= 0) listState.scrollToItem(index)
+        }
+    }
     fun back() {
         if (route.isEmpty() || initialEntry != null && route.size == 1) close() else { route = route.dropLast(1); receipt = null }
     }
@@ -91,6 +117,11 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
             }
             rows = entries
             next = cursor
+            listReady = true
+            if (!restoredList) {
+                if (restored != null && entries.isNotEmpty()) listState.scrollToItem(restored.index.coerceAtMost(entries.lastIndex), restored.offset)
+                restoredList = true
+            }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = "Transaction history is unavailable." }
     }
@@ -100,13 +131,20 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
         pending = null
         if (selected == null) return@LaunchedEffect
         try {
-            val retained = current.historyEntry(selected)
-            if (retained == null) {
-                route = route.take(route.indexOf("event:" + selected))
-                error = "Transaction no longer available."
-                refresh++
-                return@LaunchedEffect
+            var previous: HistoryEntry? = null
+            for ((index, target) in route.withIndex()) {
+                if (!target.startsWith("event:")) break
+                val id = target.removePrefix("event:")
+                val record = if (index == 0 || previous?.links?.relatedId == id) current.historyEntry(id) else null
+                if (record == null) {
+                    route = route.take(index)
+                    error = "Transaction no longer available."
+                    refresh++
+                    return@LaunchedEffect
+                }
+                previous = record
             }
+            val retained = previous ?: return@LaunchedEffect
             entry = retained
             if (visible?.startsWith("card:") == true || visible?.startsWith("technical:") == true) {
                 val id = visible.substringAfter(':')
@@ -133,16 +171,27 @@ internal fun WalletHistoryScreen(open: suspend () -> Wallet, credentials: List<W
             DropdownMenu(filters, { filters = false }) {
                 (listOf<String?>(null, "Presentation", "CredentialIssuance", "CredentialReissuance", "CredentialDeletion",
                     "DPAReport", "KeyLifecycle", "StatusListSync", "SecurityException") + rows.map { it.type }).distinct().forEach { filter ->
-                    DropdownMenuItem({ Text(filter ?: "All transactions") }, { type = filter; filters = false }, Modifier.testTag("history.filter." + (filter ?: "all")))
+                    DropdownMenuItem({ Text(filter ?: "All transactions") }, {
+                        if (type != filter) { loaded = 1; type = filter; scope.launch { listState.scrollToItem(0) } }
+                        filters = false
+                    }, Modifier.testTag("history.filter." + (filter ?: "all")))
                 }
             }
         }
         if (route.isEmpty()) error?.let { Text(it, Modifier.padding(16.dp)) }
         LazyColumn(state = listState, contentPadding = PaddingValues(16.dp)) {
-            if (rows.isEmpty()) item { Text(if (wallet == null) "Opening history…" else "No transactions") }
+            if (rows.isEmpty()) item {
+                Text(if (listReady) "No transactions" else "Opening history…", Modifier.focusRequester(returnFocus).focusable())
+                LaunchedEffect(focusTarget) { if (focusTarget == "empty") { returnFocus.requestFocus(); returnEntry = null } }
+            }
             items(rows, key = { it.id }) { item ->
-                WalletNavigationRow(item.details().title, { push("event:" + item.id) },
-                    Modifier.testTag("history.row." + item.id), listOfNotNull(item.time, item.facts?.outcome?.name ?: item.result).joinToString(" · "))
+                val focus = if (focusTarget == item.id) Modifier.focusRequester(returnFocus) else Modifier
+                WalletNavigationRow(item.details().title, {
+                    returnEntry = item.id
+                    returnIndex = rows.indexOf(item)
+                    push("event:" + item.id)
+                }, focus.testTag("history.row." + item.id), listOfNotNull(item.time, item.facts?.outcome?.name ?: item.result).joinToString(" · "))
+                LaunchedEffect(focusTarget) { if (focusTarget == item.id) { returnFocus.requestFocus(); returnEntry = null } }
             }
             if (next != null) item { TextButton({ action {
                 val page = requireNotNull(wallet).historyPage(type, requireNotNull(next), 32)

@@ -1066,7 +1066,7 @@ object WalletPresentationHandler {
 
             val selected = selectReviewedCredentials(wallet, requireNotNull(resolvedAuthorizationRequest.authorizationRequest.dcqlQuery),
                 request.selectedCredentialOptions, request.selectedDisclosureOptions)
-            paymentConsentPolicy?.let { policy ->
+            val approvedPayment = paymentConsentPolicy?.let { policy ->
                 ready.paymentConsent.confirm(request.paymentConsentRevision, resolvedAuthorizationRequest.authorizationRequest,
                     selected.matches, request.selectedCredentialOptions, request.selectedDisclosureOptions, keyMaterial, policy, holderDid = did)
             }
@@ -1077,7 +1077,7 @@ object WalletPresentationHandler {
                 holderDid = did,
                 presentationRequestUrl = preview.requestUrl,
                 resolvedAuthorizationRequest = resolvedAuthorizationRequest,
-                retainedEvent = preview.historyEvent(request.previewHandle),
+                retainedEvent = preview.historyEvent(request.previewHandle).withApprovedPayment(approvedPayment),
                 selectCredentialsForQuery = {
                     onEvent(WalletSessionEvent.presentation_credentials_selected)
                     selected.matches
@@ -1351,7 +1351,7 @@ object WalletPresentationHandler {
 
             val selected = selectReviewedCredentials(wallet, requireNotNull(authorizationRequest.dcqlQuery),
                 request.selectedCredentialOptions, request.selectedDisclosureOptions)
-            paymentConsentPolicy?.let { policy ->
+            val approvedPayment = paymentConsentPolicy?.let { policy ->
                 previewedRequest.paymentConsent.confirm(request.paymentConsentRevision, authorizationRequest,
                     selected.matches, request.selectedCredentialOptions, request.selectedDisclosureOptions, keyMaterial, policy, holderDid = did)
             }
@@ -1360,7 +1360,9 @@ object WalletPresentationHandler {
                 selected.matches
             }
 
-            val evidence = wallet.history?.let { PresentationHistory(it, resolvedRequest.authenticatedRequest, previewedRequest.historyEvent) }
+            val evidence = wallet.history?.let {
+                PresentationHistory(it, resolvedRequest.authenticatedRequest, previewedRequest.historyEvent.withApprovedPayment(approvedPayment))
+            }
             WalletPresentFunctionality2.walletPresentDcApiHandling(
                 holderKey = holderKey,
                 holderDid = did,

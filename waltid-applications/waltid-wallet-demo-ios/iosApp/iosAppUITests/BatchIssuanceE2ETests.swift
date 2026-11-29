@@ -101,9 +101,21 @@ final class BatchIssuanceE2ETests: XCTestCase {
             let technical = app.descendants(matching: .any)["credential-technical-details"].firstMatch
             scrollTo(technical)
             technical.tap()
-            app.navigationBars.buttons.element(boundBy: 0).tap()
+            if identifier == storedIDs.sorted().first {
+                XCTAssertTrue(app.navigationBars["Technical details"].waitForExistence(timeout: 10))
+                app.terminate()
+                ui.launch(environment: environment, initializeSigningIdentity: false, unlock: false)
+                XCTAssertFalse(app.navigationBars["Technical details"].exists)
+                ui.unlockWallet()
+                XCTAssertTrue(app.navigationBars["Technical details"].waitForExistence(timeout: 30), app.debugDescription)
+            }
+            func popPage() {
+                let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.55))
+                edge.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: 0.55)))
+            }
+            popPage()
             scrollTo(technical)
-            app.navigationBars.buttons.element(boundBy: 0).tap()
+            popPage()
             scrollTo(card)
         }
         app.buttons["Close"].tap()

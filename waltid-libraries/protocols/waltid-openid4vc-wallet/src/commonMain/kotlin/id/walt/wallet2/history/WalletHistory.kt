@@ -59,6 +59,7 @@ data class HistoryFacts(
     val selectedCopies: Map<String, Int> = emptyMap(),
     val copiesRequested: Int? = null,
     val copiesSaved: Int? = null,
+    val approvedPayment: Map<String, String> = emptyMap(),
 ) {
     init {
         require(copiesRequested == null || copiesRequested >= 0)

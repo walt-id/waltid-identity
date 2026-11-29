@@ -79,6 +79,10 @@ class BatchIssuanceE2ETest {
         for (card in cardIds) {
             clickByTag(device, "history.card." + card)
             clickByTag(device, "credential-technical-details")
+            if (card == cardIds.first()) {
+                launchAndUnlock(context, device, initializeSigningIdentity = false)
+                assertResourceVisibleAfterScrolling(device, "history.technical." + card, "Unlock did not restore the original card's technical details", 15_000)
+            }
             device.pressBack()
             assertResourceVisibleAfterScrolling(device, "credential-technical-details", "Back did not restore card", 10_000)
             device.pressBack()

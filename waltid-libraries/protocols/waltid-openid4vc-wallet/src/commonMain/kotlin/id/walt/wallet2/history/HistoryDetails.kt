@@ -64,6 +64,10 @@ fun HistoryEntry.details(): HistoryDetail {
         if (facts == null) { if (recordedDetails.isEmpty()) row("Decision", "Decision details weren’t recorded") } else {
             row("Operation", facts.operation)
             row("Protection", facts.protection)
+            if (facts.approvedPayment.isNotEmpty()) {
+                row("Payment", "Wallet authorization")
+                paymentHistoryLabels.forEach { (key, label) -> row(label, facts.approvedPayment[key]) }
+            }
             row("Reason", facts.reason?.name)
             row("Issuer", facts.issuer)
             row("Issuer metadata", facts.issuerMetadataSigned?.let { if (it) "Verified signature" else "Unsigned metadata" })

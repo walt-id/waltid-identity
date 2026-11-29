@@ -11,6 +11,7 @@ plugins {
     alias(identityLibs.plugins.roborazzi)
     id("waltid.wallet.visual")
     kotlin("plugin.compose")
+    kotlin("plugin.serialization")
 }
 
 waltidMobile {
@@ -60,6 +61,7 @@ kotlin {
                     implementation(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile"))
                     implementation(identityLibs.easyqrscan)
                     implementation(identityLibs.kotlinx.datetime)
+                    implementation(identityLibs.kotlincrypto.hash.sha2)
                 }
             }
 

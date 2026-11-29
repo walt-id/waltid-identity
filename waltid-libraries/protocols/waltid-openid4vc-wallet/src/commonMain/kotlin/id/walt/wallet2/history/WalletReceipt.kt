@@ -30,7 +30,11 @@ object WalletReceiptSigner {
             put("transactionType", entry.type)
             put("transactionResult", entry.result)
             put("provenance", entry.provenance.name)
-            entry.facts?.let { put("evidence", Json.encodeToJsonElement(HistoryFacts.serializer(), it)) }
+            entry.facts?.let { put("evidence", Json.encodeToJsonElement(HistoryFacts.serializer(), it.copy(approvedPayment = emptyMap()))) }
+            if (entry.provenance == HistoryProvenance.Imported && entry.facts == null) {
+                val categories = entry.recordedDetails.filter { it.label in setOf("Requested", "Shared", "Received", "Recorded party name") }
+                if (categories.isNotEmpty()) put("sourceRecord", Json.encodeToJsonElement(categories))
+            }
         }
         val compact = CompactJws.sign(payload.toString().encodeToByteArray(), key, JwsAlgorithm.ES256, buildJsonObject {
             put("typ", MEDIA_TYPE)

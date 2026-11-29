@@ -4,10 +4,31 @@ import id.walt.dcql.DcqlMatcher
 import id.walt.dcql.models.CredentialFormat
 import id.walt.mdoc.parser.MdocParser
 import id.walt.sdjwt.SDJwt
+import id.walt.wallet2.consent.PaymentConsent
+import id.walt.wallet2.consent.PaymentFieldPlacement
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
 import id.waltid.openid4vp.wallet.presentation.PresentationEvidence
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
 import kotlinx.serialization.json.*
+
+internal val paymentHistoryLabels = mapOf(
+    "payee.name" to "Payee", "amount" to "Amount", "currency" to "Currency", "execution_date" to "Execution date",
+    "amount_estimated" to "Estimated amount", "amount_earmarked" to "Amount earmarked", "sct_inst" to "Instant transfer",
+    "recurrence.frequency" to "Frequency", "recurrence.start_date" to "Starts", "recurrence.end_date" to "Ends",
+    "recurrence.number" to "Number of payments", "recurrence.mit_options.min_amount" to "Minimum amount",
+    "recurrence.mit_options.max_amount" to "Maximum amount", "recurrence.mit_options.total_amount" to "Total amount",
+    "recurrence.mit_options.initial_amount" to "Initial amount", "recurrence.mit_options.amount_variable" to "Variable amount",
+)
+
+internal fun WalletHistoryEvent.withApprovedPayment(consent: PaymentConsent?): WalletHistoryEvent {
+    if (consent == null) return this
+    val terms = consent.fields.mapNotNull { field ->
+        val name = field.path.joinToString(".")
+        if (name in paymentHistoryLabels && field.placement != PaymentFieldPlacement.OMITTED &&
+            field.value.length in 1..256 && field.value.none(Char::isISOControl)) name to field.value else null
+    }.toMap()
+    return copy(facts = facts.copy(approvedPayment = terms))
+}
 
 internal fun presentationAttempt(request: ResolvedAuthorizationRequest?) = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(
         outcome = HistoryOutcome.Pending, reason = HistoryReason.Interrupted,

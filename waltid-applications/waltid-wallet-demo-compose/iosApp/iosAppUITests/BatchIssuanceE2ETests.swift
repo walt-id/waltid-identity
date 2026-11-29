@@ -120,6 +120,14 @@ final class BatchIssuanceE2ETests: XCTestCase {
             technical.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let technicalPage = app.staticTexts["history.technical." + cardID]
             XCTAssertTrue(technicalPage.waitForExistence(timeout: 10), app.debugDescription)
+            if identifier == storedIDs.sorted().first {
+                app.terminate()
+                app.launch()
+                XCTAssertTrue(ui.textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN").waitForExistence(timeout: 10))
+                XCTAssertFalse(technicalPage.exists)
+                ui.unlockWallet()
+                XCTAssertTrue(technicalPage.waitForExistence(timeout: 30), app.debugDescription)
+            }
             swipeBackInSheet()
             XCTAssertTrue(current.waitForExistence(timeout: 10), app.debugDescription)
             swipeBackInSheet()
