@@ -90,10 +90,20 @@ class WalletMigrationUiTest {
             for (type in listOf("pid", "badge")) {
                 pending()
                 requireNotNull(device.wait(Until.findObject(By.text("Visit issuer")), 10_000)).click()
+                assertTrue("Waiting for the " + type + " issuer browser",
+                    device.wait(Until.gone(By.pkg(context.packageName)), 15_000))
                 val offer = fixture("offer/" + type).getValue("credentialOffer").jsonPrimitive.content
                 WalletComposeE2EHelper.sendDeepLink(context, offer)
-                tagged("wallet.offerAcceptButton").click()
+                val accept = WalletComposeE2EHelper.waitForResource(device, "wallet.offerAcceptButton", 30_000)
+                requireNotNull(accept) { "Missing " + type + " review in " + device.currentPackageName + ": " +
+                    device.findObjects(By.res(java.util.regex.Pattern.compile("wallet[.].+"))).map { it.resourceName } }.click()
                 requireNotNull(WalletComposeE2EHelper.waitForResource(device, "issuance-done", 90_000)).click()
+                // Reopen the wallet from the issuer task and resume its durable queue.
+                WalletComposeE2EHelper.launch(context)
+                val deadline = android.os.SystemClock.elapsedRealtime() + 30_000
+                while (!device.hasObject(By.res("wallet.pinInput")) && !device.hasObject(By.res("wallet.settingsButton"))
+                    && android.os.SystemClock.elapsedRealtime() < deadline) android.os.SystemClock.sleep(200)
+                if (device.hasObject(By.res("wallet.pinInput"))) WalletComposeE2EHelper.unlock(device)
                 settings()
             }
             assertEquals(listOf("pid", "badge"), counts().drop(before))
