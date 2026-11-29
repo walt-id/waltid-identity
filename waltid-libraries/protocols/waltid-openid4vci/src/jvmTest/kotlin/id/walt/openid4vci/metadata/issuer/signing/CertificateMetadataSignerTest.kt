@@ -87,14 +87,6 @@ class CertificateMetadataSignerTest {
             fixture.config(listOf(fixture.leaf, fixture.intermediate, fixture.intermediate)) to "unordered",
             MetadataCertificateFixture(notAfter = Instant.now().minusSeconds(10)).config() to "expired",
             MetadataCertificateFixture(notBefore = Instant.now().plusSeconds(10)).config() to "not-yet-valid",
-            MetadataCertificateFixture(
-                leafUsage = KeyUsage.keyAgreement,
-                leafPolicyOids = listOf("0.4.0.194118.1.2"),
-            ).config() to "digital signatures",
-            MetadataCertificateFixture(
-                leafUsage = KeyUsage.nonRepudiation,
-                leafPolicyOids = listOf("0.4.0.194118.1.1"),
-            ).config() to "digital signatures",
             MetadataCertificateFixture(intermediateIsCa = false).config() to "CA constraints",
             MetadataCertificateFixture(intermediateUsage = KeyUsage.digitalSignature).config() to "CA constraints",
         )
@@ -155,8 +147,11 @@ class CertificateMetadataSignerTest {
     }
 
     @Test
-    fun `absent key usage extension permits signing`() = runTest {
-        val fixture = MetadataCertificateFixture(leafUsage = null)
-        assertTrue(MetadataCertificateFixture.verifies(CertificateMetadataSigner.load(fixture.config()).sign(metadata), fixture.leaf))
+    fun `inline metadata signing leaves leaf key usage policy to the ecosystem`() = runTest {
+        for (usage in listOf(null, KeyUsage.keyAgreement)) {
+            val fixture = MetadataCertificateFixture(leafUsage = usage)
+            val jwt = CertificateMetadataSigner.load(fixture.config()).sign(metadata)
+            assertTrue(MetadataCertificateFixture.verifies(jwt, fixture.leaf))
+        }
     }
 }

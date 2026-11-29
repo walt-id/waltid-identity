@@ -70,10 +70,7 @@ class MetadataSigningKeyReferenceTest {
 
     @Test
     fun `referenced Type A access certificate signs metadata without key export`() = runTest {
-        val fixture = MetadataCertificateFixture(
-            leafUsage = KeyUsage.nonRepudiation,
-            leafPolicyOids = listOf("1.3.6.1.4.1.32473.1", "0.4.0.194118.1.2"),
-        )
+        val fixture = MetadataCertificateFixture(leafUsage = KeyUsage.nonRepudiation)
         val original = fixture.crypto2SigningKey()
         val remote = object : Key by original {
             override val capabilities = original.capabilities.copy(
