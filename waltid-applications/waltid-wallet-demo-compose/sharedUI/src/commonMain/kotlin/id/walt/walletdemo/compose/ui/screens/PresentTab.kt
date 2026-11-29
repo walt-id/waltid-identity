@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.ui.screens
 
+import id.walt.walletdemo.compose.ui.LocalWalletRequestHistory
 import id.walt.walletdemo.compose.ui.LocalWalletSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -122,6 +123,7 @@ internal fun PresentTab(
             },
         ) {
             feedback?.invoke()
+            RequestHistoryButton(preview.previewHandle.historyEntryId)
             ReviewChangedNotice(submission)
             state.credentialStatusError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             SharingReviewSection(
@@ -147,9 +149,19 @@ internal fun PresentTab(
     }
 
     if (error != null) ReviewScaffold(modifier, fillViewport) {
+        RequestHistoryButton(error.previewHandle.historyEntryId)
         PresentationErrorSection(error, enabled = state.presentationReviewEnabled,
             onNotifyVerifier = onReject, onDismiss = onCancel)
     } else WalletRequestStatus(state, onRetry = onPreview,
         retryEnabled = state.presentationPreviewActionEnabled && state.requestDrafts.presentationRequestUrl.isNotBlank(),
         modifier = modifier.testTag(WalletUiTestTags.PresentTabContent), fillViewport = fillViewport)
+}
+
+@Composable
+private fun RequestHistoryButton(id: String?) {
+    val destination = LocalWalletRequestHistory.current
+    if (id == null || destination == null) return
+    val open = androidx.compose.runtime.saveable.rememberSaveable(id) { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.material3.TextButton({ open.value = true }) { Text("Report this request") }
+    if (open.value) destination(id) { open.value = false }
 }

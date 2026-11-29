@@ -2,6 +2,8 @@
 
 package id.walt.openid4vp.clientidprefix.prefixes
 
+import id.walt.openid4vp.clientidprefix.wrpacIdentity
+
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.jose.CompactJws
@@ -99,7 +101,7 @@ data class X509Hash(val hash: String, override val rawValue: String) : ClientId 
         trustConfiguration.authorizeX509Chain(certificates)?.let { error ->
             return error
         }
-        return context.clientMetadata?.let(ClientValidationResult::Success)
+        return context.clientMetadata?.let { ClientValidationResult.Success(it, leafCertificate.wrpacIdentity()) }
             ?: ClientValidationResult.Failure(ClientIdError.MissingClientMetadata)
     }
 }

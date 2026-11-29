@@ -728,7 +728,7 @@ object AuthorizationRequestResolver {
             responseUri = payload["response_uri"]?.jsonPrimitive?.contentOrNull,
         )
 
-        val establishedMetadata = when (val validationResult = ClientIdPrefixAuthenticator.authenticate(
+        val establishedClient = when (val validationResult = ClientIdPrefixAuthenticator.authenticate(
             parsedClientId,
             context,
             preRegisteredMetadataProvider = { clientId ->
@@ -740,7 +740,7 @@ object AuthorizationRequestResolver {
         )) {
             is ClientValidationResult.Success -> {
                 log.trace { "Signed AuthorizationRequest authentication succeeded for client_id scheme ${parsedClientId::class.simpleName}" }
-                validationResult.clientMetadata
+                validationResult
             }
 
             is ClientValidationResult.Failure -> throw SignedAuthorizationRequestValidationException(validationResult.error)
@@ -750,8 +750,9 @@ object AuthorizationRequestResolver {
                 clientId = parsedClientId,
                 algorithm = algorithm,
                 keyId = keyId,
+                relyingParty = establishedClient.relyingParty,
             ),
-            clientMetadata = establishedMetadata,
+            clientMetadata = establishedClient.clientMetadata,
         )
     }
 

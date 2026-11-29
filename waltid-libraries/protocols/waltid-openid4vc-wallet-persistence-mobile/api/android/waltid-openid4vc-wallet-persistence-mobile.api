@@ -142,16 +142,22 @@ public final class id/walt/wallet2/persistence/db/MigrationHistoryBudget {
 }
 
 public final class id/walt/wallet2/persistence/db/Migration_history {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;J)V
-	public final fun component1 ()Ljava/lang/String;
+	public fun <init> (JLjava/lang/String;Ljava/lang/String;JLjava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()J
 	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()J
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;J)Lid/walt/wallet2/persistence/db/Migration_history;
-	public static synthetic fun copy$default (Lid/walt/wallet2/persistence/db/Migration_history;Ljava/lang/String;Ljava/lang/String;JILjava/lang/Object;)Lid/walt/wallet2/persistence/db/Migration_history;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()J
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Ljava/lang/String;
+	public final fun copy (JLjava/lang/String;Ljava/lang/String;JLjava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/persistence/db/Migration_history;
+	public static synthetic fun copy$default (Lid/walt/wallet2/persistence/db/Migration_history;JLjava/lang/String;Ljava/lang/String;JLjava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/persistence/db/Migration_history;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAuthentication ()Ljava/lang/String;
 	public final fun getId ()Ljava/lang/String;
 	public final fun getImported ()J
+	public final fun getLocal_links ()Ljava/lang/String;
 	public final fun getRecord ()Ljava/lang/String;
+	public final fun getSequence ()J
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -294,6 +300,7 @@ public final class id/walt/wallet2/persistence/db/WalletPersistenceQueries : app
 	public final fun deleteDidByDid (Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
 	public final fun deleteIdentityRecord (Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
 	public final fun deleteIssuanceSessionRecordById (Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
+	public final fun deleteWalletHistory (Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
 	public final fun finishMigrationCredential (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
 	public final fun finishMigrationIssuance (Ljava/lang/String;Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
 	public final fun finishOverrideDeletion (Ljava/lang/String;Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
@@ -341,7 +348,9 @@ public final class id/walt/wallet2/persistence/db/WalletPersistenceQueries : app
 	public final fun putIdentityRecord (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
 	public final fun putMigrationReceipt (Ljava/lang/String;J)Lapp/cash/sqldelight/db/QueryResult;
 	public final fun releaseUnacceptedMigrationSession (Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
+	public final fun rememberPurgedWalletHistory (Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
 	public final fun saveCredentialStatusIfCurrent (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
+	public final fun sealWalletHistory (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
 	public final fun selectActiveIdentity (Ljava/lang/String;)Lapp/cash/sqldelight/Query;
 	public final fun selectActiveIdentity (Ljava/lang/String;Lkotlin/jvm/functions/Function4;)Lapp/cash/sqldelight/Query;
 	public final fun selectAll ()Lapp/cash/sqldelight/Query;
@@ -375,6 +384,12 @@ public final class id/walt/wallet2/persistence/db/WalletPersistenceQueries : app
 	public final fun setCredentialStatusMaintenance (Ljava/lang/String;Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
 	public final fun setMigrationVisit (Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
 	public final fun updateCredentialStatusNotice (Ljava/lang/String;Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
+	public final fun updateLocalWalletHistory (Ljava/lang/String;Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
+	public final fun walletHistoryEntry (Ljava/lang/String;)Lapp/cash/sqldelight/Query;
+	public final fun walletHistoryEntry (Ljava/lang/String;Lkotlin/jvm/functions/Function6;)Lapp/cash/sqldelight/Query;
+	public final fun walletHistoryWasPurged (Ljava/lang/String;)Lapp/cash/sqldelight/Query;
+	public final fun walletHistoryWindow (JJ)Lapp/cash/sqldelight/Query;
+	public final fun walletHistoryWindow (JJLkotlin/jvm/functions/Function6;)Lapp/cash/sqldelight/Query;
 }
 
 public final class id/walt/wallet2/persistence/db/Wallet_active_identity {
@@ -394,6 +409,17 @@ public final class id/walt/wallet2/persistence/db/Wallet_active_identity {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class id/walt/wallet2/persistence/db/Wallet_history_purge {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lid/walt/wallet2/persistence/db/Wallet_history_purge;
+	public static synthetic fun copy$default (Lid/walt/wallet2/persistence/db/Wallet_history_purge;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/persistence/db/Wallet_history_purge;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDigest ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class id/walt/wallet2/persistence/db/Wallet_identity_records {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public final fun component1 ()Ljava/lang/String;
@@ -407,13 +433,6 @@ public final class id/walt/wallet2/persistence/db/Wallet_identity_records {
 	public final fun getWallet_id ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
-}
-
-public final class id/walt/wallet2/persistence/encryption/AndroidDatabaseEncryptionKeyProvider : id/walt/wallet2/persistence/encryption/DatabaseEncryptionKeyProvider {
-	public fun <init> (Landroid/content/Context;)V
-	public fun deleteKey (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public fun getOrCreateKey (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun readExistingKey (Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/persistence/encryption/DatabaseEncryptionKey;
 }
 
 public final class id/walt/wallet2/persistence/stores/DriverFactory {

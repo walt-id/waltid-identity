@@ -24,6 +24,11 @@ extension KMPWalletCoreBridge: MigrationCore {
                                            operation: "save encrypted wallet data")
     }
 
+    func writeHistory(passphrase: String, path: String) async throws {
+        _ = try await Self.successAnyValue(documents.writeHistory(passphrase: passphrase, path: path),
+                                           operation: "save encrypted transaction log")
+    }
+
     func preview(path: String, passphrase: String) async throws -> MigrationReviewData {
         try await decoded(documents.preview(path: path, passphrase: passphrase))
     }

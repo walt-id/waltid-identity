@@ -55,6 +55,7 @@ public actual class WalletFactory(
             AndroidPlatformKeyProvider(applicationContext, interactionContextProvider), registry, RegistryProjection.Full,
             AndroidBleProximityTransportFactory(applicationContext), nfcHostAdapter, AndroidWifiAwareProximityTransportFactory(applicationContext),
             "${applicationContext.packageName}/${config.walletId}",
+            id.walt.wallet2.persistence.encryption.AndroidDatabaseEncryptionKeyProvider(applicationContext),
         )
         return when (val persistence = config.persistence) {
             is WalletPersistence.HostManaged -> openHostWallet(config, persistence.store, platform)

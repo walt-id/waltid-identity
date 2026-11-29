@@ -6,6 +6,8 @@ import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
+import id.waltid.openid4vp.wallet.request.AuthenticatedClientFacts
+import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
 import id.waltid.openid4vp.wallet.response.ResponseEncryption
 import io.ktor.http.URLBuilder
@@ -52,7 +54,12 @@ public data class ResolvedDcApiRequest(
     public val origin: String,
     public val authorizationRequest: AuthorizationRequest,
     public val effectiveClientMetadata: ClientMetadata? = null,
+    public val authenticatedRequest: ResolvedAuthorizationRequest? = null,
 ) {
+    internal fun observedRequest(): ResolvedAuthorizationRequest = authenticatedRequest ?: ResolvedAuthorizationRequest.Plain(
+        authorizationRequest, AuthenticatedClientFacts(effectiveClientMetadata = effectiveClientMetadata,
+            responseDestinationAuthenticated = true, boundResponseDestination = origin),
+    )
     public val holderBindingAudience: String = "origin:$origin"
 
     public val encryptionMetadata: ClientMetadata?
@@ -287,6 +294,7 @@ public object DcApiWallet {
             origin = origin,
             authorizationRequest = resolved.authorizationRequest,
             effectiveClientMetadata = resolved.effectiveClientMetadata,
+            authenticatedRequest = resolved,
         )
     }
 

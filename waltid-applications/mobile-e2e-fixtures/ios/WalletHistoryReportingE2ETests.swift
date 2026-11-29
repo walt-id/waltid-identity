@@ -1,0 +1,158 @@
+import Foundation
+import XCTest
+
+/// Shared by the SwiftUI and Compose UI test targets. The fixture owns the WRPAC and decodes the response.
+@MainActor
+final class WalletHistoryReportingE2ETests: XCTestCase {
+    private let app = XCUIApplication()
+
+    func testSignedRequestCanBeReviewedCancelledAndPurgedAfterRestart() async throws {
+        continueAfterFailure = false
+        guard let address = ProcessInfo.processInfo.environment["WALLET_HISTORY_FIXTURE_URL"] else {
+            throw XCTSkip("Start the migration issuer and pass WALLET_HISTORY_FIXTURE_URL to the test runner.")
+        }
+        let base = try XCTUnwrap(URL(string: address))
+        XCTAssertTrue(["127.0.0.1", "localhost"].contains(base.host))
+        let trust = try await response(base, "history/trust")
+        let (profiles, _) = try await URLSession.shared.data(from: base.appendingPathComponent("profiles"))
+        let walletID = "history-report-" + UUID().uuidString
+        let environment = [
+            "E2E_WALLET_ID": walletID, "WALLET_ID": walletID,
+            "WALLET_SIGNING_PROTECTION_MODE": "disabled",
+            "ATTESTATION_BASE_URL": "", "TRANSACTION_DATA_PROFILES_URL": "",
+            "WALLET_MIGRATION_PROFILES": String(decoding: profiles, as: UTF8.self),
+            "WALLET_HISTORY_TEST_CA_PEM": try XCTUnwrap(trust["pem"] as? String),
+        ]
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: environment)
+        XCTAssertTrue(element("wallet.transactionHistory").waitForExistence(timeout: 45))
+        let offer = try await response(base, "offer/pid")
+        ui.openWalletLink(try XCTUnwrap(offer["credentialOffer"] as? String))
+        ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
+        let done = app.buttons.matching(NSPredicate(format: "label == 'Done' OR identifier == 'wallet.resultDone'")).firstMatch
+        if done.waitForExistence(timeout: 12), done.isHittable { done.tap() }
+        ui.returnToWallet()
+        XCTAssertTrue(prefix("wallet.credentialCard.").waitForExistence(timeout: 30))
+
+        let request = try await response(base, "history/presentation")
+        ui.openWalletLink(try XCTUnwrap(request["request"] as? String))
+        let share = element("wallet.presentationSubmitButton")
+        XCTAssertTrue(share.waitForExistence(timeout: 45))
+        // The fixture offers birth date as an optional disclosure. Leave it withheld.
+        share.tap()
+        let state = try XCTUnwrap(request["state"] as? String)
+        let received = try await receivedFields(base, state: state)
+        XCTAssertEqual(received, ["age_over_18", "given_name", "family_name"])
+
+        app.terminate()
+        ui.launch(environment: environment, initializeSigningIdentity: false)
+        ui.tapButton(identifier: "wallet.transactionHistory", fallbackLabel: "Transaction history")
+        selectFilter("Presentation")
+        let event = prefix("history.row.")
+        XCTAssertTrue(event.waitForExistence(timeout: 12))
+        event.tap()
+        let party = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Synthetic History Verifier")).firstMatch
+        reach(party)
+        capture("Verified requester in saved sharing details")
+        let report = element("history.prepareReport")
+        reach(report)
+        capture("Requested and shared fields")
+        tapAfterScrolling(report)
+        let forward = element("history.shareReceipt")
+        reach(forward)
+        XCTAssertTrue(element("history.signedData").exists)
+        tapAfterScrolling(forward)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.47))
+        start.press(forDuration: 0.12, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)))
+        let cancelledByHolder = button("I cancelled sharing")
+        if cancelledByHolder.waitForExistence(timeout: 3), cancelledByHolder.isHittable { cancelledByHolder.tap() }
+        if !report.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.17))
+                .press(forDuration: 0.12, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+            if cancelledByHolder.exists, cancelledByHolder.isHittable { cancelledByHolder.tap() }
+        }
+        reach(report)
+        let delete = button("Delete entry")
+        reach(delete)
+        delete.tap()
+        let confirmation = try XCTUnwrap(app.buttons.matching(NSPredicate(format: "label == 'Delete entry'"))
+            .allElementsBoundByIndex.last(where: { $0.isHittable }))
+        confirmation.tap()
+        let empty = app.staticTexts.matching(NSPredicate(format: "label == 'No transactions'")).firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout: 15))
+        app.terminate()
+        ui.launch(environment: environment, initializeSigningIdentity: false)
+        if !element("history.filter").exists {
+            ui.tapButton(identifier: "wallet.transactionHistory", fallbackLabel: "Transaction history")
+        }
+        XCTAssertTrue(empty.waitForExistence(timeout: 12))
+        selectFilter("DPAReport")
+        XCTAssertTrue(event.waitForExistence(timeout: 10))
+        event.tap()
+        reach(app.staticTexts.matching(NSPredicate(format: "label == 'Cancelled'")).firstMatch)
+    }
+
+    private func selectFilter(_ type: String) {
+        let filter = element("history.filter")
+        XCTAssertTrue(filter.waitForExistence(timeout: 12))
+        filter.tap()
+        let option = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == %@ OR label == %@", "history.filter." + type, type
+        )).firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        option.tap()
+    }
+
+    private func element(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    private func prefix(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", id)).firstMatch
+    }
+
+    private func button(_ title: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+    }
+
+    private func reach(_ element: XCUIElement) {
+        for _ in 0..<10 where !element.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(element.isHittable, "Control unavailable: " + element.description)
+    }
+
+    private func tapAfterScrolling(_ control: XCUIElement) {
+        var previous = CGRect.null
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = control.frame
+            defer { previous = frame }
+            return control.isHittable && !frame.isEmpty && frame == previous
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 8), .completed)
+        control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func response(_ base: URL, _ path: String) async throws -> [String: Any] {
+        let (data, response) = try await URLSession.shared.data(from: base.appendingPathComponent(path))
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private func receivedFields(_ base: URL, state: String) async throws -> Set<String> {
+        let url = base.appendingPathComponent("history/result").appendingPathComponent(state)
+        for _ in 0..<18 {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            if (response as? HTTPURLResponse)?.statusCode == 200,
+               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let fields = json["fields"] as? [String], !fields.isEmpty { return Set(fields) }
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        return []
+    }
+}

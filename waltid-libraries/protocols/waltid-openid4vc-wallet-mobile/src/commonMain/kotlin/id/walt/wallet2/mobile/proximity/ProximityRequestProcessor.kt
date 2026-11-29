@@ -65,6 +65,7 @@ import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.wallet2.status.reviewGuard
 import id.waltid.openid4vp.wallet.presentation.PresentationReviewGuard
 import kotlin.io.encoding.Base64
+import id.walt.wallet2.history.*
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.map
@@ -82,9 +83,47 @@ internal class ProximityRequestProcessor(
     configuration: ProximityConfiguration,
     readerAuthenticationAlgorithms: Set<Int>,
 ) : MdocHolderRequestProcessor {
+    private val historyMutex = Mutex()
+    private var observed: Pair<Int, WalletHistoryEvent>? = null
+
+    private suspend fun updateHistory(exchange: Int, transform: (WalletHistoryEvent) -> WalletHistoryEvent) {
+        val writer = wallet.history ?: return
+        historyMutex.withLock {
+            val previous = observed?.takeIf { it.first == exchange }?.second ?: return@withLock
+            val event = transform(previous)
+            writer.record(event)
+            observed = exchange to event
+        }
+    }
+
+    override suspend fun declined(context: MdocHolderRequestContext) = updateHistory(context.exchange) {
+        it.copy(facts = it.facts.copy(outcome = HistoryOutcome.Declined, reason = HistoryReason.UserDeclined))
+    }
+
+    override suspend fun responseSent(context: MdocHolderRequestContext) = updateHistory(context.exchange) {
+        it.copy(facts = it.facts.copy(outcome = HistoryOutcome.DeliveryUnconfirmed, reason = HistoryReason.DeliveryUnknown,
+            operation = "Nearby response sent", disclosed = it.facts.constructed))
+    }
+
     override suspend fun prepare(context: MdocHolderRequestContext): MdocRequestPreparation = try {
+        wallet.history?.let { writer ->
+            val requested = context.request.value.docRequests.flatMap { request ->
+                val items = request.itemsRequest.value
+                items.namespaces.flatMap { (namespace, elements) ->
+                    elements.entries.map { HistoryClaim(items.docType, listOf(namespace, it.key)) }
+                }
+            }
+            val event = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(HistoryOutcome.Pending,
+                HistoryReason.Interrupted, requested = requested.distinct(), operation = "Nearby presentation"))
+            historyMutex.withLock { writer.record(event); observed = context.exchange to event }
+        }
         MdocRequestPreparation.Review(preview(context))
     } catch (failure: ProximityException) {
+        updateHistory(context.exchange) {
+            it.copy(facts = it.facts.copy(outcome = HistoryOutcome.Failed, reason =
+                if (failure.error.code in setOf("invalid_reader_authentication", "reader_revoked", "trusted_reader_required"))
+                    HistoryReason.AuthenticationRejected else HistoryReason.ProtocolFailure))
+        }
         when (failure.error.code) {
             "request_unsatisfied" -> {
                 val summary = ProximityUnsatisfiedRequest(context.request.value.docRequests.mapIndexed { index, document ->
@@ -119,6 +158,11 @@ internal class ProximityRequestProcessor(
             check(!closed) { "The proximity processor is closed" }
             check(currentSnapshot == null) { "A previous proximity review has not been consumed" }
             currentSnapshot = snapshot
+        }
+        if (snapshot.review.readerAuthenticationSummary == ProximityReaderAuthenticationSummary.Trusted) {
+            val names = snapshot.review.readerAuthentication.mapNotNull { it.displayName }
+                .filter { it.length in 1..256 && it.none(Char::isISOControl) }.distinct()
+            updateHistory(context.exchange) { it.copy(facts = it.facts.copy(trustedReaderNames = names)) }
         }
         return snapshot.lowerPreview
     }
@@ -173,6 +217,14 @@ internal class ProximityRequestProcessor(
             }
             validateProximitySubmission(snapshot.review, owned)?.let { return@withLock it }
             if (approved != null) return@withLock staleError("The proximity review was already submitted")
+            val selected = owned.documents.flatMap { choice ->
+                val type = snapshot.review.documents.single { it.requestIndex == choice.requestIndex }.docType
+                choice.disclosedElements.map { HistoryClaim(type, listOf(it.namespace, it.elementIdentifier)) }
+            }
+            updateHistory(prompt.exchange) {
+                it.copy(facts = it.facts.copy(selected = selected.distinct()),
+                    links = HistoryLinks(credentialIds = owned.documents.map { choice -> choice.credentialId }.distinct()))
+            }
             approved = Approved(
                 prompt.exchange, reviewId, owned, snapshot.applicationProfiles,
                 choiceDigest(reviewId, owned, snapshot.applicationProfiles), statusGuard,
@@ -231,6 +283,17 @@ internal class ProximityRequestProcessor(
         val response = buildResponse(context, fresh, retained.submission, retained.applicationProfiles)
         retained.statusGuard?.check()
         stateMutex.withLock { check(!closed) { "The proximity processor is closed" } }
+        val constructed = response.documents.orEmpty().flatMap { document ->
+            val issuer = document.issuerSigned.namespaces.orEmpty().flatMap { (namespace, items) ->
+                items.entries.map { HistoryClaim(document.docType, listOf(namespace, it.value.elementIdentifier)) }
+            }
+            val device = document.deviceSigned?.namespaces?.value?.entries.orEmpty().flatMap { (namespace, items) ->
+                items.entries.map { HistoryClaim(document.docType, listOf(namespace, it.key)) }
+            }
+            issuer + device
+        }.distinct()
+        updateHistory(context.exchange) { it.copy(facts = it.facts.copy(
+            outcome = HistoryOutcome.DeliveryUnconfirmed, reason = HistoryReason.DeliveryUnknown, constructed = constructed)) }
         return MdocResponseResolution.Send(
             exactResponse = ByteString(
                 coseCompliantCbor.encodeToByteArray(DeviceResponse.serializer(), response)

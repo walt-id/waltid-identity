@@ -46,7 +46,7 @@ internal fun openPersistentWallet(
     deleteLocalPersistence: suspend () -> Unit,
 ): Wallet {
     return Wallet(
-        scaAuthorizer = NativeScaPresentationAuthorizer(keyProvider),
+        scaAuthorizer = NativeScaPresentationAuthorizer(keyProvider, migration.log),
         walletId = config.walletId,
         createSigningIdentityManager = { lifecycle, onActive ->
             SigningIdentityManager(
@@ -59,6 +59,18 @@ internal fun openPersistentWallet(
         managedCredentialStatus = managedStatus,
         statusMaintenance = enrollment,
         credentialStore = credentialStore,
+        receiptKey = {
+            val receiptId = "wallet_receipt_" + id.walt.wallet2.mobile.migration.migrationDigest(config.walletId)
+            keyStore.getCrypto2Key(receiptId, setOf(KeyUsage.SIGN)) ?: keyStore.generateKey(WalletKeyCreationRequest(
+                id = KeyId(receiptId),
+                requirements = WalletKeyRequirements(
+                    spec = id.walt.crypto2.keys.KeySpec.Ec(id.walt.crypto2.keys.EcCurve.P256),
+                    usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
+                    protection = id.walt.wallet2.persistence.keys.WalletKeyProtection.NativeStorage,
+                ),
+                prompt = config.keyAuthorization.prompt,
+            ))
+        },
         migrationStore = WalletMigration(migration, credentialStore, config.issuance.migrationProfiles, config.issuance.receiptTrust),
         issuanceSessionStore = issuanceSessionStore,
         runKeyUseAuthorizationPreflight = { keyType, policy ->

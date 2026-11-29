@@ -88,6 +88,7 @@ internal class StatusListTransport(
     private val scope: CoroutineScope,
     private val now: () -> Instant,
     private val limits: CredentialStatusLimits,
+    private val observer: () -> TokenStatusListFetchObserver? = { null },
 ) {
     // A derived client owns these final send guards without changing the caller's API client.
     private val client = client.config {
@@ -130,8 +131,18 @@ internal class StatusListTransport(
                 Flight(scope.async(start = CoroutineStart.LAZY) {
                     runStatusCheck {
                     permits.withPermit {
-                        withTimeoutOrNull(limits.requestTimeout) { download(request) }
-                            ?: fail(CheckFailure.Reason.TIMEOUT)
+                        val finish = if (request.representation == StatusListRepresentation.VC_JWT) null else observer()?.begin()
+                        val resource = try {
+                            withTimeoutOrNull(limits.requestTimeout) { download(request) } ?: fail(CheckFailure.Reason.TIMEOUT)
+                        } catch (e: CancellationException) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { finish?.invoke(TokenStatusListFetchResult.Interrupted) }
+                            throw e
+                        } catch (e: Exception) {
+                            finish?.invoke(TokenStatusListFetchResult.Failed)
+                            throw e
+                        }
+                        finish?.invoke(TokenStatusListFetchResult.Fetched)
+                        resource
                     }
                     }
                 })

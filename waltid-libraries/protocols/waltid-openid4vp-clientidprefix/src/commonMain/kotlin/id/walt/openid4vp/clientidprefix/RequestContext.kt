@@ -256,7 +256,7 @@ sealed class ClientIdError(val message: String) {
 @Serializable
 sealed class ClientValidationResult {
     @Serializable
-    data class Success(val clientMetadata: ClientMetadata) : ClientValidationResult()
+    data class Success(val clientMetadata: ClientMetadata, val relyingParty: AuthenticatedRelyingParty? = null) : ClientValidationResult()
 
     @Serializable
     data class Failure(val error: ClientIdError) : ClientValidationResult()

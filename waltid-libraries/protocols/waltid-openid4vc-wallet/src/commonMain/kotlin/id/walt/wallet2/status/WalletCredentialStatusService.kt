@@ -2,6 +2,9 @@
 
 package id.walt.wallet2.status
 
+import id.walt.wallet2.history.*
+import id.walt.credentials.status.TokenStatusListFetchResult
+
 import id.walt.credentials.status.CheckFailure
 import id.walt.credentials.status.CredentialStatus
 import id.walt.credentials.status.CredentialStatusEntry
@@ -111,7 +114,7 @@ class WalletCredentialStatusService private constructor(
         /** Uses the same built-in status resolver as restricted maintenance. */
         fun managed(wallet: Wallet, trustPolicy: suspend () -> String?): WalletCredentialStatusService =
             WalletCredentialStatusService(Owner.Foreground(wallet), null, { Clock.System.now() }, trustPolicy,
-                CredentialStatusLimits(), null, null, null)
+                CredentialStatusLimits(), null, null, null).also { wallet.history?.let(it::observeTokenFetches) }
 
         /** One bounded, due-only pass over a restricted store, with progress recorded before each attempt. */
         suspend fun refreshMaintenancePage(
@@ -123,10 +126,23 @@ class WalletCredentialStatusService private constructor(
             advance: (String) -> Boolean,
             onItem: (CredentialStatusRefreshOutcome) -> Unit,
             onNoticeCommitted: () -> Unit,
+        ): Unit = refreshMaintenancePage(inventory, ids, maxItems, client, trustPolicy, advance, onItem, onNoticeCommitted, null)
+
+        suspend fun refreshMaintenancePage(
+            inventory: CredentialStatusInventory,
+            ids: List<String>,
+            maxItems: Int,
+            client: HttpClient?,
+            trustPolicy: suspend () -> String?,
+            advance: (String) -> Boolean,
+            onItem: (CredentialStatusRefreshOutcome) -> Unit,
+            onNoticeCommitted: () -> Unit,
+            history: WalletHistoryWriter?,
         ): Unit = coroutineScope {
             val owner = Owner.Maintenance(inventory)
             WalletCredentialStatusService(owner, client, { Clock.System.now() }, trustPolicy,
                 CredentialStatusLimits(), null, null, this, onNoticeCommitted).use { service ->
+                history?.let(service::observeTokenFetches)
                 service.maintenancePage(owner, ids, maxItems, advance, onItem)
             }
         }
@@ -176,6 +192,22 @@ class WalletCredentialStatusService private constructor(
     )) else null
     private val resolver = CredentialStatusResolver(client ?: requireNotNull(ownedFetcher).httpClient, scope, now,
         limits, signerAuthorizer, referenceAuthorizer)
+    private fun observeTokenFetches(writer: WalletHistoryWriter) {
+        resolver.observeTokenStatusListFetch {
+            val event = WalletHistoryEvent(type = "StatusListSync", facts = HistoryFacts(HistoryOutcome.Pending, HistoryReason.Interrupted))
+            writer.record(event)
+            val finish: suspend (TokenStatusListFetchResult) -> Unit = { result ->
+                val facts = when (result) {
+                    TokenStatusListFetchResult.Fetched -> HistoryFacts(HistoryOutcome.Completed)
+                    TokenStatusListFetchResult.Failed -> HistoryFacts(HistoryOutcome.Failed, HistoryReason.NetworkUnavailable)
+                    TokenStatusListFetchResult.Interrupted -> HistoryFacts(HistoryOutcome.DeliveryUnconfirmed, HistoryReason.Interrupted)
+                }
+                writer.record(event.copy(facts = facts))
+            }
+            finish
+        }
+    }
+
     private val mutex = Mutex()
     private val states = mutableMapOf<WalletCredentialReference, State>()
     private val flights = mutableMapOf<WalletCredentialReference, Flight>()

@@ -3,6 +3,7 @@ import Foundation
 @available(macOS 10.15, *)
 protocol WalletCoreBridge: Sendable {
     var migrationCore: (any MigrationCore)? { get }
+    var historyCore: (any HistoryCore)? { get }
     var events: AsyncStream<WalletEvent> { get }
     var credentialStatuses: AsyncThrowingStream<CredentialStatusSnapshot, Error> { get }
     func credentialStatusSnapshot() async throws -> CredentialStatusSnapshot
@@ -62,6 +63,7 @@ extension WalletCoreBridge {
     var migrationCore: (any MigrationCore)? { nil }
     func credentialsPage(afterID: String?, limit: Int32) async throws -> [Credential] { throw WalletError.internalFailure("Credential storage is unavailable") }
     func transactionHistoryPage(afterID: String?, limit: Int32) async throws -> [Data] { throw WalletError.internalFailure("Transaction history is unavailable") }
+    var historyCore: (any HistoryCore)? { nil }
 }
 
 @available(macOS 10.15, *)

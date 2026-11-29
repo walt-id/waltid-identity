@@ -18,6 +18,7 @@ struct PresentView: View {
     @ObservedObject private var proximityPresentation: ProximityPresentationViewModel
     @StateObject private var proximityScreenPolicy = ProximityScreenPolicy()
     @State private var showingConnectionOptions = false
+    @State private var showingHistory = false
     @State private var credentialDetailsByID: [String: CredentialDetails] = [:]
     @State private var renderedSharingOptions: [PresentationCredentialOption] = []
     @StateObject private var submission = ReviewSubmissionGate<ReviewSubmissionBinding<OnlineSubmissionKey>>()
@@ -47,6 +48,20 @@ struct PresentView: View {
             }
             .navigationTitle(nearbySheet || proximityPresentation.active ? "Share nearby" : viewModel.presentationCompleted ? "Sharing result" : "Share credentials")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if requestHistoryID != nil && !viewModel.presentationCompleted && !nearbySheet {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button { showingHistory = true } label: {
+                            Label("Report this request", systemImage: "flag")
+                        }.accessibilityLabel("Report this request")
+                    }
+                }
+            }
+            .sheet(isPresented: $showingHistory) {
+                if let id = requestHistoryID {
+                    ActiveRequestHistory(viewModel: viewModel, id: id, close: { showingHistory = false })
+                }
+            }
             .walletDetailDestination(isPresented: $showingConnectionOptions) {
                 ConnectionSettingsView(viewModel: viewModel)
                     .walletFlowToolbar(onBack: proximityPresentation.requestClose, backEnabled: proximityPresentation.canClose,
@@ -117,6 +132,10 @@ struct PresentView: View {
                 proximityPresentation.handleLifecycleInterruption()
             }
         }
+    }
+
+    private var requestHistoryID: String? {
+        (viewModel.presentationPreview?.previewHandle ?? viewModel.presentationError?.previewHandle)?.historyEntryID
     }
 
     private func refreshProximityCredentialDetails() async {

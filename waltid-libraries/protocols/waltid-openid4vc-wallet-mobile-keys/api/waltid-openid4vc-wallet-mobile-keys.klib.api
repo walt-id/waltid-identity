@@ -570,6 +570,14 @@ final class id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey { // id
     final fun toString(): kotlin/String // id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey.toString|toString(){}[0]
 }
 
+final class id.walt.wallet2.persistence.encryption/IosDatabaseEncryptionKeyProvider : id.walt.wallet2.persistence.encryption/DatabaseEncryptionKeyProvider { // id.walt.wallet2.persistence.encryption/IosDatabaseEncryptionKeyProvider|null[0]
+    constructor <init>(kotlin/String? = ...) // id.walt.wallet2.persistence.encryption/IosDatabaseEncryptionKeyProvider.<init>|<init>(kotlin.String?){}[0]
+
+    final fun readExistingKey(kotlin/String, kotlin/String): id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey? // id.walt.wallet2.persistence.encryption/IosDatabaseEncryptionKeyProvider.readExistingKey|readExistingKey(kotlin.String;kotlin.String){}[0]
+    final suspend fun deleteKey(kotlin/String, kotlin/String) // id.walt.wallet2.persistence.encryption/IosDatabaseEncryptionKeyProvider.deleteKey|deleteKey(kotlin.String;kotlin.String){}[0]
+    final suspend fun getOrCreateKey(kotlin/String, kotlin/String): id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey // id.walt.wallet2.persistence.encryption/IosDatabaseEncryptionKeyProvider.getOrCreateKey|getOrCreateKey(kotlin.String;kotlin.String){}[0]
+}
+
 final class id.walt.wallet2.persistence.keys/IosPlatformKeyProvider : id.walt.wallet2.persistence.keys/PlatformManagedKeyProvider { // id.walt.wallet2.persistence.keys/IosPlatformKeyProvider|null[0]
     constructor <init>() // id.walt.wallet2.persistence.keys/IosPlatformKeyProvider.<init>|<init>(){}[0]
 

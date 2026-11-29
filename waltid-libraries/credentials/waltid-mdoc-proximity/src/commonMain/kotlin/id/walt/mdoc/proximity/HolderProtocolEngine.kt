@@ -261,6 +261,10 @@ sealed interface MdocRequestPreparation {
 }
 
 interface MdocHolderRequestProcessor {
+    /** The holder has refused this request, before the independent transport notification. */
+    suspend fun declined(context: MdocHolderRequestContext) {}
+    /** The bearer accepted a response for this exchange. Reader receipt is unconfirmed. */
+    suspend fun responseSent(context: MdocHolderRequestContext) {}
     suspend fun prepare(context: MdocHolderRequestContext): MdocRequestPreparation =
         MdocRequestPreparation.Review(preview(context))
     suspend fun preview(context: MdocHolderRequestContext): MdocRequestPreview
@@ -610,6 +614,7 @@ class MdocHolderProtocolEngine(
                     ProximityError.Security("stale_consent", "Consent does not belong to the active request preview")
                 )
                 if (decision is MdocConsentDecision.Deny) {
+                    requestProcessor.declined(context)
                     mutableState.value = MdocHolderSessionState.Terminating(exchange)
                     phase(
                         timeouts.gracefulTermination,
@@ -643,6 +648,7 @@ class MdocHolderProtocolEngine(
                         ),
                         budget,
                     )
+                    requestProcessor.responseSent(context)
                 }
                 if (terminate) {
                     mutableState.value = MdocHolderSessionState.Terminating(exchange)

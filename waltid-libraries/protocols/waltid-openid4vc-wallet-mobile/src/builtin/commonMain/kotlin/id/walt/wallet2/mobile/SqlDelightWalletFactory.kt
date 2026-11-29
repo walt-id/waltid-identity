@@ -13,6 +13,7 @@ import id.walt.wallet2.mobile.digitalcredentials.UnavailableCredentialRegistry
 import id.walt.wallet2.mobile.digitalcredentials.RegistryProjection
 import id.walt.wallet2.mobile.identity.WalletDidSupport
 import id.walt.wallet2.mobile.identity.SqlSigningIdentityJournal
+import id.walt.wallet2.mobile.history.SqlWalletHistory
 import id.walt.wallet2.mobile.migration.SqlMigrationStorage
 import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
@@ -108,6 +109,7 @@ internal suspend fun openEncryptedSqlDelightWallet(
             val wallet = openSqlDelightWallet(
                 config = config,
                 db = WalletPersistenceDatabase(driver),
+                historyKey = encryptionKey.material,
                 keyProvider = platformKeyProvider,
                 registry = registry,
                 registrationProjection = registrationProjection,
@@ -161,6 +163,7 @@ internal suspend fun openEncryptedSqlDelightWallet(
 internal fun openSqlDelightWallet(
     config: WalletConfiguration,
     db: WalletPersistenceDatabase,
+    historyKey: ByteArray,
     keyProvider: PlatformManagedKeyProvider,
     proximityTransportFactory: BleProximityTransportFactory? = null,
     proximityNfcHostPlatformAdapter: NfcHostPlatformAdapter? = null,
@@ -175,7 +178,9 @@ internal fun openSqlDelightWallet(
     val persistence = config.persistence as id.walt.wallet2.mobile.persistence.WalletPersistence.BuiltIn
     val queries = db.walletPersistenceQueries
     val managedStatus = persistence.databaseKeySource == DatabaseKeySource.Managed && persistence.credentialStore == null
-    val keyStore = SqlDelightKeyStore(keyProvider, queries, config.walletId)
+    val history = SqlWalletHistory(queries, config.walletId, historyKey)
+    val auditedKeys = id.walt.wallet2.mobile.history.AuditedKeyProvider(keyProvider, history)
+    val keyStore = SqlDelightKeyStore(auditedKeys, queries, config.walletId)
     val credentialStore = persistence.credentialStore ?: SqlDelightCredentialStore(queries)
     val didStore = persistence.didStore?.let { delegate ->
         object : WalletDidStore by delegate {
@@ -184,8 +189,8 @@ internal fun openSqlDelightWallet(
         }
     } ?: SqlDelightDidStore(queries, config.walletId)
     val issuanceSessionStore = SqlDelightIssuanceSessionStore(queries)
-    return openPersistentWallet(config, keyProvider, keyStore, didStore, SqlSigningIdentityJournal(config.walletId, queries),
-        credentialStore, issuanceSessionStore, SqlMigrationStorage(queries, credentialStore), managedStatus,
+    return openPersistentWallet(config, auditedKeys, keyStore, didStore, SqlSigningIdentityJournal(config.walletId, queries),
+        credentialStore, issuanceSessionStore, SqlMigrationStorage(queries, credentialStore, history), managedStatus,
         StatusMaintenanceEnrollmentStore(config.walletId, queries) { if (managedStatus) maintenanceLocation() else null },
         didService, registry, registrationProjection, proximityTransportFactory, proximityNfcHostPlatformAdapter,
         proximityWifiAwareTransportFactory, persistenceOwner, deleteLocalPersistence)

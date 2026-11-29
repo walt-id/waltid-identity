@@ -43,6 +43,10 @@ import id.walt.mdoc.proximity.mobile.BleProximityAvailability
 import id.walt.mdoc.proximity.mobile.BleProximityTransportConfiguration
 import id.walt.mdoc.proximity.mobile.BleProximityTransportFactory
 import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.history.HistoryFacts
+import id.walt.wallet2.history.HistoryOutcome
+import id.walt.wallet2.history.HistoryReason
+import id.walt.wallet2.mobile.history.AuditedKeyProvider
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
 import id.walt.wallet2.mobile.persistence.DatabaseKeySource
 import id.walt.wallet2.mobile.persistence.WalletPersistence
@@ -403,10 +407,13 @@ class WalletFactoryTest {
             val original = wallet(config, database, provider)
             val identity = assertIs<SigningIdentityOperationResult.Active>(original.signingIdentity.initialize()).identity
             assertEquals(KeyUseAuthorizationPolicy.BiometricCurrentSet, identity.authorization)
+            val generation = original.historyPage("KeyLifecycle").entries.single()
+            assertEquals(HistoryFacts(HistoryOutcome.Completed, operation = "Generation", protection = "SOFTWARE"), generation.facts)
             assertTrue(identity.did.startsWith("did:jwk:"))
             assertStoredDidContainsPublicMaterialOnly(database, identity.did)
             val reopened = wallet(config, database, provider)
             assertEquals(identity, assertIs<SigningIdentityOperationResult.Active>(reopened.signingIdentity.initialize()).identity)
+            assertEquals(listOf(generation), reopened.historyPage("KeyLifecycle").entries)
             assertEquals(1, provider.generateCount)
             val key = assertNotNull(SqlDelightKeyStore(provider, database.queries).getCrypto2Key(identity.keyId))
             val algorithm = SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256)
@@ -414,6 +421,30 @@ class WalletFactoryTest {
             val signature = assertNotNull(key.capabilities.signer).sign(message, algorithm)
             assertTrue(assertNotNull(key.capabilities.verifier).verify(message, signature, algorithm))
             assertDidMatchesPublicKey(identity.did, key)
+        }
+    }
+
+    @Test
+    fun interruptedHolderKeyDestructionResumesTheExistingIntent() = runTest {
+        database().use { database ->
+            val provider = FakePlatformManagedKeyProvider()
+            val wallet = wallet(WalletConfiguration(), database, provider)
+            val holder = wallet.createIssuanceHolderKeys(1).single()
+            val keys = SqlDelightKeyStore(AuditedKeyProvider(provider, wallet.retainedHistory), database.queries)
+
+            provider.interruptDeletion = true
+            assertFailsWith<kotlinx.coroutines.CancellationException> { keys.removeKey(holder.keyId) }
+            val pending = wallet.historyPage("KeyLifecycle").entries.single { it.facts?.operation == "Destruction" }
+            assertEquals(HistoryOutcome.Pending, pending.facts?.outcome)
+            assertNotNull(keys.readStoredKey(holder.keyId))
+
+            provider.interruptDeletion = false
+            assertTrue(keys.removeKey(holder.keyId))
+            assertNull(keys.readStoredKey(holder.keyId))
+            val destroyed = wallet.historyPage("KeyLifecycle").entries.single { it.facts?.operation == "Destruction" }
+            assertEquals(pending.id, destroyed.id)
+            assertEquals(pending.time, destroyed.time)
+            assertEquals(HistoryFacts(HistoryOutcome.Completed, operation = "Destruction", protection = "SOFTWARE"), destroyed.facts)
         }
     }
 
@@ -446,10 +477,18 @@ class WalletFactoryTest {
             val provider = FakePlatformManagedKeyProvider().apply {
                 generateFailure = KeyUseAuthorizationException(KeyUseAuthorizationFailure.AuthorizationNotCompleted, "Test cancellation")
             }
-            val result = wallet(WalletConfiguration(), database, provider).signingIdentity.initialize()
+            val wallet = wallet(WalletConfiguration(), database, provider)
+            val result = wallet.signingIdentity.initialize()
             assertEquals(SigningIdentityFailure.AuthorizationNotCompleted, assertIs<SigningIdentityOperationResult.Failed>(result).reason)
             assertEquals(1, provider.generateCount)
             assertTrue(database.queries.selectAll().executeAsList().isEmpty())
+            val failure = wallet.historyPage("KeyLifecycle").entries.single { it.facts?.operation == "Generation" }
+            assertEquals(HistoryFacts(HistoryOutcome.Failed, HistoryReason.KeyUnavailable, operation = "Generation"), failure.facts)
+            assertEquals(failure.id, wallet.historyPage("SecurityException").entries.single().links.relatedId)
+            provider.generateFailure = null
+            assertIs<SigningIdentityOperationResult.Active>(wallet.signingIdentity.initialize())
+            assertEquals(listOf(HistoryOutcome.Completed, HistoryOutcome.Failed),
+                wallet.historyPage("KeyLifecycle").entries.filter { it.facts?.operation == "Generation" }.map { it.facts?.outcome })
         }
     }
 
@@ -461,6 +500,7 @@ class WalletFactoryTest {
     ): Wallet = openSqlDelightWallet(
         config = config,
         db = database.database,
+        historyKey = ByteArray(32) { 7 },
         keyProvider = provider,
         didService = didService,
         deleteLocalPersistence = {},
@@ -520,6 +560,7 @@ class WalletFactoryTest {
     }
 
     private class FakePlatformManagedKeyProvider : PlatformManagedKeyProvider {
+        var interruptDeletion = false
         private val softwareProvider = CryptographySoftwareKeyProvider()
         private val keys = mutableMapOf<KeyId, SoftwareKey>()
         private val policies = mutableMapOf<KeyId, KeyUseAuthorizationPolicy>()
@@ -584,6 +625,7 @@ class WalletFactoryTest {
         override suspend fun deleteUncommittedKey(request: WalletKeyCreationRequest, imported: Boolean) = Unit
 
         override suspend fun deleteManagedKey(stored: StoredKey.Managed) {
+            if (interruptDeletion) throw kotlinx.coroutines.CancellationException("Interrupted by fixture")
             deleteCount++
             keys.remove(stored.id)
             policies.remove(stored.id)

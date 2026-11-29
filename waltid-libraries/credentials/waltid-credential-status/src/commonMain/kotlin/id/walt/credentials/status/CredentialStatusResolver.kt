@@ -111,7 +111,12 @@ class CredentialStatusResolver(
     private data class Discovery(val metadata: CredentialStatus, val references: List<Reference>)
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val transport = StatusListTransport(client, scope, now, limits)
+    private var fetchObserver: TokenStatusListFetchObserver? = null
+
+    /** Install before starting network work. The observer sees one callback per shared network fetch. */
+    fun observeTokenStatusListFetch(observer: TokenStatusListFetchObserver) { fetchObserver = observer }
+
+    private val transport = StatusListTransport(client, scope, now, limits) { fetchObserver }
     private val resolutionPermits = Semaphore(limits.concurrency)
     private val decodedMutex = Mutex()
     private val decoded = linkedMapOf<String, ByteArray>()

@@ -12,7 +12,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-internal class SqlMigrationStorage(private val queries: WalletPersistenceQueries, private val credentials: WalletCredentialStore) : MigrationStorage {
+internal class SqlMigrationStorage(private val queries: WalletPersistenceQueries, private val credentials: WalletCredentialStore,
+    override val log: id.walt.wallet2.mobile.history.SqlWalletHistory,
+) : MigrationStorage {
+    override fun close() = log.close()
     override suspend fun revision() = queries.migrationState().executeAsOne().let { MigrationRevision(it.revision, it.history_partial == 1L) }
 
     override suspend fun checkCredentialBudget(maxCount: Int, maxBytes: Int) {
@@ -24,26 +27,22 @@ internal class SqlMigrationStorage(private val queries: WalletPersistenceQueries
     override suspend fun historyPage(afterId: String?, limit: Int): List<JsonObject> {
         val page = if (afterId == null) queries.migrationHistory(limit.toLong())
             else queries.migrationHistoryAfter(afterId, limit.toLong())
-        return page.executeAsList().map { Json.parseToJsonElement(it).jsonObject }
+        return queries.transactionWithResult { page.executeAsList().map { value ->
+            val id = Json.parseToJsonElement(value).jsonObject.getValue("transactionIdentifier").jsonPrimitive.content
+            log.verifiedPortable(id)
+        } }
     }
 
-    override suspend fun purgeHistory() = queries.transaction { queries.purgeMigrationHistory(); queries.markHistoryComplete() }
+    override suspend fun purgeHistory() = log.purgeAll()
 
     private fun Migration_restore_items.decode() = MigrationItemRecord(id, document_id, migrationJson.decodeFromString(item), state, credential_id, session_id)
     override suspend fun items() = queries.migrationItems().executeAsList().map { it.decode() }
     override suspend fun itemForSession(sessionId: String) = queries.migrationSessionItem(sessionId).executeAsOneOrNull()?.decode()
 
-    private fun append(event: JsonObject, imported: Boolean) {
-        val id = event.getValue("transactionIdentifier").jsonPrimitive.content
-        val existing = queries.migrationHistoryById(id).executeAsOneOrNull()
-        require(existing == null || Json.parseToJsonElement(existing) == event) { "A different history entry already uses this transaction ID" }
-        if (existing == null) queries.appendMigrationHistory(id, event.toString(), if (imported) 1 else 0)
-    }
-
     override suspend fun accept(revision: Long, document: String, history: List<JsonObject>?, items: List<SelectedMigrationItem>) = queries.transaction {
         require(queries.migrationState().executeAsOne().revision == revision) { "Wallet changed. Review the import again." }
         val historyCount = history?.size?.toLong() ?: queries.migrationReceipt(document).executeAsOneOrNull() ?: 0L
-        history?.forEach { append(it, imported = true) }
+        history?.forEach { log.appendPortable(it, imported = true) }
         queries.putMigrationReceipt(document, historyCount)
         for ((row, credential) in items) {
             if (queries.migrationItem(row.id).executeAsOneOrNull() != null) continue
@@ -99,7 +98,7 @@ internal class SqlMigrationStorage(private val queries: WalletPersistenceQueries
             if (current.serialized_credential != record.originalValue()) return@transactionWithResult false
             queries.deleteCredentialStatus(id)
             queries.deleteCredentialById(id)
-            append(event, imported = false)
+            log.appendPortable(event, imported = false)
             true
         }
     }
@@ -117,7 +116,7 @@ internal class SqlMigrationStorage(private val queries: WalletPersistenceQueries
         return queries.transactionWithResult {
             val outstanding = queries.overrideDeletion(id).executeAsOneOrNull()
             if (outstanding?.event != pending.event) return@transactionWithResult false
-            if (sameVersion) append(Json.parseToJsonElement(pending.event).jsonObject, imported = false)
+            if (sameVersion) log.appendPortable(Json.parseToJsonElement(pending.event).jsonObject, imported = false)
             queries.finishOverrideDeletion(id, pending.event)
             sameVersion
         }

@@ -23,6 +23,7 @@ internal class WalletPlatformServices(
     val nfc: NfcHostPlatformAdapter?,
     val wifi: WifiAwareProximityTransportFactory?,
     val keyNamespace: String,
+    val historyKeys: id.walt.wallet2.persistence.encryption.DatabaseEncryptionKeyProvider,
 )
 
 internal suspend fun openHostWallet(config: WalletConfiguration, store: HostWalletStore, platform: WalletPlatformServices): Wallet {
@@ -39,14 +40,21 @@ internal suspend fun openHostWallet(config: WalletConfiguration, store: HostWall
             val journal = HostSigningIdentityJournal(records)
             journal.read() // Reject damaged identity metadata before initialization can generate a replacement.
             val credentials = HostCredentialStore(records)
+            val historyKey = platform.historyKeys.getOrCreateKey(config.walletId, "wallet-history-v1").material
+            val history = id.walt.wallet2.mobile.history.HistoryAuthentication(config.walletId, historyKey)
             val cleanup = WalletPersistenceOwner({ hostStoreCall { connection.close() } }, { open(null).first }, owner,
                 reserveHostErasure = {
                     hostStoreCall { connection.reserveErasure() }
                     records.transaction { write(erasing, "1") }
-                }, eraseHost = { hostStoreCall { connection.erase() } })
-            val wallet = openPersistentWallet(config, platform.keys, HostSigningKeyStore(platform.keys, records, journal),
+                }, eraseHost = {
+                    hostStoreCall { connection.erase() }
+                    platform.historyKeys.deleteKey(config.walletId, "wallet-history-v1")
+                })
+            val migration = HostMigrationStorage(records, credentials, history)
+            val keys = id.walt.wallet2.mobile.history.AuditedKeyProvider(platform.keys, migration)
+            val wallet = openPersistentWallet(config, keys, HostSigningKeyStore(keys, records, journal),
                 HostDidStore(records, journal), journal, credentials, HostIssuanceSessionStore(records),
-                HostMigrationStorage(records, credentials), true, null, Crypto2DidService,
+                migration, true, null, Crypto2DidService,
                 platform.registry, platform.projection, platform.ble, platform.nfc, platform.wifi, cleanup, {})
             return wallet to erasePending
         } catch (failure: Throwable) {

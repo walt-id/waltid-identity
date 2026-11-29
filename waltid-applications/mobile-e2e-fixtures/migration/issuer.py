@@ -14,6 +14,7 @@ from http.server import HTTPServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "status"))
 from issuer import GRANT, FixtureError, Handler, Issuer, b64, encoded, unb64
+from history_verifier import HistoryVerifier
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
@@ -32,10 +33,13 @@ class MigrationIssuer(Issuer):
         self.issued, self.verified = [], []
         self.authorization_states, self.codes, self.pending = {}, {}, {}
         self.deferred_tokens = set()
+        self.mixed_remaining = {}
         self.deferred_deliveries = 0
+        self.protocol_requests = {path: 0 for path in ("/token", "/credential", "/deferred")}
         self.interop_password = secrets.token_urlsafe(24)
         self.documents = {}
         self.outage, self.values = False, {}
+        self.history_verifier = HistoryVerifier(origin)
 
     def profiles(self):
         return [{"authority": {"type": "sd-jwt-vc", "credentialIssuer": self.url, "signedIssuer": self.url,
@@ -56,10 +60,11 @@ class MigrationIssuer(Issuer):
                 "credential_endpoint": self.url + "/credential", "deferred_credential_endpoint": self.url + "/deferred", "nonce_endpoint": self.url + "/nonce", "credential_configurations_supported": configs}
 
     def offer(self, configuration):
-        if configuration not in TYPES:
+        configurations = ["pid", "badge"] if configuration == "mixed" else [configuration]
+        if any(item not in TYPES for item in configurations):
             raise FixtureError("unknown_configuration")
         code = self.remember(self.offers, configuration)
-        value = {"credential_issuer": self.url, "credential_configuration_ids": [configuration], "grants": {GRANT: {"pre-authorized_code": code}}}
+        value = {"credential_issuer": self.url, "credential_configuration_ids": configurations, "grants": {GRANT: {"pre-authorized_code": code}}}
         return {"credentialOffer": "openid-credential-offer://?" + urlencode({"credential_offer": encoded(value).decode()})}
 
     def authorization_offer(self):
@@ -94,13 +99,21 @@ class MigrationIssuer(Issuer):
         return {"access_token": token, "token_type": "Bearer", "expires_in": 300}
 
     def credential(self, token, request):
-        config, client_id = self.lookup(self.tokens, token)
-        if request.get("credential_configuration_id") != config:
+        grant, client_id = self.lookup(self.tokens, token)
+        config = request.get("credential_configuration_id")
+        allowed = self.mixed_remaining.setdefault(token, {"pid", "badge"}) if grant == "mixed" else (grant,)
+        if config not in allowed:
             raise FixtureError("unknown_credential_configuration")
         now = int(time.time())
         disclosure = b64(encoded([secrets.token_urlsafe(16), "given_name", "Alex"]))
         payload = {"iss": self.url, "iat": now, "exp": now + 86400, "jti": secrets.token_hex(16), "vct": TYPES[config],
                    "_sd_alg": "sha-256", "_sd": [b64(hashlib.sha256(disclosure.encode()).digest())]}
+        disclosures = [disclosure]
+        if config == "pid":
+            for field, value in (("family_name", "Example"), ("birth_date", "2000-01-01")):
+                disclosures.append(b64(encoded([secrets.token_urlsafe(16), field, value])))
+            payload["age_over_18"] = True
+            payload["_sd"] = [b64(hashlib.sha256(item.encode()).digest()) for item in disclosures]
         if config != "pass":
             proofs = request.get("proofs", {}).get("jwt", [])
             if len(proofs) != 1:
@@ -111,14 +124,25 @@ class MigrationIssuer(Issuer):
         header = {"alg": "ES256", "typ": "dc+sd-jwt"}
         signing_input = b64(encoded(header)) + "." + b64(encoded(payload))
         r, s = decode_dss_signature(self.key.sign(signing_input.encode(), ec.ECDSA(hashes.SHA256())))
-        wire = signing_input + "." + b64(r.to_bytes(32) + s.to_bytes(32)) + "~" + disclosure + "~"
+        wire = signing_input + "." + b64(r.to_bytes(32) + s.to_bytes(32)) + "~" + "~".join(disclosures) + "~"
         self.issued.append(config)
-        del self.tokens[token]
+        if grant == "mixed":
+            allowed.remove(config)
+            if not allowed:
+                del self.mixed_remaining[token]
+        if grant != "mixed" or not allowed:
+            del self.tokens[token]
         return {"credentials": [{"credential": wire}]}
+
+    def history_request(self, mismatch):
+        nonce = secrets.token_urlsafe(24)
+        client = self.history_verifier.client_id(b64, mismatch)
+        state = self.remember(self.presentations, (nonce, True, client))
+        return self.history_verifier.request(self.url, state, nonce, TYPES["pid"], b64, encoded, client)
 
     def presentation(self, bound=False):
         nonce = secrets.token_urlsafe(24)
-        state = self.remember(self.presentations, (nonce, bound))
+        state = self.remember(self.presentations, (nonce, bound, None))
         endpoint = self.url + "/response"
         query = {"credentials": [{"id": "pid" if bound else "visitor", "format": "dc+sd-jwt", "meta": {"vct_values": [TYPES["pid" if bound else "pass"]]},
                                    "require_cryptographic_holder_binding": bound, "claims": [{"path": ["given_name"]}]}]}
@@ -128,7 +152,7 @@ class MigrationIssuer(Issuer):
 
     def verify(self, fields):
         state = fields["state"][0]
-        nonce, bound = self.lookup(self.presentations, state)
+        nonce, bound, history_client = self.lookup(self.presentations, state)
         wire = json.loads(fields["vp_token"][0])["pid" if bound else "visitor"][0]
         jwt, *disclosures = wire.split("~")
         head, body, signature = jwt.split(".")
@@ -145,7 +169,7 @@ class MigrationIssuer(Issuer):
             proof_claims = json.loads(unb64(payload))
             sd_hash = b64(hashlib.sha256(wire[:len(wire) - len(proof)].encode()).digest())
             if (header.get("alg") != "ES256" or header.get("typ") != "kb+jwt" or proof_claims.get("sd_hash") != sd_hash
-                    or proof_claims.get("aud") != "redirect_uri:" + self.url + "/response"
+                    or proof_claims.get("aud") != (history_client or "redirect_uri:" + self.url + "/response")
                     or proof_claims.get("nonce") != nonce or abs(time.time() - proof_claims["iat"]) > 300):
                 raise FixtureError("invalid_holder_proof")
             # Verify against the key inside the original issuer-signed credential.
@@ -162,6 +186,13 @@ class MigrationIssuer(Issuer):
         if not any(b64(hashlib.sha256(value.encode()).digest()) in claims["_sd"] and
                    json.loads(unb64(value))[1:] == ["given_name", "Alex"] for value in disclosures if value):
             raise FixtureError("missing_disclosure")
+        if history_client:
+            names = {k for k in claims if k not in ("iss", "iat", "exp", "jti", "vct", "cnf", "_sd", "_sd_alg")}
+            for disclosure in filter(None, disclosures):
+                if b64(hashlib.sha256(disclosure.encode()).digest()) not in claims["_sd"]:
+                    raise FixtureError("unverified_disclosure")
+                names.add(json.loads(unb64(disclosure))[1])
+            self.history_verifier.results[state] = sorted(names)
         del self.presentations[state]
         self.verified.append(claims["jti"])
         return {}
@@ -182,15 +213,21 @@ class MigrationHandler(Handler):
                     "response_types_supported": ["code"], "code_challenge_methods_supported": ["S256"],
                     "token_endpoint_auth_methods_supported": ["none"], "pre-authorized_grant_anonymous_access_supported": True})
             bearer = self.headers.get("Authorization", "").removeprefix("Bearer ")
-            if method == "POST" and (path == "/deferred" or path == "/credential" and bearer in fixture.deferred_tokens):
+            if method == "POST" and path in fixture.protocol_requests:
+                fixture.protocol_requests[path] += 1
+            if method == "POST" and path in ("/credential", "/deferred"):
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 65536:
                     raise FixtureError("invalid_request")
                 body = json.loads(self.rfile.read(length))
                 if path == "/credential":
+                    grant, _ = fixture.lookup(fixture.tokens, bearer)
                     credential = fixture.credential(bearer, body)
+                    if bearer not in fixture.deferred_tokens and not (
+                            grant == "mixed" and body.get("credential_configuration_id") == "badge"):
+                        return self.reply(credential)
                     transaction = fixture.remember(fixture.pending, (bearer, credential))
-                    fixture.deferred_tokens.remove(bearer)
+                    fixture.deferred_tokens.discard(bearer)
                     return self.reply({"transaction_id": transaction, "interval": 1}, 202)
                 tx = body["transaction_id"]
                 expected, result = fixture.lookup(fixture.pending, tx)
@@ -211,10 +248,16 @@ class MigrationHandler(Handler):
                 if method == "GET" and path in fixture.documents:
                     return self.reply(fixture.documents[path], content_type="application/octet-stream")
                 return self.reply({"error": "no_document"}, 404)
+            if method == "GET" and path == "/history/trust":
+                return self.reply({"pem": fixture.history_verifier.anchor})
+            if method == "GET" and path in ("/history/presentation", "/history/mismatched-client"):
+                return self.reply(fixture.history_request(path.endswith("mismatched-client")))
+            if method == "GET" and path.startswith("/history/result/"):
+                return self.reply({"fields": fixture.history_verifier.results.get(path.rsplit("/", 1)[1], [])})
             if method == "GET" and path == "/profiles":
                 return self.reply(fixture.profiles())
             if method == "GET" and path == "/counts":
-                return self.reply({"issued": fixture.issued, "verified": len(fixture.verified), "deferredDeliveries": fixture.deferred_deliveries})
+                return self.reply({"issued": fixture.issued, "verified": len(fixture.verified), "deferredDeliveries": fixture.deferred_deliveries, "protocolRequests": fixture.protocol_requests})
             if method == "GET" and path == "/verify":
                 request = html.escape(fixture.presentation()["request"], quote=True)
                 page = f'<!doctype html><title>Migration Test Verifier</title><h1>Visitor pass</h1><a href="{request}">Present given name</a>'
@@ -242,10 +285,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=18740)
     parser.add_argument("--profiles", required=True, type=Path, help="Output public trust profiles for QA builds")
+    parser.add_argument("--wrpac-anchor", type=Path, help="Write the disposable public verifier CA for QA builds")
     options = parser.parse_args()
     server = HTTPServer(("127.0.0.1", options.port), MigrationHandler)
     server.control = False
     server.fixture = MigrationIssuer(f"http://localhost:{server.server_port}")
+    if options.wrpac_anchor:
+        options.wrpac_anchor.write_text(server.fixture.history_verifier.anchor)
     options.profiles.write_bytes(encoded(server.fixture.profiles()))
     print(f"Migration fixture ready at {server.fixture.url}", flush=True)
     server.serve_forever()

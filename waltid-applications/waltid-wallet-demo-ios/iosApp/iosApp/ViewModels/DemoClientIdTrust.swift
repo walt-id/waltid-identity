@@ -321,6 +321,11 @@ enum DemoClientIdTrust {
     ]
 
     static var clientIDTrustConfiguration: WalletClientIDTrustConfiguration {
-        WalletClientIDTrustConfiguration(x509TrustAnchorsPEM: x509TrustAnchorPems)
+        #if DEBUG
+        let extra = ProcessInfo.processInfo.environment["WALLET_HISTORY_TEST_CA_PEM"].map { [$0] } ?? []
+        return WalletClientIDTrustConfiguration(x509TrustAnchorsPEM: x509TrustAnchorPems + extra)
+        #else
+        return WalletClientIDTrustConfiguration(x509TrustAnchorsPEM: x509TrustAnchorPems)
+        #endif
     }
 }

@@ -27,7 +27,8 @@ public suspend fun refreshDueStatusesForExistingWallet(
                 }
             }
         }
-    })
+    }, auditKey = { enrolled -> IosDatabaseEncryptionKeyProvider(crossProcessAccess?.keychainAccessGroup)
+        .readExistingKey(enrolled.walletId, enrolled.databaseName)?.material })
 } catch (_: WalletStorageInUseException) {
     CredentialStatusMaintenanceResult.Deferred
 }

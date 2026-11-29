@@ -1,14 +1,99 @@
 package id.walt.wallet2.mobile.migration
 
-import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.mobile.persistence.*
+import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.history.*
+import id.walt.wallet2.mobile.history.ProtectedWalletHistory
+import id.walt.wallet2.mobile.history.HistoryAuthentication
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-internal class HostMigrationStorage(private val records: HostRecords, private val credentials: HostCredentialStore) : MigrationStorage {
+internal class HostMigrationStorage(private val records: HostRecords, private val credentials: HostCredentialStore,
+    private val auth: HistoryAuthentication,
+) : MigrationStorage, ProtectedWalletHistory {
+    override val log: ProtectedWalletHistory get() = this
+    override fun close() = auth.close()
+    @Serializable private data class Metadata(val imported: Long, val links: String?, val tag: String)
+    private fun meta(seq: String) = WalletRecordKey("history-auth", seq)
+    private fun purgeKey(id: String) = WalletRecordKey("history-purged", auth.mac("purged", id))
+    private fun data(seq: String) = WalletRecordKey("history", seq)
+
+    private suspend fun HostRecords.Transaction.row(seq: String): HistoryAuthentication.Row? {
+        val record = get(data(seq)) ?: return null
+        val metadata = get(meta(seq))?.let { Json.decodeFromString<Metadata>(it) }
+        val id = migrationJson.parseToJsonElement(record).jsonObject.getValue("transactionIdentifier").jsonPrimitive.content
+        check(get(historyId(id)) == seq) { "Wallet history identifier mismatch" }
+        return HistoryAuthentication.Row(seq.toLong(), id, record, metadata?.imported ?: 0, metadata?.links, metadata?.tag)
+    }
+
+    private suspend fun HostRecords.Transaction.seal(seq: String, id: String, data: String, imported: Boolean, links: String?) {
+        val source = if (imported) 1L else 0L
+        val row = HistoryAuthentication.Row(seq.toLong(), id, data, source, links, null)
+        write(meta(seq), Json.encodeToString(Metadata(source, links, auth.tag(row, links))))
+    }
+
+    override suspend fun record(event: WalletHistoryEvent) = records.transaction { writeEvent(event) }
+
+    override suspend fun recordPreparedReport(source: HistoryEntry, report: WalletHistoryEvent) = records.transaction {
+        val current = get(historyId(source.id))?.let { row(it) }?.let(auth::decode)
+        check(current == source) { "History changed while preparing the report" }
+        writeEvent(report)
+    }
+
+    private suspend fun HostRecords.Transaction.writeEvent(event: WalletHistoryEvent) {
+        if (get(purgeKey(event.id)) != null) return
+        val seq = get(historyId(event.id)) ?: next("history")
+        val content = event.portable().toString()
+        val links = Json.encodeToString(event.links)
+        val prior = row(seq)
+        if (prior != null) {
+            val entry = auth.decode(prior)
+            if (prior.record == content && links == prior.links) return
+            event.requireUpdateOf(entry)
+        }
+        write(historyId(event.id), seq)
+        write(data(seq), content)
+        seal(seq, event.id, content, false, links)
+        advanceInventoryRevision()
+    }
+
+    override suspend fun get(id: String): HistoryEntry? = records.transaction {
+        get(historyId(id))?.let { row(it) }?.let(auth::decode)
+    }
+
+    override suspend fun purge(id: String): Boolean = records.transaction {
+        val seq = get(historyId(id)) ?: return@transaction false
+        write(data(seq), null)
+        write(meta(seq), null)
+        write(historyId(id), null)
+        write(purgeKey(id), "1")
+        advanceInventoryRevision()
+        true
+    }
+
+    override suspend fun page(type: String?, cursor: String?, limit: Int): HistoryPage {
+        require(limit in 1..100 && (type == null || type.length in 1..80))
+        val before = cursor?.let { token ->
+            val n = token.substringBefore('.').toLong()
+            require(n > 0 && auth.cursorFor(n, type) == token) { "Invalid history cursor" }
+            n
+        }
+        val entries = mutableListOf<Pair<Long, HistoryEntry>>()
+        var sequence = before?.minus(1) ?: (records.get(WalletRecordKey("sequences", "history"))?.toLong() ?: 0)
+        while (sequence > 0 && entries.size <= limit) {
+            val entry = records.transaction { row(position(sequence))?.let(auth::decode) }
+            if (entry != null && (type == null || type == entry.type)) entries.add(sequence to entry)
+            sequence--
+        }
+        val page = entries.take(limit)
+        return HistoryPage(page.map { it.second }, if (entries.size > limit) auth.cursorFor(page.last().first, type) else null)
+    }
+
     private val visit = WalletRecordKey("migration", "visiting-item")
     private fun item(id: String) = WalletRecordKey("restore-items", id)
     private fun session(id: String) = WalletRecordKey("restore-sessions", id)
@@ -29,7 +114,12 @@ internal class HostMigrationStorage(private val records: HostRecords, private va
 
     override suspend fun historyPage(afterId: String?, limit: Int): List<JsonObject> {
         val cursor = afterId?.let { records.get(historyId(it)) ?: return emptyList() }
-        return records.page("history", cursor, limit).map { migrationJson.parseToJsonElement(it.second).jsonObject }
+        return records.page("history", cursor, limit).mapNotNull { (seq, _) ->
+            records.transaction { row(seq)?.let { stored ->
+                auth.checkIntegrity(stored)
+                migrationJson.parseToJsonElement(stored.record).jsonObject
+            } }
+        }
     }
 
     override suspend fun purgeHistory() {
@@ -43,6 +133,8 @@ internal class HostMigrationStorage(private val records: HostRecords, private va
                     val id = migrationJson.parseToJsonElement(value).jsonObject.getValue("transactionIdentifier").jsonPrimitive.content
                     write(WalletRecordKey("history", seq), null)
                     write(historyId(id), null)
+                    write(meta(seq), null)
+                    write(purgeKey(id), "1")
                 }
                 advanceInventoryRevision()
                 true
@@ -50,8 +142,9 @@ internal class HostMigrationStorage(private val records: HostRecords, private va
         }
     }
 
-    private suspend fun HostRecords.Transaction.append(event: JsonObject) {
+    private suspend fun HostRecords.Transaction.append(event: JsonObject, imported: Boolean) {
         val id = event.getValue("transactionIdentifier").jsonPrimitive.content
+        if (get(purgeKey(id)) != null) return
         val index = historyId(id)
         val previous = get(index)
         if (previous != null) {
@@ -61,6 +154,7 @@ internal class HostMigrationStorage(private val records: HostRecords, private va
             return
         }
         val seq = next("history")
+        seal(seq, id, event.toString(), imported, null)
         write(index, seq)
         write(WalletRecordKey("history", seq), event.toString())
         advanceInventoryRevision()
@@ -78,7 +172,7 @@ internal class HostMigrationStorage(private val records: HostRecords, private va
     override suspend fun accept(revision: Long, document: String, history: List<JsonObject>?, items: List<SelectedMigrationItem>) = records.transaction {
         require((get(inventoryRevisionKey)?.toLong() ?: 0) == revision) { "Wallet changed. Review the import again." }
         val receipt = WalletRecordKey("restore-receipts", document)
-        history?.forEach { append(it) }
+        history?.forEach { append(it, imported = true) }
         write(receipt, history?.size?.toString() ?: get(receipt) ?: "0")
         for ((row, credential) in items) {
             if (get(item(row.id)) != null) continue
@@ -137,7 +231,7 @@ internal class HostMigrationStorage(private val records: HostRecords, private va
 
     override suspend fun deleteWithHistory(record: StoredCredential, event: JsonObject) = records.transaction {
         if (!credentials.matches(this, record) || !credentials.remove(this, record.id)) return@transaction false
-        append(event)
+        append(event, imported = false)
         true
     }
 }

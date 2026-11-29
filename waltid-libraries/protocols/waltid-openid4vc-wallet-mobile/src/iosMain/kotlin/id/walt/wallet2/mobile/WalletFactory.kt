@@ -35,6 +35,7 @@ public actual class WalletFactory(
             if (registry is IosIdentityDocumentRegistry) RegistryProjection.MdocIdentity else RegistryProjection.Full,
             IosBleProximityTransportFactory(), nfcHostPlatformAdapter, IosWifiAwareProximityTransportFactory(),
             "${sharedAccess?.keychainAccessGroup.orEmpty()}/${config.walletId}",
+            id.walt.wallet2.persistence.encryption.IosDatabaseEncryptionKeyProvider(sharedAccess?.keychainAccessGroup),
         )
         return when (val persistence = config.persistence) {
             is WalletPersistence.HostManaged -> openHostWallet(config, persistence.store, platform)

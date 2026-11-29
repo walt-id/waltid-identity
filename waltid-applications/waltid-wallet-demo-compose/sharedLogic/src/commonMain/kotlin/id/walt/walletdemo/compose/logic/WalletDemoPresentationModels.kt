@@ -53,7 +53,7 @@ sealed interface WalletDemoResponseEncryption {
     ) : WalletDemoResponseEncryption
 }
 
-data class WalletDemoPresentationPreviewHandle(val value: String)
+data class WalletDemoPresentationPreviewHandle(val value: String, val historyEntryId: String? = null)
 
 data class WalletDemoPresentationCredentialRequirement(
     val options: List<List<String>>,

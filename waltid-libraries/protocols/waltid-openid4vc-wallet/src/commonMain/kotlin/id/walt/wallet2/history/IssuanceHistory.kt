@@ -1,0 +1,70 @@
+package id.walt.wallet2.history
+
+import id.walt.wallet2.handlers.*
+import org.kotlincrypto.hash.sha2.SHA256
+import kotlin.time.Instant
+
+/** Portable operation IDs cannot be used to resume an issuance session. */
+internal fun issuanceHistoryId(session: String) =
+    SHA256().digest(("walt.id/issuance/history/v1/" + session).encodeToByteArray()).toHexString()
+
+/** Bind a reviewed migration issuer visit to its original local issuance operation. */
+suspend fun WalletHistoryStore.markMigrationReissuance(session: String) {
+    val entry = get(issuanceHistoryId(session)) ?: return
+    if (entry.type != "CredentialIssuance" || entry.provenance != HistoryProvenance.Wallet) return
+    record(WalletHistoryEvent(entry.id, Instant.parse(requireNotNull(entry.time)), "CredentialReissuance",
+        requireNotNull(entry.facts), entry.links))
+}
+
+internal suspend fun WalletHistoryStore.advanceIssuance(session: String,
+    change: (HistoryFacts, HistoryLinks) -> Pair<HistoryFacts, HistoryLinks>) {
+    val row = get(issuanceHistoryId(session)) ?: return
+    val old = row.facts ?: return
+    if (old.outcome !in setOf(HistoryOutcome.Pending, HistoryOutcome.DeliveryUnconfirmed)) return
+    val (facts, refs) = change(old, row.links)
+    record(WalletHistoryEvent(row.id, Instant.parse(requireNotNull(row.time)), row.type, facts, refs))
+}
+
+internal suspend fun WalletHistoryStore.issuanceResult(result: WalletIssuanceOutcome, resolvedPending: String? = null) {
+    advanceIssuance(result.sessionId) { facts, links ->
+        val saved = when (result) {
+            is WalletIssuanceOutcome.Stored -> result.credentialIds
+            is WalletIssuanceOutcome.Deferred -> result.storedCredentialIds
+            is WalletIssuanceOutcome.Failed -> result.storedCredentialIds
+            is WalletIssuanceOutcome.Cancelled -> emptyList()
+        }
+        val ids = (links.credentialIds + saved).distinct()
+        val pending = when (result) {
+            is WalletIssuanceOutcome.Cancelled -> emptyList()
+            else -> (links.pendingIds.filter { it != resolvedPending } + when (result) {
+                is WalletIssuanceOutcome.Deferred -> result.credentials.map { it.id }
+                is WalletIssuanceOutcome.Failed -> result.deferredCredentials.map { it.id }
+                else -> emptyList()
+            }).distinct()
+        }
+        val stage = when (result) {
+            is WalletIssuanceOutcome.Cancelled -> HistoryOutcome.Declined
+            is WalletIssuanceOutcome.Failed -> when {
+                result.error.canRetryOffer || pending.isNotEmpty() -> HistoryOutcome.Pending
+                result.error.code in setOf(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN, WalletIssuanceErrorCode.STORAGE_OUTCOME_UNCERTAIN) -> HistoryOutcome.DeliveryUnconfirmed
+                else -> HistoryOutcome.Failed
+            }
+            else -> if (pending.isEmpty()) HistoryOutcome.Completed else HistoryOutcome.Pending
+        }
+        val reason = when {
+            result is WalletIssuanceOutcome.Cancelled -> HistoryReason.UserDeclined
+            result is WalletIssuanceOutcome.Failed -> when (result.error.code) {
+                WalletIssuanceErrorCode.CRYPTO -> HistoryReason.KeyUnavailable
+                WalletIssuanceErrorCode.STORAGE, WalletIssuanceErrorCode.STORAGE_OUTCOME_UNCERTAIN -> HistoryReason.StorageUnavailable
+                WalletIssuanceErrorCode.NETWORK -> HistoryReason.NetworkUnavailable
+                WalletIssuanceErrorCode.AUTHORIZATION_FAILED -> HistoryReason.AuthenticationRejected
+                WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN -> HistoryReason.DeliveryUnknown
+                else -> HistoryReason.ProtocolFailure
+            }
+            pending.isNotEmpty() -> HistoryReason.PendingIssuance
+            else -> null
+        }
+        facts.copy(outcome = stage, reason = reason, copiesSaved = ids.size) to
+            links.copy(credentialIds = ids, pendingId = pending.firstOrNull(), pendingIds = pending)
+    }
+}

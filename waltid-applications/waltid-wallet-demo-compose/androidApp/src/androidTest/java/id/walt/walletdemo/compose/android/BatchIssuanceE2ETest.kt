@@ -2,6 +2,8 @@ package id.walt.walletdemo.compose.android
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
 import androidx.test.uiautomator.UiDevice
 import id.walt.mobile.test.EnterpriseMobileTest
 import id.walt.mobile.test.backend.EnterpriseMobileFixtureClient
@@ -42,6 +44,7 @@ class BatchIssuanceE2ETest {
         launchAndUnlock(context, device)
         val previousIds = device.credentialCardTags()
 
+
         sendDeepLink(context, offer.offerUrl)
         assertNotNull("Offer review missing: ${latestStatus(device)}",
             waitForResource(device, "wallet.offerAcceptButton", 60_000))
@@ -64,10 +67,56 @@ class BatchIssuanceE2ETest {
         relaunchAndUnlock(context, device)
         assertTrue("Stored credentials missing after Activity relaunch", device.credentialCardTags().containsAll(receivedIds))
         screenshot(device, "batch-relaunched")
+        clickByTag(device, "wallet.transactionHistory")
+        clickByTag(device, "history.filter")
+        requireNotNull(device.wait(Until.findObject(By.text("CredentialIssuance")), 10_000)).click()
+        val entry = device.wait(Until.findObject(By.text("Issuance details")), 15_000)
+        assertNotNull("Retained issuance missing", entry)
+        entry.click()
+        assertResourceVisibleAfterScrolling(device, "history.details", "Issuance detail did not open", 10_000)
+        screenshot(device, "history-issuance")
+        val cardIds = receivedIds.map { it.removePrefix("wallet.credentialCard.") }
+        for (card in cardIds) {
+            clickByTag(device, "history.card." + card)
+            clickByTag(device, "credential-technical-details")
+            if (card == cardIds.first()) {
+                launchAndUnlock(context, device, initializeSigningIdentity = false)
+                assertResourceVisibleAfterScrolling(device, "history.technical." + card, "Unlock did not restore the original card's technical details", 15_000)
+            }
+            device.pressBack()
+            assertResourceVisibleAfterScrolling(device, "credential-technical-details", "Back did not restore card", 10_000)
+            device.pressBack()
+            assertResourceVisibleAfterScrolling(device, "history.card." + card, "Back did not restore issuance", 10_000)
+        }
+        device.pressBack()
+        assertNotNull("Back did not restore filtered history", waitForResource(device, "history.filter", 10_000))
+        screenshot(device, "history-list")
+        clickByTag(device, "history.close")
+        assertNotNull("Clock missing on return", waitForResource(device, "wallet.transactionHistory", 10_000))
+    }
+
+    @Test
+    fun homeClockOpensHistoryWithNearbyAvailable() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val device = UiDevice.getInstance(instrumentation)
+        launchAndUnlock(instrumentation.targetContext, device)
+        val clock = requireNotNull(waitForResource(device, "wallet.transactionHistory", 10_000))
+        val nearby = requireNotNull(waitForResource(device, "wallet.proximityStartButton", 10_000))
+        val settings = requireNotNull(waitForResource(device, "wallet.settingsButton", 10_000))
+        assertEquals("Transaction history", clock.contentDescription)
+        assertTrue(nearby.visibleBounds.right <= clock.visibleBounds.left)
+        assertTrue(clock.visibleBounds.right <= settings.visibleBounds.left)
+        screenshot(device, "home-history-clock")
+        clock.click()
+        assertNotNull("The Home clock must open the full list directly", waitForResource(device, "history.filter", 10_000))
+        clickByTag(device, "history.close")
+        assertNotNull("History must return to Home", waitForResource(device, "wallet.transactionHistory", 10_000))
     }
 
     private fun screenshot(device: UiDevice, name: String) {
-        val directory = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "batch-evidence")
+        val root = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let(::File)
+            ?: InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null)
+        val directory = File(root, "batch-evidence")
         check(directory.isDirectory || directory.mkdirs())
         assertTrue("Screenshot capture failed", device.takeScreenshot(File(directory, "$name.png")))
     }

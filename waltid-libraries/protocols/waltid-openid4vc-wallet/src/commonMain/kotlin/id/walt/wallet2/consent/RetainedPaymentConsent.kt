@@ -62,14 +62,15 @@ internal class RetainedPaymentConsent {
         policy: PaymentConsentPolicy,
         holderDid: String? = null,
         consume: Boolean = true,
-    ) {
-        if (selectedPayment(request, selection) == null) return
+    ): PaymentConsent? {
+        if (selectedPayment(request, selection) == null) return null
         val snapshot = prepared
         if (consume) prepared = null
         if (revision == null || snapshot == null) consentFailure(PaymentConsentFailure.CONSENT_REQUIRED)
         if (revision != snapshot.second.revision || snapshot.first != binding(request, selection, credentials, disclosures, key, policy, holderDid)) {
             consentFailure(PaymentConsentFailure.STALE_CONSENT)
         }
+        return snapshot.second.payment
     }
 }
 

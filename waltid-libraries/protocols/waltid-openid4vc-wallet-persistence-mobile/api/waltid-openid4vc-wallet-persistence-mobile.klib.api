@@ -203,19 +203,28 @@ final class id.walt.wallet2.persistence.db/MigrationHistoryBudget { // id.walt.w
 }
 
 final class id.walt.wallet2.persistence.db/Migration_history { // id.walt.wallet2.persistence.db/Migration_history|null[0]
-    constructor <init>(kotlin/String, kotlin/String, kotlin/Long) // id.walt.wallet2.persistence.db/Migration_history.<init>|<init>(kotlin.String;kotlin.String;kotlin.Long){}[0]
+    constructor <init>(kotlin/Long, kotlin/String, kotlin/String, kotlin/Long, kotlin/String?, kotlin/String?) // id.walt.wallet2.persistence.db/Migration_history.<init>|<init>(kotlin.Long;kotlin.String;kotlin.String;kotlin.Long;kotlin.String?;kotlin.String?){}[0]
 
+    final val authentication // id.walt.wallet2.persistence.db/Migration_history.authentication|{}authentication[0]
+        final fun <get-authentication>(): kotlin/String? // id.walt.wallet2.persistence.db/Migration_history.authentication.<get-authentication>|<get-authentication>(){}[0]
     final val id // id.walt.wallet2.persistence.db/Migration_history.id|{}id[0]
         final fun <get-id>(): kotlin/String // id.walt.wallet2.persistence.db/Migration_history.id.<get-id>|<get-id>(){}[0]
     final val imported // id.walt.wallet2.persistence.db/Migration_history.imported|{}imported[0]
         final fun <get-imported>(): kotlin/Long // id.walt.wallet2.persistence.db/Migration_history.imported.<get-imported>|<get-imported>(){}[0]
+    final val local_links // id.walt.wallet2.persistence.db/Migration_history.local_links|{}local_links[0]
+        final fun <get-local_links>(): kotlin/String? // id.walt.wallet2.persistence.db/Migration_history.local_links.<get-local_links>|<get-local_links>(){}[0]
     final val record // id.walt.wallet2.persistence.db/Migration_history.record|{}record[0]
         final fun <get-record>(): kotlin/String // id.walt.wallet2.persistence.db/Migration_history.record.<get-record>|<get-record>(){}[0]
+    final val sequence // id.walt.wallet2.persistence.db/Migration_history.sequence|{}sequence[0]
+        final fun <get-sequence>(): kotlin/Long // id.walt.wallet2.persistence.db/Migration_history.sequence.<get-sequence>|<get-sequence>(){}[0]
 
-    final fun component1(): kotlin/String // id.walt.wallet2.persistence.db/Migration_history.component1|component1(){}[0]
+    final fun component1(): kotlin/Long // id.walt.wallet2.persistence.db/Migration_history.component1|component1(){}[0]
     final fun component2(): kotlin/String // id.walt.wallet2.persistence.db/Migration_history.component2|component2(){}[0]
-    final fun component3(): kotlin/Long // id.walt.wallet2.persistence.db/Migration_history.component3|component3(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/Long = ...): id.walt.wallet2.persistence.db/Migration_history // id.walt.wallet2.persistence.db/Migration_history.copy|copy(kotlin.String;kotlin.String;kotlin.Long){}[0]
+    final fun component3(): kotlin/String // id.walt.wallet2.persistence.db/Migration_history.component3|component3(){}[0]
+    final fun component4(): kotlin/Long // id.walt.wallet2.persistence.db/Migration_history.component4|component4(){}[0]
+    final fun component5(): kotlin/String? // id.walt.wallet2.persistence.db/Migration_history.component5|component5(){}[0]
+    final fun component6(): kotlin/String? // id.walt.wallet2.persistence.db/Migration_history.component6|component6(){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/String = ..., kotlin/String = ..., kotlin/Long = ..., kotlin/String? = ..., kotlin/String? = ...): id.walt.wallet2.persistence.db/Migration_history // id.walt.wallet2.persistence.db/Migration_history.copy|copy(kotlin.Long;kotlin.String;kotlin.String;kotlin.Long;kotlin.String?;kotlin.String?){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.persistence.db/Migration_history.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // id.walt.wallet2.persistence.db/Migration_history.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // id.walt.wallet2.persistence.db/Migration_history.toString|toString(){}[0]
@@ -392,6 +401,8 @@ final class id.walt.wallet2.persistence.db/WalletPersistenceQueries : app.cash.s
     final fun <#A1: kotlin/Any> selectIdentityRecords(kotlin/Function3<kotlin/String, kotlin/String, kotlin/String, #A1>): app.cash.sqldelight/Query<#A1> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.selectIdentityRecords|selectIdentityRecords(kotlin.Function3<kotlin.String,kotlin.String,kotlin.String,0:0>){0§<kotlin.Any>}[0]
     final fun <#A1: kotlin/Any> selectIssuanceSessionRecordById(kotlin/String, kotlin/Function5<kotlin/String, kotlin/String, kotlin/String, kotlin/String, kotlin/Long, #A1>): app.cash.sqldelight/Query<#A1> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.selectIssuanceSessionRecordById|selectIssuanceSessionRecordById(kotlin.String;kotlin.Function5<kotlin.String,kotlin.String,kotlin.String,kotlin.String,kotlin.Long,0:0>){0§<kotlin.Any>}[0]
     final fun <#A1: kotlin/Any> selectStatusInput(kotlin/String, kotlin/Function4<kotlin/String, kotlin/String, kotlin/String?, kotlin/String?, #A1>): app.cash.sqldelight/Query<#A1> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.selectStatusInput|selectStatusInput(kotlin.String;kotlin.Function4<kotlin.String,kotlin.String,kotlin.String?,kotlin.String?,0:0>){0§<kotlin.Any>}[0]
+    final fun <#A1: kotlin/Any> walletHistoryEntry(kotlin/String, kotlin/Function6<kotlin/Long, kotlin/String, kotlin/String, kotlin/Long, kotlin/String?, kotlin/String?, #A1>): app.cash.sqldelight/Query<#A1> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.walletHistoryEntry|walletHistoryEntry(kotlin.String;kotlin.Function6<kotlin.Long,kotlin.String,kotlin.String,kotlin.Long,kotlin.String?,kotlin.String?,0:0>){0§<kotlin.Any>}[0]
+    final fun <#A1: kotlin/Any> walletHistoryWindow(kotlin/Long, kotlin/Long, kotlin/Function6<kotlin/Long, kotlin/String, kotlin/String, kotlin/Long, kotlin/String?, kotlin/String?, #A1>): app.cash.sqldelight/Query<#A1> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.walletHistoryWindow|walletHistoryWindow(kotlin.Long;kotlin.Long;kotlin.Function6<kotlin.Long,kotlin.String,kotlin.String,kotlin.Long,kotlin.String?,kotlin.String?,0:0>){0§<kotlin.Any>}[0]
     final fun advanceCredentialStatusMaintenance(kotlin/String?, kotlin/String, kotlin/String?, kotlin/String?): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.advanceCredentialStatusMaintenance|advanceCredentialStatusMaintenance(kotlin.String?;kotlin.String;kotlin.String?;kotlin.String?){}[0]
     final fun appendMigrationHistory(kotlin/String, kotlin/String, kotlin/Long): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.appendMigrationHistory|appendMigrationHistory(kotlin.String;kotlin.String;kotlin.Long){}[0]
     final fun clearMigrationVisit(kotlin/String?): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.clearMigrationVisit|clearMigrationVisit(kotlin.String?){}[0]
@@ -406,6 +417,7 @@ final class id.walt.wallet2.persistence.db/WalletPersistenceQueries : app.cash.s
     final fun deleteDidByDid(kotlin/String): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.deleteDidByDid|deleteDidByDid(kotlin.String){}[0]
     final fun deleteIdentityRecord(kotlin/String): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.deleteIdentityRecord|deleteIdentityRecord(kotlin.String){}[0]
     final fun deleteIssuanceSessionRecordById(kotlin/String): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.deleteIssuanceSessionRecordById|deleteIssuanceSessionRecordById(kotlin.String){}[0]
+    final fun deleteWalletHistory(kotlin/String): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.deleteWalletHistory|deleteWalletHistory(kotlin.String){}[0]
     final fun finishMigrationCredential(kotlin/String, kotlin/String, kotlin/String): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.finishMigrationCredential|finishMigrationCredential(kotlin.String;kotlin.String;kotlin.String){}[0]
     final fun finishMigrationIssuance(kotlin/String?, kotlin/String?): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.finishMigrationIssuance|finishMigrationIssuance(kotlin.String?;kotlin.String?){}[0]
     final fun finishOverrideDeletion(kotlin/String, kotlin/String): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.finishOverrideDeletion|finishOverrideDeletion(kotlin.String;kotlin.String){}[0]
@@ -441,7 +453,9 @@ final class id.walt.wallet2.persistence.db/WalletPersistenceQueries : app.cash.s
     final fun putIdentityRecord(kotlin/String, kotlin/String, kotlin/String): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.putIdentityRecord|putIdentityRecord(kotlin.String;kotlin.String;kotlin.String){}[0]
     final fun putMigrationReceipt(kotlin/String, kotlin/Long): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.putMigrationReceipt|putMigrationReceipt(kotlin.String;kotlin.Long){}[0]
     final fun releaseUnacceptedMigrationSession(kotlin/String?): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.releaseUnacceptedMigrationSession|releaseUnacceptedMigrationSession(kotlin.String?){}[0]
+    final fun rememberPurgedWalletHistory(kotlin/String): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.rememberPurgedWalletHistory|rememberPurgedWalletHistory(kotlin.String){}[0]
     final fun saveCredentialStatusIfCurrent(kotlin/String, kotlin/String?, kotlin/String, kotlin/String, kotlin/String?): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.saveCredentialStatusIfCurrent|saveCredentialStatusIfCurrent(kotlin.String;kotlin.String?;kotlin.String;kotlin.String;kotlin.String?){}[0]
+    final fun sealWalletHistory(kotlin/String?, kotlin/String?, kotlin/String): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.sealWalletHistory|sealWalletHistory(kotlin.String?;kotlin.String?;kotlin.String){}[0]
     final fun selectActiveIdentity(kotlin/String): app.cash.sqldelight/Query<id.walt.wallet2.persistence.db/Wallet_active_identity> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.selectActiveIdentity|selectActiveIdentity(kotlin.String){}[0]
     final fun selectAll(): app.cash.sqldelight/Query<id.walt.wallet2.persistence.db/Key_references> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.selectAll|selectAll(){}[0]
     final fun selectAllCredentials(): app.cash.sqldelight/Query<id.walt.wallet2.persistence.db/Credentials> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.selectAllCredentials|selectAllCredentials(){}[0]
@@ -461,6 +475,10 @@ final class id.walt.wallet2.persistence.db/WalletPersistenceQueries : app.cash.s
     final fun setCredentialStatusMaintenance(kotlin/String, kotlin/String?): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.setCredentialStatusMaintenance|setCredentialStatusMaintenance(kotlin.String;kotlin.String?){}[0]
     final fun setMigrationVisit(kotlin/String?): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.setMigrationVisit|setMigrationVisit(kotlin.String?){}[0]
     final fun updateCredentialStatusNotice(kotlin/String?, kotlin/String): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.updateCredentialStatusNotice|updateCredentialStatusNotice(kotlin.String?;kotlin.String){}[0]
+    final fun updateLocalWalletHistory(kotlin/String, kotlin/String): app.cash.sqldelight.db/QueryResult<kotlin/Long> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.updateLocalWalletHistory|updateLocalWalletHistory(kotlin.String;kotlin.String){}[0]
+    final fun walletHistoryEntry(kotlin/String): app.cash.sqldelight/Query<id.walt.wallet2.persistence.db/Migration_history> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.walletHistoryEntry|walletHistoryEntry(kotlin.String){}[0]
+    final fun walletHistoryWasPurged(kotlin/String): app.cash.sqldelight/Query<kotlin/Boolean> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.walletHistoryWasPurged|walletHistoryWasPurged(kotlin.String){}[0]
+    final fun walletHistoryWindow(kotlin/Long, kotlin/Long): app.cash.sqldelight/Query<id.walt.wallet2.persistence.db/Migration_history> // id.walt.wallet2.persistence.db/WalletPersistenceQueries.walletHistoryWindow|walletHistoryWindow(kotlin.Long;kotlin.Long){}[0]
 }
 
 final class id.walt.wallet2.persistence.db/Wallet_active_identity { // id.walt.wallet2.persistence.db/Wallet_active_identity|null[0]
@@ -485,6 +503,19 @@ final class id.walt.wallet2.persistence.db/Wallet_active_identity { // id.walt.w
     final fun toString(): kotlin/String // id.walt.wallet2.persistence.db/Wallet_active_identity.toString|toString(){}[0]
 }
 
+final class id.walt.wallet2.persistence.db/Wallet_history_purge { // id.walt.wallet2.persistence.db/Wallet_history_purge|null[0]
+    constructor <init>(kotlin/String) // id.walt.wallet2.persistence.db/Wallet_history_purge.<init>|<init>(kotlin.String){}[0]
+
+    final val digest // id.walt.wallet2.persistence.db/Wallet_history_purge.digest|{}digest[0]
+        final fun <get-digest>(): kotlin/String // id.walt.wallet2.persistence.db/Wallet_history_purge.digest.<get-digest>|<get-digest>(){}[0]
+
+    final fun component1(): kotlin/String // id.walt.wallet2.persistence.db/Wallet_history_purge.component1|component1(){}[0]
+    final fun copy(kotlin/String = ...): id.walt.wallet2.persistence.db/Wallet_history_purge // id.walt.wallet2.persistence.db/Wallet_history_purge.copy|copy(kotlin.String){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.persistence.db/Wallet_history_purge.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // id.walt.wallet2.persistence.db/Wallet_history_purge.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // id.walt.wallet2.persistence.db/Wallet_history_purge.toString|toString(){}[0]
+}
+
 final class id.walt.wallet2.persistence.db/Wallet_identity_records { // id.walt.wallet2.persistence.db/Wallet_identity_records|null[0]
     constructor <init>(kotlin/String, kotlin/String, kotlin/String) // id.walt.wallet2.persistence.db/Wallet_identity_records.<init>|<init>(kotlin.String;kotlin.String;kotlin.String){}[0]
 
@@ -502,14 +533,6 @@ final class id.walt.wallet2.persistence.db/Wallet_identity_records { // id.walt.
     final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.persistence.db/Wallet_identity_records.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // id.walt.wallet2.persistence.db/Wallet_identity_records.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // id.walt.wallet2.persistence.db/Wallet_identity_records.toString|toString(){}[0]
-}
-
-final class id.walt.wallet2.persistence.encryption/IosDatabaseEncryptionKeyProvider : id.walt.wallet2.persistence.encryption/DatabaseEncryptionKeyProvider { // id.walt.wallet2.persistence.encryption/IosDatabaseEncryptionKeyProvider|null[0]
-    constructor <init>(kotlin/String? = ...) // id.walt.wallet2.persistence.encryption/IosDatabaseEncryptionKeyProvider.<init>|<init>(kotlin.String?){}[0]
-
-    final fun readExistingKey(kotlin/String, kotlin/String): id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey? // id.walt.wallet2.persistence.encryption/IosDatabaseEncryptionKeyProvider.readExistingKey|readExistingKey(kotlin.String;kotlin.String){}[0]
-    final suspend fun deleteKey(kotlin/String, kotlin/String) // id.walt.wallet2.persistence.encryption/IosDatabaseEncryptionKeyProvider.deleteKey|deleteKey(kotlin.String;kotlin.String){}[0]
-    final suspend fun getOrCreateKey(kotlin/String, kotlin/String): id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey // id.walt.wallet2.persistence.encryption/IosDatabaseEncryptionKeyProvider.getOrCreateKey|getOrCreateKey(kotlin.String;kotlin.String){}[0]
 }
 
 final class id.walt.wallet2.persistence.stores/DriverFactory { // id.walt.wallet2.persistence.stores/DriverFactory|null[0]

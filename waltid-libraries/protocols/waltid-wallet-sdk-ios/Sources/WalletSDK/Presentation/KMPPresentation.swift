@@ -10,7 +10,7 @@ extension WalletCore.PresentationPreviewResult {
         case let result as WalletCore.PresentationPreviewResultInvalid:
             return .invalid(
                 PresentationPreviewError(
-                    previewHandle: try PresentationPreviewHandle(value: result.previewHandle.value),
+                    previewHandle: try PresentationPreviewHandle(value: result.previewHandle.value, historyEntryID: result.previewHandle.historyEntryId),
                     request: try result.request.toSwiftRequestContext(),
                     code: result.errorCode.toSwiftErrorCode(),
                     message: result.message
@@ -25,7 +25,7 @@ extension WalletCore.PresentationPreviewResult {
 extension WalletCore.PresentationPreview {
     func toSwiftPreview() throws -> PresentationPreview {
         PresentationPreview(
-            previewHandle: try PresentationPreviewHandle(value: previewHandle.value),
+            previewHandle: try PresentationPreviewHandle(value: previewHandle.value, historyEntryID: previewHandle.historyEntryId),
             request: try request.toSwiftRequestInfo(),
             credentialOptions: try requiredBridgeArray(credentialOptions, of: WalletCore.PresentationCredentialOption.self)
                 .map { try $0.toSwiftCredentialOption() },

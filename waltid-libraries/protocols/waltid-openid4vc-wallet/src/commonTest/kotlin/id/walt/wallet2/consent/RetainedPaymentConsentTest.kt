@@ -13,6 +13,10 @@ import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.wallet2.data.WalletKeyStoreEntry
 import id.walt.wallet2.handlers.PresentationCredentialSelection
 import id.walt.wallet2.handlers.PresentationDisclosureSelection
+import id.walt.wallet2.history.HistoryFacts
+import id.walt.wallet2.history.HistoryOutcome
+import id.walt.wallet2.history.WalletHistoryEvent
+import id.walt.wallet2.history.withApprovedPayment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -53,7 +57,10 @@ class RetainedPaymentConsentTest {
         val prepared = prepare()
         val fetches = fixture.requests.size
         fixture.metadata = JsonObject(emptyMap()) // A changing remote document must not replace the reviewed snapshot.
-        confirm(prepared.revision)
+        val approved = confirm(prepared.revision)
+        val terms = WalletHistoryEvent(type = "Presentation", facts = HistoryFacts(HistoryOutcome.Pending))
+            .withApprovedPayment(approved).facts.approvedPayment
+        assertEquals(mapOf("payee.name" to "Super Store", "currency" to "EUR", "amount" to "11.56"), terms)
         assertEquals(fetches, fixture.requests.size)
         assertFailure(PaymentConsentFailure.CONSENT_REQUIRED) { confirm(prepared.revision) }
     }
