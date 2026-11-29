@@ -2,43 +2,44 @@ import Foundation
 
 /// Trusted configuration for portability of one end-user credential type.
 public struct MigrationCredentialProfile: Codable, Sendable {
-    /// Category of the issuer named by the trusted profile.
+    /// The issuer's legal role in the portability descriptor.
     public enum IssuerType: String, Codable, Sendable {
-        /// A provider of person identification data.
+        /// Issues person identification data.
         case PIDProvider
-        /// A qualified electronic attestation of attributes provider.
+        /// Issues qualified electronic attestations of attributes.
         case QEAAProvider
-        /// A provider of non-qualified electronic attestations of attributes.
+        /// Issues non-qualified electronic attestations of attributes.
         case NonQEAAProvider
-        /// A public-sector electronic attestation of attributes provider.
+        /// Issues electronic attestations on behalf of a public-sector authentic source.
         case PubEEAProvider
     }
     private let authority: [String: String]
-    /// Credential type used to match the trusted issuer profile.
+    /// The signed SD-JWT VC type or mdoc document type.
     public let credentialType: String
-    /// Display name for the issuing organization.
+    /// The issuer display name established during onboarding.
     public let issuerName: String
-    /// Scheme used to interpret the organization identifier.
+    /// The scheme used for the issuer's legal identifier.
     public let identifierScheme: String
-    /// Organization identifier in the declared scheme.
+    /// The issuer's legal identifier in the configured scheme.
     public let identifier: String
-    /// Classification of the issuing organization.
+    /// The issuing organization's role.
     public let issuerType: IssuerType
-    /// Trusted service URL for an issuer visit.
+    /// The issuer service where the holder can obtain a fresh credential offer.
     public let supplyPointURL: URL
-    /// Whether this profile permits transfer of an eligible signed credential value.
+    /// Whether the holder may include the signed values of an eligible unbound credential.
     public let permitsValueTransfer: Bool
 
-    /// Creates a trusted issuer profile for credential portability.
+    /// Registers a credential type and its issuer using information provisioned by the host.
+    ///
     /// - Parameters:
-    ///   - authority: Authority used to authenticate the originating receipt.
-    ///   - credentialType: Credential type covered by this profile.
-    ///   - issuerName: Display name of the organization.
-    ///   - identifierScheme: Scheme for the organization identifier.
-    ///   - identifier: Organization identifier within that scheme.
-    ///   - issuerType: Classification of the issuing organization.
-    ///   - supplyPointURL: Trusted endpoint for issuer visits.
-    ///   - permitsValueTransfer: Whether eligible signed values may be carried in a portable document.
+    ///   - authority: Receipt authority for verifying the credential's signature, issuer and format.
+    ///   - credentialType: Signed SD-JWT VC type or mdoc document type.
+    ///   - issuerName: Display name provided by the issuer during onboarding.
+    ///   - identifierScheme: Scheme that defines the issuer's legal identifier.
+    ///   - identifier: Issuer identifier within that scheme.
+    ///   - issuerType: Legal role used in the exported descriptor.
+    ///   - supplyPointURL: Issuer service the holder can visit to request a new credential.
+    ///   - permitsValueTransfer: Permits the holder to include eligible unbound credential values during export. Defaults to false.
     public init(authority: CredentialReceiptAuthority, credentialType: String, issuerName: String,
                 identifierScheme: String, identifier: String, issuerType: IssuerType,
                 supplyPointURL: URL, permitsValueTransfer: Bool = false) {
@@ -53,24 +54,24 @@ public struct MigrationCredentialProfile: Codable, Sendable {
     }
 }
 
-/// A credential entry displayed for selection during export or import.
+/// A credential entry that the wallet has classified for export or import review.
 public struct MigrationItem: Decodable, Identifiable, Sendable {
-    /// Available migration operation for the reviewed credential.
+    /// How this wallet can handle the reviewed credential.
     public enum Action: String, Decodable, Sendable {
-        /// The destination can import the authenticated credential value.
+        /// The wallet can transfer the signed credential value with the holder's consent.
         case restoreFromFile = "RestoreFromFile"
-        /// The destination must obtain a fresh credential from the issuer.
+        /// The holder can obtain a newly issued credential from a registered issuer.
         case requestFromIssuer = "RequestFromIssuer"
-        /// This item has no supported restore path in the current wallet.
+        /// Available metadata or issuer trust is insufficient to transfer or reissue this credential.
         case unavailable = "Unavailable"
     }
-    /// Identifier of the reviewed credential entry.
+    /// The identifier to use when selecting this review entry.
     public let id: String
-    /// Credential type used to match the trusted issuer profile.
+    /// The credential type shown to the holder.
     public let credentialType: String
-    /// Issuer shown on the reviewed item when known.
+    /// The issuer shown in review when the wallet has issuer information.
     public let issuer: String?
-    /// Operation available for this credential at the destination.
+    /// The operation the host can offer for this item.
     public let action: Action
 }
 
@@ -81,73 +82,74 @@ struct MigrationReviewData: Decodable, Sendable {
     let historyStartsAfterUpgrade: Bool?
 }
 
-/// Wallet inventory presented to the user before writing a portable file.
+/// A source-wallet inventory for choosing which eligible credential values to export.
 public struct MigrationExportReview: Sendable {
     let data: MigrationReviewData
-    /// Credential entries included in this review.
+    /// The credentials to display before exporting.
     public var items: [MigrationItem] { data.items }
-    /// Number of transaction history entries included in the review.
+    /// The number of retained transactions the file will carry.
     public var historyCount: Int { data.historyCount }
-    /// Whether recorded transaction history begins with a wallet upgrade.
+    /// Indicates that the wallet began retaining history after an upgrade.
     public var historyStartsAfterUpgrade: Bool { data.historyStartsAfterUpgrade ?? false }
 }
 
-/// Decrypted document preview retained until the user accepts or discards it.
+/// An authenticated file review bound to the destination wallet that opened it.
 public struct MigrationImportReview: Sendable {
     let data: MigrationReviewData
     let core: any MigrationCore
-    /// Credential entries included in this review.
+    /// The credentials and available restore actions to show before consent.
     public var items: [MigrationItem] { data.items }
-    /// Number of transaction history entries included in the review.
+    /// The number of transactions available if the holder chooses to restore history.
     public var historyCount: Int { data.historyCount }
-    /// Releases the preview and its staged data when the user declines import.
+    /// Releases the reviewed document when the holder leaves without applying it.
     public func discard() async { try? await core.discard(token: data.token) }
 }
 
-/// The credential entries and history the user authorizes for import.
+/// The credential and history choices approved by the holder for one authenticated review.
 public struct MigrationImportSelection: Sendable {
-    /// Identifiers selected from the reviewed document.
+    /// The reviewed credential identifiers selected by the holder.
     public let itemIDs: Set<String>
-    /// Whether the destination may import the document’s transaction history.
+    /// Whether the holder approved merging the file’s transaction history.
     public let restoreHistory: Bool
-    /// Captures the selections accepted by the user.
+    /// Records the holder's choices for the destination wallet.
+    ///
     /// - Parameters:
-    ///   - itemIDs: Reviewed item identifiers the user chose.
-    ///   - restoreHistory: Whether to restore transaction history from this document.
+    ///   - itemIDs: Identifiers selected from the current import review.
+    ///   - restoreHistory: Whether to merge the authenticated transaction log, independently of credential selection.
     public init(itemIDs: Set<String>, restoreHistory: Bool) {
         self.itemIDs = itemIDs
         self.restoreHistory = restoreHistory
     }
 }
 
-/// Recorded outcome for one entry in a restore.
+/// A reviewed credential and its outcome in the destination wallet.
 public struct MigrationItemResult: Decodable, Sendable {
-    /// Latest durable outcome for the item.
+    /// The outcome recorded for one credential after consent.
     public enum Disposition: String, Decodable, Sendable {
-        /// The selected value was restored directly.
+        /// The signed credential from the file was stored locally.
         case restored = "Restored"
-        /// The import skipped this item.
+        /// The entry was omitted or its signed value was already present.
         case skipped = "Skipped"
-        /// Existing destination state conflicts with this item.
+        /// A conflicting local credential was preserved.
         case conflict = "Conflict"
-        /// A selected item still requires issuer work.
+        /// A selected issuer request still needs completion.
         case pending = "Pending"
-        /// The wallet stored the issuer's replacement credential.
+        /// Normal issuance saved a fresh credential for this request.
         case reissued = "Reissued"
     }
-    /// Reviewed credential to which the result applies.
+    /// The reviewed credential associated with this outcome.
     public let item: MigrationItem
-    /// Current outcome in the destination wallet.
+    /// The latest outcome for this item.
     public let disposition: Disposition
 }
 
 struct MigrationReceipt: Decodable, Sendable { let id: String; let items: [MigrationItemResult] }
 
-/// A wallet-scoped restore receipt that exposes remaining issuer work.
+/// A destination-wallet receipt for an applied selection and any outstanding issuer requests.
 public struct MigrationRestore: Identifiable, Sendable {
-    /// Wallet-scoped identifier used to resume this restore.
+    /// The durable restore identifier used to resume issuer work.
     public let id: String
-    /// Latest recorded outcomes in the restore.
+    /// The per-credential outcomes at the time this receipt was read.
     public let items: [MigrationItemResult]
     let wallet: Wallet
     init(_ receipt: MigrationReceipt, wallet: Wallet) {
@@ -155,23 +157,23 @@ public struct MigrationRestore: Identifiable, Sendable {
         items = receipt.items
         self.wallet = wallet
     }
-    /// Returns the next outstanding issuer step for this restore.
+    /// Returns the next issuer step from durable wallet state, giving selected PIDs priority.
     public func nextReissuance() async throws -> MigrationReissuanceStep { try await wallet.nextMigrationReissuance(id) }
 }
 
-/// The next action for an item requiring issuer reissuance.
+/// The next host action for the selected credentials that need an issuer.
 public enum MigrationReissuanceStep: Sendable {
-    /// Open the trusted issuer URL for the selected item.
+    /// Ask the holder to visit the registered issuer service for this item.
     case visitIssuer(MigrationItem, URL)
-    /// Review the linked issuance session before accepting it.
+    /// Present the normal issuance review for the matched offer.
     case reviewOffer(IssuanceSession)
-    /// Resume the deferred request with its existing identifier.
+    /// Resume the stored deferred issuance identified by this continuation.
     case resumeDeferred(DeferredIssuanceID)
-    /// Wait for the previously linked issuance session.
+    /// The wallet has an existing issuance session for this item.
     case awaitingIssuance(IssuanceSessionID)
-    /// Report an item whose issuer workflow cannot currently continue.
+    /// Show the item whose issuer registration is unavailable.
     case unavailable(MigrationItem)
-    /// The restore has no outstanding issuer steps.
+    /// All selected issuer work in this restore has completed.
     case complete
 }
 
@@ -203,17 +205,18 @@ public extension Wallet {
         }
     }
 
-    /// Loads the wallet inventory for user review before export.
+    /// Reads the wallet's eligible credentials and retained history for the export screen.
     func reviewMigrationExport() async throws -> MigrationExportReview {
         try await MigrationExportReview(data: migration.migrationReview())
     }
 
-    /// Writes a complete encrypted file and then publishes it to the chosen destination.
+    /// Writes an authenticated, passphrase-encrypted migration document at the chosen destination.
+    ///
     /// - Parameters:
-    ///   - review: Export review from this wallet.
-    ///   - ids: Reviewed entries whose eligible signed values the user authorized.
-    ///   - passphrase: Passphrase that protects the portable document.
-    ///   - destination: Local file URL chosen for the finished document.
+    ///   - review: Current export inventory obtained from this wallet.
+    ///   - ids: Identifiers of eligible credentials whose signed values the holder agreed to include.
+    ///   - passphrase: Holder-selected passphrase for encrypting the document.
+    ///   - destination: Writable file URL chosen by the holder.
     func exportMigration(_ review: MigrationExportReview, includingValuesFor ids: Set<String>,
                          passphrase: String, to destination: URL) async throws {
         guard destination.isFileURL else { throw WalletError.invalidInput("Choose a local document URL") }
@@ -226,26 +229,28 @@ public extension Wallet {
         else { try manager.moveItem(at: staging, to: destination) }
     }
 
-    /// Opens an encrypted file for review before changing wallet records.
+    /// Authenticates the complete document and returns the rows the host can offer for selection.
+    ///
     /// - Parameters:
-    ///   - source: Local URL of the portable file.
-    ///   - passphrase: Passphrase supplied to decrypt the file.
+    ///   - source: Readable file URL obtained from the document picker.
+    ///   - passphrase: Passphrase used to encrypt the document.
     func previewMigrationImport(from source: URL, passphrase: String) async throws -> MigrationImportReview {
         guard source.isFileURL else { throw WalletError.invalidInput("Choose a local document URL") }
         let core = try migration
         return try await MigrationImportReview(data: core.preview(path: source.path, passphrase: passphrase), core: core)
     }
 
-    /// Commits the selected records and returns a durable receipt for remaining issuer work.
+    /// Applies the approved selection and records any issuer requests for later completion.
+    ///
     /// - Parameters:
-    ///   - review: Live preview from this wallet.
-    ///   - selection: Credential entries and history approved by the user.
+    ///   - review: Authenticated import review opened in this destination wallet.
+    ///   - selection: Credential identifiers and independent history choice approved by the holder.
     func applyMigrationImport(_ review: MigrationImportReview, selection: MigrationImportSelection) async throws -> MigrationRestore {
         try await MigrationRestore(migration.apply(token: review.data.token, ids: Array(selection.itemIDs),
                                                    history: selection.restoreHistory), wallet: self)
     }
 
-    /// Returns persisted restores with outstanding work after reopening the wallet.
+    /// Lists restores with outstanding issuer work in the open wallet.
     func pendingMigrationRestores() async throws -> [MigrationRestore] {
         try await migration.pending().map { MigrationRestore($0, wallet: self) }
     }
@@ -264,21 +269,23 @@ public extension Wallet {
         throw WalletError.internalFailure("Reopen pending issuer requests")
     }
 
-    /// Retains the destination item before a browser visit so its returned offer can resume normal issuance.
+    /// Records the selected issuer visit and returns the service URL to open for the holder.
+    ///
     /// - Parameters:
-    ///   - restoreID: Identifier of the destination restore receipt.
-    ///   - itemID: Reviewed item selected for a visit.
+    ///   - restoreID: Identifier of the applied restore in this wallet.
+    ///   - itemID: Reviewed issuer request returned by the next reissuance step.
     func beginMigrationIssuerVisit(restoreID: String, itemID: String) async throws -> URL {
         let service = try await migration.beginVisit(restore: restoreID, item: itemID)
         guard let url = URL(string: service) else { throw WalletError.invalidInput("Issuer service is unavailable") }
         return url
     }
 
-    /// Links the issuer’s returned offer to the selected item and resumes its issuance session.
+    /// Matches the offer returned by an issuer visit and opens its normal issuance session.
+    ///
     /// - Parameters:
-    ///   - restoreID: Identifier of the destination restore receipt.
-    ///   - itemID: Item associated with the issuer visit.
-    ///   - request: Incoming credential offer to review.
+    ///   - restoreID: Identifier of the restore that started the issuer visit.
+    ///   - itemID: Reviewed item selected for reissuance.
+    ///   - request: Credential offer received from the issuer during that visit.
     func submitMigrationOffer(restoreID: String, itemID: String, request: IssuanceRequest) async throws -> IssuanceSession {
         let id = try await migration.submitOffer(restore: restoreID, item: itemID, request: request)
         guard let sessionID = IssuanceSessionID(rawValue: id), let session = try await resumeIssuance(sessionID) else { throw WalletError.internalFailure("Reopen pending issuer requests") }

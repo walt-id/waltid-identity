@@ -1,5 +1,5 @@
 # ``MigrationCredentialProfile/init(from:)``
 
-Decodes the trusted credential migration profile using its portable representation.
+Decodes the issuer profile supplied by the host during wallet configuration.
 
-- Parameter decoder: Decoder positioned at the trusted credential migration profile.
+- Parameter decoder: Decoder positioned at the trusted issuer profile.
