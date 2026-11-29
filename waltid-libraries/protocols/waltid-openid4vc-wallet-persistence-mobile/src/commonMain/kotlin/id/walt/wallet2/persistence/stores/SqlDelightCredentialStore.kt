@@ -50,6 +50,7 @@ public class SqlDelightCredentialStore private constructor(
         } while (page.size == 64)
     }
 
+    /** Read a bounded page from the credential ID index, strictly after [afterId]. */
     override suspend fun credentialsPage(afterId: String?, limit: Int): List<StoredCredential> {
         require(limit in 1..512)
         val rows = afterId?.let { queries.nextCredentialPage(it, limit.toLong()) } ?: queries.firstCredentialPage(limit.toLong())

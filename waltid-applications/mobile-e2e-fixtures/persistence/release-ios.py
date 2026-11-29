@@ -2,7 +2,6 @@
 """Resolve a staged Swift package in clean directories, archive a real app and build its simulator twin."""
 import argparse
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -25,20 +24,43 @@ subprocess.run([sys.executable, str(stage), args.mode, str(package)], check=True
 src = out / "App"
 src.mkdir(exist_ok=True)
 shutil.copy2(here / "ios/WalletApp.swift", src)
+shared_src = out / "Shared"
+shared_src.mkdir(exist_ok=True)
+shutil.copy2(here / "ios/SharedWallet.swift", shared_src)
+shutil.copy2(here / "ios/Extension.swift", out)
 if args.mode == "host":
-    shutil.copy2(here / "ios/HostDiskStore.swift", src)
+    shutil.copy2(here / "ios/HostDiskStore.swift", shared_src)
+    shutil.copy2(here / "ios/HostStoreConformance.swift", src)
+shared_settings = {"SWIFT_VERSION": "5.0", "SWIFT_OPTIMIZATION_LEVEL": "-O", "LD_GENERATE_MAP_FILE": "YES",
+                   "DEAD_CODE_STRIPPING": "YES", "ENABLE_DEBUG_DYLIB": "NO", "CODE_SIGNING_ALLOWED[sdk=iphoneos*]": "NO",
+                   "TARGETED_DEVICE_FAMILY": "1,2", "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "HOST_STORAGE" if args.mode == "host" else ""}
+group = "group.id.walt.persistence.consumer"
+keychain = "$(AppIdentifierPrefix)id.walt.persistence.consumer.shared"
+entitlements = {"com.apple.security.application-groups": [group], "keychain-access-groups": [keychain]}
+info = {"CFBundleShortVersionString": "1.0", "CFBundleVersion": "1", "WalletKeychainAccessGroup": keychain}
 spec = {
     "name": "PersistenceConsumer",
     "options": {"deploymentTarget": {"iOS": "16.0"}},
     "packages": {"SDK": {"path": str(package)}},
-    "targets": {"PersistenceConsumer": {"type": "application", "platform": "iOS", "sources": ["App"],
-        "dependencies": [{"package": "SDK", "product": "WalletSDK"}],
-        "info": {"path": "Info.plist", "properties": {"CFBundleShortVersionString": "1.0", "CFBundleVersion": "1",
-            "UILaunchScreen": {}, "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}}},
-        "settings": {"base": {"PRODUCT_BUNDLE_IDENTIFIER": "id.walt.persistence.consumer", "SWIFT_VERSION": "5.0",
-            "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "HOST_STORAGE" if args.mode == "host" else "",
-            "LD_GENERATE_MAP_FILE": "YES", "SWIFT_OPTIMIZATION_LEVEL": "-O", "DEAD_CODE_STRIPPING": "YES",
-            "ENABLE_DEBUG_DYLIB": "NO", "CODE_SIGNING_ALLOWED[sdk=iphoneos*]": "NO", "TARGETED_DEVICE_FAMILY": "1,2"}}}}}
+    "settings": {"base": shared_settings},
+    "targets": {
+        "PersistenceAction": {"type": "app-extension", "platform": "iOS", "sources": ["Extension.swift", "Shared"],
+            "dependencies": [{"package": "SDK", "product": "WalletSDKShared", "embed": False}],
+            "entitlements": {"path": "Action.entitlements", "properties": entitlements},
+            "info": {"path": "ActionInfo.plist", "properties": {**info, "CFBundleDisplayName": "Wallet storage check",
+                "NSExtension": {"NSExtensionPointIdentifier": "com.apple.ui-services", "NSExtensionPrincipalClass": "PersistenceAction",
+                                "NSExtensionAttributes": {"NSExtensionActivationRule": {"NSExtensionActivationSupportsText": True}}}}},
+            "settings": {"base": {"PRODUCT_BUNDLE_IDENTIFIER": "id.walt.persistence.consumer.action", "SKIP_INSTALL": "YES",
+                                  "LD_RUNPATH_SEARCH_PATHS": "$(inherited) @executable_path/../../Frameworks"}}},
+        "PersistenceConsumer": {"type": "application", "platform": "iOS", "sources": ["App", "Shared"],
+            "dependencies": [{"package": "SDK", "product": "WalletSDKShared", "embed": True},
+                             {"target": "PersistenceAction", "embed": True}],
+            "entitlements": {"path": "Host.entitlements", "properties": entitlements},
+            "info": {"path": "Info.plist", "properties": {**info, "UILaunchScreen": {},
+                "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}}},
+            "settings": {"base": {"PRODUCT_BUNDLE_IDENTIFIER": "id.walt.persistence.consumer"}}}},
+    "schemes": {"PersistenceConsumer": {"build": {"targets": {"PersistenceConsumer": "all"}}, "archive": {"config": "Release"}}}
+}
 (out / "project.json").write_text(json.dumps(spec, indent=2))
 def run(cmd, filename):
     with (out / filename).open("w") as log:
@@ -61,6 +83,11 @@ run(["xcodebuild", *shared, *isolated, "-disableAutomaticPackageResolution", "-d
 simargs = {"projectPath": str(project), "scheme": "PersistenceConsumer", "simulatorId": args.simulator,
            "configuration": "Release", "derivedDataPath": str(out / "sim-derived"), "extraArgs": [*isolated, "-disableAutomaticPackageResolution"]}
 run(["xcodebuildmcp", "simulator", "build", "--json", json.dumps(simargs), "--output", "json"], "simulator-build.log")
+if not (out / "sim-derived/Build/Products/Release-iphonesimulator/PersistenceConsumer.app/PersistenceConsumer").is_file():
+    raise RuntimeError("Simulator executable missing. Inspect simulator-build.log")
+app = archive / "Products/Applications/PersistenceConsumer.app"
+run([sys.executable, str(stage.with_name("check-shared-runtime.py")), str(app), str(app / "PlugIns/PersistenceAction.appex")],
+    "shared-runtime.log")
 maps = sorted(dd.rglob("*LinkMap*arm64*"))
 inspect = here.parents[2] / ".github/scripts/mobile-ci/inspect-wallet-persistence.py"
 run([sys.executable, str(inspect), args.mode, "ios", "--framework", str(package / "WalletCore.xcframework"),
