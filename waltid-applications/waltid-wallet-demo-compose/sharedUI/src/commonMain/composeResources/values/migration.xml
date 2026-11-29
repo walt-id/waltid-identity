@@ -34,4 +34,5 @@
     <string name="migration_reissued">Reissued</string>
     <string name="migration_cancel">Cancel</string>
     <string name="migration_create_identity">Finish setting up the signing key to request credentials.</string>
+    <string name="migration_resume_deferred">Resume issuance</string>
 </resources>

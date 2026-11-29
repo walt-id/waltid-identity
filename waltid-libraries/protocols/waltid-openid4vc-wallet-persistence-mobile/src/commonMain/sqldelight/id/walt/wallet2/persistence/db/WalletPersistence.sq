@@ -218,10 +218,11 @@ CREATE TABLE migration_restore_items (
 CREATE TABLE migration_state (
     singleton INTEGER NOT NULL PRIMARY KEY CHECK (singleton = 1),
     revision INTEGER NOT NULL,
-    history_partial INTEGER NOT NULL
+    history_partial INTEGER NOT NULL,
+    visiting_item TEXT
 );
 
-INSERT INTO migration_state VALUES (1, 0, 0);
+INSERT INTO migration_state VALUES (1, 0, 0, NULL);
 
 CREATE TRIGGER migration_credential_added AFTER INSERT ON credentials BEGIN
     UPDATE migration_state SET revision = revision + 1 WHERE singleton = 1;
@@ -288,6 +289,15 @@ SELECT * FROM migration_restore_items WHERE id = ?;
 
 insertMigrationItem:
 INSERT INTO migration_restore_items(id, document_id, item, state, credential_id) VALUES (?, ?, ?, ?, ?);
+
+setMigrationVisit:
+UPDATE migration_state SET visiting_item = :id WHERE singleton = 1;
+
+clearMigrationVisit:
+UPDATE migration_state SET visiting_item = NULL WHERE visiting_item = :id;
+
+releaseUnacceptedMigrationSession:
+UPDATE migration_restore_items SET session_id = NULL WHERE session_id = :sessionId AND state = 'Pending';
 
 linkMigrationSession:
 UPDATE migration_restore_items SET session_id = :session_id WHERE id = :id AND state = 'Pending' AND session_id IS NULL;

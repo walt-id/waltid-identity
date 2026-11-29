@@ -30,14 +30,14 @@ Open each URL in the source device's browser and follow **Open credential offer*
 | `http://localhost:18740/service/pid` | Device-bound test PID |
 | `http://localhost:18740/service/badge` | Device-bound staff badge |
 
-For a selected restore request, use **Visit issuer**, copy the service's new offer into **Credential offer from issuer**, and choose **Review issuer offer**. Complete the normal issuance consent screen. `http://localhost:18740/counts` shows successful issued types in order and verified presentations.
+For a selected restore request, use **Visit issuer**, follow **Open credential offer** to return to ordinary issuance. The host can also accept the service's copied offer through **Credential offer from issuer** and **Review issuer offer**. Complete the normal issuance consent screen. `http://localhost:18740/counts` shows successful issued types in order and verified presentations. To present the restored visitor pass, open `http://localhost:18740/verify`, choose **Present given name**, and approve the request.
 
 ## Automated wallet journey
 
 With port 18740 free and an Android emulator selected, the wrapper starts a fresh fixture, forwards the device and cleans up both resources. The connected wallet-mobile CI phase runs the same test.
 
 ```sh
-/tmp/wallet-migration-venv/bin/python waltid-applications/mobile-e2e-fixtures/migration/with-issuer.py -- ./gradlew -PenableAndroidBuild=true :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.class=id.walt.wallet2.mobile.test.WalletMigrationJourneyTest
+/tmp/wallet-migration-venv/bin/python waltid-applications/mobile-e2e-fixtures/migration/with-issuer.py -- ./gradlew -PenableAndroidBuild=true :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.migrationFixture=true -Pandroid.testInstrumentationRunnerArguments.class=id.walt.wallet2.mobile.test.WalletMigrationJourneyTest
 ```
 
 For cross-platform testing, keep the manual fixture running and use the Gradle command directly. The journey produces a synthetic encrypted file for Swift. Run `iosAppTests/WalletIntegrationTests/testMigrationKotlinFileRoundTrip` in the native iOS project with `WALLET_MIGRATION_INTEROP=1` in the **test runner** environment. Rerun the Android test with `-Pandroid.testInstrumentationRunnerArguments.migrationReadSwift=true` to authenticate the new Swift export. The in-memory interop endpoints accept a bounded encrypted sample. They disappear when the fixture exits.

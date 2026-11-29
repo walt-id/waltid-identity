@@ -521,11 +521,14 @@ class WalletIssuanceSessionService(
     }
 
     /** Lists retained work after cancellation, partial failure or process recreation without polling. */
-    suspend fun listIssuanceContinuations(): List<WalletIssuanceContinuation> {
+    suspend fun listIssuanceContinuations(): List<WalletIssuanceContinuation> = listIssuanceContinuations(null)
+
+    /** Returns pending continuations belonging to the supplied issuance session without polling the issuer. */
+    suspend fun listIssuanceContinuations(sessionId: String?): List<WalletIssuanceContinuation> {
         val results = linkedMapOf<String, WalletIssuanceContinuation>()
         val persistedRecords = sessionStore?.list().orEmpty().associateBy { it.id }
         persistedRecords.values
-            .filter { it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL }
+            .filter { it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL && (sessionId == null || it.sessionId == sessionId) }
             .forEach { record ->
                 val persisted = json.decodePersistedDeferred(record)
                 require(record.id == deferredRecordId(persisted.public.id) && record.sessionId == persisted.sessionId) {
@@ -543,8 +546,8 @@ class WalletIssuanceSessionService(
         // Unsaved progress remains valid only while its durable predecessor is still current.
         mutex.withLock {
             deferred.values.filter { record ->
-                sessionStore == null || !record.persistable ||
-                    persistedRecords[deferredRecordId(record.public.id)] == record.persistedSnapshot
+                (sessionId == null || record.sessionId == sessionId) && (sessionStore == null || !record.persistable ||
+                    persistedRecords[deferredRecordId(record.public.id)] == record.persistedSnapshot)
             }.forEach { record ->
                 results[record.public.id] = record.public.withPresentation(
                     remote = record.content is DeferredContent.Remote,

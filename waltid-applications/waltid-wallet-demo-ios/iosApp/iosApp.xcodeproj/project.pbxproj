@@ -78,6 +78,7 @@
 		D69044562FDAA61A009AB1FB /* TestHelpers.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D690444A2FDAA5D2009AB1FB /* TestHelpers.framework */; };
 		D69044582FDAA6DB009AB1FB /* TestHelpers.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D690444A2FDAA5D2009AB1FB /* TestHelpers.framework */; };
 		D690445A2FDAA6DB009AB1FB /* TestHelpers.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = D690444A2FDAA5D2009AB1FB /* TestHelpers.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		A18740000000000000000011 /* WalletMigrationUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18740000000000000000010 /* WalletMigrationUITests.swift */; };
 		E2E00002AAAA000100000002 /* PublicDemoBackendE2ETests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2E00002AAAA000000000002 /* PublicDemoBackendE2ETests.swift */; };
 		C01333000000000000000101 /* WalletGalleryEvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01333000000000000000001 /* WalletGalleryEvidence.swift */; };
 		C01665000000000000000101 /* WalletPaymentUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01665000000000000000001 /* WalletPaymentUI.swift */; };
@@ -249,6 +250,7 @@
 		B33B17ED2C2C3957001A32F7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D690444A2FDAA5D2009AB1FB /* TestHelpers.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = TestHelpers.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		D6B7A34A2FD94CC3009C69E7 /* iosAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = iosAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A18740000000000000000010 /* WalletMigrationUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WalletMigrationUITests.swift; path = "../../../mobile-e2e-fixtures/ios/WalletMigrationUITests.swift"; sourceTree = "<group>"; };
 		E2E00002AAAA000000000002 /* PublicDemoBackendE2ETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublicDemoBackendE2ETests.swift; sourceTree = "<group>"; };
 		C01333000000000000000001 /* WalletGalleryEvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WalletGalleryEvidence.swift; path = "../../../mobile-e2e-fixtures/ios/WalletGalleryEvidence.swift"; sourceTree = "<group>"; };
 		C01665000000000000000001 /* WalletPaymentUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WalletPaymentUI.swift; path = "../../../mobile-e2e-fixtures/ios/WalletPaymentUI.swift"; sourceTree = "<group>"; };
@@ -499,6 +501,7 @@
 		E2E00010AAAA000000000010 /* iosAppUITests */ = {
 			isa = PBXGroup;
 			children = (
+				A18740000000000000000010 /* WalletMigrationUITests.swift */,
 				E2E00002AAAA000000000002 /* PublicDemoBackendE2ETests.swift */,
 				C01333000000000000000001 /* WalletGalleryEvidence.swift */,
 				C01665000000000000000001 /* WalletPaymentUI.swift */,
@@ -893,6 +896,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A18740000000000000000011 /* WalletMigrationUITests.swift in Sources */,
 				E2E00002AAAA000100000002 /* PublicDemoBackendE2ETests.swift in Sources */,
 				C01333000000000000000101 /* WalletGalleryEvidence.swift in Sources */,
 				C01665000000000000000101 /* WalletPaymentUI.swift in Sources */,

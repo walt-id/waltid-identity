@@ -92,6 +92,7 @@ public struct MigrationRestore: Identifiable, Sendable {
 public enum MigrationReissuanceStep: Sendable {
     case visitIssuer(MigrationItem, URL)
     case reviewOffer(IssuanceSession)
+    case resumeDeferred(DeferredIssuanceID)
     case awaitingIssuance(IssuanceSessionID)
     case unavailable(MigrationItem)
     case complete
@@ -99,6 +100,7 @@ public enum MigrationReissuanceStep: Sendable {
 
 struct MigrationStepData: Decodable, Sendable {
     let kind: String
+    let continuation: String?
     let item: MigrationItem?
     let url: URL?
     let session: String?
@@ -112,6 +114,7 @@ protocol MigrationCore: Sendable {
     func apply(token: String, ids: [String], history: Bool) async throws -> MigrationReceipt
     func pending() async throws -> [MigrationReceipt]
     func next(id: String) async throws -> MigrationStepData
+    func beginVisit(restore: String, item: String) async throws -> String
     func submitOffer(restore: String, item: String, request: IssuanceRequest) async throws -> String
 }
 
@@ -161,11 +164,19 @@ public extension Wallet {
         case "complete": return .complete
         case "visit": if let item = step.item, let url = step.url { return .visitIssuer(item, url) }
         case "unavailable": if let item = step.item { return .unavailable(item) }
+        case "deferred": if let id = step.continuation.flatMap(DeferredIssuanceID.init(rawValue:)) { return .resumeDeferred(id) }
         case "awaiting": if let id = step.session.flatMap(IssuanceSessionID.init(rawValue:)) { return .awaitingIssuance(id) }
         case "review": if let id = step.session.flatMap(IssuanceSessionID.init(rawValue:)), let session = try await resumeIssuance(id) { return .reviewOffer(session) }
         default: break
         }
         throw WalletError.internalFailure("Reopen pending issuer requests")
+    }
+
+    /// Retains the destination item before a browser visit so its returned offer can resume normal issuance.
+    func beginMigrationIssuerVisit(restoreID: String, itemID: String) async throws -> URL {
+        let service = try await migration.beginVisit(restore: restoreID, item: itemID)
+        guard let url = URL(string: service) else { throw WalletError.invalidInput("Issuer service is unavailable") }
+        return url
     }
 
     func submitMigrationOffer(restoreID: String, itemID: String, request: IssuanceRequest) async throws -> IssuanceSession {

@@ -34,4 +34,5 @@
     <string name="migration_reissued">Neu ausgestellt</string>
     <string name="migration_cancel">Abbrechen</string>
     <string name="migration_create_identity">Richte den Signaturschlüssel ein, um Nachweise anzufordern.</string>
+    <string name="migration_resume_deferred">Ausstellung fortsetzen</string>
 </resources>

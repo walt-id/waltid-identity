@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.experimental.ExperimentalNativeApi::class)
 
 package id.walt.walletdemo.compose.ui
 
@@ -12,8 +12,11 @@ import platform.UIKit.*
 import platform.UniformTypeIdentifiers.UTTypeItem
 import platform.darwin.NSObject
 
+@Composable internal actual fun rememberMigrationDraft(): MigrationDraft = remember { MigrationDraft() }
+@Composable internal actual fun migrationRecreatingHost(): () -> Boolean = { false }
+
 @Composable
-internal actual fun rememberMigrationPicker(onPicked: (ByteArray) -> Unit, onSaved: () -> Unit,
+internal actual fun rememberMigrationPicker(draft: MigrationDraft, onPicked: (ByteArray) -> Unit, onSaved: () -> Unit,
     onError: () -> Unit, onCancel: () -> Unit): MigrationPicker {
     val scope = rememberCoroutineScope()
     val picker = remember(scope) { MigrationDocumentPicker(scope) }
@@ -25,7 +28,13 @@ internal actual fun rememberMigrationPicker(onPicked: (ByteArray) -> Unit, onSav
     }
     DisposableEffect(picker) { onDispose { picker.clear() } }
     return remember(picker) { object : MigrationPicker {
-        override fun open() = picker.open()
+        override fun open() {
+            val testDocument = NSProcessInfo.processInfo.environment["E2E_MIGRATION_DOCUMENT"] as? String
+            if (kotlin.native.Platform.isDebugBinary && testDocument != null && testDocument.length <= 8_000_000) {
+                val bytes = runCatching { kotlin.io.encoding.Base64.decode(testDocument) }.getOrNull()
+                if (bytes == null || bytes.size > maxMigrationDocument) picker.failed() else picker.picked(bytes)
+            } else picker.open()
+        }
         override fun save(contents: ByteArray) = picker.save(contents)
     } }
 }

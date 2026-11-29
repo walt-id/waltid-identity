@@ -15,6 +15,7 @@
 		B33B17EC2C2C394F001A32F7 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B33B17EB2C2C394F001A32F7 /* ContentView.swift */; };
 		B33B17EE2C2C3957001A32F7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B33B17ED2C2C3957001A32F7 /* Assets.xcassets */; };
 		C0DE00000000000000001201 /* ComposeNfcHostPlatformAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000001202 /* ComposeNfcHostPlatformAdapter.swift */; };
+		A18740000000000000000011 /* WalletMigrationUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18740000000000000000010 /* WalletMigrationUITests.swift */; };
 		C0DE00000000000000000102 /* PublicDemoBackendE2ETests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000002 /* PublicDemoBackendE2ETests.swift */; };
 		C01333000000000000000101 /* WalletGalleryEvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01333000000000000000001 /* WalletGalleryEvidence.swift */; };
 		C01112000000000000000101 /* ControlledStatusBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01112000000000000000001 /* ControlledStatusBackend.swift */; };
@@ -97,6 +98,7 @@
 		B33B17EB2C2C394F001A32F7 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		B33B17ED2C2C3957001A32F7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		C0DE00000000000000001202 /* ComposeNfcHostPlatformAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeNfcHostPlatformAdapter.swift; sourceTree = "<group>"; };
+		A18740000000000000000010 /* WalletMigrationUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WalletMigrationUITests.swift; path = "../../../mobile-e2e-fixtures/ios/WalletMigrationUITests.swift"; sourceTree = "<group>"; };
 		C0DE00000000000000000002 /* PublicDemoBackendE2ETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublicDemoBackendE2ETests.swift; sourceTree = "<group>"; };
 		C01333000000000000000001 /* WalletGalleryEvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WalletGalleryEvidence.swift; path = "../../../mobile-e2e-fixtures/ios/WalletGalleryEvidence.swift"; sourceTree = "<group>"; };
 		C01112000000000000000001 /* ControlledStatusBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ControlledStatusBackend.swift; path = "../../../mobile-e2e-fixtures/ios/TestHelpers/ControlledStatusBackend.swift"; sourceTree = "<group>"; };
@@ -208,6 +210,7 @@
 			children = (
 				A14440000000000000000002 /* BatchIssuanceE2ETests.swift */,
 				A14440000000000000000004 /* EnterpriseMobileFixture.swift */,
+				A18740000000000000000010 /* WalletMigrationUITests.swift */,
 				C0DE00000000000000000002 /* PublicDemoBackendE2ETests.swift */,
 				C01333000000000000000001 /* WalletGalleryEvidence.swift */,
 				C01112000000000000000001 /* ControlledStatusBackend.swift */,
@@ -436,6 +439,7 @@
 			files = (
 				A14440000000000000000001 /* BatchIssuanceE2ETests.swift in Sources */,
 				A14440000000000000000003 /* EnterpriseMobileFixture.swift in Sources */,
+				A18740000000000000000011 /* WalletMigrationUITests.swift in Sources */,
 				C0DE00000000000000000102 /* PublicDemoBackendE2ETests.swift in Sources */,
 				C01333000000000000000101 /* WalletGalleryEvidence.swift in Sources */,
 				C01112000000000000000101 /* ControlledStatusBackend.swift in Sources */,

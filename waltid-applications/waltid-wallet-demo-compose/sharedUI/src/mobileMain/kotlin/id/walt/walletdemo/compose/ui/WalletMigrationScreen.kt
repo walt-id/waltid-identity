@@ -30,14 +30,16 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding: Boolean, close: () -> Unit,
-    onChanged: () -> Unit, onIssuance: (IssuanceSession) -> Unit) {
+    onChanged: () -> Unit, onIssuance: (IssuanceSession) -> Unit, onDeferred: (String) -> Unit) {
+    val draft = rememberMigrationDraft()
+    val rotating = migrationRecreatingHost()
     var wallet by remember { mutableStateOf<Wallet?>(null) }
-    var export by remember { mutableStateOf<MigrationExportReview?>(null) }
-    var review by remember { mutableStateOf<MigrationImportReview?>(null) }
-    var file by remember { mutableStateOf<ByteArray?>(null) }
-    var restore by remember { mutableStateOf<MigrationRestore?>(null) }
+    var export by draft.export
+    var review by draft.review
+    var file by draft.file
+    var restore by draft.restore
     var pending by remember { mutableStateOf(emptyList<MigrationRestore>()) }
-    var step by remember { mutableStateOf<MigrationReissuanceStep?>(null) }
+    var step by draft.step
     var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
     var history by rememberSaveable { mutableStateOf(false) }
     var passphrase by remember { mutableStateOf("") }
@@ -66,7 +68,9 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
     }
     val currentReview by rememberUpdatedState(review)
     LaunchedEffect(Unit) {
-        try { kotlinx.coroutines.awaitCancellation() } finally { withContext(NonCancellable) { currentReview?.discard() } }
+        try { kotlinx.coroutines.awaitCancellation() } finally {
+            if (!rotating()) withContext(NonCancellable) { currentReview?.discard(); draft.clear() }
+        }
     }
     fun reset() {
         val previous = review
@@ -76,7 +80,7 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
     }
     val detail = export != null || file != null || review != null || restore != null || saved
     SystemBackHandler(enabled = detail || onboarding) { if (!busy) { if (detail && !onboarding) reset() else close() } }
-    val picker = rememberMigrationPicker(onPicked = { reset(); file = it }, onSaved = { reset(); saved = true },
+    val picker = rememberMigrationPicker(draft, onPicked = { reset(); file = it }, onSaved = { reset(); saved = true },
         onError = { error = true }, onCancel = { passphrase = ""; confirmation = "" })
     val direct = stringResource(Res.string.migration_direct)
     val request = stringResource(Res.string.migration_request)
@@ -104,7 +108,8 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
                 }
                 when (val next = step) {
                     is MigrationReissuanceStep.VisitIssuer -> if (onboarding) Text(stringResource(Res.string.migration_create_identity)) else {
-                        TextButton(onClick = { runAction { uriHandler.openUri(next.serviceURL) } }) { Text(stringResource(Res.string.migration_visit)) }
+                        Text(listOfNotNull(next.item.issuer, next.item.credentialType).joinToString(" · "), style = MaterialTheme.typography.titleSmall)
+                        TextButton(onClick = { runAction { uriHandler.openUri(requireNotNull(dest).beginMigrationIssuerVisit(result.id, next.item.id)) } }) { Text(stringResource(Res.string.migration_visit)) }
                         OutlinedTextField(offer, { offer = it }, label = { Text(stringResource(Res.string.migration_offer)) }, singleLine = true)
                         WalletActions(primary = WalletAction(stringResource(Res.string.migration_review), {
                             runAction { onIssuance(requireNotNull(dest).submitMigrationOffer(result.id, next.item.id,
@@ -113,6 +118,8 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
                     }
                     is MigrationReissuanceStep.ReviewOffer -> WalletActions(primary = WalletAction(stringResource(Res.string.migration_review),
                         { onIssuance(next.session) }, !onboarding && !busy))
+                    is MigrationReissuanceStep.ResumeDeferred -> WalletActions(primary = WalletAction(stringResource(Res.string.migration_resume_deferred),
+                        { onDeferred(next.continuationId) }, !onboarding && !busy))
                     is MigrationReissuanceStep.AwaitingIssuance -> Text(stringResource(Res.string.migration_pending))
                     is MigrationReissuanceStep.Unavailable -> Text(unavailable)
                     MigrationReissuanceStep.Complete -> Text(stringResource(Res.string.migration_done))
@@ -130,16 +137,16 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
                         MigrationAction.Unavailable -> unavailable
                     }
                     MigrationToggle(item.credentialType, listOfNotNull(item.issuer, action).joinToString(" · "), item.id in selected,
-                        !busy && selectable) { checked -> selected = if (checked) selected + item.id else selected - item.id }
+                        !busy && selectable, "wallet.migrationItem." + item.id) { checked -> selected = if (checked) selected + item.id else selected - item.id }
                 }
                 Text(stringResource(Res.string.migration_history_count, ex?.historyCount ?: imp!!.historyCount))
                 if (ex?.historyStartsAfterUpgrade == true) Text(stringResource(Res.string.migration_partial))
                 if (imp != null) {
-                    MigrationToggle(stringResource(Res.string.migration_history), null, history, !busy) { history = it }
+                    MigrationToggle(stringResource(Res.string.migration_history), null, history, !busy, "wallet.migrationHistory") { history = it }
                     WalletActions(primary = WalletAction(stringResource(Res.string.migration_apply), { runAction {
                         restore = requireNotNull(dest).applyMigrationImport(imp, MigrationImportSelection(selected.toSet(), history))
                         review = null; onChanged(); step = restore!!.nextReissuance()
-                    } }, !busy && (selected.isNotEmpty() || history)))
+                    } }, !busy && (selected.isNotEmpty() || history), testTag = "wallet.migrationApply"))
                 } else {
                     MigrationPassword(passphrase, { passphrase = it }, stringResource(Res.string.migration_pass))
                     MigrationPassword(confirmation, { confirmation = it }, stringResource(Res.string.migration_confirm),
@@ -162,7 +169,7 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
                     try { review = requireNotNull(dest).previewMigrationImport(Buffer().apply { write(bytes) }, chars) }
                     finally { chars.fill(0.toChar()) }
                     file = null; selected = emptyList(); history = false
-                } }, !busy && passphrase.isNotEmpty()))
+                } }, !busy && passphrase.isNotEmpty(), testTag = "wallet.migrationUnlock"))
             }
             else -> {
                 if (saved) Text(stringResource(Res.string.migration_saved))
@@ -190,14 +197,14 @@ internal fun WalletMigrationMenu(onboarding: Boolean, enabled: Boolean, onExport
 }
 
 @Composable private fun MigrationPassword(value: String, update: (String) -> Unit, label: String, mismatch: Boolean = false) {
-    OutlinedTextField(value, update, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
+    OutlinedTextField(value, update, Modifier.testTag("wallet.migrationPassword").fillMaxWidth(), label = { Text(label) }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(), isError = mismatch,
         supportingText = if (mismatch) ({ Text(stringResource(Res.string.migration_mismatch)) }) else null,
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password))
 }
 
-@Composable private fun MigrationToggle(title: String, summary: String?, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
+@Composable private fun MigrationToggle(title: String, summary: String?, checked: Boolean, enabled: Boolean, tag: String, change: (Boolean) -> Unit) {
     ListItem(headlineContent = { Text(title) }, supportingContent = summary?.let { { Text(it) } },
         trailingContent = { Checkbox(checked, null, enabled = enabled) },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(checked, enabled, role = Role.Checkbox, onValueChange = change))
+        modifier = Modifier.testTag(tag).fillMaxWidth().heightIn(min = 56.dp).toggleable(checked, enabled, role = Role.Checkbox, onValueChange = change))
 }

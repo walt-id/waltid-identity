@@ -86,12 +86,17 @@ public class WalletBridgeMigration internal constructor(private val wallet: Wall
                     put("kind", "visit"); put("item", migrationJson.encodeToJsonElement(step.item)); put("url", step.serviceURL)
                 }
                 is MigrationReissuanceStep.ReviewOffer -> { put("kind", "review"); put("session", step.session.id.value) }
+                is MigrationReissuanceStep.ResumeDeferred -> { put("kind", "deferred"); put("continuation", step.continuationId) }
                 is MigrationReissuanceStep.AwaitingIssuance -> { put("kind", "awaiting"); put("session", step.sessionId) }
                 is MigrationReissuanceStep.Unavailable -> { put("kind", "unavailable"); put("item", migrationJson.encodeToJsonElement(step.item)) }
                 MigrationReissuanceStep.Complete -> put("kind", "complete")
             }
         }.toString()
     }
+
+    /** Records which destination item a browser visit may fulfil. */
+    public suspend fun beginVisit(restoreId: String, itemId: String): WalletBridgeResult<String> =
+        walletBridgeCall { wallet.beginMigrationIssuerVisit(restoreId, itemId) }
 
     /** Binds the issuer-returned offer and retains its normal issuance session. */
     public suspend fun submitOffer(restoreId: String, itemId: String, request: IssuanceRequest): WalletBridgeResult<String> =

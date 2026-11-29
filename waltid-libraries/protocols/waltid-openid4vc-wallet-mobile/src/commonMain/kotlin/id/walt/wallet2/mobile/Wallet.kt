@@ -210,11 +210,18 @@ public class Wallet internal constructor(
     /** Reopens durable, unfinished restores after restart. */
     public suspend fun pendingMigrationRestores(): List<MigrationRestore> = lifecycle.use { migration.pending(this) }
 
+    /** Marks the selected restore item before the host opens its trusted service in a browser. */
+    public suspend fun beginMigrationIssuerVisit(restoreId: String, itemId: String): String =
+        lifecycle.use { migration.beginVisit(restoreId, itemId) }
+
     /** Reviews an actual offer obtained during a selected issuer visit. */
     public suspend fun submitMigrationOffer(restoreId: String, itemId: String, offer: IssuanceRequest): IssuanceSession =
         lifecycle.use { migration.submitOffer(this, restoreId, itemId, offer) }
 
     internal suspend fun nextMigrationReissuance(id: String): MigrationReissuanceStep = lifecycle.use { migration.next(this, id) }
+    internal suspend fun migrationContinuation(sessionId: String): String? =
+        issuanceSessions.listIssuanceContinuations(sessionId).firstOrNull()?.id
+
     internal suspend fun recoverMigration() { migrationStore?.recover() }
 
     /** Reads retained TS10 transactions from the wallet's encrypted log. */
@@ -291,8 +298,11 @@ public class Wallet internal constructor(
      * Accept the returned grant after showing its credential and issuer preview.
      */
     public suspend fun startIssuance(request: IssuanceRequest): IssuanceSession = lifecycle.use {
-        IssuanceSession.from(issuanceSessions.startOffer(issuanceKeys.offerRequest(request), preferredLocales), this)
+        startUnlinkedIssuance(request).also { migrationStore?.correlateVisit(it) }
     }
+
+    internal suspend fun startUnlinkedIssuance(request: IssuanceRequest): IssuanceSession =
+        IssuanceSession.from(issuanceSessions.startOffer(issuanceKeys.offerRequest(request), preferredLocales), this)
 
     /** Reopens an offer that is still awaiting acceptance, including after wallet recreation. */
     public suspend fun resumeIssuance(id: IssuanceSessionId): IssuanceSession? = lifecycle.use {
@@ -316,7 +326,10 @@ public class Wallet internal constructor(
 
     /** Cancels an active issuance session and discards its protocol continuation material. */
     public suspend fun cancelIssuance(sessionId: IssuanceSessionId): WalletIssuanceOutcome = lifecycle.use {
-        issuanceSessions.cancel(sessionId.value)
+        val wasAwaitingConsent = issuanceSessions.reviewOffer(sessionId.value) != null
+        issuanceSessions.cancel(sessionId.value).also {
+            if (wasAwaitingConsent && it is WalletIssuanceOutcome.Cancelled) migrationStore?.releaseUnaccepted(sessionId.value)
+        }
     }
 
     /** Recovers retained deferred handles after an interrupted flow or wallet recreation. */

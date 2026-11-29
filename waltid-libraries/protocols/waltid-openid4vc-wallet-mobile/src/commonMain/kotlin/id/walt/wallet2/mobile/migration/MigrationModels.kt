@@ -131,7 +131,12 @@ public sealed interface MigrationReissuanceStep {
         /** Normal wallet issuance session to present to the holder. */
         public val session: IssuanceSession,
     ) : MigrationReissuanceStep
-    /** Continue the existing callback, deferred request or local save using the same session. */
+    /** Show the normal deferred-receipt action for this issuer request. */
+    public data class ResumeDeferred(
+        /** Stable handle accepted by the wallet's deferred issuance API. */
+        public val continuationId: String,
+    ) : MigrationReissuanceStep
+    /** Continue the existing callback or reconcile an uncertain outcome using the same session. */
     public data class AwaitingIssuance(
         /** Issuance session correlated with this selected credential. */
         public val sessionId: String,
