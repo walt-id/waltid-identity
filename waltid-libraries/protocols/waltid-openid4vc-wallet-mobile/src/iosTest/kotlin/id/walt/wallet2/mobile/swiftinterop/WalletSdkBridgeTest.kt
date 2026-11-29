@@ -755,6 +755,7 @@ class WalletSdkBridgeTest {
         override suspend fun resumeDeferredIssuance(deferredCredentialId: String) =
             error("Not used by this test fake")
 
+        override suspend fun credentialsPage(afterId: String?, limit: Int): List<WalletCredential> = credentials().filter { afterId == null || it.id > afterId }.take(limit)
         override suspend fun credentialReads(): List<CredentialWithStatus> = credentials().map {
             CredentialWithStatus(it, CredentialStatus.references(), Clock.System.now())
         }

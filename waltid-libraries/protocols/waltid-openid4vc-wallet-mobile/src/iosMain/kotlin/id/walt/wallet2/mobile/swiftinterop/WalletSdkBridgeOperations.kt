@@ -96,6 +96,7 @@ internal interface WalletSdkBridgeOperations {
     suspend fun resumeDeferredIssuance(deferredCredentialId: String): WalletIssuanceOutcome
 
     suspend fun credentials(): List<WalletCredential>
+    suspend fun credentialsPage(afterId: String?, limit: Int): List<WalletCredential>
     suspend fun credentialReads(): List<CredentialWithStatus>
     val credentialStatuses: Flow<WalletCredentialStatusSnapshot>
     suspend fun credentialStatusSnapshot(): WalletCredentialStatusSnapshot

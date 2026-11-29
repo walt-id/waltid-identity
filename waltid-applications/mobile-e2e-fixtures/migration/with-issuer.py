@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--port", type=int, default=18740)
 parser.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"))
 parser.add_argument("command", nargs=argparse.REMAINDER)
 options = parser.parse_args()
@@ -19,7 +20,7 @@ if command[:1] == ["--"]:
 if not command:
     parser.error("provide a test command after --")
 adb = ["adb", "-s", options.serial] if options.serial else ["adb"]
-port = 18740
+port = options.port
 mapping = f"tcp:{port}"
 with tempfile.TemporaryDirectory(prefix="wallet-migration-") as directory:
     profiles = Path(directory) / "profiles.json"
@@ -29,7 +30,7 @@ with tempfile.TemporaryDirectory(prefix="wallet-migration-") as directory:
     try:
         for _ in range(100):
             if issuer.poll() is not None:
-                raise RuntimeError("Migration fixture could not start. Check that port 18740 is free.")
+                raise RuntimeError(f"Migration fixture could not start on port {port}")
             if profiles.exists():
                 with urlopen(f"http://localhost:{port}/profiles", timeout=3) as response:
                     if response.read() == profiles.read_bytes():

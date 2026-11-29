@@ -72,6 +72,10 @@ public class WalletBridgeMigration internal constructor(private val wallet: Wall
         migrationJson.encodeToString(restore.summary())
     } }
 
+    /** Returns the original transaction JSON objects in commit order. */
+    public suspend fun historyPage(afterId: String?, limit: Int): WalletBridgeResult<List<String>> =
+        walletBridgeCall { wallet.transactionHistoryPage(afterId, limit).map { it.toString() } }
+
     /** Reads durable unfinished restores. */
     public suspend fun pending(): WalletBridgeResult<String> = walletBridgeCall {
         migrationJson.encodeToString(wallet.pendingMigrationRestores().map { it.summary() })
