@@ -71,6 +71,14 @@ class CorsConfigurationTest {
     }
 
     @Test
+    fun `local browser journey is allowed only on its configured port`() = corsTest(
+        """corsAllowedOrigins = ["http://127.0.0.1:8074"]""",
+    ) {
+        assertEquals(HttpStatusCode.OK, client.get("/") { header(HttpHeaders.Origin, "http://127.0.0.1:8074") }.status)
+        assertEquals(HttpStatusCode.Forbidden, client.get("/") { header(HttpHeaders.Origin, "http://127.0.0.1:8090") }.status)
+    }
+
+    @Test
     fun `invalid origin configuration fails startup`() {
         for (origin in listOf("null", "*", "https://*.example", "https://ui.example/path", "https://user:password@ui.example")) {
             assertFailsWith<Exception> {
