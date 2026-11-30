@@ -134,13 +134,13 @@ used. Production deployments must set the JVM property `waltid.webhook.delivery.
 subdirectories. An embedded notifier uses the `embedded` subdirectory of a configured root. Without a configured
 root, its temporary directory is process-specific. The file store is intended for a single service process per directory; replicas must not share an
 outbox directory. Unreadable records are moved to the outbox's `corrupt` directory so they cannot block healthy
-deliveries. Delivery requests run with bounded concurrency, preventing one slow receiver from serially blocking
-the entire outbox. When a poll claims a full batch, the worker polls again immediately, so a backlog drains at
-that concurrency limit instead of one batch per poll interval.
+deliveries. Enqueue and delivery completion wake the worker, and each claim is limited to its free delivery slots.
+The worker excludes delivery IDs it is already sending, even if their leases expire during the send.
 
 Services that run multiple replicas can provide a distributed implementation of `WebhookDeliveryStore` through
 `WebhookNotifier.start(store)`. Claims, completion, rescheduling, and dead-letter transitions are lease-fenced so a
-stale worker cannot overwrite a delivery reclaimed by another replica.
+stale worker cannot overwrite a delivery reclaimed by another replica. Implement `WebhookDeliveryStoreWithExclusions`
+to claim new work while a send is active. A store that uses the original interface claims again once its active sends finish.
 
 Outbox records contain the callback URL, payload, and configured Basic/Bearer/HMAC credentials so they can be delivered
 after a restart. Directory and files are owner-only on POSIX file systems. Restrict access to the configured volume,
