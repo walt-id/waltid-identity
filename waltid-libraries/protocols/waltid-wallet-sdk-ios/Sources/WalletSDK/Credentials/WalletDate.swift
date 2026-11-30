@@ -9,3 +9,7 @@ func parseWalletISO8601Date(_ value: String) -> Date? {
     formatter.formatOptions.insert(.withFractionalSeconds)
     return formatter.date(from: value)
 }
+
+func formatWalletISO8601Date(_ date: Date) -> String {
+    date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+}

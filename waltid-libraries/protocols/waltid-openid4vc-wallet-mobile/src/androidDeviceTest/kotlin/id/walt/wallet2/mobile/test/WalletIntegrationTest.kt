@@ -27,7 +27,7 @@ import id.walt.wallet2.handlers.WalletIssuanceMetadataProvenance
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletConfiguration
-import id.walt.wallet2.mobile.WalletFactory
+import id.walt.wallet2.mobile.open
 import id.walt.wallet2.mobile.credentials.WalletCredential
 import id.walt.wallet2.mobile.identity.WalletKeyAuthorization
 import id.walt.wallet2.mobile.identity.SigningIdentity
@@ -125,7 +125,7 @@ class WalletIntegrationTest {
 
     @Test
     fun bootstrapCreatesKeyAndDid() = runBlocking {
-        val client = WalletFactory(context).open(
+        val client = Wallet.open(context,
             WalletConfiguration(
                 keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),
             )
@@ -165,7 +165,7 @@ class WalletIntegrationTest {
     @Test
     fun receiveAndPresentUsingSignedMetadataAgainstDemoIssuer2AndVerifier2() = runBlocking {
         val scenario = demoPresentationScenario("eudi-pid-mdoc")
-        val client = WalletFactory(context).open(
+        val client = Wallet.open(context,
             walletConfig("signed-${scenario.id}", verifierTrust = DEMO_VERIFIER_TRUST).copy(
                 issuance = IssuanceConfiguration(metadataTrustResolver = DemoTestBackend.publicDemoIssuerMetadataTrustResolver),
             ),
@@ -252,7 +252,7 @@ class WalletIntegrationTest {
     fun previewAndSubmitTransactionDataAgainstDemoIssuer2AndVerifier2() = runBlocking {
         val scenario = DemoTestBackend.transactionDataPresentationScenario
         val paymentAuthorizationFields = DemoTestBackend.transactionDataProfileFields(PAYMENT_AUTHORIZATION_TYPE)
-        val client = WalletFactory(context).open(
+        val client = Wallet.open(context,
             walletConfig(
                 prefix = "transaction-data-${scenario.id}",
                 transactionDataProfiles = demoTransactionDataProfiles(paymentAuthorizationFields),
@@ -297,7 +297,7 @@ class WalletIntegrationTest {
     @Test
     fun rejectPresentationAgainstDemoVerifier2() = runBlocking {
         val scenario = demoPresentationScenario("eudi-pid-sdjwt")
-        val client = WalletFactory(context).open(walletConfig("reject-${scenario.id}"))
+        val client = Wallet.open(context, walletConfig("reject-${scenario.id}"))
         client.signingIdentity.initialize().activeIdentity()
 
         val session = DemoTestBackend.createResponseBoundVerifierSession(scenario)
@@ -320,7 +320,7 @@ class WalletIntegrationTest {
 
     @Test
     fun invalidTransactionDataCanBeReviewedAndReportedWithoutBackendSupport() = runBlocking {
-        val client = WalletFactory(context).open(walletConfig("invalid-transaction-data"))
+        val client = Wallet.open(context, walletConfig("invalid-transaction-data"))
         client.signingIdentity.initialize().activeIdentity()
         val requestUrl = invalidTransactionDataRequestUrl()
 
@@ -343,7 +343,7 @@ class WalletIntegrationTest {
     @Test
     fun previewAndSubmitOptionalBirthDateClaimSetAgainstDemoIssuer2AndVerifier2() = runBlocking {
         val scenario = DemoTestBackend.optionalBirthDatePresentationScenario
-        val client = WalletFactory(context).open(walletConfig("optional-birth-date-${scenario.id}"))
+        val client = Wallet.open(context, walletConfig("optional-birth-date-${scenario.id}"))
         val bootstrapResult = client.signingIdentity.initialize().activeIdentity()
 
         val offer = DemoTestBackend.createOffer(scenario)
@@ -539,12 +539,14 @@ class WalletIntegrationTest {
     )
 
     private suspend fun createEudiWallet(config: WalletConfiguration) =
-        WalletFactory(context).open(config.copy(presentation = PresentationConfiguration(
-            verifierTrust = eudiVerifierTrust,
-            transactionDataProfiles = config.presentation.transactionDataProfiles,
-            paymentCredentialIssuers = config.presentation.paymentCredentialIssuers,
-        )))
-            .attachKeyAttestationProviderResolver(DemoKeyAttestationProviders())
+        Wallet.open(context, config.copy(
+            issuance = config.issuance.copy(keyAttestationProviderResolver = DemoKeyAttestationProviders()),
+            presentation = PresentationConfiguration(
+                verifierTrust = eudiVerifierTrust,
+                transactionDataProfiles = config.presentation.transactionDataProfiles,
+                paymentCredentialIssuers = config.presentation.paymentCredentialIssuers,
+            ),
+        ))
 
     private suspend fun receiveAndPresentEudiCredential(credentialId: String) {
         val client = createEudiWallet(walletConfig("eudi-present-$credentialId"))
@@ -629,7 +631,7 @@ class WalletIntegrationTest {
     private suspend fun exerciseDemoPresentations(scenarioId: String, vararg modes: DemoPresentation) {
         val scenario = demoPresentationScenario(scenarioId)
         val config = walletConfig("present-${scenario.id}")
-        val issuingClient = WalletFactory(context).open(config)
+        val issuingClient = Wallet.open(context, config)
         val bootstrapResult = issuingClient.signingIdentity.initialize().activeIdentity()
 
         val offer = DemoTestBackend.createOffer(scenario)
@@ -640,7 +642,7 @@ class WalletIntegrationTest {
         )
 
         for (mode in modes) {
-            val client = if (mode == DemoPresentation.OpenWallet) issuingClient else WalletFactory(context).open(config)
+            val client = if (mode == DemoPresentation.OpenWallet) issuingClient else Wallet.open(context, config)
             val credentials = client.credentials()
             assertEquals(credentialIds.toSet(), credentials.map { it.id }.toSet(), "${scenario.id}/$mode stored credentials")
             assertStoredCredentialDisplayData(scenario = scenario, credentials = credentials)

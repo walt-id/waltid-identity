@@ -29,6 +29,9 @@ public enum class WalletBridgeErrorCategory {
     /** Wallet storage access failed. */
     storage,
 
+    /** Storage has another active owner or operation. */
+    storageInUse,
+
     /** The operation was cancelled. */
     cancelled,
 
@@ -105,7 +108,8 @@ public class WalletBridgeError internal constructor(
                 throwable is CancellationException -> WalletBridgeErrorCategory.cancelled
                 throwable is IllegalArgumentException -> WalletBridgeErrorCategory.invalidInput
                 throwable is PreviewSessionException -> WalletBridgeErrorCategory.invalidInput
-                throwable is WalletPersistenceException || throwable is WalletStorageInUseException -> WalletBridgeErrorCategory.storage
+                throwable is WalletStorageInUseException -> WalletBridgeErrorCategory.storageInUse
+                throwable is WalletPersistenceException -> WalletBridgeErrorCategory.storage
                 else -> WalletBridgeErrorCategory.internalFailure
             }
 

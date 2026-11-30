@@ -367,6 +367,7 @@ internal fun DeferredIssuanceOutcomeDto.toOutcome(): WalletDemoIssuanceOutcome =
 }
 
 private fun String?.toFailureKind() = when (this) {
+    "STORAGE" -> WalletDemoIssuanceFailureKind.Storage
     "REMOTE_OUTCOME_UNCERTAIN" -> WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain
     "STORAGE_OUTCOME_UNCERTAIN" -> WalletDemoIssuanceFailureKind.StorageOutcomeUncertain
     else -> WalletDemoIssuanceFailureKind.General
