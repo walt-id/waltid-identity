@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalCoroutinesApi::class)
+@file:OptIn(ExperimentalCoroutinesApi::class, ExperimentalSerializationApi::class)
 
 package id.walt.wallet2.status
 
@@ -12,6 +12,12 @@ import id.walt.credentials.status.CredentialStatusRefreshAction
 import id.walt.credentials.status.Observation
 import id.walt.credentials.status.StatusMeaning
 import id.walt.credentials.status.StatusTestIssuer
+import id.walt.credentials.status.MsoStatusTestIssuer
+import id.walt.credentials.status.StatusProtocol
+import id.walt.credentials.status.protocol
+import id.walt.mdoc.objects.mso.Status
+import id.walt.mdoc.objects.mso.UniformResourceIdentifier
+import kotlinx.serialization.ExperimentalSerializationApi
 import id.walt.credentials.status.TokenStatus
 import id.walt.credentials.status.entries
 import id.walt.credentials.status.failure
@@ -61,6 +67,38 @@ import kotlin.time.Duration
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 class WalletCredentialStatusServiceTest {
+    @Test
+    fun identifierListObservationSurvivesWalletServiceRestart() = runTest {
+        val issuer = MsoStatusTestIssuer.create()
+        val uri = "https://status.example/identifier-list"
+        val identifier = byteArrayOf(1, 2, 3)
+        val credential = StoredCredential("mdoc", issuer.credential(Status(identifierList =
+            Status.IdentifierListInfo(identifier, UniformResourceIdentifier(uri)))))
+        val store = Store().apply { addCredential(credential) }
+        var requests = 0
+        val body = issuer.identifierList(uri, listOf(identifier))
+        HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { requests++; respond(body, headers = headersOf(HttpHeaders.ContentType, "application/identifierlist+cwt")) }
+        })).use { client ->
+            fun service() = WalletCredentialStatusService(Wallet("wallet", credentialStores = listOf(store)), client,
+                now = { issuer.at }, trustPolicyId = "iso-identifier-list", parentScope = backgroundScope)
+            service().use {
+                it.refresh(mode = CredentialStatusRefreshMode.FORCE)
+                assertEquals(StatusMeaning.REVOKED, it.snapshot().credentials.single().status.entries.single().meaning)
+            }
+            val persisted = assertNotNull(store.snapshots[credential.id])
+            store.snapshots[credential.id] = Json.decodeFromString(Json.encodeToString(persisted))
+            val before = requests
+            service().use {
+                val restored = it.snapshot().credentials.single().status.entries.single()
+                assertEquals(StatusMeaning.REVOKED, restored.meaning)
+                assertEquals(StatusProtocol.ISO_MSO_IDENTIFIER_LIST, restored.protocol)
+                assertEquals(before, requests, "Reopening must use persisted evidence without fetching")
+            }
+        }
+    }
+
     @Test
     fun defaultWalletReopensUnsupportedProofFailuresAndCanRefreshWithoutReissuing() = runTest {
         val issuer = StatusTestIssuer.create()
