@@ -2,10 +2,11 @@
 
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
-import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
-import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFrameworkTask
+import org.jetbrains.kotlin.gradle.plugin.mpp.Framework
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
+import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
+import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFrameworkTask
 import org.jetbrains.kotlin.gradle.dsl.abi.BinariesSource
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 import java.util.zip.ZipFile
@@ -58,18 +59,19 @@ kotlin {
     if (enableIosBuild) {
         val walletCoreXcFramework = XCFramework("WalletCore")
 
-        targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
+        targets.withType<KotlinNativeTarget>().configureEach {
+            binaries.withType<Framework>().configureEach {
+                export(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys"))
+            }
             binaries.framework {
                 baseName = "WalletCore"
                 isStatic = true
-                export(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys"))
                 binaryOption("bundleId", "id.walt.wallet.core")
                 if (buildType == NativeBuildType.RELEASE) {
                     binaryOption("smallBinary", "true")
                 }
                 walletCoreXcFramework.add(this)
             }
-
         }
     }
 
