@@ -44,11 +44,7 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
     ): Result<Unit> = evaluate(entry, attribute, referencedCredential, signerAuthorizer).fold(
         onFailure = { Result.failure(if (it is CredentialStatusException) it.cause ?: it else it) },
         onSuccess = { evaluated -> runStatusCheck {
-        val value = evaluated.value
-        val allowedValues = attribute.getAllowedValues()
-        if (value !in allowedValues) {
-            throw StatusVerificationError("Status validation failed: expected one of $allowedValues, but got $value")
-        }
+        attribute.requireAllowed(evaluated.value)
     } })
 
     /** Authenticated interpretation, independent of the verifier's allowed-value policy. */
@@ -99,4 +95,11 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
 
     protected abstract fun customValidations(statusList: K, attribute: T)
 
+}
+
+internal fun StatusPolicyAttribute.requireAllowed(value: UInt) {
+    val allowedValues = getAllowedValues()
+    if (value !in allowedValues) {
+        throw StatusVerificationError("Status validation failed: expected one of $allowedValues, but got $value")
+    }
 }
