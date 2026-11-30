@@ -752,6 +752,14 @@ bound to it to be valid. For example, if an included offer session has 20 second
 the issuer issues a 300-second code, the wallet has at most 20 seconds to redeem it.
 Changing the session default leaves existing session deadlines intact.
 
+**Upgrading issuers that share Redis.** Starting with the release that records `issuedAt`,
+a new replica rejects outstanding codes written by an older replica because their age is unknown.
+During a rolling upgrade, an older replica can also reject a code written by a new replica because
+its decoder does not recognize `issuedAt`. Redemption consumes the code even if decoding or
+validation fails. A wallet receiving `invalid_grant` must start a fresh authorization.
+Once all replicas run the new version, newly issued codes work across replicas. The upgrade
+requires no Redis configuration change, migration, or cache flush.
+
 ## Issuer2 PKCE requirement
 
 In `issuer-service.conf`:
