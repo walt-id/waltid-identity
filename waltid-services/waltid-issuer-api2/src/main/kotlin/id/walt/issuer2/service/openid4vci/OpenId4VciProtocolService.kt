@@ -772,11 +772,27 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                     return response
                 }
 
-                result.credentialAuthorization?.issuanceDeadline?.let { deferredIssuance.start(sessionId, it) }
-                val authorizedSession = sessionService.establishIssuanceSelection(
-                    session.sessionId,
-                    requireNotNull(result.credentialAuthorization).credentialIdentifiers
-                )
+                val authorizedSession = try {
+                    result.credentialAuthorization?.issuanceDeadline?.let { deferredIssuance.start(sessionId, it) }
+                    sessionService.establishIssuanceSelection(
+                        session.sessionId,
+                        requireNotNull(result.credentialAuthorization).credentialIdentifiers,
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.warn(e) { "Could not persist issuance session for token request (requestId=$requestId)" }
+                    val error = OAuthError(OAuthErrorCodes.SERVER_ERROR, "Token request processing failed")
+                    val response = oauth2Provider.writeAccessTokenError(result.request, error)
+                    notificationService.notify(
+                        requestId = requestId,
+                        session = session,
+                        event = failureEvent,
+                        error = error.error,
+                        errorDescription = error.description,
+                    )
+                    return response
+                }
                 val response = oauth2Provider.writeAccessTokenResponse(result.request, result.response)
                 notificationService.notify(
                     requestId = requestId,
@@ -1698,7 +1714,16 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                         OAuthError(OAuthErrorCodes.INVALID_TOKEN, "Access token has no session id"),
                         authorization.scheme,
                     )
-                var current = sessionService.getSessionOrNull(sessionId)
+                fun storageFailure(cause: Throwable): NotificationResponseHttp {
+                    logger.warn(cause) { "Notification request processing failed (requestId=$requestId)" }
+                    return oauth2Provider.writeNotificationError(
+                        OAuthError(OAuthErrorCodes.SERVER_ERROR, "Notification request processing failed"),
+                        authorization.scheme,
+                    )
+                }
+
+                var current = notificationStorageOperation { sessionService.getSessionOrNull(sessionId) }
+                    .getOrElse { return storageFailure(it) }
                     ?: return oauth2Provider.writeNotificationError(
                         NotificationError(NotificationErrorCodes.INVALID_NOTIFICATION_ID),
                     )
@@ -1725,7 +1750,8 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                     )
                     val change = (response as? NotificationResponseResult.Success)?.change
                         ?: return oauth2Provider.writeNotificationResponse(response)
-                    val saved = sessionService.trySaveWalletNotification(current, change)
+                    val saved = notificationStorageOperation { sessionService.trySaveWalletNotification(current, change) }
+                        .getOrElse { return storageFailure(it) }
                     if (saved != null) {
                         notificationService.notify(
                             requestId = requestId,
@@ -1734,7 +1760,8 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                         )
                         return oauth2Provider.writeNotificationResponse(response)
                     }
-                    current = sessionService.getSessionOrNull(sessionId)
+                    current = notificationStorageOperation { sessionService.getSessionOrNull(sessionId) }
+                        .getOrElse { return storageFailure(it) }
                         ?: return oauth2Provider.writeNotificationError(
                             OAuthError(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE, "Issuance session is being processed"),
                             authorization.scheme,
@@ -1742,6 +1769,14 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                 }
             }
         }
+    }
+
+    private suspend fun <T> notificationStorageOperation(operation: suspend () -> T): Result<T> = try {
+        Result.success(operation())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     private fun credentialNonceBinding(): CredentialNonceBinding {

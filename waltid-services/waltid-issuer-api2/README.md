@@ -222,7 +222,11 @@ algorithm does not select the JWT algorithm. The available key types and algorit
 those supported by the crypto2 provider.
 
 Startup validates signing capability with a signing/verification check. Certificate modes
-also validate dates, digital-signature usage, chain ordering/signatures and CA constraints.
+also validate certificate dates, chain order and signatures, and CA constraints. If the leaf
+has a Key Usage extension, it must include `digitalSignature` or `contentCommitment` (also
+called `nonRepudiation`). ETSI Type A certificates use `contentCommitment` alone. A leaf
+without a Key Usage extension is accepted if the other checks pass. Wallets establish trust
+in the signer and apply their ecosystem's certificate policies.
 The `x5c` header is a leaf-first array of standard Base64 DER certificates, without `jwk`;
 its `kid` is the unpadded Base64url SHA-256 digest of the leaf public key's SPKI DER.
 Certificate validity is rechecked before each metadata signature. Invalid dedicated settings
