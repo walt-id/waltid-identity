@@ -35,6 +35,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 
 class W3CStatusListValidationTest {
     private fun validator(client: HttpClient, now: () -> Instant) = W3CStatusValidator(
@@ -42,6 +44,25 @@ class W3CStatusListValidationTest {
         BitValueReaderFactory(), W3cStatusListExpansionAlgorithmFactory(Base64UrlHandler()),
         signatureVerifier = StatusListSignatureVerifier(),
     )
+
+    @Test
+    fun freshlyServedListsAreCheckedAfterRetrievalWithFullTimePrecision() = runTest {
+        val issuer = StatusTestIssuer.create()
+        val credential = issuer.w3cCredential()
+        val entry = Json.decodeFromJsonElement<W3CEntry>(W3CEntryExtractor().extract(credential)!!.jsonArray.single())
+        HttpClient(MockEngine {
+            val now = Clock.System.now()
+            val claims = JwtUtils.parseJwt(issuer.w3cList()).second
+            val vc = claims.getValue("vc").jsonObject
+            respond(issuer.sign(JsonObject(claims + ("vc" to JsonObject(vc + mapOf(
+                "validFrom" to JsonPrimitive(now.toString()), "validUntil" to JsonPrimitive((now + 1.hours).toString()),
+            )))), "vc+jwt"))
+        }).use { client ->
+            val result = validator(client) { Clock.System.now() }.validate(entry,
+                W3CStatusPolicyAttribute(value = 0u, purpose = entry.purpose, type = "BitstringStatusList"), credential, null)
+            assertTrue(result.isSuccess, result.exceptionOrNull()?.message)
+        }
+    }
 
     @Test
     fun expiredSignedListFailsForCachedAndFreshBodiesWhileCredentialRemainsCurrent() = runTest {

@@ -19,11 +19,13 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.CborInteger
 import kotlinx.serialization.cbor.CborByteString
+import kotlinx.serialization.cbor.CborFloat
 import kotlinx.serialization.cbor.CborMap
 import kotlinx.serialization.cbor.CborString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.time.Instant
+import kotlin.time.Clock
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertFails
@@ -31,6 +33,45 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class MsoIdentifierListTest {
+    @Test
+    fun freshlyServedIdentifierListsUseTheTimeAfterRetrieval() = runTest {
+        val issuer = MsoStatusTestIssuer.create()
+        val uri = "https://status.example/fresh-identifiers"
+        val credential = issuer.credential(Status(identifierList = Status.IdentifierListInfo(byteArrayOf(1), UniformResourceIdentifier(uri))))
+        val reference = requireNotNull(MDocEntryExtractor().extractIdentifierList(credential))
+        HttpClient(MockEngine {
+            val now = Clock.System.now()
+            val notBefore = now.epochSeconds.toDouble() + now.nanosecondsOfSecond / 1_000_000_000.0
+            val body = issuer.identifierList(uri, emptyList(), editClaims = { CborMap(it + (CborInteger(5) to CborFloat(notBefore))) })
+            respond(body, headers = headersOf(HttpHeaders.ContentType, "application/identifierlist+cwt"))
+        }).use { client ->
+            CredentialFetcher(client).use { fetcher ->
+                val result = MsoIdentifierListValidator(fetcher).validate(reference, IETFStatusPolicyAttribute(value = 0u), credential)
+                assertTrue(result.isSuccess, result.exceptionOrNull()?.message)
+            }
+        }
+    }
+
+    @Test
+    fun missingOutOfBandIacaIsRejectedWhileAnExplicitMsoTrustPointWorks() = runTest {
+        val issuer = MsoStatusTestIssuer.create()
+        val uri = "https://status.example/identifier-trust"
+        val reference = Status.IdentifierListInfo(byteArrayOf(1), UniformResourceIdentifier(uri))
+        val body = issuer.identifierList(uri, emptyList())
+        HttpClient(MockEngine { respond(body, headers = headersOf(HttpHeaders.ContentType, "application/identifierlist+cwt")) }).use { client ->
+            CredentialFetcher(client).use { fetcher ->
+                val validator = MsoIdentifierListValidator(fetcher)
+                val missing = issuer.credential(Status(identifierList = reference), includeCa = false)
+                val rejected = validator.evaluate(requireNotNull(MDocEntryExtractor().extractIdentifierList(missing)), missing)
+                assertEquals(CheckFailure.Reason.UNAUTHORIZED_SIGNER,
+                    assertIs<CredentialStatusException>(rejected.exceptionOrNull()).reason)
+                assertTrue(rejected.exceptionOrNull()?.cause?.message.orEmpty().contains("authority is unavailable"))
+                val explicit = issuer.credential(Status(identifierList = reference.copy(certificate = issuer.ca.encodedDer.toByteArray())), includeCa = false)
+                assertEquals(0u, validator.evaluate(requireNotNull(MDocEntryExtractor().extractIdentifierList(explicit)), explicit).getOrThrow().value)
+            }
+        }
+    }
+
     @Test
     fun storedMsoMechanismsCannotBeConfusedOrRebound() {
         val identifier = CredentialStatusEntry.Mso("reference", Check.NotChecked, StatusProtocol.ISO_MSO_IDENTIFIER_LIST)
