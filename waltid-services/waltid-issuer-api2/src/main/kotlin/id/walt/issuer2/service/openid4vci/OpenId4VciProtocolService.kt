@@ -770,11 +770,27 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                     return response
                 }
 
-                result.credentialAuthorization?.issuanceDeadline?.let { deferredIssuance.start(sessionId, it) }
-                val authorizedSession = sessionService.establishIssuanceSelection(
-                    session.sessionId,
-                    requireNotNull(result.credentialAuthorization).credentialIdentifiers
-                )
+                val authorizedSession = try {
+                    result.credentialAuthorization?.issuanceDeadline?.let { deferredIssuance.start(sessionId, it) }
+                    sessionService.establishIssuanceSelection(
+                        session.sessionId,
+                        requireNotNull(result.credentialAuthorization).credentialIdentifiers,
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.warn(e) { "Could not persist issuance session for token request (requestId=$requestId)" }
+                    val error = OAuthError(OAuthErrorCodes.SERVER_ERROR, "Token request processing failed")
+                    val response = oauth2Provider.writeAccessTokenError(result.request, error)
+                    notificationService.notify(
+                        requestId = requestId,
+                        session = session,
+                        event = failureEvent,
+                        error = error.error,
+                        errorDescription = error.description,
+                    )
+                    return response
+                }
                 val response = oauth2Provider.writeAccessTokenResponse(result.request, result.response)
                 notificationService.notify(
                     requestId = requestId,
@@ -1683,72 +1699,82 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                 OAuthError(OAuthErrorCodes.INVALID_TOKEN, "Invalid access token"),
                 AccessTokenAuthorizationScheme.BEARER,
             )
-        when (
-            val result = oauth2Provider.createNotificationRequest(
-                parameters = notificationRequestParameters(requestBody),
-                accessTokenContext = ProtectedResourceAccessTokenContext(
-                    authorization = authorization,
-                    expectedIssuer = metadataService.issuerBaseUrl(),
-                    dpopProofHeaderValues = dpopProofHeaderValues,
-                    targetUri = endpointUri(Issuer2EndpointPaths.NOTIFICATION),
-                ),
-            )
-        ) {
-            is NotificationRequestResult.OAuthFailure ->
-                return oauth2Provider.writeNotificationError(result.error, authorization.scheme)
-
-            is NotificationRequestResult.Failure ->
-                return oauth2Provider.writeNotificationError(result.error)
-
-            is NotificationRequestResult.Success -> {
-                val sessionId = result.tokenClaims.stringClaim(JwtPayloadClaims.SUBJECT)
-                    ?: return oauth2Provider.writeNotificationError(
-                        OAuthError(OAuthErrorCodes.INVALID_TOKEN, "Access token has no session id"),
-                        authorization.scheme,
-                    )
-                var current = sessionService.getSessionOrNull(sessionId)
-                    ?: return oauth2Provider.writeNotificationError(
-                        NotificationError(NotificationErrorCodes.INVALID_NOTIFICATION_ID),
-                    )
-                val scopeConfigurationIds = metadataService.credentialConfigurationIdsForScopes(
-                    result.tokenClaims.stringClaim("scope").orEmpty()
-                        .split(' ')
-                        .filter(String::isNotBlank)
-                        .toSet(),
+        try {
+            when (
+                val result = oauth2Provider.createNotificationRequest(
+                    parameters = notificationRequestParameters(requestBody),
+                    accessTokenContext = ProtectedResourceAccessTokenContext(
+                        authorization = authorization,
+                        expectedIssuer = metadataService.issuerBaseUrl(),
+                        dpopProofHeaderValues = dpopProofHeaderValues,
+                        targetUri = endpointUri(Issuer2EndpointPaths.NOTIFICATION),
+                    ),
                 )
-                while (true) {
-                    val authorizedIdentifiers = current.issuanceRequests
-                        .map { it.toCredentialAuthorization() }
-                        .authorizedByVerifiedToken(
-                            result.tokenClaims,
-                            current.authorizedCredentialIdentifiers,
-                            scopeConfigurationIds,
-                        )
-                        .map { it.credentialIdentifier }
-                        .toSet()
-                    val response = oauth2Provider.createNotificationResponse(
-                        request = result.request,
-                        storedNotifications = current.issuanceResults.values.mapNotNull { it.walletNotification },
-                        authorizedCredentialIdentifiers = authorizedIdentifiers,
-                    )
-                    val change = (response as? NotificationResponseResult.Success)?.change
-                        ?: return oauth2Provider.writeNotificationResponse(response)
-                    val saved = sessionService.trySaveWalletNotification(current, change)
-                    if (saved != null) {
-                        notificationService.notify(
-                            requestId = requestId,
-                            session = saved,
-                            event = change.event.toIssuanceSessionEvent(),
-                        )
-                        return oauth2Provider.writeNotificationResponse(response)
-                    }
-                    current = sessionService.getSessionOrNull(sessionId)
+            ) {
+                is NotificationRequestResult.OAuthFailure ->
+                    return oauth2Provider.writeNotificationError(result.error, authorization.scheme)
+
+                is NotificationRequestResult.Failure ->
+                    return oauth2Provider.writeNotificationError(result.error)
+
+                is NotificationRequestResult.Success -> {
+                    val sessionId = result.tokenClaims.stringClaim(JwtPayloadClaims.SUBJECT)
                         ?: return oauth2Provider.writeNotificationError(
-                            OAuthError(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE, "Issuance session is being processed"),
+                            OAuthError(OAuthErrorCodes.INVALID_TOKEN, "Access token has no session id"),
                             authorization.scheme,
                         )
+                    var current = sessionService.getSessionOrNull(sessionId)
+                        ?: return oauth2Provider.writeNotificationError(
+                            NotificationError(NotificationErrorCodes.INVALID_NOTIFICATION_ID),
+                        )
+                    val scopeConfigurationIds = metadataService.credentialConfigurationIdsForScopes(
+                        result.tokenClaims.stringClaim("scope").orEmpty()
+                            .split(' ')
+                            .filter(String::isNotBlank)
+                            .toSet(),
+                    )
+                    while (true) {
+                        val authorizedIdentifiers = current.issuanceRequests
+                            .map { it.toCredentialAuthorization() }
+                            .authorizedByVerifiedToken(
+                                result.tokenClaims,
+                                current.authorizedCredentialIdentifiers,
+                                scopeConfigurationIds,
+                            )
+                            .map { it.credentialIdentifier }
+                            .toSet()
+                        val response = oauth2Provider.createNotificationResponse(
+                            request = result.request,
+                            storedNotifications = current.issuanceResults.values.mapNotNull { it.walletNotification },
+                            authorizedCredentialIdentifiers = authorizedIdentifiers,
+                        )
+                        val change = (response as? NotificationResponseResult.Success)?.change
+                            ?: return oauth2Provider.writeNotificationResponse(response)
+                        val saved = sessionService.trySaveWalletNotification(current, change)
+                        if (saved != null) {
+                            notificationService.notify(
+                                requestId = requestId,
+                                session = saved,
+                                event = change.event.toIssuanceSessionEvent(),
+                            )
+                            return oauth2Provider.writeNotificationResponse(response)
+                        }
+                        current = sessionService.getSessionOrNull(sessionId)
+                            ?: return oauth2Provider.writeNotificationError(
+                                OAuthError(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE, "Issuance session is being processed"),
+                                authorization.scheme,
+                            )
+                    }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn(e) { "Notification request processing failed (requestId=$requestId)" }
+            return oauth2Provider.writeNotificationError(
+                OAuthError(OAuthErrorCodes.SERVER_ERROR, "Notification request processing failed"),
+                authorization.scheme,
+            )
         }
     }
 
