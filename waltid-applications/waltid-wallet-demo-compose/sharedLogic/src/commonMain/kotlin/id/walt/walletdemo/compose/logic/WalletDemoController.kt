@@ -1552,13 +1552,11 @@ class WalletDemoController(
             return
         }
         pendingAuthorizationCallback = null
-        val offerUrl = current.requestDrafts.offerUrl.trim().ifBlank { callbackUri }
-        val request = ReceiveRequest(offerUrl, current.receiveNavigationResetKey)
+        val request = ReceiveRequest(current.requestDrafts.offerUrl.trim(), current.receiveNavigationResetKey)
         if (!_state.compareAndSet(
                 current,
                 current.copy(
                     selectedTab = WalletDemoTab.Receive,
-                    requestDrafts = current.requestDrafts.copy(offerUrl = offerUrl),
                     operation = WalletOperationState.Receiving,
                 ),
             )

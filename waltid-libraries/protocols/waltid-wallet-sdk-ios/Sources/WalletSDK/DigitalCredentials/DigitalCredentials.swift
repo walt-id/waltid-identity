@@ -6,6 +6,16 @@ import IdentityDocumentServices
 import WalletCore
 #endif
 
+/// Outcome of reconciling the wallet's stored credentials with its registration provider.
+public enum CredentialRegistrationResult: Equatable, Sendable {
+    /// The platform accepted this many entries, including zero for an explicit clear.
+    case applied(entryCount: Int)
+    /// The SDK saved the desired entries for the host to publish. A reason describes current platform unavailability.
+    case projectionSaved(entryCount: Int, unavailableReason: String?)
+    /// The provider could not save or replace the entries. An older registration may still be visible.
+    case unavailable(reason: String)
+}
+
 /// Shared runtime-status bridge used by the SDK and an IdentityDocument provider extension.
 ///
 /// Only Swift can query `IdentityDocumentProviderRegistrationStore`, and only the wallet core knows

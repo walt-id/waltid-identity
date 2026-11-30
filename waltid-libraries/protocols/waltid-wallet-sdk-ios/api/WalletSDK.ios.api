@@ -72,6 +72,11 @@ public enum CredentialReceiptAuthority : Sendable {
     case sdJwtVC(credentialIssuer: URL, publicJWK: String, signedIssuer: String? = nil)
     case mdoc(credentialIssuer: URL, publicJWK: String)
 }
+public enum CredentialRegistrationResult : Equatable, Sendable {
+    case applied(entryCount: Int)
+    case projectionSaved(entryCount: Int, unavailableReason: String?)
+    case unavailable(reason: String)
+}
 public struct CredentialStatus : Decodable, Equatable, Sendable {
     public let status: WalletSDK.CredentialStatusMetadata
     public let presentation: WalletSDK.CredentialStatusPresentation
@@ -1721,7 +1726,8 @@ public struct StoredCredential : Equatable, Identifiable, Sendable {
     public let label: String?
     public let addedAt: Date?
     public let metadataJSON: String?
-    public init(id: String, serializedCredential: String, format: String, label: String? = nil, addedAt: Date? = nil, metadataJSON: String? = nil)
+    public let holderKeyBindingJSON: String?
+    public init(id: String, serializedCredential: String, format: String, label: String? = nil, addedAt: Date? = nil, metadataJSON: String? = nil, holderKeyBindingJSON: String? = nil)
 }
 public struct StoredDid : Equatable, Identifiable, Sendable {
     public let did: String
@@ -1770,6 +1776,7 @@ public actor Wallet {
     public func discardPresentationPreview(_ previewHandle: WalletSDK.PresentationPreviewHandle) async throws
     public func proximityPresentationCapabilities(configuration: WalletSDK.ProximityConfiguration = .init()) async throws -> WalletSDK.ProximityCapabilities
     public func startProximityPresentation(configuration: WalletSDK.ProximityConfiguration = .init()) async throws -> WalletSDK.ProximitySession
+    public func refreshDigitalCredentialRegistration() async throws -> WalletSDK.CredentialRegistrationResult
     public func digitalCredentialCapabilities() async -> WalletSDK.DigitalCredentialCapabilities
     public func previewAnnexCPresentation(parsedRequest: WalletSDK.AnnexCParsedRequest, verifiedOrigin: String, selectedRegistryEntryIDs: [String] = []) async throws -> WalletSDK.AnnexCPresentationPreview
     public func submitStatusReviewedAnnexCPresentation(_ submission: WalletSDK.AnnexCSubmission, reviewedStatus: [String : String]) async throws -> WalletSDK.DigitalCredentialResponse

@@ -17,7 +17,8 @@ the current Swift facade remains correct.
   SQLDelight-generated credential records and queries. No Swift facade shape
   change is needed because `WalletSDK` does not expose those generated
   persistence types; holder-key binding remains automatic internal wallet
-  storage behavior.
+  storage behavior with the managed credential store. A Swift custom store
+  persists and returns the opaque `StoredCredential.holderKeyBindingJSON`.
 - 2026-09-30: Kotlin 2.4.20 adds ABI validation for the Android KMP library
   plugin (KT-85950). Added Android JVM baselines for the existing SDK modules;
   added iOS target coverage to the KMS, migration, and JOSE native baselines

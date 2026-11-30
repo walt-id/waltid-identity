@@ -117,6 +117,7 @@ public actor Wallet {
     }
 
     /// Closes this instance and its status work while preserving persisted wallet data.
+    /// Finish or cancel and await active wallet operations before closing.
     public func close() async throws { try await bridge.close() }
 
     /// Checks whether a key-use authorization request is supported without creating a key.
@@ -306,6 +307,13 @@ public actor Wallet {
         ProximitySession(
             bridge: try await bridge.startProximityPresentation(configuration: configuration)
         )
+    }
+
+    /// Rebuilds registration from stored credentials under this wallet's current receipt trust policy.
+    /// Call after a trust-key rollover or a failed registration. Reconcile a saved projection with Identity Document Services.
+    /// - Returns: The provider's replacement or projection result.
+    public func refreshDigitalCredentialRegistration() async throws -> CredentialRegistrationResult {
+        try await bridge.refreshDigitalCredentialRegistration()
     }
 
     /// Returns the current IdentityDocumentServices capability snapshot.
