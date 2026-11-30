@@ -51,7 +51,7 @@ Apply the [shared deployment controls](../README.md#production-deployment) and c
 - **Separate management from wallet traffic.** Keep session creation (`POST /verification-session/create`), session info and events, deletion and personal data purge, and VICAL tools on a private ingress behind an authenticated backend or gateway. Authorize operations and scope access to sessions there. On the wallet-facing ingress, allow only the needed methods on `/verification-session/{sessionId}/request` (GET and POST) and `/verification-session/{sessionId}/response` (POST). Do not allowlist the whole `/verification-session/*` prefix.
 - **Establish verifier identity.** Set `urlPrefix` in [`verifier-service.conf`](config/verifier-service.conf) to your wallet-reachable HTTPS URL, including `/verification-session`. If your trust framework requires signed request objects, configure the appropriate `clientId`, your own request signing key, and any required certificate chain. Replace demo keys and certificates.
 - **Define what you accept.** Have your backend choose the DCQL queries and verification policies. Request only the claims needed for the decision. Check issuer trust, holder binding, validity and credential status as applicable to each format and trust framework. Choose session expiry and [reuse behavior](#offer-lifecycle-and-callback-correlation) deliberately.
-- **Plan for retention and scaling.** The shipped service keeps sessions in a bounded, process-local store: sessions can be evicted under load and are lost on restart. Set `maxInMemorySessions` and `maxInMemoryBytes` to fit your workload and heap. If sessions must survive restarts or span replicas, integrate a shared `VerificationSessionRepository` that preserves atomic updates and replay protection. The standalone verifier has no Redis setting for this.
+- **Plan for retention and scaling.** By default, the service keeps sessions in a bounded, process-local store: sessions can be evicted under load and are lost on restart. Set `maxInMemorySessions` and `maxInMemoryBytes` to fit your workload and heap. If sessions must survive restarts or span replicas, use the Redis store in [Session storage](#session-storage).
 - **Protect presentation data.** Set an explicit `sessionRetention`, constrain per-session overrides, and define when to purge presentations and results, including copies in webhook receivers. Limit presentation payload sizes at the gateway. Keep the [outbound fetch guard](config/network-fetch-guard.conf) restrictive, allow only approved webhook destinations, and set `vicalFetchEnabled = false` when the VICAL fetch route is unnecessary.
 
 Before launch, verify that unauthenticated callers cannot create sessions, read results or events, or delete session data, and that a wallet can fetch a request and submit a presentation through the public routes.
@@ -262,6 +262,51 @@ Accept: text/event-stream
 `requestSigningStoredKey` optionally carries an encoded crypto2 `StoredKey` and takes precedence over the legacy `key` in `verifier-service.conf`. When both are configured, startup validates that they represent the same signing and verification key. Without the StoredKey, a legacy JWK is migrated only in memory; the source file is not rewritten. Malformed or mismatched StoredKey values fail startup without legacy fallback.
 
 See `config/` for service, web, and feature toggles. SSE and webhook delivery can be wired via `waltid-ktor-notifications`.
+
+### Session storage
+
+By default, the verifier keeps sessions in memory, bounded by `maxInMemorySessions` and `maxInMemoryBytes`.
+A second replica cannot see them. To share sessions between replicas, enable the `persistence` feature in
+`_features.conf` and set `persistence.conf` to a single Redis node:
+
+```hocon
+type = "redis"
+nodes = [{ host = "127.0.0.1", port = 6379 }]
+```
+
+Each session is a Redis hash at `verifier2_sessions:<session id>`, with a `version` field and the
+serialised `session`. A compare-and-set uses `WATCH`, `MULTI` and `EXEC` and no script. So a Redis user
+with read, write, keyspace, connection and transaction commands on `~verifier2_*` is enough.
+
+The key expires with the session:
+
+- An unused session expires at its expiry date: 10 minutes after creation, or the request's
+  `expiration_duration` or `expiration_date`.
+- A used session expires at its retention date: the request's `retention_duration` or `retention_date`,
+  else `sessionRetention`, else 10 years. A non-finite `sessionRetention` keeps it with no TTL.
+
+Limits:
+
+- Type `redis-cluster` fails at startup, because a `WATCH` must run on the node that owns the key.
+- SSE subscriptions (`/events`) stay on the replica that serves them. Behind a load balancer, use webhooks
+  or poll `/info`.
+- Unlike the in-memory store, the Redis store has no size cap. Set `sessionRetention`: without it, Redis
+  keeps each used session, with its presented credentials, for 10 years. A request's `retention_date` or
+  `expiration_date` can keep a session longer still.
+- Use the `noeviction` memory policy, because an eviction policy can drop a session in the middle of a
+  flow. A full Redis then refuses new sessions with HTTP 503.
+- Values are stored unencrypted. A session holds the response-decryption private key, webhook credentials
+  and the presented credentials. So restrict who can read `verifier2_*` keys and the Redis backups.
+- `PersistenceConfiguration` has no TLS option, so the connection to Redis is plain TCP.
+- A replica ignores a session field that it does not know, so replicas of different versions can share
+  sessions during a rolling update. A replica that writes such a session back drops the unknown field.
+
+The Redis tests carry the `redis` tag and run in `redisTest`, which `check` includes. Testcontainers starts
+their Redis, so they need Docker. `-PskipVerifier2RedisTests=true` leaves them out of `check`:
+
+```bash
+./gradlew :waltid-services:waltid-verifier-api2:redisTest
+```
 
 ## Related projects
 

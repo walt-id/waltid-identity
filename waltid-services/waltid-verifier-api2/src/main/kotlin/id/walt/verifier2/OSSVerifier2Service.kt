@@ -10,6 +10,7 @@ import io.ktor.server.plugins.BadRequestException
 import id.walt.policies2.vc.policies.PolicyExecutionContext
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.fetchBinaryFile
+import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.web.WebException
 import id.walt.commons.web.plugins.httpJson
 import id.walt.crypto.utils.Base64Utils.encodeToBase64
@@ -113,15 +114,20 @@ object Verifier2Service {
      * incident reachable only by rebuilding. Lazy so that the configuration is read when the service is wired
      * rather than when this class initialises, and absent configuration falls back to the documented defaults so
      * that tests and embedded use need no config file.
+     *
+     * With the `persistence` feature on and its type `redis`, sessions go to Redis instead, so that replicas share
+     * them. See [sessionRepositoryFor].
      */
     val defaultSessionRepository: VerificationSessionRepository by lazy {
-        // Absent configuration is normal for tests and embedded use, and means the documented defaults.
-        inMemorySessionRepositoryFor(
+        sessionRepositoryFor(
+            ConfiguredPersistence.configuration,
+            // Absent configuration is normal for tests and embedded use, and means the documented defaults.
             try {
                 ConfigManager.getConfig<OSSVerifier2ServiceConfig>()
             } catch (_: IllegalArgumentException) {
                 null
-            }
+            },
+            VerificationSessionValueCodec.Identity,
         )
     }
 

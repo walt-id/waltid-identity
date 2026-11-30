@@ -68,6 +68,7 @@ dependencies {
     testImplementation(identityLibs.kotlinx.coroutines.test)
     testImplementation(identityLibs.kotlinx.serialization.cbor)
     testImplementation(identityLibs.bouncycastle.prov)
+    testImplementation(identityLibs.testcontainers.junit)
     testImplementation(project(":waltid-services:waltid-service-commons-test"))
     testImplementation(project(":waltid-libraries:protocols:waltid-openid4vp-wallet"))
     testImplementation(project(":waltid-libraries:credentials:waltid-holder-policies"))
@@ -106,6 +107,34 @@ x509 {
 }
 sourceSets.test {
     resources.srcDir(files(x509.outputDirectory).builtBy(tasks.generateX509Certificates))
+}
+
+tasks.test {
+    useJUnitPlatform {
+        excludeTags("redis")
+    }
+}
+
+val redisTest = tasks.register<Test>("redisTest") {
+    description = "Runs verifier2 Redis-backed session store tests with Testcontainers. Requires Docker."
+    group = "verification"
+
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+
+    useJUnitPlatform {
+        includeTags("redis")
+    }
+    shouldRunAfter(tasks.test)
+
+    val runningInCi = providers.environmentVariable("CI").orNull.toBoolean()
+    outputs.upToDateWhen { !runningInCi }
+}
+
+if (!providers.gradleProperty("skipVerifier2RedisTests").orNull.toBoolean()) {
+    tasks.check {
+        dependsOn(redisTest)
+    }
 }
 
 buildConfig {
