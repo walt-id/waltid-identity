@@ -2,6 +2,8 @@ package id.walt.credentials.issuance
 
 import id.walt.credentials.issuance.CredentialDataMergeUtils.isTemplate
 import id.walt.mdoc.issuance.MdlAge
+import id.walt.mdoc.issuance.MdlBirthYear
+import id.walt.mdoc.issuance.MsoDataMapping
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -33,7 +35,7 @@ object MdlAgeValidation {
 
         val mappedBirthYear = namespaceMapping?.get(MdlAge.AGE_BIRTH_YEAR)
         val configuredBirthYear = mappedBirthYear ?: namespace?.get(MdlAge.AGE_BIRTH_YEAR)
-        if (explicitBirthYear != null && (mappedBirthYear != null || login.canSupplyBirthYear)) {
+        if (explicitBirthYear != null) {
             val path = "credentialData.${MdlAge.NAMESPACE}.${MdlAge.AGE_BIRTH_YEAR}"
             val year = MdlAge.parseBirthYear(explicitBirthYear, path)
             birthDate?.let { MdlAge.requireMatchesBirthYear(year, it, path) }

@@ -286,7 +286,7 @@ class Issuer2MsoDataWalletFlowTest {
             runtimeOverrides = overrides,
         )
 
-        suspend fun redeem(offer: CredentialOfferCreateResponse, age: Int, validFrom: Instant) {
+        suspend fun redeem(offer: CredentialOfferCreateResponse, age: Int?, validFrom: Instant) {
             val resolved = walletFlow.resolve(offer)
             val token = walletFlow.exchangePreAuthorizedCode(resolved, txCode = null)
             val payload = walletFlow.requestCredential(resolved, token.access_token, includeDidInProof = false)
@@ -294,7 +294,8 @@ class Issuer2MsoDataWalletFlowTest {
             assertEquals(validFrom, mdocValidityInfo(payload).validFrom)
             val issuerSigned = decodeIssuerSigned(payload)
             val namespace = issuerSigned.namespacesToJson().getValue(ISO_MDL_NAMESPACE).jsonObject
-            assertEquals(JsonPrimitive(age), namespace["age_in_years"])
+            assertEquals(age?.let(::JsonPrimitive), namespace["age_in_years"])
+            assertNull(namespace["signature_usual_mark"])
             assertEquals(JsonPrimitive("AT"), namespace["nationality"])
             val signedElements = assertNotNull(issuerSigned.namespaces?.get(ISO_MDL_NAMESPACE)).entries
             assertTrue(signedElements.none { it.value.elementIdentifier.startsWith("biometric_template_") })
@@ -307,8 +308,9 @@ class Issuer2MsoDataWalletFlowTest {
             msoData = validFrom?.let { MsoData(validFrom = it.toString()) },
         )
         val crossingBirthday = offer(overrides(age = 38))
-        redeem(offer(), age = 38, validFrom = issuedAt)
+        redeem(offer(), age = null, validFrom = issuedAt)
         issuedAt = beforeBirthday
+        redeem(offer(), age = null, validFrom = Instant.parse("2027-08-24T12:00:00Z"))
         redeem(
             offer(overrides(age = 38, validFrom = beforeBirthday)),
             age = 38,
@@ -320,6 +322,7 @@ class Issuer2MsoDataWalletFlowTest {
             validFrom = birthday,
         )
         issuedAt = birthday
+        redeem(offer(), age = null, validFrom = birthday)
         val resolved = walletFlow.resolve(crossingBirthday)
         val token = walletFlow.exchangePreAuthorizedCode(resolved, txCode = null)
         val configurationId = resolved.offer.credentialConfigurationIds.single()

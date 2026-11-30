@@ -1,14 +1,4 @@
 package id.walt.credentials.issuance
 
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonElement
-
-/** The origin of an mDL birth year retained from offer creation through signing. */
-@Serializable
-sealed interface MdlBirthYear {
-    @Serializable
-    data object Inherited : MdlBirthYear
-
-    @Serializable
-    data class Explicit(val value: JsonElement) : MdlBirthYear
-}
+@Deprecated("Use id.walt.mdoc.issuance.MdlBirthYear")
+typealias MdlBirthYear = id.walt.mdoc.issuance.MdlBirthYear

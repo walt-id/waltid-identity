@@ -1,6 +1,6 @@
 package id.walt.issuer2.models
 
-import id.walt.credentials.issuance.MdlBirthYear
+import id.walt.mdoc.issuance.MdlBirthYear
 import id.walt.issuer2.domain.IssuanceSessionStatus
 import id.walt.issuer2.repository.IssuanceSessionStorageCodec
 import id.walt.issuer2.repository.fixtures.PreBatchIssuanceSession

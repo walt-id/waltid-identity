@@ -18,9 +18,6 @@ import id.walt.openid4vci.handlers.endpoints.credential.Crypto2CredentialSigning
 import id.walt.openid4vci.handlers.endpoints.credential.signEach
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
 import id.walt.openid4vci.metadata.issuer.CredentialDisplay
-import id.walt.mdoc.issuance.requireMdocSignedWithinCertificateValidity
-import id.walt.mdoc.issuance.roundedMdocValidity
-import id.walt.mdoc.issuance.truncateMdocTDate
 import id.walt.mdoc.objects.mso.ValidityInfo
 import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig as LegacyMdocJsonObjectToCborMappingConfig
 import id.walt.openid4vci.requests.credential.CredentialRequest
@@ -30,9 +27,11 @@ import id.walt.openid4vci.proofs.invalidCredentialProof
 import id.walt.openid4vci.responses.credential.CredentialResponseResult
 import id.walt.sdjwt.SDMap
 import id.walt.credentials.issuance.IssuanceClock
-import id.walt.credentials.issuance.MdocDataMapping
-import id.walt.credentials.issuance.MdlBirthYear
-import id.walt.credentials.issuance.MsoDataMapping
+import id.walt.mdoc.issuance.MdocDataMapping
+import id.walt.mdoc.issuance.MdlBirthYear
+import id.walt.credentials.issuance.issuanceMappingEvaluator
+import id.walt.mdoc.issuance.MdocValidityPolicy
+import id.walt.mdoc.issuance.MsoDataMapping
 import id.walt.mdoc.issuance.MsoValidityResolver
 import id.walt.credentials.issuance.InstantClock
 import kotlinx.coroutines.CancellationException
@@ -43,7 +42,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 /**
@@ -209,21 +207,21 @@ class MdocCredentialHandler(
         docType: String,
         validFrom: Instant,
         mdlBirthYear: MdlBirthYear?,
-    ): JsonObject = MdocDataMapping.resolve(
-        credentialData = credentialData,
-        dataMapping = dataMapping,
-        docType = docType,
-        validFrom = validFrom,
-        clock = InstantClock(issuedAt),
-        mdlBirthYear = mdlBirthYear,
-        context = {
-            issuanceTemplateContext(
-                issuerId = issuerId,
-                subjectDid = verifiedBinding?.holderDid?.takeIf { it.isNotBlank() },
-                display = display?.let { Json.encodeToJsonElement(it).jsonArray },
+    ): JsonObject {
+        val evaluator by lazy {
+            issuanceMappingEvaluator(
+                InstantClock(issuedAt),
+                issuanceTemplateContext(
+                    issuerId = issuerId,
+                    subjectDid = verifiedBinding?.holderDid?.takeIf { it.isNotBlank() },
+                    display = display?.let { Json.encodeToJsonElement(it).jsonArray },
+                ),
             )
-        },
-    )
+        }
+        return MdocDataMapping.resolve(credentialData, dataMapping, docType, validFrom, mdlBirthYear) {
+            evaluator(it)
+        }
+    }
 
     @OptIn(ExperimentalSerializationApi::class)
     private suspend fun computeCredentialResult(
@@ -251,15 +249,13 @@ class MdocCredentialHandler(
         val issuerCertificateChain = certificates.map { CoseCertificate(it.encodedDer.toByteArray()) }
 
         val issuedAt = issuanceInstant()
-        val leafValidity = certificates.first().data.validity
-        // Rounding or clamping the recorded timestamp can hide issuance outside the certificate window.
-        requireMdocSignedWithinCertificateValidity(issuedAt, leafValidity)
-        val roundedValidity = if (roundValidityToTwelveHours) {
-            roundedMdocValidity(issuedAt, leafValidity, validFrom = null, validUntil = null)
-        } else null
-        val signedAt = roundedValidity?.signed ?: truncateMdocTDate(issuedAt)
-        requireMdocSignedWithinCertificateValidity(signedAt, leafValidity)
-        val defaultValidUntil = roundedValidity?.validUntil ?: issuedAt.plus(365.days)
+        val policy = MdocValidityPolicy(
+            roundTimestampFunctions = roundValidityToTwelveHours,
+            requireExpectedUpdateWithinWindow = requireExpectedUpdateWithinWindow,
+        )
+        val signingValidity = policy.signingValidity(issuedAt, certificates.first().data.validity)
+        val signedAt = signingValidity.signed
+        val defaultValidUntil = signingValidity.validUntil
         val msoData = issuanceBatch.inputs.first().msoData
         require(issuanceBatch.inputs.all { it.msoData == msoData }) {
             "mDoc credentials in the same batch must use the same msoData"
@@ -269,10 +265,8 @@ class MdocCredentialHandler(
                 msoData,
                 signed = signedAt,
                 fallbackValidUntil = validUntil ?: defaultValidUntil,
-                clock = InstantClock(issuedAt),
-                requireExpectedUpdateWithinWindow = requireExpectedUpdateWithinWindow,
-                roundTimestampFunctions = roundValidityToTwelveHours,
-            )
+                policy = policy,
+            ) { issuanceMappingEvaluator(InstantClock(issuedAt))(it) }
         } else {
             MsoValidityResolver.resolve(
                 signed = signedAt,

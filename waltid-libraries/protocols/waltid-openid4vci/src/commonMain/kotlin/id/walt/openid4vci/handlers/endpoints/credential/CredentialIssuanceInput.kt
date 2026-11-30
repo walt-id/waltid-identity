@@ -1,6 +1,6 @@
 package id.walt.openid4vci.handlers.endpoints.credential
 
-import id.walt.credentials.issuance.MdlBirthYear
+import id.walt.mdoc.issuance.MdlBirthYear
 import id.walt.mdoc.issuance.MsoData
 import id.walt.mdoc.objects.mso.Status
 import id.walt.openid4vci.proofs.VerifiedCredentialBinding

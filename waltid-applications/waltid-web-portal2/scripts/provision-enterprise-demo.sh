@@ -293,7 +293,6 @@ profiles = {
                 "family_name": "Musterfrau",
                 "given_name": "Anna",
                 "birth_date": "1990-01-01",
-                "age_in_years": 36,  # For UTC validFrom dates 2026-01-01 through 2026-12-31.
                 "issue_date": "2025-01-15",
                 "expiry_date": "2035-01-15",
                 "issuing_country": "AT",

@@ -1,6 +1,5 @@
 package id.walt.openid4vci.handlers.credential
 
-import id.walt.cose.CoseCertificate
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.verify
 import id.walt.crypto.utils.Base64Utils.base64UrlDecode
@@ -123,7 +122,7 @@ class MdocPortraitCaptureCompatibilityTest {
         val holder = key("portrait-holder")
         val credential = MdocCredentialSigner.generateMdocCredential(
             credentialData = data, issuerKey = issuer, signatureAlgorithm = -7,
-            issuerCertificate = listOf(CoseCertificate(byteArrayOf(1, 2, 3))),
+            issuerCertificate = emptyList(),
             docType = docType,
             mDocNameSpacesDataMappingConfig = mapping,
             valueMappingFunction = { type, fieldNamespace, element, value ->

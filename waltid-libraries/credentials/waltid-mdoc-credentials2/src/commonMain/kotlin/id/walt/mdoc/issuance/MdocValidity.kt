@@ -5,6 +5,39 @@ import id.walt.mdoc.objects.mso.ValidityInfo
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
+data class MdocValidityPolicy(
+    val roundTimestampFunctions: Boolean = false,
+    val requireExpectedUpdateWithinWindow: Boolean = false,
+) {
+    internal fun recordedValidity(
+        signed: Instant,
+        validFrom: Instant?,
+        validUntil: Instant,
+        expectedUpdate: Instant?,
+    ): ValidityInfo {
+        val recordedSigned = truncateMdocTDate(signed)
+        return ValidityInfo(
+            signed = recordedSigned,
+            validFrom = validFrom?.let(::truncateMdocTDate) ?: recordedSigned,
+            validUntil = truncateMdocTDate(validUntil),
+            expectedUpdate = expectedUpdate?.let(::truncateMdocTDate),
+        )
+    }
+
+    /** Establishes the recorded signing time and fallback validity from the actual issuance time. */
+    fun signingValidity(issuedAt: Instant, certificateValidity: X509Certificate.Validity): ValidityInfo {
+        requireMdocSignedWithinCertificateValidity(issuedAt, certificateValidity)
+        val validity = if (roundTimestampFunctions) {
+            roundedMdocValidity(issuedAt, certificateValidity, validFrom = null, validUntil = null)
+        } else {
+            val signed = truncateMdocTDate(issuedAt)
+            ValidityInfo(signed, signed, truncateMdocTDate(issuedAt + 365.days))
+        }
+        requireMdocSignedWithinCertificateValidity(validity.signed, certificateValidity)
+        return validity
+    }
+}
+
 fun roundedMdocValidity(
     now: Instant,
     certificateValidity: X509Certificate.Validity,

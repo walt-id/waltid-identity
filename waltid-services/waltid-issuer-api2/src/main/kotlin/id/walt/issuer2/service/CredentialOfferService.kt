@@ -1,8 +1,8 @@
 package id.walt.issuer2.service
 
-import id.walt.credentials.issuance.CredentialDataMergeUtils.validateMdocNamespaceMappingShape
+import id.walt.mdoc.issuance.MdocDataMapping.validateNamespaceMappingShape
 import id.walt.credentials.issuance.MdlAgeValidation
-import id.walt.credentials.issuance.MdlBirthYear
+import id.walt.mdoc.issuance.MdlBirthYear
 import id.walt.issuer2.service.openid4vci.IssuerTypeMetadataCatalogue
 import id.walt.sdjwt.metadata.type.validateIssuanceInput
 
@@ -133,7 +133,7 @@ class CredentialOfferService(
             val mapping = issuance.mapping
             if (configuration.format == CredentialFormat.MSO_MDOC && mapping != null) {
                 try {
-                    validateMdocNamespaceMappingShape(mapping)
+                    validateNamespaceMappingShape(mapping)
                 } catch (e: IllegalArgumentException) {
                     throw BadRequestException(e.message ?: "Invalid mdoc mapping", e)
                 }

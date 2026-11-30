@@ -359,7 +359,8 @@ class Issuer2ProfileEndpointTest {
         assertEquals("<timestamp>", profile.msoData?.validFrom)
         assertEquals("<timestamp-in:365d>", profile.msoData?.validUntil)
         assertEquals("<timestamp-in:180d>", profile.msoData?.expectedUpdate)
-        assertEquals(JsonPrimitive(38), mdlData?.get("age_in_years"))
+        assertNull(mdlData?.get("age_in_years"))
+        assertNull(mdlData?.get("signature_usual_mark"))
         assertEquals(2, mdlData?.get("driving_privileges")?.jsonArray?.size)
         assertEquals("Mariahilfer Straße 120/8", mdlData?.get("resident_address")?.jsonPrimitive?.content)
         assertEquals(setOf("$.family_name", "$.given_name"), profile.idTokenClaimsMapping?.keys)
@@ -373,7 +374,7 @@ class Issuer2ProfileEndpointTest {
         )
         assertNotNull(entriesConfig["portrait"], "Expected mDL portrait byte-string mapping")
         assertNotNull(entriesConfig["driving_privileges"], "Expected mDL nested driving privilege mapping")
-        assertNotNull(entriesConfig["signature_usual_mark"], "Expected mDL signature byte-string mapping")
+        assertNull(entriesConfig["signature_usual_mark"])
     }
 
     private fun assertSdJwtCatalogProfiles(profiles: List<CredentialProfile>) {

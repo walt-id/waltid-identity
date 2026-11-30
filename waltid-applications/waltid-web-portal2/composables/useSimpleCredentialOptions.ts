@@ -32,7 +32,6 @@ const MDL_DEFAULT_CREDENTIAL_DATA: Record<string, unknown> = {
     family_name: "Musterfrau",
     given_name: "Anna Maria",
     birth_date: "1988-08-25",
-    age_in_years: 38, // For UTC validFrom dates 2026-08-25 through 2027-08-24.
     issue_date: "2025-01-15",
     expiry_date: "2035-01-15",
     issuing_country: "AT",
@@ -82,8 +81,6 @@ const MDL_DEFAULT_CREDENTIAL_DATA: Record<string, unknown> = {
     resident_country: "AT",
     family_name_national_character: "Musterfrau",
     given_name_national_character: "Anna Maria",
-    signature_usual_mark:
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0i8AAAAASUVORK5CYII=",
   },
 };
 

@@ -39,6 +39,7 @@ kotlin {
             /*
              * walt.id:
              */
+            implementation(project(":waltid-libraries:credentials:waltid-credential-mapping"))
             api(project(":waltid-libraries:crypto:waltid-cose"))
             api(project(":waltid-libraries:crypto:waltid-crypto"))
             api(project(":waltid-libraries:crypto:waltid-crypto2"))

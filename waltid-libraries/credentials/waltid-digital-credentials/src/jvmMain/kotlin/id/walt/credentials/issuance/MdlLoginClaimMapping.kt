@@ -32,11 +32,13 @@ class MdlLoginClaimMapping private constructor(
         }
         val missingBirthDate = mapsBirthDate && (namespace?.get(MdlAge.BIRTH_DATE) ?: JsonNull) == JsonNull
         val missingBirthYear = mapsBirthYear && (namespace?.get(MdlAge.AGE_BIRTH_YEAR) ?: JsonNull) == JsonNull
-        if (!missingBirthDate && !missingBirthYear && !(mapsNamespace && namespace == null)) return credentialData
+        val missingAge = mapsAge && (namespace?.get(MdlAge.AGE_IN_YEARS) ?: JsonNull) == JsonNull
+        if (!missingBirthDate && !missingBirthYear && !missingAge && !(mapsNamespace && namespace == null)) return credentialData
 
         val destination = namespace.orEmpty().toMutableMap()
         if (missingBirthDate) destination[MdlAge.BIRTH_DATE] = JsonPrimitive("")
         if (missingBirthYear) destination[MdlAge.AGE_BIRTH_YEAR] = JsonPrimitive("")
+        if (missingAge) destination[MdlAge.AGE_IN_YEARS] = JsonPrimitive("")
         return JsonObject(credentialData + (MdlAge.NAMESPACE to JsonObject(destination)))
     }
 

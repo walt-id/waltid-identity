@@ -3,7 +3,7 @@ package id.walt.issuer2.domain
 import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig
 import id.walt.issuer2.notifications.IssuanceNotifications
 import id.walt.mdoc.issuance.MsoData
-import id.walt.credentials.issuance.MdlBirthYear
+import id.walt.mdoc.issuance.MdlBirthYear
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.requests.notification.IssuedCredentialNotification

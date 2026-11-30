@@ -1,5 +1,6 @@
 package id.walt.credentials.issuance
 
+import id.walt.mdoc.issuance.MdlBirthYear
 import id.walt.mdoc.issuance.MdlAge
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull

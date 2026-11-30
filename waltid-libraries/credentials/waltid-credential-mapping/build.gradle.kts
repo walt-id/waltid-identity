@@ -15,6 +15,7 @@ kotlin {
         commonMain.dependencies {
             api(identityLibs.kotlinx.serialization.json)
             implementation(identityLibs.kotlinx.coroutines.core)
+            implementation(identityLibs.kotlinx.datetime)
         }
     }
 }
