@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile
 
 import android.content.ComponentName
@@ -13,7 +11,6 @@ import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialRegistr
 import id.walt.wallet2.persistence.encryption.AndroidDatabaseEncryptionKeyProvider
 import id.walt.wallet2.persistence.keys.AndroidPlatformKeyProvider
 import id.walt.wallet2.persistence.stores.DriverFactory
-import kotlinx.serialization.ExperimentalSerializationApi
 
 /**
  * App-owned Android HCE service used for mdoc NFC engagement and retrieval.
