@@ -9,6 +9,12 @@ import id.walt.credentials.CredentialParser
 import id.walt.credentials.examples.SdJwtExamples
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.KeyUseAuthorizationSupport
+import id.walt.credentials.examples.MdocsExamples
+import id.walt.wallet2.data.HolderKeyBinding
+import id.walt.wallet2.data.HolderKeyBindingErrorCode
+import id.walt.wallet2.data.HolderKeyBindingException
+import id.walt.wallet2.data.HolderKeyBindingOrigin
+import id.walt.wallet2.data.PublicKeyThumbprint
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.handlers.WalletIssuanceAuthorization
@@ -468,6 +474,27 @@ class WalletSdkBridgeTest {
     }
 
     @Test
+    fun swiftCredentialStorePreservesMdocHolderBindingAcrossReopen() = runTest {
+        val host = RecordingBridgeCredentialStore()
+        fun reopen() = requireNotNull(WalletBridgePersistence(credentialStore = host).toWalletPersistence().credentialStore)
+        val (_, mdoc) = CredentialParser.detectAndParse(MdocsExamples.mdocsExampleBase64Url)
+        val binding = HolderKeyBinding(
+            keyReference = "fixture-key",
+            publicKeyThumbprint = PublicKeyThumbprint(value = "fixture-thumbprint"),
+            origin = HolderKeyBindingOrigin.ISSUANCE,
+            createdAt = Instant.parse("2026-01-01T00:00:00Z"),
+        )
+        reopen().addCredential(StoredCredential(id = "mdoc", credential = mdoc, holderKeyBinding = binding))
+
+        assertEquals(binding, reopen().getCredential("mdoc")?.holderKeyBinding)
+
+        val row = host.addedCredentials.single()
+        host.addCredential(row.copy(holderKeyBindingJson = "{}"))
+        val failure = assertFailsWith<HolderKeyBindingException> { reopen().getCredential("mdoc") }
+        assertEquals(HolderKeyBindingErrorCode.BINDING_INVALID, failure.code)
+    }
+
+    @Test
     fun swiftCredentialStorePersistsSdJwtDisclosuresForReloadableDisplay() = runTest {
         var capturedConfig: WalletConfiguration? = null
         val bridgeCredentialStore = RecordingBridgeCredentialStore()
@@ -873,7 +900,7 @@ class WalletSdkBridgeTest {
         val removedCredentialIds = mutableListOf<String>()
         val addedCredentials = mutableListOf<WalletBridgeStoredCredential>()
 
-        override suspend fun getCredential(id: String): WalletBridgeStoredCredential? = null
+        override suspend fun getCredential(id: String): WalletBridgeStoredCredential? = addedCredentials.lastOrNull { it.id == id }
 
         override suspend fun listCredentials(): List<WalletBridgeStoredCredential> = emptyList()
 

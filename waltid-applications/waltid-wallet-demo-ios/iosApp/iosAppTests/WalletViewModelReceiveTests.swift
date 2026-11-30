@@ -1441,7 +1441,12 @@ private actor TransactionCodeWalletClient: WalletClient {
     }
 
     func reviewPresentation(_ handle: PresentationPreviewHandle, selection: PresentationSelection, did: String?) async throws -> DemoPresentationReview {
-        DemoPresentationReview(claims: nil, statuses: [], payment: nil) { try await self.submit() }
+        let claims = selection.credentials.map { selected in
+            PresentationCredentialClaims(queryID: selected.queryID, credentialID: selected.credentialID,
+                format: Self.credential.format, claimsJSON: Self.credential.credentialDataJSON, wholeCredential: false,
+                locations: [.init(sourcePathJSON: "[]", receivedPathJSON: "[]", sharedBy: [], alwaysCarried: false)])
+        }
+        return DemoPresentationReview(claims: .init(credentials: claims), statuses: [], payment: nil) { try await self.submit() }
     }
 
     private func submit() async throws -> PresentationResult {

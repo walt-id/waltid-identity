@@ -178,7 +178,7 @@ class WalletViewModel: ObservableObject {
             if let owner = statusReviewOwner, !isCurrentStatusReview(owner) { cancelReviewStatusRefresh(owner) }
             presentationReviewTask?.cancel()
             paymentReview = .notRequired
-            claimReview = .legacy
+            claimReview = .loading()
             retainedPresentationReview = nil
             if presentationPreviewResult == nil { scheduleCredentialStatusCheck() }
         }
@@ -268,7 +268,7 @@ class WalletViewModel: ObservableObject {
     private var presentationReviewTask: Task<Void, Never>?
     @Published var paymentReview: PaymentReviewState = .notRequired
     @Published private(set) var retainedPresentationReview: DemoPresentationReview?
-    @Published private(set) var claimReview: ClaimReviewState = .legacy
+    @Published private(set) var claimReview: ClaimReviewState = .loading()
     private var biometricSigningAvailabilityTask: Task<Void, Never>?
     private var foregroundSequence = 0
     private var lastWarnedForegroundSequence: Int?
@@ -1856,15 +1856,13 @@ class WalletViewModel: ObservableObject {
             do {
                 let review = try await walletClient.reviewPresentation(preview.previewHandle,
                     selection: .init(credentials: Array(credentials), disclosures: Array(disclosures)), did: selectedDid)
-                let effective = try review.claims.map {
-                    try EffectivePresentationReview(prepared: $0, model: model,
-                        selection: SharingSelection(credentials: credentials, disclosures: disclosures))
-                }
+                let effective = try EffectivePresentationReview(prepared: review.claims, model: model,
+                    selection: SharingSelection(credentials: credentials, disclosures: disclosures))
                 try Task.checkCancellation()
                 guard presentationPreview?.previewHandle == preview.previewHandle,
                       selectedPresentationCredentialOptions == credentials, selectedPresentationDisclosureOptions == disclosures else { return }
                 retainedPresentationReview = review
-                claimReview = effective.map { .ready($0) } ?? .legacy
+                claimReview = .ready(effective)
                 paymentReview = review.payment.map { .ready($0) } ?? .notRequired
             } catch is CancellationError { return }
             catch {

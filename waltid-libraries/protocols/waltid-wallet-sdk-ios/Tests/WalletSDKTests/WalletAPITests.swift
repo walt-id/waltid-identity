@@ -1046,7 +1046,7 @@ final class WalletAPITests: XCTestCase {
         XCTAssertEqual(String(describing: handle), "PresentationPreviewHandle(<redacted>)")
     }
 
-    func testDigitalCredentialCapabilitiesReflectBridgeRuntimeSupport() async {
+    func testDigitalCredentialCapabilitiesReflectBridgeRuntimeSupport() async throws {
         let bridge = FakeWalletCoreBridge()
         bridge.digitalCredentialCapabilitiesResult = .init(
             platform: "iOS IdentityDocumentServices",
@@ -1059,6 +1059,9 @@ final class WalletAPITests: XCTestCase {
         let wallet = Wallet(bridge: bridge)
         let capabilities = await wallet.digitalCredentialCapabilities()
         XCTAssertEqual(capabilities, bridge.digitalCredentialCapabilitiesResult)
+        bridge.registrationResult = .unavailable(reason: "App Group unavailable")
+        let refreshed = try await wallet.refreshDigitalCredentialRegistration()
+        XCTAssertEqual(refreshed, bridge.registrationResult)
     }
 
     func testAnnexCPreviewAndSubmissionForwardTwoPhaseRequestData() async throws {
@@ -1601,6 +1604,9 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
         proximitySessionStarts += 1
         return proximitySession
     }
+
+    var registrationResult: CredentialRegistrationResult = .projectionSaved(entryCount: 0, unavailableReason: nil)
+    func refreshDigitalCredentialRegistration() async throws -> CredentialRegistrationResult { registrationResult }
 
     func digitalCredentialCapabilities() -> DigitalCredentialCapabilities {
         digitalCredentialCapabilitiesResult

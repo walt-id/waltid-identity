@@ -359,7 +359,7 @@ public class Wallet internal constructor(
         preference: CredentialStatusMaintenancePreference,
     ): CredentialStatusMaintenanceEnrollment? = lifecycle.use { statusMaintenance?.set(preference) }
 
-    /** Closes this instance to new operations and cancels status work without deleting stored data. */
+    /** Closes this instance and its status work while preserving stored data. Finish or cancel and join active operations first. */
     public suspend fun close(): Unit = lifecycle.close {
         WalletPresentationHandler.closeInstancePreviews(wallet)
         wallet.closeCredentialStatusService()

@@ -245,7 +245,12 @@ actor MockWalletClient: WalletClient {
 
     func reviewPresentation(_ handle: PresentationPreviewHandle, selection: PresentationSelection, did: String?) async throws -> DemoPresentationReview {
         let disclosures = selection.disclosures ?? []
-        let claims = try await claimPreparation?(selection.credentials, disclosures)
+        let claims: ReviewedPresentationClaims
+        if let claimPreparation {
+            claims = try await claimPreparation(selection.credentials, disclosures)
+        } else {
+            claims = try sampleClaims(for: selection)
+        }
         let payment = try await paymentConsent()
         let ids = Set(selection.credentials.map(\.credentialID))
         let statuses = statusSnapshot?.credentials.filter { ids.contains($0.credentialID) } ?? []
@@ -431,6 +436,31 @@ actor MockWalletClient: WalletClient {
         """
     )
 
+    // The demo fixtures have flat, selectively disclosable claims.
+    private func sampleClaims(for selection: PresentationSelection) throws -> ReviewedPresentationClaims {
+        let options = duplicatePresentationOptions ? try makeDuplicateOptions() : [try makeDefaultOption()]
+        let contributions = try selection.credentials.map { selected in
+            guard let option = options.first(where: { $0.selection == selected }) else {
+                throw WalletError.invalidInput("Unknown sample credential")
+            }
+            var values: [String: Any] = [:]
+            var locations = [PresentationClaimLocation(sourcePathJSON: "[]", receivedPathJSON: "[]",
+                                                       sharedBy: [], alwaysCarried: false)]
+            for claim in option.disclosures {
+                let choice = PresentationDisclosureSelection(queryID: selected.queryID, credentialID: selected.credentialID, path: claim.path)
+                guard claim.required || (selection.disclosures?.contains(choice) ?? claim.requested) else { continue }
+                let field = String(claim.path.dropFirst(2))
+                let path = String(decoding: try JSONEncoder().encode([field]), as: UTF8.self)
+                values[field] = try JSONSerialization.jsonObject(with: Data(claim.valueJSON.utf8), options: .fragmentsAllowed)
+                locations.append(.init(sourcePathJSON: path, receivedPathJSON: path, sharedBy: [claim.path], alwaysCarried: false))
+            }
+            let data = try JSONSerialization.data(withJSONObject: values, options: .sortedKeys)
+            return PresentationCredentialClaims(queryID: selected.queryID, credentialID: selected.credentialID,
+                format: option.format, claimsJSON: String(decoding: data, as: UTF8.self), wholeCredential: false, locations: locations)
+        }
+        return ReviewedPresentationClaims(credentials: contributions)
+    }
+
     private func makeDefaultOption() throws -> PresentationCredentialOption {
         var disclosures = [
             PresentationDisclosure(
@@ -480,7 +510,7 @@ actor MockWalletClient: WalletClient {
     private var sampleCredential: Credential {
         Credential(
             id: "cred-1",
-            format: "jwt_vc_json",
+            format: "dc+sd-jwt",
             credentialDataJSON: sampleCredentialDataJSON ?? Self.defaultSampleCredentialDataJSON,
             issuer: "Example Issuer",
             subject: nil,

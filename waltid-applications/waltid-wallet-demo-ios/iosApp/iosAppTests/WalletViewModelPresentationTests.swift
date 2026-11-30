@@ -86,7 +86,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.lock()
         await preparation.complete(0)
         try await waitUntil { viewModel.presentationPreviewResult == nil }
-        XCTAssertEqual(viewModel.claimReview, .legacy)
+        XCTAssertFalse(viewModel.claimReview.canConfirm)
         let submissions = await client.submittedClaimSelections
         XCTAssertTrue(submissions.isEmpty)
     }
