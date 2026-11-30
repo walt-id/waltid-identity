@@ -152,7 +152,7 @@ final class MockWalletUITests: XCTestCase {
         share.tap()
         let alert = app.alerts["Share with status issues?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Example Credential")).firstMatch.exists)
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Mobile Driving Licence (Example Issuer): revoked")).firstMatch.exists)
         alert.buttons["credential-status-back"].firstMatch.tap()
         XCTAssertTrue(share.waitForExistence(timeout: 5))
         XCTAssertFalse(app.descendants(matching: .any)["wallet.presentationResult"].exists)
@@ -270,7 +270,7 @@ final class MockWalletUITests: XCTestCase {
         ui.tapButton(identifier: "wallet.presentationSubmitButton", fallbackLabel: "Zahlen")
         let alert = app.alerts["Unsigned payment request"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Example Credential")).firstMatch.waitForExistence(timeout: 5),
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Mobile Driving Licence (Example Issuer): revoked")).firstMatch.waitForExistence(timeout: 5),
                       app.debugDescription)
         let warning = XCTAttachment(screenshot: app.screenshot())
         warning.name = "payment-unsigned-confirmation"
@@ -1107,7 +1107,7 @@ final class MockWalletUITests: XCTestCase {
         // Observe the untouched success returning Home; do not close it through a helper.
         waitForIdleResultDismissal(app)
         ui.assertExists(identifierPrefix: "wallet.credentialCard.")
-        XCTAssertTrue(app.staticTexts["Example Credential"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Mobile Driving Licence"].waitForExistence(timeout: 10))
         let credentialCard = app.buttons["wallet.credentialCard.cred-1"]
         XCTAssertTrue(credentialCard.waitForExistence(timeout: 10), "Mock credential card was not shown")
         ui.tapElement(identifierPrefix: "wallet.credentialCard.")
@@ -1116,7 +1116,7 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertTrue(personal.waitForExistence(timeout: 10))
         XCTAssertEqual(personal.value as? String, "Expanded")
         ui.assertExists(identifier: ui.claimImageIdentifier(path: "portrait"), timeout: 10)
-        XCTAssertTrue(app.staticTexts["Example Credential"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Mobile Driving Licence"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Issuer: Example Issuer"].waitForExistence(timeout: 10))
         ui.assertExists(identifier: "wallet.claim.given_name")
         ui.assertExists(identifierPrefix: "wallet.claimImage.", timeout: 10)
@@ -1126,7 +1126,7 @@ final class MockWalletUITests: XCTestCase {
         ui.assertExists(identifier: "wallet.claim.system_format")
         XCTAssertTrue(app.staticTexts["wallet.claimGroup.About_this_credential"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["No credential details available"].exists)
-        XCTAssertTrue(app.staticTexts["jwt_vc_json"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["dc+sd-jwt"].waitForExistence(timeout: 10))
 
         ui.openScanner()
         let resetOfferInput = ui.textInput(identifier: "wallet.scanInput", fallbackLabel: "Credential offer or request")
@@ -1137,14 +1137,14 @@ final class MockWalletUITests: XCTestCase {
 
         ui.returnToWallet()
         ui.assertExists(identifierPrefix: "wallet.credentialCard.")
-        XCTAssertTrue(app.staticTexts["Example Credential"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Mobile Driving Licence"].waitForExistence(timeout: 10))
 
         ui.openWalletLink("openid4vp://mock")
         XCTAssertTrue(ui.waitForPresentationReview(timeout: 10), app.debugDescription)
         XCTAssertFalse(ui.textInput(identifier: "wallet.presentationInput", fallbackLabel: "OpenID4VP request URL").exists)
         XCTAssertTrue(app.staticTexts["Example Verifier"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["wallet.presentationRequesterDetailsToggle"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["Required"].exists)
+        XCTAssertFalse(app.staticTexts["Message-level encryption"].exists)
         XCTAssertFalse(app.staticTexts["ECDH-ES"].exists)
         XCTAssertTrue(app.staticTexts["Review payment"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Amount"].waitForExistence(timeout: 10))
@@ -1156,7 +1156,7 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertFalse(app.buttons["wallet.verifierTechnicalDetailsToggle"].exists)
         assertPresentationActionsFollowReviewContent(app: app)
 
-        XCTAssertTrue(app.staticTexts["Example Credential"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Mobile Driving Licence"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Information to share"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Given name"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Ada"].waitForExistence(timeout: 10))
@@ -1227,10 +1227,11 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Verifier key thumbprint"].exists)
 
         ui.tapButton(identifier: "wallet.presentationRequesterDetailsToggle", fallbackLabel: "Show Verifier details")
-        XCTAssertTrue(app.staticTexts["Not requested"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["Required"].exists)
-        XCTAssertFalse(app.staticTexts["Key management algorithm"].exists)
-        XCTAssertFalse(app.staticTexts["Verifier key thumbprint"].exists)
+        let protection = app.descendants(matching: .any)["wallet.presentationResponseProtectionSection"].firstMatch
+        XCTAssertTrue(protection.staticTexts["Not requested"].waitForExistence(timeout: 10))
+        XCTAssertFalse(protection.staticTexts["Required"].exists)
+        XCTAssertFalse(protection.staticTexts["Key management algorithm"].exists)
+        XCTAssertFalse(protection.staticTexts["Verifier key thumbprint"].exists)
     }
 
     func testPresentationWithoutVerifierDisplayKeepsClientIDInTechnicalDetails() {
