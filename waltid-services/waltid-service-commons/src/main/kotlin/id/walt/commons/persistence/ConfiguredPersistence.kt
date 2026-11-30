@@ -23,6 +23,9 @@ class ConfiguredPersistence<V : Any>(
     companion object {
         private val config =
             if (FeatureManager.isFeatureEnabled(CommonsFeatureCatalog.persistenceFeature)) ConfigManager.getConfig<PersistenceConfiguration>() else PersistenceConfiguration()
+
+        /** The settings that every store in this process uses: the `persistence` config, or `memory` when the feature is off. */
+        val configuration: PersistenceConfiguration get() = config
     }
 
     val underlyingPersistence: Persistence<V> = when (config.type) {
@@ -35,7 +38,7 @@ class ConfiguredPersistence<V : Any>(
             if (config.type == "redis") check(config.nodes.size == 1) { "For none clustered Redis, exactly 1 node is required (have ${config.nodes.size})!" }
 
             val jedis: UnifiedJedis = when (config.type) {
-                "redis" -> JedisPooled(nodes.first().host, nodes.first().port, config.user, config.password)
+                "redis" -> connectRedisPool(config)
                 else -> JedisCluster(nodes, config.user, config.password)
             }
 
@@ -88,4 +91,16 @@ class ConfiguredPersistence<V : Any>(
      */
     override fun set(id: String, value: V, ttl: Duration?) = underlyingPersistence.set(id, value, ttl)
 
+}
+
+/**
+ * The pooled client that a `redis` store builds from [config], for a store that needs its own connections.
+ * A WATCH holds one connection from WATCH to EXEC, so such a store borrows it from [JedisPooled.getPool].
+ */
+fun connectRedisPool(config: PersistenceConfiguration): JedisPooled {
+    require(config.type == "redis") { "A Redis connection pool needs persistence type \"redis\" (was \"${config.type}\")" }
+    val node = requireNotNull(config.nodes?.singleOrNull()) {
+        "For none clustered Redis, exactly 1 node is required (have ${config.nodes?.size ?: 0})!"
+    }
+    return JedisPooled(node.host, node.port, config.user, config.password)
 }
