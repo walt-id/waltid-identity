@@ -35,6 +35,35 @@ For local setup and platform build flags, see the [Mobile Wallet Development Gui
 - Present mdocs in person through a stateful ISO/IEC 18013-5 proximity session.
 - Support mobile issuance flows using OAuth 2.0 client attestation.
 
+## Measuring release size
+
+Build the same release host without the SDK, with the SDK linked but unused, and with source
+code that calls issuance and presentation. Build each optional integration separately on top
+of the receive-and-present host. Keep other dependencies, signing, device and build settings
+fixed. Subtract the SDK-free host to measure what each build ships. Calling an API from host
+code can keep more code in the release binary. Using the feature after installation changes
+only runtime state, such as the wallet database. A host already using Kotlin or Compose can
+share dependencies with the SDK.
+
+On Android, enable R8 optimization and resource shrinking in the app's release build.
+The X.509 AAR supplies the Bouncy Castle keystore rules used by Android TLS.
+Kotlin serialization and SQLCipher supply their own consumer rules. The built-in wallet
+stores use SQLDelight queries and Kotlin serializers and need no app-specific keep rules.
+Build APKs from each release bundle for the same bundletool device spec and compare
+`bundletool get-size total --apks=<file> --device-spec=<spec>`. For installed size,
+compare the app's `StorageStats.appBytes` on the same device at first launch. Record
+wallet data and cache separately.
+
+To check an upgrade, receive a test credential with the previous minified release.
+Install the new release over it with the same application ID and signing key, reopen the
+wallet and present the stored credential. Clearing app data would skip the migration.
+
+On iOS, archive each Release host and export it with app thinning for the same device.
+Compare the compressed and uncompressed entries for that device in Xcode's App Thinning
+Size Report. Include the containing app and its extensions. Choose the
+[Swift package products](../waltid-wallet-sdk-ios/README.md#choosing-swift-package-products)
+for that layout. The developer XCFramework download also includes the simulator slice.
+
 ## Signing identity and recovery
 
 Use `wallet.signingIdentity.initialize()` for the default P-256 / `did:jwk` identity,
@@ -116,11 +145,36 @@ foreground/manual scheduling; the SDK installs no background worker. The snapsho
 `nextRefreshAt` supports an app-owned timer while active. Cancel it during lock, background and consent,
 and use bounded retry spacing for a past due time.
 
-Managed persistence retains only minimal last-known metadata. Default mobile snapshots restore as
-historical/stale evidence after reopen; a refresh re-establishes current evidence. No-store results
-are not persisted. Custom stores need the optional shared snapshot-store capability for durability.
+Managed persistence retains minimal last-known metadata. A matching built-in trust configuration
+can restore an unexpired observation as fresh after reopen. If equivalence is unavailable, it
+restores as dated historical evidence. No-store observations live only in the current session.
+Custom stores need the optional shared snapshot-store capability for durability.
 See [credential-status profiles, trust hooks, cache rules and lifecycle](../../credentials/waltid-credential-status/README.md)
 and the Swift [credential-status guide](../waltid-wallet-sdk-ios/Sources/WalletSDK/Documentation.docc/CheckingCredentialStatus.md).
+
+### App-owned background status checks
+
+Use an open, authorized managed wallet to call
+`setCredentialStatusMaintenance(CredentialStatusMaintenancePreference.ENABLED)`. Keep its opaque
+binding only in app-private preferences. When the platform delivers eligible work, call
+`refreshDueStatusesForExistingWallet` with that binding and the original storage namespace.
+The bounded call pages signed credentials using a grant-scoped cursor in existing SQLCipher storage.
+It returns aggregate progress and a flag when it committed a new retainable notice, including
+when its budget expires after a commit. Cancel it when the OS expires or stops the task.
+
+Use `reconcileCredentialStatusMaintenance` when the app loads its automatic-check preference
+or the holder changes it. Pass `resumePaused` as true only after an explicit re-enable. Use
+`OFF` for explicit opt-out. Pausing or opting out retires the current binding before the host
+cancels its request. Resuming creates a new binding. Wallet deletion also retires it. Custom database key providers and
+credential stores use foreground refresh. The app owns the schedule and must get opt-in.
+
+On unlock or resume, read local status first. After a same-process wake,
+`invalidateCredentialStatusSnapshot()` prompts the existing observer to reread the managed
+snapshot. Show the snapshot’s `pendingNotices` in the unlocked app and use
+`acknowledgeCredentialStatusNotice(credentialId, version)` for the displayed notice.
+The app owns OS permission, local alert delivery and navigation after unlock.
+An issuer can restrict caching. A foreground session can show the restricted result. A cold pass
+cannot keep a pending notice from that result after it closes.
 
 ## Receiving credentials
 
