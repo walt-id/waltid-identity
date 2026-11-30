@@ -1,10 +1,20 @@
 package id.walt.credentials.status
 
+import id.walt.cose.CoseSign1
+import id.walt.cose.CoseHeaders
+import id.walt.cose.coseCompliantCbor
+import kotlinx.serialization.cbor.CborElement
+import kotlinx.serialization.cbor.CborMap
+import kotlinx.serialization.cbor.CborInteger
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.decodeFromByteArray
+
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.policies2.vc.policies.status.StatusListContent
 import id.walt.policies2.vc.policies.status.model.IETFEntry
+import id.walt.policies2.vc.policies.status.model.W3CEntry
 import id.walt.policies2.vc.policies.status.model.StatusEntry
 import id.walt.policies2.vc.policies.status.model.StatusVerificationError
 import id.walt.policies2.vc.policies.status.signature.IetfStatusListTokenClaims
@@ -98,5 +108,20 @@ internal suspend fun authenticateStatusList(
             throw CredentialStatusException(CheckFailure.Reason.INVALID_VALIDITY, cause)
         }
     }
+    if (entry is W3CEntry) {
+        val payload = verified.payload as? JsonObject ?: fail(CheckFailure.Reason.INVALID_LIST)
+        w3cStatusListValidity(payload, entry, now)
+    }
     return verified
+}
+
+@OptIn(ExperimentalSerializationApi::class, ExperimentalUnsignedTypes::class)
+internal fun requireMsoProfile(content: StatusListContent) {
+    if (content !is StatusListContent.Binary) fail(CheckFailure.Reason.UNSUPPORTED_PROOF)
+    val sign1 = CoseSign1.fromTagged(content.content)
+    val headers = coseCompliantCbor.decodeFromByteArray<CoseHeaders>(sign1.protected)
+    if (headers.x5chain.isNullOrEmpty()) fail(CheckFailure.Reason.INVALID_SIGNATURE)
+    val claims = coseCompliantCbor.decodeFromByteArray(CborElement.serializer(), requireNotNull(sign1.payload)) as? CborMap
+        ?: fail(CheckFailure.Reason.INVALID_LIST)
+    if (claims[CborInteger(4)] == null) fail(CheckFailure.Reason.INVALID_VALIDITY)
 }
