@@ -19,6 +19,30 @@ import kotlin.test.assertFailsWith
 class ConformanceReportWriterTest {
 
     @Test
+    fun coverageDistinguishesUnexercisedBatchFromCreationFailure() {
+        val root = Files.createTempDirectory("coverage-outcomes")
+        val module = CreateTestPlanResponse.Module("batch-credential-issuance")
+        FullPlanEvidence.record("plan", 0, module, TestPlanResult(conformanceTestId = "batch-id",
+            conformanceStatus = "FINISHED", conformanceResult = "SKIPPED", skipReason = "Suite skipped this module"),
+            mode = ConformanceExecutionMode.FULL_PLAN, reportRoot = root.toString())
+        val batch = Files.readString(root.resolve("coverage/plan/0.json"))
+        assertTrue(batch.contains("unexercised"))
+        assertTrue(batch.contains("SKIPPED"))
+        FullPlanEvidence.record("plan", 1, module, TestPlanResult(conformanceTestId = "N/A",
+            conformanceResult = "ERROR", blockerReason = "Suite did not create a test instance"),
+            mode = ConformanceExecutionMode.FULL_PLAN, reportRoot = root.toString())
+        val blocked = Files.readString(root.resolve("coverage/plan/1.json"))
+        assertTrue(blocked.contains("blocked"))
+        assertTrue(blocked.contains("\"testId\": null"))
+        ConformanceReportWriter.writeTestPlanResults(ConformanceReportWriter.Role.VCI_WALLET,
+            listOf(TestPlanResult(testName = module.testModule, conformanceTestId = "N/A",
+                blockerReason = "Suite did not create a test instance")),
+            conformanceHost = "suite.example", conformancePort = 443, reportRoot = root.toString())
+        val report = Files.readString(root.resolve("vci-wallet/results.json"))
+        assertFalse(report.contains("log-detail.html"))
+    }
+
+    @Test
     fun screenshotBlockRetainsObservedVerifierAndWalletOutcomesWithoutPassing() {
         val root = Files.createTempDirectory("observed-evidence-block").toString()
         val role = ConformanceReportWriter.Role.VP_VERIFIER
@@ -40,18 +64,18 @@ class ConformanceReportWriterTest {
     }
 
     @Test
-    fun legitimateSuiteSkipsRemainVisibleButCannotQualifyAnAllSkippedRun() {
-        val skip = TestPlanResult(conformanceTestId = "actual-test", conformanceStatus = "FINISHED",
+    fun skippedBatchCannotQualifyAlongsideASingleCredentialPass() {
+        val skippedBatch = TestPlanResult(testName = "oid4vci-1_0-wallet-test-batch-credential-issuance",
+            conformanceTestId = "actual-batch-test", conformanceStatus = "FINISHED",
             conformanceResult = "SKIPPED", skipReason = "Suite skipped this module")
-        assertTrue(skip.isAccepted(mode = ConformanceExecutionMode.FULL_PLAN))
-        assertFalse(skip.copy(conformanceStatus = "WAITING").isAccepted(mode = ConformanceExecutionMode.FULL_PLAN))
+        assertFalse(skippedBatch.isAccepted(mode = ConformanceExecutionMode.FULL_PLAN))
         assertFailsWith<IllegalStateException> {
             ConformanceReportWriter.failIfNeededFromTestPlanResults(ConformanceReportWriter.Role.VCI_WALLET,
-                listOf(skip), mode = ConformanceExecutionMode.FULL_PLAN)
+                listOf(skippedBatch, TestPlanResult(conformanceTestId = "single-test", conformanceStatus = "FINISHED",
+                    conformanceResult = "PASSED")), mode = ConformanceExecutionMode.FULL_PLAN)
         }
-        ConformanceReportWriter.failIfNeededFromTestPlanResults(ConformanceReportWriter.Role.VCI_WALLET,
-            listOf(skip, TestPlanResult(conformanceTestId = "executed-test", conformanceStatus = "FINISHED",
-                conformanceResult = "PASSED")), mode = ConformanceExecutionMode.FULL_PLAN)
+        assertTrue(skippedBatch.copy(skipReason = "Not applicable to this variant: excluded by module axes")
+            .isAccepted(mode = ConformanceExecutionMode.FULL_PLAN))
     }
 
 

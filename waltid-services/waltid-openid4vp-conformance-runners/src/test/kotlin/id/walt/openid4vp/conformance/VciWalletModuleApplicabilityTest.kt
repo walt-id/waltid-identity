@@ -13,7 +13,8 @@ class VciWalletModuleApplicabilityTest {
         assertNotNull(VciWalletModuleApplicability.walletOutcomeFailure(fapi, "REJECTED"))
         assertNull(VciWalletModuleApplicability.walletOutcomeFailure(fapi, "STORED"))
         val invalidState = "fapi2-security-profile-final-client-test-ensure-authorization-response-with-invalid-state-fails"
-        assertNull(VciWalletModuleApplicability.walletOutcomeFailure(invalidState, "REJECTED"))
+        assertNotNull(VciWalletModuleApplicability.walletOutcomeFailure(invalidState, "REJECTED"))
+        assertNull(VciWalletModuleApplicability.walletOutcomeFailure(invalidState, "INVALID_CALLBACK"))
         assertNotNull(VciWalletModuleApplicability.walletOutcomeFailure(invalidState, "STORED"))
         // The pinned suite declares missing expires_in a positive interoperability case.
         assertNull(VciWalletModuleApplicability.walletOutcomeFailure(

@@ -155,8 +155,9 @@ object ConformanceReportWriter {
                 status = when {
                     result.blockerReason != null -> "blocked"
                     mode == ConformanceExecutionMode.FULL_PLAN && result.skipReason != null ->
-                        if (accepted) "not-applicable" else "blocked"
-                    mode == ConformanceExecutionMode.FULL_PLAN && result.conformanceResult in setOf("BLOCKED", "SKIPPED") -> "blocked"
+                        if (accepted) "not-applicable" else if (result.conformanceResult == "SKIPPED") "unexercised" else "blocked"
+                    mode == ConformanceExecutionMode.FULL_PLAN && result.conformanceResult == "SKIPPED" -> "unexercised"
+                    mode == ConformanceExecutionMode.FULL_PLAN && result.conformanceResult == "BLOCKED" -> "blocked"
                     mode == ConformanceExecutionMode.FULL_PLAN && result.conformanceResult == "REVIEW" -> "review"
                     mode == ConformanceExecutionMode.FULL_PLAN && result.conformanceResult == "WARNING" -> "warning"
                     result.skipReason != null -> "skipped"
@@ -222,6 +223,7 @@ object ConformanceReportWriter {
         if (mode == ConformanceExecutionMode.FULL_PLAN) {
             appendLine("- Failed: ${entries.count { it.status in setOf("failed", "error", "timeout") }}")
             appendLine("- Blocked: ${entries.count { it.status in setOf("blocked", "unavailable") }}")
+            appendLine("- Unexercised: ${entries.count { it.status == "unexercised" }}")
             appendLine("- Warning: ${entries.count { it.status == "warning" }}")
             appendLine("- Review: ${entries.count { it.status == "review" }}")
         } else {
@@ -262,9 +264,7 @@ fun TestPlanResult.isAccepted(
 ): Boolean {
     if (blockerReason != null) return false
     if (mode == ConformanceExecutionMode.FULL_PLAN) {
-        if (skipReason != null) return skipReason.startsWith("Not applicable to this variant:") ||
-            (conformanceTestId.isNotBlank() && conformanceTestId != "N/A" &&
-                conformanceStatus == "FINISHED" && conformanceResult == "SKIPPED")
+        if (skipReason != null) return skipReason.startsWith("Not applicable to this variant:")
         return conformanceTestId.isNotBlank() && conformanceTestId != "N/A" &&
             errorMessage == null && conformanceStatus == "FINISHED" && conformanceResult == "PASSED" &&
             isAccepted(expectRejection, ConformanceExecutionMode.CI)

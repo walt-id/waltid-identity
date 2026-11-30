@@ -45,7 +45,8 @@ internal class ConformanceEvidenceRequired(
 
 class ConformanceInterface(
     val conformanceHost: String,
-    val conformancePort: Int
+    val conformancePort: Int,
+    client: HttpClient? = null,
 ) : AutoCloseable {
 
     companion object {
@@ -77,7 +78,7 @@ class ConformanceInterface(
 
     // Use simple HttpClient - relies on javax.net.ssl.trustStore system property
     // set in build.gradle.kts for SSL certificate trust
-    val conformanceHttp = HttpClient {
+    val conformanceHttp = client ?: HttpClient {
         followRedirects = false
 
         defaultRequest {
@@ -298,7 +299,7 @@ class ConformanceInterface(
     /**
      * Wait ([delay]) until the test referenced by [testId] reached the defined status
      * - [shouldBeWaiting] = true: wait until test is in "waiting" state
-     * - [shouldBeWaiting] = false: wait until test is no longer in "waiting" state
+     * - [shouldBeWaiting] = false: wait until test reaches FINISHED or INTERRUPTED
      *
      * With [fulfillImagePlaceholders] set, any outstanding screenshot placeholder is filled while
      * waiting - otherwise a module that ends in manual review would never leave "waiting".
@@ -333,10 +334,10 @@ class ConformanceInterface(
                     throw SuiteReachedTerminalBeforeReady(testId, testRunInfo.status)
                 }
             } else {
-                if (testRunInfo.status != "WAITING") {
+                if (testRunInfo.status in TERMINAL_STATUSES) {
                     break
                 }
-                if (fulfillImagePlaceholders) {
+                if (fulfillImagePlaceholders && testRunInfo.status == "WAITING") {
                     fulfillPendingImagePlaceholders(testId)
                 }
             }
@@ -349,7 +350,7 @@ class ConformanceInterface(
                 val awaited = if (shouldBeWaiting) {
                     "become ready for presentation (status WAITING)"
                 } else {
-                    "leave WAITING after being presented to"
+                    "reach FINISHED or INTERRUPTED after being presented to"
                 }
                 throw IllegalStateException(
                     "Waited for ${counter - 1} tries, but test $testId did not $awaited " +

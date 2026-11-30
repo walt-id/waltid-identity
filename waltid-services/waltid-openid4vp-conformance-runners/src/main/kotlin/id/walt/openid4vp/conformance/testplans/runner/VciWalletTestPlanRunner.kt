@@ -1,5 +1,6 @@
 package id.walt.openid4vp.conformance.testplans.runner
 
+import id.walt.openid4vp.conformance.adapter.observedSdkIssuanceOutcome
 import id.walt.openid4vp.conformance.report.FullPlanEvidence
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
@@ -185,7 +186,8 @@ class VciWalletTestPlanRunner(
             testId?.let { cancelQuietly(it) }
             return TestPlanResult(
                 testName = "${testPlan.producerId}/${module.testModule}",
-                conformanceTestId = testId ?: module.testModule,
+                conformanceTestId = testId ?: "N/A",
+                blockerReason = if (testId == null) "Suite did not create a test instance" else null,
                 conformanceResult = "ERROR",
                 walletStatus = "ERROR",
                 errorMessage = e.message ?: e.toString(),
@@ -237,6 +239,8 @@ class VciWalletTestPlanRunner(
 
         println("   Credential Offer Endpoint: $walletAdapterUrl/credential-offer")
 
+        val sdkSession = module.testModule.startsWith("fapi2-security-profile-final-client-test-") ||
+            (testPlan.grantType == "authorization_code" && testPlan.authFlowVariant == "wallet_initiated")
         val walletResponse = if (module.testModule.startsWith("fapi2-security-profile-final-client-test-") ||
             (testPlan.grantType == "authorization_code" && testPlan.authFlowVariant == "wallet_initiated")) {
             var issuer: String? = null
@@ -258,7 +262,8 @@ class VciWalletTestPlanRunner(
                 parameter("batch", module.testModule.endsWith("-batch-credential-issuance"))
             }
         } else deliverCredentialOfferToWallet(testId, module.testModule.endsWith("-batch-credential-issuance"))
-        val observedWalletStatus = if (walletResponse.status.isSuccess()) "STORED" else "REJECTED"
+        val observedWalletStatus = if (sdkSession) observedSdkIssuanceOutcome(walletResponse)
+            else if (walletResponse.status.isSuccess()) "STORED" else "ERROR"
         val walletBody = walletResponse.bodyAsText()
         if (walletBody.startsWith("Wallet SDK")) println("   $walletBody")
         println()

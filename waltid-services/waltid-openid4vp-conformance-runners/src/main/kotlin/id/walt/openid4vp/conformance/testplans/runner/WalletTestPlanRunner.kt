@@ -348,7 +348,7 @@ class WalletTestPlanRunner(
             }
             return TestPlanResult(
                 testName = "${testPlan.producerId}/$moduleId",
-                conformanceTestId = id ?: moduleId,
+                conformanceTestId = id ?: "N/A",
                 conformanceStatus = (e as? ConformanceEvidenceRequired)?.suiteStatus,
                 conformanceResult = when (e) {
                     is ConformanceEvidenceRequired -> e.suiteResult
@@ -360,7 +360,7 @@ class WalletTestPlanRunner(
                     is UnsupportedDcApiProtocolException -> "BLOCKED"
                     else -> "ERROR"
                 },
-                blockerReason = when (e) {
+                blockerReason = if (id == null) "Suite did not create a test instance" else when (e) {
                     is ConformanceEvidenceRequired -> e.message
                     is UnsupportedDcApiProtocolException -> "Wallet SDK capability gap: ${e.message}; this module did not test its intended condition"
                     else -> null

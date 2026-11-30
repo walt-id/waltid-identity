@@ -25,7 +25,11 @@ object VciWalletModuleApplicability {
 
     /** Suite acceptance alone does not establish successful storage or the expected SDK rejection. */
     fun walletOutcomeFailure(module: String, observed: String): String? {
-        val expected = if (module in rejectingModules) "REJECTED" else "STORED"
+        val expected = when {
+            module == "fapi2-security-profile-final-client-test-discovery-issuer-mismatch" -> "ISSUER_METADATA"
+            module in rejectingModules -> "INVALID_CALLBACK"
+            else -> "STORED"
+        }
         return if (observed == expected) null else "Expected wallet outcome $expected, observed $observed"
     }
 }

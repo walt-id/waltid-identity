@@ -48,16 +48,20 @@ internal object FullPlanEvidence {
         val error: String? = null,
     )
 
-    fun record(planId: String, index: Int, module: CreateTestPlanResponse.Module, result: TestPlanResult) {
+    fun record(
+        planId: String, index: Int, module: CreateTestPlanResponse.Module, result: TestPlanResult,
+        mode: ConformanceExecutionMode = ConformanceExecutionMode.current,
+        reportRoot: String = ConformanceReportWriter.DEFAULT_REPORT_ROOT,
+    ) {
         record(planId, index, module, when {
             result.blockerReason != null -> "blocked"
-            result.skipReason?.startsWith("Not applicable to this variant:") == true ||
-                (result.skipReason != null && result.conformanceStatus == "FINISHED" && result.conformanceResult == "SKIPPED") -> "suite-inapplicable"
+            result.skipReason?.startsWith("Not applicable to this variant:") == true -> "suite-inapplicable"
+            result.conformanceResult == "SKIPPED" -> "unexercised"
             result.skipReason != null || result.conformanceResult == "BLOCKED" -> "blocked"
             result.conformanceTestId == "N/A" -> "blocked"
             else -> "executed"
-        }, result.conformanceTestId, result.conformanceStatus, result.conformanceResult,
-            result.blockerReason ?: result.skipReason ?: result.errorMessage)
+        }, result.conformanceTestId.takeUnless { it.isBlank() || it == "N/A" }, result.conformanceStatus, result.conformanceResult,
+            result.blockerReason ?: result.skipReason ?: result.errorMessage, mode = mode, reportRoot = reportRoot)
     }
 
     fun record(

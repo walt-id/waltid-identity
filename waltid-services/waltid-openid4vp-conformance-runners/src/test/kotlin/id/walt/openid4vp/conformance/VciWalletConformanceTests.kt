@@ -502,6 +502,21 @@ class VciWalletConformanceTests {
     fun vciWalletSdJwtHaipFapiHappyPath() = runHaipWallet(
         requiredModules = setOf("fapi2-security-profile-final-client-test-happy-path"))
 
+    /** Explicit live regression for metadata rejection across the six HAIP entry paths. */
+    @Test
+    @EnabledIf("isFapiDriverCheckEnabled")
+    fun vciWalletHaipDiscoveryIssuerMismatch() {
+        for (format in listOf("sd_jwt_vc", "mdoc")) {
+            for ((flow, offer) in listOf("issuer_initiated" to "by_value",
+                "issuer_initiated" to "by_reference", "wallet_initiated" to "by_value")) {
+                runHaipWallet(
+                    requiredModules = setOf("fapi2-security-profile-final-client-test-discovery-issuer-mismatch"),
+                    credentialFormat = format, credentialOfferVariant = offer, authFlowVariant = flow,
+                )
+            }
+        }
+    }
+
     private fun runHaipWallet(
         requiredModules: Set<String> = emptySet(),
         credentialFormat: String = "sd_jwt_vc",

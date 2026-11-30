@@ -1,5 +1,6 @@
 package id.walt.openid4vp.conformance.testplans.plans.vp.wallet
 
+import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.openid4vp.conformance.config.ConformanceSuiteAlias
 import id.walt.openid4vp.conformance.testplans.keys.TestKeyMaterial
@@ -136,5 +137,20 @@ class Oid4vpWalletVariantPlan(
         ): List<Oid4vpWalletVariantPlan> = WalletVariantMatrix.all().map { variant ->
             Oid4vpWalletVariantPlan(variant, walletApiUrl, conformanceHost, conformancePort, credentialTrustAnchorPem)
         }
+    }
+}
+
+/** Select the plans the task will actually execute, including its debugging selector. */
+internal fun selectVpWalletPlans(
+    plans: List<Oid4vpWalletVariantPlan>,
+    mode: ConformanceExecutionMode,
+    selectors: List<String>,
+): List<Oid4vpWalletVariantPlan> {
+    require(mode != ConformanceExecutionMode.FULL_PLAN || selectors.isEmpty()) {
+        "Full-plan mode forbids conformance.wallet.variants; both HAIP HTTP profiles are required"
+    }
+    return plans.filter { plan ->
+        (mode == ConformanceExecutionMode.CI || plan.isHAIP) &&
+            (selectors.isEmpty() || selectors.any { it in plan.name })
     }
 }

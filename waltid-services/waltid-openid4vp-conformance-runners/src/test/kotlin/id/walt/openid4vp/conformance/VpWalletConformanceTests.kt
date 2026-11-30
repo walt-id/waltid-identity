@@ -1,6 +1,7 @@
 package id.walt.openid4vp.conformance
 
 import id.walt.openid4vp.conformance.fixtures.IssuerTestPki
+import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.selectVpWalletPlans
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.testing.E2ETest
@@ -108,9 +109,6 @@ class VpWalletConformanceTests {
                 ?.filter { it.isNotEmpty() }
                 .orEmpty()
 
-        private fun isSelected(plan: Oid4vpWalletVariantPlan): Boolean =
-            (ConformanceExecutionMode.current == ConformanceExecutionMode.CI || plan.isHAIP) &&
-                (selectedVariants.isEmpty() || selectedVariants.any { it in plan.name })
 
         fun createHttpClient(): HttpClient = HttpClient(Java) {
             install(ContentNegotiation) {
@@ -188,7 +186,7 @@ class VpWalletConformanceTests {
                     conformanceHost = conformanceHost,
                     conformancePort = conformancePort,
                     credentialTrustAnchorPem = mdocTestPki.trustAnchorPem,
-                ).filter(::isSelected)
+                ).let { selectVpWalletPlans(it, ConformanceExecutionMode.current, selectedVariants) }
                 plans.forEach { plan ->
                     println("\n" + "=".repeat(80))
                     println("Running wallet plan: ${plan.name}")

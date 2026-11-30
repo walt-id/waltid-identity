@@ -13,6 +13,7 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.json.*
+import kotlinx.serialization.Serializable
 import java.net.URI
 import id.walt.wallet2.handlers.WalletIssuanceSessionService
 import id.walt.wallet2.handlers.WalletIssuanceSessionRequest
@@ -20,6 +21,7 @@ import id.walt.wallet2.handlers.WalletIssuanceAuthorizationCallback
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletCredentialSelection
 import id.walt.wallet2.handlers.CredentialHolderBinding
+import id.waltid.openid4vci.wallet.metadata.AuthorizationServerIssuerMismatchException
 import id.waltid.openid4vci.wallet.metadata.IssuerMetadataResolver
 import id.waltid.openid4vci.wallet.offer.CredentialOfferParser
 import kotlinx.coroutines.delay
@@ -274,10 +276,9 @@ class VciWalletConformanceAdapter(
                 val initial = service.continueAuthorization(WalletIssuanceAuthorizationCallback(session.id, callback))
                 stage = "finish issuance"
                 val outcome = completeSessionIssuance(initial, deferredTimeoutMillis) { id -> service.resumeDeferred(id) }
-                call.respond(if (outcome is WalletIssuanceOutcome.Stored && outcome.credentialIds.isNotEmpty())
-                    HttpStatusCode.OK else HttpStatusCode.BadRequest,
-                    "Wallet SDK outcome: ${outcome?.let { it::class.simpleName } ?: "DeferredTimeout"}" +
-                        if (outcome is WalletIssuanceOutcome.Failed) " (${outcome.error.code})" else "")
+                val observed = VciWalletSdkResult.from(outcome)
+                call.respondText(Json.encodeToString(observed), ContentType.Application.Json,
+                    if (observed.status == "STORED") HttpStatusCode.OK else HttpStatusCode.BadRequest)
             } finally {
                 service.cancel(session.id)
             }
@@ -287,7 +288,9 @@ class VciWalletConformanceAdapter(
             // The suite decides whether rejection was expected. Do not turn SDK rejection into success.
             val origin = e.stackTrace.firstOrNull { it.className.startsWith("id.walt") }
             println("[VCI Adapter] SDK failure during $stage: ${e::class.simpleName} at $origin")
-            call.respond(HttpStatusCode.BadRequest, "Wallet SDK rejected issuance during $stage (${e::class.simpleName})")
+            val observed = VciWalletSdkResult.fromFailure(e)
+            call.respondText(Json.encodeToString(observed), ContentType.Application.Json,
+                if (observed.status == "REJECTED") HttpStatusCode.BadRequest else HttpStatusCode.InternalServerError)
         }
     }
 
@@ -814,5 +817,37 @@ internal suspend fun completeSessionIssuance(
             }
         }
         WalletIssuanceOutcome.Stored(initial.sessionId, stored.toList())
+    }
+}
+
+/** Carries SDK evidence across the local adapter without leaking protocol bodies. */
+@Serializable
+internal data class VciWalletSdkResult(val status: String, val errorCode: String? = null) {
+    companion object {
+        fun fromFailure(error: Exception): VciWalletSdkResult = when (error) {
+            is AuthorizationServerIssuerMismatchException -> VciWalletSdkResult("REJECTED", "ISSUER_METADATA")
+            else -> VciWalletSdkResult("ERROR")
+        }
+
+        fun from(outcome: WalletIssuanceOutcome?): VciWalletSdkResult = when (outcome) {
+            is WalletIssuanceOutcome.Stored -> VciWalletSdkResult(if (outcome.credentialIds.isNotEmpty()) "STORED" else "ERROR")
+            is WalletIssuanceOutcome.Failed -> VciWalletSdkResult("REJECTED", outcome.error.code.name)
+            else -> VciWalletSdkResult("ERROR")
+        }
+    }
+}
+
+/** HTTP errors alone never establish that callback validation ran. */
+internal suspend fun observedSdkIssuanceOutcome(response: HttpResponse): String {
+    if (response.status.value >= 500) return "ERROR"
+    val result = try {
+        Json.decodeFromString<VciWalletSdkResult>(response.bodyAsText())
+    } catch (e: kotlinx.serialization.SerializationException) {
+        return "ERROR"
+    }
+    return when {
+        response.status.isSuccess() && result.status == "STORED" && result.errorCode == null -> "STORED"
+        response.status == HttpStatusCode.BadRequest && result.status == "REJECTED" -> result.errorCode ?: "ERROR"
+        else -> "ERROR"
     }
 }
