@@ -5,10 +5,38 @@ import id.walt.commons.web.DuplicateTargetException
 import id.walt.commons.web.WebException
 import id.walt.errors.StatusException
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.install
+import io.ktor.server.plugins.NotFoundException
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class StatusExceptionStatusPagesTest {
+
+    @Test
+    fun `reflected error context is serialized as JSON data rather than HTML`() = testApplication {
+        val input = "<img src=a onerror=alert(1)>\"\\\n"
+        application {
+            install(ContentNegotiation) { json() }
+            configureStatusPages()
+            routing { get("/missing") { throw NotFoundException("Not found: $input") } }
+        }
+        val response = client.get("/missing")
+        assertEquals(HttpStatusCode.NotFound, response.status)
+        assertEquals(ContentType.Application.Json, response.contentType()?.withoutParameters())
+        assertEquals("Not found: $input", Json.parseToJsonElement(response.bodyAsText()).jsonObject["message"]?.jsonPrimitive?.content)
+    }
 
     @Test
     fun `a library status exception is answered with its own status`() {
