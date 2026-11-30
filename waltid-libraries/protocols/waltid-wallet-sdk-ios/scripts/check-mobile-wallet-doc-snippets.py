@@ -30,6 +30,8 @@ class Snippet:
 
 
 SNIPPETS = (
+    Snippet("kotlin-wallet-persistence", PROTOCOLS / "waltid-openid4vc-wallet-mobile/src/androidDeviceTest/kotlin/examples/WalletPersistence.kt", (), "10.integrate-the-sdk.md"),
+    Snippet("swift-wallet-persistence", SWIFT_JOURNEY, (), "10.integrate-the-sdk.md"),
     Snippet("kotlin-wallet-migration", KOTLIN_JOURNEY, (), "8.backup-and-recovery.md"),
     Snippet("swift-wallet-migration", SWIFT_JOURNEY, (), "8.backup-and-recovery.md"),
     Snippet("kotlin-receive-imports", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),

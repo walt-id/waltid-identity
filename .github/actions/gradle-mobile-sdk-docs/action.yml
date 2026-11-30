@@ -38,6 +38,8 @@ runs:
       run: |
         ./gradlew \
           :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:dokkaGeneratePublicationHtml \
+          :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-core:dokkaGeneratePublicationHtml \
+          :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys:dokkaGeneratePublicationHtml \
           :waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile:dokkaGeneratePublicationHtml \
           -PenableAndroidBuild=true \
           -PenableIosBuild=true \

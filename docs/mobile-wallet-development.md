@@ -400,7 +400,7 @@ provided, the Enterprise Gradle task defaults to `platform=iOS Simulator,name=iP
 
 ## Encrypted wallet migration
 
-The [wallet migration fixture](../waltid-applications/mobile-e2e-fixtures/migration/README.md) provides the controlled issuer, verifier, three credential profiles, Android wallet journey and Kotlin/Swift file handoff. The wallet-mobile device lane exercises SQLCipher persistence and checks issuer request order across a wallet restart.
+The [wallet migration fixture](../waltid-applications/mobile-e2e-fixtures/migration/README.md) provides the controlled issuer, verifier, three credential profiles, Android wallet journey and Kotlin/Swift file handoff. The wallet-mobile device lane exercises both the SQLCipher adapter and a disk-backed host store. It checks issuer request order and consent across wallet restarts and interrupts authorization, deferred delivery and local credential saving. The [persistence release fixture](../waltid-applications/mobile-e2e-fixtures/persistence/README.md) builds the two distributions as real consumers and documents upgrade and packaging checks.
 
 ## API documentation checks
 

@@ -74,6 +74,10 @@ public class WalletSdkBridge private constructor(
                 IllegalStateException("Credential status observation failed"))))
         }
 
+    /** Bounded local credential metadata for native Swift clients. */
+    public suspend fun credentialsPage(afterId: String?, limit: Int): WalletBridgeResult<List<WalletCredential>> =
+        walletBridgeCall { operations.credentialsPage(afterId, limit) }
+
     /** Local composed reads; no status endpoint is requested. */
     public suspend fun credentialReads(): WalletBridgeResult<List<WalletBridgeCredentialRead>> = walletBridgeCall {
         operations.credentialReads().map { it.toStatusBridgeRead() }

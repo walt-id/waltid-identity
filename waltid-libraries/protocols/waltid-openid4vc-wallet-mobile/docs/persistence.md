@@ -1,6 +1,8 @@
 # Persistence and encryption
 
-`WalletConfiguration()` uses managed encrypted SQLDelight persistence by default on Android and iOS. Normal SDK users do not provide a database key: the SDK generates one per wallet database, stores it in platform-protected storage, and uses SQLCipher for the local wallet database.
+The standard SDK’s `WalletConfiguration()` uses managed encrypted SQLDelight persistence by default on Android and iOS. Normal SDK users do not provide a database key: the SDK generates one per wallet database, stores it in platform-protected storage, and uses SQLCipher for the local wallet database.
+
+Select the `waltid-openid4vc-wallet-mobile-core` artifact for an app-owned transactional store. Pass `WalletPersistence.hostManaged(store)` in `WalletConfiguration` and open the wallet with the same ID on every launch. The app protects the store and coordinates commits and erasure across processes. The platform provider continues to authorize signing-key use.
 
 The database key protects the local database at rest. Use `DatabaseKeySource.Provided` when the app manages or recovers that key. Credential and DID store overrides are independent of the signing identity. Its `storage` records whether the signing key is hardware-backed, uses native storage or is held in the encrypted database.
 

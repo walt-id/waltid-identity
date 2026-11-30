@@ -50,8 +50,10 @@ public class AndroidDatabaseEncryptionKeyProvider(context: Context) : DatabaseEn
                 cause = IllegalStateException("Database key removal could not be persisted"),
             )
         }
-        runCatching {
+        try {
             keyStore().deleteEntry(keyId)
+        } catch (failure: Exception) {
+            throw WalletPersistenceException.EncryptionConfigurationFailed(walletId, failure)
         }
     }
 

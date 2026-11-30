@@ -1,31 +1,39 @@
 import Foundation
 
-/// Selects the database key source and optional credential and DID stores.
-/// The wallet opens SQLCipher for signing-identity state and pending issuance even with both store overrides.
-public struct WalletPersistence: Sendable {
-    /// Owner of the encrypted local database key.
-    public var databaseKeySource: DatabaseKeySource
+/// Selects the owner of all durable state for a wallet.
+public enum WalletPersistence: Sendable {
+    /// The standard SDK opens the encrypted database and delegates each specified override.
+    case builtIn(databaseKeySource: DatabaseKeySource, credentialStore: (any WalletCredentialStore)?, didStore: (any WalletDidStore)?)
 
-    /// Optional credential-store override. `nil` uses the encrypted local database.
-    public var credentialStore: (any WalletCredentialStore)?
+    /// The SDK persists every durable wallet record in this host store.
+    case hostManaged(any HostWalletStore)
 
-    /// Optional DID-store override. `nil` uses the encrypted local database.
-    public var didStore: (any WalletDidStore)?
-
-    /// Creates wallet persistence configuration.
-    ///
+    /// Creates the standard encrypted-database configuration. Omit all arguments to use a platform-managed key.
     /// - Parameters:
-    ///   - databaseKeySource: Owner of the encrypted local database key.
-    ///   - credentialStore: Optional credential-store override.
-    ///   - didStore: Optional DID-store override.
-    public init(
-        databaseKeySource: DatabaseKeySource = .managed,
-        credentialStore: (any WalletCredentialStore)? = nil,
-        didStore: (any WalletDidStore)? = nil
-    ) {
-        self.databaseKeySource = databaseKeySource
-        self.credentialStore = credentialStore
-        self.didStore = didStore
+    ///   - databaseKeySource: Source of the SQLCipher database key.
+    ///   - credentialStore: Optional application-owned credential store.
+    ///   - didStore: Optional application-owned DID store.
+    public init(databaseKeySource: DatabaseKeySource = .managed,
+                credentialStore: (any WalletCredentialStore)? = nil, didStore: (any WalletDidStore)? = nil) {
+        self = .builtIn(databaseKeySource: databaseKeySource, credentialStore: credentialStore, didStore: didStore)
+    }
+
+    /// Owner of the encrypted database key, when using the built-in database.
+    public var databaseKeySource: DatabaseKeySource? {
+        guard case let .builtIn(source, _, _) = self else { return nil }
+        return source
+    }
+
+    /// Individually supplied credential-store override on the built-in path.
+    public var credentialStore: (any WalletCredentialStore)? {
+        guard case let .builtIn(_, store, _) = self else { return nil }
+        return store
+    }
+
+    /// Individually supplied DID-store override on the built-in path.
+    public var didStore: (any WalletDidStore)? {
+        guard case let .builtIn(_, _, store) = self else { return nil }
+        return store
     }
 }
 

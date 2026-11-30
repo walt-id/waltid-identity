@@ -437,8 +437,8 @@ class WalletSdkBridgeTest {
         )
 
         assertIs<WalletBridgeResult.Success<WalletSdkBridge>>(result)
-        val persistence = capturedConfig?.persistence
-        val databaseKeySource = assertIs<DatabaseKeySource.Provided>(persistence?.databaseKeySource)
+        val persistence = assertIs<WalletPersistence.BuiltIn>(capturedConfig?.persistence)
+        val databaseKeySource = assertIs<DatabaseKeySource.Provided>(persistence.databaseKeySource)
         val key = databaseKeySource.provider.getOrCreateKey("swift-managed-wallet", "wallet_swift-managed-wallet")
 
         assertEquals(DatabaseEncryptionKey("swift-key", byteArrayOf(1, 2, 3)), key)
@@ -465,10 +465,10 @@ class WalletSdkBridgeTest {
         )
 
         assertIs<WalletBridgeResult.Success<WalletSdkBridge>>(result)
-        val persistence = capturedConfig?.persistence
-        assertIs<DatabaseKeySource.Managed>(persistence?.databaseKeySource)
-        assertNull(persistence?.didStore)
-        val credentialStore = persistence?.credentialStore
+        val persistence = assertIs<WalletPersistence.BuiltIn>(capturedConfig?.persistence)
+        assertIs<DatabaseKeySource.Managed>(persistence.databaseKeySource)
+        assertNull(persistence.didStore)
+        val credentialStore = persistence.credentialStore
         assertEquals(true, credentialStore?.removeCredential("credential-1"))
         assertEquals(listOf("credential-1"), bridgeCredentialStore.removedCredentialIds)
     }
@@ -476,7 +476,9 @@ class WalletSdkBridgeTest {
     @Test
     fun swiftCredentialStorePreservesMdocHolderBindingAcrossReopen() = runTest {
         val host = RecordingBridgeCredentialStore()
-        fun reopen() = requireNotNull(WalletBridgePersistence(credentialStore = host).toWalletPersistence().credentialStore)
+        fun reopen() = requireNotNull(assertIs<WalletPersistence.BuiltIn>(
+            WalletBridgePersistence(credentialStore = host).toWalletPersistence()
+        ).credentialStore)
         val (_, mdoc) = CredentialParser.detectAndParse(MdocsExamples.mdocsExampleBase64Url)
         val binding = HolderKeyBinding(
             keyReference = "fixture-key",
@@ -514,21 +516,28 @@ class WalletSdkBridgeTest {
 
         assertIs<WalletBridgeResult.Success<WalletSdkBridge>>(result)
         val (_, parsedCredential) = CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2)
-        val credentialStore = requireNotNull(capturedConfig)
-            .persistence
-            .credentialStore
+        val credentialStore = assertIs<WalletPersistence.BuiltIn>(capturedConfig?.persistence).credentialStore
+        val binding = HolderKeyBinding(
+            keyReference = "urn:waltid:wallet-key:v1:store:0:c3dpZnQ",
+            publicKeyThumbprint = PublicKeyThumbprint(value = "holder-test-reference"),
+            origin = HolderKeyBindingOrigin.ISSUANCE,
+            createdAt = kotlin.time.Instant.parse("2026-01-02T03:04:05Z"),
+        )
         requireNotNull(credentialStore).addCredential(
             StoredCredential(
                 id = "credential-sd-jwt",
                 credential = parsedCredential,
                 label = "PID",
+                holderKeyBinding = binding,
             )
         )
 
         val bridgeEntry = bridgeCredentialStore.addedCredentials.single()
         assertEquals(SdJwtExamples.sdJwtVcSignedExample2, bridgeEntry.serializedCredential)
 
-        val (_, reloadedCredential) = CredentialParser.detectAndParse(bridgeEntry.serializedCredential)
+        val reloaded = requireNotNull(credentialStore.getCredential(bridgeEntry.id))
+        assertEquals(binding, reloaded.holderKeyBinding)
+        val reloadedCredential = reloaded.credential
         assertEquals("Inga", reloadedCredential.credentialData["given_name"]?.jsonPrimitive?.contentOrNull)
         assertEquals("Silverstone", reloadedCredential.credentialData["family_name"]?.jsonPrimitive?.contentOrNull)
         assertEquals("1991-11-06", reloadedCredential.credentialData["birthdate"]?.jsonPrimitive?.contentOrNull)
@@ -559,7 +568,7 @@ class WalletSdkBridgeTest {
         )
 
         assertIs<WalletBridgeResult.Success<WalletSdkBridge>>(result)
-        val persistence = requireNotNull(capturedConfig).persistence
+        val persistence = assertIs<WalletPersistence.BuiltIn>(capturedConfig?.persistence)
         assertIs<DatabaseKeySource.Managed>(persistence.databaseKeySource)
 
         val didStore = requireNotNull(persistence.didStore)
@@ -601,13 +610,13 @@ class WalletSdkBridgeTest {
         )
 
         assertIs<WalletBridgeResult.Success<WalletSdkBridge>>(result)
-        val persistence = capturedConfig?.persistence
-        val databaseKeySource = assertIs<DatabaseKeySource.Provided>(persistence?.databaseKeySource)
+        val persistence = assertIs<WalletPersistence.BuiltIn>(capturedConfig?.persistence)
+        val databaseKeySource = assertIs<DatabaseKeySource.Provided>(persistence.databaseKeySource)
         val key = databaseKeySource.provider.getOrCreateKey("swift-combined-wallet", "wallet_swift-combined-wallet")
 
         assertEquals(DatabaseEncryptionKey("swift-key", byteArrayOf(4, 5, 6)), key)
-        assertNull(persistence?.didStore)
-        assertEquals(true, persistence?.credentialStore?.removeCredential("credential-1"))
+        assertNull(persistence.didStore)
+        assertEquals(true, persistence.credentialStore?.removeCredential("credential-1"))
         assertEquals(listOf("credential-1"), bridgeCredentialStore.removedCredentialIds)
     }
 
@@ -768,6 +777,7 @@ class WalletSdkBridgeTest {
         override suspend fun resumeDeferredIssuance(deferredCredentialId: String) =
             error("Not used by this test fake")
 
+        override suspend fun credentialsPage(afterId: String?, limit: Int): List<WalletCredential> = credentials().filter { afterId == null || it.id > afterId }.take(limit)
         override suspend fun credentialReads(): List<CredentialWithStatus> = credentials().map {
             CredentialWithStatus(it, CredentialStatus.references(), Clock.System.now())
         }

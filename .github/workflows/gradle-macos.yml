@@ -354,6 +354,23 @@ jobs:
           collect-test-reports: 'false'
           test-result-artifact-name: wallet-core-${{ matrix.consumer }}-test-results
 
+      - name: Exercise built-in and host-managed Swift release consumers
+        if: ${{ matrix.consumer == 'bridge' }}
+        working-directory: waltid-identity
+        run: bash .github/scripts/mobile-ci/run-ios-wallet-persistence.sh "$IOS_SIMULATOR_DESTINATION"
+
+      - name: Upload wallet persistence receipts
+        if: ${{ always() && matrix.consumer == 'bridge' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swift-wallet-persistence
+          path: |
+            ${{ runner.temp }}/wallet-persistence/*/inspection.json
+            ${{ runner.temp }}/wallet-persistence/*/journey.json
+            ${{ runner.temp }}/wallet-persistence/*/downloaded-packages.json
+            ${{ runner.temp }}/wallet-persistence/*/*.log
+          retention-days: 7
+
       # Reporting survives the consumer deadline and finishes before visual comparison.
       - name: Collect and publish WalletCore consumer test reports
         if: ${{ always() && ((matrix.consumer == 'native' && inputs.run-native) || (matrix.consumer == 'compose' && inputs.run-compose) || matrix.consumer == 'bridge') }}

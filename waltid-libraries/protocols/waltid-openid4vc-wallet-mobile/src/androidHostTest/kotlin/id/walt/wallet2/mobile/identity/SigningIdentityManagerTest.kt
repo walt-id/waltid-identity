@@ -15,6 +15,7 @@ import id.walt.crypto2.serialization.StoredKeyCodec
 import id.walt.did.dids.Crypto2DidService
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletConfiguration
+import id.walt.wallet2.mobile.WalletPlatformServices
 import id.walt.wallet2.mobile.openSqlDelightWallet
 import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationResult
 import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistry
@@ -762,7 +763,7 @@ class SigningIdentityManagerTest {
         fun reopen(signingIdentity: SigningIdentityConfiguration = config.signingIdentity) = openSqlDelightWallet(
             config = config.copy(signingIdentity = signingIdentity),
             db = db,
-            keyProvider = native,
+            platform = WalletPlatformServices(native, registry = config.digitalCredentials.registry ?: UnavailableCredentialRegistry, keyNamespace = config.walletId),
             didService = Crypto2DidService,
             deleteLocalPersistence = {},
         )

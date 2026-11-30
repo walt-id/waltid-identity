@@ -249,6 +249,16 @@ SELECT * FROM migration_state WHERE singleton = 1;
 migrationHistory:
 SELECT record FROM migration_history ORDER BY rowid LIMIT :row_limit;
 
+migrationHistoryAfter:
+SELECT record FROM migration_history WHERE rowid > (SELECT rowid FROM migration_history WHERE id = :cursor)
+ORDER BY rowid LIMIT :row_limit;
+
+firstCredentialPage:
+SELECT * FROM credentials ORDER BY id LIMIT :row_limit;
+
+nextCredentialPage:
+SELECT * FROM credentials WHERE id > :cursor ORDER BY id LIMIT :row_limit;
+
 migrationHistoryById:
 SELECT record FROM migration_history WHERE id = ?;
 
@@ -319,3 +329,22 @@ WHERE active.wallet_id = ? AND record.phase = 'Active';
 
 setActiveIdentity:
 INSERT OR REPLACE INTO wallet_active_identity (wallet_id, identity_id, key_id, did) VALUES (?, ?, ?, ?);
+
+-- The override and SQLCipher cannot share a transaction. Capture consent before the external effect.
+CREATE TABLE pending_override_deletions (
+    credential_id TEXT NOT NULL PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    event TEXT NOT NULL
+);
+
+prepareOverrideDeletion:
+INSERT OR IGNORE INTO pending_override_deletions(credential_id, fingerprint, event) VALUES (?, ?, ?);
+
+overrideDeletion:
+SELECT * FROM pending_override_deletions WHERE credential_id = ?;
+
+nextOverrideDeletion:
+SELECT * FROM pending_override_deletions ORDER BY credential_id LIMIT 1;
+
+finishOverrideDeletion:
+DELETE FROM pending_override_deletions WHERE credential_id = ? AND event = ?;

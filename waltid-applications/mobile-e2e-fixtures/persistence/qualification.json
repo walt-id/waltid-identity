@@ -1,0 +1,473 @@
+{
+  "date": "2026-11-29",
+  "base": "5ecf6223de3b961b48966e63e6da5bd82fb92fed",
+  "implementationRevision": "4d473ebb527833645a79bb6d263bf158e8a50530",
+  "androidBuildRevision": "d019bc446d8ea8966a98ec02dd4a065aa11ccb6f",
+  "androidInputsUnchangedSinceMeasurement": true,
+  "parentIntegration": "Swift migration documentation updated; new iOS archives, app restarts, imports, extensions and upgrade exercised.",
+  "consumerInputs": {
+    "iosRelease": "5c62e2cc6d5f10db88dfc9550a134b332f00dc7774cf308da05dca9a2aff799a",
+    "androidRelease": "c930402ae61cd58a52948b8acef5363d76fc2613c3e47f08dba9b78f5f5d194b",
+    "inspection": "a975212b6a90f5718c7c1ef6ea70fb9a70652785ca484bd5044a0ce5e03d1b62"
+  },
+  "toolchain": {
+    "android": "Android 17 API 37 arm64 emulator, gesture navigation; Gradle 9.9.1, AGP 9.3.3, Kotlin 2.4.20, JDK 21, build-tools 37.0.0, bundletool 1.18.3; R8 full optimization and resource shrinking",
+    "ios": "Xcode 27.2, Swift 6.4.2, arm64 device and iOS 27.2 simulator; Release -O, dead-code stripping, unsigned device archive with app and action extension"
+  },
+  "android": {
+    "host": {
+      "resolvedSQLCipher": [],
+      "fetchedSQLCipherFiles": 0,
+      "fetchedDependencyFiles": 1234,
+      "bundleBytes": 7969900,
+      "bundleSHA256": "bc2c3bf89eca169154351ae92754315f5e5bf8a9165872532f9f75b5e9b1e2f1",
+      "installedAPKBytes": 7394245,
+      "installedSplits": {
+        "base.apk": {
+          "deliveredEntry": "splits/base-master_2.apk",
+          "sha256": "19755a402d39d3db640ffdf513a137951469ec3784b1b37b487f1e128b1111f5"
+        },
+        "split_config.en.apk": {
+          "deliveredEntry": "splits/base-en_2.apk",
+          "sha256": "ef618c13ba5c14a2e364083a20d7b51ffc9393ddde56a62362885777c9782d79"
+        },
+        "split_config.xxhdpi.apk": {
+          "deliveredEntry": "splits/base-xxhdpi_2.apk",
+          "sha256": "942ccd114d4d1d6129149e5e50d0c174f4e0a5a12552ea20fc0e0550cde527c2"
+        }
+      },
+      "deliveredAPKSetSHA256": "966089bc008df961cda1b4be7549b205a70cb67e542bf769b3555b50d9e26193",
+      "downloadBytesByABI": [
+        {
+          "ABI": "",
+          "MIN": "4467255",
+          "MAX": "4485162"
+        }
+      ],
+      "codecLibraries": [],
+      "bundledNoticeFiles": [
+        "base/assets/id/walt/wallet2/mobile/NOTICE-identitycredentialmatcher.txt",
+        "base/assets/id/walt/wallet2/mobile/NOTICE-issuance.txt",
+        "base/assets/id/walt/wallet2/mobile/NOTICE-openid4vpmatcher.txt",
+        "base/root/META-INF/LICENSE.md",
+        "base/root/META-INF/androidx/annotation/annotation/LICENSE.txt",
+        "base/root/META-INF/androidx/collection/collection/LICENSE.txt",
+        "base/root/META-INF/androidx/lifecycle/lifecycle-common-java8/LICENSE.txt",
+        "base/root/META-INF/androidx/lifecycle/lifecycle-common/LICENSE.txt"
+      ],
+      "operations": [
+        "Erased",
+        "Received 1",
+        "Stored 1",
+        "Presented",
+        "Erased",
+        "Stored 0"
+      ],
+      "distinctProcesses": 6,
+      "issued": 1,
+      "accepted": 1
+    },
+    "builtin": {
+      "resolvedSQLCipher": [
+        "net.zetetic:sqlcipher-android:4.20.0"
+      ],
+      "fetchedSQLCipherFiles": 3,
+      "fetchedDependencyFiles": 1266,
+      "bundleBytes": 12022279,
+      "bundleSHA256": "61b4f480d297e0025cbdb3096b6affed254cc44c0ffee09889a49a67835ef39f",
+      "installedAPKBytes": 9676160,
+      "installedSplits": {
+        "base.apk": {
+          "deliveredEntry": "splits/base-master_2.apk",
+          "sha256": "d83e908684f33b9c30e46fa152c05bf01cb09086f64d9a88aa0c1a9908a1b674"
+        },
+        "split_config.arm64_v8a.apk": {
+          "deliveredEntry": "splits/base-arm64_v8a_2.apk",
+          "sha256": "9393cfca5ad5b20349c0d5b3e5631c50f2de9e905b671374993cd6d49848dfee"
+        },
+        "split_config.en.apk": {
+          "deliveredEntry": "splits/base-en_2.apk",
+          "sha256": "a760c332b280670275cbadc3432c3fb773dce44ca75e1883f36cf170b61098c4"
+        },
+        "split_config.xxhdpi.apk": {
+          "deliveredEntry": "splits/base-xxhdpi_2.apk",
+          "sha256": "942ccd114d4d1d6129149e5e50d0c174f4e0a5a12552ea20fc0e0550cde527c2"
+        }
+      },
+      "deliveredAPKSetSHA256": "7f43a4b5fd5ace07d5874670c486b8dcb6f2e6fb089a051edacdc03db885ce89",
+      "downloadBytesByABI": [
+        {
+          "ABI": "x86",
+          "MIN": "5646074",
+          "MAX": "5664107"
+        },
+        {
+          "ABI": "x86_64",
+          "MIN": "5640615",
+          "MAX": "5658646"
+        },
+        {
+          "ABI": "arm64-v8a",
+          "MIN": "5568194",
+          "MAX": "5586219"
+        },
+        {
+          "ABI": "armeabi-v7a",
+          "MIN": "5208077",
+          "MAX": "5226105"
+        }
+      ],
+      "codecLibraries": [
+        "base/lib/arm64-v8a/libsqlcipher.so",
+        "base/lib/armeabi-v7a/libsqlcipher.so",
+        "base/lib/x86/libsqlcipher.so",
+        "base/lib/x86_64/libsqlcipher.so"
+      ],
+      "bundledNoticeFiles": [
+        "base/assets/id/walt/wallet2/mobile/NOTICE-identitycredentialmatcher.txt",
+        "base/assets/id/walt/wallet2/mobile/NOTICE-issuance.txt",
+        "base/assets/id/walt/wallet2/mobile/NOTICE-openid4vpmatcher.txt",
+        "base/assets/id/walt/wallet2/persistence/NOTICE-SQLCipher.txt",
+        "base/root/META-INF/LICENSE.md",
+        "base/root/META-INF/androidx/annotation/annotation/LICENSE.txt",
+        "base/root/META-INF/androidx/collection/collection/LICENSE.txt",
+        "base/root/META-INF/androidx/lifecycle/lifecycle-common-java8/LICENSE.txt",
+        "base/root/META-INF/androidx/lifecycle/lifecycle-common/LICENSE.txt"
+      ],
+      "operations": [
+        "Erased",
+        "Received 1",
+        "Stored 1",
+        "Presented",
+        "Erased",
+        "Stored 0"
+      ],
+      "distinctProcesses": 6,
+      "issued": 1,
+      "accepted": 1
+    }
+  },
+  "ios": {
+    "host": {
+      "remotePackages": [],
+      "downloads": {
+        "checkouts": [],
+        "repositories": [],
+        "artifacts": []
+      },
+      "appBundleBytesInDeviceArchive": 49274195,
+      "notices": [],
+      "slices": {
+        "ios-arm64": {
+          "bytes": 107516552,
+          "sha256": "277681961044c9959feb0b8a663558aed85af3c5326cb110f8239345ff4b73d7",
+          "symbols": [],
+          "sqlcipherLoads": []
+        },
+        "ios-arm64-simulator": {
+          "bytes": 107299464,
+          "sha256": "799e1470a5ff72b185c50112eb19782dc22d70ca4bf452d2d9b1c34e1afb22d2",
+          "symbols": [],
+          "sqlcipherLoads": []
+        }
+      },
+      "archiveBinaries": {
+        "PersistenceConsumer.app": {
+          "bytes": 273136,
+          "sha256": "5515c809403618904192eeceb7f1314a9275388ff7cfab5d77c742ba896c7aa3",
+          "symbols": [],
+          "sqlcipherLoads": []
+        },
+        "PersistenceConsumer.app/Frameworks/WalletCore.framework": {
+          "bytes": 33128,
+          "sha256": "306b0c49799cacb7f1dffc9af0409b573cf5384b39d9139940e2e8f2bfe45ac2",
+          "symbols": [],
+          "sqlcipherLoads": []
+        },
+        "PersistenceConsumer.app/Frameworks/WalletSDKShared.framework": {
+          "bytes": 48852048,
+          "sha256": "6d53bef5ae52b41d4bf5c949de88dfc5319babce0ecddd5b4e12c8c0c9179272",
+          "symbols": [],
+          "sqlcipherLoads": []
+        },
+        "PersistenceConsumer.app/PlugIns/PersistenceAction.appex": {
+          "bytes": 112040,
+          "sha256": "fc1e495edff40f781a23b53e22a645b809543c27b1779b4ec4de59b4e856d40e",
+          "symbols": [],
+          "sqlcipherLoads": []
+        }
+      },
+      "deviceLinkMaps": {
+        "PersistenceAction-LinkMap-normal-arm64.txt": {
+          "sqlcipherObjects": [],
+          "sqlcipherSymbols": []
+        },
+        "PersistenceConsumer-LinkMap-normal-arm64.txt": {
+          "sqlcipherObjects": [],
+          "sqlcipherSymbols": []
+        }
+      },
+      "simulatorExecutableSHA256": "8fa5cbee107dc503c8e3c1c9648f7f97f1b20ff1d1ccb9166837ea884fc98e1e",
+      "operations": [
+        "Erased",
+        "Received 1",
+        "Stored 1",
+        "Presented",
+        "Erased",
+        "Stored 0",
+        "Conformance passed",
+        "Import awaiting issuer",
+        "Import offer linked",
+        "Import completed once",
+        "Two credentials and selected history",
+        "Erased"
+      ],
+      "issuedAcrossOrdinaryAndImportJourneys": 2,
+      "presentationsAccepted": 1,
+      "extensionChecks": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    "builtin": {
+      "remotePackages": [
+        "sqlcipher.swift",
+        "swift-docc-plugin",
+        "swift-docc-symbolkit"
+      ],
+      "downloads": {
+        "checkouts": [
+          "SQLCipher.swift",
+          "swift-docc-plugin",
+          "swift-docc-symbolkit"
+        ],
+        "repositories": [
+          "SQLCipher.swift-5392e827",
+          "swift-docc-plugin-06e4f8ec",
+          "swift-docc-symbolkit-64eb2630"
+        ],
+        "artifacts": [
+          "extract",
+          "sqlcipher.swift"
+        ]
+      },
+      "appBundleBytesInDeviceArchive": 51853234,
+      "notices": [
+        "PersistenceConsumer.app/PlugIns/PersistenceAction.appex/WalletSDK_WalletSDK.bundle/SQLCipher.txt",
+        "PersistenceConsumer.app/WalletSDK_WalletSDK.bundle/SQLCipher.txt"
+      ],
+      "slices": {
+        "ios-arm64-simulator": {
+          "bytes": 109546184,
+          "sha256": "ba0e7d7b7c7e99f719adc9defb9983e8b04e7c7e786340150cafe9acc4e65c0e",
+          "symbols": [],
+          "sqlcipherLoads": []
+        },
+        "ios-arm64": {
+          "bytes": 109771120,
+          "sha256": "8d78d38573545091ae48c839562156c487af5b05148c43e4b40ec5d3da493b22",
+          "symbols": [],
+          "sqlcipherLoads": []
+        }
+      },
+      "archiveBinaries": {
+        "PersistenceConsumer.app": {
+          "bytes": 197384,
+          "sha256": "98a0ec1c529a9be19a729d0d5318a19c1f279b41292b499d9b1a29e623db8d83",
+          "symbols": [],
+          "sqlcipherLoads": []
+        },
+        "PersistenceConsumer.app/Frameworks/SQLCipher.framework": {
+          "bytes": 1529648,
+          "sha256": "78131d8699d6f5d407a98415385e7fb4458ba7036b1ff014a6fa835116501344",
+          "symbols": [
+            "sqlcipher_cc_setup",
+            "sqlcipher_codec_pragma",
+            "sqlcipher_extra_init",
+            "sqlcipher_extra_shutdown",
+            "sqlcipher_find_db_index",
+            "sqlcipher_free",
+            "sqlcipher_get_provider",
+            "sqlcipher_init_memmethods",
+            "sqlcipher_ismemset",
+            "sqlcipher_log",
+            "sqlcipher_log_write",
+            "sqlcipher_malloc",
+            "sqlcipher_memcmp",
+            "sqlcipher_memset",
+            "sqlcipher_mutex",
+            "sqlcipher_register_provider",
+            "sqlcipher_version",
+            "sqlite3_key",
+            "sqlite3_key_v2",
+            "sqlite3_rekey",
+            "sqlite3_rekey_v2"
+          ],
+          "sqlcipherLoads": [
+            "@rpath/SQLCipher.framework/SQLCipher"
+          ]
+        },
+        "PersistenceConsumer.app/Frameworks/WalletCore.framework": {
+          "bytes": 33128,
+          "sha256": "306b0c49799cacb7f1dffc9af0409b573cf5384b39d9139940e2e8f2bfe45ac2",
+          "symbols": [],
+          "sqlcipherLoads": []
+        },
+        "PersistenceConsumer.app/Frameworks/WalletSDKShared.framework": {
+          "bytes": 50007400,
+          "sha256": "cc3788f81ebaec35b8bf72f631c3d5b516f5d03d419cc12e23e4a038d9d475fc",
+          "symbols": [],
+          "sqlcipherLoads": [
+            "@rpath/SQLCipher.framework/SQLCipher"
+          ]
+        },
+        "PersistenceConsumer.app/PlugIns/PersistenceAction.appex": {
+          "bytes": 72832,
+          "sha256": "52272be5cc784bece76ba7c3e43e5ccc81329f43729e0cbc1df0190ad78b72e1",
+          "symbols": [],
+          "sqlcipherLoads": []
+        }
+      },
+      "deviceLinkMaps": {
+        "PersistenceAction-LinkMap-normal-arm64.txt": {
+          "sqlcipherObjects": [],
+          "sqlcipherSymbols": []
+        },
+        "PersistenceConsumer-LinkMap-normal-arm64.txt": {
+          "sqlcipherObjects": [],
+          "sqlcipherSymbols": []
+        }
+      },
+      "simulatorExecutableSHA256": "d908d8999fef20c5ff7b14d8835750e9d9ea6999ebc16a2e92f691c26ad8aced",
+      "operations": [
+        "Erased",
+        "Received 1",
+        "Stored 1",
+        "Presented",
+        "Erased",
+        "Stored 0",
+        "Import awaiting issuer",
+        "Import offer linked",
+        "Import completed once",
+        "Two credentials and selected history",
+        "Erased"
+      ],
+      "issuedAcrossOrdinaryAndImportJourneys": 2,
+      "presentationsAccepted": 1,
+      "extensionChecks": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      }
+    }
+  },
+  "optionalSwiftProducts": {
+    "runtime": [
+      "Keychain recovery identity",
+      "Enterprise custody identity",
+      "wallet open on shared runtime"
+    ],
+    "sharedRuntime": "PersistenceConsumer.app and PersistenceAction.appex load WalletSDK.framework/WalletSDK",
+    "remotePackages": []
+  },
+  "upgrade": {
+    "androidMaintained": {
+      "schemaBefore": 4,
+      "schemaAfter": 6,
+      "sameAppUID": true,
+      "seedApkSHA256": "f83d4e631497179f3c6bea4c31ab8c6a574b6667d192ec4f033d8164199df2d4",
+      "candidateApkSHA256": "34410f8bb2842b376109a5566ddebd1ea77b9fefb857d46208f79e965cdeebc9",
+      "verified": [
+        "DID",
+        "original key ID",
+        "issuer signature",
+        "holder subject",
+        "pending record",
+        "status revision",
+        "erasure"
+      ]
+    },
+    "androidPublicAPI": {
+      "schemaBefore": 4,
+      "schemaAfter": 6,
+      "sameAppUID": true,
+      "seedApkSHA256": "563310fc14a55513391b16e7d8967de0e029b9020e75f904f677e5644982104a",
+      "candidateApkSHA256": "34410f8bb2842b376109a5566ddebd1ea77b9fefb857d46208f79e965cdeebc9",
+      "verified": [
+        "DID",
+        "original key ID",
+        "issuer signature",
+        "holder subject",
+        "pending record",
+        "status revision",
+        "erasure"
+      ]
+    },
+    "androidSeedRevisions": [
+      "a036db6e9809a33a22edcc615ecca0efa143142d",
+      "b0171cd4ebee4e6376c771cbbff06d8c9f76022a"
+    ],
+    "iosPublicAPI": {
+      "seedRevision": "b0171cd4ebee4e6376c771cbbff06d8c9f76022a",
+      "bundleIdentifier": "id.walt.persistence.upgrade",
+      "sameAppRelativeDatabasePath": true,
+      "originalDatabaseBytesPreservedBeforeOpen": true,
+      "protectedWitnessPreserved": true,
+      "simulatorReassignedContainerDirectory": true,
+      "seedDatabaseSHA256": "b618cc44e11cae44e8672650d0575741d6f4937728db02563fe5ca4fc4db2904",
+      "executableSHA256": {
+        "seed": "24428b66e6147331d6d99ba1bdaac29005fd60eda8d62222007cbdfebf919519",
+        "verify": "469342a6c478f45520565f73ad02c2138a5a5a891b996b5ca9c0f0d73e275973"
+      },
+      "verified": [
+        "DID",
+        "credential ID",
+        "pending session ID",
+        "status maintenance grant",
+        "original holder proof",
+        "erasure"
+      ]
+    }
+  },
+  "scenarios": {
+    "androidDeviceTests": 21,
+    "composeAndroidUITests": 1,
+    "composeIos": {
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    },
+    "swiftUI": {
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0
+    },
+    "swiftProvidedKeysAndOverrides": {
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "dataStore": {
+    "decision": "retain",
+    "sqliteVersion": "3.54.0",
+    "rows": 512,
+    "bytesPerCredential": 4096,
+    "serializedWholeObjectBytes": 2102818,
+    "newCursorValueBytes": 5,
+    "selectedIds": 64,
+    "pagePlan": [
+      "SEARCH credentials USING COVERING INDEX sqlite_autoindex_credentials_1 (id>?)"
+    ]
+  },
+  "scope": {
+    "deviceArchives": "Unsigned arm64 app payloads, including the app extension and all embedded frameworks.",
+    "androidInstalled": "Actual arm64 installed APK files, matched by SHA-256 to the delivered archive.",
+    "appleExecution": "iOS Simulator with actual App Group and shared Keychain-access configuration.",
+    "manualOnly": [
+      "Physical-device lock and unlock timing",
+      "Provisioning with the integrating app’s production entitlements"
+    ]
+  }
+}

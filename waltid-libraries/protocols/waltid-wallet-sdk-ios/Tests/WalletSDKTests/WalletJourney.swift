@@ -1,5 +1,16 @@
 import Foundation
+// doc-snippet:start swift-wallet-persistence
 import WalletSDK
+
+func openWithDatabaseKey(_ provider: any DatabaseEncryptionKeyProvider) async throws -> Wallet {
+    try await Wallet(configuration: .init(walletID: "member",
+        persistence: .init(databaseKeySource: .provided(provider))))
+}
+
+func openWithHostStore(_ store: any HostWalletStore) async throws -> Wallet {
+    try await Wallet(configuration: .init(walletID: "member", persistence: .hostManaged(store)))
+}
+// doc-snippet:end swift-wallet-persistence
 
 // Implement these callbacks in the app. Render on the main actor and freeze each consent selection.
 @MainActor private protocol JourneyScreen {

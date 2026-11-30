@@ -4,11 +4,15 @@ import Foundation
 
 extension WalletPersistence {
     func toKMPPersistence() -> WalletBridgePersistence {
-        WalletBridgePersistence(
-            databaseKeyProvider: databaseKeySource.toKMPDatabaseKeyProvider(),
-            credentialStore: credentialStore.map { KMPWalletCredentialStoreAdapter(store: $0) },
-            didStore: didStore.map { KMPWalletDidStoreAdapter(store: $0) }
-        )
+        switch self {
+        case let .builtIn(source, credentials, dids):
+            return WalletBridgePersistence(databaseKeyProvider: source.toKMPDatabaseKeyProvider(),
+                credentialStore: credentials.map { KMPWalletCredentialStoreAdapter(store: $0) },
+                didStore: dids.map { KMPWalletDidStoreAdapter(store: $0) }, hostStore: nil)
+        case let .hostManaged(store):
+            return WalletBridgePersistence(databaseKeyProvider: nil, credentialStore: nil, didStore: nil,
+                hostStore: KMPHostWalletStore(store))
+        }
     }
 }
 

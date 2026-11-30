@@ -1,0 +1,32 @@
+// Stage the external Android consumer from Maven publications without composite substitution.
+if (gradle.parent != null) return
+def staging = gradle.startParameter.projectProperties['walletStagingRepository']
+if (staging == null) throw new GradleException('Pass -PwalletStagingRepository=<absolute path>')
+gradle.beforeProject { p ->
+    p.pluginManager.withPlugin('org.jetbrains.kotlin.multiplatform') {
+        p.pluginManager.apply('maven-publish')
+        p.publishing.repositories.maven { name = 'WalletStaging'; url = new File(staging).toURI() }
+        def sdkName = gradle.startParameter.projectProperties.getOrDefault('walletModule', 'waltid-openid4vc-wallet-mobile')
+        if (p.name != sdkName) return
+        p.tasks.register('walletAndroidStagingTasks') {
+            doLast {
+                def result = p.configurations.androidRuntimeClasspath.incoming.resolutionResult
+                def tasks = [] as Set
+                result.allComponents.each { component ->
+                    if (!(component.id instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier)) return
+                    def dependency = p.rootProject.project(component.id.projectPath)
+                    def candidates = dependency.tasks.names
+                    def root = 'publishKotlinMultiplatformPublicationToWalletStagingRepository'
+                    if (!candidates.contains(root)) throw new GradleException("Missing KMP publication on ${dependency.path}")
+                    tasks << "${dependency.path}:${root}"
+                    def variant = component == result.root || component.variants.any { it.displayName.toLowerCase().contains('android') } ? 'Android' : 'Jvm'
+                    def target = "publish${variant}PublicationToWalletStagingRepository"
+                    if (!candidates.contains(target)) throw new GradleException("Missing ${variant} publication on ${dependency.path}: ${candidates.findAll { it.contains('ToWalletStaging') }}")
+                    tasks << "${dependency.path}:${target}"
+                }
+                new File(staging).mkdirs()
+                new File(staging, 'staging-tasks.txt').text = tasks.sort().join('\n') + '\n'
+            }
+        }
+    }
+}

@@ -1,6 +1,8 @@
 # Local persistence
 
-`WalletConfiguration()` uses managed persistence by default. The SDK opens an encrypted SQLDelight database through SQLCipher and manages the per-wallet database key internally in iOS Keychain. Apps using the normal Swift facade do not pass database key material.
+The standard SDK’s `WalletConfiguration()` uses managed persistence by default. The SDK opens an encrypted SQLDelight database through SQLCipher and manages the per-wallet database key internally in iOS Keychain. Apps using the normal Swift facade do not pass database key material.
+
+For a fully app-owned store, install the independent `waltid-wallet-sdk-ios-core` package and pass `.hostManaged(store)` in `WalletConfiguration`. Open a connection to the same protected store in each participating process. `WalletError.hostStorage` distinguishes locked, unavailable and corrupt storage. Wait for other open handles to close when erasure throws `WalletError.storageInUse`.
 
 The managed key is device-local. It protects local wallet data at rest, but it is not a cross-device recovery mechanism. Apps that need enterprise/KMS ownership or recoverable database-key material can provide an app-owned key provider:
 

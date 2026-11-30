@@ -106,3 +106,15 @@ private fun validField(key: String, value: JsonElement?, member: String, complet
         else value.isText()
     else -> value.isText()
 }
+
+
+internal const val maxEvents = 8192
+private val emptyDocumentBytes = migrationJson.encodeToString(MigrationData(emptyList(), emptyList(), emptyList())).length
+
+/** Includes the enclosing document and the commas between recorded transactions. */
+internal fun checkMigrationHistoryBudget(count: Long, recordBytes: Long): Int {
+    require(count <= maxEvents && emptyDocumentBytes + recordBytes + (count - 1).coerceAtLeast(0) <= MigrationDocument.maxPlaintext) {
+        "Wallet history exceeds the migration file limit"
+    }
+    return count.toInt()
+}

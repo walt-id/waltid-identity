@@ -46,7 +46,13 @@ extension WalletBridgeError {
         case .storageInUse:
             return .storageInUse(message)
         case .storage:
-            return .storage(message)
+            switch hostStorageFailure {
+            case .locked: return .hostStorage(.locked)
+            case .unavailable: return .hostStorage(.unavailable)
+            case .corrupt: return .hostStorage(.corrupt)
+            case .inUse: return .storageInUse(message)
+            case nil: return .storage(message)
+            }
         case .paymentConsent:
             guard let paymentConsentFailure else {
                 return .internalFailure("Payment consent error did not include a failure reason")

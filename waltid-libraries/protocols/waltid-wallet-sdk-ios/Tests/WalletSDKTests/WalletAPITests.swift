@@ -168,7 +168,7 @@ final class WalletAPITests: XCTestCase {
         XCTAssertEqual(configuration.walletID, "default")
         XCTAssertTrue(configuration.registersDigitalCredentials)
         XCTAssertFalse(WalletConfiguration(registersDigitalCredentials: false).registersDigitalCredentials)
-        XCTAssertTrue(configuration.persistence.databaseKeySource.isManaged)
+        XCTAssertTrue(configuration.persistence.databaseKeySource?.isManaged == true)
         XCTAssertNil(configuration.persistence.credentialStore)
         XCTAssertNil(configuration.persistence.didStore)
         XCTAssertNil(configuration.issuance.attestation)
@@ -229,7 +229,7 @@ final class WalletAPITests: XCTestCase {
         let configuration = WalletConfiguration(persistence: WalletPersistence(databaseKeySource: .managed))
 
         acceptsSendable(configuration.persistence)
-        XCTAssertTrue(configuration.persistence.databaseKeySource.isManaged)
+        XCTAssertTrue(configuration.persistence.databaseKeySource?.isManaged == true)
     }
 
     func testPublicPersistenceConfigurationAcceptsProvidedDatabaseKeyProvider() {
@@ -239,7 +239,7 @@ final class WalletAPITests: XCTestCase {
         )
 
         acceptsSendable(configuration.persistence)
-        XCTAssertTrue(configuration.persistence.databaseKeySource.isProvided)
+        XCTAssertTrue(configuration.persistence.databaseKeySource?.isProvided == true)
     }
 
     func testPublicPersistenceConfigurationAcceptsCustomCredentialStore() {
@@ -263,7 +263,7 @@ final class WalletAPITests: XCTestCase {
         )
 
         acceptsSendable(configuration.persistence)
-        XCTAssertTrue(configuration.persistence.databaseKeySource.isProvided)
+        XCTAssertTrue(configuration.persistence.databaseKeySource?.isProvided == true)
         XCTAssertNotNil(configuration.persistence.credentialStore)
     }
 
