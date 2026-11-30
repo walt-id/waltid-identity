@@ -1,5 +1,14 @@
 package id.walt.policies2.vc.policies.status
 
+import id.walt.credentials.status.CredentialStatusLimits
+import id.walt.credentials.status.StatusOriginalUrl
+import id.walt.credentials.status.StatusRequestBoundary
+import id.walt.credentials.status.readBoundedStatusBytes
+import id.walt.credentials.status.requireStatusEndpoint
+import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
+import id.walt.credentials.status.StatusProtocol
+import id.walt.credentials.status.StatusListRequest
+import id.walt.credentials.status.StatusListRepresentation
 import id.walt.cose.CoseSign1
 import id.walt.cose.coseCompliantCbor
 import id.walt.policies2.vc.policies.status.content.JwtParser
@@ -50,69 +59,81 @@ sealed class StatusListContent {
  * `no-cache`, or exhausted freshness keep the previous always-fetch behavior.
  */
 class CredentialFetcher(
-    private val client: HttpClient,
+    client: HttpClient,
     private val now: () -> Instant,
-) {
-    constructor(client: HttpClient) : this(client, { Clock.System.now() })
+    private val limits: CredentialStatusLimits,
+) : AutoCloseable {
+    constructor(client: HttpClient) : this(client, { Clock.System.now() }, CredentialStatusLimits())
+    constructor(client: HttpClient, now: () -> Instant) : this(client, now, CredentialStatusLimits())
+
+    private val client = client.config {
+        followRedirects = false
+        install(StatusRequestBoundary)
+    }
 
     private val logger = KotlinLogging.logger { }
     private val mutex = Mutex()
-    private val cache = mutableMapOf<String, CachedStatusList>()
+    private val cache = mutableMapOf<StatusListRequest, CachedStatusList>()
 
     /**
      * Fetches status list content from the given URL.
      * Returns [StatusListContent.Binary] for CWT content types and [StatusListContent.Text] for others.
      */
-    suspend fun fetch(url: String): Result<StatusListContent> = runCatching {
-        cached(url)?.let { cached ->
+    suspend fun fetch(url: String): Result<StatusListContent> = fetch(url, null)
+
+    suspend fun fetch(url: String, profile: StatusProtocol?): Result<StatusListContent> = runStatusCheck {
+        requireStatusEndpoint(url, allowLocalHttp =
+            PrivateNetworkGuardSettings.allowLoopbackExplicit && PrivateNetworkGuardSettings.allowLoopback)
+        val request = StatusListRequest(url, if (profile == StatusProtocol.ISO_MSO_STATUS_LIST)
+            StatusListRepresentation.TOKEN_CWT else StatusListRepresentation.ANY_STATUS_LIST)
+        cached(request)?.let { cached ->
             logger.debug { "Using cached status list" }
-            return@runCatching cached
+            return@runStatusCheck cached
         }
         logger.debug { "Fetching status-list content" }
         val requestStart = now()
-        val response = download(url)
-        val receivedAt = now()
-        val contentType = response.contentType()
-        val content = if (contentType?.match(ContentType("application", "statuslist+cwt")) == true) {
-            logger.debug { "Received binary CWT content" }
-            StatusListContent.Binary(response.readRawBytes())
-        } else {
-            logger.debug { "Received text content" }
-            StatusListContent.Text(response.bodyAsText())
+        client.prepareGet(url) {
+            attributes.put(StatusOriginalUrl, Url(url))
+            header(HttpHeaders.Accept, request.representation.accept)
+        }.execute { response ->
+            check(response.status.isSuccess()) { "Status-list endpoint returned unexpected status: ${response.status}" }
+            val receivedAt = now()
+            val bytes = response.readBoundedStatusBytes(limits.maxResponseBytes)
+            val content = if (response.contentType()?.match(ContentType("application", "statuslist+cwt")) == true) {
+                logger.debug { "Received binary CWT content" }
+                StatusListContent.Binary(bytes)
+            } else {
+                logger.debug { "Received text content" }
+                StatusListContent.Text(bytes.decodeToString())
+            }
+            remember(
+                request = request,
+                content = content,
+                byteSize = bytes.size,
+                cacheControlValues = response.headers.getAll(HttpHeaders.CacheControl).orEmpty(),
+                ageSeconds = response.headers[HttpHeaders.Age]?.toLongOrNull(),
+                responseDelay = receivedAt - requestStart,
+            )
+            content
         }
-        remember(
-            url = url,
-            content = content,
-            cacheControlValues = response.headers.getAll(HttpHeaders.CacheControl).orEmpty(),
-            ageSeconds = response.headers[HttpHeaders.Age]?.toLongOrNull(),
-            responseDelay = receivedAt - requestStart,
-        )
-        content
     }.onFailure { logger.error { "Failed to fetch status-list content" } }
 
-    private suspend fun download(url: String): HttpResponse {
-        val response = client.get(url) {
-            headers {
-                append(HttpHeaders.Accept, "application/statuslist+jwt, application/statuslist+cwt, text/plain, */*")
-            }
-        }
-        return response.takeIf { it.status.isSuccess() }
-            ?: throw IllegalStateException("URL $url returned unexpected status: ${response.status}")
-    }
+    override fun close() = client.close()
 
-    private suspend fun cached(url: String): StatusListContent? = mutex.withLock {
-        val entry = cache[url] ?: return null
+    private suspend fun cached(request: StatusListRequest): StatusListContent? = mutex.withLock {
+        val entry = cache[request] ?: return null
         if (now() < entry.expiresAt) {
             entry.content
         } else {
-            cache.remove(url)
+            cache.remove(request)
             null
         }
     }
 
     private suspend fun remember(
-        url: String,
+        request: StatusListRequest,
         content: StatusListContent,
+        byteSize: Int,
         cacheControlValues: List<String>,
         ageSeconds: Long?,
         responseDelay: Duration,
@@ -127,8 +148,8 @@ class CredentialFetcher(
         ) ?: return
         mutex.withLock {
             cache.entries.removeAll { it.value.expiresAt <= currentTime }
-            cache[url] = CachedStatusList(content, expiresAt)
-            while (cache.size > MAX_CACHE_ENTRIES) {
+            cache[request] = CachedStatusList(content, expiresAt, byteSize)
+            while (cache.size > limits.maxCachedLists || cache.values.sumOf { it.byteSize } > limits.maxCachedBytes) {
                 val oldest = cache.minBy { it.value.expiresAt }
                 cache.remove(oldest.key)
             }
@@ -138,11 +159,8 @@ class CredentialFetcher(
     private data class CachedStatusList(
         val content: StatusListContent,
         val expiresAt: Instant,
+        val byteSize: Int,
     )
-
-    private companion object {
-        const val MAX_CACHE_ENTRIES = 256
-    }
 }
 
 internal object HttpCacheControl {
