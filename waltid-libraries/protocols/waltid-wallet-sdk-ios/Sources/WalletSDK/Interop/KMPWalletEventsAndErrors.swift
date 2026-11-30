@@ -43,6 +43,8 @@ extension WalletBridgeError {
             )
         case .invalidInput:
             return .invalidInput(message)
+        case .storageInUse:
+            return .storageInUse(message)
         case .storage:
             return .storage(message)
         case .paymentConsent:

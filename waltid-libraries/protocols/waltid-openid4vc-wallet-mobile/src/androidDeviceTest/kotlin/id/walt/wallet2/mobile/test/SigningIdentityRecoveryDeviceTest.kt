@@ -3,7 +3,8 @@ package id.walt.wallet2.mobile.test
 import androidx.test.platform.app.InstrumentationRegistry
 import id.walt.crypto2.keys.KeyOrigin
 import id.walt.wallet2.mobile.WalletConfiguration
-import id.walt.wallet2.mobile.WalletFactory
+import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.open
 import id.walt.wallet2.mobile.identity.*
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import kotlinx.coroutines.test.runTest
@@ -12,15 +13,15 @@ import kotlin.uuid.Uuid
 
 class SigningIdentityRecoveryDeviceTest {
     @Test fun hardwareImportAndSoftwareRecoverySurviveEncryptedDatabaseReopen() = runTest {
-        val factory = WalletFactory(InstrumentationRegistry.getInstrumentation().targetContext)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
         for (storage in listOf(SigningIdentityKeyStorage.HardwareBacked, SigningIdentityKeyStorage.EncryptedDatabase)) {
             val provider = LocalRecoveryFixture()
             fun configuration() = WalletConfiguration(walletId = "wal749-test-${Uuid.random()}",
                 signingIdentity = SigningIdentityConfiguration(recoveryProviders = listOf(provider),
                     authorization = SigningIdentityAuthorization.Explicit(KeyUseAuthorizationPolicy.None)))
             val originalConfiguration = configuration()
-            val original = factory.open(originalConfiguration)
-            val destination = factory.open(configuration())
+            val original = Wallet.open(context, originalConfiguration)
+            val destination = Wallet.open(context, configuration())
             var destinationDeleted = false
             try {
                 val options = assertIs<SigningIdentityCreationOptions.Available>(original.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable))
@@ -33,7 +34,7 @@ class SigningIdentityRecoveryDeviceTest {
                 val created = assertIs<SigningIdentityOperationResult.Active>(original.signingIdentity.create(selected)).identity
                 println("Identity destination=$storage security=${created.keyFacts.securityLevel} origin=${created.keyFacts.origin}")
                 if (storage == SigningIdentityKeyStorage.HardwareBacked) assertEquals(KeyOrigin.IMPORTED, created.keyFacts.origin)
-                val reopened = factory.open(originalConfiguration)
+                val reopened = Wallet.open(context, originalConfiguration)
                 try {
                     assertEquals(created, assertIs<SigningIdentityState.Active>(reopened.signingIdentity.state()).identity)
                 } finally {

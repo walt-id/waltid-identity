@@ -117,14 +117,14 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
         model.checkPresentationCredentialStatus(credentialID, handle: preview.previewHandle, navigationKey: model.presentationNavigationResetKey)
         XCTAssertEqual(model.presentationStatusRefresh?.phase, .checking)
         try await waitUntil { await barrier.started }
-        model.submitPresentation(reviewedStatus: model.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
+        model.submitPresentation()
         var submitted = await client.submittedPaymentConsentRevisions
         XCTAssertTrue(submitted.isEmpty)
         await barrier.resume()
         try await waitUntil { model.presentationStatusRefresh?.phase == .awaitingRender }
         XCTAssertEqual(model.selectedPresentationCredentialOptions, credentials)
         XCTAssertEqual(model.selectedPresentationDisclosureOptions, disclosures)
-        model.submitPresentation(reviewedStatus: model.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
+        model.submitPresentation()
         submitted = await client.submittedPaymentConsentRevisions
         XCTAssertTrue(submitted.isEmpty, "Refresh completion cannot bypass the rendered-result acknowledgement")
         model.presentationStatusRefreshRendered(UUID())
@@ -133,7 +133,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
         XCTAssertNil(model.presentationStatusRefresh)
         submitted = await client.submittedPaymentConsentRevisions
         XCTAssertTrue(submitted.isEmpty, "Refresh does not automatically submit")
-        model.submitPresentation(reviewedStatus: model.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
+        model.submitPresentation()
         try await waitUntil { await client.submittedPaymentConsentRevisions.count == 1 }
     }
 
@@ -151,7 +151,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
         try await waitUntil { await barrier.started }
         XCTAssertTrue(model.checkingCredentialStatuses)
         XCTAssertNil(model.presentationStatusRefresh)
-        model.submitPresentation(reviewedStatus: model.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
+        model.submitPresentation()
         try await waitUntil { await client.submittedPaymentConsentRevisions.count == 1 }
         await barrier.resume()
     }

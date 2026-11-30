@@ -49,7 +49,7 @@ enum class WalletDemoContinuationStatus {
 fun WalletDemoDeferredCredential.credentialDisplay(preferredLocales: List<String> = platformPreferredLocales()): WalletDemoMetadataDisplay? =
     StoredCredentialMetadataParser.credentialDisplay(displayMetadataJson, preferredLocales)
 
-enum class WalletDemoIssuanceFailureKind { General, RemoteOutcomeUncertain, StorageOutcomeUncertain }
+enum class WalletDemoIssuanceFailureKind { General, Storage, RemoteOutcomeUncertain, StorageOutcomeUncertain }
 
 data class WalletDemoIssuanceProblem(
     val message: String,
