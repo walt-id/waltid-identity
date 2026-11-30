@@ -190,6 +190,7 @@ public enum CredentialDisplayNormalizer {
         }
 
         let displayMembers = members
+        let isEudiPID = members.stringValue(for: "vct") == "urn:eudi:pid:1"
         let multipleNamespaces = format == mdocFormat && members.filter {
             if case .object = $0.value { return true }; return false
         }.count > 1
@@ -207,6 +208,8 @@ public enum CredentialDisplayNormalizer {
                     if format == mdocFormat, row.path.components.count == 1, case .object(let entries) = row.item.value {
                         group = entries.map { CredentialDisplayVocabulary.groupKind(for: $0.pathComponents, format: format) }
                             .min { $0.order < $1.order } ?? group
+                    } else if isEudiPID && member.key == "address" {
+                        group = .address
                     }
                     return (group, row)
                 }
