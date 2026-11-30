@@ -5,7 +5,13 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 identity_dir="$(cd "$script_dir/../../.." && pwd -P)"
 
 if [[ "${1:-}" != "--with-migration-issuer" ]]; then
-  exec "${MIGRATION_PYTHON:-python3}" "$identity_dir/waltid-applications/mobile-e2e-fixtures/migration/with-issuer.py" -- "$0" --with-migration-issuer
+  fixture_python="${MIGRATION_PYTHON:-python3}"
+  if [[ -n "${RUNNER_TEMP:-}" && -z "${MIGRATION_PYTHON:-}" ]]; then
+    python3 -m venv "$RUNNER_TEMP/migration-issuer"
+    fixture_python="$RUNNER_TEMP/migration-issuer/bin/python"
+    "$fixture_python" -m pip install --disable-pip-version-check cryptography pillow
+  fi
+  exec "$fixture_python" "$identity_dir/waltid-applications/mobile-e2e-fixtures/migration/with-issuer.py" -- "$0" --with-migration-issuer
 fi
 
 # The disposable CI emulator needs a secure lock screen for credential-protected key reopening.
