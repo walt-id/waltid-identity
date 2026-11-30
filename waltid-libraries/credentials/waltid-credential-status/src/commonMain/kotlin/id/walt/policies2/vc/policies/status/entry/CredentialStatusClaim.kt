@@ -1,6 +1,8 @@
 package id.walt.policies2.vc.policies.status.entry
 
 import id.walt.credentials.formats.DigitalCredential
+import id.walt.credentials.signatures.JwtBasedSignature
+import id.walt.credentials.utils.JwtUtils
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.formats.SdJwtCredential
 import id.walt.mdoc.objects.mso.Status
@@ -12,6 +14,11 @@ import kotlinx.serialization.json.JsonPrimitive
 
 private const val IETF_STATUS_LIST =
     "credential-status evaluates an IETF Token Status List (status.status_list.idx and status.status_list.uri)"
+
+/** Status references come from the signed JWT claims, not a mutable credential projection. */
+internal fun DigitalCredential.statusClaims(): JsonObject =
+    if (signature is JwtBasedSignature) signed?.let { JwtUtils.parseJwt(it.substringBefore('~')).second } ?: credentialData
+    else credentialData
 
 internal fun DigitalCredential.statusAudience(): String = when (this) {
     is MdocsCredential -> "mdoc"
