@@ -357,7 +357,7 @@ internal class SdkDemoWallet(
             } catch (_: CredentialStatusReviewChangedException) {
                 throw WalletDemoStatusReviewChanged()
             } catch (_: PresentationReviewChangedException) {
-                throw WalletDemoStatusReviewChanged()
+                throw WalletDemoPresentationReviewChanged()
             }
         })
     }
@@ -379,7 +379,11 @@ internal class SdkDemoWallet(
         wallet.deleteCredential(credentialId)
 
     override suspend fun deleteWallet() {
-        wallet.deleteLocalData()
+        try {
+            wallet.deleteLocalData()
+        } catch (busy: id.walt.wallet2.mobile.WalletStorageInUseException) {
+            throw DemoWalletStorageInUse(busy)
+        }
     }
 
     private fun CredentialStatusMaintenanceEnrollment.toDemoEnrollment() =

@@ -19,6 +19,9 @@ public enum WalletError: Error, Equatable, Sendable {
     /// Local wallet storage failed.
     case storage(String)
 
+    /// Retry when active operations finish or overlapping wallets have closed.
+    case storageInUse(String)
+
     /// A protected wallet-key request failed for a stable, actionable reason.
     case keyUseAuthorization(WalletKeyUseAuthorizationFailure)
 
@@ -62,6 +65,7 @@ extension WalletError: LocalizedError {
         switch self {
         case .invalidInput(let message),
              .storage(let message),
+             .storageInUse(let message),
              .internalFailure(let message):
             return message
         case .presentationValidation(let code, let message, let responseSafetyFailure):

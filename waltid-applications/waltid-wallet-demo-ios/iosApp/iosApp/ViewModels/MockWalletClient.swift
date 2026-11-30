@@ -12,6 +12,8 @@ actor MockWalletClient: WalletClient {
     }
 
     private var storedCredentials: [Credential]
+    var nextSubmissionError: WalletError?
+    func failNextSubmission(_ error: WalletError) { nextSubmissionError = error }
     private var statusSnapshot: CredentialStatusSnapshot?
     private let reconcileStatus: @Sendable (Bool, Bool) async throws -> CredentialStatusMaintenanceEnrollment?
     private var statusCollectors: [UUID: AsyncThrowingStream<CredentialStatusSnapshot, Error>.Continuation] = [:]
@@ -31,7 +33,6 @@ actor MockWalletClient: WalletClient {
     private let issuanceGrant: IssuanceGrant
     private let presentationPreviewResultOverride: PresentationPreviewResult?
     private let claimPreparation: (@Sendable ([PresentationCredentialSelection], [PresentationDisclosureSelection]) async throws -> ReviewedPresentationClaims)?
-    nonisolated var supportsClaimReview: Bool { claimPreparation != nil }
     private(set) var submittedClaimSelections: [[PresentationDisclosureSelection]] = []
     private let paymentConsent: @Sendable () async throws -> PaymentConsent?
     private let paymentTransaction: Bool
@@ -242,27 +243,25 @@ actor MockWalletClient: WalletClient {
         )
     }
 
-    func reviewPresentation(previewHandle: PresentationPreviewHandle,
-                            selectedCredentialOptions: [PresentationCredentialSelection],
-                            selectedDisclosureOptions: [PresentationDisclosureSelection], did: String?) async throws -> ReviewedPresentationClaims {
-        guard let claimPreparation else { throw WalletError.invalidInput("Claim review unavailable") }
-        return try await claimPreparation(selectedCredentialOptions, selectedDisclosureOptions)
+    func reviewPresentation(_ handle: PresentationPreviewHandle, selection: PresentationSelection, did: String?) async throws -> DemoPresentationReview {
+        let disclosures = selection.disclosures ?? []
+        let claims = try await claimPreparation?(selection.credentials, disclosures)
+        let payment = try await paymentConsent()
+        let ids = Set(selection.credentials.map(\.credentialID))
+        let statuses = statusSnapshot?.credentials.filter { ids.contains($0.credentialID) } ?? []
+        return DemoPresentationReview(claims: claims, statuses: statuses, payment: payment) {
+            try await self.submit(disclosures, payment?.revision, ids, statuses)
+        }
     }
 
-    func preparePaymentConsent(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
-    ) async throws -> PaymentConsent? { try await paymentConsent() }
-
-    func submitPresentation(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?,
-        paymentConsentRevision: String?
-    ) async throws -> PresentationResult {
+    private func submit(_ selectedDisclosureOptions: [PresentationDisclosureSelection], _ paymentConsentRevision: String?,
+                        _ ids: Set<String>, _ reviewed: [CredentialStatusRecord]) async throws -> PresentationResult {
+        if let error = nextSubmissionError { nextSubmissionError = nil; throw error }
+        let current = statusSnapshot?.credentials.filter { ids.contains($0.credentialID) } ?? []
+        func revisions(_ records: [CredentialStatusRecord]) -> [String: String] {
+            Dictionary(uniqueKeysWithValues: records.map { ($0.credentialID, $0.value.presentation.advisoryRevision) })
+        }
+        guard revisions(current) == revisions(reviewed) else { throw WalletError.credentialStatusReviewChanged }
         submittedClaimSelections.append(selectedDisclosureOptions)
         submittedPaymentConsentRevisions.append(paymentConsentRevision)
         try await delayOperation()

@@ -1,7 +1,6 @@
 package id.walt.walletdemo.compose.logic
 
 import id.walt.mdoc.readertrust.ReaderTrustState
-import id.walt.mdoc.readertrust.ReaderTrustDecision
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCPreview
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialPreview
 import id.walt.wallet2.mobile.presentation.PresentationCredentialOption
@@ -34,7 +33,7 @@ fun DigitalCredentialPreview.toSharingReview(): WalletDemoSharingReview =
             ),
             // The OpenID4VP DC API has no reader authentication, so the review offers no reader
             // section rather than one reporting an absent reader.
-            readerTrust = readerAuthentication.toDemoReaderTrust(readerTrust),
+            readerTrust = readerAuthentication.toDemoReaderTrust(),
             responseProtection = if (request.responseMode == DC_API_JWT_RESPONSE_MODE) {
                 WalletDemoSharingResponseProtection.Encrypted(WalletDemoSharingEncryptionMechanism.DcApiJwt)
             } else {
@@ -66,7 +65,7 @@ fun AnnexCPreview.toSharingReview(): WalletDemoSharingReview =
                 fallbackName = verifiedOrigin,
                 verifiedOrigin = verifiedOrigin,
             ),
-            readerTrust = readerAuthentication.toDemoReaderTrust(readerTrust),
+            readerTrust = readerAuthentication.toDemoReaderTrust(),
             // Annex C always session-encrypts the device response; there is no unencrypted variant to
             // report, so this states the mechanism rather than asking whether encryption was requested.
             responseProtection = WalletDemoSharingResponseProtection.Encrypted(
@@ -93,22 +92,22 @@ fun AnnexCPreview.toSharingReview(): WalletDemoSharingReview =
 /**
  * Translates SDK reader authentication and trust into review states.
  *
- * [DigitalCredentialReaderAuthentication.NOT_APPLICABLE] becomes null rather than a state, because "this
+ * [DigitalCredentialReaderAuthentication.NotApplicable] becomes null rather than a state, because "this
  * protocol has no reader authentication" is answered by omitting the section, not by rendering one.
  * Only a [ReaderTrustState.TRUSTED] decision names the reader; anything else, including a missing
  * decision, is shown as untrusted.
  */
-private fun DigitalCredentialReaderAuthentication.toDemoReaderTrust(trust: ReaderTrustDecision?): WalletDemoReaderTrust? =
+private fun DigitalCredentialReaderAuthentication.toDemoReaderTrust(): WalletDemoReaderTrust? =
     when (this) {
-        DigitalCredentialReaderAuthentication.NOT_APPLICABLE -> null
-        DigitalCredentialReaderAuthentication.NOT_AUTHENTICATED -> WalletDemoReaderTrust.NotAuthenticated
-        DigitalCredentialReaderAuthentication.PENDING_RAW_REQUEST -> WalletDemoReaderTrust.PendingVerification
-        DigitalCredentialReaderAuthentication.VERIFIED -> {
-            val displayName = trust?.displayName
-            if (trust?.state == ReaderTrustState.TRUSTED && displayName != null) {
+        DigitalCredentialReaderAuthentication.NotApplicable -> null
+        DigitalCredentialReaderAuthentication.NotAuthenticated -> WalletDemoReaderTrust.NotAuthenticated
+        DigitalCredentialReaderAuthentication.PendingRawRequest -> WalletDemoReaderTrust.PendingVerification
+        is DigitalCredentialReaderAuthentication.Verified -> {
+            val displayName = trust.displayName
+            if (trust.state == ReaderTrustState.TRUSTED && displayName != null) {
                 WalletDemoReaderTrust.Trusted(displayName)
             } else {
-                WalletDemoReaderTrust.Untrusted(trust?.reason ?: "The reader is not trusted")
+                WalletDemoReaderTrust.Untrusted(trust.reason ?: "The reader is not trusted")
             }
         }
     }

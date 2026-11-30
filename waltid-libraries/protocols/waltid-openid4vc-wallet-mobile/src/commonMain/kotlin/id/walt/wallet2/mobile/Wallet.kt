@@ -18,7 +18,6 @@ import id.walt.wallet2.data.Wallet as CoreWallet
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidStore
 import id.walt.wallet2.data.WalletSessionEvent
-import id.walt.wallet2.handlers.KeyAttestationProvider
 import id.walt.wallet2.handlers.KeyAttestationProviderResolver
 import id.walt.wallet2.handlers.PresentationPreviewHandle as CorePresentationPreviewHandle
 import id.walt.wallet2.handlers.PreviewDcApiPresentationRequest
@@ -127,7 +126,7 @@ import kotlinx.serialization.json.jsonObject
 /**
  * Android and iOS facade for the walt.id wallet SDK.
  *
- * Use [WalletFactory] to create instances with the correct platform storage, key provider,
+ * Use the platform Wallet.open function to open instances with the correct platform storage, key provider,
  * and SQLDelight driver. The facade keeps the public mobile API intentionally small while delegating
  * protocol work to the core wallet handlers.
  */
@@ -141,10 +140,11 @@ public class Wallet internal constructor(
         { _, _ -> error("This Wallet does not support key-use authorization preflight") },
     private val defaultKeyUseAuthorizationPolicy: KeyUseAuthorizationPolicy = KeyUseAuthorizationPolicy.BiometricCurrentSet,
     private val generateAndPersistHolderKey: suspend (WalletKeyType, KeyUseAuthorizationPolicy) -> id.walt.crypto2.keys.Key =
-        { _, _ -> error("Holder key creation requires a wallet opened by WalletFactory") },
+        { _, _ -> error("Holder key creation requires a wallet opened with Wallet.open") },
     attestationConfig: WalletAttestationConfig? = null,
     attestationProvider: WalletAttestationProvider? = null,
     walletProviderConfig: WalletProviderConfig? = null,
+    keyAttestationProviderResolver: KeyAttestationProviderResolver? = null,
     private val preferredLocales: List<String> = emptyList(),
     receiptTrust: CredentialReceiptTrust? = null,
     private val transactionDataProfiles: List<TransactionDataProfile> = emptyList(),
@@ -172,6 +172,9 @@ public class Wallet internal constructor(
     paymentMetadataHttpClient: HttpClient? = null,
     createSigningIdentityManager: ((WalletLifecycle, suspend () -> Unit) -> SigningIdentityManager)? = null,
 ) {
+    /** Platform entry point for opening persistent wallets. */
+    public companion object {}
+
     /**
      * Buffered stream of recent issuance and presentation events emitted by this wallet.
      */
@@ -180,7 +183,7 @@ public class Wallet internal constructor(
 
     /** Signing identity creation, backup and restoration; recovery integrations are explicitly configured. */
     public val signingIdentity: SigningIdentityManager
-        get() = checkNotNull(signingIdentityManager) { "Identity lifecycle requires a wallet opened by WalletFactory" }
+        get() = checkNotNull(signingIdentityManager) { "Identity lifecycle requires a wallet opened with Wallet.open" }
 
     /** Initial and conflated status-only snapshots; observation does not retain network work. */
     public val credentialStatuses: Flow<WalletCredentialStatusSnapshot>
@@ -195,28 +198,6 @@ public class Wallet internal constructor(
      */
     public val digitalCredentialRegistration: StateFlow<CredentialRegistrationResult?>
         get() = registration.state
-
-    /**
-     * Attaches the provider used when an issuer requires key attestation in a credential proof.
-     * This runtime dependency must be reattached whenever the wallet is recreated.
-     */
-    public fun attachKeyAttestationProvider(provider: KeyAttestationProvider): Wallet = apply {
-        wallet.attachKeyAttestationProvider(provider)
-    }
-
-    /** Attaches issuer-specific key attestation support. Supply it again after wallet recreation. */
-    public fun attachKeyAttestationProviderResolver(
-        resolver: KeyAttestationProviderResolver,
-    ): Wallet = apply {
-        val fallback = issuanceProviders.walletProviderClient?.takeIf {
-            issuanceProviders.walletProviderComposition != WalletProviderConfig.Composition.WalletInstance
-        }
-        wallet.attachKeyAttestationProviderResolver(
-            if (fallback == null) resolver else KeyAttestationProviderResolver { issuer ->
-                resolver.resolve(issuer) ?: fallback
-            },
-        )
-    }
 
     /**
      * Checks the exact BLE roles selected by [configuration] without creating keys, UUIDs, listeners,
@@ -659,7 +640,7 @@ public class Wallet internal constructor(
     /**
      * Deletes the local data owned by this wallet.
      *
-     * A running wallet or signing-identity operation rejects deletion before changing anything.
+     * A running wallet or signing-identity operation rejects deletion with [WalletStorageInUseException] before changing anything.
      * Close other in-process wallets that share this storage before deletion. Hosts sharing storage with
      * another process must coordinate erasure across processes. Once admitted, cleanup survives cancellation.
      * Platform key/database removal cannot roll back. On failure, retry this method on the same
@@ -763,8 +744,13 @@ public class Wallet internal constructor(
         if (managedCredentialStatus) created.configureCredentialStatusService {
             WalletCredentialStatusService.managed(it, ::managedCredentialStatusTrustPolicy)
         }
-        if (issuanceProviders.walletProviderClient != null && issuanceProviders.walletProviderComposition != WalletProviderConfig.Composition.WalletInstance) {
-            created.attachKeyAttestationProvider(issuanceProviders.walletProviderClient)
+        val fallback = issuanceProviders.walletProviderClient?.takeUnless {
+            issuanceProviders.walletProviderComposition == WalletProviderConfig.Composition.WalletInstance
+        }
+        if (keyAttestationProviderResolver != null) {
+            created.attachKeyAttestationProviderResolver { issuer -> keyAttestationProviderResolver.resolve(issuer) ?: fallback }
+        } else if (fallback != null) {
+            created.attachKeyAttestationProvider(fallback)
         }
     }
 

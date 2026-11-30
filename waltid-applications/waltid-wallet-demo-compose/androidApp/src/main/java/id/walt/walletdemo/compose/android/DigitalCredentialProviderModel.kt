@@ -198,8 +198,8 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
         val submission = AnnexCSubmission(
                 requestId = preview.requestId,
                 verifiedOrigin = preview.verifiedOrigin,
-                deviceRequestBase64Url = requireNotNull(request.deviceRequestBase64Url),
-                encryptionInfoBase64Url = requireNotNull(request.encryptionInfoBase64Url),
+                deviceRequestBase64Url = requireNotNull(request.rawRequest).deviceRequestBase64Url,
+                encryptionInfoBase64Url = requireNotNull(request.rawRequest).encryptionInfoBase64Url,
                 selectedCredentialOptions = selection.toCredentialSelections(),
             )
         val response = if (statusReviewEnabled) wallet.submitStatusReviewedAnnexCPresentation(submission, selection.credentialStatusRevisions)

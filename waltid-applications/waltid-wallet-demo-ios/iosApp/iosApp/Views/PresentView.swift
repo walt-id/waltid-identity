@@ -174,14 +174,14 @@ struct PresentView: View {
         } }
         reviewStatusUI.checking = context.checking || refresh != nil || !submission.canRefresh || !viewModel.presentationReviewEnabled
         if let refresh, refresh.phase == .checking { reviewStatusUI.refreshing.insert(refresh.credentialID) }
-        let submit: ([String: String]) -> Void = { reviewedStatuses in
+        let submit: ([String: String]) -> Void = { _ in
             guard informationReady, renderedReview === viewModel.retainedPresentationReview,
                   review == viewModel.presentationSharingReview,
                   reviewedSelection == viewModel.presentationSharingSelection,
                   reviewedPayment == viewModel.paymentReview,
                   reviewedClaims == viewModel.claimReview,
                   context.contextKey == viewModel.credentialStatusUIContext.contextKey else { return }
-            viewModel.submitPresentation(reviewedStatus: reviewedStatuses)
+            viewModel.submitPresentation()
         }
         return WalletReviewScaffold(showsActions: true) {
             ReviewChangedNotice(submission)
