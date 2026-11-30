@@ -4,7 +4,6 @@ import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceEnrollment
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceResult
 import id.walt.wallet2.mobile.credentials.refreshDueStatusesForExistingWallet
 import id.walt.wallet2.mobile.digitalcredentials.WalletAppGroupAccess
-import kotlinx.coroutines.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -38,7 +37,6 @@ public data class WalletBridgeStatusMaintenanceResult(
 /** Independent of WalletSdkBridge construction and its foreground facilities. */
 public object WalletStatusMaintenanceBridge {
     /** Performs one bounded pass and propagates caller cancellation through the Swift async bridge. */
-    @Throws(CancellationException::class)
     public suspend fun refresh(
         binding: String,
         crossProcessAccess: WalletAppGroupAccess?,
