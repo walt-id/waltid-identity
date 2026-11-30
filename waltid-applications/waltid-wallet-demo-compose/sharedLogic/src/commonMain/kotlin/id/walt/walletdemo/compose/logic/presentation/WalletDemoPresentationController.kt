@@ -65,8 +65,8 @@ internal class WalletDemoPresentationController(
             var preview: WalletDemoPresentationPreviewResult? = null
             try {
                 val resolvedPreview = wallet.previewPresentation(requestUrl)
-                installCredentialStatuses(wallet.credentialStatusSnapshot())
                 preview = resolvedPreview
+                installCredentialStatuses(wallet.credentialStatusSnapshot())
                 currentCoroutineContext().ensureActive()
                 val installed = updatePresentationIfCurrent(request, WalletOperationState.ResolvingPresentation) {
                     it.copy(
