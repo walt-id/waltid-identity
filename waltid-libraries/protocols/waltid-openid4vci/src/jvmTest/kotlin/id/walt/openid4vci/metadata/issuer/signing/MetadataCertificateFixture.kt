@@ -43,13 +43,14 @@ class MetadataCertificateFixture(
     intermediateUsage: KeyUsage = KeyUsage.keyCertSign,
     curve: String = "secp256r1",
     providedKeyPair: KeyPair? = null,
+    leafIsCa: Boolean = false,
 ) {
     val keyPair: KeyPair = providedKeyPair ?: generateKey(curve)
     private val rootKey = generateKey()
     private val intermediateKey = generateKey()
     val root = certificate("Root", "Root", rootKey, rootKey, true, KeyUsage.keyCertSign)
     val intermediate = certificate("Intermediate", "Root", intermediateKey, rootKey, intermediateIsCa, intermediateUsage)
-    val leaf = certificate("Metadata", "Intermediate", keyPair, intermediateKey, false, leafUsage)
+    val leaf = certificate("Metadata", "Intermediate", keyPair, intermediateKey, leafIsCa, leafUsage)
     val chain = listOf(leaf, intermediate)
 
     suspend fun crypto2SigningKey() = CryptoRuntime(defaultSoftwareKeyProviders()).let { runtime ->
