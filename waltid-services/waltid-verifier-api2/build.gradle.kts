@@ -9,6 +9,7 @@ plugins {
 group = "id.walt"
 
 dependencies {
+    testImplementation(project(":waltid-libraries:credentials:waltid-status-list"))
     api(project(":waltid-services:waltid-service-commons"))
 
     /* -- KTOR -- */
@@ -105,6 +106,7 @@ x509 {
     }
 }
 sourceSets.test {
+    kotlin.srcDir("../../waltid-libraries/credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
     resources.srcDir(files(x509.outputDirectory).builtBy(tasks.generateX509Certificates))
 }
 
