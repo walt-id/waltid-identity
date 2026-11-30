@@ -24,7 +24,7 @@ Compose Multiplatform demo app for the mobile wallet SDK. It demonstrates OpenID
 
 For setup, IDE guidance, and mobile integration test commands, see the [Mobile Wallet Development Guide](../../docs/mobile-wallet-development.md).
 
-The Compose iOS demo uses Kotlin direct Xcode integration and a local SwiftPM linkage package for native iOS linkage.
+On iOS, Xcode embeds the Kotlin `sharedUI` framework for the Compose UI. The app and its Identity Document Provider extension link [`WalletSDKShared`](../../waltid-libraries/protocols/waltid-wallet-sdk-ios/README.md#choosing-swift-package-products) for native provider calls.
 
 ## Local wallet loading
 
