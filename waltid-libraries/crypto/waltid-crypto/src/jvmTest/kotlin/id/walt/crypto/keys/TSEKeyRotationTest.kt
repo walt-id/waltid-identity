@@ -63,6 +63,20 @@ class TSEKeyRotationTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(KeyType::class, names = ["Ed25519", "secp256r1", "secp384r1", "secp521r1", "RSA", "RSA3072", "RSA4096"])
+    fun jwsVerifiesUnderThePublishedPublicKey(keyType: KeyType) = runTest(timeout = 2.minutes) {
+        val key = TSEKey.generate(keyType, TSEKeyMetadata(server, auth))
+        try {
+            val jws = key.signJws("""{"sub":"jws"}""".encodeToByteArray(), emptyMap())
+            val publicKey = JWKKey.importRawPublicKey(keyType, key.getPublicKeyRepresentation(), null)
+            assertTrue(publicKey.verifyJws(jws).isSuccess, "a JWS verifier must accept the signature")
+            assertTrue(key.verifyJws(jws).isSuccess, "JWS round trip")
+        } finally {
+            key.delete()
+        }
+    }
+
     // An issuer pinned to v1 must keep signing with v1 after a rotation, so its v1 DID stays true.
     @ParameterizedTest
     @EnumSource(KeyType::class, names = ["Ed25519", "secp256r1", "RSA"])
