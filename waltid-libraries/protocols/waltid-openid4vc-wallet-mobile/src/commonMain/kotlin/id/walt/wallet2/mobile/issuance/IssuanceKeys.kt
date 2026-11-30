@@ -45,14 +45,18 @@ internal class IssuanceKeys(
         val selectedDid = did ?: identity?.did ?: didStore.getDefaultDid()
         return when (offer) {
             is CredentialOfferInput.Uri -> WalletIssuanceOfferRequest(
-                offerUrl = Url(offer.value.trim()),
+                offerUrl = try { Url(offer.value.trim()) } catch (e: Exception) {
+                    throw IllegalArgumentException("Invalid credential offer URL", e)
+                },
                 offerJson = null,
                 keyId = selectedKeyId,
                 did = selectedDid,
             )
             is CredentialOfferInput.InlineJson -> WalletIssuanceOfferRequest(
                 offerUrl = null,
-                offerJson = Json.parseToJsonElement(offer.value).jsonObject,
+                offerJson = try { Json.parseToJsonElement(offer.value).jsonObject } catch (e: IllegalArgumentException) {
+                    throw IllegalArgumentException("Failed to parse inline credential offer", e)
+                },
                 keyId = selectedKeyId,
                 did = selectedDid,
             )

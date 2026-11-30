@@ -6,6 +6,8 @@ import id.walt.openid4vci.offers.CredentialOffer
 import id.waltid.openid4vci.wallet.metadata.AuthorizationServerIssuerMismatchException
 import id.waltid.openid4vci.wallet.metadata.IssuerMetadataResolver
 import id.waltid.openid4vci.wallet.metadata.ResolvedAuthorizationServerMetadata
+import io.ktor.client.plugins.ResponseException
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 
 internal data class ResolvedIssuanceGrant(
@@ -50,8 +52,13 @@ internal suspend fun IssuerMetadataResolver.resolveIssuanceGrant(
             return ResolvedIssuanceGrant(grant, resolution)
         }
     }
-    failures.values.firstOrNull()?.let { throw it }
-    error("No usable issuance grant is supported by the advertised authorization servers")
+    if (failures.isNotEmpty()) {
+        val primary = failures.values.firstOrNull { it !is ResponseException ||
+            it.response.status !in setOf(HttpStatusCode.NotFound, HttpStatusCode.Gone) } ?: failures.values.first()
+        failures.values.filter { it !== primary }.forEach(primary::addSuppressed)
+        throw primary
+    }
+    throw IllegalArgumentException("No usable issuance grant is supported by the advertised authorization servers")
 }
 
 internal fun grantServers(

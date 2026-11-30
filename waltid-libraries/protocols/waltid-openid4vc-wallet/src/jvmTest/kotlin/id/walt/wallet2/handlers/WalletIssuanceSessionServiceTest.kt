@@ -182,7 +182,7 @@ class WalletIssuanceSessionServiceTest {
             }
             for (offer in listOf(JsonObject(base - "grants"), JsonObject(base + ("grants" to JsonObject(emptyMap()))))) {
                 if (browser) assertEquals(WalletIssuanceGrant.AUTHORIZATION_CODE, service.start(template.copy(offerJson = offer)).offer.grant)
-                else assertFailsWith<IllegalStateException> { service.start(template.copy(offerJson = offer)) }
+                else assertFailsWith<IllegalArgumentException> { service.start(template.copy(offerJson = offer)) }
             }
         }
     }
@@ -249,7 +249,7 @@ class WalletIssuanceSessionServiceTest {
                 else -> error("Only discovery is expected")
             }
         }
-        assertFailsWith<IllegalStateException> { sessions.start(preAuthorizedRequest()) }
+        assertFailsWith<IllegalArgumentException> { sessions.start(preAuthorizedRequest()) }
     }
 
     @Test
@@ -2667,6 +2667,36 @@ class WalletIssuanceSessionServiceTest {
         val retryable = legacy.copy(canRetryOffer = true)
         assertTrue(retryable.copy(message = "Correct the code").canRetryOffer)
         assertEquals(retryable, Json.decodeFromString<WalletIssuanceError>(Json.encodeToString(retryable)))
+    }
+
+    @Test
+    fun offerDiscoveryPreservesTheFirstSubstantiveServerFailureOrReportsUnsupportedGrants() = runTest {
+        val servers = listOf("https://missing.example", "https://offline.example", "https://readable.example")
+        val advertised = Json.parseToJsonElement(issuerMetadata(proofRequired = false)).jsonObject +
+            ("authorization_servers" to buildJsonArray { servers.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+        var allReadable = false
+        val contacts = mutableListOf<String>()
+        val resolver = service { request ->
+            if (request.url.toString() == ISSUER_METADATA) return@service jsonResponse(JsonObject(advertised).toString())
+            val server = "https://${request.url.host}"
+            contacts += server
+            when {
+                !allReadable && server == servers[0] -> jsonResponse("private refusal", HttpStatusCode.NotFound)
+                !allReadable && server == servers[1] -> throw IOException("private transport diagnostic")
+                else -> jsonResponse(authorizationServerMetadata().replace(ISSUER, server))
+            }
+        }
+        val unavailable = assertFailsWith<IOException> { resolver.start(preAuthorizedRequest()) }
+        assertTrue(unavailable.suppressedExceptions.any { it is io.ktor.client.plugins.ResponseException &&
+            it.response.status == HttpStatusCode.NotFound })
+        assertFalse(unavailable.message.orEmpty().contains("private"))
+        assertEquals(listOf(servers[0], servers[0], servers[1], servers[1], servers[2]), contacts)
+
+        allReadable = true
+        contacts.clear()
+        val unsupported = assertFailsWith<IllegalArgumentException> { resolver.start(preAuthorizedRequest()) }
+        assertEquals("No usable issuance grant is supported by the advertised authorization servers", unsupported.message)
+        assertEquals(servers, contacts)
     }
 
     @Test

@@ -78,7 +78,11 @@ public enum class WalletFailure(
             is CryptoArgumentException, is CryptoStateException -> crypto
             is HttpRequestTimeoutException, is SocketTimeoutException, is ConnectTimeoutException -> timeout
             is ResponseException -> remoteResponse
-            is IOException -> network
+            is IOException -> when (val cause = error.cause) {
+                is HttpRequestTimeoutException, is SocketTimeoutException, is ConnectTimeoutException,
+                is BlockedAddressException, is DataFetchingException -> classify(cause)
+                else -> network
+            }
             is DataFetchingException -> when (val cause = error.cause) {
                 is IOException, is HttpRequestTimeoutException, is ResponseException -> classify(cause)
                 is BlockedAddressException, is IllegalArgumentException -> invalidInput
