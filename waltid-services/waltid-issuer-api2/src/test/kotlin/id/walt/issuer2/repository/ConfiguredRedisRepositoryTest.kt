@@ -60,6 +60,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Instant
 import kotlin.time.Duration
 import kotlinx.serialization.json.Json
@@ -365,6 +366,23 @@ class ConfiguredRedisRepositoryTest {
             }
             assertEquals(emptyMap(), complete.credentialStatusIssuance!!.operations)
         } finally { repository.remove(original.sessionId) }
+    }
+
+    @Test
+    fun redisWritesRetainTheFullFractionalLifetime() {
+        JedisPooled(redisContainer.host, redisContainer.firstMappedPort).use { redis ->
+            val namespace = "fractional-ttl-${java.util.UUID.randomUUID()}"
+            val ttl = 60_990_500.microseconds
+            val persistence = id.walt.commons.persistence.RedisPersistence<String>(namespace, ttl, { it }, { it }, redis)
+            // A key written later with the same rounded-up TTL must expire at least this late.
+            redis.psetex("$namespace:reference", 60_991L, "reference")
+            val earliestExpiry = redis.pexpireTime("$namespace:reference")
+            persistence["default"] = "value"
+            persistence.set("explicit", "value", ttl)
+            for (id in listOf("default", "explicit")) {
+                kotlin.test.assertTrue(redis.pexpireTime("$namespace:$id") >= earliestExpiry)
+            }
+        }
     }
 
     @Test
