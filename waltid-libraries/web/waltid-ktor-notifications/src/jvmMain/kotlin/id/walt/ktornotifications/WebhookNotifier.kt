@@ -29,7 +29,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import java.nio.file.Path
@@ -153,7 +152,7 @@ internal class WebhookDeliveryQueue(
 ) {
     private val wakeUp = Channel<Unit>(Channel.CONFLATED)
     private val claimMutex = Mutex()
-    private val deliveryPermits = Semaphore(maxConcurrentDeliveries)
+    private val activeDeliveryIds = mutableSetOf<String>()
     private val enqueueSequence = AtomicLong(clock() * 1_000)
     private var worker: Job? = null
 
@@ -227,18 +226,21 @@ internal class WebhookDeliveryQueue(
     }
 
     private suspend fun dispatchDue(dispatchScope: CoroutineScope, limit: Int): Int = claimMutex.withLock {
-        // Serialize claiming and reserving slots. Completed children can only increase available capacity.
-        val freeSlots = minOf(limit, deliveryPermits.availablePermits)
+        // The claim mutex serializes additions. Completed children may free slots during the claim.
+        val excluded = synchronized(activeDeliveryIds) { activeDeliveryIds.toSet() }
+        val freeSlots = minOf(limit, maxConcurrentDeliveries - excluded.size)
         if (freeSlots == 0) return@withLock 0
 
         val now = clock()
-        val claims = store.claimDue(
-            nowEpochMilliseconds = now,
-            leaseUntilEpochMilliseconds = now + DELIVERY_LEASE_MILLISECONDS,
-            limit = freeSlots,
-        )
+        val leaseUntil = now + DELIVERY_LEASE_MILLISECONDS
+        val claims = when {
+            excluded.isEmpty() -> store.claimDue(now, leaseUntil, freeSlots)
+            store is WebhookDeliveryStoreWithExclusions -> store.claimDue(now, leaseUntil, freeSlots, excluded)
+            else -> return@withLock 0
+        }
         for (claim in claims) {
-            check(deliveryPermits.tryAcquire())
+            val deliveryId = claim.delivery.deliveryId
+            synchronized(activeDeliveryIds) { check(activeDeliveryIds.add(deliveryId)) }
             dispatchScope.launch {
                 try {
                     store.dispatch(claim) { process(claim) }
@@ -246,11 +248,11 @@ internal class WebhookDeliveryQueue(
                     throw ex
                 } catch (ex: Exception) {
                     log.error(ex) {
-                        "Webhook delivery worker could not process claim (deliveryId=${claim.delivery.deliveryId})"
+                        "Webhook delivery worker could not process claim (deliveryId=$deliveryId)"
                     }
                 }
             }.invokeOnCompletion {
-                deliveryPermits.release()
+                synchronized(activeDeliveryIds) { activeDeliveryIds.remove(deliveryId) }
                 wakeUp.trySend(Unit)
             }
         }

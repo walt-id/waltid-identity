@@ -307,6 +307,53 @@ class WebhookDeliveryQueueTest {
     }
 
     @Test
+    fun `worker claims other due work when its own active lease expires`() = runTest {
+        var now = 1_000L
+        val started = Channel<String>(Channel.UNLIMITED)
+        val releaseSlow = CompletableDeferred<Unit>()
+        val store = FileWebhookDeliveryStore(temporaryDirectory())
+        val transport = object : WebhookTransport {
+            override suspend fun deliver(
+                delivery: WebhookDelivery,
+                attempt: Int,
+                timestampEpochSeconds: Long,
+            ): WebhookAttemptResult {
+                started.send(delivery.deliveryId)
+                if (delivery.event == "slow") releaseSlow.await()
+                return WebhookAttemptResult(statusCode = 200)
+            }
+        }
+        val queue = WebhookDeliveryQueue(
+            store = store,
+            transport = transport,
+            clock = { now },
+            maxConcurrentDeliveries = 2,
+            scope = backgroundScope,
+        )
+        val slow = queue.enqueue(update("slow"), webhook())
+        queue.start()
+        try {
+            testScheduler.runCurrent()
+            assertEquals(slow, started.tryReceive().getOrNull())
+            val active = assertNotNull(store.pending(slow))
+            now = assertNotNull(active.leaseUntilEpochMilliseconds)
+
+            val fast = queue.enqueue(update("fast").copy(target = "session-2"), webhook())
+            testScheduler.runCurrent()
+            assertEquals(fast, started.tryReceive().getOrNull())
+            assertTrue(started.tryReceive().isFailure)
+            assertEquals(active.leaseId, assertNotNull(store.pending(slow)).leaseId)
+            assertNull(store.pending(fast))
+
+            releaseSlow.complete(Unit)
+            testScheduler.runCurrent()
+            assertNull(store.pending(slow))
+        } finally {
+            queue.stop()
+        }
+    }
+
+    @Test
     fun `slow receivers are processed with bounded concurrency`() = runTest {
         val started = Channel<Unit>(Channel.UNLIMITED)
         val release = CompletableDeferred<Unit>()
