@@ -2,6 +2,8 @@
 
 package id.walt.issuer2.openid4vci
 
+import id.walt.commons.config.ConfigManager
+import id.walt.commons.config.list.WebConfig
 import id.walt.commons.persistence.InMemoryPersistence
 import id.walt.crypto.keys.KeyManager
 import id.walt.crypto.keys.KeySerialization
@@ -9,6 +11,7 @@ import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.crypto2.keys.KeyId
+import id.walt.crypto2.keys.Key
 import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.migration.v1.V1KeyMigration
 import id.walt.crypto2.serialization.StoredKeyCodec
@@ -16,6 +19,7 @@ import id.walt.issuer2.application.openid4vci.OpenId4VciModule
 import id.walt.issuer2.config.*
 import id.walt.issuer2.controller.Issuer2RouteSurface
 import id.walt.issuer2.controller.OpenId4VciController
+import id.walt.issuer2.controller.openapi.OpenId4VciRoutesDocs
 import id.walt.issuer2.domain.IssuanceRequest
 import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.notifications.IssuanceNotificationService
@@ -47,6 +51,8 @@ import id.walt.openid4vci.pkce.Pkce
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.repository.preauthorized.InMemoryPreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
@@ -95,7 +101,7 @@ class Issuer2AttestationChallengeTest {
     fun `PKCE token exchange is enforced by the provider through HTTP`() = testApplication {
         val fixture = fixture(enabled = false)
         val client = install(fixture)
-        val verifier = id.walt.issuer2.controller.openapi.OpenId4VciRoutesDocs.PKCE_VERIFIER_EXAMPLE
+        val verifier = OpenId4VciRoutesDocs.PKCE_VERIFIER_EXAMPLE
         val cases = listOf(
             listOf(verifier) to null,
             null to "invalid_request",
@@ -160,7 +166,7 @@ class Issuer2AttestationChallengeTest {
             assertEquals("PKCE code_challenge is required", par.body<JsonObject>().string("error_description"))
         }
 
-        val verifier = id.walt.issuer2.controller.openapi.OpenId4VciRoutesDocs.PKCE_VERIFIER_EXAMPLE
+        val verifier = OpenId4VciRoutesDocs.PKCE_VERIFIER_EXAMPLE
         val code = fixture.authorizationCode(verifier)
         val token = client.token(fixture, Parameters.build {
             append("grant_type", "authorization_code"); append("client_id", "wallet")
@@ -473,6 +479,11 @@ class Issuer2AttestationChallengeTest {
         surfaces: Set<Issuer2RouteSurface> = Issuer2RouteSurface.all,
         challengeService: AttestationChallengeService? = fixture.module.attestationChallengeService,
     ): HttpClient {
+        if (ConfigManager.registeredConfigurations.none { it.id == "web" }) {
+            ConfigManager.registerConfig("web", WebConfig::class)
+        }
+        ConfigManager.preloadConfig("web", WebConfig(corsAllowedOrigins = listOf("https://wallet.example")))
+        ConfigManager.loadConfig(ConfigManager.ConfigData("web", WebConfig::class), emptyArray()).getOrThrow()
         application {
             configureMonitoring()
             configureHTTP()
@@ -487,13 +498,13 @@ class Issuer2AttestationChallengeTest {
         val config: Issuer2ServiceConfig,
         val tokenKey: JWKKey,
         val material: Issuer2ClientAttestationTestMaterial,
-        val instanceKey: id.walt.crypto2.keys.Key,
+        val instanceKey: Key,
     ) {
         val issuer = config.openId4VciBaseUrl()
         var codeConsumptions = 0
         private val codeStore = InMemoryAuthorizationCodeRepository()
-        val codes = object : id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository by codeStore {
-            override suspend fun consume(code: String): id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord? {
+        val codes = object : AuthorizationCodeRepository by codeStore {
+            override suspend fun consume(code: String): AuthorizationCodeRecord? {
                 codeConsumptions++
                 return codeStore.consume(code)
             }
