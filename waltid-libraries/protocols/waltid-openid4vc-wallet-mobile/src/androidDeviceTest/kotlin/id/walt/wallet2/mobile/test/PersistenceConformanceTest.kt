@@ -86,11 +86,16 @@ class PersistenceConformanceTest {
         try {
             val seed = HostCredentialStore(HostRecords(connection))
             val credential = CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2).second
-            for (id in listOf("a", "b")) seed.addCredential(StoredCredential(id, credential))
+            for (id in listOf("a", "b", "c")) seed.addCredential(StoredCredential(id, credential))
             val reads = mutableListOf<List<WalletRecordKey>>()
+            var removeBeforeRead: String? = null
             val reader = object : HostWalletConnection by connection {
                 override suspend fun read(keys: List<WalletRecordKey>): List<WalletRecord> {
                     reads += keys
+                    removeBeforeRead?.let { id ->
+                        removeBeforeRead = null
+                        seed.removeCredential(id)
+                    }
                     return connection.read(keys)
                 }
                 override suspend fun commit(conditions: List<WalletRecordCondition>, changes: List<WalletRecordChange>): Boolean =
@@ -102,6 +107,8 @@ class PersistenceConformanceTest {
                 WalletRecordKey("credentials", "a"), WalletRecordKey("credential-status", "a"),
                 WalletRecordKey("credentials", "b"), WalletRecordKey("credential-status", "b"),
             ), reads.single().toSet())
+            removeBeforeRead = "b"
+            assertEquals(listOf("a", "c"), HostCredentialStore(HostRecords(reader)).statusPage(null, 2).map { it.id })
         } finally {
             try { connection.reserveErasure(); connection.erase() } finally { connection.close() }
         }

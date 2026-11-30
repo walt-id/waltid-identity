@@ -172,6 +172,7 @@ kotlin {
                 }
                 kotlin.srcDir("src/recoveryTest/kotlin")
                 dependencies {
+                    implementation(project(":waltid-libraries:credentials:waltid-digital-credentials-examples"))
                     implementation(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-recovery-blockstore"))
                     implementation(kotlin("test"))
                     implementation(project(":waltid-libraries:protocols:waltid-mobile-test-utils"))

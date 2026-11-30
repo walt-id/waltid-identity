@@ -35,7 +35,7 @@ private fun DigitalCredential.original(): String =
     (this as? SelectivelyDisclosableVerifiableCredential)?.signedWithDisclosures?.takeIf { it.isNotBlank() }
         ?: signed?.takeIf { it.isNotBlank() } ?: credentialData.toString()
 
-/** Credential and evidence writes participate in the same wallet transaction as history and receipts. */
+/** Credential and evidence writes participate in the same wallet transaction as history and selected import items. */
 internal class HostCredentialStore(private val records: HostRecords) : WalletCredentialStore, CredentialStatusInventory {
     private fun credential(id: String) = WalletRecordKey("credentials", id)
     private fun status(id: String) = WalletRecordKey("credential-status", id)
@@ -79,7 +79,17 @@ internal class HostCredentialStore(private val records: HostRecords) : WalletCre
 
     override suspend fun statusPage(afterId: String?, limit: Int): List<CredentialStatusInput> {
         require(limit in 1..1001)
-        return statusInputs(records.page("credentials", afterId, limit).map { it.first })
+        return buildList {
+            var cursor = afterId
+            while (size < limit) {
+                val remaining = limit - size
+                val ids = records.page("credentials", cursor, remaining).map { it.first }
+                addAll(statusInputs(ids))
+                if (ids.size < remaining) break
+                // An independent handle can delete a row between the page and its evidence snapshot.
+                cursor = ids.last()
+            }
+        }
     }
 
     private suspend fun statusInputs(ids: List<String>): List<CredentialStatusInput> {
