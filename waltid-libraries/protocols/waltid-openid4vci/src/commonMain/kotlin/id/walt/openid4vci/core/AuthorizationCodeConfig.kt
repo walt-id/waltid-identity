@@ -24,7 +24,7 @@ class AuthorizationCodeConfig(
     }
 
     companion object {
-        const val DEFAULT_LIFETIME_SECONDS = 60L
+        const val DEFAULT_LIFETIME_SECONDS = 300L
         const val MAX_LIFETIME_SECONDS = 600L
 
         fun requireValidLifetime(seconds: Long) {

@@ -732,7 +732,7 @@ should be replaced with offers selecting the intended profile after a policy cha
 
 Omit `authorizationCodeLifetimeSeconds` from `issuer-service.conf` to use the default.
 For a shorter lifetime, set e.g. `authorizationCodeLifetimeSeconds = 30` and restart the service.
-The default is 60 seconds. Valid values are 1 through 600. HAIP and FAPI 2.0 deployments must use 60 seconds or less.
+The default is 300 seconds. Valid values are 1 through 600. For HAIP and FAPI 2.0 deployments, explicitly set `authorizationCodeLifetimeSeconds` to 60 or less.
 At the deadline, the token endpoint returns HTTP 400
 `invalid_grant` and the wallet must start a fresh authorization. Shortening the lifetime
 also limits outstanding codes. Increasing it preserves their original expiry.

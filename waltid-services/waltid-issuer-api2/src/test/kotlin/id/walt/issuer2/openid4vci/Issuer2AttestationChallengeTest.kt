@@ -43,6 +43,7 @@ import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeIssueRequest
 import id.walt.openid4vci.proofs.CredentialNonceBinding
 import id.walt.openid4vci.proofs.CredentialNonceValidationResult
+import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.pkce.Pkce
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
@@ -480,7 +481,7 @@ class Issuer2AttestationChallengeTest {
         tokenKey: JWKKey? = null,
         storedKey: String? = null,
         requirePkce: Boolean = false,
-        codeLifetimeSeconds: Long = 60,
+        codeLifetimeSeconds: Long = AuthorizationCodeConfig.DEFAULT_LIFETIME_SECONDS,
     ): Fixture {
         val resolvedTokenKey = tokenKey ?: JWKKey.generate(KeyType.secp256r1)
         val material = createIssuer2ClientAttestationTestMaterial()

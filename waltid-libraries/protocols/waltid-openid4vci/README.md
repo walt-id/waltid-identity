@@ -299,7 +299,7 @@ Persist the entire authorization-code record, including `issuedAt`, `expiresAt`,
 PKCE binding. Implement `AuthorizationCodeRepository.consume(code)` as an atomic removal that
 returns the record once. The token handler checks expiry even if the store still has the record.
 
-Authorization codes default to 60 seconds. To configure a custom lifetime per issuer,
+Authorization codes default to 300 seconds. To configure a custom lifetime per issuer,
 supply the lifetime in seconds when building the provider.
 
 ```kotlin

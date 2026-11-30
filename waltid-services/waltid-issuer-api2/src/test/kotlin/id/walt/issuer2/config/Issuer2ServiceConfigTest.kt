@@ -58,7 +58,7 @@ class Issuer2ServiceConfigTest {
 
         assertNull(config.clientAuthenticationConfig)
         assertFalse(config.requirePkce)
-        assertEquals(60L, config.authorizationCodeLifetimeSeconds)
+        assertEquals(300L, config.authorizationCodeLifetimeSeconds)
         assertNull(config.signedMetadata)
         assertNull(config.clientAttestationConfig())
         assertEquals(false, config.supportsPreAuthAnonymous())

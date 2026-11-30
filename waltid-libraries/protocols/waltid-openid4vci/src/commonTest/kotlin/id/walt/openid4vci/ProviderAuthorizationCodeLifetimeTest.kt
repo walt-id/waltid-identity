@@ -94,16 +94,27 @@ class ProviderAuthorizationCodeLifetimeTest {
         val at = provider.authorize()
         val after = provider.authorize()
         assertEquals(start, records.getValue(before).issuedAt)
-        assertEquals(start + 60.seconds, records.getValue(before).expiresAt)
+        assertEquals(start + 300.seconds, records.getValue(before).expiresAt)
 
+        now = start + 299_999.milliseconds
+        assertIs<AccessTokenResponseResult.Success>(provider.redeem(before))
+        now = start + 300.seconds
+        provider.assertInvalidGrant(at)
+        now = start + 302.seconds
+        provider.assertInvalidGrant(after)
+        assertNotNull(assertIs<AccessTokenResponseResult.Success>(provider.redeem(provider.authorize())).response.refreshToken)
+        assertEquals(2 to 2, accessTokens to refreshTokens)
+    }
+
+    @Test
+    fun configuredHaipLifetimeExpiresAtSixtySeconds() = runTest {
+        val provider = provider(AuthorizationCodeConfig(clock) { 60 })
+        val before = provider.authorize()
+        val at = provider.authorize()
         now = start + 59_999.milliseconds
         assertIs<AccessTokenResponseResult.Success>(provider.redeem(before))
         now = start + 60.seconds
         provider.assertInvalidGrant(at)
-        now = start + 62.seconds
-        provider.assertInvalidGrant(after)
-        assertNotNull(assertIs<AccessTokenResponseResult.Success>(provider.redeem(provider.authorize())).response.refreshToken)
-        assertEquals(2 to 2, accessTokens to refreshTokens)
     }
 
     @Test
