@@ -1,6 +1,5 @@
 package id.walt.wallet2.mobile.digitalcredentials
 
-import id.walt.mdoc.readertrust.ReaderTrustDecision
 import id.walt.wallet2.mobile.presentation.PresentationCredentialOption
 import id.walt.wallet2.mobile.presentation.PresentationCredentialSelection
 
@@ -30,15 +29,23 @@ public data class AnnexCDocumentRequest(
  * @property parsedRequest Parsed request supplied before consent.
  * @property verifiedOrigin Authenticated requesting origin.
  * @property selectedRegistryEntryIds Entries selected by the platform matcher.
- * @property deviceRequestBase64Url Raw DeviceRequest, when the platform exposes it.
- * @property encryptionInfoBase64Url Raw Annex C encryption information, when available.
+ * @property rawRequest Both wire values, once the platform makes them available.
  */
 public data class AnnexCRequest(
     public val parsedRequest: AnnexCParsedRequest,
     public val verifiedOrigin: String,
     public val selectedRegistryEntryIds: List<String> = emptyList(),
-    public val deviceRequestBase64Url: String? = null,
-    public val encryptionInfoBase64Url: String? = null,
+    public val rawRequest: AnnexCRawRequest? = null,
+)
+
+/**
+ * Raw Annex C inputs bound to the same request.
+ * @property deviceRequestBase64Url Base64url-encoded DeviceRequest.
+ * @property encryptionInfoBase64Url Base64url-encoded encryption information for this request.
+ */
+public data class AnnexCRawRequest(
+    public val deviceRequestBase64Url: String,
+    public val encryptionInfoBase64Url: String,
 )
 
 /**
@@ -49,8 +56,6 @@ public data class AnnexCRequest(
  * @property parsedRequest Parsed mdoc request.
  * @property credentialOptions Matching wallet credentials.
  * @property readerAuthentication Whether and how the reader authenticated the request.
- * @property readerTrust Trust policy decision for the authenticated reader; present only when
- * [readerAuthentication] is [DigitalCredentialReaderAuthentication.VERIFIED].
  */
 public data class AnnexCPreview(
     public val requestId: String,
@@ -58,8 +63,13 @@ public data class AnnexCPreview(
     public val parsedRequest: AnnexCParsedRequest,
     public val credentialOptions: List<PresentationCredentialOption>,
     public val readerAuthentication: DigitalCredentialReaderAuthentication,
-    public val readerTrust: ReaderTrustDecision?,
-)
+) {
+    init {
+        require(readerAuthentication != DigitalCredentialReaderAuthentication.NotApplicable) {
+            "Annex C requests participate in reader authentication"
+        }
+    }
+}
 
 /**
  * Raw post-consent Annex C data required to sign and encrypt a response.

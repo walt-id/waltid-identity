@@ -3,7 +3,8 @@ package id.walt.wallet2.mobile.swiftinterop
 import id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter
 import id.walt.wallet2.mobile.WalletConfiguration
 import id.walt.wallet2.mobile.WalletEvent
-import id.walt.wallet2.mobile.WalletFactory
+import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.open
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -15,7 +16,7 @@ public class WalletSdkBridgeFactory private constructor(
 ) {
     /** Opens the platform wallet with the optional app-owned NFC host adapter. */
     public constructor(nfcHostPlatformAdapter: NfcHostPlatformAdapter? = null) : this({ config ->
-        val wallet = WalletFactory(nfcHostPlatformAdapter).open(config)
+        val wallet = Wallet.open(config, nfcHostPlatformAdapter)
         WalletSdkBridgeDependencies(DefaultWalletSdkBridgeOperations(wallet), wallet.events)
     })
 

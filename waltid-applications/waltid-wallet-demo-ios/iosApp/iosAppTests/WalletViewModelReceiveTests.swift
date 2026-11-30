@@ -198,7 +198,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
         model.handleDeepLink(url)
         model.prepareExternalFlow()
         try await waitUntil { model.presentationPreview != nil && !model.isLoading && model.paymentReview.canConfirm }
-        model.submitPresentation(reviewedStatus: model.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
+        model.submitPresentation()
         XCTAssertTrue(model.isLoading, "The assertion must exercise an active submission")
         XCTAssertFalse(model.closeExternalFlow())
         model.handleDeepLink(URL(string: "openid-credential-offer://replacement")!)
@@ -668,9 +668,18 @@ final class WalletViewModelReceiveTests: XCTestCase {
         XCTAssertTrue(viewModel.acceptOfferEnabled)
     }
 
-    func testAuthorizationCodeOfferOpensIssuerSignInContinuation() async throws {
+    func testConcurrentFirstUseOpensOneWalletAndReleasesItsStorageOnErase() async throws {
+        let client = SDKWalletClient(configuration: .success(.init(walletID: UUID().uuidString)))
+        async let first = client.credentials()
+        async let second = client.credentials()
+        _ = try await (first, second)
+        try await client.deleteLocalData()
+    }
+
+    func testAuthorizationCodeOfferResumesAfterColdReturnAndUnlock() async throws {
         let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode)
-        let viewModel = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
+        let walletID = UUID().uuidString
+        let viewModel = WalletViewModel(walletID: walletID, walletClient: client, identityDocumentRegistrationUpdate: {})
         viewModel.unlockForTests()
         try await waitUntil { viewModel.isReady }
 
@@ -684,6 +693,19 @@ final class WalletViewModelReceiveTests: XCTestCase {
         XCTAssertEqual(viewModel.authorizationRequestURL, URL(string: "https://issuer.example/authorize"))
         let issuanceContinuationCalls = await client.issuanceContinuationCalls
         XCTAssertEqual(issuanceContinuationCalls, 0)
+
+        let callback = try XCTUnwrap(URL(string: "openid://callback?code=code&state=expected"))
+        let reopened = WalletViewModel(walletID: walletID, walletClient: client, identityDocumentRegistrationUpdate: {})
+        reopened.handleDeepLink(callback)
+        XCTAssertNil(reopened.externalFlow)
+        let callsBeforeUnlock = await client.issuanceContinuationCalls
+        XCTAssertEqual(callsBeforeUnlock, 0)
+        reopened.unlockForTests()
+        try await waitUntil { reopened.receiveCompleted }
+        let starts = await client.issuanceStartCalls
+        XCTAssertEqual(starts, 1)
+        reopened.handleDeepLink(callback)
+        XCTAssertEqual(reopened.externalFlow, .unavailableCallback(callback))
     }
 
     func testStaleIssuanceStartCannotOverwriteIncomingDeepLink() async throws {
@@ -729,7 +751,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
         XCTAssertEqual(viewModel.offerUrl, "")
         XCTAssertEqual(viewModel.txCode, "")
         XCTAssertNil(viewModel.offerPreview)
-        XCTAssertNil(viewModel.presentationReview)
+        XCTAssertNil(viewModel.presentationPreviewResult)
         XCTAssertTrue(viewModel.selectedPresentationCredentialOptions.isEmpty)
         XCTAssertTrue(viewModel.selectedPresentationDisclosureOptions.isEmpty)
         XCTAssertTrue(viewModel.lastReceivedCredentialIDs.isEmpty)
@@ -831,8 +853,8 @@ final class WalletViewModelReceiveTests: XCTestCase {
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationPreview != nil && viewModel.paymentReview.canConfirm }
 
-        viewModel.submitPresentation(reviewedStatus: viewModel.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
-        viewModel.submitPresentation(reviewedStatus: viewModel.credentialStatuses.mapValues { $0.presentation.advisoryRevision })
+        viewModel.submitPresentation()
+        viewModel.submitPresentation()
         viewModel.rejectPresentation()
         try await waitUntilAsync { await client.presentationSubmitCalls == 1 }
 
@@ -1418,20 +1440,11 @@ private actor TransactionCodeWalletClient: WalletClient {
         )
     }
 
-    func preparePaymentConsent(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
-    ) async throws -> PaymentConsent? { nil }
+    func reviewPresentation(_ handle: PresentationPreviewHandle, selection: PresentationSelection, did: String?) async throws -> DemoPresentationReview {
+        DemoPresentationReview(claims: nil, statuses: [], payment: nil) { try await self.submit() }
+    }
 
-    func submitPresentation(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?,
-        paymentConsentRevision: String?
-    ) async throws -> PresentationResult {
+    private func submit() async throws -> PresentationResult {
         presentationSubmitCalls += 1
         if presentationActionDelayNanoseconds > 0 {
             try? await Task.sleep(nanoseconds: presentationActionDelayNanoseconds)

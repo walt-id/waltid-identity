@@ -41,14 +41,6 @@ import kotlinx.coroutines.flow.Flow
 internal class DefaultWalletSdkBridgeOperations(
     private val wallet: Wallet,
 ) : WalletSdkBridgeOperations {
-    override suspend fun attachKeyAttestationProviderResolver(resolver: WalletBridgeKeyAttestationProviderResolver) {
-        wallet.attachKeyAttestationProviderResolver(resolver.toKeyAttestationProviderResolver())
-    }
-
-    override suspend fun attachKeyAttestationProvider(provider: WalletBridgeKeyAttestationProvider) {
-        wallet.attachKeyAttestationProvider(provider.toKeyAttestationProvider())
-    }
-
     override suspend fun proximityPresentationCapabilities(
         configuration: ProximityConfiguration,
     ): ProximityCapabilities = wallet.proximityPresentationCapabilities(configuration)

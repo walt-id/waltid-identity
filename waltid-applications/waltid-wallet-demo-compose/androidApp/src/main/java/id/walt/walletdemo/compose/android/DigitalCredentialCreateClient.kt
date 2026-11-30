@@ -28,6 +28,7 @@ internal interface DigitalCredentialCreateClient {
     suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>): WalletDemoIssuanceOutcome
     suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>): Authorization
     suspend fun completeAuthorization(id: IssuanceAuthorizationId, callback: String): WalletDemoIssuanceOutcome
+    suspend fun close()
     suspend fun cancel(id: String)
     suspend fun resume(id: String): WalletDemoIssuanceOutcome
     suspend fun credential(id: String): WalletDemoCredential?
@@ -69,6 +70,10 @@ internal class WalletDigitalCredentialCreateClient(
             .let { pending -> DigitalCredentialCreateClient.Authorization(pending.id, pending.request) }
     override suspend fun completeAuthorization(id: IssuanceAuthorizationId, callback: String) =
         wallet().completeAuthorization(id, callback).toDemoIssuanceOutcome()
+    override suspend fun close() {
+        wallet?.close()
+        wallet = null
+    }
     override suspend fun cancel(id: String) { wallet().cancelIssuance(IssuanceSessionId(id)) }
     override suspend fun resume(id: String) = wallet().resumeDeferredIssuance(DeferredIssuanceId(id)).toDemoIssuanceOutcome()
     override suspend fun credentials() = wallet().credentials().map { it.toDemoCredential() }

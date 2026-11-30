@@ -56,4 +56,5 @@ internal class WalletStoreOwner(private val reference: Any, private val hostIden
         reference === other.reference || hostIdentity != null && hostIdentity == other.hostIdentity
 }
 
-internal class WalletStorageInUseException(message: String) : IllegalStateException(message)
+/** Storage is busy. Wait for active work or close overlapping handles, then retry. */
+public class WalletStorageInUseException internal constructor(message: String) : IllegalStateException(message)

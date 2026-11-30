@@ -42,6 +42,7 @@
 		A1000004AAAA000100000004 /* PresentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000004AAAA000000000004 /* PresentView.swift */; };
 		A1000006AAAA000100000006 /* StatusBannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000006AAAA000000000006 /* StatusBannerView.swift */; };
 		A1000420AAAA000100000020 /* WalletClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000420AAAA000000000020 /* WalletClient.swift */; };
+		B7301865AAAA000100000020 /* DemoPresentationReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7301865AAAA000000000020 /* DemoPresentationReview.swift */; };
 		A1000421AAAA000100000021 /* MockWalletClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000421AAAA000000000021 /* MockWalletClient.swift */; };
 		A1753000AAAA000100000021 /* MockAnnexCScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1753000AAAA000000000021 /* MockAnnexCScene.swift */; };
 		A1000422AAAA000100000022 /* CredentialsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000422AAAA000000000022 /* CredentialsTabView.swift */; };
@@ -218,6 +219,7 @@
 		A1000004AAAA000000000004 /* PresentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresentView.swift; sourceTree = "<group>"; };
 		A1000006AAAA000000000006 /* StatusBannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBannerView.swift; sourceTree = "<group>"; };
 		A1000420AAAA000000000020 /* WalletClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletClient.swift; sourceTree = "<group>"; };
+		B7301865AAAA000000000020 /* DemoPresentationReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DemoPresentationReview.swift; path = Presentation/DemoPresentationReview.swift; sourceTree = "<group>"; };
 		A1000421AAAA000000000021 /* MockWalletClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockWalletClient.swift; sourceTree = "<group>"; };
 		A1753000AAAA000000000021 /* MockAnnexCScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockAnnexCScene.swift; sourceTree = "<group>"; };
 		A1000422AAAA000000000022 /* CredentialsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialsTabView.swift; sourceTree = "<group>"; };
@@ -370,6 +372,7 @@
 				A1000463AAAA000000000063 /* DemoClientIdTrust.swift */,
 				A1000450AAAA000000000050 /* WalletSigningProtection.swift */,
 				A1000420AAAA000000000020 /* WalletClient.swift */,
+				B7301865AAAA000000000020 /* DemoPresentationReview.swift */,
 				A1000421AAAA000000000021 /* MockWalletClient.swift */,
 				A1753000AAAA000000000021 /* MockAnnexCScene.swift */,
 				A1000443AAAA000000000043 /* DemoPinStore.swift */,
@@ -824,6 +827,7 @@
 				A1000462AAAA000100000062 /* DemoReaderTrustSettings.swift in Sources */,
 				A1000463AAAA000100000063 /* DemoClientIdTrust.swift in Sources */,
 				A1000420AAAA000100000020 /* WalletClient.swift in Sources */,
+				B7301865AAAA000100000020 /* DemoPresentationReview.swift in Sources */,
 				A1000421AAAA000100000021 /* MockWalletClient.swift in Sources */,
 				A1753000AAAA000100000021 /* MockAnnexCScene.swift in Sources */,
 				A1000002AAAA000100000002 /* HomeView.swift in Sources */,
