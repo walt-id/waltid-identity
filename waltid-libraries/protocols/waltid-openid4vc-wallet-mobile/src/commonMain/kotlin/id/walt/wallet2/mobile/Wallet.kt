@@ -34,6 +34,7 @@ import id.walt.wallet2.handlers.WalletIssuanceSessionState
 import id.walt.wallet2.handlers.WalletIssuanceSessionStore
 import id.walt.wallet2.handlers.WalletPresentationHandler
 import id.walt.wallet2.handlers.WalletScaPresentationAuthorizer
+import id.walt.wallet2.handlers.IssuanceOfferState
 import id.walt.wallet2.issuance.CredentialReceiptTrust
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceEnrollment
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
@@ -196,12 +197,13 @@ public class Wallet internal constructor(
 
     /** Authenticates the complete document and creates a wallet-owned, single-use review. */
     public suspend fun previewMigrationImport(source: Source, passphrase: CharArray): MigrationImportReview =
-        lifecycle.use { migration.preview(source, passphrase) }
+        lifecycle.use { migration.preview(this, source, passphrase) }
 
-    /** Commits the selected local contents and queues issuer requests after consent. */
-    public suspend fun applyMigrationImport(review: MigrationImportReview, selection: MigrationImportSelection): MigrationRestore =
+    internal suspend fun discardMigrationReview(token: String) { migration.discard(token) }
+
+    internal suspend fun restoreMigration(review: MigrationImportReview, itemIds: Set<String>, restoreHistory: Boolean): MigrationRestore =
         lifecycle.use {
-            migration.apply(this, review, selection).also {
+            migration.apply(this, review, itemIds, restoreHistory).also {
                 wallet.notifyCredentialStatusInventoryChanged()
                 registration.afterMutation()
             }
@@ -219,8 +221,17 @@ public class Wallet internal constructor(
         lifecycle.use { migration.submitOffer(this, restoreId, itemId, offer) }
 
     internal suspend fun nextMigrationReissuance(id: String): MigrationReissuanceStep = lifecycle.use { migration.next(this, id) }
-    internal suspend fun migrationContinuation(sessionId: String): String? =
-        issuanceSessions.listIssuanceContinuations(sessionId).firstOrNull()?.id
+    internal suspend fun migrationIssuanceStep(sessionId: String): MigrationReissuanceStep? {
+        val state = issuanceSessions.offerState(sessionId)
+        if (state is IssuanceOfferState.AwaitingConsent)
+            return MigrationReissuanceStep.ReviewOffer(IssuanceSession.from(state.review, this))
+        val deferred = issuanceSessions.listIssuanceContinuations(sessionId).firstOrNull()
+        return when {
+            deferred != null -> MigrationReissuanceStep.ResumeDeferred(deferred.id)
+            state == IssuanceOfferState.InProgress -> MigrationReissuanceStep.AwaitingIssuance(sessionId)
+            else -> null
+        }
+    }
 
     internal suspend fun recoverMigration() { migrationStore?.recover() }
 
@@ -326,10 +337,7 @@ public class Wallet internal constructor(
 
     /** Cancels an active issuance session and discards its protocol continuation material. */
     public suspend fun cancelIssuance(sessionId: IssuanceSessionId): WalletIssuanceOutcome = lifecycle.use {
-        val wasAwaitingConsent = issuanceSessions.reviewOffer(sessionId.value) != null
-        issuanceSessions.cancel(sessionId.value).also {
-            if (wasAwaitingConsent && it is WalletIssuanceOutcome.Cancelled) migrationStore?.releaseUnaccepted(sessionId.value)
-        }
+        issuanceSessions.cancel(sessionId.value)
     }
 
     /** Recovers retained deferred handles after an interrupted flow or wallet recreation. */

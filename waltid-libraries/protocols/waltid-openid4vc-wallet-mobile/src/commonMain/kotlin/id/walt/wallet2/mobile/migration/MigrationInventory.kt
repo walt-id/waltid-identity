@@ -48,10 +48,12 @@ internal class MigrationInventory(profiles: List<MigrationCredentialProfile>) {
     suspend fun describe(record: StoredCredential): Entry {
         val verified = authenticate(record)
         val type = record.credentialType() ?: record.credential.format
-        val profile = verified?.profile
+        val profile = verified?.profile ?: authorities.keys.singleOrNull { candidate ->
+            candidate.credentialType == type && authorities.getValue(candidate).authenticatesOrigin(candidate.authority.credentialIssuer, record)
+        }
         if (profile == null) return Entry(MigrationItem(record.id, type, record.credential.issuer, MigrationAction.Unavailable), null)
         val reference = profile.descriptor(record.credential.format)
-        val value = record.originalValue()?.takeIf { transferable(record, profile) }?.let { PortableCredential(record.credential.format, it) }
+        val value = record.originalValue()?.takeIf { verified != null && transferable(record, profile) }?.let { PortableCredential(record.credential.format, it) }
         return Entry(MigrationItem(record.id, type, profile.issuerName,
             if (value != null) MigrationAction.RestoreFromFile else MigrationAction.RequestFromIssuer), reference, value)
     }
@@ -65,6 +67,11 @@ internal class MigrationInventory(profiles: List<MigrationCredentialProfile>) {
         val stored = StoredCredential("migration-" + migrationDigest(value.credential), parsed)
         val verified = authenticate(stored) ?: return null
         return verified.takeIf { stored.originalValue() == value.credential && transferable(stored, it.profile) }
+    }
+
+    suspend fun authenticatesIssuedCredential(record: StoredCredential, reference: CredentialInfo): Boolean {
+        val expected = issuerFor(reference) ?: return false
+        return authenticate(record)?.profile == expected
     }
 
     private suspend fun authenticate(stored: StoredCredential): Verified? {

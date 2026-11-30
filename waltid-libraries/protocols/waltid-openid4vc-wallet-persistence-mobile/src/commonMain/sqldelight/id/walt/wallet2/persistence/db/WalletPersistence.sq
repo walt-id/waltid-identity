@@ -195,11 +195,6 @@ CREATE TABLE wallet_active_identity (
     did TEXT NOT NULL
 );
 
-CREATE TABLE migration_restores (
-    id TEXT NOT NULL PRIMARY KEY,
-    history_count INTEGER NOT NULL
-);
-
 CREATE TABLE migration_history (
     id TEXT NOT NULL PRIMARY KEY,
     record TEXT NOT NULL,
@@ -266,20 +261,17 @@ DELETE FROM migration_history;
 markHistoryComplete:
 UPDATE migration_state SET history_partial = 0, revision = revision + 1 WHERE singleton = 1;
 
-migrationReceipt:
-SELECT history_count FROM migration_restores WHERE id = ?;
-
-putMigrationReceipt:
-INSERT OR REPLACE INTO migration_restores(id, history_count) VALUES (?, ?);
-
 migrationCredentialBudget:
-SELECT count(*), coalesce(sum(length(serialized_credential)), 0) FROM credentials;
+SELECT count(*), coalesce(sum(length(CAST(serialized_credential AS BLOB))), 0) FROM credentials;
 
 migrationHistoryBudget:
-SELECT count(*), coalesce(sum(length(record)), 0) FROM migration_history;
+SELECT count(*), coalesce(sum(length(CAST(record AS BLOB))), 0) FROM migration_history;
 
-migrationItems:
-SELECT * FROM migration_restore_items ORDER BY rowid;
+migrationItemsForDocument:
+SELECT * FROM migration_restore_items WHERE document_id = ? ORDER BY rowid;
+
+migrationItemsInState:
+SELECT * FROM migration_restore_items WHERE state = ? ORDER BY rowid;
 
 migrationSessionItem:
 SELECT * FROM migration_restore_items WHERE session_id = ?;
@@ -296,7 +288,7 @@ UPDATE migration_state SET visiting_item = :id WHERE singleton = 1;
 clearMigrationVisit:
 UPDATE migration_state SET visiting_item = NULL WHERE visiting_item = :id;
 
-releaseUnacceptedMigrationSession:
+releaseMigrationSession:
 UPDATE migration_restore_items SET session_id = NULL WHERE session_id = :sessionId AND state = 'Pending';
 
 linkMigrationSession:

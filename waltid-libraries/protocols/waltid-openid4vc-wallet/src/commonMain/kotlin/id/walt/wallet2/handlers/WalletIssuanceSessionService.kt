@@ -147,9 +147,22 @@ class WalletIssuanceSessionService(
     suspend fun reviewBatch(sessionId: String): WalletIssuanceBatchSession? = reviewOffer(sessionId)?.session
 
     /** Reopens the offer and evaluates client identification using this wallet's configured authentication. */
-    suspend fun reviewOffer(sessionId: String): WalletIssuanceOfferReview? {
-        val active = loadActive(sessionId) ?: return null
-        return mutex.withLock { active.takeIf { sessions[sessionId] === it && it.state == SessionState.AWAITING_ACCEPTANCE }?.toOfferReview(attestationAssembler != null) }
+    suspend fun reviewOffer(sessionId: String): WalletIssuanceOfferReview? =
+        (offerState(sessionId) as? IssuanceOfferState.AwaitingConsent)?.review
+
+    /** Distinguishes an ended session from a callback or a grant another runtime still owns. */
+    suspend fun offerState(sessionId: String): IssuanceOfferState {
+        val active = try {
+            loadActive(sessionId) ?: return IssuanceOfferState.Ended
+        } catch (failure: IssuanceStageException) {
+            if (failure.code == WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN) return IssuanceOfferState.InProgress
+            throw failure
+        }
+        return mutex.withLock {
+            if (sessions[sessionId] === active && active.state == SessionState.AWAITING_ACCEPTANCE)
+                IssuanceOfferState.AwaitingConsent(active.toOfferReview(attestationAssembler != null))
+            else IssuanceOfferState.InProgress
+        }
     }
 
     private suspend fun startSession(

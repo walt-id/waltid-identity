@@ -60,23 +60,27 @@ class WalletMigrationJourneyTest {
             return Buffer().also { MigrationDocument.write(json.toString().encodeToByteArray(), password, it) }
         }
         val item = event("first", "Completed")
-        val include = MigrationImportSelection(emptySet(), true)
         try {
-            val foreignReview = first.previewMigrationImport(document(item), password)
-            assertFailsWith<IllegalArgumentException> { second.applyMigrationImport(foreignReview, include) }
-            first.applyMigrationImport(foreignReview, MigrationImportSelection(emptySet(), false))
+            val historyReview = first.previewMigrationImport(document(item), password)
+            historyReview.restore(emptySet(), false)
             assertTrue(first.transactionHistory().isEmpty())
+            for (invalid in listOf(
+                JsonObject(item - "credentialDeletion"),
+                JsonObject(item + ("time" to JsonPrimitive("yesterday"))),
+                JsonObject(item + ("credentialDeletion" to buildJsonObject { put("credentialIdentifier", "urn:test") })),
+                JsonObject(item + ("otherTransaction" to buildJsonObject { put("description", "different event") })),
+            )) assertFailsWith<IllegalArgumentException> { first.previewMigrationImport(document(invalid), password) }
             val discarded = first.previewMigrationImport(document(item), password)
             val current = first.previewMigrationImport(document(item), password)
-            assertFailsWith<IllegalArgumentException> { first.applyMigrationImport(discarded, include) }
-            first.applyMigrationImport(current, include)
+            assertFailsWith<IllegalArgumentException> { discarded.restore(emptySet(), true) }
+            current.restore(emptySet(), true)
             assertEquals(listOf(item), first.transactionHistory())
             val conflict = first.previewMigrationImport(document(event("second", "Completed"), event("first", "NotCompleted")), password)
-            assertFailsWith<IllegalArgumentException> { first.applyMigrationImport(conflict, include) }
+            assertFailsWith<IllegalArgumentException> { conflict.restore(emptySet(), true) }
             assertEquals(listOf(item), first.transactionHistory())
             val beforePurge = first.previewMigrationImport(document(item), password)
             first.purgeTransactionHistory()
-            assertFailsWith<IllegalArgumentException> { first.applyMigrationImport(beforePurge, include) }
+            assertFailsWith<IllegalArgumentException> { beforePurge.restore(emptySet(), true) }
             assertEquals(0, first.reviewMigrationExport().historyCount)
             assertTrue(second.transactionHistory().isEmpty())
         } finally {
@@ -114,7 +118,7 @@ class WalletMigrationJourneyTest {
         try {
             assertIs<SigningIdentityOperationResult.Active>(source.signingIdentity.initialize())
             val firstCount = counts().size
-            val visitor = accept(source.startIssuance(offer("pass")))
+            accept(source.startIssuance(offer("pass")))
             accept(source.startIssuance(offer("badge")))
             accept(source.startIssuance(offer("pid")))
             val removed = accept(source.startIssuance(offer("pass")))
@@ -133,13 +137,14 @@ class WalletMigrationJourneyTest {
             } finally { legacy.close() }
             val export = source.reviewMigrationExport()
             assertEquals(3, export.items.size)
-            assertEquals(listOf(visitor), export.items.filter { it.action == MigrationAction.RestoreFromFile }.map { it.id })
+            val visitor = export.items.single { it.action == MigrationAction.RestoreFromFile }
+            assertEquals("urn:example:migration:visitor", visitor.credentialType)
             val withoutValues = Buffer()
             source.exportMigration(export, emptySet(), password, withoutValues)
             val references = destination.previewMigrationImport(withoutValues, password)
             assertEquals(3, references.items.count { it.action == MigrationAction.RequestFromIssuer })
             references.discard()
-            SystemFileSystem.sink(path).buffered().use { source.exportMigration(export, setOf(visitor), password, it) }
+            SystemFileSystem.sink(path).buffered().use { source.exportMigration(export, setOf(visitor.id), password, it) }
             suspend fun authenticatedData(input: Source) = Json.decodeFromString<MigrationData>(
                 MigrationDocument.read(input, password).decodeToString())
             val original = SystemFileSystem.source(path).buffered().use { authenticatedData(it) }
@@ -168,7 +173,7 @@ class WalletMigrationJourneyTest {
             }
             val discarded = review()
             discarded.discard()
-            assertFailsWith<IllegalArgumentException> { destination.applyMigrationImport(discarded, MigrationImportSelection(emptySet(), true)) }
+            assertFailsWith<IllegalArgumentException> { discarded.restore(emptySet(), true) }
             assertTrue(destination.credentials().isEmpty())
             assertTrue(destination.transactionHistory().isEmpty())
             assertEquals(firstCount + 4, counts().size)
@@ -180,8 +185,8 @@ class WalletMigrationJourneyTest {
             try {
                 val conflictReview = SystemFileSystem.source(path).buffered().use { conflictWallet.previewMigrationImport(it, password) }
                 val valueId = conflictReview.items.single { it.action == MigrationAction.RestoreFromFile }.id
-                val receipt = conflictWallet.applyMigrationImport(conflictReview, MigrationImportSelection(setOf(valueId), false))
-                assertEquals(MigrationDisposition.Conflict, receipt.items.single { it.item.id == valueId }.disposition)
+                val receipt = conflictReview.restore(setOf(valueId), false)
+                assertEquals(MigrationDisposition.Conflict, receipt.items.single { it.item.action == MigrationAction.RestoreFromFile }.disposition)
                 assertEquals("local-copy", conflictWallet.credentials().single().id)
             } finally { conflictWallet.deleteLocalData() }
             // A host store can accept the write before a process failure. Reopen reconciles the staged ID.
@@ -200,7 +205,7 @@ class WalletMigrationJourneyTest {
                 val hostReview = SystemFileSystem.source(path).buffered().use { hostWallet.previewMigrationImport(it, password) }
                 val directId = hostReview.items.single { it.action == MigrationAction.RestoreFromFile }.id
                 assertFailsWith<IllegalStateException> {
-                    hostWallet.applyMigrationImport(hostReview, MigrationImportSelection(setOf(directId), false))
+                    hostReview.restore(setOf(directId), false)
                 }
                 hostWallet.close()
                 hostWallet = factory.open(hostConfig)
@@ -210,8 +215,8 @@ class WalletMigrationJourneyTest {
             } finally { hostWallet.deleteLocalData() }
             // Onboarding opens the importer before creating a new signing identity.
             val preview = review()
-            val selection = MigrationImportSelection(preview.items.mapTo(mutableSetOf()) { it.id }, true)
-            val saved = destination.applyMigrationImport(preview, selection)
+            val selection = preview.items.mapTo(mutableSetOf()) { it.id }
+            val saved = preview.restore(selection, true)
             assertEquals(1, saved.items.count { it.disposition == MigrationDisposition.Restored })
             assertEquals(2, saved.items.count { it.disposition == MigrationDisposition.Pending })
             assertEquals(history, destination.transactionHistory())
@@ -244,7 +249,8 @@ class WalletMigrationJourneyTest {
             accept(destination.submitMigrationOffer(restore.id, badge.item.id, offer("badge")))
             assertIs<MigrationReissuanceStep.Complete>(restore.nextReissuance())
             val repeated = review()
-            destination.applyMigrationImport(repeated, selection)
+            assertFailsWith<IllegalArgumentException> { repeated.restore(selection, true) }
+            repeated.restore(repeated.items.mapTo(mutableSetOf()) { it.id }, true)
             assertTrue(destination.pendingMigrationRestores().isEmpty())
             assertEquals(listOf("pass", "badge", "pid", "pass", "pid", "badge"), counts().drop(firstCount))
             assertEquals(3, destination.credentials().size)

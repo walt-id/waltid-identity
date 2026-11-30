@@ -137,14 +137,14 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
                         MigrationAction.Unavailable -> unavailable
                     }
                     MigrationToggle(item.credentialType, listOfNotNull(item.issuer, action).joinToString(" · "), item.id in selected,
-                        !busy && selectable, "wallet.migrationItem." + item.id) { checked -> selected = if (checked) selected + item.id else selected - item.id }
+                        !busy && selectable, "wallet.migrationItem." + item.credentialType) { checked -> selected = if (checked) selected + item.id else selected - item.id }
                 }
                 Text(stringResource(Res.string.migration_history_count, ex?.historyCount ?: imp!!.historyCount))
                 if (ex?.historyStartsAfterUpgrade == true) Text(stringResource(Res.string.migration_partial))
                 if (imp != null) {
                     MigrationToggle(stringResource(Res.string.migration_history), null, history, !busy, "wallet.migrationHistory") { history = it }
                     WalletActions(primary = WalletAction(stringResource(Res.string.migration_apply), { runAction {
-                        restore = requireNotNull(dest).applyMigrationImport(imp, MigrationImportSelection(selected.toSet(), history))
+                        restore = imp.restore(selected.toSet(), history)
                         review = null; onChanged(); step = restore!!.nextReissuance()
                     } }, !busy && (selected.isNotEmpty() || history), testTag = "wallet.migrationApply"))
                 } else {

@@ -76,7 +76,7 @@ suspend fun openAndroidDemoWallet(
                     alternativeAuthorizations = config.signingProtectionMode.alternativeAuthorizations(),
                 ),
                 issuance = IssuanceConfiguration(
-                    migrationProfiles = config.migrationProfilesJson?.let { kotlinx.serialization.json.Json.decodeFromString<List<id.walt.wallet2.mobile.migration.MigrationCredentialProfile>>(it) }.orEmpty(),
+                    migrationProfiles = config.migrationProfiles(),
                     attestation = config.toWalletAttestationConfig(),
                     walletProvider = config.toWalletProviderConfig(),
                     keyAttestationProviderResolver = DemoKeyAttestationProviders(),

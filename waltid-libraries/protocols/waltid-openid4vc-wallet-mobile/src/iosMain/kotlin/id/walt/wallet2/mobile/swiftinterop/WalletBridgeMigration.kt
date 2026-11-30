@@ -67,7 +67,7 @@ public class WalletBridgeMigration internal constructor(private val wallet: Wall
     /** Commits the holder's local selections. */
     public suspend fun apply(token: String, ids: List<String>, history: Boolean): WalletBridgeResult<String> = walletBridgeCall { mutex.withLock {
         val review = requireNotNull(importing?.takeIf { it.token == token }) { "Open and review the file again" }
-        val restore = wallet.applyMigrationImport(review, MigrationImportSelection(ids.toSet(), history))
+        val restore = review.restore(ids.toSet(), history)
         importing = null
         migrationJson.encodeToString(restore.summary())
     } }
@@ -82,14 +82,12 @@ public class WalletBridgeMigration internal constructor(private val wallet: Wall
         val step = wallet.nextMigrationReissuance(id)
         buildJsonObject {
             when (step) {
-                is MigrationReissuanceStep.VisitIssuer -> {
-                    put("kind", "visit"); put("item", migrationJson.encodeToJsonElement(step.item)); put("url", step.serviceURL)
-                }
-                is MigrationReissuanceStep.ReviewOffer -> { put("kind", "review"); put("session", step.session.id.value) }
-                is MigrationReissuanceStep.ResumeDeferred -> { put("kind", "deferred"); put("continuation", step.continuationId) }
-                is MigrationReissuanceStep.AwaitingIssuance -> { put("kind", "awaiting"); put("session", step.sessionId) }
-                is MigrationReissuanceStep.Unavailable -> { put("kind", "unavailable"); put("item", migrationJson.encodeToJsonElement(step.item)) }
-                MigrationReissuanceStep.Complete -> put("kind", "complete")
+                is MigrationReissuanceStep.VisitIssuer -> putJsonObject("visit") { put("item", migrationJson.encodeToJsonElement(step.item)) }
+                is MigrationReissuanceStep.ReviewOffer -> putJsonObject("review") { put("session", step.session.id.value) }
+                is MigrationReissuanceStep.ResumeDeferred -> putJsonObject("deferred") { put("continuation", step.continuationId) }
+                is MigrationReissuanceStep.AwaitingIssuance -> putJsonObject("awaiting") { put("session", step.sessionId) }
+                is MigrationReissuanceStep.Unavailable -> putJsonObject("unavailable") { put("item", migrationJson.encodeToJsonElement(step.item)) }
+                MigrationReissuanceStep.Complete -> putJsonObject("complete") {}
             }
         }.toString()
     }

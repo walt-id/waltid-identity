@@ -57,7 +57,7 @@ fun createIosDemoWallet(
                         platform = id.walt.crypto2.keys.PlatformKeyConfiguration.IosKeychain(accessGroup = crossProcessAccess.keychainAccessGroup),
                     ),
                     issuance = IssuanceConfiguration(
-                    migrationProfiles = config.migrationProfilesJson?.let { kotlinx.serialization.json.Json.decodeFromString<List<id.walt.wallet2.mobile.migration.MigrationCredentialProfile>>(it) }.orEmpty(),
+                        migrationProfiles = config.migrationProfiles(),
                         attestation = config.toWalletAttestationConfig(),
                         walletProvider = config.toWalletProviderConfig(),
                         keyAttestationProviderResolver = DemoKeyAttestationProviders(),

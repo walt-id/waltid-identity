@@ -1,6 +1,7 @@
 package id.walt.wallet2.mobile.migration
 
 import id.walt.wallet2.issuance.CredentialReceiptAuthority
+import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.issuance.IssuanceSession
 import io.ktor.http.Url
 import kotlinx.serialization.Serializable
@@ -32,11 +33,15 @@ public class MigrationCredentialProfile(
 ) {
     init {
         require(listOf(credentialType, issuerName, identifierScheme, identifier).all(String::isNotBlank))
+        require(supplyPointURL.substringAfter("://", "").substringBefore('/').substringBefore('?').substringBefore('#').isNotBlank() &&
+            supplyPointURL.none(Char::isWhitespace)) { "Configure an absolute issuer service URL" }
         val service = Url(supplyPointURL)
         val localService = service.protocol.name == "http" && service.host in setOf("127.0.0.1", "localhost", "[::1]")
-        require((service.protocol.name == "https" || localService) && service.host.isNotBlank() && service.user == null && service.password == null &&
+        require((service.protocol.name == "https" || localService) && supplyPointURL.startsWith(service.protocol.name + "://", ignoreCase = true) && service.host.isNotBlank() && service.user == null && service.password == null &&
             service.parameters.isEmpty() && service.fragment.isEmpty())
-        require(!permitsValueTransfer || issuerType != MigrationIssuerType.PIDProvider)
+        require(!permitsValueTransfer || (issuerType != MigrationIssuerType.PIDProvider && authority is CredentialReceiptAuthority.SdJwtVc)) {
+            "Only non-PID SD-JWT VC profiles can permit value transfer"
+        }
     }
 }
 
@@ -47,8 +52,9 @@ public enum class MigrationIssuerType { PIDProvider, QEAAProvider, NonQEAAProvid
 @Serializable
 public enum class MigrationAction { RestoreFromFile, RequestFromIssuer, Unavailable }
 
-/** Display information for consent. IDs belong to one review. */
+/** Display information for consent. Review IDs are scoped to the review. Receipts return durable item IDs. */
 @Serializable
+@ConsistentCopyVisibility
 public data class MigrationItem internal constructor(
     /** Opaque identifier for this item or restore receipt. */
     public val id: String,
@@ -78,19 +84,18 @@ public class MigrationImportReview internal constructor(
     public val items: List<MigrationItem>,
     /** Number of retained transaction records. */
     public val historyCount: Int,
-    private val release: suspend (String) -> Unit,
+    private val wallet: Wallet,
 ) {
     /** Releases the authenticated snapshot when a user backs out. */
-    public suspend fun discard(): Unit = release(token)
-}
+    public suspend fun discard(): Unit = wallet.discardMigrationReview(token)
 
-/** The chosen review items and independent consent to restore history. */
-public data class MigrationImportSelection(
-    /** IDs selected in the authenticated review. */
-    public val itemIds: Set<String>,
-    /** Explicit permission to merge the file's transaction log. */
-    public val restoreHistory: Boolean,
-)
+    /** Restores the selected items to the wallet that opened this review.
+     * @param itemIds IDs chosen from [items].
+     * @param restoreHistory Whether the holder consented to merge this file's history.
+     */
+    public suspend fun restore(itemIds: Set<String>, restoreHistory: Boolean): MigrationRestore =
+        wallet.restoreMigration(this, itemIds, restoreHistory)
+}
 
 /** Durable per-item disposition. */
 @Serializable
@@ -98,7 +103,7 @@ public enum class MigrationDisposition { Restored, Skipped, Conflict, Pending, R
 
 /** Destination receipt for one selected item. */
 @Serializable
-public data class MigrationItemResult(
+public class MigrationItemResult internal constructor(
     /** Reviewed credential associated with this result. */
     public val item: MigrationItem,
     /** Outcome of the latest durable operation. */
@@ -120,29 +125,27 @@ public class MigrationRestore internal constructor(
 /** Work a host can present after the local restore commit. */
 public sealed interface MigrationReissuanceStep {
     /** Open the independently configured issuer service and return its real offer to the wallet. */
-    public data class VisitIssuer(
+    public class VisitIssuer internal constructor(
         /** Credential awaiting reissuance. */
         public val item: MigrationItem,
-        /** Independently provisioned issuer service where the holder can authenticate. */
-        public val serviceURL: String,
     ) : MigrationReissuanceStep
     /** Show ordinary issuance consent for the correlated offer. */
-    public class ReviewOffer(
+    public class ReviewOffer internal constructor(
         /** Normal wallet issuance session to present to the holder. */
         public val session: IssuanceSession,
     ) : MigrationReissuanceStep
     /** Show the normal deferred-receipt action for this issuer request. */
-    public data class ResumeDeferred(
+    public class ResumeDeferred internal constructor(
         /** Stable handle accepted by the wallet's deferred issuance API. */
         public val continuationId: String,
     ) : MigrationReissuanceStep
     /** Continue the existing callback or reconcile an uncertain outcome using the same session. */
-    public data class AwaitingIssuance(
+    public class AwaitingIssuance internal constructor(
         /** Issuance session correlated with this selected credential. */
         public val sessionId: String,
     ) : MigrationReissuanceStep
     /** Issuer registration or receipt trust is unavailable on this wallet. */
-    public data class Unavailable(
+    public class Unavailable internal constructor(
         /** Credential whose trusted issuer service is unavailable. */
         public val item: MigrationItem,
     ) : MigrationReissuanceStep
@@ -171,4 +174,13 @@ internal data class MigrationData(
 )
 
 @Serializable
-internal data class JournalItem(val display: MigrationItem, val reference: CredentialInfo? = null, val staged: PortableCredential? = null)
+internal data class JournalItem(val display: MigrationItem, val reference: CredentialInfo? = null, val staged: PortableCredential? = null) {
+    init {
+        require(reference == null || staged == null)
+        when (display.action) {
+            MigrationAction.RequestFromIssuer -> require(reference != null)
+            MigrationAction.RestoreFromFile -> require(reference == null)
+            MigrationAction.Unavailable -> Unit
+        }
+    }
+}

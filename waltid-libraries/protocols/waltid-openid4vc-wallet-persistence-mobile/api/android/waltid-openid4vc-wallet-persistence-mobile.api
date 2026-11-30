@@ -177,19 +177,6 @@ public final class id/walt/wallet2/persistence/db/Migration_restore_items {
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class id/walt/wallet2/persistence/db/Migration_restores {
-	public fun <init> (Ljava/lang/String;J)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()J
-	public final fun copy (Ljava/lang/String;J)Lid/walt/wallet2/persistence/db/Migration_restores;
-	public static synthetic fun copy$default (Lid/walt/wallet2/persistence/db/Migration_restores;Ljava/lang/String;JILjava/lang/Object;)Lid/walt/wallet2/persistence/db/Migration_restores;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getHistory_count ()J
-	public final fun getId ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class id/walt/wallet2/persistence/db/Migration_state {
 	public fun <init> (JJJLjava/lang/String;)V
 	public final fun component1 ()J
@@ -301,9 +288,10 @@ public final class id/walt/wallet2/persistence/db/WalletPersistenceQueries : app
 	public final fun migrationHistoryById (Ljava/lang/String;)Lapp/cash/sqldelight/Query;
 	public final fun migrationItem (Ljava/lang/String;)Lapp/cash/sqldelight/Query;
 	public final fun migrationItem (Ljava/lang/String;Lkotlin/jvm/functions/Function6;)Lapp/cash/sqldelight/Query;
-	public final fun migrationItems ()Lapp/cash/sqldelight/Query;
-	public final fun migrationItems (Lkotlin/jvm/functions/Function6;)Lapp/cash/sqldelight/Query;
-	public final fun migrationReceipt (Ljava/lang/String;)Lapp/cash/sqldelight/Query;
+	public final fun migrationItemsForDocument (Ljava/lang/String;)Lapp/cash/sqldelight/Query;
+	public final fun migrationItemsForDocument (Ljava/lang/String;Lkotlin/jvm/functions/Function6;)Lapp/cash/sqldelight/Query;
+	public final fun migrationItemsInState (Ljava/lang/String;)Lapp/cash/sqldelight/Query;
+	public final fun migrationItemsInState (Ljava/lang/String;Lkotlin/jvm/functions/Function6;)Lapp/cash/sqldelight/Query;
 	public final fun migrationSessionItem (Ljava/lang/String;)Lapp/cash/sqldelight/Query;
 	public final fun migrationSessionItem (Ljava/lang/String;Lkotlin/jvm/functions/Function6;)Lapp/cash/sqldelight/Query;
 	public final fun migrationState ()Lapp/cash/sqldelight/Query;
@@ -313,8 +301,7 @@ public final class id/walt/wallet2/persistence/db/WalletPersistenceQueries : app
 	public final fun nextStatusPage (Ljava/lang/String;JLkotlin/jvm/functions/Function4;)Lapp/cash/sqldelight/Query;
 	public final fun purgeMigrationHistory ()Lapp/cash/sqldelight/db/QueryResult;
 	public final fun putIdentityRecord (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
-	public final fun putMigrationReceipt (Ljava/lang/String;J)Lapp/cash/sqldelight/db/QueryResult;
-	public final fun releaseUnacceptedMigrationSession (Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
+	public final fun releaseMigrationSession (Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
 	public final fun saveCredentialStatusIfCurrent (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lapp/cash/sqldelight/db/QueryResult;
 	public final fun selectActiveIdentity (Ljava/lang/String;)Lapp/cash/sqldelight/Query;
 	public final fun selectActiveIdentity (Ljava/lang/String;Lkotlin/jvm/functions/Function4;)Lapp/cash/sqldelight/Query;

@@ -79,8 +79,8 @@ struct HomeView: View {
         .onChange(of: viewModel.isReady) { ready in if !ready { showingSettings = false; showingScanner = false } }
         .onChange(of: NearbySheetSessionState(active: proximity.active, entryReady: proximity.hasEntryContent,
             closing: proximity.closing)) { _ in synchronizeNearbySheet() }
-        .onChange(of: viewModel.externalFlow) { flow in
-            if flow != nil && showingSettings {
+        .onChange(of: viewModel.externalFlow != nil || showingOnlineFlow) { needsHome in
+            if needsHome && showingSettings {
                 dismissingSettings = true
                 showingSettings = false
             }

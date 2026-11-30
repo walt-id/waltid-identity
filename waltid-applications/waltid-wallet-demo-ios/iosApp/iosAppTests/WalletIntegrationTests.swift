@@ -34,7 +34,7 @@ final class WalletIntegrationTests: XCTestCase {
             XCTAssertEqual(review.historyCount, 1)
             let transferable = try XCTUnwrap(review.items.first { $0.action == .restoreFromFile })
             phase = "commit visitor pass"
-            let receipt = try await wallet.applyMigrationImport(review, selection: .init(itemIDs: [transferable.id], restoreHistory: true))
+            let receipt = try await review.restore(itemIDs: [transferable.id], restoreHistory: true)
             XCTAssertEqual(receipt.items.filter { $0.disposition == .restored }.count, 1)
             phase = "review Swift export"
             let export = try await wallet.reviewMigrationExport()

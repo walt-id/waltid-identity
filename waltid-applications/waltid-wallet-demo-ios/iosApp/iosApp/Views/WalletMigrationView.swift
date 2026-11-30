@@ -81,10 +81,10 @@ struct WalletMigrationView: View {
                     Toggle("Restore transaction history", isOn: $history).accessibilityIdentifier("wallet.migrationHistory")
                     Text("Transactions: \(review.historyCount)")
                     Button("Restore selection") { run {
-                        guard let wallet else { return }
-                        let receipt = try await wallet.applyMigrationImport(review, selection: .init(itemIDs: selected, restoreHistory: history))
+                        let receipt = try await review.restore(itemIDs: selected, restoreHistory: history)
                         self.review = nil
                         restore = receipt
+                        if !onboarding { try await viewModel.refreshAfterMigration() }
                         step = try await receipt.nextReissuance()
                     } }.disabled(selected.isEmpty && !history).accessibilityIdentifier("wallet.migrationApply")
                 }
@@ -154,7 +154,7 @@ struct WalletMigrationView: View {
 
     @ViewBuilder private var nextStep: some View {
         switch step {
-        case .visitIssuer(let item, _):
+        case .visitIssuer(let item):
             if onboarding { Text("Finish setting up the signing key to request credentials.") }
             else {
                 Text([item.issuer, item.credentialType].compactMap { $0 }.joined(separator: " · ")).font(.headline)
@@ -166,14 +166,13 @@ struct WalletMigrationView: View {
                 Button("Review issuer offer") { run {
                     guard let wallet, let restore, let url = URL(string: offer) else { throw WalletError.invalidInput("Choose the issuer offer") }
                     let session = try await wallet.submitMigrationOffer(restoreID: restore.id, itemID: item.id, request: .init(offer: url))
-                    viewModel.reviewMigrationIssuance(session); dismiss()
+                    viewModel.reviewMigrationIssuance(session)
                 } }.disabled(offer.isEmpty)
             }
-        case .reviewOffer(let session): Button("Review issuer offer") { viewModel.reviewMigrationIssuance(session); dismiss() }.disabled(onboarding)
+        case .reviewOffer(let session): Button("Review issuer offer") { viewModel.reviewMigrationIssuance(session) }.disabled(onboarding)
         case .resumeDeferred(let id):
             Button("Resume issuance") { run {
-                guard let wallet, let credential = try await wallet.listDeferredIssuance().first(where: { $0.id == id }) else { return }
-                viewModel.resumeDeferredCredential(credential); dismiss()
+                try await viewModel.resumeMigrationIssuance(id)
             } }.disabled(onboarding)
         case .awaitingIssuance: Text("Return to issuance to finish the pending request.")
         case .unavailable: Text("Unavailable")
@@ -193,7 +192,7 @@ struct WalletMigrationView: View {
                     if let issuer = item.issuer { Text(issuer).font(.subheadline) }
                     Text(actionLabel(item.action)).font(.footnote).foregroundStyle(.secondary)
                 }
-            }.disabled(!selectable).accessibilityIdentifier("wallet.migrationItem." + item.id)
+            }.disabled(!selectable).accessibilityIdentifier("wallet.migrationItem." + item.credentialType)
         }
     }
 

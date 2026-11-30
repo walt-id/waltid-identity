@@ -1281,6 +1281,24 @@ class WalletViewModel: ObservableObject {
 
     func migrationWallet() async throws -> Wallet { try await walletClient.migrationWallet() }
 
+    func refreshAfterMigration() async throws {
+        let refreshed = try await walletClient.credentials()
+        try Task.checkCancellation()
+        credentials = refreshed
+        reconcileIdentityDocumentRegistrations()
+    }
+
+    func resumeMigrationIssuance(_ id: DeferredIssuanceID) async throws {
+        let pending = try await walletClient.listDeferredIssuance()
+        try Task.checkCancellation()
+        guard !isLoading, let credential = pending.first(where: { $0.id == id && $0.canResume }) else {
+            throw WalletError.invalidInput("Reopen pending issuer requests")
+        }
+        deferredCredentials = pending
+        selectedTab = .receive
+        resumeDeferredCredential(credential)
+    }
+
     func reviewMigrationIssuance(_ session: IssuanceSession) {
         startNewReceiveFlow()
         selectedTab = .receive
