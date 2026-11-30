@@ -23,6 +23,10 @@ together and retain the execution order of stored properties, initializers and e
 Put the primary input and other required arguments first, optional settings next, and a trailing
 callback last when the language supports trailing-closure syntax.
 
+## Public API review
+
+Use the [public SDK checklist](sdk-api-review.md) for changes to the Kotlin wallet, Swift façade or shared behavior that reaches mobile callers. Read the affected step in the [Kotlin journey](../waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/commonTest/kotlin/examples/WalletJourney.kt) and the [Swift journey](../waltid-libraries/protocols/waltid-wallet-sdk-ios/Tests/WalletSDKTests/WalletJourney.swift). For example, check which issuance inputs the selected grant requires, which review presentation submits, or who protects and erases a supplied store. Record intentional platform differences in [Swift parity decisions](../waltid-libraries/protocols/waltid-wallet-sdk-ios/SwiftParityDecisions.md). See [API contract checks](#api-contract-checks) for the commands.
+
 ## IDE guidance
 
 Use Android Studio for Android application and Android Gradle Plugin work. IntelliJ IDEA can still be useful for common Kotlin/JVM code, but should not be treated as the supported Android import/build path while Android plugin support is incomplete for the Android Gradle Plugin used by this repository.
@@ -415,6 +419,14 @@ waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/generate-docc.sh
 
 The mobile SDK docs CI workflow runs both documentation paths.
 
+The snippet checker compares marked examples with the Kotlin and Swift source used by the consumer tests. It checks the SDK articles locally. Pass the companion mobile-wallet guide directory to check the published receive, resume and presentation examples against the same sources. The Docs workflow pins the Identity revision those guides describe.
+
+```bash
+python3 waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-mobile-wallet-doc-snippets.py
+python3 waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-mobile-wallet-doc-snippets.py \
+  --integration-guides "$DOCS_CHECKOUT/src/content/2.community-stack/8.mobile-wallet"
+```
+
 ## API contract checks
 
 The Kotlin mobile SDK modules use explicit API mode. Public and protected
@@ -455,7 +467,13 @@ canonical committed baseline intact. CI generates API documentation and performs
 contract comparisons, but does not automatically accept or commit changed ABI
 references.
 
-If those ABI baselines change, reviewers also need evidence that the Swift
+The macOS SDK job also builds the release `WalletSDK` Swift package for iOS and compares its compiler-generated public declarations with the [Swift baseline](../waltid-libraries/protocols/waltid-wallet-sdk-ios/api/WalletSDK.ios.api). This catches Swift-only changes, including argument labels, enum cases and `async throws`. Ready PRs in this repository select the job by path. On a draft, `ci:sdk-docs` selects it. After assembling the release `WalletCore.xcframework`, run the same check from the Identity root. For an intentional interface change, rerun with `--update` and review the baseline diff. A matching interface still needs a behavior test when defaults, effects or recovery change.
+
+```bash
+waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-ios-public-api.sh
+```
+
+If the Kotlin wallet or persistence ABI baselines change, reviewers also need evidence that the Swift
 facade was considered. This can be a Swift source/test/docs update, or an entry
 in `waltid-libraries/protocols/waltid-wallet-sdk-ios/SwiftParityDecisions.md`
 explaining why the KMP capability is intentionally not mirrored in Swift.
