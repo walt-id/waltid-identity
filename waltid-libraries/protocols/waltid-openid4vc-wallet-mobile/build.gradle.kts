@@ -98,20 +98,22 @@ kotlin {
             implementation(identityLibs.kotlincrypto.hash.sha2)
             implementation(identityLibs.ktor.client.core)
         }
-        commonTest {
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(identityLibs.kotlinx.coroutines.test)
+        }
+        if (!hostOnly) commonTest {
             kotlin.srcDir("src/scaTestFixtures/kotlin")
             kotlin.srcDir("../../sdjwt/waltid-sdjwt/src/typeMetadataTestFixtures/kotlin")
             kotlin.srcDir("../../credentials/waltid-mdoc-proximity/src/commonTestFixtures/kotlin")
             kotlin.srcDir("../../crypto/waltid-x509/src/commonTestFixtures/kotlin")
-        }
-        commonTest.dependencies {
-            implementation(kotlin("test"))
-            implementation(project(":waltid-libraries:credentials:waltid-digital-credentials-examples"))
-            implementation(project(":waltid-libraries:protocols:waltid-18013-7-verifier"))
-            implementation(identityLibs.kotlinx.coroutines.test)
-            implementation(identityLibs.ktor.client.core)
-            implementation(identityLibs.ktor.client.mock)
-            implementation(identityLibs.kotlinx.serialization.json)
+            dependencies {
+                implementation(project(":waltid-libraries:credentials:waltid-digital-credentials-examples"))
+                implementation(project(":waltid-libraries:protocols:waltid-18013-7-verifier"))
+                implementation(identityLibs.ktor.client.core)
+                implementation(identityLibs.ktor.client.mock)
+                implementation(identityLibs.kotlinx.serialization.json)
+            }
         }
         if (enableAndroidBuild) {
             androidMain.dependencies {
@@ -125,21 +127,20 @@ kotlin {
                 // The ISO 18013-7 Annex C matcher is a vendored WASM binary, not a dependency:
                 // ANNEX-C-MATCHER.md records its origin and how to refresh it.
             }
-            val androidHostTest = getByName("androidHostTest") {
-                kotlin.srcDir("../../credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
-                dependencies {
-                    implementation(project(":waltid-libraries:credentials:waltid-status-list"))
-                    implementation(kotlin("test"))
-                    implementation(identityLibs.junit)
-                    implementation(identityLibs.robolectric)
-                    // Independent reader oracle; never part of the published wallet runtime.
-                    implementation(identityLibs.multipaz.jvm)
-                    implementation(identityLibs.nimbus.jose.jwt)
-                }
-            }
             named("androidHostTest") {
                 dependencies {
-                    implementation(identityLibs.sqldelight.sqlite.driver)
+                    implementation(identityLibs.junit)
+                    implementation(identityLibs.robolectric)
+                }
+                if (!hostOnly) {
+                    kotlin.srcDir("../../credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
+                    dependencies {
+                        implementation(project(":waltid-libraries:credentials:waltid-status-list"))
+                        implementation(identityLibs.sqldelight.sqlite.driver)
+                        // Independent reader oracle for the standard product's protocol tests.
+                        implementation(identityLibs.multipaz.jvm)
+                        implementation(identityLibs.nimbus.jose.jwt)
+                    }
                 }
             }
         }
@@ -149,7 +150,7 @@ kotlin {
                 implementation(identityLibs.signum.indispensable)
                 implementation(identityLibs.signum.supreme)
             }
-            iosTest {
+            if (!hostOnly) iosTest {
                 kotlin.srcDir("src/recoveryTest/kotlin")
                 if (providers.gradleProperty("enableIosRecoveryTests").orNull == "true") {
                     kotlin.srcDir("src/iosRecoveryTest/kotlin")

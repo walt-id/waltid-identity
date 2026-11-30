@@ -22,7 +22,10 @@ kotlin {
             implementation(identityLibs.kotlinx.coroutines.core)
             implementation(identityLibs.kotlinx.serialization.json)
         }
-        commonTest.dependencies { implementation(kotlin("test")) }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(identityLibs.kotlinx.coroutines.test)
+        }
         if (enableAndroidBuild) androidMain.dependencies {
             api(identityLibs.androidx.fragment)
             implementation(identityLibs.androidx.biometric)
