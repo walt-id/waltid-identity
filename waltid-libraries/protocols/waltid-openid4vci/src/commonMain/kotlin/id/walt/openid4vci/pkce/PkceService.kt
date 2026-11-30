@@ -69,12 +69,7 @@ class PkceService(private val config: PkceServiceConfig = PkceServiceConfig()) {
                     return invalidGrant("Invalid stored PKCE challenge")
                 }
                 if (verifier == null) {
-                    return PkceVerificationResult.Failure(
-                        OAuthError(
-                            OAuthErrorCodes.INVALID_REQUEST,
-                            "PKCE was used in the authorization request, but no code_verifier was provided",
-                        ),
-                    )
+                    return invalidGrant("PKCE was used in the authorization request, but no code_verifier was provided")
                 }
                 if (!Pkce.isValidVerifier(verifier)) return invalidGrant("Invalid PKCE code_verifier format")
                 if (method.calculateChallenge(verifier) != binding.codeChallenge) {

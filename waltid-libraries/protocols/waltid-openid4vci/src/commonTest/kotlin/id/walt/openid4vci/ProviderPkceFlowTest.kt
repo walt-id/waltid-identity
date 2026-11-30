@@ -30,6 +30,7 @@ import id.walt.openid4vci.validation.DefaultAuthorizationRequestValidator
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -66,11 +67,11 @@ class ProviderPkceFlowTest {
     @Test
     fun invalidPkceHasNoIssuanceSideEffectsAndKeepsFailureSession() = runTest {
         val invalid = listOf(
-            null to OAuthErrorCodes.INVALID_REQUEST,
+            null to OAuthErrorCodes.INVALID_GRANT,
             emptyList<String>() to OAuthErrorCodes.INVALID_REQUEST,
             listOf(verifier, "") to OAuthErrorCodes.INVALID_REQUEST,
             listOf("", verifier) to OAuthErrorCodes.INVALID_REQUEST,
-            listOf("") to OAuthErrorCodes.INVALID_REQUEST,
+            listOf("") to OAuthErrorCodes.INVALID_GRANT,
             listOf("", "") to OAuthErrorCodes.INVALID_REQUEST,
             listOf(" $verifier") to OAuthErrorCodes.INVALID_GRANT,
             listOf("$verifier ") to OAuthErrorCodes.INVALID_GRANT,
@@ -83,7 +84,9 @@ class ProviderPkceFlowTest {
             val fixture = Fixture()
             val code = authorize(fixture.provider, verifier)
             val failure = assertIs<AccessTokenResponseResult.Failure>(redeem(fixture, code, values))
-            assertEquals(errorCode, failure.error.error)
+            val response = fixture.provider.writeAccessTokenError(failure.request, failure.error)
+            assertEquals(400, response.status)
+            assertEquals(JsonPrimitive(errorCode), response.payload["error"])
             assertEquals(session.subject, failure.request.session?.subject)
             assertEquals(0, fixture.resolverCalls)
             assertEquals(0, fixture.tokenCalls)
