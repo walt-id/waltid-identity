@@ -59,7 +59,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -97,7 +96,6 @@ class WalletIntegrationTest {
             paymentAuthorizationFields = listOf("merchant_name", "amount", "currency"),
         )
 
-        @OptIn(ExperimentalSerializationApi::class)
         private val DEMO_VERIFIER_TRUST = ClientIdTrustConfiguration(
             preRegisteredClients = mapOf(
                 DemoTestBackend.PUBLIC_DEMO_VERIFIER_CLIENT_ID to ClientMetadata(
@@ -536,7 +534,6 @@ class WalletIntegrationTest {
             is WalletIssuanceOutcome.Failed -> error("Expected stored credentials, got ${error.code}: ${error.message}")
         }
 
-    @OptIn(ExperimentalSerializationApi::class)
     private val eudiVerifierTrust = ClientIdTrustConfiguration(
         x509TrustAnchors = InMemoryTrustStore(listOf(X509CertificateUtil.parseCertificatePem(EudiTestBackend.verifierTrustAnchorPem))),
     )
@@ -674,7 +671,6 @@ class WalletIntegrationTest {
         (this as? PresentationPreviewResult.Ready)?.preview
             ?: error("Expected a valid presentation preview, got $this")
 
-    @OptIn(ExperimentalSerializationApi::class)
     private fun invalidTransactionDataRequestUrl(): String = AuthorizationRequest(
         clientId = "redirect_uri:https://verifier.example/callback",
         redirectUri = "https://verifier.example/callback",

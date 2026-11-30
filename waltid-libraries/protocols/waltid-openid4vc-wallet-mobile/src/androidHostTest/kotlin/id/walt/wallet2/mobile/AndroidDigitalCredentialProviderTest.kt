@@ -45,8 +45,6 @@ private const val EXTRA_CREDENTIAL_SET_ELEMENT_METADATA_PREFIX =
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AndroidDigitalCredentialProviderTest {
-    @OptIn(ExperimentalDigitalCredentialApi::class)
-    @Config(sdk = [35])
     @Test
     fun extractsTheOfficialProviderRequestAndUsesTheAuthenticatedNativeCallerOrigin() {
         val signature = Signature(byteArrayOf(1, 2, 3, 4))
@@ -67,8 +65,6 @@ class AndroidDigitalCredentialProviderTest {
         assertEquals(DigitalCredentialProtocols.OPENID4VP_UNSIGNED, input.request.protocol)
     }
 
-    @OptIn(ExperimentalDigitalCredentialApi::class)
-    @Config(sdk = [35])
     @Test
     fun rejectsAClaimedBrowserOriginWhenTheCallerIsNotAllowlisted() {
         val intent = providerIntent(
@@ -96,8 +92,6 @@ class AndroidDigitalCredentialProviderTest {
      * The envelope offers a single alternative because that is the one shape whose *protocol request*
      * resolution needs no attribution, so a missing selection could otherwise pass unnoticed.
      */
-    @OptIn(ExperimentalDigitalCredentialApi::class)
-    @Config(sdk = [35])
     @Test
     fun rejectsARegistryRequestThatCarriesNoSelectedCredentialSet() {
         val intent = providerIntent(
@@ -116,8 +110,6 @@ class AndroidDigitalCredentialProviderTest {
      * boundary between Credential Manager and credential matching, so nothing downstream can receive a
      * request built from a missing selection.
      */
-    @OptIn(ExperimentalDigitalCredentialApi::class)
-    @Config(sdk = [35])
     @Test
     fun refusesAMissingSelectionBeforeProducingAnyPlatformNeutralRequest() {
         val extraction = runCatching {
@@ -148,7 +140,6 @@ class AndroidDigitalCredentialProviderTest {
     }
 
     @OptIn(ExperimentalDigitalCredentialApi::class)
-    @Config(sdk = [35])
     @Test
     fun writesOfficialCredentialManagerResponsesCancellationAndFailures() {
         // Credential Manager needs the answered request to return a response too large for an
@@ -596,8 +587,6 @@ class AndroidDigitalCredentialProviderTest {
      * through `extract`, because a private normalizer would still satisfy a helper-level test while
      * producing a transcript the verifier cannot reproduce.
      */
-    @OptIn(ExperimentalDigitalCredentialApi::class)
-    @Config(sdk = [35])
     @Test
     fun canonicalizesAnAllowlistedBrowserOriginThroughTheSharedProtocolRule() {
         val signature = Signature(byteArrayOf(9, 9, 9, 9))
