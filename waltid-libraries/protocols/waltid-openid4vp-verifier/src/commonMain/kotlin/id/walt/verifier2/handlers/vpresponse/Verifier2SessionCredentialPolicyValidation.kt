@@ -3,6 +3,11 @@ package id.walt.verifier2.handlers.vpresponse
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.policies2.vc.CredentialPolicyResult
 import id.walt.policies2.vc.policies.PolicyExecutionContext
+import id.walt.policies2.vc.policies.CredentialSignaturePolicy
+import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
+import id.walt.policies2.vc.policies.StatusPolicy
+import id.walt.policies2.vc.policies.RevocationPolicy
+import kotlinx.coroutines.CancellationException
 import id.walt.verifier2.data.Verification2Session
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.Dispatchers
@@ -31,20 +36,20 @@ object Verifier2SessionCredentialPolicyValidation {
         context: PolicyExecutionContext = PolicyExecutionContext.Empty
     ): CredentialPolicyResults = coroutineScope {
 
-        // --- General VC Policies ---
-        val generalPolicyJobs = validatedCredentials.flatMap { (queryId, credentials) ->
-            credentials.flatMapIndexed { credentialIndex, credential ->
-                policies.vc_policies?.policies.orEmpty().map { policy ->
-                    async(Dispatchers.Default) {
-                        log.trace { "Validating '$queryId' credential#$credentialIndex with policy '${policy.id}': $credential" }
-                        val result = runCatching { policy.verify(credential, context) }
-                            .getOrElse { ex ->
-                                log.warn { "Policy '${policy.id}' threw an unexpected exception for '$queryId' credential#$credentialIndex: ${ex.message}" }
-                                Result.failure(ex)
-                            }
-                        log.trace { "'$queryId' credential#$credentialIndex '${policy.id}' result: $result" }
-
-                        CredentialPolicyResult(
+        val credentialJobs = validatedCredentials.flatMap { (queryId, credentials) ->
+            credentials.mapIndexed { credentialIndex, credential ->
+                async(Dispatchers.Default) {
+                    suspend fun verify(policy: CredentialVerificationPolicy2): CredentialPolicyResult {
+                        log.trace { "Validating '$queryId' credential#$credentialIndex with policy '${policy.id}'" }
+                        val result = try {
+                            policy.verify(credential, context)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            log.warn { "Policy '${policy.id}' threw for '$queryId' credential#$credentialIndex: ${error.message}" }
+                            Result.failure(error)
+                        }
+                        return CredentialPolicyResult(
                             policy = policy,
                             success = result.isSuccess,
                             result = result.getOrNull(),
@@ -53,48 +58,46 @@ object Verifier2SessionCredentialPolicyValidation {
                             credentialIndex = credentialIndex,
                         )
                     }
-                }
-            }
-        }
 
-        // --- Specific VC Policies ---
-        val specificPolicyJobs = policies.specific_vc_policies.orEmpty().flatMap { (queryId, queryPolicies) ->
-            val credentials = validatedCredentials[queryId].orEmpty()
-
-            credentials.flatMapIndexed { credentialIndex, specificCredential ->
-                queryPolicies.policies.map { policy ->
-                    async(Dispatchers.Default) {
-                        val result = runCatching { policy.verify(specificCredential, context) }
-                            .getOrElse { ex ->
-                                log.warn { "Specific policy '${policy.id}' threw an unexpected exception for '$queryId' credential#$credentialIndex: ${ex.message}" }
-                                Result.failure(ex)
-                            }
-
-                        queryId to CredentialPolicyResult(
-                            policy = policy,
-                            success = result.isSuccess,
-                            result = result.getOrNull(),
-                            error = result.exceptionOrNull()?.message,
-                            queryId = queryId,
-                            credentialIndex = credentialIndex,
-                        )
-                    }
+                    // --- General VC Policies ---
+                    val generalPolicies = policies.vc_policies?.policies.orEmpty()
+                    // --- Specific VC Policies ---
+                    val specificPolicies = policies.specific_vc_policies?.get(queryId)?.policies.orEmpty()
+                    val allPolicies = generalPolicies + specificPolicies
+                    // Authenticate before any status traffic. Explicit callers without a signature policy keep their configured behavior.
+                    val signatureResults = allPolicies.filterIsInstance<CredentialSignaturePolicy>()
+                        .map { policy -> async { policy to verify(policy) } }.awaitAll().toMap()
+                    val signatureFailed = signatureResults.values.any { !it.success }
+                    val results = allPolicies.map { policy ->
+                        async {
+                            signatureResults[policy] ?: if (signatureFailed && (policy is StatusPolicy || policy is RevocationPolicy)) {
+                                CredentialPolicyResult(
+                                    policy = policy,
+                                    success = false,
+                                    error = "Status check skipped because issuer signature verification failed",
+                                    queryId = queryId,
+                                    credentialIndex = credentialIndex,
+                                )
+                            } else verify(policy)
+                        }
+                    }.awaitAll()
+                    CredentialPolicyResults(
+                        vcPolicies = results.take(generalPolicies.size),
+                        specificVcPolicies = if (specificPolicies.isEmpty()) emptyMap()
+                        else mapOf(queryId to results.drop(generalPolicies.size)),
+                    )
                 }
             }
         }
 
         // --- Await all policy runs ---
         // Wait for all to finish
-        val vcPolicyResults = generalPolicyJobs.awaitAll()
-        val specificPolicyPairs = specificPolicyJobs.awaitAll()
-
+        val results = credentialJobs.awaitAll()
         // Group the specific results back into a Map<String, List<PolicyResult>>
-        val specificVcPolicyResults = specificPolicyPairs
-            .groupBy({ it.first }, { it.second })
-
-        return@coroutineScope CredentialPolicyResults(
-            vcPolicies = ArrayList(vcPolicyResults),
-            specificVcPolicies = specificVcPolicyResults
+        CredentialPolicyResults(
+            vcPolicies = results.flatMap { it.vcPolicies },
+            specificVcPolicies = results.flatMap { it.specificVcPolicies.entries }
+                .groupBy({ it.key }, { it.value }).mapValues { (_, groups) -> groups.flatten() },
         )
     }
 }
