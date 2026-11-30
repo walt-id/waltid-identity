@@ -170,8 +170,7 @@ class WalletDigitalCredentialPresentationTest {
         assertEquals("dc_api", preview.request.responseMode)
         assertEquals("dc+sd-jwt", preview.credentialOptions.single().credential.format)
         assertEquals("pid-1", preview.credentialOptions.single().credential.id)
-        assertEquals(DigitalCredentialReaderAuthentication.NOT_APPLICABLE, preview.readerAuthentication)
-        assertEquals(null, preview.readerTrust)
+        assertEquals(DigitalCredentialReaderAuthentication.NotApplicable, preview.readerAuthentication)
 
         val review = fixture.wallet.reviewDigitalCredentialPresentation(
             requestId = preview.requestId,
@@ -428,8 +427,7 @@ class WalletDigitalCredentialPresentationTest {
         assertEquals(DigitalCredentialProtocols.OPENID4VP_SIGNED, preview.protocol)
         assertEquals("verifier2", preview.request.clientId)
         assertEquals("dc_api.jwt", preview.request.responseMode)
-        assertEquals(DigitalCredentialReaderAuthentication.NOT_APPLICABLE, preview.readerAuthentication)
-        assertEquals(null, preview.readerTrust)
+        assertEquals(DigitalCredentialReaderAuthentication.NotApplicable, preview.readerAuthentication)
 
         val response = fixture.wallet.submitDigitalCredentialPresentation(
             requestId = preview.requestId,

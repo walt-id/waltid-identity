@@ -100,8 +100,11 @@ interface DemoWallet {
     suspend fun deleteWallet()
 
     /**
-     * Web hosts persist authorization-code issuance across a full-page issuer redirect.
+     * Hosts persist the authorization reference across a browser redirect or app restart.
      * Return the authorization ID for the active wallet when a redirect has survived a reload.
      */
     fun pendingAuthorizationId(): String? = null
 }
+
+/** Erasure was refused before touching the wallet. */
+internal class DemoWalletStorageInUse(cause: Throwable) : IllegalStateException(cause.message, cause)

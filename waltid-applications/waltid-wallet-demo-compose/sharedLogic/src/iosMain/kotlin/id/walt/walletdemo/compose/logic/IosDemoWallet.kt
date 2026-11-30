@@ -2,7 +2,8 @@ package id.walt.walletdemo.compose.logic
 
 import id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter
 import id.walt.wallet2.mobile.WalletConfiguration
-import id.walt.wallet2.mobile.WalletFactory
+import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.open
 import id.walt.wallet2.mobile.digitalcredentials.WalletAppGroupAccess
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialsConfiguration
 import id.walt.wallet2.mobile.identity.WalletKeyAuthorization
@@ -31,11 +32,17 @@ fun createIosDemoWallet(
     onDigitalCredentialRegistryChanged: suspend () -> Unit,
 ): ProximityDemoWallet {
 
-    return LazyProximityDemoWallet {
+    val defaults = platform.Foundation.NSUserDefaults.standardUserDefaults
+    val key = "wallet.browser-issuance.${config.walletId}"
+    return LazyProximityDemoWallet(
+        readAuthorization = { defaults.stringForKey(key) },
+        writeAuthorization = { value -> if (value == null) defaults.removeObjectForKey(key) else defaults.setObject(value, key) },
+    ) {
         val transactionDataProfiles = config.resolveDemoTransactionDataProfiles()
         SdkDemoWallet(
-            WalletFactory(nfcHostPlatformAdapter).open(
-                WalletConfiguration(
+            Wallet.open(
+                nfcHostPlatformAdapter = nfcHostPlatformAdapter,
+                config = WalletConfiguration(
                     walletId = config.walletId,
                     keyAuthorization = WalletKeyAuthorization(
                         policy = config.signingProtectionMode.defaultSelection.toKeyUseAuthorizationPolicy(),
@@ -52,6 +59,7 @@ fun createIosDemoWallet(
                     issuance = IssuanceConfiguration(
                         attestation = config.toWalletAttestationConfig(),
                         walletProvider = config.toWalletProviderConfig(),
+                        keyAttestationProviderResolver = DemoKeyAttestationProviders(),
                     ),
                     presentation = PresentationConfiguration(
                         verifierTrust = DemoClientIdTrust.configuration,
@@ -63,7 +71,7 @@ fun createIosDemoWallet(
                         onRegistrationChanged = onDigitalCredentialRegistryChanged,
                     ),
                 ),
-            ).attachKeyAttestationProviderResolver(DemoKeyAttestationProviders()),
+            ),
             warning = transactionDataProfiles.warning,
             isIos = true,
             onRegistrationRefreshed = onDigitalCredentialRegistryChanged,

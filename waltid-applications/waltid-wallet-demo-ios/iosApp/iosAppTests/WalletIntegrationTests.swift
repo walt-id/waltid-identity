@@ -444,7 +444,7 @@ final class WalletIntegrationTests: XCTestCase {
             try await first.deleteLocalData()
             XCTFail("A second wallet still owns the shared credential store")
         } catch {
-            guard case WalletError.storage = error else { throw error }
+            guard case WalletError.storageInUse = error else { throw error }
         }
         try await other.close()
         try await first.deleteLocalData()

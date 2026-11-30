@@ -36,12 +36,6 @@ import id.walt.wallet2.status.WalletCredentialStatusSnapshot
 import kotlinx.coroutines.flow.Flow
 
 internal interface WalletSdkBridgeOperations {
-    suspend fun attachKeyAttestationProviderResolver(resolver: WalletBridgeKeyAttestationProviderResolver): Unit =
-        error("Key attestation resolution is not implemented by this test bridge")
-
-    suspend fun attachKeyAttestationProvider(provider: WalletBridgeKeyAttestationProvider): Unit =
-        error("Key attestation is not implemented by this test bridge")
-
     suspend fun proximityPresentationCapabilities(
         configuration: ProximityConfiguration,
     ): ProximityCapabilities = error("Proximity presentation is not implemented by this test bridge")

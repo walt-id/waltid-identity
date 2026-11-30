@@ -88,13 +88,6 @@ private enum WalletStatusText {
     }
 }
 
-struct PresentationStatusRefresh: Equatable {
-    enum Phase: Equatable { case checking, awaitingRender }
-    let id: UUID
-    let credentialID: String
-    let phase: Phase
-}
-
 @MainActor
 class WalletViewModel: ObservableObject {
     let proximityPresentation: ProximityPresentationViewModel
@@ -178,13 +171,14 @@ class WalletViewModel: ObservableObject {
     }
     @Published var txCode = ""
     @Published var presentationRequestUrl = ""
-    @Published private(set) var presentationReview: PresentationPreviewResult? {
+    @Published private(set) var presentationPreviewResult: PresentationPreviewResult? {
         didSet {
             if let owner = statusReviewOwner, !isCurrentStatusReview(owner) { cancelReviewStatusRefresh(owner) }
-            paymentConsentTask?.cancel()
+            presentationReviewTask?.cancel()
             paymentReview = .notRequired
             claimReview = .legacy
-            if presentationReview == nil { scheduleCredentialStatusCheck() }
+            retainedPresentationReview = nil
+            if presentationPreviewResult == nil { scheduleCredentialStatusCheck() }
         }
     }
     @Published var selectedPresentationCredentialOptions: Set<PresentationCredentialSelection> = []
@@ -260,27 +254,30 @@ class WalletViewModel: ObservableObject {
     private var statusDismissedKey: String?
     private var statusHideTask: Task<Void, Never>?
     private var receiveTask: Task<Void, Never>?
-    private var pendingAuthorizationID: IssuanceAuthorizationID?
-    private var issuanceSession: ReviewedIssuanceOffer? {
-        didSet { pendingAuthorizationID = nil }
+    private let browserAuthorizationKey: String
+    private var pendingAuthorizationID: IssuanceAuthorizationID? {
+        get { UserDefaults.standard.string(forKey: browserAuthorizationKey).flatMap(IssuanceAuthorizationID.init(rawValue:)) }
+        set { UserDefaults.standard.set(newValue?.rawValue, forKey: browserAuthorizationKey) }
     }
+    private var queuedAuthorizationCallback: URL?
+    private var issuanceSession: ReviewedIssuanceOffer?
     private var pendingPresentationSuccessMessage: String?
     private var presentationTask: Task<Void, Never>?
-    private var paymentConsentTask: Task<Void, Never>?
+    private var presentationReviewTask: Task<Void, Never>?
     @Published var paymentReview: PaymentReviewState = .notRequired
-    @Published private(set) var retainedPresentationReview: PresentationReview?
+    @Published private(set) var retainedPresentationReview: DemoPresentationReview?
     @Published private(set) var claimReview: ClaimReviewState = .legacy
     private var biometricSigningAvailabilityTask: Task<Void, Never>?
     private var foregroundSequence = 0
     private var lastWarnedForegroundSequence: Int?
 
     var presentationPreview: PresentationPreview? {
-        if case .ready(let preview)? = presentationReview { return preview }
+        if case .ready(let preview)? = presentationPreviewResult { return preview }
         return nil
     }
 
     var presentationError: PresentationPreviewError? {
-        if case .invalid(let error)? = presentationReview { return error }
+        if case .invalid(let error)? = presentationPreviewResult { return error }
         return nil
     }
 
@@ -332,7 +329,7 @@ class WalletViewModel: ObservableObject {
     }
 
     var presentationUrlEntryEnabled: Bool {
-        !isLoading && presentationReview == nil
+        !isLoading && presentationPreviewResult == nil
     }
 
     var presentationPreviewActionEnabled: Bool {
@@ -342,7 +339,7 @@ class WalletViewModel: ObservableObject {
     }
 
     var presentationReviewEnabled: Bool {
-        applicationForeground && isReady && auth == .unlocked && !isLoading && presentationReview != nil
+        applicationForeground && isReady && auth == .unlocked && !isLoading && presentationPreviewResult != nil
     }
 
     /// The review the shared SwiftUI surface renders for a ready OpenID4VP preview.
@@ -403,9 +400,9 @@ class WalletViewModel: ObservableObject {
                 guard removed else { return }
                 credentials = try await walletClient.credentials()
                 reconcileIdentityDocumentRegistrations()
-                if presentationReview != nil {
+                if presentationPreviewResult != nil {
                     discardPresentationPreviewIfPresent()
-                    presentationReview = nil
+                    presentationPreviewResult = nil
                     selectedPresentationCredentialOptions = []
                     selectedPresentationDisclosureOptions = []
                     presentationCompleted = false
@@ -420,7 +417,7 @@ class WalletViewModel: ObservableObject {
     func resetWallet() {
         access.cancelAttempt()
         receiveTask?.cancel()
-        paymentConsentTask?.cancel()
+        presentationReviewTask?.cancel()
         presentationTask?.cancel()
         cancelIssuanceIfPresent()
         discardPresentationPreviewIfPresent()
@@ -435,6 +432,8 @@ class WalletViewModel: ObservableObject {
                 clearWalletState()
                 refreshBiometricSigningAvailability()
                 reconcileIdentityDocumentRegistrations()
+            } catch WalletError.storageInUse(let reason) {
+                setError(WalletStatusText.failure(WalletStatusText.resetWalletFailed, reason))
             } catch {
                 // Cleanup may have removed keys before failing. Keep reset available, but do not
                 // present the old identity and credentials as a usable wallet.
@@ -529,6 +528,8 @@ class WalletViewModel: ObservableObject {
     private func deleteWalletAndReconcileBackground() async throws {
         await backgroundStatusTask?.value
         try await walletClient.deleteLocalData()
+        pendingAuthorizationID = nil
+        queuedAuthorizationCallback = nil
         publishBackgroundStatus(nil)
         WalletDemoCredentialStatusNotifications.shared.clear()
     }
@@ -585,7 +586,7 @@ class WalletViewModel: ObservableObject {
     var automaticStatusChecksAllowed: Bool {
         applicationForeground && isReady && auth == .unlocked && automaticCredentialStatusChecks &&
             (backgroundStatusScheduler == nil || reconciledStatusGeneration == credentialStatusGeneration) &&
-            selectedTab == .credentials && externalFlow == nil && presentationReview == nil &&
+            selectedTab == .credentials && externalFlow == nil && presentationPreviewResult == nil &&
             !isLoading && !proximityPresentation.active
     }
 
@@ -701,6 +702,12 @@ class WalletViewModel: ObservableObject {
         credentialStatusReadState = .available
         nextCredentialStatusRefreshAt = snapshot.nextRefreshAt
         credentialStatuses = next
+        if let review = retainedPresentationReview, presentationPreview != nil, !flowIsCommitting {
+            let reviewed = Dictionary(uniqueKeysWithValues: review.statuses.map { ($0.credentialID, $0.value.presentation.advisoryRevision) })
+            if selectedPresentationCredentialOptions.contains(where: { reviewed[$0.credentialID] != next[$0.credentialID]?.presentation.advisoryRevision }) {
+                preparePresentationReview()
+            }
+        }
         refreshingCredentialIDs = snapshot.refreshingCredentialIDs
         walletStatusNotices = snapshot.pendingNotices
         if snapshot.pendingNotices.isEmpty, applicationForeground, auth == .unlocked {
@@ -739,15 +746,15 @@ class WalletViewModel: ObservableObject {
         access.cancelAttempt()
         proximityPresentation.dismiss()
         receiveTask?.cancel()
-        paymentConsentTask?.cancel()
+        presentationReviewTask?.cancel()
         presentationTask?.cancel()
-        cancelIssuanceIfPresent()
+        if pendingAuthorizationID != nil { issuanceSession = nil } else { cancelIssuanceIfPresent() }
         discardPresentationPreviewIfPresent()
         offerUrl = ""
         txCode = ""
         offerPreview = nil
         presentationRequestUrl = ""
-        presentationReview = nil
+        presentationPreviewResult = nil
         selectedPresentationCredentialOptions = []
         selectedPresentationDisclosureOptions = []
         lastReceivedCredentialIDs = []
@@ -948,6 +955,7 @@ class WalletViewModel: ObservableObject {
     ) {
         self.statusNow = statusNow
         self.statusSleep = statusSleep
+        browserAuthorizationKey = "wallet.\(walletID).browser-authorization"
         let resolvedStore = signingProtectionStore ?? UserDefaultsWalletDemoSigningProtectionStore(walletID: walletID)
         let storedProtection = resolvedStore.load()
         let selectedProtection = signingProtectionMode.resolve(storedProtection)
@@ -1057,6 +1065,7 @@ class WalletViewModel: ObservableObject {
             guard let self else { return }
             showBiometricSigningWarningIfNeeded(warningSequence: foregroundSequence > 0 ? foregroundSequence : nil)
             bootstrapIfNeeded()
+            if isReady, let callback = queuedAuthorizationCallback { continueAuthorization(callbackURI: callback) }
             startCredentialStatusObservation()
         }
         accessObservation = access.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -1181,7 +1190,7 @@ class WalletViewModel: ObservableObject {
         }
         resetInputFocus()
         receiveTask?.cancel()
-        paymentConsentTask?.cancel()
+        presentationReviewTask?.cancel()
         presentationTask?.cancel()
         cancelIssuanceIfPresent()
         discardPresentationPreviewIfPresent()
@@ -1194,7 +1203,7 @@ class WalletViewModel: ObservableObject {
         issuanceReceipt = nil
         receiveCompleted = false
         receiveNavigationResetKey += 1
-        presentationReview = nil
+        presentationPreviewResult = nil
         selectedPresentationCredentialOptions = []
         selectedPresentationDisclosureOptions = []
         presentationCompleted = false
@@ -1250,12 +1259,12 @@ class WalletViewModel: ObservableObject {
     }
 
     func startNewPresentationFlow() {
-        paymentConsentTask?.cancel()
+        presentationReviewTask?.cancel()
         presentationTask?.cancel()
         discardPresentationPreviewIfPresent()
         resetInputFocus()
         presentationRequestUrl = ""
-        presentationReview = nil
+        presentationPreviewResult = nil
         selectedPresentationCredentialOptions = []
         selectedPresentationDisclosureOptions = []
         presentationCompleted = false
@@ -1386,6 +1395,7 @@ class WalletViewModel: ObservableObject {
     func declineOffer() {
         receiveTask?.cancel()
         let sessionID = issuanceSession?.id
+        pendingAuthorizationID = nil
         issuanceSession = nil
         offerPreview = nil
         authorizationRequestURL = nil
@@ -1407,14 +1417,19 @@ class WalletViewModel: ObservableObject {
 
     private func continueAuthorization(callbackURI: URL) {
         guard canAcceptExternalRequest else { return }
-        if issuanceSession == nil {
-            if !proximityPresentation.active && externalFlow == nil && !isLoading && offerPreview == nil && presentationReview == nil {
+        guard let authorizationID = pendingAuthorizationID else {
+            if !proximityPresentation.active && externalFlow == nil && !isLoading && offerPreview == nil && presentationPreviewResult == nil {
                 externalFlow = .unavailableCallback(callbackURI)
                 selectedTab = .receive
             }
             return
         }
-        guard offerPreview != nil, let authorizationID = pendingAuthorizationID else { return }
+        guard auth == .unlocked, isReady else {
+            queuedAuthorizationCallback = callbackURI
+            return
+        }
+        queuedAuthorizationCallback = nil
+        selectedTab = .receive
         let request = ReceiveRequest(
             offerURL: offerUrl.trimmingCharacters(in: .whitespacesAndNewlines),
             navigationResetKey: receiveNavigationResetKey
@@ -1423,14 +1438,12 @@ class WalletViewModel: ObservableObject {
         setLoading(WalletStatusText.receivingCredential, tab: .receive, committing: true)
         receiveTask = Task {
             do {
-                try await completeIssuanceOutcome(
-                    try await walletClient.completeAuthorization(
-                        authorizationID,
-                        callback: callbackURI
-                    ),
-                    previousCredentials: previousCredentials,
-                    request: request
-                )
+                let outcome = try await walletClient.completeAuthorization(authorizationID, callback: callbackURI)
+                // A storage failure may leave the SDK session awaiting its original callback.
+                if pendingAuthorizationID == authorizationID && outcome.consumesBrowserAuthorization {
+                    pendingAuthorizationID = nil
+                }
+                try await completeIssuanceOutcome(outcome, previousCredentials: previousCredentials, request: request)
             } catch is CancellationError {
                 return
             } catch {
@@ -1704,7 +1717,7 @@ class WalletViewModel: ObservableObject {
 
     func previewPresentation() {
         resetInputFocus()
-        guard !isLoading, presentationReview == nil else { return }
+        guard !isLoading, presentationPreviewResult == nil else { return }
         let trimmedRequestUrl = presentationRequestUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let request = URL(string: trimmedRequestUrl) else {
             setError(WalletStatusText.failure(WalletStatusText.previewFailed, WalletStatusText.invalidRequestURL), tab: .present)
@@ -1714,7 +1727,7 @@ class WalletViewModel: ObservableObject {
         let navigationResetKey = presentationNavigationResetKey
         let requestURL = trimmedRequestUrl
         setLoading(WalletStatusText.resolvingPresentation, tab: .present)
-        presentationReview = nil
+        presentationPreviewResult = nil
         selectedPresentationCredentialOptions = []
         selectedPresentationDisclosureOptions = []
         presentationCompleted = false
@@ -1732,14 +1745,14 @@ class WalletViewModel: ObservableObject {
                     try? await walletClient.discardPresentationPreview(result.previewHandle)
                     return
                 }
-                presentationReview = result
+                presentationPreviewResult = result
                 newPreviewHandle = nil
                 switch result {
                 case .ready(let preview):
                     selectedPresentationCredentialOptions = preview.sharingReview().defaultCredentialSelection()
                     selectedPresentationDisclosureOptions = []
                     setSuccess(WalletStatusText.reviewPresentationRequest, tab: .present)
-                    prepareSelectedPaymentConsent()
+                    preparePresentationReview()
                 case .invalid:
                     selectedPresentationCredentialOptions = []
                     selectedPresentationDisclosureOptions = []
@@ -1772,109 +1785,57 @@ class WalletViewModel: ObservableObject {
     private func apply(_ selection: SharingSelection) {
         selectedPresentationCredentialOptions = selection.credentials
         selectedPresentationDisclosureOptions = selection.disclosures
-        prepareSelectedPaymentConsent()
+        preparePresentationReview()
     }
 
     func retryPresentationClaimReview() {
         guard presentationReviewEnabled else { return }
-        prepareSelectedPaymentConsent()
+        preparePresentationReview()
     }
 
-    private func prepareSelectedPaymentConsent() {
+    private func preparePresentationReview() {
         retainedPresentationReview = nil
-        paymentConsentTask?.cancel()
+        presentationReviewTask?.cancel()
         guard let preview = presentationPreview, let model = presentationSharingReview else { return }
         let credentials = selectedPresentationCredentialOptions
         let disclosures = selectedPresentationDisclosureOptions
         let selectedDid = did.isEmpty ? nil : did
-        let supportsReview = walletClient.supportsClaimReview
-        claimReview = supportsReview ? .loading(claimReview.previous) : .legacy
+        claimReview = .loading(claimReview.previous)
         paymentReview = .loading
         guard presentationCredentialSelectionComplete else { return }
-        paymentConsentTask = Task {
-            let information: ClaimReviewState
+        presentationReviewTask = Task {
             do {
-                if let retained = try await walletClient.retainedPresentation(preview.previewHandle,
-                    selection: .init(credentials: Array(credentials), disclosures: Array(disclosures)), did: selectedDid) {
-                    let effective = try EffectivePresentationReview(prepared: retained.claims, model: model,
+                let review = try await walletClient.reviewPresentation(preview.previewHandle,
+                    selection: .init(credentials: Array(credentials), disclosures: Array(disclosures)), did: selectedDid)
+                let effective = try review.claims.map {
+                    try EffectivePresentationReview(prepared: $0, model: model,
                         selection: SharingSelection(credentials: credentials, disclosures: disclosures))
-                    try Task.checkCancellation()
-                    guard presentationPreview?.previewHandle == preview.previewHandle,
-                          selectedPresentationCredentialOptions == credentials, selectedPresentationDisclosureOptions == disclosures else { return }
-                    retainedPresentationReview = retained
-                    claimReview = .ready(effective)
-                    paymentReview = retained.payment.map { .ready($0) } ?? .notRequired
-                    return
                 }
-                if supportsReview {
-                    let prepared = try await walletClient.reviewPresentation(previewHandle: preview.previewHandle,
-                        selectedCredentialOptions: Array(credentials), selectedDisclosureOptions: Array(disclosures), did: selectedDid)
-                    try Task.checkCancellation()
-                    information = .ready(try EffectivePresentationReview(prepared: prepared, model: model,
-                        selection: SharingSelection(credentials: credentials, disclosures: disclosures)))
-                } else { information = .legacy }
-            } catch is CancellationError { return
-            } catch {
-                guard !Task.isCancelled, presentationPreview?.previewHandle == preview.previewHandle,
-                      selectedPresentationCredentialOptions == credentials,
-                      selectedPresentationDisclosureOptions == disclosures else { return }
-                claimReview = .failed(error.localizedDescription)
-                paymentReview = .notRequired
-                return
-            }
-            // Both preparations use the retained request lease, so never run them concurrently.
-            do {
-                let consent = try await walletClient.preparePaymentConsent(previewHandle: preview.previewHandle,
-                    selectedCredentialOptions: Array(credentials), selectedDisclosureOptions: Array(disclosures), did: selectedDid)
                 try Task.checkCancellation()
                 guard presentationPreview?.previewHandle == preview.previewHandle,
-                      selectedPresentationCredentialOptions == credentials,
-                      selectedPresentationDisclosureOptions == disclosures else { return }
-                claimReview = information
-                paymentReview = consent.map { .ready($0) } ?? .notRequired
-            } catch is CancellationError { return
-            } catch {
+                      selectedPresentationCredentialOptions == credentials, selectedPresentationDisclosureOptions == disclosures else { return }
+                retainedPresentationReview = review
+                claimReview = effective.map { .ready($0) } ?? .legacy
+                paymentReview = review.payment.map { .ready($0) } ?? .notRequired
+            } catch is CancellationError { return }
+            catch {
                 guard !Task.isCancelled, presentationPreview?.previewHandle == preview.previewHandle,
-                      selectedPresentationCredentialOptions == credentials,
-                      selectedPresentationDisclosureOptions == disclosures else { return }
-                claimReview = information
+                      selectedPresentationCredentialOptions == credentials, selectedPresentationDisclosureOptions == disclosures else { return }
+                claimReview = .failed(error.localizedDescription)
                 paymentReview = .blocked(error.localizedDescription)
             }
         }
     }
 
-    func submitPresentation(reviewedStatus: [String: String]) {
+    func submitPresentation() {
         guard presentationStatusRefresh == nil else { return }
         resetInputFocus()
         guard presentationReviewEnabled, paymentReview.canConfirm, claimReview.canConfirm else { return }
-        guard let previewHandle = presentationPreview?.previewHandle else { return }
-        guard presentationCredentialSelectionComplete else {
-            setError(WalletStatusText.failure(WalletStatusText.presentFailed, WalletStatusText.selectCredentialForEveryRequest), tab: .present)
-            return
-        }
-        let selectedDisclosureOptions = selectedPresentationDisclosureOptions
-            .forSelectedCredentials(selectedPresentationCredentialOptions)
-        let selectedCredentialOptions = Array(selectedPresentationCredentialOptions)
-        let selectedDid = did.isEmpty ? nil : did
-
-        let retained = retainedPresentationReview
-        let consentRevision = paymentReview.consent?.revision
+        guard let review = retainedPresentationReview, presentationCredentialSelectionComplete else { return }
         setLoading(WalletStatusText.presentingCredential, tab: .present, committing: true)
         presentationTask = Task {
             do {
-                let result: PresentationResult
-                if let retained {
-                    result = try await walletClient.submit(retained)
-                } else {
-                    result = try await walletClient.submitStatusReviewedPresentation(
-                    previewHandle: previewHandle,
-                    selectedCredentialOptions: selectedCredentialOptions,
-                    selectedDisclosureOptions: Array(selectedDisclosureOptions),
-                    reviewedStatus: reviewedStatus,
-                    did: selectedDid,
-                    paymentConsentRevision: consentRevision
-                )
-                }
+                let result = try await review.submit()
                 try Task.checkCancellation()
                 resetPresentationToEntry()
                 handlePresentationResult(
@@ -1885,11 +1846,13 @@ class WalletViewModel: ObservableObject {
             } catch is CancellationError {
                 return
             } catch WalletError.presentationReviewChanged {
+                flowIsCommitting = false
                 isLoading = false
-                prepareSelectedPaymentConsent()
+                preparePresentationReview()
                 credentialStatusError = WalletError.presentationReviewChanged.localizedDescription
             } catch WalletError.credentialStatusReviewChanged {
-                prepareSelectedPaymentConsent()
+                flowIsCommitting = false
+                preparePresentationReview()
                 guard !Task.isCancelled else { return }
                 do {
                     let snapshot = try await walletClient.credentialStatusSnapshot()
@@ -1912,10 +1875,10 @@ class WalletViewModel: ObservableObject {
     func rejectPresentation() {
         resetInputFocus()
         guard !isLoading else { return }
-        guard let presentationReview else { return }
-        let previewHandle = presentationReview.previewHandle
+        guard let presentationPreviewResult else { return }
+        let previewHandle = presentationPreviewResult.previewHandle
         let isReportingError: Bool
-        if case .invalid = presentationReview {
+        if case .invalid = presentationPreviewResult {
             isReportingError = true
         } else {
             isReportingError = false
@@ -1955,7 +1918,7 @@ class WalletViewModel: ObservableObject {
     }
 
     private func resetPresentationToEntry() {
-        presentationReview = nil
+        presentationPreviewResult = nil
         presentationRequestUrl = ""
         selectedPresentationCredentialOptions = []
         selectedPresentationDisclosureOptions = []
@@ -1965,8 +1928,8 @@ class WalletViewModel: ObservableObject {
 
     func cancelPresentationReview() {
         resetInputFocus()
-        guard !isLoading, let previewHandle = presentationReview?.previewHandle else { return }
-        paymentConsentTask?.cancel()
+        guard !isLoading, let previewHandle = presentationPreviewResult?.previewHandle else { return }
+        presentationReviewTask?.cancel()
         presentationTask?.cancel()
         resetPresentationToEntry()
         setSuccess(WalletStatusText.presentationReviewCancelled, tab: .present)
@@ -2029,13 +1992,14 @@ class WalletViewModel: ObservableObject {
 
     private func cancelIssuanceIfPresent() {
         guard let sessionID = issuanceSession?.id else { return }
+        pendingAuthorizationID = nil
         issuanceSession = nil
         authorizationRequestURL = nil
         Task { try? await walletClient.cancelIssuance(sessionID: sessionID) }
     }
 
     private func discardPresentationPreviewIfPresent() {
-        guard let previewHandle = presentationReview?.previewHandle else { return }
+        guard let previewHandle = presentationPreviewResult?.previewHandle else { return }
         Task { try? await walletClient.discardPresentationPreview(previewHandle) }
     }
 
@@ -2081,7 +2045,10 @@ class WalletViewModel: ObservableObject {
         Task {
             do {
                 try await loadWallet(signingProtection: signingProtection)
-                if isReady { setSuccess(WalletStatusText.walletReady) }
+                if isReady {
+                    setSuccess(WalletStatusText.walletReady)
+                    if let callback = queuedAuthorizationCallback { continueAuthorization(callbackURI: callback) }
+                }
                 else { isLoading = false; statusMessage = "Set up your wallet" }
                 logE2E(isReady ? "Bootstrap: wallet ready" : "Bootstrap: awaiting key setup")
             } catch {
@@ -2200,7 +2167,7 @@ class WalletViewModel: ObservableObject {
 
     private func cancelActiveWalletOperations() {
         receiveTask?.cancel()
-        paymentConsentTask?.cancel()
+        presentationReviewTask?.cancel()
         presentationTask?.cancel()
         cancelIssuanceIfPresent()
         discardPresentationPreviewIfPresent()
@@ -2221,7 +2188,7 @@ class WalletViewModel: ObservableObject {
         txCode = ""
         offerPreview = nil
         presentationRequestUrl = ""
-        presentationReview = nil
+        presentationPreviewResult = nil
         selectedPresentationCredentialOptions = []
         selectedPresentationDisclosureOptions = []
         deferredCredentials = []

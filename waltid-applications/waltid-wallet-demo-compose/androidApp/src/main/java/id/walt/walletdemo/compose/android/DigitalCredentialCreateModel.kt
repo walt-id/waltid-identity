@@ -217,10 +217,14 @@ internal class DigitalCredentialCreateModel(
     }
 
     override suspend fun releaseRequest() {
-        clearAuthorization()
-        session?.id?.let { id ->
-            // Leave both completed and interrupted remote work for the SDK continuation path.
-            if (!preserveContinuations) runCatching { client.cancel(id) }
+        try {
+            clearAuthorization()
+            session?.id?.let { id ->
+                // Leave both completed and interrupted remote work for the SDK continuation path.
+                if (!preserveContinuations) runCatching { client.cancel(id) }
+            }
+        } finally {
+            client.close()
         }
     }
 

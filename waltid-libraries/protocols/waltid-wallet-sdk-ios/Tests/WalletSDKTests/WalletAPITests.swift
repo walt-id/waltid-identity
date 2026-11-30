@@ -137,6 +137,8 @@ final class WalletAPITests: XCTestCase {
     func testParsesKotlinInstantTimestampsWithOptionalFractionalSeconds() throws {
         let wholeSeconds = try XCTUnwrap(parseWalletISO8601Date("2026-07-21T17:20:00Z"))
         let fractionalSeconds = try XCTUnwrap(parseWalletISO8601Date("2026-07-21T17:20:00.123456Z"))
+        let stored = wholeSeconds.addingTimeInterval(0.375)
+        XCTAssertEqual(parseWalletISO8601Date(formatWalletISO8601Date(stored)), stored)
 
         XCTAssertEqual(
             fractionalSeconds.timeIntervalSinceReferenceDate,

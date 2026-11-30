@@ -87,6 +87,7 @@ fun WalletIssuanceOutcome.toDemoIssuanceOutcome(): WalletDemoIssuanceOutcome =
             notAttemptedTargetCount = failure?.notAttempted?.size ?: 0,
             offerConsumed = !error.canRetryOffer,
             kind = when (error.code) {
+                WalletIssuanceErrorCode.STORAGE -> WalletDemoIssuanceFailureKind.Storage
                 WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN -> WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain
                 WalletIssuanceErrorCode.STORAGE_OUTCOME_UNCERTAIN -> WalletDemoIssuanceFailureKind.StorageOutcomeUncertain
                 else -> WalletDemoIssuanceFailureKind.General

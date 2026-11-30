@@ -87,6 +87,7 @@ import id.walt.wallet2.mobile.persistence.WalletPersistence
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCDocumentRequest
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCParsedRequest
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCRequest
+import id.walt.wallet2.mobile.digitalcredentials.AnnexCRawRequest
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCSubmission
 import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationResult
 import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistry
@@ -1655,8 +1656,7 @@ class WalletTest {
                         listOf(AnnexCDocumentRequest("eu.europa.ec.eudi.pid.1", emptyMap()))
                     ),
                     verifiedOrigin = "https://verifier.example",
-                    deviceRequestBase64Url = raw,
-                    encryptionInfoBase64Url = "not-reached",
+                    rawRequest = AnnexCRawRequest(raw, "not-reached"),
                 )
             )
         }
@@ -1689,8 +1689,8 @@ class WalletTest {
             )
         )
 
-        assertEquals(deviceRequest, request.deviceRequestBase64Url)
-        assertEquals("encryption-info", request.encryptionInfoBase64Url)
+        assertEquals(deviceRequest, request.rawRequest?.deviceRequestBase64Url)
+        assertEquals("encryption-info", request.rawRequest?.encryptionInfoBase64Url)
         assertEquals("https://verifier.example", request.verifiedOrigin)
         assertEquals(listOf("entry-1"), request.selectedRegistryEntryIds)
         assertEquals("org.iso.18013.5.1.mDL", request.parsedRequest.documents.single().docType)
@@ -1771,14 +1771,12 @@ class WalletTest {
             AnnexCRequest(
                 parsedRequest = parsedRequest,
                 verifiedOrigin = origin,
-                deviceRequestBase64Url = SIGNED_READER_REQUEST,
-                encryptionInfoBase64Url = READER_ENCRYPTION_INFO,
+                rawRequest = AnnexCRawRequest(SIGNED_READER_REQUEST, READER_ENCRYPTION_INFO),
                 selectedRegistryEntryIds = listOf(registry.replacements.single().second.single().registryEntryId),
             )
         )
 
-        assertEquals(DigitalCredentialReaderAuthentication.VERIFIED, preview.readerAuthentication)
-        assertEquals(ReaderTrustDecision(ReaderTrustState.TRUSTED, displayName = "CN=Example"), preview.readerTrust)
+        assertEquals(ReaderTrustDecision(ReaderTrustState.TRUSTED, displayName = "CN=Example"), assertIs<DigitalCredentialReaderAuthentication.Verified>(preview.readerAuthentication).trust)
         assertEquals("Ada", preview.credentialOptions.single().disclosures.single().displayValue)
         val submission = AnnexCSubmission(
             requestId = preview.requestId,
@@ -1814,8 +1812,7 @@ class WalletTest {
                 AnnexCRequest(
                     parsedRequest = parsedRequest,
                     verifiedOrigin = origin,
-                    deviceRequestBase64Url = tamperedRequest.encodeToBase64Url(),
-                    encryptionInfoBase64Url = READER_ENCRYPTION_INFO,
+                    rawRequest = AnnexCRawRequest(tamperedRequest.encodeToBase64Url(), READER_ENCRYPTION_INFO),
                 )
             )
         }
@@ -1862,12 +1859,10 @@ class WalletTest {
             AnnexCRequest(
                 parsedRequest = parsedRequest,
                 verifiedOrigin = origin,
-                deviceRequestBase64Url = SIGNED_READER_REQUEST,
-                encryptionInfoBase64Url = READER_ENCRYPTION_INFO,
+                rawRequest = AnnexCRawRequest(SIGNED_READER_REQUEST, READER_ENCRYPTION_INFO),
             )
         )
-        assertEquals(DigitalCredentialReaderAuthentication.VERIFIED, verified.readerAuthentication)
-        val untrusted = assertNotNull(verified.readerTrust)
+        val untrusted = assertIs<DigitalCredentialReaderAuthentication.Verified>(verified.readerAuthentication).trust
         assertEquals(ReaderTrustState.VALID_BUT_UNTRUSTED, untrusted.state)
         assertTrue(
             untrusted.reason.orEmpty().startsWith("Reader authentication certificate is not valid"),
@@ -1884,19 +1879,16 @@ class WalletTest {
             AnnexCRequest(
                 parsedRequest = wallet.parseAnnexCDeviceRequest(unauthenticated.encodeToBase64Url()),
                 verifiedOrigin = origin,
-                deviceRequestBase64Url = unauthenticated.encodeToBase64Url(),
-                encryptionInfoBase64Url = READER_ENCRYPTION_INFO,
+                rawRequest = AnnexCRawRequest(unauthenticated.encodeToBase64Url(), READER_ENCRYPTION_INFO),
             )
         )
-        assertEquals(DigitalCredentialReaderAuthentication.NOT_AUTHENTICATED, anonymous.readerAuthentication)
-        assertEquals(null, anonymous.readerTrust)
+        assertEquals(DigitalCredentialReaderAuthentication.NotAuthenticated, anonymous.readerAuthentication)
 
         // Apple's pre-consent shape: the raw request is withheld, so nothing has been checked yet.
         val deferred = wallet.previewAnnexCPresentation(
             AnnexCRequest(parsedRequest = parsedRequest, verifiedOrigin = origin)
         )
-        assertEquals(DigitalCredentialReaderAuthentication.PENDING_RAW_REQUEST, deferred.readerAuthentication)
-        assertEquals(null, deferred.readerTrust)
+        assertEquals(DigitalCredentialReaderAuthentication.PendingRawRequest, deferred.readerAuthentication)
 
         val tamperedRequest = signedRequest.copy(
             docRequests = listOf(
@@ -1947,11 +1939,10 @@ class WalletTest {
             AnnexCRequest(
                 parsedRequest = wallet.parseAnnexCDeviceRequest(SIGNED_READER_REQUEST),
                 verifiedOrigin = origin,
-                deviceRequestBase64Url = SIGNED_READER_REQUEST,
-                encryptionInfoBase64Url = READER_ENCRYPTION_INFO,
+                rawRequest = AnnexCRawRequest(SIGNED_READER_REQUEST, READER_ENCRYPTION_INFO),
             )
         )
-        assertEquals(ReaderTrustState.VALID_BUT_UNTRUSTED, preview.readerTrust?.state)
+        assertEquals(ReaderTrustState.VALID_BUT_UNTRUSTED, assertIs<DigitalCredentialReaderAuthentication.Verified>(preview.readerAuthentication).trust.state)
 
         suspend fun submit(deviceRequestBase64Url: String) = wallet.submitAnnexCPresentation(
             AnnexCSubmission(
@@ -2019,10 +2010,9 @@ class WalletTest {
                 AnnexCRequest(
                     parsedRequest = wallet.parseAnnexCDeviceRequest(substitutedReader),
                     verifiedOrigin = origin,
-                    deviceRequestBase64Url = substitutedReader,
-                    encryptionInfoBase64Url = READER_ENCRYPTION_INFO,
+                    rawRequest = AnnexCRawRequest(substitutedReader, READER_ENCRYPTION_INFO),
                 )
-            ).readerTrust?.state,
+            ).readerAuthentication.let { assertIs<DigitalCredentialReaderAuthentication.Verified>(it).trust.state },
         )
         assertRejected(substitutedReader, "a request re-signed by a different valid reader")
 
@@ -2115,8 +2105,7 @@ class WalletTest {
                     AnnexCRequest(
                         parsedRequest = parsedRequest,
                         verifiedOrigin = "https://verifier.example",
-                        deviceRequestBase64Url = request,
-                        encryptionInfoBase64Url = encryptionInfo,
+                        rawRequest = AnnexCRawRequest(request, encryptionInfo),
                     )
                 )
             }
@@ -2171,8 +2160,7 @@ class WalletTest {
                 AnnexCRequest(
                     parsedRequest = parsedRequest,
                     verifiedOrigin = "https://verifier.example",
-                    deviceRequestBase64Url = disallowedAlgorithm.encodeToBase64Url(),
-                    encryptionInfoBase64Url = READER_ENCRYPTION_INFO,
+                    rawRequest = AnnexCRawRequest(disallowedAlgorithm.encodeToBase64Url(), READER_ENCRYPTION_INFO),
                 )
             )
         }
@@ -2217,13 +2205,11 @@ class WalletTest {
             AnnexCRequest(
                 parsedRequest = parsedRequest,
                 verifiedOrigin = "https://verifier.example",
-                deviceRequestBase64Url = brokenChain.encodeToBase64Url(),
-                encryptionInfoBase64Url = READER_ENCRYPTION_INFO,
+                rawRequest = AnnexCRawRequest(brokenChain.encodeToBase64Url(), READER_ENCRYPTION_INFO),
             )
         )
 
-        assertEquals(DigitalCredentialReaderAuthentication.VERIFIED, preview.readerAuthentication)
-        val readerTrust = assertNotNull(preview.readerTrust)
+        val readerTrust = assertIs<DigitalCredentialReaderAuthentication.Verified>(preview.readerAuthentication).trust
         assertEquals(ReaderTrustState.VALID_BUT_UNTRUSTED, readerTrust.state)
         assertTrue(
             readerTrust.reason.orEmpty().contains("certificate chain could not be validated"),
@@ -2271,8 +2257,7 @@ class WalletTest {
                 AnnexCRequest(
                     parsedRequest = parsedRequest,
                     verifiedOrigin = "https://verifier.example",
-                    deviceRequestBase64Url = mismatchedChains.encodeToBase64Url(),
-                    encryptionInfoBase64Url = READER_ENCRYPTION_INFO,
+                    rawRequest = AnnexCRawRequest(mismatchedChains.encodeToBase64Url(), READER_ENCRYPTION_INFO),
                 )
             )
         }

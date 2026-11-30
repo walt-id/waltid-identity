@@ -28,8 +28,10 @@ For local setup and platform build flags, see the [Mobile Wallet Development Gui
 
 ## Package map
 
-Call `open()` on [WalletFactory](src/commonMain/kotlin/id/walt/wallet2/mobile/WalletFactory.kt).
+Import `id.walt.wallet2.mobile.Wallet` and `id.walt.wallet2.mobile.open`. Call `Wallet.open(context)` on Android or `Wallet.open()` from Kotlin on iOS. The caller owns the returned handle. In shared code, pass the opened `Wallet` or supply a suspending open function from the platform entry point.
 Pass a [WalletConfiguration](src/commonMain/kotlin/id/walt/wallet2/mobile/WalletConfiguration.kt) to customize it.
+
+For callers of the earlier draft, replace `WalletFactory(context).open(config)` with `Wallet.open(context, config)`. Supply issuer-specific key attestation in `IssuanceConfiguration(keyAttestationProviderResolver = resolver)` when opening the wallet. Swift keeps its throwing asynchronous initializer.
 The returned [Wallet](src/commonMain/kotlin/id/walt/wallet2/mobile/Wallet.kt) owns the
 session and its lifecycle. Import feature types from these packages under `id.walt.wallet2.mobile`.
 
@@ -176,7 +178,7 @@ cannot keep a pending notice from that result after it closes.
 
 ## Receiving and presenting credentials
 
-Open a wallet with `factory.open()`. Initialize the signing identity, preview an offer, then accept its grant. Supply the registered client when starting browser authorization. An optional issuer receipt profile belongs in the issuance configuration.
+Open a wallet with `Wallet.open(context)`. Initialize the signing identity, preview an offer, then accept its grant. Supply the registered client when starting browser authorization. An optional issuer receipt profile belongs in the issuance configuration.
 
 Preview a presentation URL, choose credentials and disclosures, and show the review returned by the wallet. After confirmation, submit that review. A prepared redirect or form requires host delivery.
 

@@ -243,25 +243,23 @@ class DigitalCredentialSharingReviewTest {
     fun annexCReaderTrustStatesMapOntoReviewStates() {
         assertEquals(
             WalletDemoReaderTrust.NotAuthenticated,
-            annexCPreview(DigitalCredentialReaderAuthentication.NOT_AUTHENTICATED).toSharingReview().request.readerTrust,
+            annexCPreview(DigitalCredentialReaderAuthentication.NotAuthenticated).toSharingReview().request.readerTrust,
         )
         assertEquals(
             WalletDemoReaderTrust.PendingVerification,
-            annexCPreview(DigitalCredentialReaderAuthentication.PENDING_RAW_REQUEST).toSharingReview().request.readerTrust,
+            annexCPreview(DigitalCredentialReaderAuthentication.PendingRawRequest).toSharingReview().request.readerTrust,
         )
         assertEquals(
             WalletDemoReaderTrust.Untrusted("No reader trust policy is configured"),
             annexCPreview(
-                DigitalCredentialReaderAuthentication.VERIFIED,
-                ReaderTrustDecision(ReaderTrustState.VALID_BUT_UNTRUSTED, reason = "No reader trust policy is configured"),
+                DigitalCredentialReaderAuthentication.Verified(ReaderTrustDecision(ReaderTrustState.VALID_BUT_UNTRUSTED, reason = "No reader trust policy is configured")),
             )
                 .toSharingReview().request.readerTrust,
         )
         assertEquals(
             WalletDemoReaderTrust.Trusted("CN=Example Reader"),
             annexCPreview(
-                DigitalCredentialReaderAuthentication.VERIFIED,
-                ReaderTrustDecision(ReaderTrustState.TRUSTED, displayName = "CN=Example Reader"),
+                DigitalCredentialReaderAuthentication.Verified(ReaderTrustDecision(ReaderTrustState.TRUSTED, displayName = "CN=Example Reader")),
             ).toSharingReview().request.readerTrust,
         )
     }
@@ -272,7 +270,7 @@ class DigitalCredentialSharingReviewTest {
      */
     @Test
     fun annexCReviewStatesItsFixedEncryptionAndRequestedDocuments() {
-        val review = annexCPreview(DigitalCredentialReaderAuthentication.NOT_AUTHENTICATED).toSharingReview()
+        val review = annexCPreview(DigitalCredentialReaderAuthentication.NotAuthenticated).toSharingReview()
 
         val encryption = review.request.responseProtection
         assertTrue(encryption is WalletDemoSharingResponseProtection.Encrypted, "expected encryption, got $encryption")
@@ -290,7 +288,7 @@ class DigitalCredentialSharingReviewTest {
     @Test
     fun annexCRequiresOneCredentialPerRequestedDocument() {
         val review = annexCPreview(
-            readerAuthentication = DigitalCredentialReaderAuthentication.NOT_AUTHENTICATED,
+            readerAuthentication = DigitalCredentialReaderAuthentication.NotAuthenticated,
             credentialOptions = listOf(
                 credentialOption(queryId = MDL_DOC_TYPE, credentialId = "credential-1"),
                 credentialOption(queryId = PHOTO_ID_DOC_TYPE, credentialId = "credential-2"),
@@ -333,13 +331,11 @@ class DigitalCredentialSharingReviewTest {
         ),
         credentialOptions = credentialOptions,
         credentialRequirements = emptyList(),
-        readerAuthentication = DigitalCredentialReaderAuthentication.NOT_APPLICABLE,
-        readerTrust = null,
+        readerAuthentication = DigitalCredentialReaderAuthentication.NotApplicable,
     )
 
     private fun annexCPreview(
         readerAuthentication: DigitalCredentialReaderAuthentication,
-        readerTrust: ReaderTrustDecision? = null,
         credentialOptions: List<PresentationCredentialOption> = listOf(
             credentialOption(queryId = MDL_DOC_TYPE),
         ),
@@ -356,7 +352,6 @@ class DigitalCredentialSharingReviewTest {
         ),
         credentialOptions = credentialOptions,
         readerAuthentication = readerAuthentication,
-        readerTrust = readerTrust,
     )
 
     private fun credentialOption(

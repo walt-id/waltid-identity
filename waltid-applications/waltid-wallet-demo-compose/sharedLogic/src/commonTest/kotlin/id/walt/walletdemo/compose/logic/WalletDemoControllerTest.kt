@@ -1871,6 +1871,21 @@ class WalletDemoControllerTest {
     }
 
     @Test
+    fun resetWhileStorageIsInUseKeepsTheWalletUsable() = runTest {
+        val wallet = FakeDemoWallet(credentials = listOf(sampleCredential))
+        val controller = unlockedControllerWith(wallet, this)
+        val initialSession = assertIs<WalletSessionState.Ready>(controller.state.value.session)
+        wallet.deleteWalletError = DemoWalletStorageInUse(IllegalStateException("Wallet is in use"))
+
+        controller.resetWallet()
+        runCurrent()
+
+        assertEquals(initialSession, controller.state.value.session)
+        assertIs<WalletOperationState.Failed>(controller.state.value.operation)
+        assertEquals(1, wallet.deleteWalletCalls)
+    }
+
+    @Test
     fun resetWalletDisablesTheSessionOnDeletionFailureAndAllowsRetry() = runTest {
         val wallet = FakeDemoWallet(credentials = listOf(sampleCredential))
         wallet.deleteWalletError = IllegalStateException("HTTP 500")
@@ -2950,6 +2965,8 @@ class WalletDemoControllerTest {
 
     @Test
     fun regularPresentationWaitsForEffectiveClaimsAndSubmitsTheDisplayedSelection() = runTest {
+        var preparations = 0
+        val submittedReviews = mutableListOf<Int>()
         val gate = CompletableDeferred<Unit>()
         var submittedSelection: List<WalletDemoPresentationCredentialSelection>? = null
         val option = WalletDemoPresentationCredentialOption("pid", "card", label = "Identity", issuer = "Issuer",
@@ -2965,18 +2982,15 @@ class WalletDemoControllerTest {
                 selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>, did: String?,
             ): WalletDemoPreparedClaimReview {
                 gate.await()
+                val revision = ++preparations
+                val retained = WalletDemoRetainedPresentation(WalletDemoCredentialStatuses(), null) {
+                    submittedReviews += revision
+                    if (revision == 1) throw WalletDemoStatusReviewChanged()
+                    submittedSelection = selectedCredentialOptions
+                    WalletDemoOperationResult.Success("Shared")
+                }
                 return WalletDemoPreparedClaimReview(listOf(WalletDemoCredentialClaims("pid", "card",
-                    "dc+sd-jwt", "{}", false, listOf(WalletDemoClaimLocation("[]", "[]", emptyList(), true)))))
-            }
-            override suspend fun submitStatusReviewedPresentation(
-                previewHandle: WalletDemoPresentationPreviewHandle,
-                selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
-                selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>, reviewedStatus: Map<String, String>, did: String?,
-                paymentConsentRevision: String?, statusReviewEpoch: Long?,
-            ): WalletDemoOperationResult {
-                assertEquals(setOf("card"), reviewedStatus.keys)
-                submittedSelection = selectedCredentialOptions
-                return WalletDemoOperationResult.Success("Shared")
+                    "dc+sd-jwt", "{}", false, listOf(WalletDemoClaimLocation("[]", "[]", emptyList(), true)))), retained)
             }
         }
         val controller = unlockedControllerWith(wallet, this)
@@ -2989,6 +3003,11 @@ class WalletDemoControllerTest {
         gate.complete(Unit)
         controller.state.first { it.claimReview is WalletDemoClaimReview.Ready }
         controller.submitReviewedPresentation(); runCurrent()
+        controller.state.first { preparations == 2 && it.claimReview is WalletDemoClaimReview.Ready }
+        assertEquals(listOf(1), submittedReviews)
+        assertNull(submittedSelection)
+        controller.submitReviewedPresentation(); runCurrent()
+        assertEquals(listOf(1, 2), submittedReviews)
         assertEquals(listOf(option.selection), submittedSelection)
         assertEquals(0, base.submitPresentationCalls)
         assertNull(controller.state.value.presentationPreview)
