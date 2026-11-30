@@ -767,6 +767,7 @@ object Wallet2RouteHandler {
                         request { pathParameter<String>("walletId"); body<MatchCredentialsRequest>() }
                         response { HttpStatusCode.OK to { body<MatchCredentialsResult>() } }
                     }) {
+                        call.resolveOrRespond(resolver, getAccountId) ?: return@post
                         val req = call.receive<MatchCredentialsRequest>()
                         call.respond(WalletPresentationHandler.matchCredentials(req))
                     }
@@ -905,6 +906,7 @@ object Wallet2RouteHandler {
                         request { pathParameter<String>("walletId"); body<RejectPresentationByRequestUrlRequest>() }
                         response { HttpStatusCode.OK to { body<WalletPresentResult>() }; HttpStatusCode.ServiceUnavailable to { description = Wallet2OpenApiDocs.REQUEST_TRUST_SOURCE_UNAVAILABLE } }
                     }) {
+                        call.resolveOrRespond(resolver, getAccountId) ?: return@post
                         val req = call.receive<RejectPresentationByRequestUrlRequest>()
                         call.respond(
                             WalletPresentationHandler.rejectPresentationByRequestUrl(
