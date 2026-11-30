@@ -26,12 +26,10 @@ import id.walt.crypto2.signum.SignumKeyOptions
 import id.walt.crypto2.signum.SignumKeyPolicy
 import id.walt.crypto2.signum.SignumKeyPolicyMismatchException
 import id.walt.crypto2.signum.SignumManagedKeyProvider
-import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSProcessInfo
 
 /** Managed-key provider backed by iOS Keychain and Secure Enclave. */
 public class IosPlatformKeyProvider : PlatformManagedKeyProvider {
-    @OptIn(ExperimentalForeignApi::class)
     override suspend fun preflight(requirements: WalletKeyRequirements): KeyUseAuthorizationSupport {
         val signumPolicy = requirements.nativePolicy()
         if ((isSimulator && signumPolicy.hardware == id.walt.crypto2.keys.HardwarePreference.REQUIRED) ||
