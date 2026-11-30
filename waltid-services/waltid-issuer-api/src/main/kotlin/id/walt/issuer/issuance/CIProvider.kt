@@ -12,7 +12,6 @@ import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.crypto.keys.KeyManager
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.Base64Utils.base64UrlDecode
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
 import id.walt.crypto.utils.Base64Utils.encodeToBase64
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import id.walt.crypto.utils.UuidUtils.randomUUIDString
@@ -27,7 +26,6 @@ import id.walt.mdoc.dataelement.ListElement
 import id.walt.mdoc.dataelement.MapElement
 import id.walt.mdoc.dataelement.MapKey
 import id.walt.mdoc.dataelement.toDataElement
-import id.walt.mdoc.dataelement.json.toDataElement
 import id.walt.mdoc.doc.MDocBuilder
 import id.walt.mdoc.mso.DeviceKeyInfo
 import id.walt.mdoc.mso.Status
@@ -523,20 +521,7 @@ open class CIProvider(
                     errorCode = CredentialErrorCode.invalid_request,
                     message = "Missing doc type in credential request"
                 )
-        ).apply {
-            issuerSignedItems.forEach { namespace ->
-                namespace.value.forEach { property ->
-                    val portrait = (property.value as? JsonPrimitive)?.takeIf {
-                        namespace.key == "org.iso.18013.5.1" && property.key == "portrait" && it.isString
-                    }?.let { runCatching { ByteStringElement(it.content.decodeFromBase64()) }.getOrNull() }
-                    addItemToSign(
-                        nameSpace = namespace.key,
-                        elementIdentifier = property.key,
-                        elementValue = portrait ?: property.value.toDataElement(),
-                    )
-                }
-            }
-        }.sign( // Validity period configurable via IssuanceRequest.mdocValidityDays (default: 365 days)
+        ).addLegacyMdocItems(issuerSignedItems).sign( // Validity period configurable via IssuanceRequest.mdocValidityDays (default: 365 days)
             validityInfo = ValidityInfo(
                 signed = Clock.System.now(),
                 validFrom = Clock.System.now(),
