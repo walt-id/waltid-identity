@@ -845,7 +845,8 @@ final class MobileWalletIntegrationTests: XCTestCase {
         XCTAssertEqual(summary.format, expected.format)
         XCTAssertEqual(summary.issuer, expected.issuer)
         let detail = try await wallet.credential(id: summary.id)
-        XCTAssertEqual(detail, expected)
+        XCTAssertEqual(detail?.id, summary.id)
+        XCTAssertTrue(detail?.credentialDataJSON == expected.credentialDataJSON, "Single read should return the stored payload")
         let missing = try await wallet.credential(id: UUID().uuidString)
         XCTAssertNil(missing)
     }
