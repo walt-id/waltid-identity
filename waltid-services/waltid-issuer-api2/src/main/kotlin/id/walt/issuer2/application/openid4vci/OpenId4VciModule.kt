@@ -7,6 +7,7 @@ import id.walt.webdatafetching.WebDataFetchingConfiguration
 import id.walt.webdatafetching.config.RequestEngineConfiguration
 import id.walt.openid4vci.proofs.attestation.*
 import id.walt.crypto.keys.KeyManager
+import id.walt.crypto.keys.tse.TSEKey
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.JwsAlgorithm
@@ -115,6 +116,8 @@ data class OpenId4VciModule(
             metadataResolver: SdJwtVcMetadataResolver,
         ): OpenId4VciModule {
             val crypto2TokenKey = resolveCrypto2TokenKey(config)
+            // Built once: for a Vault-backed key it verifies in process, from the record's public key.
+            val crypto2TokenVerificationKey = crypto2TokenKey?.let { runBlocking { VaultTransitTokenKey.verificationKey(it) } }
             val signingKeyResolver = JwtSigningKeyResolver {
                 KeyManager.resolveSerializedKey(config.ciTokenKey)
             }
@@ -128,9 +131,7 @@ data class OpenId4VciModule(
             val credentialNonceService = crypto2TokenKey?.let { signingKey ->
                 JwtCredentialNonceService.crypto2(
                     signingKeyResolver = Crypto2JwtSigningKeyResolver { signingKey },
-                    verificationKeyResolver = Crypto2JwtVerificationKeyResolver {
-                        Crypto2JwtVerificationKey(signingKey.key, setOf(signingKey.algorithm))
-                    },
+                    verificationKeyResolver = Crypto2JwtVerificationKeyResolver { checkNotNull(crypto2TokenVerificationKey) },
                 )
             } ?: JwtCredentialNonceService(
                 signingKeyResolver = signingKeyResolver,
@@ -141,9 +142,7 @@ data class OpenId4VciModule(
                 crypto2TokenKey?.let { signingKey ->
                     JwtAttestationChallengeService.crypto2(
                         signingKeyResolver = Crypto2JwtSigningKeyResolver { signingKey },
-                        verificationKeyResolver = Crypto2JwtVerificationKeyResolver {
-                            Crypto2JwtVerificationKey(signingKey.key, setOf(signingKey.algorithm))
-                        },
+                        verificationKeyResolver = Crypto2JwtVerificationKeyResolver { checkNotNull(crypto2TokenVerificationKey) },
                         challengeLifetime = challenge.lifetimeSeconds.seconds,
                     )
                 } ?: JwtAttestationChallengeService(
@@ -156,22 +155,14 @@ data class OpenId4VciModule(
             val accessTokenIssuer = crypto2TokenKey?.let { signingKey ->
                 JwtAccessTokenIssuer.crypto2(Crypto2JwtSigningKeyResolver { signingKey })
             } ?: JwtAccessTokenIssuer(signingKeyResolver)
-            val accessTokenVerifier = crypto2TokenKey?.let { signingKey ->
-                JwtAccessTokenVerifier.crypto2(
-                    Crypto2JwtVerificationKeyResolver {
-                        Crypto2JwtVerificationKey(signingKey.key, setOf(signingKey.algorithm))
-                    }
-                )
+            val accessTokenVerifier = crypto2TokenVerificationKey?.let { verificationKey ->
+                JwtAccessTokenVerifier.crypto2(Crypto2JwtVerificationKeyResolver { verificationKey })
             } ?: JwtAccessTokenVerifier(verificationKeyResolver)
             val refreshTokenIssuer = crypto2TokenKey?.let { signingKey ->
                 JwtRefreshTokenIssuer.crypto2(Crypto2JwtSigningKeyResolver { signingKey })
             } ?: JwtRefreshTokenIssuer(signingKeyResolver)
-            val refreshTokenVerifier = crypto2TokenKey?.let { signingKey ->
-                JwtRefreshTokenVerifier.crypto2(
-                    Crypto2JwtVerificationKeyResolver {
-                        Crypto2JwtVerificationKey(signingKey.key, setOf(signingKey.algorithm))
-                    }
-                )
+            val refreshTokenVerifier = crypto2TokenVerificationKey?.let { verificationKey ->
+                JwtRefreshTokenVerifier.crypto2(Crypto2JwtVerificationKeyResolver { verificationKey })
             } ?: JwtRefreshTokenVerifier(verificationKeyResolver)
             val attestationTrustEvaluator = createAttestationTrustEvaluator(config)
             val pkceServiceConfig = PkceServiceConfig(requirePkce = { config.requirePkce })
@@ -278,12 +269,17 @@ data class OpenId4VciModule(
 
         internal fun resolveCrypto2TokenKey(config: Issuer2ServiceConfig): Crypto2JwtSigningKey? = runBlocking {
             val serializedObject = Json.parseToJsonElement(config.ciTokenKey).jsonObject
-            if (config.ciTokenStoredKey == null && serializedObject["type"]?.jsonPrimitive?.content != "jwk") {
+            val vaultTransit = VaultTransitTokenKey.applies(serializedObject)
+            if (config.ciTokenStoredKey == null && serializedObject["type"]?.jsonPrimitive?.content != "jwk" && !vaultTransit) {
                 return@runBlocking null
             }
             val legacyKey = KeyManager.resolveSerializedKey(serializedObject)
-            val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
+            // A pinned `tse` token key becomes a Vault-backed crypto2 key; see VaultTransitTokenKey.
+            val vaultTokenKey = (legacyKey as? TSEKey)?.takeIf { vaultTransit }
+                ?.let { VaultTransitTokenKey.from(it, serializedObject) }
+            val runtime = CryptoRuntime(defaultSoftwareKeyProviders(), listOfNotNull(vaultTokenKey?.provider))
             val stored = config.ciTokenStoredKey?.let(StoredKeyCodec::decodeFromString)
+                ?: vaultTokenKey?.storedKey(legacyKey as TSEKey, tokenKeyUsages)
                 ?: V1KeyMigration().migrate(
                     recordId = KeyId(legacyKey.getKeyId()),
                     serialized = serializedObject,

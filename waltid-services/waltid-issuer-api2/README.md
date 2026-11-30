@@ -89,6 +89,8 @@ Issuer metadata always advertises `notification_endpoint`, and successful creden
 
 `ciTokenStoredKey` optionally carries an encoded crypto2 `StoredKey` sidecar for `ciTokenKey` and takes precedence at startup. The service validates that both values identify the same signing and verification key. If the sidecar is absent, a legacy JWK is migrated only in memory; the configuration file is never rewritten. A malformed or mismatched sidecar fails startup without falling back to `ciTokenKey`.
 
+A `tse` `ciTokenKey` that pins `keyVersion` needs no sidecar. At startup the service builds a Vault Transit record from it: the same Vault address, mount, key name and pinned version, and that version's public key, read from Vault. The record holds no private key and no Vault token. Tokens and signed metadata are signed by Vault Transit, with the `tse` key's Vault token (AppRole and userpass are refused at startup); the service verifies tokens, `c_nonce` values and attestation challenges in process against the record's public key, so the token key needs only `read` and `sign` in Vault, not `verify`. `/openid4vci/jwks` publishes the key under its legacy `kid`. An unpinned `tse` key, including one with an explicit `"keyVersion": null`, keeps the legacy path, with no crypto2 key.
+
 ### Signed issuer metadata
 
 `signedMetadata.signingMethod` follows the same strategy pattern as the attestation
