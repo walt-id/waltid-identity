@@ -19,7 +19,8 @@ final class WalletE2EUI {
         button.tap()
     }
 
-    func launch(attestation: [String: String] = [:], environment: [String: String] = [:], initializeSigningIdentity: Bool = true) {
+    func launch(attestation: [String: String] = [:], environment: [String: String] = [:],
+                initializeSigningIdentity: Bool = true, unlock: Bool = true) {
         app.launchEnvironment["E2E_WALLET_ID"] = app.launchEnvironment["E2E_WALLET_ID"] ?? "e2e-\(UUID().uuidString)"
         app.launchEnvironment["WALLET_SIGNING_PROTECTION_MODE"] =
             app.launchEnvironment["WALLET_SIGNING_PROTECTION_MODE"] ?? "disabled"
@@ -31,12 +32,50 @@ final class WalletE2EUI {
         }
         if app.launchEnvironment["E2E_MOCK_WALLET"] == "1" {
             addCredentialImageFixtures()
+            addCredentialStatusFixture()
         }
         app.launch()
+        guard unlock else { return }
         unlockWallet()
         if initializeSigningIdentity && app.launchEnvironment["E2E_MOCK_WALLET"] != "1" {
             completeKeySetupIfNeeded()
         }
+    }
+
+    private func addCredentialStatusFixture() {
+        guard app.launchEnvironment["E2E_MOCK_STATUS_JSON"] == nil else { return }
+        do {
+            let applications = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().deletingLastPathComponent()
+            let url = applications.appendingPathComponent("waltid-wallet-demo-test-fixtures/resources/files/credential-status.json")
+            let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+            let values = try XCTUnwrap(root["values"] as? [String: [String: Any]])
+            let value = try XCTUnwrap(values[app.launchEnvironment["E2E_MOCK_STATUS"] ?? "not_provided"])
+            let records: [[String: Any]] = try ["cred-1", "photo-id-1"].map { id in
+                ["reference": ["storeIndex": 0, "credentialId": id],
+                 "status": try XCTUnwrap(value["status"]), "presentation": try XCTUnwrap(value["presentation"])]
+            }
+            let evaluatedAt = try XCTUnwrap(value["evaluatedAt"])
+            var snapshot: [String: Any] = ["evaluatedAt": evaluatedAt, "credentials": records, "refreshing": []]
+            if app.launchEnvironment["E2E_MOCK_STATUS_NOTIFICATION"] == "1" {
+                let presentation = try XCTUnwrap(value["presentation"] as? [String: Any])
+                let checkedAt = try XCTUnwrap(presentation["lastCheckedAt"] as? String)
+                var notices: [[String: Any]] = [[
+                    "reference": ["storeIndex": 0, "credentialId": "cred-1"],
+                    "version": "revoked-v1", "kind": "REVOKED", "checkedAt": checkedAt, "historical": false,
+                ]]
+                if app.launchEnvironment["E2E_MOCK_STATUS_QUEUE"] == "1" {
+                    notices.append([
+                        "reference": ["storeIndex": 0, "credentialId": "photo-id-1"],
+                        "version": "revoked-v2", "kind": "REVOKED", "checkedAt": checkedAt, "historical": false,
+                    ])
+                }
+                snapshot["pendingNotices"] = notices
+            }
+            let data = try JSONSerialization.data(withJSONObject: snapshot)
+            app.launchEnvironment["E2E_MOCK_STATUS_JSON"] = String(decoding: data, as: UTF8.self)
+        } catch { XCTFail("Could not load the shared credential status fixture: \(error)") }
     }
 
     private func addCredentialImageFixtures() {
@@ -65,7 +104,10 @@ final class WalletE2EUI {
     }
 
     func waitForOfferReview(timeout: TimeInterval) -> Bool {
-        app.buttons["wallet.offerAcceptButton"].waitForExistence(timeout: timeout)
+        let accept = app.buttons["wallet.offerAcceptButton"]
+        let failed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Receive failed")).firstMatch
+        let prepared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in accept.exists || failed.exists }, object: nil)
+        return XCTWaiter.wait(for: [prepared], timeout: timeout) == .completed && accept.exists
     }
 
     func waitForPresentationReview(timeout: TimeInterval) -> Bool {
@@ -89,22 +131,7 @@ final class WalletE2EUI {
     }
 
     func waitUntilWalletReady(timeout: TimeInterval) -> String? {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            guard let elements = walletSnapshotElements() else { return nil }
-            if let failure = latestStatus(prefixes: ["Bootstrap failed"], elements: elements) {
-                return failure
-            }
-            // Both are rendered only after isReady, including the initial credential read.
-            // Idle readiness has no banner; wait for the prepared wallet content.
-            if elements.contains(where: {
-                $0.identifier == "wallet.credentials.empty" || $0.identifier.hasPrefix("wallet.credentialCard.")
-            }) {
-                return "Wallet ready"
-            }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-        }
-        return nil
+        waitForPreparedWallet(app, timeout: timeout)
     }
 
     private func walletSnapshotElements() -> [any XCUIElementSnapshot]? {
@@ -236,7 +263,6 @@ final class WalletE2EUI {
     }
 
     func returnToWallet() {
-        dismissKeyboardIfPresent()
         let home = app.buttons["wallet.scanButton"]
         for _ in 0..<6 {
             // Untouched successes can disappear between an AX lookup and a tap.
@@ -246,12 +272,16 @@ final class WalletE2EUI {
                 return
             }
             let identifiers = ["wallet-detail-close",
-                "wallet.external.close", "wallet.detailsBack", "wallet.flowBack"]
+                "wallet.external.close", "wallet.detailsBack", "wallet.flowBack", "wallet.settingsBack"]
             if let button = identifiers.map({ app.buttons[$0] }).first(where: { $0.exists && $0.isHittable }) {
                 button.tap()
             } else if home.exists && home.isHittable {
                 return
             } else {
+                // Closing the foreground flow normally owns keyboard teardown. Discover a
+                // keyboard only when no usable Close/Back or Home action is available.
+                dismissKeyboardIfPresent()
+                if home.exists && home.isHittable { return }
                 tapNavigationBack()
             }
         }

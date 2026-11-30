@@ -1,5 +1,26 @@
 # Breaking changes since 0.3.1
 
+## Mobile proximity no-data request context
+
+- Kotlin `ProximityState.NoData` requires `unsatisfiedRequest: ProximityUnsatisfiedRequest`.
+  Construction must supply the original request summary: `NoData(exchange, request)`.
+  Existing one-argument construction no longer compiles, and JVM constructor/generated `copy`
+  signatures change. Rebuild binary consumers. Java callers must pass a non-null summary too.
+- Swift `ProximityState.noData` requires the `unsatisfiedRequest` associated value.
+  Construct it as `.noData(exchange: exchange, unsatisfiedRequest: request)` and update switches
+  from `case .noData(let exchange)` to `case .noData(let exchange, let request)` (or `_`).
+- `NoData` represents an unmatched final request and always includes its original document
+  indices/types, namespaces, element identifiers and retention intent, without credential values.
+  Reader authentication was not evaluated on this path. Holder decline and sharing failures
+  continue to use their existing completion/failure states.
+- The lower proximity engine's contracts, empty response and transport termination are unchanged.
+
+## OpenID4VCI claim metadata paths
+
+- `ClaimDescription.path` now uses `List<JsonElement>` to preserve string keys, integer indexes/map keys, and JSON null wildcards (OpenID4VCI Appendix C). Consumers reading or copying paths must handle these segment types instead of assuming every segment is a string; rebuild callers against the updated model. The Wallet2 detailed-offer claim path response uses the same typed segments.
+- The string-only `ClaimDescription(path: Collection<String>, mandatory, display)` convenience constructor has been removed. Kotlin callers must construct typed paths explicitly, for example `ClaimDescription(path = listOf(JsonPrimitive("given_name")))`, or convert an existing string collection with `path.map { JsonPrimitive(it) }`. Use `JsonPrimitive(1)` for an integer segment and `JsonNull` for a wildcard. This is a source and binary API break: rebuild affected callers against the updated `waltid-openid4vci` library. JSON metadata and stored configuration formats are unchanged.
+- Repeated or contradictory claim descriptions (OpenID4VCI Appendix B.3), negative integers in paths of JSON-based credentials, and mdoc paths that do not start with a namespace and a data element identifier (Appendix C) are now rejected when issuer2 loads its configuration. Wallets ignore such claim descriptions for that credential configuration: offer previews and stored credentials carry no claim metadata for it, while issuance continues.
+
 ## waltid-sdjwt payload validation
 
 - `SDPayload.createSDPayload` (all overloads) now processes the payload it creates as a verifier would (RFC 9901 §7.1) and throws `SDJwtVerificationException` with the reason when that fails, for example a non-array `_sd`, `_sd` or `...` used as a claim name, or duplicate claim names. It previously returned a payload that verifiers reject.

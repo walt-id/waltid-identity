@@ -1,13 +1,17 @@
 package id.walt.walletdemo.compose.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import id.walt.walletdemo.compose.ui.components.LocalCredentialStatusUi
+import id.walt.walletdemo.compose.ui.components.CredentialStatusUiContext
+import id.walt.walletdemo.compose.ui.components.PresentationStatusRefreshActions
+
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -21,8 +25,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import id.walt.walletdemo.compose.logic.WalletAuthState
 import id.walt.walletdemo.compose.logic.WalletDemoController
 import id.walt.walletdemo.compose.logic.WalletDemoPresentationContinuation
@@ -82,6 +88,22 @@ internal fun WalletDemoAppHost(
         onFailed = controller::failPresentationContinuation,
     )
 
+    CompositionLocalProvider(LocalCredentialStatusUi provides CredentialStatusUiContext(
+        state.credentialStatuses, state.checkingCredentialStatuses,
+        check = { controller.checkCredentialStatuses(setOf(it)) },
+        automatic = state.automaticCredentialStatusChecks,
+        setAutomatic = controller::setAutomaticCredentialStatusChecks,
+        background = state.backgroundStatusChecks,
+        backgroundSchedulingAvailable = state.backgroundStatusSchedulingAvailable,
+        savingBackground = state.savingBackgroundStatus,
+        backgroundSaveFailed = state.backgroundStatusSaveFailed,
+        setBackground = if (controller.supportsBackgroundStatusChecks) controller::setBackgroundCredentialStatusChecks else null,
+        checkAll = { controller.checkCredentialStatuses() },
+        summary = state.credentialStatusSummary, error = state.credentialStatusBatchError,
+        contextKey = controller to state.credentialStatusContext,
+        reviewRefresh = PresentationStatusRefreshActions(controller::checkPresentationCredentialStatus,
+            controller::presentationStatusRefreshRendered, controller::releasePresentationStatusRefresh),
+    )) {
     WalletDemoTheme(branding) {
         Surface(
             modifier = Modifier
@@ -170,6 +192,7 @@ internal fun WalletDemoAppHost(
                 },
             )
         }
+    }
     }
 }
 

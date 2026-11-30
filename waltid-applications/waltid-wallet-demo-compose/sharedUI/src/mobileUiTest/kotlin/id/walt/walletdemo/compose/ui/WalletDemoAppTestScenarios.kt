@@ -130,6 +130,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import id.walt.walletdemo.compose.logic.WalletDemoCredentialStatuses
 import kotlin.io.encoding.Base64
 import kotlin.test.assertFalse
 import kotlin.test.assertEquals
@@ -212,12 +214,12 @@ class WalletDemoAppTestScenarios(
         assertTrue(pinStore.hasPin())
         assertFalse(pinStore.isBiometricUnlockEnabled())
         gate.complete(DemoBiometricResult.Cancelled)
-        waitUntil {
+        waitUntil(timeoutMillis = 5_000) {
             !onNodeWithTag(WalletUiTestTags.BiometricSetupContinue)
                 .fetchSemanticsNode().config.contains(SemanticsProperties.Disabled)
         }
         onNodeWithTag(WalletUiTestTags.BiometricSetupContinue).assertIsEnabled().performClick()
-        waitUntil { controller.state.value.auth == WalletAuthState.Unlocked }
+        waitUntil(timeoutMillis = 5_000) { controller.state.value.auth == WalletAuthState.Unlocked }
         assertFalse(pinStore.isBiometricUnlockEnabled())
     }
 
@@ -513,6 +515,11 @@ class WalletDemoAppTestScenarios(
         onAllNodesWithText("Example Credential").assertCountEquals(1)
         onNodeWithText("Given name").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Ada").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Street address").assertDoesNotExist()
+        onNodeWithTag(WalletUiTestTags.claim("resident_address"))
+            .performScrollToContent(this)
+            .assertHasClickAction()
+            .performClick()
         onNodeWithText("Street address").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Main Street 1").performScrollToContent(this).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.claim("portrait")).performScrollToContent(this).assertIsDisplayed()
@@ -1570,9 +1577,9 @@ class WalletDemoAppTestScenarios(
         onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview)
             .performScrollToContent(this)
             .assertIsDisplayed()
-            .assertIsOn()
+            .assertIsOff()
         onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).performClick()
-        onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).assertIsOff()
+        onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).assertIsOn()
         assertEquals(false, controller.state.value.showDcApiPresentationPreview)
         onNodeWithTag(WalletUiTestTags.SettingsBack).performClick()
         onNodeWithText("Signing key").performScrollToContent(this).performClick()
@@ -1580,7 +1587,7 @@ class WalletDemoAppTestScenarios(
         onAllNodesWithTag(WalletUiTestTags.SettingsReset).assertCountEquals(0)
         onNodeWithTag(WalletUiTestTags.SettingsBack).performClick()
         onNodeWithText("Digital Credentials API").performScrollToContent(this).performClick()
-        onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).performScrollToContent(this).assertIsOff()
+        onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).performScrollToContent(this).assertIsOn()
         onNodeWithTag(WalletUiTestTags.SettingsBack).performClick()
         onNodeWithTag(WalletUiTestTags.SettingsProximityPresentation)
             .performScrollToContent(this)
@@ -1707,6 +1714,10 @@ class WalletDemoAppTestScenarios(
         val requireTrusted = onNodeWithTag(
             WalletUiTestTags.SettingsReaderPolicyRequireTrusted
         )
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodes(hasTestTag(WalletUiTestTags.SettingsReaderPolicyRequireTrusted) and isEnabled())
+                .fetchSemanticsNodes().size == 1
+        }
         allowUntrusted.assertHasClickAction()
         requireTrusted.assertHasClickAction()
         assertEquals(
@@ -1719,7 +1730,12 @@ class WalletDemoAppTestScenarios(
         )
 
         requireTrusted.performClick()
-        waitForIdle()
+        // The controller saves on a worker dispatcher outside Compose's idle tracking.
+        waitUntil(timeoutMillis = 5_000) {
+            with(controller.state.value) {
+                !importInProgress && settings.readerPolicy == ProximityReaderPolicy.RequireTrusted
+            }
+        }
         assertEquals(
             ProximityReaderPolicy.RequireTrusted,
             store.load().readerPolicy,
@@ -1812,7 +1828,11 @@ class WalletDemoAppTestScenarios(
         waitForIdle()
         onNodeWithTag(WalletUiTestTags.SettingsReaderTrustImportReview).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.SettingsReaderTrustImportConfirm).performClick()
-        waitForIdle()
+        waitUntil(timeoutMillis = 5_000) {
+            with(controller.state.value) {
+                !importInProgress && settings.trustAnchors.size == 1
+            }
+        }
 
         assertEquals(null, controller.state.value.pendingImport)
         assertEquals(1, store.load().trustAnchors.size)
@@ -2037,7 +2057,7 @@ class WalletDemoAppTestScenarios(
                 WalletDemoProximityScreen(proximity.value, emptyMap(),
                     WalletDemoProximityHostActionExecutor { ProximityHostActionResult.Completed },
                     onSelectCredential = { _, _ -> }, onToggleElement = { _, _ -> },
-                    onContinueAfterResponseChange = {}, onApprove = {}, onDecline = {}, onRetry = {},
+                    onContinueAfterResponseChange = {}, onApprove = { _, _ -> }, onDecline = {}, onRetry = {},
                     onRemediate = { _, _ -> }, onCancel = { cancelled = true }, onDismiss = {}, onRestart = {},
                     onApprovalModeChange = { proximity.value = proximity.value.copy(approvalMode = it) },
                     onShowEngagement = { proximity.value = proximity.value.copy(preferredEngagement = it) },
@@ -2372,6 +2392,11 @@ internal class WalletUiTestWallet(
     var signingProtectionAvailability: WalletDemoSigningProtectionAvailability =
         WalletDemoSigningProtectionAvailability.Available,
 ) : DemoWallet {
+    override fun credentialStatusSnapshots() = flow { emit(credentialStatusSnapshot()) }
+    override suspend fun credentialStatusSnapshot() = WalletDemoCredentialStatuses(
+        (credentials.map { it.id } + presentationPreview.credentialOptions.map { it.credentialId }).associateWith {
+            WalletVisualFixtures.credentialStatus("not_provided")
+        })
     var bootstrapCalls = 0
     var receivedOfferUrl: String? = null
     var previewedRequestUrl: String? = null

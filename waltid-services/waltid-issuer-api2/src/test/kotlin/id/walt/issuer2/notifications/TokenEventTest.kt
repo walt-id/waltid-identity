@@ -1,5 +1,6 @@
 package id.walt.issuer2.notifications
 
+import id.walt.commons.persistence.InMemoryPersistence
 import id.walt.issuer2.application.openid4vci.OpenId4VciModule
 import id.walt.issuer2.config.Issuer2MetadataConfig
 import id.walt.issuer2.config.Issuer2ProfilesConfig
@@ -9,6 +10,7 @@ import id.walt.issuer2.domain.IssuanceRequest
 import id.walt.issuer2.repository.IssuanceSessionRepository
 import id.walt.issuer2.service.CredentialProfileService
 import id.walt.issuer2.service.IssuanceSessionService
+import id.walt.issuer2.service.openid4vci.IssuerTypeMetadataCatalogue
 import id.walt.issuer2.service.openid4vci.MetadataService
 import id.walt.issuer2.service.openid4vci.OpenId4VciProtocolService
 import id.walt.ktornotifications.SseNotifier
@@ -35,6 +37,7 @@ import id.walt.openid4vci.responses.token.TokenResponseOptions
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.assertEquals
@@ -42,9 +45,16 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertIs
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 
 class TokenEventTest {
+    private val catalogues = mutableListOf<IssuerTypeMetadataCatalogue>()
+
+    @AfterEach
+    fun closeCatalogues() {
+        catalogues.forEach { it.close() }
+    }
 
     @Test
     fun `provider PKCE rejection publishes one correlated authorization code failure`() = runTest {
@@ -248,6 +258,54 @@ class TokenEventTest {
     }
 
     @Test
+    fun `issuance session write failure returns a generic pre-authorized token error`() = runTest {
+        val session = issuanceSession("token-session-write-failure")
+        val repository = object : IssuanceSessionRepository by InMemorySessionRepository(listOf(session)) {
+            override suspend fun compareAndSet(expected: IssuanceSession, replacement: IssuanceSession): Boolean =
+                error("Internal issuance store failure")
+        }
+        val grantType = GrantType.PreAuthorizedCode
+        val unresolvedRequest = tokenRequest(grantType)
+        val service = protocolService(repository = repository) { delegate ->
+            object : OAuth2Provider by delegate {
+                override suspend fun createAccessTokenRequest(
+                    parameters: Map<String, List<String>>,
+                    headers: Map<String, List<String>>,
+                    session: Session?,
+                    tokenEndpointUri: String?,
+                ) = AccessTokenRequestResult.Success(unresolvedRequest)
+
+                override suspend fun createAccessTokenResponse(
+                    request: AccessTokenRequest,
+                    options: TokenResponseOptions,
+                ): AccessTokenResponseResult {
+                    val validatedRequest = request.withSession(DefaultSession(subject = session.sessionId))
+                    return AccessTokenResponseResult.Success(
+                        request = validatedRequest,
+                        response = AccessTokenResponse(accessToken = "access-token"),
+                        credentialAuthorization = options.credentialAuthorizationResolver?.invoke(validatedRequest, null),
+                    )
+                }
+            }
+        }
+
+        val (response, events) = service.processTokenAndCaptureEvents(
+            parameters = tokenParameters(grantType),
+            requestId = "token-session-write-failed-request",
+        )
+
+        assertEquals(500, response.status)
+        assertEquals(OAuthErrorCodes.SERVER_ERROR, response.payload["error"]?.jsonPrimitive?.content)
+        assertEquals("Token request processing failed", response.payload["error_description"]?.jsonPrimitive?.content)
+        assertNull(response.payload["access_token"])
+        val event = events.single()
+        assertEquals(IssuanceSessionEvent.TOKEN_REQUEST_PRE_AUTHORIZED_CODE_FAILED.value, event.event)
+        assertEquals(session.sessionId, event.target)
+        assertEquals(OAuthErrorCodes.SERVER_ERROR, event.error)
+        assertEquals("Token request processing failed", event.errorDescription)
+    }
+
+    @Test
     fun `provider exception publishes one sanitized token failure`() = runTest {
         val requestId = "token-provider-exception"
         val request = tokenRequest(GrantType.RefreshToken)
@@ -346,6 +404,7 @@ class TokenEventTest {
 
     private fun protocolService(
         vararg sessions: IssuanceSession,
+        repository: IssuanceSessionRepository = InMemorySessionRepository(sessions.toList()),
         oauth2ProviderDecorator: (OAuth2Provider) -> OAuth2Provider,
     ): OpenId4VciProtocolService {
         val serviceConfig = Issuer2ServiceConfig(baseUrl = "http://localhost")
@@ -354,17 +413,22 @@ class TokenEventTest {
             profilesConfig = Issuer2ProfilesConfig(),
             metadataConfig = metadataConfig,
         )
-        val sessionService = IssuanceSessionService(InMemorySessionRepository(sessions.toList()))
+        val sessionService = IssuanceSessionService(repository)
+        val typeMetadata = IssuerTypeMetadataCatalogue(
+            serviceConfig, metadataConfig, InMemoryPersistence("types", Duration.INFINITE),
+        ).also(catalogues::add)
         val module = OpenId4VciModule.create(
             config = serviceConfig,
             authorizationCodeRepository = InMemoryAuthorizationCodeRepository(),
             preAuthorizedCodeRepository = InMemoryPreAuthorizedCodeRepository(),
             parRepository = InMemoryPARRepository(),
             refreshTokenRepository = InMemoryRefreshTokenRepository(),
+            metadataResolver = typeMetadata,
         )
         val metadataService = MetadataService(
             serviceConfig = serviceConfig,
             metadataConfig = metadataConfig,
+            typeMetadata = typeMetadata,
             profileService = profileService,
             sessionService = sessionService,
             preAuthorizedGrantAnonymousAccessSupported = module.preAuthorizedCodeIssuer.anonymousAccessSupported,
@@ -382,7 +446,8 @@ class TokenEventTest {
     private class InMemorySessionRepository(initial: List<IssuanceSession>) : IssuanceSessionRepository {
         private val sessions = initial.associateBy { it.sessionId }.toMutableMap()
 
-        override suspend fun take(sessionId: String): IssuanceSession? = sessions.remove(sessionId)
+        override suspend fun compareAndSet(expected: IssuanceSession, replacement: IssuanceSession): Boolean =
+            sessions.replace(expected.sessionId, expected, replacement)
 
         override suspend fun save(session: IssuanceSession): IssuanceSession =
             session.also { sessions[it.sessionId] = it }

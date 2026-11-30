@@ -35,6 +35,35 @@ For local setup and platform build flags, see the [Mobile Wallet Development Gui
 - Present mdocs in person through a stateful ISO/IEC 18013-5 proximity session.
 - Support mobile issuance flows using OAuth 2.0 client attestation.
 
+## Measuring release size
+
+Build the same release host without the SDK, with the SDK linked but unused, and with source
+code that calls issuance and presentation. Build each optional integration separately on top
+of the receive-and-present host. Keep other dependencies, signing, device and build settings
+fixed. Subtract the SDK-free host to measure what each build ships. Calling an API from host
+code can keep more code in the release binary. Using the feature after installation changes
+only runtime state, such as the wallet database. A host already using Kotlin or Compose can
+share dependencies with the SDK.
+
+On Android, enable R8 optimization and resource shrinking in the app's release build.
+The X.509 AAR supplies the Bouncy Castle keystore rules used by Android TLS.
+Kotlin serialization and SQLCipher supply their own consumer rules. The built-in wallet
+stores use SQLDelight queries and Kotlin serializers and need no app-specific keep rules.
+Build APKs from each release bundle for the same bundletool device spec and compare
+`bundletool get-size total --apks=<file> --device-spec=<spec>`. For installed size,
+compare the app's `StorageStats.appBytes` on the same device at first launch. Record
+wallet data and cache separately.
+
+To check an upgrade, receive a test credential with the previous minified release.
+Install the new release over it with the same application ID and signing key, reopen the
+wallet and present the stored credential. Clearing app data would skip the migration.
+
+On iOS, archive each Release host and export it with app thinning for the same device.
+Compare the compressed and uncompressed entries for that device in Xcode's App Thinning
+Size Report. Include the containing app and its extensions. Choose the
+[Swift package products](../waltid-wallet-sdk-ios/README.md#choosing-swift-package-products)
+for that layout. The developer XCFramework download also includes the simulator slice.
+
 ## Signing identity and recovery
 
 Use `wallet.signingIdentity.initialize()` for the default P-256 / `did:jwk` identity,
@@ -82,6 +111,71 @@ should use `engine { configureSession { URLCache = null } }`; a custom `URLSessi
 should set `configuration.urlCache = nil` before creating the session. A request
 policy that ignores cached responses does not prevent storing new response bodies.
 
+## Credential status
+
+Status reads are local. Use `credentialReads()` for composed credential/status data or
+`credentialStatuses` for status-only updates. Observe without rebuilding credential artwork:
+
+```kotlin
+val observation = scope.launch {
+    wallet.credentialStatuses.collect { snapshot -> renderStatus(snapshot) }
+}
+// App-owned foreground check: reuse authenticated evidence while it is fresh.
+val foreground = wallet.refreshCredentialStatuses()
+// A user-requested check requires revalidation.
+val manual = wallet.refreshCredentialStatuses(
+    credentialIds = listOf(credentialId),
+    mode = CredentialStatusRefreshMode.FORCE,
+)
+observation.cancel()
+wallet.close() // Cancels owned work; does not delete wallet data.
+```
+
+`scope`, `renderStatus` and `credentialId` belong to your app. Import
+`id.walt.wallet2.status.CredentialStatusRefreshMode`. Inspect per-credential outcomes and use the
+snapshot's shared `presentation` for wording, coverage, freshness and consent revisions.
+A previous result after a failed check, no status, unchecked and unsupported are not all-clear.
+Reads, matching, opening review facts and submitting never trigger issuer status checks. An app can
+offer explicit refresh inside an online review: keep its selection and prior evidence, wait only for
+that review's requested operation, render the result/error, then require a new deliberate submit
+with the displayed revisions. Cancel the old UI interest on lock, disposal or request/wallet replacement;
+do not apply its late result to a successor review. Provider/nearby hosts need no additional networking.
+The app owns preferences and
+foreground/manual scheduling; the SDK installs no background worker. The snapshot
+`nextRefreshAt` supports an app-owned timer while active. Cancel it during lock, background and consent,
+and use bounded retry spacing for a past due time.
+
+Managed persistence retains minimal last-known metadata. A matching built-in trust configuration
+can restore an unexpired observation as fresh after reopen. If equivalence is unavailable, it
+restores as dated historical evidence. No-store observations live only in the current session.
+Custom stores need the optional shared snapshot-store capability for durability.
+See [credential-status profiles, trust hooks, cache rules and lifecycle](../../credentials/waltid-credential-status/README.md)
+and the Swift [credential-status guide](../waltid-wallet-sdk-ios/Sources/WalletSDK/Documentation.docc/CheckingCredentialStatus.md).
+
+### App-owned background status checks
+
+Use an open, authorized managed wallet to call
+`setCredentialStatusMaintenance(CredentialStatusMaintenancePreference.ENABLED)`. Keep its opaque
+binding only in app-private preferences. When the platform delivers eligible work, call
+`refreshDueStatusesForExistingWallet` with that binding and the original storage namespace.
+The bounded call pages signed credentials using a grant-scoped cursor in existing SQLCipher storage.
+It returns aggregate progress and a flag when it committed a new retainable notice, including
+when its budget expires after a commit. Cancel it when the OS expires or stops the task.
+
+Use `reconcileCredentialStatusMaintenance` when the app loads its automatic-check preference
+or the holder changes it. Pass `resumePaused` as true only after an explicit re-enable. Use
+`OFF` for explicit opt-out. Pausing or opting out retires the current binding before the host
+cancels its request. Resuming creates a new binding. Wallet deletion also retires it. Custom database key providers and
+credential stores use foreground refresh. The app owns the schedule and must get opt-in.
+
+On unlock or resume, read local status first. After a same-process wake,
+`invalidateCredentialStatusSnapshot()` prompts the existing observer to reread the managed
+snapshot. Show the snapshot’s `pendingNotices` in the unlocked app and use
+`acknowledgeCredentialStatusNotice(credentialId, version)` for the displayed notice.
+The app owns OS permission, local alert delivery and navigation after unlock.
+An issuer can restrict caching. A foreground session can show the restricted result. A cold pass
+cannot keep a pending notice from that result after it closes.
+
 ## Receiving credentials
 
 When an issuer advertises `key_attestations_required`, attach an application-supplied
@@ -122,6 +216,12 @@ val credentialIds = (outcome as? WalletIssuanceOutcome.Stored)?.credentialIds
     ?: error("Issuance did not store credentials: $outcome")
 ```
 
+Continuing a session posts OpenID4VCI `credential_accepted` when the issuer
+advertised a notification endpoint. After an isolated fetch that left
+`storeInWallet` false, call `wallet.rejectIssuedCredential(...)` to post
+`credential_deleted` instead of storing the credential. Offer-level
+`cancelIssuance` has no `notification_id` yet.
+
 `MobileWalletCredentialOffer.Uri` is used for deep-link / QR offers.
 `MobileWalletCredentialOffer.InlineJson` is the Credential Offer object from an
 OpenID4VCI Digital Credentials create request (`openid4vci-v1`, plus historical
@@ -131,7 +231,11 @@ Manager and `AndroidDigitalCredentialRegistry.registerCreationOptions` to
 advertise issuance capability separately from presentation registry replacement.
 
 The session contains typed issuer, credential-configuration, and transaction-code
-metadata for review UI. For an authorization-code offer, call
+metadata for review UI. After a failed acceptance, keep Accept available for the
+same offer only if `outcome.error.canRetryOffer` is true. The user can correct a
+rejected transaction code. A lost token response closes the offer.
+
+For an authorization-code offer, call
 `beginAuthorizationIssuance(session.id)` after the user accepts the reviewed
 offer, open the returned browser URL, and then continue with
 `continueAuthorizationIssuance`. Set `MobileWalletConfig.preferredLocales` to
@@ -217,6 +321,13 @@ when (val encryption = preview.request.responseEncryption) {
 Response-encryption metadata describes protection of the authorization response. It
 does not establish verifier trust and does not expose verifier key material.
 
+In the effective review returned by `reviewPresentation` or `reviewDigitalCredentialPresentation`,
+a location with `isBinary` identifies an mdoc byte string. Its value in `claimsJson` is an
+unpadded base64url string and has one claim location. Use the flag to display it as binary data
+and use the source path for its label and selection information.
+Effective mdoc review paths follow the signed CBOR structure. Display serializers can still
+format the stored credential view.
+
 ### TS-12 payment consent
 
 Configure `MobileWalletConfig.paymentCredentialIssuers` with independently trusted
@@ -293,7 +404,7 @@ try {
             is ProximityState.PreparationRequired -> showPreparationReview(state.plan, state.reason)
             is ProximityState.AuthorizingHolderKey -> showHolderAuthorization(state.authorization)
             is ProximityState.Completed -> showCompletion(state.exchanges, state.declined)
-            is ProximityState.NoData -> showNoData(state.exchange)
+            is ProximityState.NoData -> showNoData(state.exchange, state.unsatisfiedRequest)
             is ProximityState.Failed -> showProximityError(state.error)
             ProximityState.Cancelled -> showCancelled()
             is ProximityState.Preparing,
@@ -588,9 +699,17 @@ Only one proximity session may be active per wallet. Always call `close()` when
 the journey leaves the screen; closing and cancellation are idempotent and every
 new session creates fresh engagement identifiers and ephemeral key material.
 
-A request with no returnable data ends in `ProximityState.NoData` without holder
+An unmatched request ends in `ProximityState.NoData` without holder
 consent or key authorization. Its `exchange` identifies the final request;
-earlier exchanges may already have shared approved data. Use
+earlier exchanges may already have shared approved data. Its required
+`state.unsatisfiedRequest` contains the original requested documents, their zero-based indices,
+namespace/element identifiers and reader-declared retention intent. It contains all requested
+documents, including individually satisfiable ones, without wallet values or credential identifiers.
+Reader authentication was not evaluated on this path. Holder decline and sharing failures
+use their existing completion/failure states.
+The summary remains available after session cleanup; the SDK does not persist a history entry.
+
+Use
 `ProximityReview.readerAuthenticationSummary` for the collapsed reader summary.
 The shared SDK accounts for whole-request coverage while preserving malformed,
 invalid, and revoked authentication warnings. Raw authentication entries remain

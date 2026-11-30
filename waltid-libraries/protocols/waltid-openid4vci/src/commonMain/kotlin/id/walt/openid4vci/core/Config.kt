@@ -1,5 +1,7 @@
 package id.walt.openid4vci.core
 
+import id.walt.openid4vci.attestation.AttestationStatusResolver
+
 import id.walt.openid4vci.clientauth.ClientAuthenticationServiceConfig
 import id.walt.openid4vci.clientauth.ClientAuthenticationServiceResolver
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationConfig
@@ -28,6 +30,8 @@ import id.walt.openid4vci.validation.AccessTokenRequestValidator
 import id.walt.openid4vci.validation.AuthorizationRequestValidator
 import id.walt.openid4vci.validation.CredentialRequestValidator
 import id.walt.openid4vci.validation.IssuerStateValidator
+import id.walt.openid4vci.validation.NotificationRequestValidator
+import id.walt.openid4vci.validation.DefaultNotificationRequestValidator
 
 /**
  * Configuration holds handler registries and injectable objects used by the provider.
@@ -78,6 +82,9 @@ data class OAuth2ProviderConfig(
     val credentialEndpointHandlers: CredentialEndpointHandlers,
     val credentialResponseEncryptor: CredentialResponseEncryptor = Crypto2JweCredentialResponseEncryptor,
     val pkceServiceConfig: PkceServiceConfig = PkceServiceConfig(),
+    val attestationStatusResolver: AttestationStatusResolver? = null,
+
+    val notificationRequestValidator: NotificationRequestValidator = DefaultNotificationRequestValidator(),
     val authorizationCodeConfig: AuthorizationCodeConfig = AuthorizationCodeConfig(),
 )
 

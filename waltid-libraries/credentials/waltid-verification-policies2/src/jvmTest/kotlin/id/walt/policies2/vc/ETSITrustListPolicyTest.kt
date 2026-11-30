@@ -1,9 +1,12 @@
 package id.walt.policies2.vc
 
+import com.sun.net.httpserver.HttpServer
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.W3C11
 import id.walt.credentials.signatures.JwtCredentialSignature
+import id.walt.crypto.keys.Key as LegacyKey
+import id.walt.crypto2.keys.Key as Crypto2Key
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.algorithms.DigestAlgorithm
 import id.walt.crypto2.algorithms.EcdsaSignatureEncoding
@@ -22,6 +25,7 @@ import id.walt.did.dids.resolver.DidResolver
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.ETSITrustListPolicy
 import id.walt.policies2.vc.policies.PolicyExecutionContext
+import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
 import id.walt.x509.X509ValidityPeriod
 import id.walt.x509.iso.IssuerAlternativeName
 import id.walt.x509.iso.documentsigner.builder.Crypto2IACASignerSpecification
@@ -43,6 +47,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import kotlin.io.encoding.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -215,6 +221,42 @@ class ETSITrustListPolicyTest {
     }
 
     @Test
+    fun `verify fetches a URL trust list from loopback only when the deployment allows loopback`() = runTest {
+        val (credential, did) = didJwkSignedCredential(KeyId("url-listed-issuer-key"))
+        val lote = loteRegisteringDidJwkIssuer(did).encodeToByteArray()
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
+            createContext("/lote.json") { exchange ->
+                exchange.responseHeaders.add("Content-Type", "application/json")
+                exchange.sendResponseHeaders(200, lote.size.toLong())
+                exchange.responseBody.use { it.write(lote) }
+            }
+            start()
+        }
+        val previousLoopback = PrivateNetworkGuardSettings.allowLoopback
+            .takeIf { PrivateNetworkGuardSettings.allowLoopbackExplicit }
+        try {
+            // The URL is caller-supplied, so it follows network-fetch-guard.conf like every other guarded fetch.
+            val policy = ETSITrustListPolicy(trustLists = listOf("http://127.0.0.1:${server.address.port}/lote.json"))
+
+            PrivateNetworkGuardSettings.allowLoopback = false
+            val refused = policy.verify(credential, PolicyExecutionContext.Empty)
+            val refusal = refused.exceptionOrNull()?.message.orEmpty()
+            assertTrue(refusal.startsWith("No trust list sources could be loaded"), refusal)
+
+            PrivateNetworkGuardSettings.allowLoopback = true
+            val allowed = policy.verify(credential, PolicyExecutionContext.Empty)
+            assertTrue(allowed.isSuccess, allowed.exceptionOrNull()?.message)
+        } finally {
+            if (previousLoopback == null) {
+                PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
+            } else {
+                PrivateNetworkGuardSettings.allowLoopback = previousLoopback
+            }
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun `verify fails with a resolution error when the JWT issuer identifier is neither a DID nor an HTTPS URL`() = runTest {
         val (key, _) = generateIssuerKeyAndDid(KeyId("unresolvable-issuer-key"))
         val signed = CompactJws.sign(
@@ -381,6 +423,33 @@ class ETSITrustListPolicyTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource("false, false, true", "true, true, true", "true, true, false")
+    fun `trust list requires an assertion key and matches its signing thumbprint`(
+        assertionAuthorized: Boolean,
+        embedded: Boolean,
+        listed: Boolean,
+    ) = runTest {
+        DidService.minimalInit()
+        val did = "did:web:assertion-issuer.example"
+        val signerKey = generateP256Key(KeyId("assertion-signer"))
+        val listedKey = if (listed) signerKey else generateP256Key(KeyId("other-listed-key"))
+        val credential = signedSdJwtVc(signerKey, did, "$did#key-1", null)
+        val policy = ETSITrustListPolicy(
+            trustLists = listOf(loteWithServiceIdentity("\"PublicKeyValues\": [${publicJwk(listedKey)}]"))
+        )
+        val previous = DidService.resolverMethods["web"]
+        DidService.registerResolverForMethod(
+            "web", SwitchableDidWebResolver(publicJwk(signerKey), assertionAuthorized, embedded)
+        )
+        try {
+            val result = policy.verify(credential, PolicyExecutionContext.Empty)
+            assertEquals(assertionAuthorized && listed, result.isSuccess, result.exceptionOrNull()?.message)
+        } finally {
+            previous?.let { DidService.registerResolverForMethod("web", it) }
+        }
+    }
+
     // ---------------------------------------------------------------------------
     // Test fixtures
     // ---------------------------------------------------------------------------
@@ -391,7 +460,7 @@ class ETSITrustListPolicyTest {
     private val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
     private val base64Url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 
-    private suspend fun generateP256Key(keyId: KeyId): id.walt.crypto2.keys.Key =
+    private suspend fun generateP256Key(keyId: KeyId): Crypto2Key =
         runtime.generateSoftwareKey(
             GenerateSoftwareKeyRequest(
                 id = keyId,
@@ -400,13 +469,13 @@ class ETSITrustListPolicyTest {
             )
         )
 
-    private suspend fun publicJwk(key: id.walt.crypto2.keys.Key): JsonObject =
+    private suspend fun publicJwk(key: Crypto2Key): JsonObject =
         Json.parseToJsonElement(
             key.capabilities.publicKeyExporter!!.exportPublicKey().toPublicJwk(key.spec).data.toByteArray().decodeToString()
         ).jsonObject
 
     /** Generates a P-256 key and derives its self-contained `did:jwk:` identifier. */
-    private suspend fun generateIssuerKeyAndDid(keyId: KeyId): Pair<id.walt.crypto2.keys.Key, String> {
+    private suspend fun generateIssuerKeyAndDid(keyId: KeyId): Pair<Crypto2Key, String> {
         DidService.minimalInit()
         val key = generateP256Key(keyId)
         val did = "did:jwk:" + base64Url.encode(publicJwk(key).toString().encodeToByteArray())
@@ -416,7 +485,7 @@ class ETSITrustListPolicyTest {
     /** Base64 DER certificates of a fresh IACA root and a Document Signer certificate for [signerKey]. */
     private class DocumentSignerChain(val rootCertificate: String, val signerCertificate: String)
 
-    private suspend fun documentSignerChain(signerKey: id.walt.crypto2.keys.Key): DocumentSignerChain {
+    private suspend fun documentSignerChain(signerKey: Crypto2Key): DocumentSignerChain {
         val algorithm = SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER)
         val now = Clock.System.now()
         val rootKey = generateP256Key(KeyId("iaca-root-key"))
@@ -443,7 +512,7 @@ class ETSITrustListPolicyTest {
 
     /** An SD-JWT VC without disclosures, signed by [key], with an optional single-certificate `x5c`. */
     private suspend fun signedSdJwtVc(
-        key: id.walt.crypto2.keys.Key,
+        key: Crypto2Key,
         iss: String,
         kid: String,
         x5cCertificate: String?,
@@ -467,7 +536,11 @@ class ETSITrustListPolicyTest {
     }
 
     /** A `did:web` resolver serving one verification method, `#key-1`, whose key the test can swap. */
-    private class SwitchableDidWebResolver(var jwk: JsonObject) : DidResolver {
+    private class SwitchableDidWebResolver(
+        var jwk: JsonObject,
+        val assertionAuthorized: Boolean = true,
+        val embedded: Boolean = false,
+    ) : DidResolver {
         override val name: String = "switchable-did-web-resolver"
 
         override suspend fun getSupportedMethods(): Result<Set<String>> = Result.success(setOf("web"))
@@ -475,21 +548,30 @@ class ETSITrustListPolicyTest {
         override suspend fun resolve(did: String): Result<JsonObject> = Result.success(
             buildJsonObject {
                 put("id", did)
-                putJsonArray("verificationMethod") {
-                    add(buildJsonObject {
-                        put("id", "$did#key-1")
-                        put("type", "JsonWebKey2020")
-                        put("controller", did)
-                        put("publicKeyJwk", jwk)
-                    })
+                val method = buildJsonObject {
+                    put("id", "$did#key-1")
+                    put("type", "JsonWebKey2020")
+                    put("controller", did)
+                    put("publicKeyJwk", jwk)
                 }
+                if (assertionAuthorized) {
+                    putJsonArray("assertionMethod") {
+                        if (embedded) add(method) else add("$did#key-1")
+                    }
+                } else {
+                    putJsonArray("authentication") { add("$did#key-1") }
+                }
+                if (!embedded) putJsonArray("verificationMethod") { add(method) }
             }
         )
 
-        override suspend fun resolveToKey(did: String): Result<id.walt.crypto.keys.Key> =
+        // The interface still requires these legacy methods; this fixture only resolves crypto2 keys.
+        @Suppress("OVERRIDE_DEPRECATION")
+        override suspend fun resolveToKey(did: String): Result<LegacyKey> =
             Result.failure(UnsupportedOperationException("crypto2 key resolution only"))
 
-        override suspend fun resolveToKeys(did: String): Result<Set<id.walt.crypto.keys.Key>> =
+        @Suppress("OVERRIDE_DEPRECATION")
+        override suspend fun resolveToKeys(did: String): Result<Set<LegacyKey>> =
             Result.failure(UnsupportedOperationException("crypto2 key resolution only"))
     }
 

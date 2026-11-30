@@ -1,5 +1,6 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.certificate.x509.extension.KeyUsageExtension.KeyUsage
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.config.WaltConfig
 import id.walt.commons.featureflag.FeatureManager
@@ -301,7 +302,7 @@ class Issuer2MetadataEndpointTest {
 
     @Test
     fun certificateMetadataPreservesPayloadNegotiationAndTokenSigning() = testApplication {
-        val fixture = MetadataCertificateFixture()
+        val fixture = MetadataCertificateFixture(leafUsage = KeyUsage.nonRepudiation)
         installIssuer2WithConfigFiles(signedMetadata = fixture.config())
         val client = apiClient()
         val path = "/.well-known/openid-credential-issuer/openid4vci"
@@ -565,7 +566,7 @@ class Issuer2MetadataEndpointTest {
                 )
             }
             if (configuration.format == CredentialFormat.MSO_MDOC) {
-                val ageOver = claims.mapNotNull { it.path.lastOrNull() }.filter { it.startsWith("age_over_") }
+                val ageOver = claims.mapNotNull { it.path.lastOrNull()?.jsonPrimitive?.content }.filter { it.startsWith("age_over_") }
                 val unexpected = ageOver.filterNot { it in allowedMdocAgeOverClaims }
                 assertTrue(
                     unexpected.isEmpty(),

@@ -7,6 +7,7 @@ import id.walt.ktornotifications.core.KtorSessionNotifications
 import id.walt.policies2.vc.CredentialPolicyResult
 import id.walt.policies2.vc.VCPolicyList
 import id.walt.policies2.vc.policies.WebhookPolicy
+import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
 import id.walt.policies2.vp.policies.VPPolicy2
 import id.walt.policies2.vp.policies.VPPolicyList
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
@@ -16,6 +17,8 @@ import io.ktor.http.*
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -156,6 +159,10 @@ data class Verification2Session(
     @SerialName("response_code")
     var responseCode: String? = null,
 
+    /** Short-lived completion capability, independent of result retention. */
+    @SerialName("response_code_expires_at")
+    var responseCodeExpiresAt: Instant? = null,
+
     /**
      * Structured failure detail. Populated when the session ends in [VerificationSessionStatus.FAILED]
      * (presentation validation, DCQL fulfillment, VC policy violations, or an OID4VP §8.5 wallet
@@ -165,6 +172,20 @@ data class Verification2Session(
     @SerialName("failure")
     var failure: SessionFailure? = null,
 ) {
+    /** Internal outbox generation of this stored snapshot. An attempt keeps the generation it loaded. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    var webhookGeneration: Long = 0
+
+    /** Completed outcome masked by a standalone verifier's pre-admission processing claim. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    var outcomeBeforeProcessingClaim: VerificationSessionStatus? = null
+
+    /** Keep internal delivery state when copying a session for storage or processing rollback. */
+    fun copyWithWebhookGeneration(generation: Long = webhookGeneration): Verification2Session =
+        copy().also { it.webhookGeneration = generation }
+
     /** Request retrieval only transitions an idle session; it never resets an attempt's outcome. */
     val needsInUseTransition: Boolean
         get() = status.successful == null && status !in setOf(
@@ -173,10 +194,23 @@ data class Verification2Session(
             VerificationSessionStatus.PROCESSING_FLOW,
         )
 
+    /** Explicit lifecycle policy takes precedence over the persisted legacy reattemptable flag. */
+    val sessionUsage: VerificationSessionUsage
+        get() = setup.core.sessionUsage ?: if (reattemptable) VerificationSessionUsage.REUSABLE else VerificationSessionUsage.SINGLE_SUCCESS
+
+    val isConsumed: Boolean
+        get() = when (sessionUsage) {
+            VerificationSessionUsage.SINGLE_ATTEMPT -> attempted || status.successful != null
+            VerificationSessionUsage.SINGLE_SUCCESS -> status == VerificationSessionStatus.SUCCESSFUL
+            VerificationSessionUsage.REUSABLE -> false
+        }
+
     fun requireAvailable(now: Instant = Clock.System.now()) {
+        require(setup !is ExternalReaderFlowSetup) { "External-reader sessions do not accept wallet requests or responses." }
         require(expirationDate?.let { now < it } != false) { "This verification session is expired." }
-        require(reattemptable || status != VerificationSessionStatus.SUCCESSFUL) {
-            "This verification session has already completed successfully."
+        require(!isConsumed) {
+            if (sessionUsage == VerificationSessionUsage.SINGLE_ATTEMPT) "This verification session has already received a presentation."
+            else "This verification session has already completed successfully."
         }
     }
 
@@ -193,8 +227,10 @@ data class Verification2Session(
 
 
     fun deletePII() {
+        responseCode = null
+        responseCodeExpiresAt = null
         setup = setup.publicView()
-        notifications = notifications?.publicView()
+        notifications = notifications?.withoutCredentials()
         ephemeralDecryptionKey = null
         crypto2EphemeralDecryptionKey = null
         policies = policies.publicView()
@@ -225,13 +261,58 @@ data class Verification2Session(
             ?.forEach { it.results = emptyMap() }
     }
 
-    fun publicView(): Verification2Session = copy(
+    fun publicView(): Verification2Session = publicView(includeSameDeviceResult = false)
+
+    /** Release a same-device outcome only to the browser carrying the wallet redirect code. */
+    fun completionView(responseCode: String?): Verification2Session = completionView(responseCode, Clock.System.now())
+
+    internal fun completionView(responseCode: String?, now: Instant): Verification2Session {
+        if (setup is SameDeviceFlowSetup && status == VerificationSessionStatus.SUCCESSFUL) {
+            require(responseCode != null && responseCode == this.responseCode) { "A valid response_code is required to retrieve the same-device result." }
+            require(responseCodeExpiresAt?.let { now < it } == true) { "The same-device completion code has expired." }
+            return publicView(includeSameDeviceResult = true)
+        }
+        return publicView()
+    }
+
+    private fun publicView(includeSameDeviceResult: Boolean): Verification2Session = copy(
         setup = setup.publicView(),
-        notifications = notifications?.publicView(),
+        notifications = notifications?.withoutCredentials(),
         policies = policies.publicView(),
+        policyResults = policyResults?.let { results ->
+            results.copy(
+                vcPolicies = results.vcPolicies.map { it.copy(policy = it.policy.publicView()) },
+                specificVcPolicies = results.specificVcPolicies.mapValues { (_, policies) ->
+                    policies.map { it.copy(policy = it.policy.publicView()) }
+                },
+            )
+        },
+        failure = when (val failure = failure) {
+            is SessionFailure.VcPolicyViolations -> failure.copy(
+                violations = failure.violations.map { it.copy(policy = it.policy.publicView()) },
+            )
+            else -> failure
+        },
         ephemeralDecryptionKey = null,
         crypto2EphemeralDecryptionKey = null,
-    )
+        responseCode = null,
+        responseCodeExpiresAt = null,
+    ).let { view ->
+        if (setup !is SameDeviceFlowSetup || includeSameDeviceResult) view else {
+            val failed = status == VerificationSessionStatus.FAILED
+            val diagnostics = failure?.takeIf { failed }?.diagnosticView()
+            view.copy(
+                presentedRawData = null,
+                presentedPresentations = null,
+                presentedCredentials = null,
+                policyResults = policyResults?.takeIf { failed }?.diagnosticView(),
+                presentationValidationResults = presentationValidationResults?.takeIf { failed }
+                    ?.mapValues { (_, results) -> results.mapValues { (_, result) -> result.diagnosticView() } },
+                failure = diagnostics,
+                statusReason = if (failed) diagnostics?.reason ?: "Verification failed." else null,
+            )
+        }
+    }
 
     private fun redactCredentialSubject(resultElement: JsonElement): JsonElement {
         val resultObj = resultElement.jsonObject
@@ -361,7 +442,10 @@ data class Verification2Session(
         /**
          * Data object passed to a platform API (optionally signed)
          */
-        DC_API
+        DC_API,
+
+        /** Completed ISO 18013-5 exchange owned by an external reader. */
+        EXTERNAL_READER
     }
 }
 
@@ -370,14 +454,11 @@ internal fun Verification2Session.DefinedVerificationPolicies.publicView() = cop
     specific_vc_policies = specific_vc_policies?.mapValues { (_, policies) -> policies.publicView() },
 )
 
-private fun VCPolicyList.publicView() = copy(
-    policies = policies.map { policy ->
-        if (policy is WebhookPolicy) {
-            policy.copy(
-                basicAuthUsername = null,
-                basicAuthPassword = null,
-                bearerAuthToken = null,
-            )
-        } else policy
-    }
-)
+private fun VCPolicyList.publicView() = copy(policies = policies.map { it.publicView() })
+
+internal fun CredentialVerificationPolicy2.publicView(): CredentialVerificationPolicy2 =
+    if (this is WebhookPolicy) copy(
+        basicAuthUsername = null,
+        basicAuthPassword = null,
+        bearerAuthToken = null,
+    ) else this

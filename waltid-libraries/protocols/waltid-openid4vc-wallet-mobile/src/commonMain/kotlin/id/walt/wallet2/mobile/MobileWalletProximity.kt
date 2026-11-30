@@ -230,6 +230,9 @@ private class ProximitySessionImpl(
         sessionJob = scope.launch(start = CoroutineStart.ATOMIC) { runSession() }
     }
 
+    override suspend fun dispatchStatusReviewed(action: ProximityAction, reviewedStatus: Map<String, String>): ProximityActionResult =
+        if (action is ProximityAction.Approve) owner.dispatch(action, reviewedStatus.toMap()) else dispatch(action)
+
     override suspend fun dispatch(action: ProximityAction): ProximityActionResult {
         val result = owner.dispatch(action)
         if (action is ProximityAction.Cancel && result is ProximityActionResult.Accepted) {
@@ -351,7 +354,11 @@ private class ProximitySessionImpl(
                 withContext(NonCancellable) { stateCollector.cancelAndJoin() }
             }
             when (result) {
-                is MdocHolderSessionResult.NoData -> owner.publish(ProximityState.NoData(result.exchange))
+                is MdocHolderSessionResult.NoData -> owner.publish(ProximityState.NoData(
+                    result.exchange, checkNotNull(processor.takeUnsatisfiedRequest(result.exchange)) {
+                        "An unmatched request must retain its requested-document context"
+                    },
+                ))
                 is MdocHolderSessionResult.Completed -> owner.publish(
                     ProximityState.Completed(result.exchanges, declined = false))
                 is MdocHolderSessionResult.Declined -> owner.publish(

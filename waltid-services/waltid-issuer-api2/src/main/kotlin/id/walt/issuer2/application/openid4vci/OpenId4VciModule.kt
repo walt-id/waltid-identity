@@ -1,6 +1,11 @@
 package id.walt.issuer2.application.openid4vci
 
 import id.walt.openid4vci.core.AuthorizationCodeConfig
+import id.walt.openid4vci.attestation.*
+import id.walt.webdatafetching.WebDataFetcher
+import id.walt.webdatafetching.WebDataFetcherId
+import id.walt.webdatafetching.WebDataFetchingConfiguration
+import id.walt.webdatafetching.config.RequestEngineConfiguration
 import id.walt.openid4vci.proofs.attestation.*
 import id.walt.crypto.keys.KeyManager
 import id.walt.crypto2.CryptoRuntime
@@ -20,9 +25,11 @@ import id.walt.issuer2.config.Issuer2ServiceConfig
 import id.walt.openid4vci.CredentialFormat
 import id.walt.openid4vci.handlers.credential.MdocCredentialHandler
 import id.walt.openid4vci.handlers.credential.SdJwtVcCredentialHandler
+import id.walt.openid4vci.handlers.credential.SdJwtVcMetadataResolver
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeService
 import id.walt.openid4vci.clientauth.attestation.challenge.JwtAttestationChallengeService
 import id.walt.openid4vci.clientauth.ClientAuthenticationServiceConfig
+import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerificationMethod
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.OAuth2ProviderConfig
 import id.walt.openid4vci.core.PushedAuthorizationConfig
@@ -50,6 +57,8 @@ import id.walt.openid4vci.validation.DefaultAccessTokenRequestValidator
 import id.walt.openid4vci.validation.DefaultAuthorizationRequestValidator
 import id.walt.openid4vci.validation.DefaultCredentialRequestValidator
 import id.walt.openid4vci.pkce.PkceServiceConfig
+import id.walt.trust.decision.HttpTrustDecisionEvaluator
+import id.walt.trust.decision.TrustDecisionEvaluator
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -68,12 +77,22 @@ data class OpenId4VciModule(
 ) {
 
     companion object {
+        private val statusResolver = HttpAttestationStatusResolver(
+            WebDataFetcher(
+                WebDataFetcherId.OPENID4VCI_ATTESTATION_STATUS,
+                WebDataFetchingConfiguration(
+                    maxResponseBytes = HttpAttestationStatusResolver.MAXIMUM_RESPONSE_BYTES,
+                    engine = RequestEngineConfiguration(followRedirects = false),
+                ),
+            ),
+        )
         fun create(
             config: Issuer2ServiceConfig,
             authorizationCodeRepository: AuthorizationCodeRepository,
             preAuthorizedCodeRepository: PreAuthorizedCodeRepository,
             parRepository: PARRepository,
             refreshTokenRepository: RefreshTokenRepository,
+            metadataResolver: SdJwtVcMetadataResolver,
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver? = null,
         ): OpenId4VciModule = create(
             config = config,
@@ -83,6 +102,7 @@ data class OpenId4VciModule(
             refreshTokenRepository = refreshTokenRepository,
             keyAttestationKeyResolver = keyAttestationKeyResolver,
             credentialProofVerifier = DefaultCredentialProofVerifier(),
+            metadataResolver = metadataResolver,
         )
 
         internal fun create(
@@ -93,6 +113,7 @@ data class OpenId4VciModule(
             refreshTokenRepository: RefreshTokenRepository,
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver?,
             credentialProofVerifier: CredentialProofVerifier,
+            metadataResolver: SdJwtVcMetadataResolver,
         ): OpenId4VciModule {
             val crypto2TokenKey = resolveCrypto2TokenKey(config)
             val signingKeyResolver = JwtSigningKeyResolver {
@@ -153,10 +174,12 @@ data class OpenId4VciModule(
                     }
                 )
             } ?: JwtRefreshTokenVerifier(verificationKeyResolver)
+            val attestationTrustEvaluator = createAttestationTrustEvaluator(config)
             val pkceServiceConfig = PkceServiceConfig(requirePkce = { config.requirePkce })
             val provider = buildOAuth2Provider(
                 OAuth2ProviderConfig(
 
+                    attestationStatusResolver = statusResolver,
                     authorizationServerIssuer = config.openId4VciBaseUrl(),
                     pkceServiceConfig = pkceServiceConfig,
                     authorizationCodeConfig = AuthorizationCodeConfig { config.authorizationCodeLifetimeSeconds },
@@ -165,7 +188,7 @@ data class OpenId4VciModule(
                     tokenEndpointHandlers = TokenEndpointHandlers(),
                     credentialEndpointHandlers = CredentialEndpointHandlers().apply {
                         register(CredentialFormat.MSO_MDOC, MdocCredentialHandler(roundValidityToTwelveHours = true))
-                        register(CredentialFormat.SD_JWT_VC, SdJwtVcCredentialHandler(roundGeneratedTimeClaims = true))
+                        register(CredentialFormat.SD_JWT_VC, SdJwtVcCredentialHandler(roundGeneratedTimeClaims = true, metadataResolver = metadataResolver))
                     },
 
                     accessTokenRequestValidator = DefaultAccessTokenRequestValidator(),
@@ -180,7 +203,9 @@ data class OpenId4VciModule(
                         repository = parRepository,
                         enforcePushedAuthorizationRequests = { config.enforcePushedAuthorizationRequests },
                     ),
-                    clientAuthenticationServiceConfig = createClientAuthenticationServiceConfig(config, attestationChallengeService),
+                    clientAuthenticationServiceConfig = createClientAuthenticationServiceConfig(
+                        config, attestationChallengeService, attestationTrustEvaluator,
+                    ),
                     credentialRequestDecryptor = config.credentialEncryptionKey
                         ?.let(CredentialEncryptionKeyConfig::requestDecryptor),
 
@@ -204,7 +229,9 @@ data class OpenId4VciModule(
                 crypto2TokenSigningKey = crypto2TokenKey,
                 attestationChallengeService = attestationChallengeService,
                 keyAttestation = runBlocking {
-                    config.keyAttestationConfig?.toVerificationOptions(keyAttestationKeyResolver).also {
+                    config.keyAttestationConfig?.toVerificationOptions(
+                        keyAttestationKeyResolver, statusResolver, attestationTrustEvaluator,
+                    ).also {
                         (config.keyAttestationConfig?.verificationMethod as? KeyAttestationVerificationMethod.KeyReference)?.let { method ->
                             require(requireNotNull(keyAttestationKeyResolver).resolve(method.reference).isNotEmpty()) {
                                 "Configured key attestation verification key is unavailable"
@@ -218,12 +245,37 @@ data class OpenId4VciModule(
         private fun createClientAuthenticationServiceConfig(
             config: Issuer2ServiceConfig,
             challengeService: AttestationChallengeService?,
+            trustEvaluator: TrustDecisionEvaluator?,
         ): ClientAuthenticationServiceConfig {
             val clientAuthenticationConfig = config.clientAuthenticationConfig
                 ?: return ClientAuthenticationServiceConfig()
             return runBlocking {
-                clientAuthenticationConfig.toClientAuthenticationServiceConfig(challengeService = challengeService)
+                clientAuthenticationConfig.toClientAuthenticationServiceConfig(
+                    challengeService = challengeService,
+                    statusResolver = statusResolver,
+                    trustEvaluator = trustEvaluator,
+                )
             }
+        }
+
+        /**
+         * The evaluator for the `x509-trust-registry` attestation methods, from `attestationTrustResolver`.
+         * Fails startup when such a method is configured without a resolver.
+         */
+        internal fun createAttestationTrustEvaluator(config: Issuer2ServiceConfig): TrustDecisionEvaluator? {
+            val resolver = config.attestationTrustResolver
+            val registryMethods = listOfNotNull(
+                "client attestation".takeIf {
+                    config.clientAttestationConfig()?.verificationMethod is ClientAttestationVerificationMethod.X509TrustRegistry
+                },
+                "key attestation".takeIf {
+                    config.keyAttestationConfig?.verificationMethod is KeyAttestationVerificationMethod.X509TrustRegistry
+                },
+            )
+            require(resolver != null || registryMethods.isEmpty()) {
+                "${registryMethods.joinToString(" and ")} uses x509-trust-registry, which requires attestationTrustResolver"
+            }
+            return resolver?.let { HttpTrustDecisionEvaluator(it.resolveCertificateChainUrl) { it.headers } }
         }
 
         internal fun resolveCrypto2TokenKey(config: Issuer2ServiceConfig): Crypto2JwtSigningKey? = runBlocking {

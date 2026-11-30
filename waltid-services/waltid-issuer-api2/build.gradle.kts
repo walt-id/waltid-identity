@@ -8,6 +8,7 @@ plugins {
 group = "id.walt"
 
 dependencies {
+    implementation(project(":waltid-libraries:web:waltid-web-data-fetching"))
     api(project(":waltid-services:waltid-service-commons"))
 
     implementation(identityLibs.ktor.server.core)
@@ -61,6 +62,7 @@ dependencies {
     api(project(":waltid-libraries:waltid-did"))
 
     testImplementation(kotlin("test"))
+    testImplementation(project(":waltid-libraries:credentials:waltid-status-list"))
     testImplementation(identityLibs.kotlinx.coroutines.test)
     testImplementation(identityLibs.bundles.waltid.ktortesting)
     testImplementation(identityLibs.bundles.smiley4.schema.kenerator)
@@ -69,6 +71,7 @@ dependencies {
     testImplementation(project(":waltid-services:waltid-verifier-api2"))
     testImplementation(project(":waltid-libraries:credentials:waltid-mdoc-credentials2"))
     testImplementation(identityLibs.junit.jupiter.api)
+    testImplementation(identityLibs.testcontainers.junit)
     testImplementation(identityLibs.playwright) {
         exclude(group = "org.junit.jupiter")
         exclude(group = "org.junit.platform")
@@ -158,8 +161,9 @@ tasks.register<Test>("browserTest") {
     shouldRunAfter(tasks.test)
 }
 
-tasks.register<Test>("redisTest") {
-    description = "Runs issuer2 Redis-backed repository tests. Requires ISSUER2_REDIS_HOST."
+// ConfiguredPersistence selects its backend once per JVM.
+val redisTest = tasks.register<Test>("redisTest") {
+    description = "Runs issuer2 Redis-backed repository tests with Testcontainers. Requires Docker."
     group = "verification"
 
     testClassesDirs = sourceSets["test"].output.classesDirs
@@ -169,6 +173,15 @@ tasks.register<Test>("redisTest") {
         includeTags("redis")
     }
     shouldRunAfter(tasks.test)
+
+    val runningInCi = providers.environmentVariable("CI").orNull.toBoolean()
+    outputs.upToDateWhen { !runningInCi }
+}
+
+if (!providers.gradleProperty("skipIssuer2RedisTests").orNull.toBoolean()) {
+    tasks.check {
+        dependsOn(redisTest)
+    }
 }
 
 // Public-service acceptance is explicit and must never reuse a cached successful run.

@@ -8,6 +8,12 @@ import WalletSDK
 /// A protocol rather than a concrete `Wallet` so the orchestration below - which is where the
 /// selection and staging rules live - can be exercised without a database, a Keychain, or a device.
 public protocol AnnexCPresentationWallet: Sendable {
+    func cachedCredentialStatuses() async throws -> CredentialStatusSnapshot?
+    func cachedCredentialStatusUpdates() async throws -> AsyncThrowingStream<CredentialStatusSnapshot, Error>
+    func closeStatusWallet() async throws
+    func submitStatusReviewedAnnexCPresentation(reviewedStatus: [String: String], requestID: String, verifiedOrigin: String,
+        deviceRequestBase64URL: String, encryptionInfoBase64URL: String, selectedCredentialOptions: [PresentationCredentialSelection]) async throws -> DigitalCredentialResponse
+
     /// Stage 1: retain the pre-consent request and report what could satisfy it.
     func previewAnnexCPresentation(
         parsedRequest: AnnexCParsedRequest,
@@ -25,7 +31,16 @@ public protocol AnnexCPresentationWallet: Sendable {
     ) async throws -> DigitalCredentialResponse
 }
 
-extension Wallet: AnnexCPresentationWallet {}
+public extension AnnexCPresentationWallet {
+    func cachedCredentialStatuses() async throws -> CredentialStatusSnapshot? { nil }
+    func cachedCredentialStatusUpdates() async throws -> AsyncThrowingStream<CredentialStatusSnapshot, Error> { AsyncThrowingStream { $0.finish() } }
+    func closeStatusWallet() async throws {}
+}
+extension Wallet: AnnexCPresentationWallet {
+    public func cachedCredentialStatuses() async throws -> CredentialStatusSnapshot? { try await credentialStatusSnapshot() }
+    public func cachedCredentialStatusUpdates() async throws -> AsyncThrowingStream<CredentialStatusSnapshot, Error> { credentialStatuses }
+    public func closeStatusWallet() async throws { try await close() }
+}
 
 /// Drives one Annex C presentation from Apple's request to the sealed response.
 ///
@@ -37,6 +52,8 @@ public final class AnnexCPresentationModel: ObservableObject {
     @Published public private(set) var preview: AnnexCPresentationPreview?
     /// User-facing failure text, if the flow cannot continue.
     @Published public private(set) var failure: String?
+    /// A failed direct response keeps this request in explicit wallet review.
+    @Published public private(set) var directSubmissionFailure: String?
     /// Locks interaction once a response is being sealed or the platform request has ended.
     public var isSubmitting: Bool { phase == .submitting || phase == .finished }
     /// What the user is being asked to share, in the wallet's shared review vocabulary.
@@ -44,6 +61,18 @@ public final class AnnexCPresentationModel: ObservableObject {
     /// Derived from ``preview`` so the review UI never sees the Annex C preview handle, the retained
     /// request ID or the platform request context - those stay here, with the orchestration that has
     /// to submit them.
+    @Published public private(set) var credentialStatuses: [String: CredentialStatus] = [:]
+    @Published public private(set) var credentialStatusReadState = CredentialStatusReadState.loading
+    public var credentialStatusAvailable: Bool { credentialStatusReadState == .available }
+    private var credentialStatusStoreIndices: [String: Int] = [:]
+    public var credentialStatusUIContext: CredentialStatusUIContext {
+        CredentialStatusUIContext(values: credentialStatuses, storeIndices: credentialStatusStoreIndices,
+            readState: credentialStatusReadState, contextKey: ObjectIdentifier(self))
+    }
+    @Published public private(set) var statusReviewNotice: String?
+    private var statusObservation: Task<Void, Never>?
+
+    deinit { statusObservation?.cancel() }
     @Published public private(set) var review: SharingReviewModel?
     /// Credentials and disclosures the user has chosen.
     @Published public private(set) var selection = SharingSelection()
@@ -87,7 +116,7 @@ public final class AnnexCPresentationModel: ObservableObject {
     }
 
     /// Runs stage 1: parses the request, opens the shared wallet, and builds the consent preview.
-    public func prepare() async {
+    public func prepare(reviewStatus: Bool = true) async {
         guard phase == .idle else { return }
         phase = .preparing
         do {
@@ -96,9 +125,15 @@ public final class AnnexCPresentationModel: ObservableObject {
             }
             let parsed = try parsedRequest(from: context.requestSnapshot)
             let wallet = try await makeWallet()
-            try Task.checkCancellation()
-            guard phase == .preparing else { return }
+            guard phase == .preparing, !Task.isCancelled else {
+                // Opening may finish after the request or preparation task ended. A fresh,
+                // awaited cleanup task can close the wallet even when this task is cancelled.
+                _ = await Task { try? await wallet.closeStatusWallet() }.value
+                try Task.checkCancellation()
+                return
+            }
             self.wallet = wallet
+            if reviewStatus { try await startStatusReview(wallet) }
             let prepared = try await wallet.previewAnnexCPresentation(
                 parsedRequest: parsed,
                 // The platform-asserted origin is passed through verbatim: it is what the wallet must
@@ -127,9 +162,38 @@ public final class AnnexCPresentationModel: ObservableObject {
         }
     }
 
+    private func startStatusReview(_ wallet: any AnnexCPresentationWallet) async throws {
+        do {
+            let snapshot = try await wallet.cachedCredentialStatuses()
+            try Task.checkCancellation()
+            guard phase != .finished else { return }
+            if let snapshot { installStatuses(snapshot) }
+            else { credentialStatusReadState = .unavailable }
+        } catch is CancellationError { throw CancellationError() }
+        catch {
+            try Task.checkCancellation()
+            guard phase != .finished else { return }
+            credentialStatusReadState = .unavailable
+            statusReviewNotice = String(localized: "Credential status is unavailable. Previous results are retained.")
+        }
+        statusObservation = Task { [weak self] in
+            do {
+                for try await snapshot in try await wallet.cachedCredentialStatusUpdates() {
+                    try Task.checkCancellation()
+                    self?.installStatuses(snapshot)
+                }
+                if !Task.isCancelled, self?.credentialStatusReadState == .loading { self?.credentialStatusReadState = .unavailable }
+            } catch is CancellationError {} catch {
+                self?.credentialStatusReadState = .unavailable
+                self?.statusReviewNotice = String(localized: "Credential status is unavailable. Previous results are retained.")
+            }
+        }
+    }
+
     /// Runs stage 2: requests the raw request and returns the sealed response to the platform.
-    public func submit() async {
+    public func submit(reviewedStatus: [String: String]? = nil) async {
         guard phase == .reviewing, let wallet, let preview else { return }
+        guard reviewedStatus != nil || directSubmissionFailure == nil else { return }
         guard hasCompleteSelection else {
             failure = IdentityDocumentSupportFailure.missingCredentialSelection.localizedDescription
             return
@@ -142,27 +206,69 @@ public final class AnnexCPresentationModel: ObservableObject {
         phase = .submitting
         do {
             try await context.sendResponse { rawRequest in
-                let response = try await wallet.submitAnnexCPresentation(
-                    requestID: preview.requestID,
-                    verifiedOrigin: preview.verifiedOrigin,
-                    deviceRequestBase64URL: rawRequest.deviceRequest,
-                    encryptionInfoBase64URL: rawRequest.encryptionInfo,
-                    selectedCredentialOptions: selections
-                )
+                let response: DigitalCredentialResponse
+                if let reviewedStatus {
+                    response = try await wallet.submitStatusReviewedAnnexCPresentation(
+                        reviewedStatus: reviewedStatus, requestID: preview.requestID, verifiedOrigin: preview.verifiedOrigin,
+                        deviceRequestBase64URL: rawRequest.deviceRequest, encryptionInfoBase64URL: rawRequest.encryptionInfo,
+                        selectedCredentialOptions: selections)
+                } else {
+                    response = try await wallet.submitAnnexCPresentation(
+                        requestID: preview.requestID,
+                        verifiedOrigin: preview.verifiedOrigin,
+                        deviceRequestBase64URL: rawRequest.deviceRequest,
+                        encryptionInfoBase64URL: rawRequest.encryptionInfo,
+                        selectedCredentialOptions: selections
+                    )
+                }
                 return try encryptedResponseData(fromResponseJSON: response.dataJSON)
             }
             phase = .finished
+            statusObservation?.cancel()
+            try? await wallet.closeStatusWallet()
+        } catch WalletError.credentialStatusReviewChanged {
+            guard !Task.isCancelled else { return }
+            do {
+                let snapshot = try await wallet.cachedCredentialStatuses()
+                try Task.checkCancellation()
+                if let snapshot { installStatuses(snapshot) } else { credentialStatusReadState = .unavailable }
+            } catch is CancellationError { return }
+            catch { credentialStatusReadState = .unavailable }
+            statusReviewNotice = credentialStatusAvailable ? WalletError.credentialStatusReviewChanged.localizedDescription
+                : String(localized: "Status changed, but its latest details are unavailable. Try again.")
+            phase = .reviewing
+        } catch is CancellationError {
+            phase = .reviewing
+            cancel()
         } catch {
             log.error("Annex C response failed: \(error.localizedDescription, privacy: .public)")
-            failure = error.localizedDescription
             phase = .reviewing
+            if reviewedStatus == nil {
+                directSubmissionFailure = error.localizedDescription
+                // A failed direct attempt opens interactive review. Load the evidence that review needs.
+                if statusObservation == nil {
+                    do { try await startStatusReview(wallet) }
+                    catch { cancel() }
+                }
+            } else {
+                failure = error.localizedDescription
+            }
         }
+    }
+
+    private func installStatuses(_ snapshot: CredentialStatusSnapshot) {
+        let context = CredentialStatusUIContext(snapshot: snapshot)
+        credentialStatuses = context.values
+        credentialStatusStoreIndices = context.storeIndices
+        credentialStatusReadState = .available
     }
 
     /// Dismisses the request without releasing anything.
     public func cancel() {
         guard phase != .submitting, phase != .finished else { return }
         phase = .finished
+        statusObservation?.cancel()
+        if let wallet { Task { try? await wallet.closeStatusWallet() } }
         context.cancelRequest()
     }
 }

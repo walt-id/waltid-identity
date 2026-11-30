@@ -8,21 +8,24 @@ import id.walt.commons.web.plugins.configureStatusPages
 import id.walt.crypto.keys.KeyManager
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.issuer2.application.Issuer2Module
 import id.walt.issuer2.config.AuthenticationServiceConfig
 import id.walt.issuer2.config.CredentialProfileConfig
 import id.walt.issuer2.config.Issuer2MetadataConfig
 import id.walt.issuer2.config.Issuer2ProfilesConfig
 import id.walt.issuer2.config.Issuer2ServiceConfig
 import id.walt.issuer2.config.registerIssuer2ConfigDecoders
+import id.walt.issuer2.configurePlugins
 import id.walt.issuer2.controller.openapi.Issuer2RequestExamples
 import id.walt.issuer2.models.CredentialOfferCreateRequest
 import id.walt.issuer2.models.CredentialOfferCreateResponse
 import id.walt.issuer2.models.CredentialOfferRuntimeOverrides
 import id.walt.issuer2.domain.CredentialProfile
-import id.walt.issuer2.repository.IssuanceSessionStorageCodec
-import id.walt.issuer2.domain.IssuanceSession
+import id.walt.issuer2.repository.ConfiguredIssuanceSessionRepository
 import id.walt.issuer2.domain.IssuanceSessionStatus
+import id.walt.issuer2.testsupport.getSession
 import id.walt.issuer2.issuer2Module
+import id.walt.issuer2.testsupport.listSessions
 import id.walt.issuer2.notifications.IssuanceNotifications
 import id.walt.issuer2.web.plugins.issuer2AuthenticationPluginAmendment
 import id.walt.mdoc.dataelement.json.JsonElementToCborMappingConfig
@@ -48,8 +51,11 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.install
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation as ServerContentNegotiation
+import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
@@ -364,9 +370,24 @@ class Issuer2CredentialOfferEndpointTest {
 
     @Test
     fun shouldApplyRuntimeOverridesToConfiguredCredentialOfferSessions() = testApplication {
-        installIssuer2WithConfigFiles()
+        val sessions = ConfiguredIssuanceSessionRepository()
+        installIssuer2WithConfigFiles {
+            configurePlugins()
+            val module = Issuer2Module(
+                serviceConfig = ConfigManager.getConfig(),
+                metadataConfig = ConfigManager.getConfig(),
+                profilesConfig = ConfigManager.getConfig(),
+                issuanceSessionRepository = sessions,
+            )
+            monitor.subscribe(ApplicationStopped) { module.close() }
+            routing {
+                module.managementController.register(this)
+                module.openId4VciController.register(this)
+            }
+        }
         val client = apiClient()
         val profile = client.getProfile(IDENTITY_SD_JWT_PROFILE_ID)
+        val configuredKey = ConfigManager.getConfig<Issuer2ProfilesConfig>().profiles.getValue(profile.profileId).issuerKey
         val selectiveDisclosure = SDMap.generateSDMap(listOf("given_name", "family_name"))
         val issuerKeyOverride = buildJsonObject {
             put("type", "jwk")
@@ -404,12 +425,13 @@ class Issuer2CredentialOfferEndpointTest {
             )
         )
 
-        // Runtime overrides are offer-scoped; they must be copied into the stored session
-        // without changing the configured profile.
         val session = client.getSession(response.offerId)
         val issuanceRequest = session.issuanceRequests.single()
+        val redactedKey = buildJsonObject { put("type", "redacted") }
+        assertTrue(issuanceRequest.issuerKey == redactedKey, "Session detail should mask the override key")
+        val listedRequest = client.listSessions().single { it.sessionId == response.offerId }.issuanceRequests.single()
+        assertTrue(listedRequest.issuerKey == redactedKey, "Session list should mask the override key")
         assertEquals("did:example:issuer-override", issuanceRequest.issuerDid)
-        assertEquals(issuerKeyOverride, issuanceRequest.issuerKey)
         assertEquals("Jane", issuanceRequest.credentialData["given_name"]?.jsonPrimitive?.content)
         assertEquals("<timestamp>", issuanceRequest.mapping?.get("iat")?.jsonPrimitive?.content)
         val sessionSelectiveDisclosure = assertNotNull(issuanceRequest.selectiveDisclosure)
@@ -421,8 +443,21 @@ class Issuer2CredentialOfferEndpointTest {
 
         val unchangedProfile = client.getProfile(profile.profileId)
         assertEquals(profile.issuerDid, unchangedProfile.issuerDid)
-        assertEquals(profile.issuerKey, unchangedProfile.issuerKey)
+        assertTrue(unchangedProfile.issuerKey == redactedKey, "Profile should mask the configured key")
         assertEquals(profile.credentialData, unchangedProfile.credentialData)
+
+        val storedOverride = assertNotNull(sessions.get(response.offerId)).issuanceRequests.single()
+        assertTrue(storedOverride.issuerKey == issuerKeyOverride, "The first offer should store its override key")
+
+        val defaultOffer = client.createCredentialOffer(
+            CredentialOfferCreateRequest(
+                profileId = profile.profileId,
+                authMethod = AuthenticationMethod.AUTHORIZED,
+                issuerStateMode = IssuerStateMode.INCLUDE,
+            )
+        )
+        val storedDefault = assertNotNull(sessions.get(defaultOffer.offerId)).issuanceRequests.single()
+        assertTrue(storedDefault.issuerKey == configuredKey, "A subsequent offer should store the configured key")
 
         val overrideKeyId = KeyManager.resolveSerializedKey(issuerKeyOverride).getKeyId()
         val jwks = client.get("/openid4vci/jwks").body<JsonObject>()
@@ -768,7 +803,7 @@ class Issuer2CredentialOfferEndpointTest {
         )
 
         assertEquals(Instant.DISTANT_FUTURE.toEpochMilliseconds(), response.expiresAt)
-        val session = client.get("/issuer2/sessions/${response.offerId}").bodyAsText().let(IssuanceSessionStorageCodec::decode)
+        val session = client.getSession(response.offerId)
         assertEquals(Instant.DISTANT_FUTURE, session.expiresAt)
     }
 
@@ -796,7 +831,7 @@ class Issuer2CredentialOfferEndpointTest {
             )
         )
 
-        val session = client.get("/issuer2/sessions/${response.offerId}").bodyAsText().let(IssuanceSessionStorageCodec::decode)
+        val session = client.getSession(response.offerId)
         val issuanceRequest = session.issuanceRequests.single()
         assertEquals("Jane", issuanceRequest.credentialData["credentialSubject"]?.jsonObject?.get("givenName")?.jsonPrimitive?.content)
         assertEquals("did:example:holder", issuanceRequest.credentialData["credentialSubject"]?.jsonObject?.get("id")?.jsonPrimitive?.content)
@@ -911,11 +946,6 @@ class Issuer2CredentialOfferEndpointTest {
             assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText())
         }.body()
 
-    private suspend fun HttpClient.getSession(sessionId: String): IssuanceSession =
-        get("/issuer2/sessions/$sessionId").also {
-            assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText())
-        }.bodyAsText().let(IssuanceSessionStorageCodec::decode)
-
     private suspend fun HttpClient.createCredentialOffer(
         request: CredentialOfferCreateRequest,
     ): CredentialOfferCreateResponse {
@@ -945,7 +975,9 @@ class Issuer2CredentialOfferEndpointTest {
         }.body()
     }
 
-    private fun ApplicationTestBuilder.installIssuer2WithConfigFiles() {
+    private fun ApplicationTestBuilder.installIssuer2WithConfigFiles(
+        startIssuer: Application.() -> Unit = { issuer2Module(withPlugins = true) },
+    ) {
         loadIssuer2ConfigFiles()
         application {
             install(ServerContentNegotiation) {
@@ -953,7 +985,7 @@ class Issuer2CredentialOfferEndpointTest {
             }
             issuer2AuthenticationPluginAmendment()
             AuthenticationServiceModule.run { enable() }
-            issuer2Module(withPlugins = true)
+            startIssuer()
         }
     }
 

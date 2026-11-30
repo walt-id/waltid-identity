@@ -8,6 +8,7 @@ import id.walt.wallet2.data.HolderKeyBindingErrorCode
 import id.walt.wallet2.data.HolderKeyBindingException
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.status.CredentialStatusInventory
 import id.walt.wallet2.persistence.db.Credentials
 import id.walt.wallet2.persistence.db.WalletPersistenceQueries
 import kotlinx.coroutines.flow.Flow
@@ -21,12 +22,13 @@ private val json = Json { ignoreUnknownKeys = true }
 
 /**
  * SQLDelight-backed implementation of [WalletCredentialStore] for mobile wallets.
- *
- * @param queries SQLDelight queries for wallet persistence tables.
  */
-public class SqlDelightCredentialStore(
+public class SqlDelightCredentialStore private constructor(
     private val queries: WalletPersistenceQueries,
-) : WalletCredentialStore {
+    status: SqlDelightStatusInventory,
+) : WalletCredentialStore, CredentialStatusInventory by status {
+    /** Opens the foreground credential store in the already-open database. */
+    public constructor(queries: WalletPersistenceQueries) : this(queries, SqlDelightStatusInventory(queries))
 
     /**
      * Loads a stored credential by wallet-local identifier.
@@ -50,17 +52,20 @@ public class SqlDelightCredentialStore(
      */
     override suspend fun addCredential(entry: StoredCredential) {
         val rawString = entry.credential.serializedForWalletPersistence()
-        queries.insertCredential(
-            id = entry.id,
-            serialized_credential = rawString,
-            format = entry.credential.format,
-            label = entry.label,
-            added_at = entry.addedAt?.toEpochMilliseconds() ?: Clock.System.now().toEpochMilliseconds(),
-            metadata = entry.metadata?.let { json.encodeToString(JsonObject.serializer(), it) },
-            holder_key_binding = entry.holderKeyBinding?.let {
-                json.encodeToString(HolderKeyBinding.serializer(), it)
-            },
-        )
+        queries.transaction {
+            if (queries.selectCredentialById(entry.id).executeAsOneOrNull()?.serialized_credential != rawString) {
+                queries.deleteCredentialStatus(entry.id)
+            }
+            queries.insertCredential(
+                id = entry.id,
+                serialized_credential = rawString,
+                format = entry.credential.format,
+                label = entry.label,
+                added_at = entry.addedAt?.toEpochMilliseconds() ?: Clock.System.now().toEpochMilliseconds(),
+                metadata = entry.metadata?.let { json.encodeToString(JsonObject.serializer(), it) },
+                holder_key_binding = entry.holderKeyBinding?.let { json.encodeToString(HolderKeyBinding.serializer(), it) },
+            )
+        }
     }
 
     /**
@@ -68,7 +73,10 @@ public class SqlDelightCredentialStore(
      */
     override suspend fun removeCredential(id: String): Boolean {
         val exists = queries.selectCredentialById(id).executeAsOneOrNull() != null
-        if (exists) queries.deleteCredentialById(id)
+        if (exists) queries.transaction {
+            queries.deleteCredentialStatus(id)
+            queries.deleteCredentialById(id)
+        }
         return exists
     }
 

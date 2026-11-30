@@ -32,6 +32,40 @@ generated bridge symbols behind the package implementation.
 - Local binary dependency: `WalletCore.xcframework`
 - Current delivery mode: local package plus locally assembled XCFramework
 
+## Credential status
+
+Read `credentialStatusSnapshot()` or observe `credentialStatuses` without issuer networking.
+`refreshCredentialStatuses(ids:force:)` explicitly checks stored credentials; your app owns
+foreground/manual triggers and preferences. Cancel stream tasks with their UI owner and call
+`close()` to release the instance without deleting wallet data. See the
+[credential-status guide](Sources/WalletSDK/Documentation.docc/CheckingCredentialStatus.md) for semantics,
+reviewed sharing, persistence and lifecycle examples.
+
+## Choosing Swift package products
+
+| App configuration | Products and Xcode settings |
+| --- | --- |
+| One executable | Link `WalletSDK`. For optional signing-key recovery, add `WalletSDKKeychainRecoveryStatic`. For Enterprise KMS import, add `WalletSDKEnterpriseCustodyStatic`. |
+| App and credential-provider extension | Link `WalletSDKShared` in both targets and select it in their supporting packages. Choose **Embed & Sign** in the containing app and **Do Not Embed** in the extension. Add `@executable_path/../../Frameworks` to the extension’s **Runpath Search Paths**. Both targets can use `import WalletSDK`. |
+
+The existing dynamic adapter products are `WalletSDKKeychainRecovery` and `WalletSDKEnterpriseCustody`.
+Choose one linkage per adapter. Both linkages use the same unsuffixed module name and registration calls.
+
+From the Swift package directory, run the checker on the built app and its embedded extension.
+It follows their dependencies inside the app bundle and verifies that both reach the same framework
+in the app’s `Frameworks` directory. Only one inspected image may define the Swift package’s
+`WalletCore`. Xcode can name that framework `WalletSDK.framework` when another package product
+depends on it.
+
+```sh
+python3 scripts/check-shared-runtime.py App.app App.app/Extensions/Provider.appex
+```
+
+For an app-hosted XCTest target that imports `WalletCore` directly, add
+`-Xfrontend -disable-autolink-framework -Xfrontend WalletCore` to **Other Swift Flags**.
+This makes the test use the host’s Kotlin runtime. The checker also inspects hosted test bundles in
+a build for testing.
+
 ## Local Build
 
 Generate the KMP core XCFramework before building an iOS consumer:
@@ -177,8 +211,8 @@ for await state in session.states {
         showPreparationReview(plan, reason: reason)
     case .completed(let exchanges, _, _):
         showCompletion(exchanges: exchanges)
-    case .noData(let exchange):
-        showNoData(exchange: exchange)
+    case .noData(let exchange, let request):
+        showNoData(exchange: exchange, request: request)
     case .failed(let error):
         showFailure(error)
     default:
@@ -345,7 +379,13 @@ replaces the trust evaluator; install application CRL/IACA/custom policy afterwa
 stored data checks structure, not current trust. Service references remain live in a snapshot;
 collection data is detached. Demo imports do not install a CRL network client.
 
-A final request with no returnable data ends in `ProximityState.noData(exchange:)`. No credential
+An unmatched final request ends in `ProximityState.noData(exchange:unsatisfiedRequest:)`.
+Its required summary preserves every original requested document, index, namespace, field and retention
+intent. It contains no credential values or identifiers; reader authentication was not evaluated.
+Construct it as `.noData(exchange: exchange, unsatisfiedRequest: request)` and destructure it
+as `.noData(let exchange, let request)`. Holder decline and sharing failures use their existing
+completion/failure states.
+ No credential
 data was sent for that request; earlier exchanges in the same session may have
 shared approved data. Render `ProximityReview.readerAuthenticationSummary` for
 the request summary: it accounts for whole-request authentication coverage while
@@ -483,10 +523,10 @@ The native iOS consumer proof lives in the existing demo app:
 waltid-applications/waltid-wallet-demo-ios
 ```
 
-That app imports `WalletSDK` directly from SwiftUI and exercises the same
-Swift package boundary a native iOS integrator would use. The separate Compose
-Multiplatform demo remains the KMP/Compose consumer proof and uses its generated
-Kotlin `sharedUI` framework instead of routing through this Swift facade.
+The native demo imports `WalletSDK` directly from SwiftUI. The Compose Multiplatform demo
+renders its main UI through the generated Kotlin `sharedUI` framework. Its iOS credential-provider
+integration uses the Swift facade, with `WalletSDKShared` linked by both the app and its
+Identity Document Provider extension.
 
 ## Interop Boundary
 
@@ -506,12 +546,6 @@ public SDK module small for DocC, symbol graph checks, and host-side SwiftPM
 tests. SKIE Swift code bundling remains a viable future packaging option if the
 release shape should become a single binary framework that includes both the
 KMP core and the Swift facade.
-
-The Compose Multiplatform demo intentionally does not apply this Swift facade.
-Its iOS app hosts Kotlin Compose UI through the generated `sharedUI` framework,
-which is the right proof path for KMP/Compose integrators. SKIE would become
-useful there only if the demo adds a native SwiftUI path that directly consumes
-shared Kotlin state, flows, sealed UI state, or suspend APIs.
 
 ## Publishing Follow-up
 
@@ -539,8 +573,9 @@ Licensed under the [Apache License, Version 2.0](https://github.com/walt-id/walt
 Use `initialize()` for the default identity without recovery, or request complete SDK-issued
 options for explicit protection and recovery choices. The unreleased `bootstrap` API is removed. This version requires a fresh database; no compatibility migration is provided.
 
-The base `WalletSDK` product has no backup provider. Add `WalletSDKKeychainRecovery` and
-register `KeychainIdentityRecovery(namespace:)` to opt in, or implement the replaceable
+The base `WalletSDK` product has no backup provider. Choose the
+[recovery product for your app](#choosing-swift-package-products) and register
+`KeychainIdentityRecovery(namespace:)` to opt in, or implement the replaceable
 `IdentityRecoveryProvider` contract. Same-key Secure Enclave recovery is unavailable;
 iOS recovery uses ordinary Keychain or encrypted database signing.
 

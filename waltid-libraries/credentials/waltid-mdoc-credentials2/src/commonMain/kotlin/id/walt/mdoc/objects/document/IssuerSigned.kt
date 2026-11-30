@@ -1,12 +1,15 @@
+@file:OptIn(ExperimentalSerializationApi::class)
+
 package id.walt.mdoc.objects.document
 
+import kotlinx.serialization.decodeFromByteArray
+import id.walt.cose.decodeTaggedCbor
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.cose.CoseHeaders
 import id.walt.cose.CoseSign1
 import id.walt.cose.coseCompliantCbor
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.JsonUtils.toSerializedJsonElement
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.mdoc.objects.MdocsCborSerializer
@@ -17,13 +20,13 @@ import id.walt.mdoc.objects.mso.MobileSecurityObject
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.*
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.putJsonObject
 import kotlin.io.encoding.Base64
 import id.walt.crypto2.keys.Key as Crypto2Key
+import kotlinx.serialization.ExperimentalSerializationApi
 
 /**
  * Represents the `IssuerSigned` structure within a `Document`, containing data elements attested to
@@ -60,7 +63,9 @@ data class IssuerSigned private constructor(
      * @throws Exception if the payload cannot be decoded.
      */
     fun decodeMobileSecurityObject() = runCatching {
-        issuerAuth.decodeIsoPayload<MobileSecurityObject>()
+        val encoded = decodeTaggedCbor(requireNotNull(issuerAuth.payload) { "MSO payload is missing" })
+        require(encoded.isNotEmpty() && (encoded[0].toInt() and 0xff) shr 5 == 5) { "MSO must be a CBOR map" }
+        coseCompliantCbor.decodeFromByteArray<MobileSecurityObject>(encoded)
     }.getOrElse { ex ->
         log.trace(ex) { "Unable to parse MSO with decodeMobileSecurityObject(), MSO is: ${issuerAuth.payload?.toHexString()}" }
         throw IllegalArgumentException("Unable to parse MSO (mobile security object) of IssuerSigned: ${ex.message}", ex)
@@ -82,11 +87,10 @@ data class IssuerSigned private constructor(
                 issuerSignedList.entries.forEach { wrappedItem ->
                     val item = wrappedItem.value
 
-                    val serialized: JsonElement = MdocsCborSerializer.lookupSerializer(namespace, item.elementIdentifier)
-                        ?.runCatching {
-                            Json.encodeToJsonElement(this as KSerializer<Any?>, item.elementValue)
-                        }?.getOrElse { println("Error encoding with custom serializer: ${it.stackTraceToString()}"); null }
-                        ?: item.elementValue.toSerializedJsonElement()
+                    // The registry erases serializer types; toJsonElement handles mismatches with its fallback.
+                    val serialized: JsonElement = MdocsCborSerializer.toJsonElement(
+                        namespace, item.elementIdentifier, item.elementValue,
+                    )
 
                     if (serialized != JsonNull)
                         put(item.elementIdentifier, serialized)

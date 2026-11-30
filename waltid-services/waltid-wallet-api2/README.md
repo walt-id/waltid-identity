@@ -25,13 +25,28 @@
 **Key differences from waltid-wallet-api (v1):**
 - Built on the new `waltid-openid4vc-wallet` library (multiplatform core).
 - Clean separation: all route logic lives in `waltid-openid4vc-wallet-server`, and is similar to Enterprise to allow for easy later upgrading.
-- Pluggable stores: in-memory by default, SQLite/Postgres via the `wallet2-persistence` feature flag.
+- Pluggable stores: the standalone sample and Docker Compose enable SQLite via `wallet2-persistence`. Wallet and account data are in memory when persistence is disabled.
 - Auth is opt-in: enable the `auth` feature for account registration, JWT-based login, and wallet ownership enforcement.
 
 ---
 
 For runnable examples of all four Issuer2 offer contracts, both grants, explicit copies and
 deferred resumption, see [Issuer2 offers through Wallet2](examples/issuer2-batch.md).
+
+## Production deployment
+
+Wallet API v2 ships with email/password authentication, JWT sessions, and wallet ownership checks. Docker Compose enables `auth` with a demo signing key; the standalone sample leaves `auth` disabled. If using built-in accounts, enable `auth`, provision a JWT signing key through your secret manager, and set a short `tokenExpiry`. The built-in logout does not invalidate issued JWTs; add server-side revocation if you need immediate invalidation.
+
+Apply the [shared deployment controls](../README.md#production-deployment) and complete these wallet-specific steps:
+
+- **Protect wallet data and keys.** Keep `wallet2-persistence` enabled. Use a durable volume for SQLite on a single node, or a protected PostgreSQL database for multiple replicas. Encrypt storage and backups, restrict database access, and test restores of keys, credentials, DIDs, and ownership links together with accounts. Software private keys can be stored in the wallet database. If non-exportable keys are required, integrate a compatible managed key backend for wallet keys; the JWT signing configuration is separate.
+- **Control signup and sensitive operations.** Decide whether to expose `/auth/register`. Apply rate limits and abuse protection to registration, login, and costly wallet operations. Provide account recovery and deletion procedures. If you use your own authentication layer, enforce wallet ownership there and keep global named-store routes private.
+- **Configure trust and outbound access.** Set `publicBaseUrl` in [`wallet-service.conf`](config/wallet-service.conf) to the deployed HTTPS URL. In `clientIdTrust`, configure the verifier trust anchors or registered clients your ecosystem uses and remove demo trust material. The wallet follows URLs in offers and presentation requests, so keep the [outbound fetch guard](config/network-fetch-guard.conf) restrictive. Review the origins and redirects used by your wallet frontend.
+- **Protect holders' data.** Have your frontend show what will be shared and get the holder's approval before sending a presentation. Keep credentials, private key material, and login tokens out of logs and traces. Define how to export or delete wallet data and how long backups retain it.
+
+Before launch, test account isolation and a complete receive-and-present flow, including access to the same wallet and credentials after a restart or restore.
+
+With `auth` and `wallet2-persistence` enabled, Wallet2 stores account IDs, email identifiers, and password hashes in the same database as wallet ownership. Startup adds the account tables to an existing database and keeps each wallet linked to its original account ID. Older versions held logins only in memory, so the database contains no email or password hash to restore them. Registering the same email creates a new account ID, and the original wallets stay linked to the original ID.
 
 ## Features
 
@@ -41,7 +56,7 @@ deferred resumption, see [Issuer2 offers through Wallet2](examples/issuer2-batch
 | **Key management**               | Generate (Ed25519, secp256r1, secp256k1, RSA), import from JWK, list, get, delete                                    |
 | **DID management**               | Create (`did:key`, `did:jwk`, `did:web`, …), import, list, get, delete                                               |
 | **OID4VCI 1.0 - full flow**      | Single `POST /credentials/receive` call: resolve offer → token → proof-of-possession → credential                    |
-| **OID4VCI 1.0 - isolated steps** | `resolve-offer`, `request-token`, `sign-proof`, `fetch-credential`, `authorization-url`, `exchange-code`, `deferred` |
+| **OID4VCI 1.0 - isolated steps** | `resolve-offer`, `request-token`, `sign-proof`, `fetch-credential`, `reject`, `authorization-url`, `exchange-code`, `deferred` |
 | **OID4VP 1.0 / DCQL**            | `POST /credentials/present` (full flow); isolated `resolve-request`, `match-credentials-from-store`                  |
 | **Credential store**             | Import raw credentials, list (metadata), get, delete; formats: SD-JWT VC, JWT VC JSON, mdoc                          |
 | **Named stores**                 | Create independently-named key/credential/DID stores, reference them when creating wallets                           |
@@ -132,19 +147,20 @@ docker run --rm \
 
 #### With Postgres
 
-Override `wallet2-persistence.conf` by placing a custom one in your mounted config directory:
+Place a custom `wallet2-persistence.conf` in your mounted config directory. Set `WALLET2_DB_USERNAME` and `WALLET2_DB_PASSWORD` in the environment that launches Docker.
 
-```
-wallet2-persistence {
-    jdbcUrl       = "jdbc:postgresql://db:5432/wallet2?user=wallet&password=secret"
-    driverClassName = "org.postgresql.Driver"
-}
+```hocon
+jdbcUrl = "jdbc:postgresql://db:5432/wallet2"
+driverClassName = "org.postgresql.Driver"
+username = "${WALLET2_DB_USERNAME}"
+password = "${WALLET2_DB_PASSWORD}"
 ```
 
 ```bash
 docker run --rm \
   -p 7005:7005 \
   -v "$(pwd)/my-config:/waltid-wallet-api2/config" \
+  -e WALLET2_DB_USERNAME -e WALLET2_DB_PASSWORD \
   --network my-net \
   waltid/wallet-api2:latest
 ```
@@ -326,6 +342,15 @@ curl -s -X POST http://localhost:7005/wallet/$WALLET_ID/credentials/receive/fetc
     \"accessToken\": \"$ACCESS_TOKEN\",
     \"credentialConfigurationId\": \"pid_sd_jwt\",
     \"proofJwt\": \"$PROOF_JWT\"
+  }"
+
+# Optional: reject a credential fetched with storeInWallet=false
+curl -s -X POST http://localhost:7005/wallet/$WALLET_ID/credentials/receive/reject \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"notificationId\": \"$NOTIFICATION_ID\",
+    \"accessToken\": \"$ACCESS_TOKEN\",
+    \"credentialIssuerBaseUrl\": \"https://issuer.example.com\"
   }"
 ```
 

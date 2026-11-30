@@ -87,9 +87,10 @@ class CertificateMetadataSignerTest {
             fixture.config(listOf(fixture.leaf, fixture.intermediate, fixture.intermediate)) to "unordered",
             MetadataCertificateFixture(notAfter = Instant.now().minusSeconds(10)).config() to "expired",
             MetadataCertificateFixture(notBefore = Instant.now().plusSeconds(10)).config() to "not-yet-valid",
-            MetadataCertificateFixture(leafUsage = KeyUsage.keyAgreement).config() to "digital signatures",
             MetadataCertificateFixture(intermediateIsCa = false).config() to "CA constraints",
             MetadataCertificateFixture(intermediateUsage = KeyUsage.digitalSignature).config() to "CA constraints",
+            MetadataCertificateFixture(leafUsage = KeyUsage.keyAgreement).config() to "leaf certificate Key Usage",
+            MetadataCertificateFixture(leafUsage = KeyUsage.keyCertSign, leafIsCa = true).config() to "leaf certificate Key Usage",
         )
         for ((config, diagnostic) in cases) {
             val error = assertFailsWith<IllegalArgumentException> { CertificateMetadataSigner.load(config) }
@@ -148,8 +149,11 @@ class CertificateMetadataSignerTest {
     }
 
     @Test
-    fun `absent key usage extension permits signing`() = runTest {
-        val fixture = MetadataCertificateFixture(leafUsage = null)
-        assertTrue(MetadataCertificateFixture.verifies(CertificateMetadataSigner.load(fixture.config()).sign(metadata), fixture.leaf))
+    fun `inline certificate signs with Type A key usage or no key usage extension`() = runTest {
+        for (usage in listOf(null, KeyUsage.nonRepudiation)) {
+            val fixture = MetadataCertificateFixture(leafUsage = usage)
+            val jwt = CertificateMetadataSigner.load(fixture.config()).sign(metadata)
+            assertTrue(MetadataCertificateFixture.verifies(jwt, fixture.leaf))
+        }
     }
 }

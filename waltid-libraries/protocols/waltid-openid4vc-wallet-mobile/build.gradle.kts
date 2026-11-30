@@ -57,6 +57,9 @@ kotlin {
                 baseName = "WalletCore"
                 isStatic = true
                 binaryOption("bundleId", "id.walt.wallet.core")
+                if (buildType == NativeBuildType.RELEASE) {
+                    binaryOption("smallBinary", "true")
+                }
                 walletCoreXcFramework.add(this)
             }
 
@@ -82,6 +85,7 @@ kotlin {
         }
         commonTest {
             kotlin.srcDir("src/scaTestFixtures/kotlin")
+            kotlin.srcDir("../../sdjwt/waltid-sdjwt/src/typeMetadataTestFixtures/kotlin")
             kotlin.srcDir("../../credentials/waltid-mdoc-proximity/src/commonTestFixtures/kotlin")
             kotlin.srcDir("../../crypto/waltid-x509/src/commonTestFixtures/kotlin")
         }
@@ -109,7 +113,9 @@ kotlin {
                 // ANNEX-C-MATCHER.md records its origin and how to refresh it.
             }
             val androidHostTest = getByName("androidHostTest") {
+                kotlin.srcDir("../../credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
                 dependencies {
+                    implementation(project(":waltid-libraries:credentials:waltid-status-list"))
                     implementation(kotlin("test"))
                     implementation(identityLibs.junit)
                     implementation(identityLibs.robolectric)

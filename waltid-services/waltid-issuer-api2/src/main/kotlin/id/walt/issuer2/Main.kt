@@ -1,5 +1,7 @@
 package id.walt.issuer2
 
+import io.ktor.server.application.ApplicationStopped
+
 import id.walt.commons.ServiceConfiguration
 import id.walt.commons.ServiceInitialization
 import id.walt.commons.ServiceMain
@@ -16,6 +18,7 @@ import id.walt.issuer2.web.plugins.configureHTTP
 import id.walt.issuer2.web.plugins.configureMonitoring
 import id.walt.issuer2.web.plugins.configureRouting
 import id.walt.issuer2.web.plugins.issuer2AuthenticationPluginAmendment
+import id.walt.ktornotifications.WebhookNotifier
 import io.ktor.server.application.Application
 import io.ktor.server.http.content.staticResources
 import io.ktor.server.routing.routing
@@ -35,6 +38,7 @@ suspend fun main(args: Array<String>) {
                 DidService.minimalInit()
                 WaltCryptoAws.init()
                 WaltCryptoAzure.init()
+                WebhookNotifier.start("issuer2")
             },
             run = WebService(Application::issuer2Module).run()
         )
@@ -57,6 +61,7 @@ fun Application.issuer2Module(
     }
 
     val module = Issuer2Module.load(credentialProofKeyAcceptance)
+    monitor.subscribe(ApplicationStopped) { module.close() }
     routing {
         staticResources("/static/credential-cards", "static/credential-cards")
         module.managementController.register(this)

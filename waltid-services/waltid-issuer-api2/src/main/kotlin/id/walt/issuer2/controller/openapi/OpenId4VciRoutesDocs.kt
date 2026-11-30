@@ -2,6 +2,7 @@ package id.walt.issuer2.controller.openapi
 
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders
 import id.walt.openid4vci.errors.CredentialError
+import id.walt.openid4vci.errors.NotificationError
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadataJwt
 import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
@@ -313,10 +314,22 @@ object OpenId4VciRoutesDocs {
 
             Multiple proofs when batch issuance is disabled, or more proofs than the advertised limit,
             return `invalid_credential_request`. Invalid proof signatures return `invalid_proof`.
-            Each offered credential uses its configured `credentialStatus` for all copies issued from it.
-            When multiple proofs are supplied, those copies share the same status entry. Revoking that
-            entry revokes every credential referencing it, including copies issued by later requests.
-            Shared status references also make the copies linkable.
+            If two credential copies would bind to the same holder key, the whole request
+            returns `invalid_proof` before status reservation, signing, or
+            deferred acceptance. The wallet can retry with distinct keys.
+            A configured status object or flat W3C status array is shared by every copy, including
+            repeated issuance. Shared references make those copies linkable and revoking one affects all.
+            Flat SD-JWT VC/mdoc `credentialStatus` arrays provide one preallocated status object per copy;
+            nested W3C arrays provide one complete status group per copy.
+            After proof validation the issuer atomically reserves unused groups in verified binding order.
+            Status reference uniqueness is shared across profiles using the same Redis consumption ledger;
+            profile and operation ownership are retained internally, and retries recover their assignments.
+            With insufficient groups, the Credential Request returns `invalid_credential_request` before
+            signing and consumes no entries. A deferred poll returns `credential_request_denied` and
+            invalidates the transaction ID. The wallet can send a new Credential Request for that item
+            with fewer proofs.
+            This requires Redis persistence and works with both offered and offerless profile-derived
+            sessions. The caller remains responsible for allocating and managing the status entries.
             Different `credentials[]` items can supply different statuses, each used for its corresponding item.
             These rules apply to both single-profile and multi-credential offers.
 
@@ -404,6 +417,41 @@ object OpenId4VciRoutesDocs {
             }
             HttpStatusCode.InternalServerError to {
                 description = "Credential processing failed"
+                body<OAuthError>()
+            }
+        }
+    }
+
+    fun notification(): RouteConfig.() -> Unit = {
+        summary = "Notification endpoint"
+        description = "OpenID4VCI 1.0 notification endpoint. The wallet reports credential_accepted, credential_failure, or credential_deleted."
+        request {
+            headerParameter<String>("Authorization") {
+                required = true
+                description = "Bearer or DPoP access token from the token endpoint"
+            }
+            headerParameter<String>("DPoP") {
+                required = false
+                description = "Required when presenting a DPoP-bound access token"
+            }
+            body<JsonObject> {
+                description = "Notification request"
+                mediaTypes(ContentType.Application.Json)
+            }
+        }
+        response {
+            HttpStatusCode.UnsupportedMediaType to {
+                description = "Content-Type must be application/json; media-type parameters are accepted. Missing or unsupported content types return 415."
+            }
+            HttpStatusCode.NoContent to {
+                description = "Notification accepted"
+            }
+            HttpStatusCode.BadRequest to {
+                description = "Invalid notification request or notification id"
+                body<NotificationError>()
+            }
+            HttpStatusCode.Unauthorized to {
+                description = "Access token is missing or invalid. The response body is an OAuth error and WWW-Authenticate challenges with the presented scheme, Bearer or DPoP."
                 body<OAuthError>()
             }
         }

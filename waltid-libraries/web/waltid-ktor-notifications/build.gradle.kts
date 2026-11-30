@@ -6,6 +6,10 @@ plugins {
 group = "id.walt.web"
 
 kotlin {
+    compilerOptions {
+        allWarningsAsErrors.set(true)
+    }
+
     sourceSets {
         commonMain.dependencies {
             // Coroutines
@@ -35,6 +39,7 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(identityLibs.bundles.waltid.kotlintesting)
+            implementation(identityLibs.ktor.client.mock)
             implementation(identityLibs.slf4j.simple)
         }
     }

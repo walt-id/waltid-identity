@@ -1,6 +1,7 @@
 package id.walt.openid4vci.clientauth.attestation
 
 import id.walt.openid4vci.attestation.VerifiedAttestationLifetime
+import id.walt.openid4vci.attestation.*
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeService
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.jwk.JWKKey
@@ -14,6 +15,7 @@ import id.walt.openid4vci.clientauth.ClientAuthenticationEndpoint
 import id.walt.openid4vci.clientauth.ClientAuthenticationMethod
 import id.walt.openid4vci.clientauth.ClientAuthenticationMethods
 import id.walt.openid4vci.clientauth.ClientAuthenticationResult
+import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationServiceException
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerificationResult
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifier
 import id.walt.openid4vci.clientauth.attestation.verifier.KeyBasedClientAttestationVerifier
@@ -32,7 +34,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -47,6 +48,8 @@ class AttestationBasedClientAuthenticationMethod(
     private val clockSkewSeconds: Long = 60,
     private val popMaxAgeSeconds: Long = 300,
     private val challengeService: AttestationChallengeService? = null,
+    val statusPolicy: AttestationStatusPolicy = AttestationStatusPolicy(),
+    private val statusResolver: AttestationStatusResolver? = null,
 ) : ClientAuthenticationMethod {
     private val inlineJwkResolver = Crypto2JwtKeyResolver(allowInlineJwk = true)
 
@@ -94,6 +97,9 @@ class AttestationBasedClientAuthenticationMethod(
         clock = clock,
         clockSkewSeconds = clockSkewSeconds,
         popMaxAgeSeconds = popMaxAgeSeconds,
+        challengeService = challengeService,
+        statusPolicy = statusPolicy,
+        statusResolver = statusResolver,
     )
 
     @Suppress("UNUSED_PARAMETER")
@@ -129,13 +135,20 @@ class AttestationBasedClientAuthenticationMethod(
             return failure("client_id does not match client attestation subject")
         }
 
-        val verification = attestationVerifier.verifyAttestationJwt(
-            jwt = attestationJwt,
-            header = attestation.header,
-            payload = attestation.payload,
-        )
-        if (verification is ClientAttestationVerificationResult.Rejected) {
-            return failure(verification.reason ?: "Client attestation is not trusted")
+        val verification = try {
+            attestationVerifier.verifyAttestationJwt(
+                jwt = attestationJwt,
+                header = attestation.header,
+                payload = attestation.payload,
+            )
+        } catch (e: ClientAttestationServiceException) {
+            return ClientAuthenticationResult.Failure(OAuthError(OAuthErrorCodes.SERVER_ERROR, e.message))
+        }
+        val verifiedSignerPublicJwk = when (verification) {
+            ClientAttestationVerificationResult.Verified -> null
+            is ClientAttestationVerificationResult.VerifiedWithSigner -> verification.publicJwk
+            is ClientAttestationVerificationResult.Rejected ->
+                return failure(verification.reason ?: "Client attestation is not trusted")
         }
 
         val confirmationJwk = (attestation.payload[JwtPayloadClaims.CONFIRMATION] as? JsonObject)
@@ -157,8 +170,8 @@ class AttestationBasedClientAuthenticationMethod(
         // Keep v1 only for accepted optional algorithms not implemented by the portable crypto2 provider.
         val legacyClientInstanceKey = if (
             crypto2ClientInstanceKey == null &&
-            confirmationJwk["kty"]?.jsonPrimitive?.contentOrNull == "EC" &&
-            confirmationJwk["crv"]?.jsonPrimitive?.contentOrNull == "secp256k1"
+            confirmationJwk.stringClaim("kty") == "EC" &&
+            confirmationJwk.stringClaim("crv") == "secp256k1"
         ) {
             runCatching { JWKKey.importJWK(confirmationJwk.toString()).getOrThrow() }.getOrNull()
         } else null
@@ -182,9 +195,10 @@ class AttestationBasedClientAuthenticationMethod(
         }.getOrElse {
             return failure("Client attestation PoP algorithm is invalid")
         }
-        val confirmationAlgorithm = confirmationJwk["alg"]?.jsonPrimitive?.contentOrNull
-        if (confirmationAlgorithm != null && confirmationAlgorithm != popAlgorithm.identifier) {
-            return failure("Client attestation PoP algorithm does not match confirmation JWK alg")
+        confirmationJwk["alg"]?.let { confirmationAlgorithm ->
+            if ((confirmationAlgorithm as? JsonPrimitive)?.contentOrNull != popAlgorithm.identifier) {
+                return failure("Client attestation PoP algorithm does not match confirmation JWK alg")
+            }
         }
         val popSignatureValid = if (crypto2ClientInstanceKey != null) {
             try {
@@ -223,6 +237,19 @@ class AttestationBasedClientAuthenticationMethod(
             }
         }
 
+        val status = try {
+            captureAttestationStatus(
+                attestation.payload, verifiedSignerPublicJwk,
+                statusPolicy, clock(),
+            )
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (cause: Exception) { return failure(cause.message ?: "Invalid client attestation status reference") }
+        val statusResult = AttestationStatusValidator(statusResolver, clock).validate(listOf(status))
+        statusResult.error()?.let { error ->
+            return if (statusResult.permanentlyDenied) failure(error.description.orEmpty())
+            else ClientAuthenticationResult.Failure(OAuthError(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE, error.description))
+        }
+        validateAttestation(attestation, clock())?.let { return failure(it) }
         return ClientAuthenticationResult.Authenticated(
             AuthenticatedClient(
                 id = clientId,
@@ -238,6 +265,7 @@ class AttestationBasedClientAuthenticationMethod(
                         expiresAt = attestation.payload.longClaim(JwtPayloadClaims.EXPIRATION),
                         clockSkewSeconds = clockSkewSeconds,
                     ),
+                    status = status,
                 ),
             ),
         )
@@ -252,6 +280,13 @@ class AttestationBasedClientAuthenticationMethod(
             ?: return "Client attestation ${JwtHeaderParams.ALGORITHM} header is required"
         if (alg !in acceptedAttestationSigningAlgorithms) {
             return "Client attestation ${JwtHeaderParams.ALGORITHM} is not supported"
+        }
+        // RFC 7515 4.1.4: kid is a string. Rejecting other values here keeps a malformed header a client error
+        // and away from any verifier or trust source.
+        jwt.header[JwtHeaderParams.KEY_ID]?.let { kid ->
+            if (kid !is JsonPrimitive || !kid.isString) {
+                return "Client attestation ${JwtHeaderParams.KEY_ID} header must be a string"
+            }
         }
         if (jwt.payload.stringClaim(JwtPayloadClaims.SUBJECT).isNullOrBlank()) {
             return "Client attestation ${JwtPayloadClaims.SUBJECT} claim is required"

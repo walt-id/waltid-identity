@@ -69,7 +69,9 @@ class Issuer2LegacySessionContinuationTest {
         for (authMethod in AuthenticationMethod.entries) for (tokenBeforeUpgrade in listOf(false, true)) for (legacySidecar in listOf(false, true)) {
             val offer = client.createCredentialOffer(Issuer2RequestExamples.PROFILE_PRE_AUTHORIZED_OFFER_BY_REFERENCE.copy(authMethod = authMethod))
             val current = assertNotNull(repository.get(offer.offerId))
-            val baseline = Json.decodeFromJsonElement<PreBatchIssuanceSession>(current.toPublicJson())
+            val baseline = Json.decodeFromJsonElement<PreBatchIssuanceSession>(
+                JsonObject(current.toPublicJson() + ("issuerKey" to current.issuanceRequests.single().issuerKey)),
+            )
             val resolved = wallet.resolve(offer)
             suspend fun exchange(): String = if (authMethod == AuthenticationMethod.PRE_AUTHORIZED) {
                 wallet.exchangePreAuthorizedCode(resolved, null).access_token
@@ -131,6 +133,12 @@ class Issuer2LegacySessionContinuationTest {
         override fun getAndRemove(id: String) = raw.getAndRemove(id)?.let(IssuanceSessionStorageCodec::decode)
         override fun set(id: String, value: IssuanceSession) = set(id, value, null)
         override fun set(id: String, value: IssuanceSession, ttl: Duration?) = raw.set(id, Json.encodeToString(value), ttl)
+        override fun compareAndSet(id: String, expected: IssuanceSession?, replacement: IssuanceSession, ttl: Duration?): Boolean {
+            val stored = raw[id]
+            val current = stored?.let(IssuanceSessionStorageCodec::decode)
+            if (Json.encodeToString(current) != Json.encodeToString(expected)) return false
+            return raw.compareAndSet(id, stored, Json.encodeToString(replacement), ttl)
+        }
         override fun remove(id: String) = raw.remove(id)
         override fun contains(id: String) = id in raw
         override fun listAllKeys() = raw.listAllKeys()

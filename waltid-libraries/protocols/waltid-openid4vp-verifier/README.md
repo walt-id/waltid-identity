@@ -160,6 +160,9 @@ This is where the Wallet POSTs the `vp_token`. This is where validation happens 
 
 When the Wallet POSTs the presentation, the verifier parses the `vp_token`, runs the configured VP policies for each presentation format, checks DCQL fulfillment, and finally applies the configured VC policies. The built-in direct-post flow in this library delegates that work to `Verifier2VPDirectPostHandler` and `PresentationVerificationEngine`.
 
+For `jwt_vc_json`, the default `jwt_vc_json/holder-binding` policy checks every embedded credential against the verified VP signer. An explicit holder confirmation key must match the signing key; otherwise the credential subject must match the signer's DID. Missing or unsupported holder confirmation fails. DCQL `require_cryptographic_holder_binding: true` (the default) enforces this check even when custom VP policies replace the defaults. Intentionally unbound credentials require both an explicit DCQL opt-out and a policy list without holder binding.
+
+
 ```kotlin
 post("/api/v2/verification/{sessionId}/response") {
     val sessionId = call.parameters["sessionId"] ?: error("Missing sessionId")
@@ -199,6 +202,63 @@ The library provides `Verifier2Response` error types for common failures:
 - `PRESENTATION_VALIDATION_FAILED` - Presentation validation failed
 - `REQUIRED_CREDENTIALS_NOT_PROVIDED` - DCQL fulfillment check failed
 
+## mdoc verification configuration
+
+The default `mso_mdoc` presentation policies check issuer authentication, MSO validity,
+disclosed-item digests, device authentication, device-key authorization and transaction data.
+Supplying `policies.vp_policies` replaces the defaults for every format, including omitted format lists.
+Keep all required policies for every format you accept. For mdoc, retain
+`mso_mdoc/issuer_auth` and `mso_mdoc/mso` alongside the integrity and device checks.
+The generic credential `expiration` and `not-before` policies do not replace MSO validity checks.
+Keep the configured IACA/VICAL or trusted-list policy as well: signature verification alone does
+not establish issuer trust.
+
+Verification establishes the authenticity of returned values. Applications must also check the
+values needed for their decision. For example, a genuine `age_over_18: false` is a valid boolean,
+but does not satisfy an over-18 access rule. Configure the `schema` credential policy to enforce
+claim types for the document schemas you accept. Append an entry such as this to the existing
+`policies.vc_policies` list, retaining its trust and other checks:
+
+```json
+{
+  "policy": "schema",
+  "schema": {
+    "type": "object",
+    "required": ["org.iso.23220.1"],
+    "properties": {
+      "org.iso.23220.1": {
+        "type": "object",
+        "required": ["age_over_18"],
+        "properties": {"age_over_18": {"type": "boolean"}}
+      }
+    }
+  }
+}
+```
+
+For one-attempt transactions, set `core_flow.session_usage` to `single_attempt`. This consumes the
+session on the first admitted presentation or wallet error. `single_success` permits failed attempts
+until the first success; `reusable` permits further presentations until expiry. Request-URI fetches
+are not presentations and may be repeated while the session remains available.
+
+Set `core_flow.encrypted_response` to `true` when application-layer response encryption is required.
+Unencrypted `direct_post` is a supported OpenID4VP mode; transport security and intermediary body
+logging remain deployment concerns.
+
+An OpenID4VP mdoc presentation must contain one successful major-version-1 DeviceResponse with exactly
+one document. Multiple presentations use the DCQL query's `multiple` option. Missing requested
+claims and unrequested selectively disclosable mdoc elements are rejected. The same credential may
+carry claims requested under another selected query, as allowed by OpenID4VP 1.0 section 6.4.
+Each selected query authorizes one satisfied `claim_sets` option. Rejected extra disclosures are
+excluded from stored results and notifications. Compatible `1.x` minor versions are accepted.
+Device-key authorizations restrict `DeviceSigned` elements, not the issuer's own signed elements.
+DCQL mdoc claim matching currently reads issuer-signed elements. General device-signed claim queries
+are not supported; requested device-signed transaction-binding fields are checked separately.
+
+External-reader proximity submissions enforce configured DCQL claim constraints, but the kiosk owns
+the DeviceRequest; OpenID4VP extra-disclosure restrictions do not apply to that flow. Both flows
+reject duplicate CBOR map keys before decoding.
+
 ## Related Libraries
 
 - **[waltid-openid4vp](../waltid-openid4vp/README.md)** - Core OpenID4VP models and types
@@ -221,3 +281,7 @@ Licensed under the [Apache License, Version 2.0](https://github.com/walt-id/walt
 <div align="center">
 <img src="../../../assets/walt-banner.png" alt="walt.id banner" />
 </div>
+
+### Failed same-device sessions
+
+Failed same-device sessions expose diagnostic summaries through info, session lists, webhooks and SSE: the failure category, failed policy names, and policy pass/fail outcomes. A response code is not required for these summaries. Raw presentation data, credential claims, policy payloads, raw exception messages and wallet-provided descriptions remain hidden. Successful same-device completion still requires the browser's callback response code. Stored operator details and cross-device views are unchanged.

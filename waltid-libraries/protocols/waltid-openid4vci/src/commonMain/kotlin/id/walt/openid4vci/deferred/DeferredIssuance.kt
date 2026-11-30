@@ -1,7 +1,10 @@
 package id.walt.openid4vci.deferred
 
+import id.walt.openid4vci.attestation.*
+
 import id.walt.openid4vci.errors.CredentialError
 import id.walt.openid4vci.errors.CredentialErrorCodes
+import id.walt.openid4vci.errors.CredentialProtocolException
 import id.walt.openid4vci.requests.credential.AcceptedCredentialRequest
 import id.walt.openid4vci.requests.generateRequestId
 import id.walt.openid4vci.responses.credential.CredentialResponse
@@ -46,7 +49,7 @@ interface DeferredIssuanceStore {
 }
 
 class DeferredDecisionException(val httpStatus: Int, message: String) : IllegalStateException(message)
-class DeferredProtocolException(val error: CredentialError) : IllegalStateException(error.description)
+class DeferredProtocolException(error: CredentialError) : CredentialProtocolException(error)
 
 /** Operates only on an already resolved and authorized issuance session. Knows nothing about grants. */
 class DeferredIssuance(
@@ -131,15 +134,32 @@ class DeferredIssuance(
         sessionId: String,
         claim: DeferredTransaction,
         clientAttestationRequired: Boolean = false,
+        statusValidator: AttestationStatusValidator? = null,
     ) {
+        // Validate lifetime first, then do HTTP outside the CAS retry transformation.
+        val initial = validateClaimState(sessionId, claim, clientAttestationRequired)
+        val accepted = initial.transactions.getValue(claim.id).accepted
+        val status = statusValidator?.validate(accepted.statusEvidence())
+        // Re-read the fence and lifetime after every asynchronous status lookup.
+        validateClaimState(sessionId, claim, clientAttestationRequired, status?.permanentlyDenied == true)
+        status?.error()?.let { throw DeferredProtocolException(it) }
+    }
+
+    private suspend fun validateClaimState(
+        sessionId: String,
+        claim: DeferredTransaction,
+        clientAttestationRequired: Boolean,
+        statusDenied: Boolean = false,
+    ): DeferredIssuanceState {
         val state = update(sessionId) { _, state ->
             val current = state.transactions[claim.id] ?: invalidTransaction()
             if (current.denied || state.status == DeferredStatus.DENIED) denied()
             check(!current.consumed && current.claimId == claim.claimId && claim.claimId != null) { "Deferred transaction claim was lost" }
-            if (attestationLifetimeValidator.isValid(current.accepted, now(), clientAttestationRequired)) state
+            if (!statusDenied && attestationLifetimeValidator.isValid(current.accepted, now(), clientAttestationRequired)) state
             else state.copy(transactions = state.transactions + (claim.id to current.copy(denied = true)))
         }
         if (state.transactions.getValue(claim.id).denied) denied()
+        return state
     }
 
     /** Renew only the processing lease, never the offer's absolute deadline. */
@@ -172,17 +192,33 @@ class DeferredIssuance(
         }
     }
 
+    /** A permanent preparation rejection is stored under the same claim fence as signed responses. */
+    suspend fun deny(sessionId: String, claim: DeferredTransaction) {
+        mutateClaim(sessionId, claim) { it.copy(denied = true) }
+    }
+
     suspend fun release(sessionId: String, claim: DeferredTransaction) {
         mutateClaim(sessionId, claim) { it.copy(claimId = null, claimExpiresAt = null) }
     }
 
+    /** Discard a claimed acceptance after the service definitively rejected issuance before committing resources. */
+    suspend fun discardUnissued(sessionId: String, claim: DeferredTransaction) {
+        mutateClaim(sessionId, claim) {
+            if (it.denied) denied()
+            check(it.response == null && it.progress == null) { "Deferred issuance already has a checkpoint" }
+            null
+        }
+    }
+
     fun pending(transactionId: String) = CredentialResponse(transactionId = transactionId, interval = config.pollingIntervalSeconds)
 
-    private suspend fun mutateClaim(sessionId: String, claim: DeferredTransaction, transform: (DeferredTransaction) -> DeferredTransaction) {
+    private suspend fun mutateClaim(sessionId: String, claim: DeferredTransaction, transform: (DeferredTransaction) -> DeferredTransaction?) {
         update(sessionId) { _, state ->
             val current = state.transactions[claim.id] ?: invalidTransaction()
             check(!current.consumed && current.claimId == claim.claimId && claim.claimId != null) { "Deferred transaction claim was lost" }
-            state.copy(transactions = state.transactions + (claim.id to transform(current)))
+            val replacement = transform(current)
+            state.copy(transactions = if (replacement == null) state.transactions - claim.id
+                else state.transactions + (claim.id to replacement))
         }
     }
 

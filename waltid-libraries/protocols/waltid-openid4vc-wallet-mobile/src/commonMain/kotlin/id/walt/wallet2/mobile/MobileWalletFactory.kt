@@ -56,6 +56,8 @@ import kotlinx.serialization.ExperimentalSerializationApi
 public data class MobileWalletConfig(
     public val walletId: String = "default",
     public val attestationConfig: WalletAttestationConfig? = null,
+    /** Enterprise Wallet Provider. When set, issuance uses it for WIA and KA. */
+    public val walletProvider: WalletProviderConfig? = null,
     public val persistence: MobileWalletPersistence = MobileWalletPersistence(),
     public val onEvent: suspend (MobileWalletEvent) -> Unit = {},
     public val preferredLocales: List<String> = emptyList(),
@@ -179,6 +181,7 @@ internal suspend fun createEncryptedSqlDelightMobileWallet(
         walletId: String,
     ) -> SqlDriver,
     deleteDatabase: (databaseName: String) -> Unit,
+    maintenanceLocation: (databaseName: String) -> String? = { null },
     registrationProjection: MobileWalletRegistryProjection = MobileWalletRegistryProjection.Full,
 ): MobileWallet {
     // Resolver state belongs to this process, including when all wallet keys already exist.
@@ -200,6 +203,7 @@ internal suspend fun createEncryptedSqlDelightMobileWallet(
         config = config,
         clientIdTrustConfiguration = clientIdTrustConfiguration,
         db = db,
+        maintenanceLocation = { maintenanceLocation(databaseName) },
         keyProvider = platformKeyProvider,
         registrationProjection = registrationProjection,
         proximityTransportFactory = proximityTransportFactory,
@@ -224,10 +228,12 @@ internal fun createSqlDelightMobileWallet(
     didService: Crypto2DidService = Crypto2DidService,
     deleteLocalPersistence: suspend () -> Unit,
     registrationProjection: MobileWalletRegistryProjection = MobileWalletRegistryProjection.Full,
+    maintenanceLocation: () -> String? = { null },
 ): MobileWallet {
     val queries = db.walletPersistenceQueries
     val keyStore = SqlDelightKeyStore(keyProvider, queries, config.walletId)
     val credentialStore = config.persistence.credentialStore ?: SqlDelightCredentialStore(queries)
+    val managedStatus = config.persistence.databaseKey == MobileWalletDatabaseKey.Managed && config.persistence.credentialStore == null
     val didStore = config.persistence.didStore?.let { delegate ->
         object : WalletDidStore by delegate {
             override suspend fun getDefaultDid(): String? =
@@ -247,6 +253,10 @@ internal fun createSqlDelightMobileWallet(
         keyStore = keyStore,
         didStore = didStore,
         credentialStore = credentialStore,
+        managedCredentialStatus = managedStatus,
+        statusMaintenance = StatusMaintenanceEnrollmentStore(config.walletId, queries) {
+            if (managedStatus) maintenanceLocation() else null
+        },
         issuanceSessionStore = issuanceSessionStore,
         runKeyUseAuthorizationPreflight = { keyType, policy ->
             keyStore.preflight(
@@ -266,6 +276,7 @@ internal fun createSqlDelightMobileWallet(
             ))
         },
         attestationConfig = config.attestationConfig,
+        walletProviderConfig = config.walletProvider,
         preferredLocales = config.preferredLocales,
         transactionDataProfiles = config.transactionDataProfiles,
         paymentCredentialIssuers = config.paymentCredentialIssuers,

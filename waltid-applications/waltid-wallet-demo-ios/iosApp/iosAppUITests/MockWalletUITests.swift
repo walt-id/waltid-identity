@@ -3,12 +3,164 @@ import XCTest
 
 @MainActor
 final class MockWalletUITests: XCTestCase {
+    func testDirectAnnexCFailureRequiresAnExplicitReviewedShare() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Identity document presentation requires iOS 26") }
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        WalletE2EUI(app: app).launch(environment: [
+            "E2E_ANNEX_C_SCENARIO": "retry", "E2E_MOCK_WALLET": "1", "E2E_MOCK_STATUS": "revoked_current",
+        ], unlock: false)
+
+        let share = app.buttons["wallet.presentationSubmitButton"]
+        XCTAssertTrue(share.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Response calls: 0"].exists)
+        share.tap()
+        XCTAssertTrue(app.staticTexts["Direct response failed"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Revoked"].exists)
+        XCTAssertTrue(app.staticTexts["Mobile Driving Licence"].exists)
+        XCTAssertTrue(app.staticTexts["Delivered responses: 0"].exists)
+        share.tap()
+        let confirm = app.alerts["Share with status issues?"].buttons["credential-status-confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Delivered responses: 0"].exists)
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["Delivered responses: 1"].waitForExistence(timeout: 5))
+        XCTAssertFalse(share.isEnabled)
+    }
+
+    func testDirectAnnexCRequiresShareForThisRequest() throws {
+        let app = try openDirectAnnexCRequest()
+        defer { app.terminate() }
+        app.buttons["wallet.presentationSubmitButton"].tap()
+        XCTAssertTrue(app.staticTexts["Delivered responses: 1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Response calls: 1"].exists)
+    }
+
+    func testCancellingDirectAnnexCReleasesNothing() throws {
+        let app = try openDirectAnnexCRequest()
+        defer { app.terminate() }
+        app.buttons["wallet.presentationCancelButton"].tap()
+        XCTAssertTrue(app.staticTexts["Cancelled: yes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Response calls: 0"].exists)
+    }
+
+    private func openDirectAnnexCRequest() throws -> XCUIApplication {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Identity document presentation requires iOS 26") }
+        let app = XCUIApplication()
+        WalletE2EUI(app: app).launch(environment: [
+            "E2E_ANNEX_C_SCENARIO": "direct", "E2E_MOCK_WALLET": "1", "E2E_MOCK_STATUS": "revoked_current",
+        ], unlock: false)
+        XCTAssertTrue(app.staticTexts["Mobile Driving Licence"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "reader.example")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Family name"].exists)
+        XCTAssertFalse(app.staticTexts["Revoked"].exists)
+        XCTAssertTrue(app.staticTexts["Response calls: 0"].exists)
+        return app
+    }
+
+    func testStatusNotificationOpensCredentialAfterUnlockAndAcknowledgesIt() {
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: [
+            "E2E_MOCK_WALLET": "1",
+            "E2E_MOCK_STATUS": "revoked_current",
+            "E2E_MOCK_STATUS_NOTIFICATION": "1",
+            "E2E_MOCK_STATUS_QUEUE": "1",
+        ], unlock: false)
+
+        let action = app.buttons["View credential"]
+        let pin = ui.textInput(identifier: "wallet.pinInput", fallbackLabel: "PIN")
+        XCTAssertTrue(pin.waitForExistence(timeout: 10))
+        XCTAssertFalse(action.exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Travel credential")).firstMatch.exists)
+
+        ui.unlockWallet()
+        XCTAssertTrue(action.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["1 more"].exists)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Checked: ")).firstMatch.exists)
+        app.staticTexts["Travel credential - Revoked"].tap()
+        XCTAssertTrue(action.exists)
+        XCTAssertFalse(app.otherElements["wallet.credentialDetailsScreen"].exists)
+        captureGallery(app, name: "native-ios-status-unlocked-notice")
+        action.tap()
+        ui.assertExists(identifier: "wallet.credentialDetailsScreen", timeout: 10)
+        XCTAssertTrue(app.staticTexts["Travel credential"].exists)
+        captureGallery(app, name: "native-ios-status-notice-details")
+        ui.tapNavigationBack()
+        XCTAssertTrue(app.buttons["wallet.scanButton"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Access credential - Revoked"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["1 more"].exists)
+        XCTAssertFalse(app.staticTexts["Travel credential - Revoked"].exists)
+        captureGallery(app, name: "native-ios-status-next-notice")
+        app.buttons["Dismiss credential status notice"].tap()
+        XCTAssertTrue(action.waitForNonExistence(timeout: 5))
+    }
+
+    func testClosingTheCredentialStatusNoticeStaysOnHome() {
+        assertDismissingTheCredentialStatusNotice { $0.buttons["Dismiss credential status notice"].tap() }
+    }
+
+    func testSwipingTheCredentialStatusNoticeStaysOnHome() {
+        assertDismissingTheCredentialStatusNotice { $0.staticTexts["Travel credential - Revoked"].swipeLeft() }
+    }
+
+    private func assertDismissingTheCredentialStatusNotice(_ dismiss: (XCUIApplication) -> Void) {
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        WalletE2EUI(app: app).launch(environment: [
+            "E2E_MOCK_WALLET": "1",
+            "E2E_MOCK_STATUS": "revoked_current",
+            "E2E_MOCK_STATUS_NOTIFICATION": "1",
+        ])
+
+        let action = app.buttons["View credential"]
+        XCTAssertTrue(action.waitForExistence(timeout: 10))
+        dismiss(app)
+        XCTAssertTrue(action.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["wallet.scanButton"].exists)
+    }
+
+    func testCredentialStatusSettingsToggleAndBatchReport() async {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: ["E2E_MOCK_WALLET": "1"])
+        await runCredentialStatusSettingsReview(app, capturePrefix: "native-ios-mock")
+    }
+
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
     }
 
     private static let didClientID = "decentralized_identifier:did:jwk:abc"
+
+    func testStatusWarningInTheOnlineHostReturnsToReviewAndConfirms() {
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: ["E2E_MOCK_WALLET": "1", "E2E_MOCK_STATUS": "revoked_current", "E2E_MOCK_PAYMENT": "none"])
+        ui.openDeepLink("openid4vp://mock")
+        let share = app.buttons["wallet.presentationSubmitButton"]
+        XCTAssertTrue(share.waitForExistence(timeout: 10))
+        XCTAssertEqual(share.label, "Share")
+        XCTAssertTrue(app.staticTexts["Revoked"].exists)
+        XCTAssertFalse(app.buttons["credential-status-confirm"].exists)
+        share.tap()
+        let alert = app.alerts["Share with status issues?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Example Credential")).firstMatch.exists)
+        alert.buttons["credential-status-back"].firstMatch.tap()
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["wallet.presentationResult"].exists)
+        share.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertEqual(alert.buttons["credential-status-confirm"].firstMatch.label, "Share anyway")
+        alert.buttons["credential-status-confirm"].firstMatch.tap()
+        XCTAssertEqual(ui.waitForStatus(prefixes: ["Presentation sent", "Present failed"], timeout: 10), "Presentation sent")
+    }
 
     func testDuplicateExternalOfferKeepsItsSheetAndTransactionCode() throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("Opening a URL through XCTest requires iOS 16.4") }
@@ -96,8 +248,9 @@ final class MockWalletUITests: XCTestCase {
     func testUnsignedPaymentShowsLocalizedFieldsAndRequiresSeparateConfirmation() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        defer { app.terminate() }
         let ui = WalletE2EUI(app: app)
-        ui.launch(environment: ["E2E_MOCK_WALLET": "1", "E2E_MOCK_PAYMENT": "unsigned"])
+        ui.launch(environment: ["E2E_MOCK_WALLET": "1", "E2E_MOCK_PAYMENT": "unsigned", "E2E_MOCK_STATUS": "revoked_current"])
         ui.openDeepLink("openid4vp://mock")
         ui.assertExists(identifier: "payment-unsigned-warning")
         XCTAssertTrue(app.staticTexts["Zahlung prüfen"].exists)
@@ -116,6 +269,8 @@ final class MockWalletUITests: XCTestCase {
         ui.tapButton(identifier: "wallet.presentationSubmitButton", fallbackLabel: "Zahlen")
         let alert = app.alerts["Unsigned payment request"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Example Credential")).firstMatch.waitForExistence(timeout: 5),
+                      app.debugDescription)
         let warning = XCTAttachment(screenshot: app.screenshot())
         warning.name = "payment-unsigned-confirmation"
         warning.lifetime = .keepAlways
@@ -423,7 +578,11 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wallet.proximityStartButton"].isHittable)
         ui.openScanner()
         XCTAssertFalse(app.buttons["wallet.scanContinue"].isEnabled)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         ui.returnToWallet()
+        XCTAssertTrue(app.buttons["wallet.scanButton"].isHittable)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5),
+            "Closing the scanner must dismiss its keyboard before continuing on Home")
         XCTAssertTrue(app.buttons["wallet.proximityStartButton"].isHittable)
 
         ui.openWalletLink("openid4vp://mock")
@@ -774,8 +933,9 @@ final class MockWalletUITests: XCTestCase {
         details.name = "rtl-credential-information"
         details.lifetime = .keepAlways
         add(details)
-        // Start on native Back and complete the pan across the bar before releasing.
-        back.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // Exercise the RTL leading-edge navigation gesture across the bar.
+        navigationBar.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -3, dy: 0))
             .press(forDuration: 0.05, thenDragTo: navigationBar.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
                 .withOffset(CGVector(dx: 3, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.2)
         XCTAssertTrue(app.buttons["wallet.offerAcceptButton"].waitForExistence(timeout: 5), app.debugDescription)

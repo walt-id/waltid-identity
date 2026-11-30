@@ -44,7 +44,7 @@ data class GeneralFlowConfig(
 
     val notifications: KtorSessionNotifications? = null,
 
-    /** Allow further presentations until expiry. False consumes the session after its first success. */
+    /** Allow further presentations until expiry. False consumes the session after its first success. Ignored when [sessionUsage] is set. */
     val reattemptable: Boolean = true,
 
     /** Expiration duration in ISO-8601 duration format. Used to calculate expiration date. */
@@ -77,7 +77,10 @@ data class GeneralFlowConfig(
     /** certificate chain for signed request */
     val x5c: List<String>? = null,
 
-    @SerialName("verifier_info") val verifierInfo: List<VerifierInfoItem>? = null
+    @SerialName("verifier_info") val verifierInfo: List<VerifierInfoItem>? = null,
+
+    /** Overrides reattemptable. Omitted preserves its existing single-success or reusable behavior. */
+    @SerialName("session_usage") val sessionUsage: VerificationSessionUsage? = null,
 ) {
     init {
         require(dcqlQuery == null || requestedElements == null) { "Use either dcql_query or requestedElements, not both." }
@@ -126,6 +129,7 @@ fun VerificationSessionSetup.withCoreKeyIfMissing(key: Key): VerificationSession
     if (core.key != null) return this
     val newCore = core.copy(key = DirectSerializedKey(key))
     return when (this) {
+        is ExternalReaderFlowSetup -> copy(core = newCore)
         is CrossDeviceFlowSetup -> copy(core = newCore)
         is SameDeviceFlowSetup -> copy(core = newCore)
         is DcApiAnnexDFlowSetup -> copy(core = newCore)
@@ -134,6 +138,7 @@ fun VerificationSessionSetup.withCoreKeyIfMissing(key: Key): VerificationSession
 }
 
 internal fun VerificationSessionSetup.publicView(): VerificationSessionSetup = when (this) {
+    is ExternalReaderFlowSetup -> copy(core = core.publicView())
     is CrossDeviceFlowSetup -> copy(core = core.publicView())
     is SameDeviceFlowSetup -> copy(core = core.publicView())
     is DcApiAnnexDFlowSetup -> copy(core = core.publicView())
@@ -143,19 +148,10 @@ internal fun VerificationSessionSetup.publicView(): VerificationSessionSetup = w
 }
 
 private fun GeneralFlowConfig.publicView(): GeneralFlowConfig = copy(
-    notifications = notifications?.publicView(),
+    notifications = notifications?.withoutCredentials(),
     policies = policies.publicView(),
     key = null,
 )
-
-internal fun KtorSessionNotifications.publicView(): KtorSessionNotifications = copy(
-    webhook = webhook?.copy(
-        basicAuthUser = null,
-        basicAuthPass = null,
-        bearerToken = null,
-    )
-)
-
 
 /** Flows that use URLs*/
 sealed interface UrlBearingDeviceFlowSetup : VerificationSessionSetup {
@@ -258,19 +254,23 @@ data class CrossDeviceFlowSetup(
 
 /**
  * Same-Device (Redirecting to Wallet on the same device, e.g. phone)
- * Requires a specific redirect URI for the Wallet to return the user to.
+ * Uses direct_post or direct_post.jwt, then returns the user through the configured redirects.
  */
 @Serializable
 @SerialName("same_device")
 data class SameDeviceFlowSetup(
-    override val core: GeneralFlowConfig,
-    override val urlConfig: UrlConfig,
+    @SerialName("core_flow") override val core: GeneralFlowConfig,
+    @SerialName("url_config") override val urlConfig: UrlConfig = UrlConfig(),
     override val openid: OpenId4VPConfig? = null,
 
     // Property unique to this flow
     val redirects: Verification2Session.VerificationSessionRedirects // Required for final redirect
 ) : UrlBearingDeviceFlowSetup, OpenID4VP1FlowSetup {
     init {
+        val successRedirect = requireNotNull(redirects.successRedirectUri) { "same_device requires redirects.success_redirect_uri." }
+        require("response_code" !in successRedirect.parameters) {
+            "same_device redirects.success_redirect_uri must not contain the reserved response_code parameter."
+        }
         require(core.requestedElements == null) { "requestedElements is only supported for ISO 18013-7 DC API. Use dcql_query for OpenID4VP flows." }
     }
 }
@@ -442,6 +442,36 @@ typealias AnnexCDocTypeToRequestedElements = Map<String, AnnexCNamespaceRequeste
 typealias AnnexCNamespaceRequestedElements = Map<String, List<String>>
 
 /**
+ * Internal matching adapter only. Doctypes are valid ISO identifiers and are used as
+ * query ids here; this must not run OpenID4VP [DcqlQuery.precheck].
+ */
+internal fun buildRequestedElementsDcqlQuery(
+    namespaceRequestedElements: AnnexCDocTypeToRequestedElements,
+): DcqlQuery {
+    require(namespaceRequestedElements.isNotEmpty()) {
+        "requestedElements cannot be empty"
+    }
+
+    val credentials = namespaceRequestedElements.entries
+
+    val dcqlIndividualQueries: List<CredentialQuery> = credentials.map { (docType, requestedElements) ->
+        CredentialQuery(
+            id = docType,
+            format = CredentialFormat.MSO_MDOC,
+            meta = MsoMdocMeta(doctypeValue = docType),
+            claims = requestedElements.entries.sortedBy { it.key }.flatMap { (namespace, elements) ->
+                elements.distinct().sorted().map { elementId ->
+                    ClaimsQuery(pathStrings = listOf(namespace, elementId))
+                }
+            }
+        )
+    }
+
+    return DcqlQuery(credentials = dcqlIndividualQueries)
+}
+
+
+/**
  * ISO 18013-7 Annex C (DC API) flow using the unified /verification-session endpoints.
  */
 // TODO: Not optimal with such custom logic
@@ -453,7 +483,7 @@ data class DcApiAnnexCFlowSetup(
 ) : VerificationSessionSetup {
 
     @Transient
-    val generatedDcqlQuery: DcqlQuery = buildAnnexCDcqlQuery(
+    val generatedDcqlQuery: DcqlQuery = buildRequestedElementsDcqlQuery(
         requireNotNull(coreFlow.requestedElements) { "core_flow.requestedElements is required for ISO 18013-7 DC API" }
     )
 
@@ -477,35 +507,6 @@ data class DcApiAnnexCFlowSetup(
     }
 
     companion object {
-        /**
-         * Internal matching adapter only. Doctypes are valid ISO identifiers and are used as
-         * query ids here; this must not run OpenID4VP [DcqlQuery.precheck].
-         */
-        private fun buildAnnexCDcqlQuery(
-            namespaceRequestedElements: AnnexCDocTypeToRequestedElements,
-        ): DcqlQuery {
-            require(namespaceRequestedElements.isNotEmpty()) {
-                "requestedElements cannot be empty"
-            }
-
-            val credentials = namespaceRequestedElements.entries
-
-            val dcqlIndividualQueries: List<CredentialQuery> = credentials.map { (docType, requestedElements) ->
-                CredentialQuery(
-                    id = docType,
-                    format = CredentialFormat.MSO_MDOC,
-                    meta = MsoMdocMeta(doctypeValue = docType),
-                    claims = requestedElements.entries.sortedBy { it.key }.flatMap { (namespace, elements) ->
-                        elements.distinct().sorted().map { elementId ->
-                            ClaimsQuery(pathStrings = listOf(namespace, elementId))
-                        }
-                    }
-                )
-            }
-
-            return DcqlQuery(credentials = dcqlIndividualQueries)
-        }
-
         val EXTENDED_MDL_EXAMPLE = DcApiAnnexCFlowSetup(
             coreFlow = GeneralFlowConfig(
                 requestedElements = mapOf(

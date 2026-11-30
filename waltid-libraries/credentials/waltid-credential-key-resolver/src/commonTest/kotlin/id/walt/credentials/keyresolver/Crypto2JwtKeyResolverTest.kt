@@ -105,6 +105,19 @@ class Crypto2JwtKeyResolverTest {
     }
 
     @Test
+    fun `strict did jwk resolution requires the verification method ID`() = runTest {
+        val resolver = resolver("$DID_JWK#0")
+
+        assertEquals(KeyId("$DID_JWK#0"), resolver.resolveFromDidStrict(DID_JWK, "$DID_JWK#0").id)
+        assertFailsWith<IllegalArgumentException> {
+            resolver.resolveFromDidStrict(DID_JWK, "$DID_JWK#legacy-thumbprint")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            resolver.resolveFromDidStrict(DID_JWK, DID_JWK)
+        }
+    }
+
+    @Test
     fun `did jwk resolution rejects multiple verification keys`() = runTest {
         assertFailsWith<IllegalArgumentException> {
             resolver("$DID_JWK#0", "$DID_JWK#1").resolveFromDid(DID_JWK, "$DID_JWK#0")
@@ -119,6 +132,15 @@ class Crypto2JwtKeyResolverTest {
         )
 
         assertEquals(KeyId("$DID_JWK#0"), resolved?.key?.id)
+    }
+
+    @Test
+    fun `exact path and query key IDs take precedence over shared fragments`() = runTest {
+        val ids = listOf("$DID/path#shared", "$DID?version=2#shared")
+        val resolver = resolver(*ids.toTypedArray())
+        for (id in ids) assertEquals(KeyId(id), resolver.resolveFromDid(DID, id).id)
+        assertFailsWith<IllegalArgumentException> { resolver.resolveFromDid(DID, "shared") }
+        assertFailsWith<IllegalArgumentException> { resolver.resolveFromDid(DID, "$DID/other#shared") }
     }
 
     private suspend fun resolver(vararg keyIds: String): Crypto2JwtKeyResolver {

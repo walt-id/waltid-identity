@@ -1,6 +1,7 @@
 package id.walt.openid4vci.proofs.attestation
 
-import id.walt.openid4vci.attestation.VerifiedAttestationLifetime
+import id.walt.openid4vci.attestation.*
+import id.walt.openid4vci.errors.CredentialProtocolException
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.*
 import id.walt.crypto2.keys.*
@@ -21,6 +22,7 @@ data class VerifiedKeyAttestation(
     val attesterKey: Key,
     val attestedKeys: List<Key>,
     val lifetime: VerifiedAttestationLifetime? = null,
+    val status: VerifiedAttestationStatus? = null,
 )
 
 enum class KeyAttestationUsage { JWT_HEADER, STANDALONE_PROOF }
@@ -58,27 +60,24 @@ class KeyAttestationVerifier(
         if (proofType != null && decoded.algorithm.identifier !in proofType.proofSigningAlgValuesSupported) {
             throw invalidCredentialProof("Key attestation signing algorithm is not advertised")
         }
-        val keys = try {
-            options.trustResolver.resolve(header, context, configuration)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: CredentialProofValidationException) {
-            throw e
-        } catch (e: Exception) {
-            throw KeyAttestationServiceException("Key attestation trust resolution failed", e)
+        val resolver = options.trustResolver
+        val keys = trustResolution {
+            if (resolver is SignatureFirstKeyAttestationTrustResolver) resolver.candidateKeys(header)
+            else resolver.resolve(header, context, configuration)
         }
-        val signer = keys.firstOrNull { key ->
+        val signer = keys.firstNotNullOfOrNull { key ->
             // Preserve configured algorithm restrictions before restoring public material.
             val declaredAlgorithm = (key as? StorableKey)?.storedKey?.metadata?.get(JWK_ALGORITHM_METADATA_KEY)
             if (declaredAlgorithm != null && declaredAlgorithm != decoded.algorithm.identifier ||
                 !key.spec.supportsJwsAlgorithm(decoded.algorithm) ||
                 !key.capabilities.supportsSignatureAlgorithm(decoded.algorithm.toSignatureAlgorithm())
-            ) return@firstOrNull false
+            ) return@firstNotNullOfOrNull null
             // Remote verifier errors can be indistinguishable from invalid signatures.
             // Retrieve trusted public material outside the wallet-input error boundary,
             // then use the local software provider for cryptographic verification.
-            val publicKey = try {
-                restoreAttestedKey(key.exportPublicJwkObject())
+            val (publicJwk, publicKey) = try {
+                val publicJwk = key.exportPublicJwkObject()
+                publicJwk to restoreAttestedKey(publicJwk)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -86,13 +85,14 @@ class KeyAttestationVerifier(
             }
             try {
                 CompactJws.verify(jwt, publicKey, decoded.algorithm)
-                true
+                VerifiedSigner(key, publicJwk)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                false
+                null
             }
         } ?: throw invalidCredentialProof("Key attestation signature is invalid or its signer is not trusted")
+        if (resolver is SignatureFirstKeyAttestationTrustResolver) trustResolution { resolver.authorizeSigner(header) }
         val payload = attestationInput {
             Json.parseToJsonElement(decoded.payload.decodeToString()) as? JsonObject
                 ?: throw invalidCredentialProof("Key attestation payload must be an object")
@@ -132,9 +132,13 @@ class KeyAttestationVerifier(
                 throw invalidCredentialProof("Key attestation exceeds the configured attested-key limit")
             }
         }
-        val verified = VerifiedKeyAttestation(jwt, header, payload, signer, attestedKeys.map {
+        val status = try {
+            captureAttestationStatus(payload, signer.publicJwk, options.statusPolicy, now())
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (cause: Exception) { throw invalidCredentialProof(cause.message ?: "Invalid key attestation status reference", cause) }
+        val verified = VerifiedKeyAttestation(jwt, header, payload, signer.key, attestedKeys.map {
             restoreAttestedKey(it as? JsonObject ?: throw invalidCredentialProof("Attested keys must be JWK objects"))
-        }, lifetime)
+        }, lifetime, status)
         val accepted = try {
             options.policy?.accepts(verified, context, configuration) ?: true
         } catch (e: CancellationException) {
@@ -145,7 +149,28 @@ class KeyAttestationVerifier(
             throw KeyAttestationServiceException("Key attestation policy evaluation failed", e)
         }
         if (!accepted) throw invalidCredentialProof("Key attestation rejected by issuer policy")
+        if (!context.deferKeyAttestationStatusValidation) {
+            AttestationStatusValidator(options.statusResolver, now).validate(listOf(status))
+                .error()?.let { throw CredentialProtocolException(it) }
+        }
+        if (!lifetime.keyAttestationValidAt(now())) throw invalidCredentialProof("Key attestation expired during status resolution")
         return verified
+    }
+
+    /** Public material used for the successful signature check, never a second provider lookup. */
+    private data class VerifiedSigner(val key: Key, val publicJwk: JsonObject)
+
+    /** Wallet evidence errors pass through; any other trust-resolution failure is the issuer's. */
+    private suspend fun <T> trustResolution(block: suspend () -> T): T = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: CredentialProofValidationException) {
+        throw e
+    } catch (e: CredentialProofServiceException) {
+        throw e
+    } catch (e: Exception) {
+        throw KeyAttestationServiceException("Key attestation trust resolution failed", e)
     }
 }
 

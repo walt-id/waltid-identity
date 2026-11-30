@@ -6,6 +6,12 @@ plugins {
 
 group = "id.walt"
 
+kotlin {
+    compilerOptions {
+        allWarningsAsErrors.set(true)
+    }
+}
+
 
 dependencies {
     api(project(":waltid-libraries:waltid-library-commons"))
@@ -44,14 +50,25 @@ dependencies {
     api(identityLibs.sksamuel.cohort)
 
     // OpenAPI
+    api(platform(identityLibs.jackson.bom.tools))
     api(identityLibs.smiley4.service.openapi)
     implementation(identityLibs.smiley4.service.swagger.ui)
     implementation(identityLibs.smiley4.service.redoc)
     implementation(libs.bundles.smiley4.schema.kenerator)
+    constraints {
+        api(identityLibs.guava) {
+            because("Swagger Parser's transitive Guava dependency is affected by GHSA-xxph-c9ww-hj94")
+        }
+    }
 
     // Persistence
     api(identityLibs.cache4k)
     api(identityLibs.jedis)
+    constraints {
+        api(identityLibs.json.java) {
+            because("Jedis's transitive JSON-java dependency is affected by CVE-2026-59171")
+        }
+    }
 
     // Testing
     testImplementation(identityLibs.bundles.waltid.ktortesting)

@@ -4,6 +4,7 @@ import WalletDemoIdentityDocumentSupport
 import WalletDemoKeyAttestation
 import WalletDemoSharingUI
 import WalletSDK
+import WalletDemoBackgroundStatus
 import WalletSDKKeychainRecovery
 
 enum WalletTab: Hashable {
@@ -25,12 +26,6 @@ private struct WalletStatusBannerModel {
     let occurrenceId: UInt64
 
     var key: String { "\(kind):\(message):\(occurrenceId)" }
-}
-
-private enum WalletDeepLinkScheme: String {
-    case credentialOffer = "openid-credential-offer"
-    case presentationRequest = "openid4vp"
-    case authorizationCallback = "openid"
 }
 
 private enum WalletStatusText {
@@ -93,18 +88,75 @@ private enum WalletStatusText {
     }
 }
 
+struct PresentationStatusRefresh: Equatable {
+    enum Phase: Equatable { case checking, awaitingRender }
+    let id: UUID
+    let credentialID: String
+    let phase: Phase
+}
+
 @MainActor
 class WalletViewModel: ObservableObject {
     let proximityPresentation: ProximityPresentationViewModel
     let readerTrustSettings: DemoReaderTrustSettingsController
     @Published var identityScreen: WalletIdentityScreenModel?
-    @Published var isReady = false
+    @Published private(set) var credentialStatuses: [String: CredentialStatus] = [:]
+    @Published private(set) var credentialStatusReadState = CredentialStatusReadState.loading
+    var credentialStatusAvailable: Bool { credentialStatusReadState == .available }
+    private var credentialStatusStoreIndices: [String: Int] = [:]
+    @Published private(set) var refreshingCredentialIDs: Set<String> = []
+    @Published private(set) var checkingCredentialStatuses = false
+    @Published private(set) var presentationStatusRefresh: PresentationStatusRefresh?
+    @Published var credentialStatusSummary: CredentialStatusRefreshSummary?
+    @Published private(set) var credentialStatusBatchError: String?
+    @Published var credentialStatusError: String?
+    @Published private(set) var walletStatusNotices: [PendingCredentialStatusNotice] = []
+    @Published var statusNotificationOpened = false
+    @Published var automaticCredentialStatusChecks = true {
+        didSet {
+            UserDefaults.standard.set(automaticCredentialStatusChecks, forKey: statusPreferenceKey)
+            if automaticCredentialStatusChecks {
+                checkCredentialStatuses(force: false)
+            } else {
+                credentialStatusTimer?.cancel()
+                if credentialStatusRefreshIsAutomatic { credentialStatusRefreshTask?.cancel() }
+            }
+        }
+    }
+    @Published private(set) var backgroundStatusChecks: Bool?
+    @Published private(set) var savingBackgroundStatus = false
+    @Published private(set) var backgroundStatusSaveFailed = false
+    @Published private(set) var backgroundStatusSchedulingAvailable = false
+    let backgroundStatusScheduler: WalletDemoBackgroundStatusScheduler?
+    private var backgroundStatusTask: Task<Void, Never>?
+
+    private var statusPreferenceKey = "wallet.status.automatic"
+    @Published private var applicationForeground = true
+    private let statusNow: @MainActor () -> Date
+    private let statusSleep: @MainActor (TimeInterval) async throws -> Void
+    private var credentialStatusGeneration = 0
+    @Published private var reconciledStatusGeneration: Int?
+    private var credentialStatusTimer: Task<Void, Never>?
+    private var nextCredentialStatusRefreshAt: Date?
+    private var lastAutomaticStatusCheckAt: Date?
+    private var automaticallyCheckedInventory: Set<String>?
+    private var credentialStatusObservationTask: Task<Void, Never>?
+    private var credentialStatusRefreshTask: Task<Void, Never>?
+    private var credentialStatusRefreshIsAutomatic = false
+    private var credentialStatusRefreshID: UUID?
+    private struct StatusReviewOwner: Equatable {
+        let handle: PresentationPreviewHandle
+        let navigationKey: Int
+        let generation: Int
+    }
+    private var statusReviewOwner: StatusReviewOwner?
+    @Published var isReady = false { didSet { if isReady { startCredentialStatusObservation() } else { cancelCredentialStatusWork() } } }
     @Published var did = ""
     @Published var keyID = ""
     @Published var publicJWK = ""
-    @Published var credentials: [Credential] = []
+    @Published var credentials: [Credential] = [] { didSet { scheduleCredentialStatusCheck() } }
     @Published var statusMessage = WalletStatusText.startingWallet
-    @Published var isLoading = false
+    @Published var isLoading = false { didSet { if !isLoading { scheduleCredentialStatusCheck() } } }
     @Published var isError = false
     @Published private(set) var signingProtectionMode: WalletDemoSigningProtectionMode
     @Published var selectedSigningProtection: WalletDemoSigningProtection
@@ -128,8 +180,11 @@ class WalletViewModel: ObservableObject {
     @Published var presentationRequestUrl = ""
     @Published private(set) var presentationReview: PresentationPreviewResult? {
         didSet {
+            if let owner = statusReviewOwner, !isCurrentStatusReview(owner) { cancelReviewStatusRefresh(owner) }
             paymentConsentTask?.cancel()
             paymentReview = .notRequired
+            claimReview = .legacy
+            if presentationReview == nil { scheduleCredentialStatusCheck() }
         }
     }
     @Published var selectedPresentationCredentialOptions: Set<PresentationCredentialSelection> = []
@@ -137,7 +192,9 @@ class WalletViewModel: ObservableObject {
     @Published var externalFlow: WalletExternalFlow?
     @Published var incomingLinkNotice: String?
     @Published private(set) var flowIsCommitting = false
-    @Published var selectedTab: WalletTab = .credentials
+    @Published var selectedTab: WalletTab = .credentials {
+        didSet { if selectedTab != oldValue { scheduleCredentialStatusCheck() } }
+    }
     @Published var issuanceCopyCounts: [String: Int] = [:]
     @Published var offerPreview: IssuanceOfferPreview?
     @Published private(set) var authorizationRequestURL: URL?
@@ -147,7 +204,9 @@ class WalletViewModel: ObservableObject {
     @Published var receiveCompleted = false
     @Published var presentationCompleted = false
     @Published var receiveNavigationResetKey = 0
-    @Published var presentationNavigationResetKey = 0
+    @Published var presentationNavigationResetKey = 0 {
+        didSet { if let owner = statusReviewOwner, !isCurrentStatusReview(owner) { cancelReviewStatusRefresh(owner) } }
+    }
     @Published var inputFocusResetKey = 0
     @Published var transactionDataProfilesWarning: String?
     @Published var statusExpanded = false
@@ -206,6 +265,7 @@ class WalletViewModel: ObservableObject {
     private var presentationTask: Task<Void, Never>?
     private var paymentConsentTask: Task<Void, Never>?
     @Published var paymentReview: PaymentReviewState = .notRequired
+    @Published private(set) var claimReview: ClaimReviewState = .legacy
     private var biometricSigningAvailabilityTask: Task<Void, Never>?
     private var foregroundSequence = 0
     private var lastWarnedForegroundSequence: Int?
@@ -278,7 +338,7 @@ class WalletViewModel: ObservableObject {
     }
 
     var presentationReviewEnabled: Bool {
-        !isLoading && presentationReview != nil
+        applicationForeground && isReady && auth == .unlocked && !isLoading && presentationReview != nil
     }
 
     /// The review the shared SwiftUI surface renders for a ready OpenID4VP preview.
@@ -365,7 +425,7 @@ class WalletViewModel: ObservableObject {
             cancelActiveWalletOperations()
             do {
                 await proximityPresentation.closeAndAwait()
-                try await walletClient.deleteLocalData()
+                try await deleteWalletAndReconcileBackground()
                 identityScreen = nil
                 access.reset()
                 clearWalletState()
@@ -381,7 +441,295 @@ class WalletViewModel: ObservableObject {
         }
     }
 
+    var credentialStatusUIContext: CredentialStatusUIContext {
+        CredentialStatusUIContext(values: credentialStatuses, refreshing: refreshingCredentialIDs,
+            check: { [weak self] id in self?.checkCredentialStatuses(ids: [id]) },
+            storeIndices: credentialStatusStoreIndices, readState: credentialStatusReadState,
+            contextKey: StatusContextKey(owner: ObjectIdentifier(self), generation: credentialStatusGeneration),
+            checking: checkingCredentialStatuses)
+    }
+
+    deinit {
+        credentialStatusTimer?.cancel()
+        credentialStatusObservationTask?.cancel()
+        credentialStatusRefreshTask?.cancel()
+    }
+
+    func setAutomaticCredentialStatusChecks(_ enabled: Bool) {
+        guard backgroundStatusScheduler != nil else {
+            automaticCredentialStatusChecks = enabled
+            return
+        }
+        let generation = credentialStatusGeneration
+        changeBackgroundStatus { model in
+            model.reconciledStatusGeneration = nil
+            if enabled { model.automaticCredentialStatusChecks = true }
+            let enrollment = try await model.walletClient.reconcileBackgroundStatus(automaticChecks: enabled, resumePaused: enabled)
+            if !enabled { model.automaticCredentialStatusChecks = false }
+            model.reconciledStatusGeneration = generation
+            if enabled { model.checkCredentialStatuses(force: false) }
+            model.publishBackgroundStatus(enrollment)
+        }
+    }
+
+    func setBackgroundCredentialStatusChecks(_ enabled: Bool) {
+        guard automaticCredentialStatusChecks, backgroundStatusChecks != nil, !enabled || backgroundStatusSchedulingAvailable else { return }
+        changeBackgroundStatus { model in
+            model.publishBackgroundStatus(try await model.walletClient.setBackgroundStatusPreference(enabled ? .enabled : .off))
+        }
+    }
+
+    private func changeBackgroundStatus(_ update: @escaping @MainActor (WalletViewModel) async throws -> Void) {
+        guard backgroundStatusScheduler != nil, backgroundStatusTask == nil, isReady, auth == .unlocked else { return }
+        let generation = credentialStatusGeneration
+        savingBackgroundStatus = true
+        backgroundStatusSaveFailed = false
+        backgroundStatusTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                savingBackgroundStatus = false
+                backgroundStatusTask = nil
+                // A resume during a settings write or earlier recovery needs its own local read.
+                if credentialStatusGeneration != generation && credentialStatusObservationTask != nil {
+                    reconcileBackgroundStatusEnrollment()
+                }
+            }
+            do { try await update(self) }
+            catch is CancellationError {}
+            catch { backgroundStatusSaveFailed = true }
+        }
+    }
+
+    private func reconcileBackgroundStatusEnrollment() {
+        let generation = credentialStatusGeneration
+        changeBackgroundStatus { model in
+            let enrollment = try await model.walletClient.reconcileBackgroundStatus(
+                automaticChecks: model.automaticCredentialStatusChecks, resumePaused: false
+            )
+            guard model.credentialStatusGeneration == generation else { return }
+            if model.automaticCredentialStatusChecks, enrollment?.preference == .paused {
+                model.automaticCredentialStatusChecks = false
+            }
+            model.reconciledStatusGeneration = generation
+            model.publishBackgroundStatus(enrollment)
+            model.scheduleCredentialStatusCheck()
+        }
+    }
+
+    private func publishBackgroundStatus(_ enrollment: CredentialStatusMaintenanceEnrollment?) {
+        backgroundStatusScheduler?.reconcile(binding: enrollment?.binding)
+        backgroundStatusChecks = enrollment.map { $0.preference != .off }
+        backgroundStatusSchedulingAvailable = backgroundStatusScheduler?.canSchedule == true
+    }
+
+    private func deleteWalletAndReconcileBackground() async throws {
+        await backgroundStatusTask?.value
+        try await walletClient.deleteLocalData()
+        publishBackgroundStatus(nil)
+        WalletDemoCredentialStatusNotifications.shared.clear()
+    }
+
+    func invalidateBackgroundStatusSnapshot() {
+        guard applicationForeground, isReady, auth == .unlocked else { return }
+        Task { [walletClient] in try? await walletClient.invalidateCredentialStatusSnapshot() }
+    }
+
+    private func startCredentialStatusObservation() {
+        guard applicationForeground, isReady, auth == .unlocked, credentialStatusObservationTask == nil else { return }
+        reconcileBackgroundStatusEnrollment()
+        let generation = credentialStatusGeneration
+        let client = walletClient
+        credentialStatusObservationTask = Task { [weak self] in
+            defer { if self?.credentialStatusGeneration == generation { self?.credentialStatusObservationTask = nil } }
+            while !Task.isCancelled {
+                do {
+                    for try await snapshot in try await client.credentialStatusUpdates() {
+                        try Task.checkCancellation()
+                        guard let self, credentialStatusGeneration == generation else { return }
+                        installCredentialStatuses(snapshot)
+                    }
+                    guard let self, credentialStatusGeneration == generation, !Task.isCancelled else { return }
+                    if credentialStatusReadState == .loading { credentialStatusReadState = .unavailable }
+                    return
+                } catch is CancellationError { return } catch {
+                    guard let self, credentialStatusGeneration == generation else { return }
+                    credentialStatusReadState = .unavailable
+                    credentialStatusError = String(localized: "Credential status is unavailable. Try checking again.")
+                }
+                do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
+            }
+        }
+        if backgroundStatusScheduler == nil && automaticCredentialStatusChecks { checkCredentialStatuses(force: false) }
+    }
+
+    private func cancelCredentialStatusWork() {
+        credentialStatusRefreshID = nil; statusReviewOwner = nil; presentationStatusRefresh = nil
+        credentialStatusReadState = credentialStatusReadState.awaitingRead
+        credentialStatusTimer?.cancel(); credentialStatusTimer = nil
+        credentialStatusGeneration += 1
+        credentialStatusObservationTask?.cancel(); credentialStatusObservationTask = nil
+        credentialStatusRefreshTask?.cancel(); credentialStatusRefreshTask = nil
+        credentialStatusRefreshIsAutomatic = false
+        checkingCredentialStatuses = false; refreshingCredentialIDs = []
+        walletStatusNotices = []
+    }
+
+    func checkCredentialStatuses(ids: [String]? = nil, force: Bool = true) {
+        startCredentialStatusRefresh(ids: ids, force: force)
+    }
+
+    var automaticStatusChecksAllowed: Bool {
+        applicationForeground && isReady && auth == .unlocked && automaticCredentialStatusChecks &&
+            (backgroundStatusScheduler == nil || reconciledStatusGeneration == credentialStatusGeneration) &&
+            selectedTab == .credentials && externalFlow == nil && presentationReview == nil &&
+            !isLoading && !proximityPresentation.active
+    }
+
+    func checkCredentialStatusOnDetails(_ credentialID: String) async {
+        guard !Task.isCancelled, automaticStatusChecksAllowed else { return }
+        _ = try? await walletClient.refreshCredentialStatuses(ids: [credentialID], force: false)
+    }
+
+    func handleCredentialStatusNotification() {
+        statusNotificationOpened = true
+        invalidateBackgroundStatusSnapshot()
+    }
+
+    func acknowledgeCredentialStatusNotice(_ notice: PendingCredentialStatusNotice) {
+        let generation = credentialStatusGeneration
+        Task {
+            guard auth == .unlocked, generation == credentialStatusGeneration else { return }
+            do {
+                try await walletClient.acknowledgeCredentialStatusNotice(credentialID: notice.credentialID, version: notice.version)
+            } catch {
+                guard generation == credentialStatusGeneration else { return }
+                credentialStatusError = String(localized: "Could not dismiss the credential status notice.")
+            }
+        }
+    }
+
+    func checkPresentationCredentialStatus(_ credentialID: String, handle: PresentationPreviewHandle, navigationKey: Int) {
+        let owner = StatusReviewOwner(handle: handle, navigationKey: navigationKey, generation: credentialStatusGeneration)
+        guard isCurrentStatusReview(owner), presentationReviewEnabled,
+              presentationPreview?.credentialOptions.contains(where: { $0.credentialID == credentialID }) == true else { return }
+        startCredentialStatusRefresh(ids: [credentialID], force: true, reviewOwner: owner)
+    }
+
+    func presentationStatusRefreshRendered(_ id: UUID) {
+        guard presentationStatusRefresh?.id == id, presentationStatusRefresh?.phase == .awaitingRender else { return }
+        presentationStatusRefresh = nil; statusReviewOwner = nil
+    }
+
+    func releasePresentationStatusRefresh(handle: PresentationPreviewHandle, navigationKey: Int) {
+        cancelReviewStatusRefresh(StatusReviewOwner(handle: handle, navigationKey: navigationKey, generation: credentialStatusGeneration))
+    }
+
+    private func isCurrentStatusReview(_ owner: StatusReviewOwner) -> Bool {
+        owner.handle == presentationPreview?.previewHandle && owner.navigationKey == presentationNavigationResetKey &&
+            owner.generation == credentialStatusGeneration && auth == .unlocked
+    }
+
+    private func cancelReviewStatusRefresh(_ owner: StatusReviewOwner) {
+        guard statusReviewOwner == owner else { return }
+        credentialStatusRefreshID = nil; statusReviewOwner = nil; presentationStatusRefresh = nil
+        credentialStatusRefreshTask?.cancel(); credentialStatusRefreshTask = nil
+        checkingCredentialStatuses = false; refreshingCredentialIDs = []
+    }
+
+    private func startCredentialStatusRefresh(ids: [String]?, force: Bool, reviewOwner: StatusReviewOwner? = nil) {
+        guard applicationForeground, isReady, auth == .unlocked, !checkingCredentialStatuses, presentationStatusRefresh == nil else { return }
+        if let reviewOwner, !isCurrentStatusReview(reviewOwner) { return }
+        let generation = credentialStatusGeneration
+        let refreshID = UUID()
+        if !force && !automaticStatusChecksAllowed { return }
+        let settingsBatch = force && ids == nil
+        if !force {
+            lastAutomaticStatusCheckAt = statusNow()
+            automaticallyCheckedInventory = Set(credentials.map(\.id))
+        }
+        credentialStatusTimer?.cancel(); credentialStatusTimer = nil
+        checkingCredentialStatuses = true
+        credentialStatusRefreshID = refreshID
+        credentialStatusRefreshIsAutomatic = !force
+        statusReviewOwner = reviewOwner
+        if reviewOwner != nil, let credentialID = ids?.first {
+            presentationStatusRefresh = PresentationStatusRefresh(id: refreshID, credentialID: credentialID, phase: .checking)
+        }
+        credentialStatusError = nil
+        if settingsBatch { credentialStatusSummary = nil; credentialStatusBatchError = nil }
+        credentialStatusRefreshTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if credentialStatusGeneration == generation && credentialStatusRefreshID == refreshID {
+                    checkingCredentialStatuses = false; refreshingCredentialIDs = []
+                    if let reviewOwner, isCurrentStatusReview(reviewOwner), !Task.isCancelled, let credentialID = ids?.first {
+                        presentationStatusRefresh = PresentationStatusRefresh(id: refreshID, credentialID: credentialID, phase: .awaitingRender)
+                    } else { presentationStatusRefresh = nil; statusReviewOwner = nil }
+                    scheduleCredentialStatusCheck()
+                }
+            }
+            do {
+                guard !Task.isCancelled, force || automaticStatusChecksAllowed else { return }
+                let result = try await walletClient.refreshCredentialStatuses(ids: ids, force: force)
+                try Task.checkCancellation()
+                guard credentialStatusGeneration == generation, credentialStatusRefreshID == refreshID else { return }
+                if let reviewOwner, !isCurrentStatusReview(reviewOwner) { return }
+                let snapshot = try await walletClient.credentialStatusSnapshot()
+                try Task.checkCancellation()
+                guard credentialStatusGeneration == generation, credentialStatusRefreshID == refreshID else { return }
+                if let reviewOwner, !isCurrentStatusReview(reviewOwner) { return }
+                if let snapshot { installCredentialStatuses(snapshot) }
+                if settingsBatch { credentialStatusSummary = CredentialStatusRefreshSummary(results: result) }
+            } catch is CancellationError {} catch {
+                if credentialStatusGeneration == generation && credentialStatusRefreshID == refreshID {
+                    credentialStatusError = String(localized: "Could not check credential status. Previous results are retained.")
+                    if settingsBatch { credentialStatusBatchError = String(localized: "Could not check statuses. Try again.") }
+                }
+            }
+        }
+    }
+
+    private func installCredentialStatuses(_ snapshot: CredentialStatusSnapshot) {
+        let context = CredentialStatusUIContext(snapshot: snapshot)
+        let next = context.values
+        if !credentialStatusAvailable { credentialStatusError = nil }
+        credentialStatusStoreIndices = context.storeIndices
+        credentialStatusReadState = .available
+        nextCredentialStatusRefreshAt = snapshot.nextRefreshAt
+        credentialStatuses = next
+        refreshingCredentialIDs = snapshot.refreshingCredentialIDs
+        walletStatusNotices = snapshot.pendingNotices
+        if snapshot.pendingNotices.isEmpty, applicationForeground, auth == .unlocked {
+            WalletDemoCredentialStatusNotifications.shared.clear()
+        }
+        scheduleCredentialStatusCheck()
+    }
+
+    func scheduleCredentialStatusCheck() {
+        credentialStatusTimer?.cancel(); credentialStatusTimer = nil
+        guard automaticStatusChecksAllowed, !checkingCredentialStatuses,
+              backgroundStatusScheduler == nil || credentialStatusReadState == .available else { return }
+        let inventory = Set(credentials.map(\.id))
+        let due = inventory != automaticallyCheckedInventory ? statusNow() : nextCredentialStatusRefreshAt
+        guard let due else { return }
+        let earliest = max(due, lastAutomaticStatusCheckAt?.addingTimeInterval(30) ?? due)
+        let delay = max(0, min(3_600, earliest.timeIntervalSince(statusNow())))
+        let generation = credentialStatusGeneration
+        let sleep = statusSleep
+        credentialStatusTimer = Task { [weak self] in
+            do { try await sleep(delay) } catch { return }
+            guard !Task.isCancelled, let self, credentialStatusGeneration == generation else { return }
+            checkCredentialStatuses(force: false)
+        }
+    }
+
+    func handleApplicationEnteredBackground() {
+        applicationForeground = false
+        cancelCredentialStatusWork()
+    }
+
     func lock() {
+        cancelCredentialStatusWork()
         externalFlow = nil
         selectedTab = .credentials
         access.cancelAttempt()
@@ -434,9 +782,14 @@ class WalletViewModel: ObservableObject {
     func promptBiometricUnlockIfNeeded() { access.unlockWithBiometrics() }
 
     func handleApplicationBecameActive() {
+        applicationForeground = true
+        scheduleCredentialStatusCheck()
         refreshBiometricAvailability()
         foregroundSequence += 1
         refreshBiometricSigningAvailability(warningSequence: foregroundSequence)
+        backgroundStatusSchedulingAvailable = backgroundStatusScheduler?.canSchedule == true
+        startCredentialStatusObservation()
+        if backgroundStatusScheduler == nil && automaticCredentialStatusChecks { checkCredentialStatuses(force: false) }
     }
 
     var isBiometricUnlockEnabled: Bool { access.biometricEnabled }
@@ -538,7 +891,7 @@ class WalletViewModel: ObservableObject {
             signingProtectionStore.save(target)
             selectedSigningProtection = target
             do {
-                try await walletClient.deleteLocalData()
+                try await deleteWalletAndReconcileBackground()
                 identityScreen = nil
                 clearWalletState()
                 setLoading(WalletStatusText.bootstrappingWallet)
@@ -579,11 +932,18 @@ class WalletViewModel: ObservableObject {
         signingProtectionStore: (any WalletDemoSigningProtectionStore)? = nil,
         walletClient: (any WalletClient)? = nil,
         proximityWalletClient: (any ProximityWalletClient)? = nil,
+        backgroundStatusScheduler: WalletDemoBackgroundStatusScheduler? = nil,
         readerTrustSettingsPersistence: (any DemoReaderTrustSettingsPersistence)? = nil,
         identityDocumentRegistrationUpdate: (@Sendable () async throws -> Void)? = nil,
         pinStore: DemoPinStore? = nil,
-        biometricAuthenticator: (any DemoBiometricAuthenticator)? = nil
+        biometricAuthenticator: (any DemoBiometricAuthenticator)? = nil,
+        statusNow: @escaping @MainActor () -> Date = { Date() },
+        statusSleep: @escaping @MainActor (TimeInterval) async throws -> Void = { seconds in
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        }
     ) {
+        self.statusNow = statusNow
+        self.statusSleep = statusSleep
         let resolvedStore = signingProtectionStore ?? UserDefaultsWalletDemoSigningProtectionStore(walletID: walletID)
         let storedProtection = resolvedStore.load()
         let selectedProtection = signingProtectionMode.resolve(storedProtection)
@@ -633,6 +993,10 @@ class WalletViewModel: ObservableObject {
         signingProtectionReprovisionTarget = nil
         self.signingProtectionStore = resolvedStore
         self.walletClient = resolvedWalletClient
+        self.backgroundStatusScheduler = backgroundStatusScheduler
+        applicationForeground = backgroundStatusScheduler == nil
+        statusPreferenceKey = "wallet.\(walletID).status.automatic"
+        automaticCredentialStatusChecks = UserDefaults.standard.object(forKey: statusPreferenceKey) == nil || UserDefaults.standard.bool(forKey: statusPreferenceKey)
         let readerTrustSettings = DemoReaderTrustSettingsController(
             persistence: readerTrustSettingsPersistence
                 ?? UserDefaultsDemoReaderTrustSettingsPersistence(
@@ -679,6 +1043,7 @@ class WalletViewModel: ObservableObject {
             guard let self else { return }
             showBiometricSigningWarningIfNeeded(warningSequence: foregroundSequence > 0 ? foregroundSequence : nil)
             bootstrapIfNeeded()
+            startCredentialStatusObservation()
         }
         accessObservation = access.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         refreshBiometricAvailability()
@@ -781,15 +1146,9 @@ class WalletViewModel: ObservableObject {
 
     func handleDeepLink(_ url: URL) {
         logE2E("Deep link received: \(url.scheme ?? "unknown")")
-        switch (url.scheme?.lowercased()).flatMap(WalletDeepLinkScheme.init(rawValue:)) {
-        case .credentialOffer: openResolvedLink(url, kind: .offer)
-        case .presentationRequest: openResolvedLink(url, kind: .presentation)
-        case .authorizationCallback: continueAuthorization(callbackURI: url)
-        case nil:
-            if WalletLinkKind.classify(url.absoluteString) == .authorizationCallback {
-                continueAuthorization(callbackURI: url)
-            }
-        }
+        let kind = WalletLinkKind.classify(url.absoluteString)
+        if ["http", "https"].contains(url.scheme?.lowercased() ?? ""), kind != .authorizationCallback { return }
+        openResolvedLink(url, kind: kind)
     }
 
     /// Resolved scanner and external links enter the same authenticated task sheet.
@@ -1120,12 +1479,12 @@ class WalletViewModel: ObservableObject {
                 else { result.append(credential) }
             }
             lastReceivedCredentialIDs = storedIDs
-            if error.targetFailure != nil || !storedIDs.isEmpty || !pending.isEmpty ||
-                [.invalidSession, .remoteOutcomeUncertain, .storageOutcomeUncertain].contains(error.code) {
+            if !error.canRetryOffer {
                 issuanceReceipt = IssuanceReceipt(issuer: issuer, pendingIDs: Set(pending.map(\.id)), problem: error)
                 issuanceSession = nil
                 offerPreview = nil
                 authorizationRequestURL = nil
+                txCode = ""
             }
             if !storedIDs.isEmpty {
                 let refreshed = try await walletClient.credentials()
@@ -1404,15 +1763,41 @@ class WalletViewModel: ObservableObject {
         prepareSelectedPaymentConsent()
     }
 
+    func retryPresentationClaimReview() {
+        guard presentationReviewEnabled else { return }
+        prepareSelectedPaymentConsent()
+    }
+
     private func prepareSelectedPaymentConsent() {
         paymentConsentTask?.cancel()
-        guard let preview = presentationPreview else { return }
+        guard let preview = presentationPreview, let model = presentationSharingReview else { return }
         let credentials = selectedPresentationCredentialOptions
         let disclosures = selectedPresentationDisclosureOptions
         let selectedDid = did.isEmpty ? nil : did
+        let supportsReview = walletClient.supportsClaimReview
+        claimReview = supportsReview ? .loading(claimReview.previous) : .legacy
         paymentReview = .loading
         guard presentationCredentialSelectionComplete else { return }
         paymentConsentTask = Task {
+            let information: ClaimReviewState
+            do {
+                if supportsReview {
+                    let prepared = try await walletClient.reviewPresentation(previewHandle: preview.previewHandle,
+                        selectedCredentialOptions: Array(credentials), selectedDisclosureOptions: Array(disclosures), did: selectedDid)
+                    try Task.checkCancellation()
+                    information = .ready(try EffectivePresentationReview(prepared: prepared, model: model,
+                        selection: SharingSelection(credentials: credentials, disclosures: disclosures)))
+                } else { information = .legacy }
+            } catch is CancellationError { return
+            } catch {
+                guard !Task.isCancelled, presentationPreview?.previewHandle == preview.previewHandle,
+                      selectedPresentationCredentialOptions == credentials,
+                      selectedPresentationDisclosureOptions == disclosures else { return }
+                claimReview = .failed(error.localizedDescription)
+                paymentReview = .notRequired
+                return
+            }
+            // Both preparations use the retained request lease, so never run them concurrently.
             do {
                 let consent = try await walletClient.preparePaymentConsent(previewHandle: preview.previewHandle,
                     selectedCredentialOptions: Array(credentials), selectedDisclosureOptions: Array(disclosures), did: selectedDid)
@@ -1420,18 +1805,23 @@ class WalletViewModel: ObservableObject {
                 guard presentationPreview?.previewHandle == preview.previewHandle,
                       selectedPresentationCredentialOptions == credentials,
                       selectedPresentationDisclosureOptions == disclosures else { return }
+                claimReview = information
                 paymentReview = consent.map { .ready($0) } ?? .notRequired
             } catch is CancellationError { return
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, presentationPreview?.previewHandle == preview.previewHandle,
+                      selectedPresentationCredentialOptions == credentials,
+                      selectedPresentationDisclosureOptions == disclosures else { return }
+                claimReview = information
                 paymentReview = .blocked(error.localizedDescription)
             }
         }
     }
 
-    func submitPresentation() {
+    func submitPresentation(reviewedStatus: [String: String]) {
+        guard presentationStatusRefresh == nil else { return }
         resetInputFocus()
-        guard !isLoading, paymentReview.canConfirm else { return }
+        guard presentationReviewEnabled, paymentReview.canConfirm, claimReview.canConfirm else { return }
         guard let previewHandle = presentationPreview?.previewHandle else { return }
         guard presentationCredentialSelectionComplete else {
             setError(WalletStatusText.failure(WalletStatusText.presentFailed, WalletStatusText.selectCredentialForEveryRequest), tab: .present)
@@ -1446,10 +1836,11 @@ class WalletViewModel: ObservableObject {
         setLoading(WalletStatusText.presentingCredential, tab: .present, committing: true)
         presentationTask = Task {
             do {
-                let result = try await walletClient.submitPresentation(
+                let result = try await walletClient.submitStatusReviewedPresentation(
                     previewHandle: previewHandle,
                     selectedCredentialOptions: selectedCredentialOptions,
                     selectedDisclosureOptions: Array(selectedDisclosureOptions),
+                    reviewedStatus: reviewedStatus,
                     did: selectedDid,
                     paymentConsentRevision: consentRevision
                 )
@@ -1462,6 +1853,17 @@ class WalletViewModel: ObservableObject {
                 )
             } catch is CancellationError {
                 return
+            } catch WalletError.credentialStatusReviewChanged {
+                guard !Task.isCancelled else { return }
+                do {
+                    let snapshot = try await walletClient.credentialStatusSnapshot()
+                    try Task.checkCancellation()
+                    if let snapshot { installCredentialStatuses(snapshot) } else { credentialStatusReadState = .unavailable }
+                } catch is CancellationError { return }
+                catch { credentialStatusReadState = .unavailable }
+                isLoading = false
+                credentialStatusError = credentialStatusAvailable ? WalletError.credentialStatusReviewChanged.localizedDescription
+                    : String(localized: "Status changed, but its latest details are unavailable. Try again.")
             } catch {
                 guard !Task.isCancelled else { return }
                 resetPresentationToEntry()
@@ -1769,6 +2171,8 @@ class WalletViewModel: ObservableObject {
     }
 
     private func clearWalletState() {
+        credentialStatusSummary = nil; credentialStatusBatchError = nil
+        credentialStatuses = [:]; credentialStatusStoreIndices = [:]; credentialStatusReadState = .loading
         externalFlow = nil
         selectedTab = .credentials
         did = ""
@@ -1962,6 +2366,11 @@ class WalletViewModel: ObservableObject {
     private func logE2E(_ message: String) {
         NSLog("[WalletE2E] \(message)")
     }
+}
+
+private struct StatusContextKey: Hashable {
+    let owner: ObjectIdentifier
+    let generation: Int
 }
 
 private extension PresentationPreviewResult {
