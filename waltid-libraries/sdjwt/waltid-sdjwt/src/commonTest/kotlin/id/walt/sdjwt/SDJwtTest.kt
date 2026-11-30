@@ -1,12 +1,27 @@
 package id.walt.sdjwt
 
 import id.walt.sdjwt.utils.Base64Utils.encodeToBase64Url
+import id.walt.sdjwt.utils.SdjwtStringUtils.decodeFromBase64Url
 import korlibs.encoding.ASCII
 import kotlinx.serialization.json.*
 import org.kotlincrypto.hash.sha2.SHA256
 import kotlin.test.*
 
 class SDJwtTest {
+    @Test
+    fun largeBase64UrlPartsPreserveBytesAndRejectInvalidInputAcrossBlocks() {
+        for (size in listOf(3071, 3072, 3073, 6145, 6146, 6147)) {
+            val bytes = ByteArray(size) { (it * 31).toByte() }
+            val encoded = bytes.encodeToBase64Url()
+            assertContentEquals(bytes, encoded.decodeFromBase64Url())
+            assertContentEquals(bytes, encoded.padEnd((encoded.length + 3) / 4 * 4, '=').decodeFromBase64Url())
+        }
+        val block = "A".repeat(4096)
+        for (invalid in listOf(block + "A", block + "AB", block + "A!", block + "AĀ", block.dropLast(1) + "=AAAA")) {
+            assertFailsWith<IllegalArgumentException> { invalid.decodeFromBase64Url() }
+        }
+    }
+
     @Test
     fun compactParsingPreservesSignedSegmentsAndPresentationForm() {
         val disclosure = "WyJzYWx0IiwiY2xhaW0iLCJ2YWx1ZSJd"
