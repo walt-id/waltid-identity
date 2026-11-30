@@ -41,7 +41,8 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
         attribute: T,
         referencedCredential: DigitalCredential?,
         signerAuthorizer: StatusListSignerAuthorizer?,
-    ): Result<Unit> = evaluate(entry, attribute, referencedCredential, signerAuthorizer).fold(
+    ): Result<Unit> = evaluateWithClock(entry, attribute, referencedCredential, signerAuthorizer,
+        null, null, Clock.System::now).fold(
         onFailure = { Result.failure(if (it is CredentialStatusException) it.cause ?: it else it) },
         onSuccess = { evaluated -> runStatusCheck {
         val value = evaluated.value
@@ -61,6 +62,17 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
         nowEpochSeconds: Long = Clock.System.now().epochSeconds,
         profile: StatusProtocol? = null,
         evaluatedAt: Instant = Instant.fromEpochSeconds(nowEpochSeconds),
+    ): Result<EvaluatedCredentialStatus> = evaluateWithClock(entry, attribute, referencedCredential,
+        signerAuthorizer, suppliedContent, profile) { evaluatedAt }
+
+    private suspend fun evaluateWithClock(
+        entry: M,
+        attribute: T,
+        referencedCredential: DigitalCredential?,
+        signerAuthorizer: StatusListSignerAuthorizer?,
+        suppliedContent: StatusListContent?,
+        profile: StatusProtocol?,
+        now: () -> Instant,
     ): Result<EvaluatedCredentialStatus> = runStatusCheck {
         val effectiveProfile = profile ?: StatusProtocol.ISO_MSO_STATUS_LIST.takeIf {
             referencedCredential is MdocsCredential && entry is IETFEntry
@@ -68,6 +80,8 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
         val statusListContent = suppliedContent ?: (if (effectiveProfile == null) fetcher.fetch(entry.uri)
             else fetcher.fetch(entry.uri, effectiveProfile)).getOrElse { throw StatusRetrievalError(it.message ?: "Status credential download error") }
 
+        // A freshly served list may become valid during retrieval. Check at full precision after fetching it.
+        val evaluatedAt = now()
         if (effectiveProfile == StatusProtocol.ISO_MSO_STATUS_LIST) requireMsoProfile(statusListContent)
 
         val verified = signatureVerifier?.let { verifier ->
