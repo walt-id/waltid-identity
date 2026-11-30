@@ -1395,15 +1395,14 @@ extension Waltid_openid4vc_walletWalletIssuanceOutcome {
         case let .cancelled(value):
             return .cancelled(sessionID: value.sessionId)
         case let .failed(value):
+            let code = value.error.code.toSwiftIssuanceErrorCode()
+            let target = value.failure?.toSwiftTargetFailure()
+            let error = value.signingApprovalRequired
+                ? IssuanceFailure(code: code, message: value.error.message, targetFailure: target, signingApprovalRequired: true)
+                : IssuanceFailure(code: code, message: value.error.message, targetFailure: target, canRetryOffer: value.error.canRetryOffer)
             return .failed(
                 sessionID: value.sessionId,
-                error: IssuanceFailure(
-                    code: value.error.code.toSwiftIssuanceErrorCode(),
-                    message: value.error.message,
-                    targetFailure: value.failure?.toSwiftTargetFailure(),
-                    canRetryOffer: value.error.canRetryOffer,
-                    signingApprovalRequired: value.signingApprovalRequired
-                ),
+                error: error,
                 storedCredentialIDs: swiftArray(value.storedCredentialIds, of: String.self),
                 deferredCredentials: swiftArray(value.deferredCredentials, of: Waltid_openid4vc_walletWalletIssuanceContinuation.self)
                     .map { $0.toSwiftDeferredCredential() }

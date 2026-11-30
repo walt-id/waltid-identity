@@ -41,6 +41,7 @@ final class IssuanceBridgeContractTests: XCTestCase {
                 return XCTFail("Expected an issuer rejection")
             }
             XCTAssertEqual(error.canRetryOffer, canRetry)
+            XCTAssertFalse(error.signingApprovalRequired)
         }
     }
 

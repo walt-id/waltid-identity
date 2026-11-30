@@ -1311,7 +1311,11 @@ public struct IssuanceFailure: Equatable, Sendable {
     ///   - targetFailure: The failed credential target and any unattempted targets, when available.
     ///   - canRetryOffer: Whether the caller may submit the same reviewed offer again.
     public init(code: IssuanceErrorCode, message: String, targetFailure: IssuanceTargetFailure? = nil, canRetryOffer: Bool) {
-        self.init(code: code, message: message, targetFailure: targetFailure, canRetryOffer: canRetryOffer, signingApprovalRequired: false)
+        self.code = code
+        self.message = message
+        self.targetFailure = targetFailure
+        self.canRetryOffer = canRetryOffer
+        self.signingApprovalRequired = false
     }
 
     /// Creates a failure with the wallet's decision about resuming the accepted proof.
@@ -1320,13 +1324,12 @@ public struct IssuanceFailure: Equatable, Sendable {
     ///   - code: Stable category of the failed issuance transition.
     ///   - message: Public description that excludes protocol secrets.
     ///   - targetFailure: The failed credential target and any unattempted targets, when available.
-    ///   - canRetryOffer: Whether the caller may resubmit the reviewed offer.
     ///   - signingApprovalRequired: Whether the holder can retry signing on the original session ID.
-    public init(code: IssuanceErrorCode, message: String, targetFailure: IssuanceTargetFailure?, canRetryOffer: Bool, signingApprovalRequired: Bool) {
+    public init(code: IssuanceErrorCode, message: String, targetFailure: IssuanceTargetFailure? = nil, signingApprovalRequired: Bool) {
         self.code = code
         self.message = message
         self.targetFailure = targetFailure
-        self.canRetryOffer = canRetryOffer
+        self.canRetryOffer = false
         self.signingApprovalRequired = signingApprovalRequired
     }
 }

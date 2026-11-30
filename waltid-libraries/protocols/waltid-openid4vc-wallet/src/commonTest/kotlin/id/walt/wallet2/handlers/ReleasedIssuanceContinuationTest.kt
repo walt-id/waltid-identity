@@ -41,6 +41,11 @@ class ReleasedIssuanceContinuationTest {
         assertTrue(approval.copy(storedCredentialIds = listOf("saved")).signingApprovalRequired)
         assertTrue(approval.copy(deferredCredentials = emptyList()).signingApprovalRequired)
         assertEquals(approval, strict.decodeFromString<WalletIssuanceOutcome.Failed>(strict.encodeToString(approval)))
+        val offerRetry = failed.copy(error = failed.error.copy(canRetryOffer = true))
+        assertFalse(offerRetry.signingApprovalRequired)
+        assertFailsWith<IllegalArgumentException> { offerRetry.copy(signingApprovalRequired = true) }
+        val both = JsonObject(strict.encodeToJsonElement(offerRetry).jsonObject + ("signingApprovalRequired" to JsonPrimitive(true)))
+        assertFailsWith<IllegalArgumentException> { strict.decodeFromJsonElement<WalletIssuanceOutcome.Failed>(both) }
         assertFailsWith<IllegalArgumentException> {
             strict.decodeFromString<WalletDeferredCredential>("""{"id":"handle","credentialConfigurationId":null,"intervalSeconds":2}""")
         }

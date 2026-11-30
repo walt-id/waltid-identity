@@ -399,6 +399,12 @@ sealed interface WalletIssuanceOutcome {
         @EncodeDefault(EncodeDefault.Mode.NEVER)
         val signingApprovalRequired: Boolean = false,
     ) : WalletIssuanceOutcome {
+        init {
+            require(!signingApprovalRequired || !error.canRetryOffer) {
+                "An issuance offer cannot be resubmitted while signing approval is required"
+            }
+        }
+
         constructor(
             sessionId: String,
             error: WalletIssuanceError,

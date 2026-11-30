@@ -211,7 +211,7 @@ actor MockWalletClient: WalletClient {
                 error: .init(code: .crypto, message: "Signing approval was not completed.",
                     targetFailure: .init(target: .init(configurationID: "ExampleCredential", credentialIdentifier: "record-1"),
                                          stage: .proof, notAttempted: [.init(configurationID: "ExampleCredential", credentialIdentifier: "record-2")]),
-                    canRetryOffer: false, signingApprovalRequired: true),
+                    signingApprovalRequired: true),
                 storedCredentialIDs: [], deferredCredentials: [])
         }
         storedCredentials = [mdocMetadata ? Self.photoIDCredential : sampleCredential]

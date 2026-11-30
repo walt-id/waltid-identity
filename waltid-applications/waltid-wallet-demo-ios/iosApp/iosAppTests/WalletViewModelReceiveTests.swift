@@ -447,7 +447,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
 
         await client.failNextSigningApproval(
             .init(code: .storage, message: "Could not read the issuance session",
-                  targetFailure: nil, canRetryOffer: false, signingApprovalRequired: true)
+                  targetFailure: nil, signingApprovalRequired: true)
         )
         model.acceptOffer()
         try await waitUntil { model.isError && !model.isLoading }
@@ -975,7 +975,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
         let failure = IssuanceFailure(
             code: .crypto, message: "Signing was dismissed",
             targetFailure: .init(target: target, stage: .proof, notAttempted: []),
-            canRetryOffer: false, signingApprovalRequired: true
+            signingApprovalRequired: true
         )
         let client = TransactionCodeWalletClient(transactionCode: nil, firstAcceptanceFailure: failure)
         let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
