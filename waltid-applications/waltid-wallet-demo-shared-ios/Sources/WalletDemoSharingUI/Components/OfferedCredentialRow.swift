@@ -11,12 +11,14 @@ public struct OfferedCredentialRow: View {
     private let enabled: Bool
     private let allowsSelection: Bool
     private let largeArt: Bool
+    private let copiesEditable: Bool
     @State private var showDetails = false
     @Environment(\.walletReviewNavigationAvailable) private var hasNavigation
     @Environment(\.sizeCategory) private var sizeCategory
 
     public init(credential: IssuanceCredentialPreview, issuerName: String, issuerIdentifier: String,
-                copies: Binding<Int>, limit: Int, enabled: Bool, allowsSelection: Bool, largeArt: Bool = false) {
+                copies: Binding<Int>, limit: Int, enabled: Bool, allowsSelection: Bool, largeArt: Bool = false,
+                copiesEditable: Bool = true) {
         self.credential = credential
         self.issuerName = issuerName
         self.issuerIdentifier = issuerIdentifier
@@ -25,6 +27,7 @@ public struct OfferedCredentialRow: View {
         self.enabled = enabled
         self.allowsSelection = allowsSelection
         self.largeArt = largeArt && !allowsSelection
+        self.copiesEditable = copiesEditable
     }
 
     public var body: some View {
@@ -42,10 +45,12 @@ public struct OfferedCredentialRow: View {
                         Text(String(format: String(localized: "Copies: %d", bundle: .module), copies.wrappedValue))
                             .font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("issuance-copies-\(credential.configurationID)")
-                        WalletCountControl(value: copies, range: 1...limit, enabled: enabled,
-                            decreaseLabel: String(format: String(localized: "Fewer copies of %@", bundle: .module), CredentialCardSummary.offered(from: credential).title),
-                            increaseLabel: String(format: String(localized: "More copies of %@", bundle: .module), CredentialCardSummary.offered(from: credential).title),
-                            identifier: "issuance-copies-\(credential.configurationID)")
+                        if copiesEditable {
+                            WalletCountControl(value: copies, range: 1...limit, enabled: enabled,
+                                decreaseLabel: String(format: String(localized: "Fewer copies of %@", bundle: .module), CredentialCardSummary.offered(from: credential).title),
+                                increaseLabel: String(format: String(localized: "More copies of %@", bundle: .module), CredentialCardSummary.offered(from: credential).title),
+                                identifier: "issuance-copies-\(credential.configurationID)")
+                        }
                     }
                     .padding(.horizontal, 16)
                 }

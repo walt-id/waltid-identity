@@ -139,10 +139,38 @@ class WalletDemoOfferReviewTestScenarios {
             "Signing dismissed", signingApprovalRequired = true, remainingSigningTargets = listOf("pid"),
         )
         runOnIdle { state.value = WalletDemoOfferCreateUiState.Review(preview.copy(signingReview = failure)) }
-        onNodeWithText("pid × 3").assertIsDisplayed()
+        onNodeWithTag("issuance-details-pid").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithTag("issuance-copies-pid").performScrollToContent(this).assertTextEquals("Copies: 3")
+        onNodeWithTag("issuance-details-mdl").assertDoesNotExist()
+        onNodeWithTag("issuance-select-pid").assertDoesNotExist()
         onNodeWithTag("issuance-select-mdl").assertDoesNotExist()
+        onNodeWithTag("issuance-more-pid").assertDoesNotExist()
         onNodeWithTag(WalletUiTestTags.TxCodeInput).assertDoesNotExist()
         onNodeWithText("Approve signing").assertIsEnabled()
         assertEquals(1, accepted.size)
+    }
+
+    fun signingRetryKeepsTheSingleOfferCardAndInformation() = runComposeUiTest {
+        val preview = WalletDemoOfferPreview(
+            WalletDemoIssuerMetadata("https://issuer.example", null),
+            listOf(WalletDemoOfferedCredentialMetadata("pid", "dc+sd-jwt", null, null, null, emptyList())),
+            transactionCode = null,
+        )
+        val state = mutableStateOf(WalletDemoOfferCreateUiState.Review(preview))
+        setContent {
+            WalletDemoOfferCreateScreen(state.value, onAccept = { _, _ -> }, onDecline = {},
+                onDismiss = {}, onCancelAuthorization = {})
+        }
+        onNodeWithTag("issuance-large-art-pid").performScrollToContent(this).assertIsDisplayed()
+        runOnIdle {
+            val failure = WalletDemoIssuanceOutcome.Failed(
+                "Signing dismissed", signingApprovalRequired = true, remainingSigningTargets = listOf("pid"),
+            )
+            state.value = WalletDemoOfferCreateUiState.Review(preview.copy(signingReview = failure))
+        }
+        onNodeWithTag("issuance-large-art-pid").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Approve signing").assertIsEnabled()
+        onNodeWithTag("issuance-details-pid").performScrollToContent(this).performClick()
+        onNodeWithTag("issuance-credential-details").assertIsDisplayed()
     }
 }

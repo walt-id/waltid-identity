@@ -53,22 +53,18 @@ internal fun ReceiveTab(
             },
         ) {
             feedback?.invoke()
-            if (preview.awaitingSigning) {
-                SigningReviewContent(preview, state.issuanceCopyCounts)
-            } else {
-                OfferReviewSection(
-                    preview = preview,
-                    acceptEnabled = state.acceptOfferEnabled,
-                    reviewEnabled = state.offerReviewEnabled,
-                    txCode = requestDrafts.txCode,
-                    onTxCodeChange = onTxCodeChange,
-                    copies = state.issuanceCopyCounts,
-                    onCopiesChange = onCopiesChange,
-                    onAccept = onAcceptOffer,
-                    onDecline = onDeclineOffer,
-                    showActions = false,
-                )
-            }
+            OfferReviewSection(
+                preview = preview,
+                acceptEnabled = state.acceptOfferEnabled,
+                reviewEnabled = state.offerReviewEnabled,
+                txCode = requestDrafts.txCode,
+                onTxCodeChange = onTxCodeChange,
+                copies = state.issuanceCopyCounts,
+                onCopiesChange = onCopiesChange,
+                onAccept = onAcceptOffer,
+                onDecline = onDeclineOffer,
+                showActions = false,
+            )
         }
         return
     }

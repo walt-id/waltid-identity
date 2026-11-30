@@ -14,32 +14,46 @@ struct OfferReviewView: View {
     let onAccept: () -> Void
     let onDecline: () -> Void
     var showActions: Bool = true
+    var signingTargets: [IssuanceCredentialTarget] = []
+
+    private var awaitingSigning: Bool { !signingTargets.isEmpty }
+
+    private var visibleCredentials: [IssuanceCredentialPreview] {
+        guard awaitingSigning else { return preview.credentials }
+        return signingTargets.compactMap { target in
+            preview.credentials.first { $0.configurationID == target.configurationID }
+        }
+    }
 
     var body: some View {
+        let credentials = visibleCredentials
         VStack(alignment: .leading, spacing: 14) {
             IssuanceIssuerSection(issuer: preview.issuer)
 
-            if !preview.credentials.isEmpty {
-                WalletSection("Offered credentials", titleIdentifier: WalletAccessibilityID.offerCredentialsSection) {
+            if !credentials.isEmpty {
+                WalletSection(awaitingSigning ? "Credentials to sign" : "Offered credentials",
+                    titleIdentifier: WalletAccessibilityID.offerCredentialsSection) {
                     VStack(spacing: 0) {
-                        ForEach(preview.credentials, id: \.configurationID) { credential in
+                        ForEach(Array(credentials.enumerated()), id: \.offset) { index, credential in
                             OfferedCredentialRow(credential: credential,
                                 issuerName: preview.issuer.name ?? preview.issuer.identifier,
                                 issuerIdentifier: preview.issuer.identifier,
                                 copies: Binding(get: { copies[credential.configurationID] ?? 1 },
                                                 set: { onCopiesChange(credential.configurationID, $0) }),
                                 limit: preview.batchSize ?? 1, enabled: isReviewEnabled,
-                                allowsSelection: preview.credentials.count > 1, largeArt: preview.credentials.count == 1)
-                            if credential.configurationID != preview.credentials.last?.configurationID { Divider() }
+                                allowsSelection: !awaitingSigning && preview.credentials.count > 1,
+                                largeArt: preview.credentials.count == 1, copiesEditable: !awaitingSigning)
+                                .id(credential.configurationID)
+                            if index < credentials.count - 1 { Divider() }
                         }
                     }
                 }
-                if preview.credentials.count > 1 {
+                if !awaitingSigning && preview.credentials.count > 1 {
                     Text(selectionSummary).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
                 }
             }
 
-            if preview.grant == .authorizationCode {
+            if preview.grant == .authorizationCode && !awaitingSigning {
                 ReviewMetadataSection(
                     title: "Issuer sign-in",
                     titleAccessibilityIdentifier: WalletAccessibilityID.offerAuthorizationSection
@@ -50,7 +64,7 @@ struct OfferReviewView: View {
                 }
             }
 
-            if let requirement = preview.transactionCode {
+            if !awaitingSigning, let requirement = preview.transactionCode {
                 ReviewMetadataSection(
                     title: "Transaction code",
                     titleAccessibilityIdentifier: WalletAccessibilityID.offerTransactionCodeSection
@@ -90,7 +104,8 @@ struct OfferReviewView: View {
                     isAcceptEnabled: isAcceptEnabled,
                     isReviewEnabled: isReviewEnabled,
                     onAccept: onAccept,
-                    onDecline: onDecline
+                    onDecline: onDecline,
+                    awaitingSigning: awaitingSigning
                 )
             }
         }

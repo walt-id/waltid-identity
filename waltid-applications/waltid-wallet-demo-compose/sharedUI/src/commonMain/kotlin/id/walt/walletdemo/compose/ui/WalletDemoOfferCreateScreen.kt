@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import id.walt.walletdemo.compose.ui.components.SigningReviewContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -45,7 +44,8 @@ fun WalletDemoOfferCreateScreen(
     onRefresh: () -> Unit = {},
 ) {
     val preview = (state as? WalletDemoOfferCreateUiState.Review)?.preview
-    val choices = draft ?: remember(preview) { WalletDemoOfferDraft() }
+    val reviewedOffer = preview?.copy(signingReview = null)
+    val choices = draft ?: remember(reviewedOffer) { WalletDemoOfferDraft() }
     val txCode = choices.transactionCode
     val copies = choices.copies
     val dismissEnabled = when (state) {
@@ -81,7 +81,7 @@ fun WalletDemoOfferCreateScreen(
                         txCode.trim().ifBlank { null }?.takeIf { requirement != null }, copies,
                     )
                 }
-                WalletReviewNavigationHost(requestKey = offer.hashCode().toString(), offer = offer,
+                WalletReviewNavigationHost(requestKey = reviewedOffer.hashCode().toString(), offer = offer,
                     enabled = enabled, onClose = onDismiss.takeIf { enabled }, header = {
                         WalletScreenHeader(state.title) {
                             WalletHeaderButton(onClick = onDismiss, enabled = enabled) { WalletIcon(WalletSymbol.Decline, "Close request") }
@@ -94,26 +94,22 @@ fun WalletDemoOfferCreateScreen(
                             OfferReviewActions(offer.requiresIssuerAuthentication, acceptEnabled, enabled, accept, onDecline, offer.awaitingSigning)
                         },
                     ) {
-                        if (offer.awaitingSigning) {
-                            SigningReviewContent(offer, copies)
-                        } else {
-                            OfferReviewSection(
-                                preview = offer,
-                                acceptEnabled = acceptEnabled,
-                                reviewEnabled = enabled,
-                                txCode = txCode,
-                                onTxCodeChange = { choices.transactionCode = requirement?.normalizeInput(it) ?: it },
-                                copies = copies,
-                                onCopiesChange = { id, count ->
-                                    if (enabled && offer.offeredCredentials.any { it.configurationId == id }) {
-                                        choices.copies = copies + (id to count.coerceIn(0, (offer.batchSize ?: 1).coerceAtLeast(1)))
-                                    }
-                                },
-                                onAccept = accept,
-                                onDecline = onDecline,
-                                showActions = false,
-                            )
-                        }
+                        OfferReviewSection(
+                            preview = offer,
+                            acceptEnabled = acceptEnabled,
+                            reviewEnabled = enabled,
+                            txCode = txCode,
+                            onTxCodeChange = { choices.transactionCode = requirement?.normalizeInput(it) ?: it },
+                            copies = copies,
+                            onCopiesChange = { id, count ->
+                                if (enabled && offer.offeredCredentials.any { it.configurationId == id }) {
+                                    choices.copies = copies + (id to count.coerceIn(0, (offer.batchSize ?: 1).coerceAtLeast(1)))
+                                }
+                            },
+                            onAccept = accept,
+                            onDecline = onDecline,
+                            showActions = false,
+                        )
                     }
                 }
             }
