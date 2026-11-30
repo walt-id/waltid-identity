@@ -654,10 +654,6 @@ class WalletIssuanceSessionService(
                     return WalletIssuanceOutcome.Deferred(record.sessionId, emptyList(),
                         listOf(WalletDeferredCredential(record.public.copy(intervalSeconds = seconds))))
                 }
-                // Claim before contacting the issuer. A lost response must never become an automatic repoll.
-                val claimed = record.copy(claimed = true)
-                retainDeferred(claimed, preserveOnFailure = false)
-                record = claimed
                 val deferredPayload = buildJsonObject { put("transaction_id", request.transactionId) }
                 // Reuse the metadata resolved when the session started. A fresh fetch would drop the
                 // original Accept-Language and can change the negotiated encryption profile.
@@ -673,7 +669,13 @@ class WalletIssuanceSessionService(
                 } catch (error: Exception) {
                     throw IssuanceStageException(WalletIssuanceErrorCode.PROTOCOL, error)
                 }
-                val response = httpClient.pollDeferredCredential(request, preparedRequest)
+                val response = httpClient.pollDeferredCredential(request, preparedRequest) {
+                    // A dismissed local proof leaves the original continuation available. Claim the first POST.
+                    currentCoroutineContext().ensureActive()
+                    val claimed = record.copy(claimed = true)
+                    retainDeferred(claimed, preserveOnFailure = false)
+                    record = claimed
+                }
                 ensureContinuationOwned(record.persistedSnapshot)
                 val updatedRequest = request.copy(dpopNonce = response.dpopNonce)
                 record = record.copy(content = DeferredContent.Remote(updatedRequest))
@@ -795,6 +797,7 @@ class WalletIssuanceSessionService(
     }
 
     private suspend fun retainInterruptedDeferred(record: DeferredRecord) {
+        if (!record.claimed && record.content is DeferredContent.Remote) return
         // A returned/throwing local write is finished. Keep the prepared response for replay with the
         // same IDs. A lost remote response remains claimed because its issuer side effect is unknown.
         val retained = if (record.claimed && record.content is DeferredContent.Received)

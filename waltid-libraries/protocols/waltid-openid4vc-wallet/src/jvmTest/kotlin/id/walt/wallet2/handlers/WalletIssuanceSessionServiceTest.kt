@@ -27,6 +27,9 @@ import id.walt.crypto2.algorithms.EcdsaSignatureEncoding
 import id.walt.crypto2.algorithms.SignatureAlgorithm
 import id.walt.crypto2.keys.EcCurve
 import id.walt.crypto2.keys.EncodedKey
+import id.walt.crypto2.keys.KeyUseAuthorizationException
+import id.walt.crypto2.keys.KeyUseAuthorizationFailure
+import id.walt.crypto2.keys.Signer
 import id.walt.crypto2.keys.Key as Crypto2Key
 import id.walt.crypto2.keys.KeyId
 import id.walt.crypto2.keys.KeySpec
@@ -1455,6 +1458,74 @@ class WalletIssuanceSessionServiceTest {
                 service.resumeDeferred(deferred.credentials.single().id)
             ).error.code,
         )
+    }
+
+    @Test
+    fun deferredApprovalCanResumeOnlyUntilTheCollectionRequestWasSent() = runTest {
+        for (loseResponse in listOf(false, true)) {
+            val holder = crypto2SigningKey("deferred-holder")
+            var dismiss = false
+            val protectedKey = object : Crypto2Key by holder {
+                override val capabilities = holder.capabilities.copy(signer = Signer { data, algorithm ->
+                    if (dismiss) throw KeyUseAuthorizationException(KeyUseAuthorizationFailure.AuthorizationNotCompleted, "Dismissed")
+                    requireNotNull(holder.capabilities.signer).sign(data, algorithm)
+                })
+            }
+            val keys = InMemoryKeyStore().apply { addCrypto2Key(protectedKey) }
+            val credentials = RecordingCredentialStore()
+            val records = RecordingSessionStore()
+            val credential = mdocCredential(holder)
+            var time = Clock.System.now()
+            var tokens = 0
+            var issued = 0
+            var polls = 0
+            val http = client { request ->
+                when (request.url.toString()) {
+                    ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false).replace(
+                        "\"format\":\"jwt_vc_json\"", "\"format\":\"mso_mdoc\",\"doctype\":\"$MDOC_DOCTYPE\""))
+                    AS_METADATA -> jsonResponse(authorizationServerMetadata(dpop = true, authorizationCode = false))
+                    TOKEN_ENDPOINT -> { tokens++; jsonResponse("""{"access_token":"access","token_type":"DPoP"}""") }
+                    CREDENTIAL_ENDPOINT -> { issued++; jsonResponse("""{"transaction_id":"one","interval":1}""", HttpStatusCode.Accepted) }
+                    DEFERRED_ENDPOINT -> {
+                        polls++
+                        assertNotNull(request.headers["DPoP"])
+                        if (loseResponse) throw IOException("Response lost")
+                        jsonResponse("""{"credentials":[{"credential":"$credential"}]}""")
+                    }
+                    else -> error("Unexpected request")
+                }
+            }
+            fun open() = WalletIssuanceSessionService(
+                Wallet("deferred-approval", keyStores = listOf(keys), credentialStores = listOf(credentials)),
+                sessionStore = records, httpClient = http, now = { time })
+            val first = open()
+            val session = first.start(preAuthorizedRequest().copy(keyId = holder.id.value))
+            val id = assertIs<WalletIssuanceOutcome.Deferred>(first.continuePreAuthorized(session.id)).credentials.single().id
+            time += 1.seconds
+            dismiss = true
+            for (runtime in listOf(first, open())) {
+                val failed = assertIs<WalletIssuanceOutcome.Failed>(runtime.resumeDeferred(id))
+                assertEquals(WalletIssuanceErrorCode.CRYPTO, failed.error.code)
+                assertEquals(id, failed.deferredCredentials.single().id)
+                assertFalse(failed.error.canRetryOffer)
+            }
+            assertEquals(0, polls)
+            assertTrue(credentials.credentials.isEmpty())
+            dismiss = false
+            val approved = open().resumeDeferred(id)
+            if (loseResponse) {
+                for (outcome in listOf(approved, open().resumeDeferred(id))) {
+                    assertEquals(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN, assertIs<WalletIssuanceOutcome.Failed>(outcome).error.code)
+                }
+                assertTrue(credentials.credentials.isEmpty())
+            } else {
+                assertEquals(credentials.credentials.single().id, assertIs<WalletIssuanceOutcome.Stored>(approved).credentialIds.single())
+                assertTrue(open().listDeferredCredentials().isEmpty())
+            }
+            assertEquals(1, polls)
+            assertEquals(1, issued)
+            assertEquals(1, tokens)
+        }
     }
 
     @Test
