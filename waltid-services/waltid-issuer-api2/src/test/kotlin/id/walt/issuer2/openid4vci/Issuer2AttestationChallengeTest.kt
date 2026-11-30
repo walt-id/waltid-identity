@@ -44,6 +44,7 @@ import id.walt.openid4vci.proofs.CredentialNonceValidationResult
 import id.walt.openid4vci.pkce.Pkce
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
+import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.repository.preauthorized.InMemoryPreAuthorizedCodeRepository
@@ -75,10 +76,35 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 class Issuer2AttestationChallengeTest {
     @AfterEach
     fun clear() = clearIssuer2TestEnvironment()
+
+    @Test
+    fun `token endpoint applies the configured code lifetime and rejects records without issuance time`() = testApplication {
+        val fixture = fixture(enabled = false, codeLifetimeSeconds = 15)
+        val client = install(fixture)
+        suspend fun exchange(code: String) = client.token(fixture, Parameters.build {
+            append("grant_type", "authorization_code")
+            append("client_id", "wallet")
+            append("redirect_uri", REDIRECT)
+            append("code", code)
+        }, null)
+
+        for (age in listOf(16.seconds, null)) {
+            val code = fixture.authorizationCode()
+            val record = assertIs<DefaultAuthorizationCodeRecord>(fixture.codes.consume(code))
+            val issuedAt = assertNotNull(record.issuedAt)
+            assertEquals(15.seconds, record.expiresAt - issuedAt)
+            fixture.codes.save(record.copy(issuedAt = age?.let { issuedAt - it }))
+            val response = exchange(code)
+            assertEquals(HttpStatusCode.BadRequest, response.status)
+            assertEquals("invalid_grant", response.body<JsonObject>().string("error"))
+        }
+        exchange(fixture.authorizationCode()).assertToken()
+    }
 
     @Test
     fun `PKCE token exchange is enforced by the provider through HTTP`() = testApplication {
@@ -443,6 +469,7 @@ class Issuer2AttestationChallengeTest {
         tokenKey: JWKKey? = null,
         storedKey: String? = null,
         requirePkce: Boolean = false,
+        codeLifetimeSeconds: Long = 60,
     ): Fixture {
         val resolvedTokenKey = tokenKey ?: JWKKey.generate(KeyType.secp256r1)
         val material = createIssuer2ClientAttestationTestMaterial()
@@ -452,6 +479,7 @@ class Issuer2AttestationChallengeTest {
             ciTokenKey = KeySerialization.serializeKey(resolvedTokenKey),
             ciTokenStoredKey = storedKey,
             requirePkce = requirePkce,
+            authorizationCodeLifetimeSeconds = codeLifetimeSeconds,
             clientAuthenticationConfig = auth.copy(supportedMethods = auth.supportedMethods +
                     if (anonymous) listOf(ClientAuthenticationMethodConfig.PreAuthAnonymous) else emptyList()),
         ), resolvedTokenKey, material, generateIssuer2WalletInstanceKey())

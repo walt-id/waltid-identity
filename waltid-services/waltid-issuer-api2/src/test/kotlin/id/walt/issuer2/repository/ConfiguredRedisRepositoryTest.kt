@@ -226,6 +226,7 @@ class ConfiguredRedisRepositoryTest {
     )
 
     private fun testAuthorizationCode(suffix: String) = DefaultAuthorizationCodeRecord(
+        issuedAt = kotlin.time.Clock.System.now(),
         pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
         code = "redis-auth-code-$suffix",
         clientId = "wallet-client",
