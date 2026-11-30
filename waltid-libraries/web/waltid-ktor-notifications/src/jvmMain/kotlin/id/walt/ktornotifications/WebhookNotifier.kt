@@ -24,16 +24,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.encodeToString
 import java.nio.file.Path
 import java.security.MessageDigest
@@ -155,8 +151,8 @@ internal class WebhookDeliveryQueue(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     private val wakeUp = Channel<Unit>(Channel.CONFLATED)
-    private val processingMutex = Mutex()
-    private val deliveryPermits = Semaphore(maxConcurrentDeliveries)
+    private val claimMutex = Mutex()
+    private val activeDeliveryIds = mutableSetOf<String>()
     private val enqueueSequence = AtomicLong(clock() * 1_000)
     private var worker: Job? = null
 
@@ -169,17 +165,13 @@ internal class WebhookDeliveryQueue(
         if (worker?.isActive == true) return
         worker = scope.launch {
             while (isActive) {
-                val claimed = try {
-                    processDue()
+                try {
+                    dispatchDue(this, maxConcurrentDeliveries)
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {
                     log.error(ex) { "Webhook delivery worker failed; pending deliveries remain in the outbox" }
-                    0
                 }
-                // A full claim means more work may already be due. Poll again immediately so a backlog
-                // drains at the concurrency limit instead of one batch per poll interval.
-                if (claimed >= maxConcurrentDeliveries) continue
                 kotlinx.coroutines.withTimeoutOrNull(pollIntervalMilliseconds) { wakeUp.receive() }
             }
         }
@@ -229,23 +221,40 @@ internal class WebhookDeliveryQueue(
         return delivery.deliveryId
     }
 
-    suspend fun processDue(limit: Int = 100): Int = processingMutex.withLock {
+    suspend fun processDue(limit: Int = 100): Int = coroutineScope {
+        dispatchDue(this, limit)
+    }
+
+    private suspend fun dispatchDue(dispatchScope: CoroutineScope, limit: Int): Int = claimMutex.withLock {
+        // The claim mutex serializes additions. Completed children may free slots during the claim.
+        val excluded = synchronized(activeDeliveryIds) { activeDeliveryIds.toSet() }
+        val freeSlots = minOf(limit, maxConcurrentDeliveries - excluded.size)
+        if (freeSlots == 0) return@withLock 0
+
         val now = clock()
-        // Claim only work that this process can start immediately. Reserving a large backlog behind the
-        // local semaphore could let leases expire before their HTTP requests begin.
-        val claims = store.claimDue(
-            nowEpochMilliseconds = now,
-            leaseUntilEpochMilliseconds = now + DELIVERY_LEASE_MILLISECONDS,
-            limit = minOf(limit, maxConcurrentDeliveries),
-        )
-        coroutineScope {
-            claims.map { claim ->
-                async {
-                    deliveryPermits.withPermit {
-                        store.dispatch(claim) { process(claim) }
+        val leaseUntil = now + DELIVERY_LEASE_MILLISECONDS
+        val claims = when {
+            excluded.isEmpty() -> store.claimDue(now, leaseUntil, freeSlots)
+            store is WebhookDeliveryStoreWithExclusions -> store.claimDue(now, leaseUntil, freeSlots, excluded)
+            else -> return@withLock 0
+        }
+        for (claim in claims) {
+            val deliveryId = claim.delivery.deliveryId
+            synchronized(activeDeliveryIds) { check(activeDeliveryIds.add(deliveryId)) }
+            dispatchScope.launch {
+                try {
+                    store.dispatch(claim) { process(claim) }
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    log.error(ex) {
+                        "Webhook delivery worker could not process claim (deliveryId=$deliveryId)"
                     }
                 }
-            }.awaitAll()
+            }.invokeOnCompletion {
+                synchronized(activeDeliveryIds) { activeDeliveryIds.remove(deliveryId) }
+                wakeUp.trySend(Unit)
+            }
         }
         claims.size
     }
