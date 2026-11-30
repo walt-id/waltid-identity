@@ -78,6 +78,7 @@ data class OAuth2ProviderConfig(
     val credentialEndpointHandlers: CredentialEndpointHandlers,
     val credentialResponseEncryptor: CredentialResponseEncryptor = Crypto2JweCredentialResponseEncryptor,
     val pkceServiceConfig: PkceServiceConfig = PkceServiceConfig(),
+    val authorizationCodeConfig: AuthorizationCodeConfig = AuthorizationCodeConfig(),
 )
 
 data class PushedAuthorizationConfig(
