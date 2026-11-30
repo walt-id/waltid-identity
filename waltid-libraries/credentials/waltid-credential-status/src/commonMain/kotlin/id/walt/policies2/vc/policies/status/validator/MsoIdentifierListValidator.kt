@@ -49,7 +49,7 @@ class MsoIdentifierListValidator(
         credential: MdocsCredential,
         signerAuthorizer: StatusListSignerAuthorizer? = null,
         suppliedContent: StatusListContent? = null,
-        at: Instant = Clock.System.now(),
+        at: Instant? = null,
     ): Result<EvaluatedCredentialStatus> = runStatusCheck {
         val profile = StatusProtocol.ISO_MSO_IDENTIFIER_LIST
         val content = suppliedContent ?: fetcher.fetch(entry.uri, profile).getOrThrow()
@@ -63,9 +63,10 @@ class MsoIdentifierListValidator(
             fail(CheckFailure.Reason.UNSUPPORTED_PROOF)
         if ((protected[CborInteger(1)] as? CborInteger)?.longOrNull !in setOf(-7L, -35L, -36L, -8L))
             fail(CheckFailure.Reason.UNSUPPORTED_PROOF)
-        val verified = authenticateStatusList(signatureVerifier, content, credential, entry, signerAuthorizer, at, profile)
+        val evaluatedAt = at ?: Clock.System.now()
+        val verified = authenticateStatusList(signatureVerifier, content, credential, entry, signerAuthorizer, evaluatedAt, profile)
         val payload = verified.payload as? ByteArray ?: fail(CheckFailure.Reason.INVALID_LIST)
-        IetfStatusListTokenClaims.validate(payload, entry.uri, at)
+        IetfStatusListTokenClaims.validate(payload, entry.uri, evaluatedAt)
         val claims = coseCompliantCbor.decodeFromByteArray(CborElement.serializer(), payload) as? CborMap
             ?: fail(CheckFailure.Reason.INVALID_LIST)
         if (claims[CborInteger(65533)] != null) fail(CheckFailure.Reason.INVALID_LIST)
@@ -78,6 +79,6 @@ class MsoIdentifierListValidator(
                 fail(CheckFailure.Reason.INVALID_LIST)
         }
         val listed = identifiers.keys.any { (it as CborByteString).toByteArray().contentEquals(entry.identifier.toByteArray()) }
-        EvaluatedCredentialStatus(if (listed) 1u else 0u, certificateDeadline(verified.signer.certificateChain, at))
+        EvaluatedCredentialStatus(if (listed) 1u else 0u, certificateDeadline(verified.signer.certificateChain, evaluatedAt))
     }
 }
