@@ -4,7 +4,6 @@ import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.waltid.openid4vp.wallet.response.ResponseEncryption
 import kotlin.experimental.ExperimentalObjCName
 import kotlin.native.ObjCName
-import kotlinx.serialization.ExperimentalSerializationApi
 
 /**
  * Localized display metadata normalized from issuer, credential, or verifier protocol metadata.
@@ -77,7 +76,6 @@ public sealed interface PresentationResponseEncryption {
     ) : PresentationResponseEncryption
 }
 
-@OptIn(ExperimentalSerializationApi::class)
 internal fun ClientMetadata.toVerifierMetadata(
     preferredLocales: List<String>,
 ): VerifierMetadata {

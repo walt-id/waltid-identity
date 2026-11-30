@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile.swiftinterop
 
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
@@ -7,7 +5,6 @@ import id.walt.crypto2.keys.KeyUseAuthorizationReuseEnforcement
 import id.walt.crypto2.keys.KeyUseAuthorizationReuseTimeoutValidation
 import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.crypto2.keys.KeyUseAuthorizationUnsupportedReason
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 /**

@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile
 
 import android.content.Intent
@@ -29,7 +27,6 @@ import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import java.util.UUID
 import kotlinx.coroutines.*
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test

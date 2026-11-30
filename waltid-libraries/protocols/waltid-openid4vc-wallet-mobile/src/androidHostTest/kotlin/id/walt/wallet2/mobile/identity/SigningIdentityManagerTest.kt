@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile.identity
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
@@ -29,7 +27,6 @@ import id.walt.wallet2.persistence.stores.SqlDelightKeyStore
 import kotlin.test.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.ExperimentalSerializationApi
 
 class SigningIdentityManagerTest {
     @Test fun `unavailable provider reason survives alongside a usable recovery route`() = runTest {
