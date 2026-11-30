@@ -166,6 +166,7 @@ private struct ResponseProtectionDetails: View {
                 .font(.caption.weight(.semibold))
             MetadataDetailList(items: items)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(WalletAccessibilityID.presentationResponseProtectionSection)
     }
 }
