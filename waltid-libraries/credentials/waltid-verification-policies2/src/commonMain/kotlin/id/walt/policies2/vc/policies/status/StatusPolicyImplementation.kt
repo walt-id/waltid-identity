@@ -39,6 +39,7 @@ import kotlinx.serialization.serializer
 
 object StatusPolicyImplementation {
     private val httpClient = HttpClient {
+        followRedirects = false
         installPrivateNetworkGuard()
         install(ContentNegotiation) {
             json(Json { ignoreUnknownKeys = true })
