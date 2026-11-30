@@ -35,7 +35,8 @@ cache hits. String and array purposes are matched against the reference. The exp
 
 The explicit `credential-status` policy also supports legacy
 [RevocationList2020](https://w3c-ccg.github.io/vc-status-rl-2020/) with implicit
-revocation purpose, `revocationListIndex` and `revocationListCredential`. It accepts the profile's
+revocation purpose, `revocationListIndex` and `revocationListCredential`. Previously issued credentials with `statusListIndex` / `statusListCredential` aliases remain readable;
+conflicting original and alias fields are rejected. It accepts the profile's
 ZLIB/Base64 encoding and the GZIP/URL-alphabet encoding in the published example. This does not
 add RevocationList2020 to wallet discovery or automatic verifier profile selection.
 
@@ -49,7 +50,7 @@ credential policies retain their own results; an explicit configuration without 
 policy does not gain one implicitly.
 
 Policy retrieval rejects redirects and requires HTTPS. Development HTTP fixtures are allowed only
-on literal loopback hosts when the existing `network-fetch-guard` configuration explicitly enables
+on loopback addresses and reserved `.localhost` names when the existing `network-fetch-guard` configuration explicitly enables
 `allowLoopback`. Remote HTTP remains rejected. Wire responses and expanded lists are bounded by
 `CredentialStatusLimits`; decompression stops before exceeding the expanded-byte limit.
 
