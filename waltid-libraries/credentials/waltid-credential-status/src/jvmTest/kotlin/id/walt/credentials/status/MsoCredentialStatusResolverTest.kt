@@ -31,6 +31,19 @@ import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.mdoc.objects.document.Document
 import id.walt.mdoc.objects.mso.Status
 import id.walt.mdoc.objects.mso.UniformResourceIdentifier
+import id.walt.policies2.vc.policies.status.CredentialFetcher
+import id.walt.policies2.vc.policies.status.bit.BitValueReaderFactory
+import id.walt.policies2.vc.policies.status.content.CwtParser
+import id.walt.policies2.vc.policies.status.entry.MDocEntryExtractor
+import id.walt.policies2.vc.policies.status.expansion.TokenStatusListExpansionAlgorithm
+import id.walt.policies2.vc.policies.status.model.IETFEntry
+import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
+import id.walt.policies2.vc.policies.status.reader.IETFCwtStatusValueReader
+import id.walt.policies2.vc.policies.status.reader.format.CwtFormatMatcher
+import id.walt.policies2.vc.policies.status.signature.StatusListSignatureVerifier
+import id.walt.policies2.vc.policies.status.validator.IETFStatusValidator
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
 import id.walt.policies2.vc.policies.status.model.IETFStatusContent
 import id.walt.statuslist.codec.TokenStatusListCodec
 import id.walt.statuslist.model.IndexedStatus
@@ -94,14 +107,14 @@ class MsoCredentialStatusResolverTest {
                 coseCompliantCbor.encodeToByteArray(Document(docType = docType, issuerSigned = issuerSigned))),
         )
         suspend fun token(bits: Int = 1, exp: Long? = (at + 1.hours).epochSeconds,
-            protectedChain: Boolean = true, certificate: X509Certificate = statusSigner): ByteArray =
+            protectedChain: Boolean = true, certificate: X509Certificate = statusSigner, value: UInt = 1u): ByteArray =
             CoseSign1.createAndSign(
                 protectedHeaders = CoseHeaders(algorithm = Cose.Algorithm.ES256,
                     type = CoseContentType.AsString("application/statuslist+cwt"),
                     x5chain = listOf(certificate.cose()).takeIf { protectedChain }),
                 unprotectedHeaders = CoseHeaders(x5chain = listOf(certificate.cose()).takeUnless { protectedChain }),
                 payload = coseCompliantCbor.encodeToByteArray(Token(uri, exp, at.epochSeconds,
-                    IETFStatusContent(bits, TokenStatusListCodec.encode(listOf(IndexedStatus(0, 1u)), bits, 16)))),
+                    IETFStatusContent(bits, TokenStatusListCodec.encode(listOf(IndexedStatus(0, value)), bits, 16)))),
                 signer = statusKey.toCoseSigner(Cose.Algorithm.ES256),
             ).toTagged()
         var body = token()
@@ -114,6 +127,13 @@ class MsoCredentialStatusResolverTest {
                 append(HttpHeaders.ContentType, "application/statuslist+cwt")
             }) }
         }))
+        val policyValidator = IETFStatusValidator(
+            CredentialFetcher(client), BitValueReaderFactory(), TokenStatusListExpansionAlgorithm(),
+            IETFCwtStatusValueReader(CwtFormatMatcher(), CwtParser()),
+            signatureVerifier = StatusListSignatureVerifier(),
+        )
+        val policyEntry = Json.decodeFromJsonElement<IETFEntry>(requireNotNull(MDocEntryExtractor().extract(credential)))
+        val attribute = IETFStatusPolicyAttribute(value = 0u)
         val resolver = CredentialStatusResolver(client, backgroundScope, { at })
         try {
             assertIs<Check.NotChecked>(assertIs<CredentialStatusEntry.Mso>(resolver.discover(credential).entries.single()).check)
@@ -124,12 +144,20 @@ class MsoCredentialStatusResolverTest {
             assertEquals(StatusMeaning.REVOKED, entry.meaning)
             val deadline = assertNotNull(observed.validUntil)
             assertTrue(deadline <= statusSigner.data.validity.notAfter)
+            body = token(value = 0u)
+            val clearPolicy = policyValidator.validate(policyEntry, attribute, credential, null)
+            assertTrue(clearPolicy.isSuccess, clearPolicy.exceptionOrNull()?.message)
+            body = token(value = 1u)
+            val revokedPolicy = policyValidator.validate(policyEntry, attribute, credential, null)
+            assertTrue(revokedPolicy.isFailure)
+            assertTrue(revokedPolicy.exceptionOrNull()?.message.orEmpty().contains("got 1"))
             for ((candidate, expected) in listOf(
                 token(protectedChain = false) to CheckFailure.Reason.INVALID_SIGNATURE,
                 token(exp = null) to CheckFailure.Reason.INVALID_VALIDITY,
                 token(bits = 2) to CheckFailure.Reason.INVALID_LIST,
             )) {
                 body = candidate
+                assertTrue(policyValidator.validate(policyEntry, attribute, credential, null).isFailure)
                 val failure = resolver.resolve(credential, force = true).metadata.entries.single().failure
                 assertEquals(expected, failure)
             }
@@ -141,6 +169,7 @@ class MsoCredentialStatusResolverTest {
                 subjectDn = "CN=Foreign status signer"; subjectPublicKey(statusKey)
             }
             body = token(certificate = foreignStatus)
+            assertTrue(policyValidator.validate(policyEntry, attribute, credential, null).isFailure)
             assertEquals(CheckFailure.Reason.UNAUTHORIZED_SIGNER,
                 resolver.resolve(credential, force = true).metadata.entries.single().failure)
         } finally { resolver.close(); client.close() }
