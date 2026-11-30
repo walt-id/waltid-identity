@@ -48,6 +48,17 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
         attribute.requireAllowed(evaluated.value)
     } })
 
+    /** Evaluate at retrieval time when the caller has not supplied an explicit verification time. */
+    suspend fun evaluate(
+        entry: M,
+        attribute: T,
+        referencedCredential: DigitalCredential?,
+        signerAuthorizer: StatusListSignerAuthorizer?,
+        suppliedContent: StatusListContent? = null,
+        profile: StatusProtocol? = null,
+    ): Result<EvaluatedCredentialStatus> = evaluateWithClock(entry, attribute, referencedCredential,
+        signerAuthorizer, suppliedContent, profile, Clock.System::now)
+
     /** Authenticated interpretation, independent of the verifier's allowed-value policy. */
     suspend fun evaluate(
         entry: M,
