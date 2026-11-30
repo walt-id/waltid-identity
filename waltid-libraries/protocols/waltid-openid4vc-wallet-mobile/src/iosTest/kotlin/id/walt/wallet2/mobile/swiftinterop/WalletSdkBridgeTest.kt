@@ -69,7 +69,6 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -336,7 +335,6 @@ class WalletSdkBridgeTest {
     }
 
     @Test
-    @OptIn(ExperimentalSerializationApi::class)
     fun factoryMapsSwiftFriendlyConfigurationToWalletConfiguration() = runTest {
         var capturedConfig: WalletConfiguration? = null
         val factory = WalletSdkBridgeFactory.forOperationsFactory { config ->

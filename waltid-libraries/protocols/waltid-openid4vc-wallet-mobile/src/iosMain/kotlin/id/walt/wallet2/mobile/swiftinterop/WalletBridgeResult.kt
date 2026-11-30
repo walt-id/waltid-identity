@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile.swiftinterop
 
 import id.walt.crypto2.keys.KeyUseAuthorizationException
@@ -15,7 +13,6 @@ import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.waltid.openid4vp.wallet.UnsafePresentationErrorResponseException
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 /**

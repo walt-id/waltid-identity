@@ -7,10 +7,8 @@ import id.walt.wallet2.mobile.presentation.toVerifierMetadata
 import id.waltid.openid4vp.wallet.response.ResponseEncryption
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlinx.serialization.ExperimentalSerializationApi
 
 class WalletMetadataModelsTest {
-    @OptIn(ExperimentalSerializationApi::class)
     @Test
     fun verifierMetadataUsesPreferredLocalizedValuesConsistently() {
         val result = ClientMetadata(

@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile.proximity
 
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -77,6 +75,7 @@ import kotlinx.serialization.cbor.CborElement
 import kotlinx.serialization.json.JsonObject
 import org.kotlincrypto.hash.sha2.SHA256
 
+@OptIn(ExperimentalSerializationApi::class)
 internal class ProximityRequestProcessor(
     private val wallet: Wallet,
     configuration: ProximityConfiguration,
