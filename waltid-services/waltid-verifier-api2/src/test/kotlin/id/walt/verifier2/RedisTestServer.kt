@@ -59,15 +59,18 @@ object RedisTestServer {
     /** One shared pool for tests that need only one replica. */
     val sharedStorePool: JedisPooled by lazy { storePool() }
 
-    private fun pool(user: String): JedisPooled {
+    /** The `persistence` settings that connect as the store user, as `persistence.conf` would give them. */
+    fun storePersistence(): PersistenceConfiguration = persistence(STORE_USER)
+
+    private fun pool(user: String): JedisPooled = connectRedisPool(persistence(user))
+
+    private fun persistence(user: String): PersistenceConfiguration {
         users
-        return connectRedisPool(
-            PersistenceConfiguration(
-                type = "redis",
-                nodes = listOf(PersistenceNode(host, port)),
-                user = user,
-                password = password,
-            )
+        return PersistenceConfiguration(
+            type = "redis",
+            nodes = listOf(PersistenceNode(host, port)),
+            user = user,
+            password = password,
         )
     }
 

@@ -11,6 +11,7 @@ import id.walt.policies2.vc.policies.PolicyExecutionContext
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.fetchBinaryFile
 import id.walt.commons.persistence.ConfiguredPersistence
+import id.walt.commons.persistence.PersistenceConfiguration
 import id.walt.commons.web.WebException
 import id.walt.commons.web.plugins.httpJson
 import id.walt.crypto.utils.Base64Utils.encodeToBase64
@@ -116,20 +117,24 @@ object Verifier2Service {
      * that tests and embedded use need no config file.
      *
      * With the `persistence` feature on and its type `redis`, sessions go to Redis instead, so that replicas share
-     * them. See [sessionRepositoryFor].
+     * them. With the `session-encryption` feature on too, each value is encrypted. See [sessionRepositoryFor].
      */
     val defaultSessionRepository: VerificationSessionRepository by lazy {
+        configuredSessionRepository(ConfiguredPersistence.configuration)
+    }
+
+    /** What [defaultSessionRepository] builds from [persistence] and the loaded features. A test can call it with its own Redis. */
+    internal fun configuredSessionRepository(persistence: PersistenceConfiguration): VerificationSessionRepository =
         sessionRepositoryFor(
-            ConfiguredPersistence.configuration,
+            persistence,
             // Absent configuration is normal for tests and embedded use, and means the documented defaults.
             try {
                 ConfigManager.getConfig<OSSVerifier2ServiceConfig>()
             } catch (_: IllegalArgumentException) {
                 null
             },
-            VerificationSessionValueCodec.Identity,
+            configuredSessionValueCodec(),
         )
-    }
 
     /**
      * Update data for this session and send session update notifications

@@ -38,18 +38,25 @@ private val storageJson = Json {
  * Picks the session store from the `persistence` feature, so that replicas share sessions when it names Redis.
  *
  * `memory`, which is also what a disabled feature reports, keeps the bounded in-memory store. The Redis store
- * writes each value through [codec]. [codec] has no default, so that a caller chooses how values are stored and
- * cannot leave a codec out by accident.
+ * writes each value through [codec], which [configuredSessionValueCodec] takes from the `session-encryption` feature.
+ * [codec] has no default, so a caller that omits it fails to compile and cannot store plaintext by accident.
  */
 fun sessionRepositoryFor(
     persistence: PersistenceConfiguration,
     config: OSSVerifier2ServiceConfig?,
     codec: VerificationSessionValueCodec,
 ): VerificationSessionRepository = when (persistence.type) {
-    "memory" -> inMemorySessionRepositoryFor(config)
+    "memory" -> {
+        // The in-memory store serialises nothing, so an operator who asked for encryption would get none.
+        require(codec === VerificationSessionValueCodec.Identity) {
+            "The session-encryption feature needs persistence type \"redis\". The in-memory store writes no value to encrypt."
+        }
+        inMemorySessionRepositoryFor(config)
+    }
 
     "redis" -> RedisVerificationSessionRepository(connectRedisPool(persistence), codec).also {
-        log.info { "Verification sessions are stored in Redis under $VERIFICATION_SESSION_KEY_PREFIX" }
+        val encoding = if (codec === VerificationSessionValueCodec.Identity) "not encrypted" else "encrypted: $codec"
+        log.info { "Verification sessions are stored in Redis under $VERIFICATION_SESSION_KEY_PREFIX, $encoding" }
     }
     // JedisCluster refuses transactions, and a WATCH must run on the node that owns the key.
     "redis-cluster" -> throw IllegalArgumentException(
@@ -98,8 +105,8 @@ class RedisVerificationSessionRepository internal constructor(
     }
 
     override suspend fun get(sessionId: String): VerificationSessionSnapshot? = redisCall(sessionId) {
-        // One HMGET, so that a concurrent write cannot pair this version with another version's value. A codec
-        // may bind each value to its version, and such a pair would then not decode.
+        // One HMGET, so that a concurrent write cannot pair this version with another version's value. The AES-GCM
+        // codec binds each value to its version, so such a pair would not decrypt.
         val (version, stored) = redis.hmget(key(sessionId), VERSION_FIELD, SESSION_FIELD)
         when {
             version == null && stored == null -> null

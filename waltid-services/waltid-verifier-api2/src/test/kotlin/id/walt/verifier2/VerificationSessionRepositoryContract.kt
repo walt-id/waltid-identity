@@ -269,6 +269,20 @@ class RedisVerificationSessionRepositoryContractTest : VerificationSessionReposi
     }
 }
 
+/** The same contract with each value encrypted, under the store's ACL user. */
+@Tag("redis")
+class EncryptedRedisVerificationSessionRepositoryContractTest : VerificationSessionRepositoryContract() {
+    override val repository: VerificationSessionRepository = RedisVerificationSessionRepository(
+        RedisTestServer.sharedStorePool,
+        AesGcmSessionValueCodec(SessionEncryptionKey.parse("7c".repeat(32))),
+    )
+
+    @AfterTest
+    fun deleteSessions() {
+        RedisTestServer.admin().use { admin -> sessionIds.forEach { admin.del(RedisTestServer.key(it)) } }
+    }
+}
+
 internal fun verificationSession(id: String) = Verification2Session(
     id = id,
     setup = CrossDeviceFlowSetup(

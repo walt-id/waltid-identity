@@ -21,7 +21,9 @@ import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier2.OSSVerifier2FeatureCatalog
 import id.walt.verifier2.OSSVerifier2ServiceConfig
 import id.walt.verifier2.RedisTestServer
+import id.walt.verifier2.AesGcmSessionValueCodec
 import id.walt.verifier2.RedisVerificationSessionRepository
+import id.walt.verifier2.SessionEncryptionKey
 import id.walt.verifier2.VerificationSessionValueCodec
 import id.walt.verifier2.Verifier2Service
 import id.walt.verifier2.configurePlugins
@@ -40,6 +42,7 @@ import io.ktor.server.routing.routing
 import org.junit.jupiter.api.Tag
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -48,6 +51,9 @@ import kotlin.test.assertTrue
  *
  * With an encrypted response, the session read back carries no `crypto2EphemeralDecryptionKey`, which is
  * `@Transient`. The verifier must decrypt with `ephemeralDecryptionKey` instead.
+ *
+ * With an encrypted store, Redis holds neither the session id nor the presented claim, and the plain store is the
+ * control that shows the claim reaches the stored session.
  */
 @Tag("redis")
 class RedisSessionStoreSdJwtVcIntegrationTest {
@@ -92,13 +98,22 @@ class RedisSessionStoreSdJwtVcIntegrationTest {
     @Test
     fun `an encrypted presentation succeeds with its session stored in Redis`() = presentThroughRedis(encryptedResponse = true)
 
+    @Test
+    fun `an encrypted presentation succeeds with its session encrypted in Redis`() = presentThroughRedis(
+        encryptedResponse = true,
+        codec = AesGcmSessionValueCodec(SessionEncryptionKey.parse("8d".repeat(32))),
+    )
+
     /** The holder's `given_name`, as the stored session's JSON holds it. */
     private val presentedClaim = "\"John\""
 
-    private fun presentThroughRedis(encryptedResponse: Boolean) {
+    private fun presentThroughRedis(
+        encryptedResponse: Boolean,
+        codec: VerificationSessionValueCodec = VerificationSessionValueCodec.Identity,
+    ) {
         val host = "127.0.0.1"
         RedisTestServer.storePool().use { pool ->
-            val repository = RedisVerificationSessionRepository(pool, VerificationSessionValueCodec.Identity)
+            val repository = RedisVerificationSessionRepository(pool, codec)
             E2ETest(host, 0, true).testBlock(
                 features = listOf(OSSVerifier2FeatureCatalog),
                 preload = {
@@ -178,8 +193,17 @@ class RedisSessionStoreSdJwtVcIntegrationTest {
                     it.hget(RedisTestServer.key(created.sessionId).encodeToByteArray(), "session".encodeToByteArray())
                 }.toString(Charsets.ISO_8859_1)
 
-                test("The stored session holds the presented claim") {
-                    assertTrue(presentedClaim in stored)
+                if (codec === VerificationSessionValueCodec.Identity) {
+                    test("The plain stored session holds the presented claim") {
+                        assertTrue(presentedClaim in stored)
+                    }
+                } else {
+                    test("The encrypted stored session holds no presented claim") {
+                        assertFalse(presentedClaim in stored)
+                    }
+                    test("The encrypted stored session does not hold its id") {
+                        assertFalse(created.sessionId in stored)
+                    }
                 }
 
                 RedisTestServer.admin().use { it.del(RedisTestServer.key(created.sessionId)) }

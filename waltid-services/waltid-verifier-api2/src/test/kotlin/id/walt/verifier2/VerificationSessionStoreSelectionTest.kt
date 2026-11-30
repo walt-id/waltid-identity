@@ -45,6 +45,13 @@ class VerificationSessionStoreSelectionTest {
     }
 
     @Test
+    fun `the in-memory store with an encrypting codec fails at startup`() {
+        assertFailsWith<IllegalArgumentException> {
+            sessionRepositoryFor(PersistenceConfiguration(), null, AesGcmSessionValueCodec(SessionEncryptionKey.parse("9e".repeat(32))))
+        }
+    }
+
+    @Test
     fun `an unknown persistence type fails at startup`() {
         assertFailsWith<IllegalArgumentException> { sessionRepositoryFor(persistence("mongodb"), null, VerificationSessionValueCodec.Identity) }
     }

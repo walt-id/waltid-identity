@@ -295,8 +295,9 @@ Limits:
   `expiration_date` can keep a session longer still.
 - Use the `noeviction` memory policy, because an eviction policy can drop a session in the middle of a
   flow. A full Redis then refuses new sessions with HTTP 503.
-- Values are stored unencrypted. A session holds the response-decryption private key, webhook credentials
-  and the presented credentials. So restrict who can read `verifier2_*` keys and the Redis backups.
+- Without [session encryption](#session-encryption), values are stored unencrypted. A session holds the
+  response-decryption private key, webhook credentials and the presented credentials. So restrict who can
+  read `verifier2_*` keys and the Redis backups.
 - `PersistenceConfiguration` has no TLS option, so the connection to Redis is plain TCP.
 - A replica ignores a session field that it does not know, so replicas of different versions can share
   sessions during a rolling update. A replica that writes such a session back drops the unknown field.
@@ -307,6 +308,53 @@ their Redis, so they need Docker. `-PskipVerifier2RedisTests=true` leaves them o
 ```bash
 ./gradlew :waltid-services:waltid-verifier-api2:redisTest
 ```
+
+### Session encryption
+
+A session holds the per-session decryption key and the presented credentials. To encrypt each stored
+session, enable the `session-encryption` feature beside `persistence`, and set `session-encryption.conf`:
+
+```hocon
+encryptionKey = "<64 hex characters>"          # 32 bytes. Encrypts new values, and decrypts.
+encryptionKeyFallbacks = "<hex>,<hex>"         # optional. Decrypt-only keys from before a rotation.
+```
+
+Write both values as quoted HOCON strings. An unquoted list of fallback keys is a HOCON syntax error, and
+the parser's error, which the service logs, quotes a key.
+
+Each value is AES-256-GCM: a random 12-byte nonce, the ciphertext and a 16-byte tag. The additional
+authenticated data is the session id's UTF-8 bytes, then the version as 8 big-endian bytes, so a value
+copied to another session or version does not decrypt. The `version` field stays plaintext.
+
+- A missing or malformed key stops the service at startup. So does the feature with persistence type `memory`.
+- A value that does not decrypt reads as a corrupted session (HTTP 500). The verifier never reads it as
+  plaintext.
+
+So a session stored before you enable the feature fails until it expires, which for a used session can be
+years. No endpoint removes it: `DELETE /verification-session/{id}` and its PII purge both read the session
+first. Delete its `verifier2_sessions:<session id>` key in Redis instead. Before you enable the feature on a
+Redis that holds sessions, delete the `verifier2_sessions:*` keys. During that rollout, old and new replicas
+cannot read each other's values.
+
+To rotate a key with no failed read, roll out three times:
+
+1. Add the new key to `encryptionKeyFallbacks`, and roll out. Every replica can then read values under both keys.
+2. Make the new key `encryptionKey`, move the old key to `encryptionKeyFallbacks`, and roll out.
+3. Remove the old key after the longest session TTL, and roll out. The wait starts when the rollout of step 2
+   ends, because an old replica writes under the old key until it stops.
+
+A deployer that changes `encryptionKey` and `encryptionKeyFallbacks` in one step has a window during its
+rollout in which old replicas cannot read the values that new replicas write.
+
+The longest TTL is the retention of a used session (see [Session storage](#session-storage)). A request's
+`retention_date` or `expiration_date` can lie further out, so keep the old key until the latest date that
+your requests set. A non-finite `sessionRetention` stores a used session with no TTL, so no wait makes it
+safe to remove the old key.
+
+A rotation does not re-encrypt stored values. A value moves to the new key only when its session is written
+again, and nothing writes a finished session again. So rotation does not answer a leaked key: anyone with
+that key and a copy of Redis can still decrypt what it encrypted. After a leak, delete the sessions written
+under the leaked key, then remove the key.
 
 ## Related projects
 
