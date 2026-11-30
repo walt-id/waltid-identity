@@ -13,6 +13,7 @@ import id.walt.wallet2.mobile.credentials.WalletCredential
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCPreview
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCRequest
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCSubmission
+import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationResult
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialCapabilities
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialResponse
 import id.walt.wallet2.mobile.identity.*
@@ -45,6 +46,9 @@ internal interface WalletSdkBridgeOperations {
     ): ProximitySession = error("Proximity presentation is not implemented by this test bridge")
 
     val signingIdentity: SigningIdentityManager get() = error("Identity lifecycle is not supplied by this test double")
+    suspend fun refreshDigitalCredentialRegistration(): CredentialRegistrationResult =
+        error("Digital Credentials are not implemented by this test bridge")
+
     fun digitalCredentialCapabilities(): DigitalCredentialCapabilities =
         error("Digital Credentials are not implemented by this test bridge")
 

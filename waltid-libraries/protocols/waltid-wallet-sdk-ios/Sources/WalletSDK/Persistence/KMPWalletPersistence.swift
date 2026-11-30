@@ -105,7 +105,8 @@ private extension StoredCredential {
             format: format,
             label: label,
             addedAt: addedAt.map(formatWalletISO8601Date),
-            metadataJson: metadataJSON
+            metadataJson: metadataJSON,
+            holderKeyBindingJson: holderKeyBindingJSON
         )
     }
 }
@@ -118,7 +119,8 @@ private extension WalletBridgeStoredCredential {
             format: format,
             label: label,
             addedAt: addedAt.flatMap(parseWalletISO8601Date),
-            metadataJSON: metadataJson
+            metadataJSON: metadataJson,
+            holderKeyBindingJSON: holderKeyBindingJson
         )
     }
 }

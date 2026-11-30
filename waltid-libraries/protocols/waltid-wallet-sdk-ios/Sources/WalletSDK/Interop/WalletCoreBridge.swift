@@ -46,6 +46,7 @@ protocol WalletCoreBridge: Sendable {
     func startProximityPresentation(
         configuration: ProximityConfiguration
     ) async throws -> any ProximitySessionBridge
+    func refreshDigitalCredentialRegistration() async throws -> CredentialRegistrationResult
     func digitalCredentialCapabilities() -> DigitalCredentialCapabilities
     func previewAnnexCPresentation(
         parsedRequest: AnnexCParsedRequest,
@@ -168,6 +169,8 @@ struct UnavailableWalletCoreBridge: WalletCoreBridge {
     ) async throws -> any ProximitySessionBridge {
         throw unavailableError()
     }
+    func refreshDigitalCredentialRegistration() async throws -> CredentialRegistrationResult { throw unavailableError() }
+
     func digitalCredentialCapabilities() -> DigitalCredentialCapabilities {
         DigitalCredentialCapabilities(
             platform: "unavailable",
