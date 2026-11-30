@@ -871,7 +871,8 @@ class WalletTest {
                 throw diskError
             }
         }
-        val wallet = Wallet("local-failure", InMemoryPolicyAwareWalletKeyStore(), InMemoryDidStore(), store)
+        val registry = RecordingMetadataRegistry()
+        val wallet = Wallet("local-failure", InMemoryPolicyAwareWalletKeyStore(), InMemoryDidStore(), store, credentialRegistry = registry)
         val read = assertFailsWith<CredentialStoreAccessException> { wallet.credentials() }
         assertSame(diskError, read.cause)
         assertEquals(WalletFailure.storage, WalletFailure.classify(read))
@@ -879,6 +880,10 @@ class WalletTest {
         assertEquals(WalletFailure.storage, WalletFailure.classify(
             assertFailsWith<CredentialStoreAccessException> { wallet.credentialReads() },
         ))
+        val refresh = assertFailsWith<CredentialStoreAccessException> { wallet.refreshDigitalCredentialRegistration() }
+        assertSame(diskError, refresh.cause)
+        assertEquals(WalletFailure.storage, WalletFailure.classify(refresh))
+        assertTrue(registry.replacements.isEmpty())
 
         val cancelled = CancellationException("cancelled read")
         readFailure = cancelled

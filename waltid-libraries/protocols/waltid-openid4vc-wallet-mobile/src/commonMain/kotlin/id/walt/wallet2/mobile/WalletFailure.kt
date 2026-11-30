@@ -28,21 +28,37 @@ public enum class WalletFailure(
     /** Display-safe fallback, independent of protocol bodies and provider exception messages. */
     public val userMessage: String,
 ) {
+    /** The request, argument or local review handle is invalid. */
     invalidInput("The wallet request is invalid or has expired."),
+    /** Request validation failed and the wallet could not report the protocol error safely. */
     presentationValidation("The request is invalid and the wallet cannot safely report it to the verifier."),
+    /** Access to local wallet records failed. Read the inventory before repeating a write. */
     storage("Wallet storage is unavailable."),
+    /** A conflicting wallet or operation still owns the store. */
     storageInUse("Wallet storage is in use. Finish the active operation or close other wallets before trying again."),
+    /** The operation was cancelled. Suspend callers propagate their coroutine cancellation. */
     cancelled("The wallet operation was cancelled."),
+    /** A protected key operation requires attention from the holder or key provider. */
     authorization("The wallet key could not be authorized."),
+    /** The wallet could not prepare or accept the reviewed payment. */
     paymentConsent("Payment authorization could not be completed."),
+    /** No more specific category describes the failure. */
     internalFailure("The wallet operation could not be completed."),
+    /** The selected credential’s status changed after review. Obtain fresh approval. */
     credentialStatusReviewChanged("Credential status changed. Review it again before sharing."),
+    /** The selection or holder changed after review. Obtain fresh approval. */
     presentationReviewChanged("The presentation changed. Review it again before sharing."),
+    /** The transport deadline expired while waiting for a response. */
     timeout("The wallet service did not respond in time."),
+    /** A transport read or connection failed. */
     network("The wallet service could not be reached."),
+    /** The peer returned an unsuccessful HTTP response. */
     remoteResponse("The remote service returned an error."),
+    /** A cryptographic operation failed. */
     crypto("The requested cryptographic operation failed."),
+    /** The issuance claim is active or its outcome is unknown. Check the original transaction. */
     issuanceOutcomeUncertain("Issuance is already in progress or its outcome is unknown. Check its status."),
+    /** The verifier may have received the submission. Reconcile before sharing again. */
     deliveryUncertain("Delivery could not be confirmed. Check the verifier transaction before sharing again.");
 
     /** Classifies thrown errors. Returned issuance receipts carry their own recovery state. */

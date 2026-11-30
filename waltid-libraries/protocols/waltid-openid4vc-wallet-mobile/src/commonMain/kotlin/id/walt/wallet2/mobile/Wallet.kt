@@ -1,6 +1,5 @@
 package id.walt.wallet2.mobile
 
-import id.walt.crypto2.keys.KeyUseAuthorizationException
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.mdoc.proximity.mobile.BleProximityTransportFactory
@@ -96,7 +95,6 @@ import id.walt.wallet2.mobile.proximity.ProximityConfiguration
 import id.walt.wallet2.mobile.proximity.ProximityCoordinator
 import id.walt.wallet2.mobile.proximity.ProximitySession
 import id.walt.wallet2.mobile.proximity.snapshot
-import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import id.walt.wallet2.persistence.keys.PolicyAwareWalletKeyStore
 import id.walt.wallet2.status.CredentialStatusRefreshMode
 import id.walt.wallet2.status.CredentialStatusRefreshResult
@@ -112,7 +110,6 @@ import id.waltid.openid4vp.wallet.DcApiWallet
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2
 import io.ktor.client.HttpClient
 import io.ktor.http.Url
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -137,7 +134,7 @@ public class Wallet internal constructor(
     walletId: String,
     private val keyStore: PolicyAwareWalletKeyStore,
     private val didStore: WalletDidStore,
-    private val credentialStore: WalletCredentialStore,
+    credentialStore: WalletCredentialStore,
     private val issuanceSessionStore: WalletIssuanceSessionStore? = null,
     private val runKeyUseAuthorizationPreflight: suspend (WalletKeyType, KeyUseAuthorizationPolicy) -> KeyUseAuthorizationSupport =
         { _, _ -> error("This Wallet does not support key-use authorization preflight") },
@@ -298,7 +295,7 @@ public class Wallet internal constructor(
      * @return Credential entries, including display JSON, ordered by the underlying credential store.
      */
     public suspend fun credentials(): List<WalletCredential> = lifecycle.use {
-        accessCredentialStore { credentialStore.listCredentials().map { it.toWalletCredential() }.toList() }
+        localCredentialStore.listCredentials().map { it.toWalletCredential() }.toList()
     }
 
     /** Reads credentials with typed, local status metadata without rebuilding them for status updates. */
@@ -395,7 +392,7 @@ public class Wallet internal constructor(
      * the credential, regardless of whether the platform registry could be updated afterwards.
      */
     public suspend fun deleteCredential(credentialId: String): Boolean = lifecycle.use {
-        val removed = accessCredentialStore { credentialStore.removeCredential(credentialId) }
+        val removed = localCredentialStore.removeCredential(credentialId)
         wallet.notifyCredentialStatusInventoryChanged()
         registration.afterMutation()
         return@use removed
@@ -708,7 +705,7 @@ public class Wallet internal constructor(
         proximityCoordinator.shutdown()
         WalletPresentationHandler.closeInstancePreviews(wallet)
         keyStore.listKeys().toList().forEach { key -> keyStore.removeKey(key.keyId) }
-        credentialStore.listCredentials().toList().forEach { credential -> credentialStore.removeCredential(credential.id) }
+        localCredentialStore.listCredentials().toList().forEach { credential -> localCredentialStore.removeCredential(credential.id) }
         didStore.listDids().toList().forEach { did -> didStore.removeDid(did.did) }
         // Registry failures cannot prevent removal of the already cleared local database.
         registration.afterMutation()
@@ -729,11 +726,13 @@ public class Wallet internal constructor(
 
     private val issuanceSessionState = WalletIssuanceSessionState(walletId, issuanceSessionStore)
 
+    private val localCredentialStore = credentialStore.reportingAccessFailures()
+
     private val wallet = CoreWallet(
         id = walletId,
         keyStores = listOf(keyStore),
         didStore = didStore,
-        credentialStores = listOf(credentialStore),
+        credentialStores = listOf(localCredentialStore),
     ).attachReceiptTrust(receiptTrust).attachIssuanceSessionState(issuanceSessionState).also { created ->
         if (managedCredentialStatus) created.configureCredentialStatusService {
             WalletCredentialStatusService.managed(it, ::managedCredentialStatusTrustPolicy)
@@ -809,17 +808,4 @@ public class Wallet internal constructor(
         onEvent(walletEvent)
     }
 
-}
-
-internal class CredentialStoreAccessException(cause: Exception) :
-    Exception("Could not access the wallet credential store.", cause)
-
-private inline fun <T> accessCredentialStore(block: () -> T): T = try {
-    block()
-} catch (failure: Exception) {
-    when (failure) {
-        is CancellationException, is WalletPersistenceException, is WalletStorageInUseException,
-        is KeyUseAuthorizationException -> throw failure
-        else -> throw CredentialStoreAccessException(failure)
-    }
 }
