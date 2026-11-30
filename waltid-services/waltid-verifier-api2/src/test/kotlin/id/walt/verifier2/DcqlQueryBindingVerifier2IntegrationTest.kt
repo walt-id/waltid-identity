@@ -1,5 +1,6 @@
 package id.walt.verifier2
 
+import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.testing.E2ETest
 import id.walt.credentials.formats.DigitalCredential
@@ -87,28 +88,36 @@ class DcqlQueryBindingVerifier2IntegrationTest {
 
     @Test
     fun `default status policy fetches the list and rejects revoked credentials`() {
-        for (value in listOf(0, 1)) {
-            var statusToken = ""
-            val fetches = AtomicInteger()
-            runPresentation(sdJwtQuery(), expectAccepted = value == 0, expectStatusRejected = value != 0,
-                statusToken = { fetches.incrementAndGet(); statusToken }) { bootstrapUrl ->
-                val uri = ConfigManager.getConfig<OSSVerifier2ServiceConfig>().urlPrefix!!.substringBefore("/verification-session") + "/test-status-list"
-                val credential = issueSdJwtVcForHolder(holderDid) { issuerKey, issuerDid ->
-                    val now = Clock.System.now().epochSeconds
-                    val payload = buildJsonObject {
-                        put("iss", issuerDid); put("sub", uri); put("iat", now); put("exp", now + 3600)
-                        putJsonObject("status_list") {
-                            put("bits", 1)
-                            put("lst", TokenStatusListCodec.encode(ByteArray(16_384).also { it[0] = value.toByte() }))
+        val previous = PrivateNetworkGuardSettings.allowLoopback
+        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+        try {
+            PrivateNetworkGuardSettings.allowLoopback = true
+            for (value in listOf(0, 1)) {
+                var statusToken = ""
+                val fetches = AtomicInteger()
+                runPresentation(sdJwtQuery(), expectAccepted = value == 0, expectStatusRejected = value != 0,
+                    statusToken = { fetches.incrementAndGet(); statusToken }) { bootstrapUrl ->
+                    val uri = ConfigManager.getConfig<OSSVerifier2ServiceConfig>().urlPrefix!!.substringBefore("/verification-session") + "/test-status-list"
+                    val credential = issueSdJwtVcForHolder(holderDid) { issuerKey, issuerDid ->
+                        val now = Clock.System.now().epochSeconds
+                        val payload = buildJsonObject {
+                            put("iss", issuerDid); put("sub", uri); put("iat", now); put("exp", now + 3600)
+                            putJsonObject("status_list") {
+                                put("bits", 1)
+                                put("lst", TokenStatusListCodec.encode(ByteArray(16_384).also { it[0] = value.toByte() }))
+                            }
                         }
+                        statusToken = CompactJws.sign(payload.toString().encodeToByteArray(), issuerKey, JwsAlgorithm.EDDSA,
+                            buildJsonObject { put("typ", "statuslist+jwt"); put("kid", issuerDid) })
+                        buildJsonObject { putJsonObject("status_list") { put("idx", 0); put("uri", uri) } }
                     }
-                    statusToken = CompactJws.sign(payload.toString().encodeToByteArray(), issuerKey, JwsAlgorithm.EDDSA,
-                        buildJsonObject { put("typ", "statuslist+jwt"); put("kid", issuerDid) })
-                    buildJsonObject { putJsonObject("status_list") { put("idx", 0); put("uri", uri) } }
+                    presentSdJwt(bootstrapUrl, sdJwtQuery(), credential)
                 }
-                presentSdJwt(bootstrapUrl, sdJwtQuery(), credential)
+                assertTrue(fetches.get() > 0)
             }
-            assertTrue(fetches.get() > 0)
+        } finally {
+            if (explicit) PrivateNetworkGuardSettings.allowLoopback = previous
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
         }
     }
 
