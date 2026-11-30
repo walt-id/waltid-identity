@@ -3,6 +3,9 @@ package id.walt.wallet2.mobile.swiftinterop
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.signatures.sdjwt.SelectivelyDisclosableVerifiableCredential
+import id.walt.wallet2.data.HolderKeyBinding
+import id.walt.wallet2.data.HolderKeyBindingErrorCode
+import id.walt.wallet2.data.HolderKeyBindingException
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
@@ -71,6 +74,7 @@ public interface WalletBridgeDatabaseEncryptionKeyProvider {
  * @property label Optional user-facing credential label.
  * @property addedAt Optional ISO-8601 timestamp for when the credential was added.
  * @property metadataJson Optional arbitrary metadata as a JSON string.
+ * @property holderKeyBindingJson Versioned SDK binding to the signing key. Persist and return it verbatim.
  */
 public data class WalletBridgeStoredCredential(
     public val id: String,
@@ -79,6 +83,7 @@ public data class WalletBridgeStoredCredential(
     public val label: String? = null,
     public val addedAt: String? = null,
     public val metadataJson: String? = null,
+    public val holderKeyBindingJson: String? = null,
 )
 
 /** Identifies the live host storage behind a Swift credential or DID store adapter. */
@@ -213,6 +218,17 @@ private class BridgeDidStore(
         bridgeStore.removeDid(did)
 }
 
+private val bindingJson = Json { ignoreUnknownKeys = true }
+
+private fun WalletBridgeStoredCredential.readHolderKeyBinding(): HolderKeyBinding? = holderKeyBindingJson?.let {
+    try {
+        bindingJson.decodeFromString(HolderKeyBinding.serializer(), it)
+    } catch (failure: IllegalArgumentException) {
+        throw HolderKeyBindingException(HolderKeyBindingErrorCode.BINDING_INVALID, id,
+            "Credential '$id' has an invalid persisted holder-key binding", failure)
+    }
+}
+
 private suspend fun WalletBridgeStoredCredential.toStoredCredential(): StoredCredential {
     val (_, credential) = CredentialParser.detectAndParse(serializedCredential)
     return StoredCredential(
@@ -220,6 +236,7 @@ private suspend fun WalletBridgeStoredCredential.toStoredCredential(): StoredCre
         credential = credential,
         label = label,
         addedAt = addedAt?.let(Instant::parse),
+        holderKeyBinding = readHolderKeyBinding(),
         metadata = metadataJson?.let { Json.decodeFromString(JsonObject.serializer(), it) },
     )
 }
@@ -230,6 +247,7 @@ private fun StoredCredential.toBridgeStoredCredential() = WalletBridgeStoredCred
     format = credential.format,
     label = label,
     addedAt = addedAt?.toString(),
+    holderKeyBindingJson = holderKeyBinding?.let { Json.encodeToString(HolderKeyBinding.serializer(), it) },
     metadataJson = metadata?.let { Json.encodeToString(JsonObject.serializer(), it) },
 )
 
