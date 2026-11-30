@@ -968,7 +968,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
               "iss": "https://issuer.example",
               "iat": 1736899200,
               "exp": 1894699800,
-              "vct": "eu.europa.ec.eudi.pid.1",
+              "vct": "urn:eudi:pid:1",
               "vct#integrity": "sha256-test",
               "_sd_alg": "sha-256",
               "cnf": {
@@ -981,11 +981,16 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
               },
               "given_name": "Alice",
               "family_name": "Tester",
+              "birth_given_name": "Alex",
+              "birth_family_name": "Meyer",
               "birthdate": "1990-01-01",
               "place_of_birth": {
                 "locality": "Berlin",
                 "country": "DE"
               },
+              "address": {"country": "AT", "locality": "Vienna"},
+              "date_of_issuance": "2025-01-15",
+              "date_of_expiry": "2030-01-15",
               "resident_country": "AT",
               "resident_state": "Vienna",
               "document_number": "A01234567"
@@ -995,14 +1000,19 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
 
         let personal = try XCTUnwrap(details.groups.first { $0.title == "Personal details" })
         XCTAssertEqual(personal.items.first { $0.path.id == "given_name" }?.value, .text("Alice"))
+        XCTAssertEqual(personal.items.first { $0.path.id == "birth_given_name" }?.label, "Given name at birth")
+        XCTAssertEqual(personal.items.first { $0.path.id == "birth_family_name" }?.label, "Family name at birth")
         XCTAssertEqual(personal.items.first { $0.path.id == "birthdate" }?.label, "Date of birth")
         XCTAssertEqual(allHierarchyItems(personal.items).first { $0.path.id == "place_of_birth.locality" }?.label, "Locality")
 
         let address = try XCTUnwrap(details.groups.first { $0.title == "Address" })
+        XCTAssertEqual(allHierarchyItems(address.items).first { $0.path.id == "address.country" }?.label, "Country")
         XCTAssertEqual(address.items.first { $0.path.id == "resident_country" }?.label, "Resident country")
         XCTAssertEqual(address.items.first { $0.path.id == "resident_state" }?.value, .text("Vienna"))
 
         let credentialData = try XCTUnwrap(details.groups.first { $0.title == "Credential data" })
+        XCTAssertEqual(credentialData.items.first { $0.path.id == "date_of_issuance" }?.value, .text("2025-01-15"))
+        XCTAssertEqual(credentialData.items.first { $0.path.id == "date_of_expiry" }?.value, .text("2030-01-15"))
         XCTAssertEqual(credentialData.items.first { $0.path.id == "document_number" }?.label, "Document number")
 
         let technical = try XCTUnwrap(details.groups.first { $0.title == "Credential metadata" })
