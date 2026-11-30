@@ -14,10 +14,12 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -53,6 +55,33 @@ class WrappedJwtStatusTest {
         } finally {
             resolver.close()
             client.close()
+        }
+    }
+
+    @Test
+    fun legacyAliasesRemainReadableButConflictingSignedReferencesFail() = runTest {
+        val issuer = StatusTestIssuer.create()
+        val claims = JwtUtils.parseJwt(requireNotNull(issuer.w3cCredential().signed)).second
+        val vc = claims.getValue("vc").jsonObject
+        val original = JsonObject(mapOf(
+            "type" to JsonPrimitive("RevocationList2020Status"),
+            "revocationListIndex" to JsonPrimitive("0"),
+            "revocationListCredential" to JsonPrimitive(issuer.uri),
+        ))
+        suspend fun credential(reference: JsonObject) = CredentialParser.detectAndParse(issuer.sign(
+            JsonObject(claims + ("vc" to JsonObject(vc + ("credentialStatus" to reference)))),
+        )).second
+        val legacy = credential(original)
+        val aliases = credential(JsonObject(mapOf(
+            "type" to JsonPrimitive("RevocationList2020Status"),
+            "statusListIndex" to JsonPrimitive("0"),
+            "statusListCredential" to JsonPrimitive(issuer.uri),
+        )))
+        issuer.key.verifyJws(requireNotNull(aliases.signed)).getOrThrow()
+        assertEquals(W3CEntryExtractor().extract(legacy), W3CEntryExtractor().extract(aliases))
+        for ((name, value) in listOf("statusListIndex" to "1", "statusListCredential" to "https://status.example/other")) {
+            val conflict = credential(JsonObject(original + (name to JsonPrimitive(value))))
+            assertFailsWith<IllegalArgumentException> { W3CEntryExtractor().extract(conflict) }
         }
     }
 
