@@ -1,8 +1,5 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile.presentation
 
-import kotlinx.serialization.ExperimentalSerializationApi
 import id.walt.wallet2.mobile.internal.encodeJsonObject
 
 import id.walt.openid4vp.clientidprefix.prefixes.ClientId

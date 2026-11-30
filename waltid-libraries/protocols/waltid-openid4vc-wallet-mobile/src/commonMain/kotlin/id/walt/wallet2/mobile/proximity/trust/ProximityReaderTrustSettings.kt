@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile.proximity.trust
 
 import id.walt.certificate.x509.PemUtil
@@ -301,6 +299,7 @@ public object ProximityReaderTrustSettingsCodec {
         )
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     private suspend fun prepareBundleImport(
         sourceName: String,
         text: String,

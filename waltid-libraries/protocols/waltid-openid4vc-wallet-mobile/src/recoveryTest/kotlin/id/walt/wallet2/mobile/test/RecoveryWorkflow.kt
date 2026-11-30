@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile.test
 
 import app.cash.sqldelight.db.SqlDriver
@@ -25,7 +23,6 @@ import id.walt.wallet2.persistence.keys.PlatformManagedKeyRestoration
 import id.walt.wallet2.persistence.stores.SqlDelightKeyStore
 import kotlin.test.*
 import kotlin.uuid.Uuid
-import kotlinx.serialization.ExperimentalSerializationApi
 
 /** Shared Android/iOS qualification phases. Only public metadata may leave the application. */
 internal class RecoveryWorkflow(
