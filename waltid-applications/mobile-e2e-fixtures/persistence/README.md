@@ -2,7 +2,7 @@
 
 Use synthetic wallets on a disposable emulator or simulator. The Android release host uses system SQLite in credential-encrypted, app-private, no-backup storage. The Swift host uses system SQLite, complete file protection and backup exclusion. The standard consumers use the same application code and the SDK-managed SQLCipher database. The loopback issuer issues a fresh holder-bound PID and checks the issuer signature, original holder key, nonce, audience, disclosure hash and disclosed given name on presentation.
 
-Set `QA` to this directory's absolute path, `OUT` to a new output directory, and `ANDROID_SERIAL` to the disposable emulator. Use Python with the migration fixture's Cryptography and Pillow dependencies. Run Gradle commands from the Identity repository root.
+Set `QA` to this directory's absolute path, `OUT` to a new output directory, and `ANDROID_SERIAL` to the disposable emulator. The [migration fixture](../migration/README.md) uses Python 3.11 or newer with `cryptography` and `Pillow`. Run Gradle commands from the Identity repository root.
 
 The [qualification receipt](qualification.json) records the release inputs, downloaded dependencies, distributed and installed binaries, and completed scenarios.
 

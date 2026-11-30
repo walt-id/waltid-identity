@@ -7,13 +7,14 @@ import json
 import secrets
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from threading import RLock
 from urllib.parse import parse_qs, urlencode, urlsplit
 from http.server import HTTPServer
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "status"))
-from issuer import GRANT, FixtureError, Handler, Issuer, b64, encoded, unb64
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from status.issuer import GRANT, FixtureError, Handler, Issuer, b64, encoded, unb64
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
@@ -250,15 +251,21 @@ class MigrationHandler(Handler):
         super().dispatch(method)
 
 
+@contextmanager
+def migration_server(port, profiles, public_vector=None):
+    with HTTPServer(("127.0.0.1", port), MigrationHandler) as server:
+        server.control = False
+        server.fixture = MigrationIssuer(f"http://localhost:{server.server_port}", public_vector)
+        profiles.write_bytes(encoded(server.fixture.profiles()))
+        print(f"Migration fixture ready at {server.fixture.url}", flush=True)
+        yield server
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=18740)
     parser.add_argument("--profiles", required=True, type=Path, help="Output public trust profiles for QA builds")
     parser.add_argument("--public-vector", type=Path, help="Write a public synthetic Kotlin export for the iOS test bundles")
     options = parser.parse_args()
-    server = HTTPServer(("127.0.0.1", options.port), MigrationHandler)
-    server.control = False
-    server.fixture = MigrationIssuer(f"http://localhost:{server.server_port}", options.public_vector)
-    options.profiles.write_bytes(encoded(server.fixture.profiles()))
-    print(f"Migration fixture ready at {server.fixture.url}", flush=True)
-    server.serve_forever()
+    with migration_server(options.port, options.profiles, options.public_vector) as server:
+        server.serve_forever()
