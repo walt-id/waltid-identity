@@ -1,5 +1,6 @@
 package id.walt.issuer2.application.openid4vci
 
+import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.proofs.attestation.*
 import id.walt.crypto.keys.KeyManager
 import id.walt.crypto2.CryptoRuntime
@@ -158,6 +159,7 @@ data class OpenId4VciModule(
 
                     authorizationServerIssuer = config.openId4VciBaseUrl(),
                     pkceServiceConfig = pkceServiceConfig,
+                    authorizationCodeConfig = AuthorizationCodeConfig { config.authorizationCodeLifetimeSeconds },
                     authorizationRequestValidator = DefaultAuthorizationRequestValidator(),
                     authorizationEndpointHandlers = AuthorizationEndpointHandlers(),
                     tokenEndpointHandlers = TokenEndpointHandlers(),
