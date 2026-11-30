@@ -101,6 +101,8 @@ let wallet = try await Wallet(
 ```
 <!-- doc-snippet:end swift-combined-persistence -->
 
+Store the complete `StoredCredential` on every write, including the SDK-provided `holderKeyBindingJSON`. Return the binding verbatim on reads and listings so the wallet can verify the signing key after reopening. An older row with no binding may require reissuance before a holder-bound credential can be presented. Status observations for a custom Swift credential store last for the wallet session. Use the managed credential store for durable status snapshots.
+
 Call `try await wallet.deleteLocalData()` on an opened wallet to erase its managed signing keys, database files, sidecars and database key. The active credential and DID stores receive the corresponding removal requests. Close other wallets using the same storage and coordinate app and extension processes before erasure.
 Swift class and actor stores retain their identity across wallet opens. Close other wallets using custom Swift value-type stores before erasure, because the wallet cannot identify storage shared behind those values. Hosts coordinating separate store objects that access the same backing service must also coordinate erasure.
 

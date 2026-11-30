@@ -11,6 +11,7 @@ import id.walt.wallet2.mobile.credentials.WalletCredential
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCPreview
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCRequest
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCSubmission
+import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationResult
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialCapabilities
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialResponse
 import id.walt.wallet2.mobile.identity.*
@@ -342,6 +343,10 @@ public class WalletSdkBridge private constructor(
         configuration: ProximityConfiguration,
     ): WalletBridgeResult<ProximitySession> =
         walletBridgeCall { operations.startProximityPresentation(configuration) }
+
+    /** Rebuilds the desired registration from credentials verified under the current receipt policy. */
+    public suspend fun refreshDigitalCredentialRegistration(): WalletBridgeResult<CredentialRegistrationResult> =
+        walletBridgeCall { operations.refreshDigitalCredentialRegistration() }
 
     /** Returns the current iOS IdentityDocumentServices capability snapshot. */
     public fun digitalCredentialCapabilities(): DigitalCredentialCapabilities =

@@ -167,6 +167,8 @@ reset; plaintext-to-encrypted migration is not performed.
 ### System credential providers
 
 - ``DigitalCredentialCapabilities``
+- ``CredentialRegistrationResult``
+- ``Wallet/refreshDigitalCredentialRegistration()``
 - ``WalletCrossProcessAccess``
 - ``AnnexCPresentationPreview``
 - ``AnnexCSubmission``

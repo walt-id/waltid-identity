@@ -76,8 +76,7 @@ the credential.
 Managed encrypted persistence stores minimal last-known metadata, never signed lists or history.
 Matching signed credentials, references and managed trust configuration can retain unexpired
 freshness across reopen. Other observations are historical. Responses with `no-store` stay in the
-active session. Custom credential stores do not gain status
-durability automatically. Advanced signer/reference authorization and stable policy identities are
+active session. With a Swift custom credential store, status observations last for the active wallet session. Use managed credential storage when the app needs durable status snapshots. Advanced signer/reference authorization and stable policy identities are
 configured in the shared core; the Swift facade does not expose arbitrary policy callbacks.
 
 

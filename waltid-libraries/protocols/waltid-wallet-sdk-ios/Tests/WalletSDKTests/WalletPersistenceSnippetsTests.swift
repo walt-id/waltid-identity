@@ -2,6 +2,9 @@
 import Foundation
 import XCTest
 @testable import WalletSDK
+#if canImport(WalletCore) && os(iOS)
+import class WalletCore.WalletBridgeStoredCredential
+#endif
 
 final class WalletPersistenceSnippetsTests: XCTestCase {
     // The examples share an app wallet ID but demonstrate incompatible database-key owners.
@@ -11,6 +14,31 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
         addTeardownBlock { try await wallet.deleteLocalData() }
         #endif
     }
+
+    #if canImport(WalletCore) && os(iOS)
+    func testCustomSwiftStoreReturnsTheOpaqueHolderBindingThroughANewAdapter() async throws {
+        let persistence = WalletPersistence(credentialStore: AppCredentialStore())
+        let writer = try XCTUnwrap(persistence.toKMPPersistence().credentialStore)
+        let binding = #"{"schemaVersion":1,"keyReference":"fixture"}"#
+        try await writer.addCredential(entry: WalletBridgeStoredCredential(
+            id: "mdoc", serializedCredential: "fixture", format: "mso_mdoc", label: nil,
+            addedAt: nil, metadataJson: nil, holderKeyBindingJson: binding
+        ))
+        let reader = try XCTUnwrap(persistence.toKMPPersistence().credentialStore)
+        let row = try await reader.getCredential(id: "mdoc")
+        XCTAssertEqual(row?.holderKeyBindingJson, binding)
+        let rows = try await reader.listCredentials()
+        XCTAssertEqual(rows.first?.holderKeyBindingJson, binding)
+    }
+
+    func testRegistrationRetryReportsMissingAppGroup() async throws {
+        let wallet = try await Wallet(configuration: .init(walletID: "test-registry-retry"))
+        deleteAfterTest(wallet)
+        let result = try await wallet.refreshDigitalCredentialRegistration()
+        guard case let .unavailable(reason) = result else { return XCTFail("Expected unavailable registration") }
+        XCTAssertFalse(reason.isEmpty)
+    }
+    #endif
 
     func testProvidedDatabaseKeySnippetCompiles() async throws {
         // doc-snippet:start swift-provided-database-key

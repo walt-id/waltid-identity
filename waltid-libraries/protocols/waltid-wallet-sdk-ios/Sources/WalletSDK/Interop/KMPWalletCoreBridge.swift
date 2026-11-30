@@ -370,6 +370,20 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
         return KMPProximityPresentationSessionBridge(session: session, nfcHost: nfcHost)
     }
 
+    func refreshDigitalCredentialRegistration() async throws -> CredentialRegistrationResult {
+        let result = try await bridge.refreshDigitalCredentialRegistration()
+        switch try Self.successAnyValue(result, operation: "refresh digital credential registration") {
+        case let applied as WalletCore.CredentialRegistrationResultApplied:
+            return .applied(entryCount: Int(applied.entryCount))
+        case let saved as WalletCore.CredentialRegistrationResultProjectionSaved:
+            return .projectionSaved(entryCount: Int(saved.entryCount), unavailableReason: saved.reason)
+        case let unavailable as WalletCore.CredentialRegistrationResultUnavailable:
+            return .unavailable(reason: unavailable.reason)
+        default:
+            throw WalletError.internalFailure("Unrecognized credential registration result")
+        }
+    }
+
     func digitalCredentialCapabilities() -> DigitalCredentialCapabilities {
         bridge.digitalCredentialCapabilities().toSwiftCapabilities()
     }

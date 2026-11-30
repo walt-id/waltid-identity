@@ -13,6 +13,7 @@ import id.walt.wallet2.mobile.credentials.WalletCredential
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCPreview
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCRequest
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCSubmission
+import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationResult
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialCapabilities
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialResponse
 import id.walt.wallet2.mobile.identity.*
@@ -49,6 +50,9 @@ internal class DefaultWalletSdkBridgeOperations(
         configuration: ProximityConfiguration,
     ): ProximitySession = wallet.startProximityPresentation(configuration)
     override val signingIdentity: SigningIdentityManager get() = wallet.signingIdentity
+
+    override suspend fun refreshDigitalCredentialRegistration(): CredentialRegistrationResult =
+        wallet.refreshDigitalCredentialRegistration()
 
     override fun digitalCredentialCapabilities(): DigitalCredentialCapabilities =
         wallet.digitalCredentialCapabilities()
