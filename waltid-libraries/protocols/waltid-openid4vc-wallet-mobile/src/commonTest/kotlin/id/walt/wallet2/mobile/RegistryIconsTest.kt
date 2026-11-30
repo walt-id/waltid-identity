@@ -10,6 +10,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
@@ -22,7 +23,7 @@ class RegistryIconsTest {
     fun prefersCredentialBackgroundImageOverLogoAndPortrait() = runTest {
         val fetched = mutableListOf<String>()
         val background = solidColorPng(0x12107C)
-        val icon = RegistryIcons.resolveIconPng(
+        val icon = resolveIconPng(
             metadata = displayMetadata(
                 credentialBackgroundUri = "https://issuer.example/pid-bg.png",
                 credentialLogoUri = "https://issuer.example/pid.png",
@@ -31,7 +32,6 @@ class RegistryIconsTest {
             credentialData = buildJsonObject {
                 put("portrait", JsonPrimitive("not-an-image"))
             },
-            displayName = "PID",
             fetchHttps = { uri ->
                 fetched += uri
                 if (uri.endsWith("pid-bg.png")) background else ByteArray(0)
@@ -46,14 +46,13 @@ class RegistryIconsTest {
     fun fallsBackToCredentialLogoThenIssuerLogo() = runTest {
         val fetched = mutableListOf<String>()
         val logo = solidColorPng(0x00AA00)
-        val icon = RegistryIcons.resolveIconPng(
+        val icon = resolveIconPng(
             metadata = displayMetadata(
                 credentialBackgroundUri = "https://issuer.example/missing-bg.png",
                 credentialLogoUri = "https://issuer.example/pid.png",
                 issuerLogoUri = "https://issuer.example/issuer.png",
             ),
             credentialData = buildJsonObject {},
-            displayName = "PID",
             fetchHttps = { uri ->
                 fetched += uri
                 if (uri.endsWith("pid.png")) logo else null
@@ -73,13 +72,12 @@ class RegistryIconsTest {
     @Test
     fun usesPortraitClaimWhenDisplayArtIsMissing() = runTest {
         val portrait = solidColorPng(0xFF0000)
-        val icon = RegistryIcons.resolveIconPng(
+        val icon = resolveIconPng(
             metadata = null,
             credentialData = buildJsonObject {
                 put("vct", "https://credentials.example/pid")
                 put("portrait", JsonPrimitive(Base64.encode(portrait)))
             },
-            displayName = "PID",
             fetchHttps = { error("display URIs should not be fetched") },
         )
 
@@ -89,7 +87,7 @@ class RegistryIconsTest {
     @Test
     fun usesMdocPortraitNamespace() = runTest {
         val portrait = solidColorPng(0x0000FF)
-        val icon = RegistryIcons.resolveIconPng(
+        val icon = resolveIconPng(
             metadata = null,
             credentialData = buildJsonObject {
                 put(
@@ -104,7 +102,6 @@ class RegistryIconsTest {
                     },
                 )
             },
-            displayName = "Driving licence",
             fetchHttps = { error("display URIs should not be fetched") },
         )
 
@@ -113,10 +110,9 @@ class RegistryIconsTest {
 
     @Test
     fun constructsColorSwatchWhenNoArtExists() = runTest {
-        val icon = RegistryIcons.resolveIconPng(
+        val icon = resolveIconPng(
             metadata = displayMetadata(backgroundColor = "#12107c"),
             credentialData = buildJsonObject { put("given_name", "Ada") },
-            displayName = "Personal ID",
             fetchHttps = { error("no remote art should be fetched") },
         )
 
@@ -140,17 +136,22 @@ class RegistryIconsTest {
     @Test
     fun rejectsOversizedBase64PortraitBeforeDecoding() = runTest {
         val oversized = "A".repeat(MaxRegistryIconBase64Chars + 4)
-        val icon = RegistryIcons.resolveIconPng(
+        val icon = resolveIconPng(
             metadata = null,
             credentialData = buildJsonObject {
                 put("portrait", JsonPrimitive(oversized))
             },
-            displayName = "PID",
             fetchHttps = { error("no remote art should be fetched") },
         )
 
         assertContentEquals(solidColorPng(RegistryIcons.DefaultCardBlueRgb), icon)
     }
+
+    private suspend fun resolveIconPng(
+        metadata: JsonObject?,
+        credentialData: JsonObject,
+        fetchHttps: suspend (String) -> ByteArray?,
+    ) = RegistryIcons.resolveIconPng(RegistryIcons.extractCardArt(metadata, credentialData), fetchHttps)
 
     private fun displayMetadata(
         credentialBackgroundUri: String? = null,
