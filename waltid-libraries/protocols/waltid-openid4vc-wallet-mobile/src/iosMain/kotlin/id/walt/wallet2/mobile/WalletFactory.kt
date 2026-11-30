@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile
 
 import id.walt.mdoc.proximity.mobile.IosBleProximityTransportFactory
@@ -11,7 +9,6 @@ import id.walt.wallet2.mobile.digitalcredentials.RegistryProjection
 import id.walt.wallet2.persistence.encryption.IosDatabaseEncryptionKeyProvider
 import id.walt.wallet2.persistence.keys.IosPlatformKeyProvider
 import id.walt.wallet2.persistence.stores.DriverFactory
-import kotlinx.serialization.ExperimentalSerializationApi
 
 /**
  * iOS [Wallet] factory backed by Keychain/Secure Enclave managed keys, the Crypto2 software-key fallback,
