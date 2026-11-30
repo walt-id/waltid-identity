@@ -1,6 +1,7 @@
 package id.walt.wallet2.persistence.stores
 
 import id.walt.credentials.CredentialParser
+import id.walt.crypto.utils.ShaUtils.sha256
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.persistence.db.WalletPersistenceQueries
 import id.walt.wallet2.status.CredentialStatusCommit
@@ -14,7 +15,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
-import org.kotlincrypto.hash.sha2.SHA256
 
 internal class SqlDelightStatusInventory(
     private val queries: WalletPersistenceQueries,
@@ -53,7 +53,7 @@ internal class SqlDelightStatusInventory(
         override val storedStatus: CredentialStatusStoredRecord? get() = snapshot?.let(::decodeStatusRecord)
         override val notice: CredentialStatusNoticeState? get() = decodeNotice(serializedNotice)
 
-        override fun credentialDigest(): String = SHA256().digest(serialized.encodeToByteArray()).toHexString()
+        override fun credentialDigest(): String = sha256(serialized).toHexString()
 
         override suspend fun readCredential(): StoredCredential? = try {
             StoredCredential(id, CredentialParser.detectAndParse(serialized).second)

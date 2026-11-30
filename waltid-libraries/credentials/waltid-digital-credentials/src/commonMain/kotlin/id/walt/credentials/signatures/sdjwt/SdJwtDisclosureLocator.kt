@@ -10,10 +10,13 @@ import kotlinx.serialization.json.*
 
 /** Maps disclosures into the processed credential, where unmatched array digests are removed (RFC 9901 §7.1). */
 internal object SdJwtDisclosureLocator {
-    fun locate(payload: JsonObject, disclosures: List<SdJwtSelectiveDisclosure>): List<SdJwtSelectiveDisclosure> {
+    fun locate(
+        payload: JsonObject,
+        disclosures: Collection<SdJwtSelectiveDisclosure>,
+        wireDigests: Map<String, SdJwtSelectiveDisclosure> = disclosures.associateBy { it.asHashedFromEncoded() },
+    ): List<SdJwtSelectiveDisclosure> {
         val located = mutableListOf<SdJwtSelectiveDisclosure>()
         val seenDigests = mutableSetOf<String>()
-        val wireDigests = disclosures.associateBy { it.asHashedFromEncoded() }
         val legacyDigests by lazy(LazyThreadSafetyMode.NONE) {
             buildMap {
                 for (disclosure in disclosures) {
