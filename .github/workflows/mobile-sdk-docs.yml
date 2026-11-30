@@ -143,6 +143,10 @@ jobs:
           check-snippets: ${{ inputs.generate-linux-docs && 'false' || 'true' }}
           skip-wallet-core-assemble: ${{ inputs.wallet-core-artifact != '' && 'true' || 'false' }}
 
+      - name: Check public Swift API for iOS
+        working-directory: waltid-identity
+        run: waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-ios-public-api.sh
+
       - name: Collect generated HTML
         if: ${{ inputs.deploy }}
         shell: bash
