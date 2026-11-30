@@ -1,8 +1,5 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile.digitalcredentials
 
-import kotlinx.serialization.ExperimentalSerializationApi
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.mdoc.objects.deviceretrieval.DeviceRequest
 import id.walt.wallet2.data.StoredCredential

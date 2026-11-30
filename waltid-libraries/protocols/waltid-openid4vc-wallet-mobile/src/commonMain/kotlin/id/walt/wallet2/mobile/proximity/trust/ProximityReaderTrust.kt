@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile.proximity.trust
 
 import id.walt.certificate.x509.X509Certificate
@@ -637,11 +635,13 @@ private fun ProximityReaderEvidence.toRicalEvidence(): ReaderAuthenticationEvide
         },
     )
 
+@OptIn(ExperimentalSerializationApi::class)
 private fun RicalTrustConstraint.toPublic(): ProximityRicalTrustConstraint =
     ProximityRicalTrustConstraint(
         valuesCborBase64Url = values.mapValues { (_, value) -> value.toTrustBase64Url() }
     )
 
+@OptIn(ExperimentalSerializationApi::class)
 private fun CborElement.toTrustBase64Url(): String =
     coseCompliantCbor.encodeToByteArray(CborElement.serializer(), this).encodeTrustBase64Url()
 

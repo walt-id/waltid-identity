@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile.proximity
 
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -24,6 +22,7 @@ internal data class InventoryDocument(
     val issuerAuthorityKeyIdentifiers: List<ByteString>,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 internal data class ApplicationProfileSnapshot(
     val public: ProximityApplicationAuthorization,
     val lower: MdocApplicationAuthorization,
