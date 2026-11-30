@@ -24,8 +24,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
@@ -33,7 +31,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.encodeToString
 import java.nio.file.Path
 import java.security.MessageDigest
@@ -155,7 +152,7 @@ internal class WebhookDeliveryQueue(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     private val wakeUp = Channel<Unit>(Channel.CONFLATED)
-    private val processingMutex = Mutex()
+    private val claimMutex = Mutex()
     private val deliveryPermits = Semaphore(maxConcurrentDeliveries)
     private val enqueueSequence = AtomicLong(clock() * 1_000)
     private var worker: Job? = null
@@ -169,17 +166,13 @@ internal class WebhookDeliveryQueue(
         if (worker?.isActive == true) return
         worker = scope.launch {
             while (isActive) {
-                val claimed = try {
-                    processDue()
+                try {
+                    dispatchDue(this, maxConcurrentDeliveries)
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {
                     log.error(ex) { "Webhook delivery worker failed; pending deliveries remain in the outbox" }
-                    0
                 }
-                // A full claim means more work may already be due. Poll again immediately so a backlog
-                // drains at the concurrency limit instead of one batch per poll interval.
-                if (claimed >= maxConcurrentDeliveries) continue
                 kotlinx.coroutines.withTimeoutOrNull(pollIntervalMilliseconds) { wakeUp.receive() }
             }
         }
@@ -229,23 +222,37 @@ internal class WebhookDeliveryQueue(
         return delivery.deliveryId
     }
 
-    suspend fun processDue(limit: Int = 100): Int = processingMutex.withLock {
+    suspend fun processDue(limit: Int = 100): Int = coroutineScope {
+        dispatchDue(this, limit)
+    }
+
+    private suspend fun dispatchDue(dispatchScope: CoroutineScope, limit: Int): Int = claimMutex.withLock {
+        // Serialize claiming and reserving slots. Completed children can only increase available capacity.
+        val freeSlots = minOf(limit, deliveryPermits.availablePermits)
+        if (freeSlots == 0) return@withLock 0
+
         val now = clock()
-        // Claim only work that this process can start immediately. Reserving a large backlog behind the
-        // local semaphore could let leases expire before their HTTP requests begin.
         val claims = store.claimDue(
             nowEpochMilliseconds = now,
             leaseUntilEpochMilliseconds = now + DELIVERY_LEASE_MILLISECONDS,
-            limit = minOf(limit, maxConcurrentDeliveries),
+            limit = freeSlots,
         )
-        coroutineScope {
-            claims.map { claim ->
-                async {
-                    deliveryPermits.withPermit {
-                        store.dispatch(claim) { process(claim) }
+        for (claim in claims) {
+            check(deliveryPermits.tryAcquire())
+            dispatchScope.launch {
+                try {
+                    store.dispatch(claim) { process(claim) }
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    log.error(ex) {
+                        "Webhook delivery worker could not process claim (deliveryId=${claim.delivery.deliveryId})"
                     }
                 }
-            }.awaitAll()
+            }.invokeOnCompletion {
+                deliveryPermits.release()
+                wakeUp.trySend(Unit)
+            }
         }
         claims.size
     }
