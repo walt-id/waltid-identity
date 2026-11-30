@@ -20,6 +20,7 @@ import id.walt.policies2.vc.policies.status.signature.StatusListSignatureVerifie
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
 import id.walt.policies2.vc.policies.status.validator.IETFStatusValidator
 import id.walt.policies2.vc.policies.status.validator.W3CStatusValidator
+import id.walt.webdatafetching.ssrf.installPrivateNetworkGuard
 import io.ktor.client.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.serialization.kotlinx.json.*
@@ -31,6 +32,7 @@ import kotlinx.serialization.serializer
 
 object StatusPolicyImplementation {
     private val httpClient = HttpClient {
+        installPrivateNetworkGuard()
         install(ContentNegotiation) {
             json(Json { ignoreUnknownKeys = true })
         }
