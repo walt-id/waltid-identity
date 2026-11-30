@@ -1,6 +1,5 @@
 package id.walt.credentials.status
 
-import id.walt.cose.CoseHeaders
 import id.walt.policies2.vc.policies.status.signature.IetfStatusListTokenClaims
 import id.walt.cose.CoseSign1
 import id.walt.cose.coseCompliantCbor
@@ -16,10 +15,15 @@ import id.walt.policies2.vc.policies.status.bit.BitValueReaderFactory
 import id.walt.policies2.vc.policies.status.content.CwtParser
 import id.walt.policies2.vc.policies.status.content.JwtParser
 import id.walt.policies2.vc.policies.status.entry.IETFEntryExtractor
+import id.walt.policies2.vc.policies.status.entry.statusClaims
+import id.walt.policies2.vc.policies.status.entry.W3CEntryExtractor
 import id.walt.policies2.vc.policies.status.entry.MDocEntryExtractor
 import id.walt.policies2.vc.policies.status.expansion.StatusListExpansionAlgorithm
 import id.walt.policies2.vc.policies.status.expansion.StatusListExpansionAlgorithmFactory
 import id.walt.policies2.vc.policies.status.model.IETFEntry
+import id.walt.policies2.vc.policies.status.model.IdentifierListEntry
+import id.walt.policies2.vc.policies.status.model.StatusReference
+import id.walt.policies2.vc.policies.status.validator.MsoIdentifierListValidator
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.model.StatusEntry
 import id.walt.policies2.vc.policies.status.model.W3CEntry
@@ -53,27 +57,18 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.cbor.CborMap
-import kotlinx.serialization.cbor.CborInteger
-import kotlinx.serialization.cbor.CborElement
-import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
-import id.walt.policies2.vc.policies.status.reader.StatusValueReader
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
-import kotlinx.serialization.json.doubleOrNull
 import id.walt.webdatafetching.ResponseBodyTooLargeException
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import kotlin.io.encoding.Base64
@@ -103,7 +98,7 @@ class CredentialStatusResolver(
     private val signerAuthorizer: StatusListSignerAuthorizer? = null,
     private val referenceAuthorizer: CredentialStatusReferenceAuthorizer? = null,
 ) : AutoCloseable {
-    private data class Reference(val status: CredentialStatusEntry, val entry: StatusEntry) {
+    private data class Reference(val status: CredentialStatusEntry, val entry: StatusReference) {
         val id get() = status.referenceId
         val protocol get() = requireNotNull(status.protocol)
         val purpose get() = requireNotNull(status.purposeName)
@@ -124,8 +119,9 @@ class CredentialStatusResolver(
         signatureVerifier = signatureVerifier,
     )
 
+    // See W3CStatusValueReader.read for signed per-reference purpose selection.
     private fun createW3cValidator(cacheAllowed: Boolean, entry: W3CEntry) = W3CStatusValidator(
-        legacyFetcher, w3cReader(entry), BitValueReaderFactory(),
+        legacyFetcher, W3CStatusValueReader(JwtFormatMatcher(), JwtParser()), BitValueReaderFactory(),
         object : StatusListExpansionAlgorithmFactory<W3CStatusContent> {
             override fun create(content: W3CStatusContent): StatusListExpansionAlgorithm = boundedAlgorithm(
                 when (content.type) {
@@ -138,38 +134,6 @@ class CredentialStatusResolver(
         },
         signatureVerifier,
     )
-
-    // Preserve the released single-purpose helper model while projecting an authenticated list's
-    // one-or-more purposes onto this exact reference. Debug status messages never become UI labels.
-    private fun w3cReader(entry: W3CEntry) = object : StatusValueReader<W3CStatusContent> {
-        private val base = W3CStatusValueReader(JwtFormatMatcher(), JwtParser())
-        override fun canHandle(content: StatusListContent): Boolean = base.canHandle(content)
-        override fun read(content: StatusListContent): Result<W3CStatusContent> = try {
-            val payload = JwtParser().parse((content as? StatusListContent.Text)?.content ?: fail(CheckFailure.Reason.UNSUPPORTED_PROOF))
-            val vc = payload["vc"] as? JsonObject ?: payload
-            val subject = vc["credentialSubject"] as? JsonObject ?: fail(CheckFailure.Reason.INVALID_LIST)
-            val type = if (entry.type == "BitstringStatusListEntry") "BitstringStatusList" else "StatusList2021"
-            if (type !in stringValues(subject["type"]) || entry.purpose !in stringValues(subject["statusPurpose"])) fail(CheckFailure.Reason.INVALID_LIST)
-            subject["statusSize"]?.let {
-                val size = it as? JsonPrimitive ?: fail(CheckFailure.Reason.INVALID_LIST)
-                if (size.isString || size.intOrNull != entry.size) fail(CheckFailure.Reason.INVALID_LIST)
-            }
-            val encoded = subject["encodedList"] as? JsonPrimitive ?: fail(CheckFailure.Reason.INVALID_LIST)
-            if (!encoded.isString || encoded.content.isBlank()) fail(CheckFailure.Reason.INVALID_LIST)
-            Result.success(W3CStatusContent(type, entry.purpose, encoded.content))
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (cause: Throwable) { Result.failure(cause) }
-    }
-
-    private fun stringValues(value: JsonElement?): List<String> {
-        val values = if (value is JsonArray) value else listOfNotNull(value)
-        if (values.isEmpty()) fail(CheckFailure.Reason.INVALID_LIST)
-        return values.map {
-            val string = it as? JsonPrimitive ?: fail(CheckFailure.Reason.INVALID_LIST)
-            if (!string.isString || string.content.isBlank()) fail(CheckFailure.Reason.INVALID_LIST)
-            string.content
-        }
-    }
 
     /** Canonical local discovery, without signature verification, issuer requests or wallet mutation. */
     suspend fun discover(credential: DigitalCredential): CredentialStatus = try {
@@ -225,6 +189,7 @@ class CredentialStatusResolver(
                 StatusProtocol.TOKEN_STATUS_LIST -> if (authenticated is SdJwtCredential) StatusListRepresentation.TOKEN_JWT
                     else StatusListRepresentation.TOKEN_JWT_OR_CWT
                 StatusProtocol.ISO_MSO_STATUS_LIST -> StatusListRepresentation.TOKEN_CWT
+                StatusProtocol.ISO_MSO_IDENTIFIER_LIST -> StatusListRepresentation.IDENTIFIER_LIST_CWT
                 StatusProtocol.BITSTRING_STATUS_LIST, StatusProtocol.STATUS_LIST_2021 -> StatusListRepresentation.VC_JWT
             }
             val request = StatusListRequest(reference.entry.uri, representation)
@@ -257,7 +222,7 @@ class CredentialStatusResolver(
     }
 
     /** Closes this resolver's derived HTTP client; the caller's client remains independently owned. */
-    override fun close() { transport.close() }
+    override fun close() { transport.close(); legacyFetcher.close() }
 
     private fun discovery(credential: DigitalCredential): Discovery {
         val references = linkedMapOf<String, Reference>()
@@ -289,14 +254,16 @@ class CredentialStatusResolver(
             }
         }
         try {
-            val status = credential.credentialData["status"]
+            val status = credential.statusClaims()["status"]
             if (credential is MdocsCredential) {
                 credential.documentMso.status?.let { msoStatus ->
                     if (msoStatus.statusList != null) identified("mso-status-list") {
                         val entry = json.decodeFromJsonElement<IETFEntry>(requireNotNull(MDocEntryExtractor().extract(credential)))
                         add(reference(credential, entry, StatusProtocol.ISO_MSO_STATUS_LIST))
                     }
-                    if (msoStatus.identifierList != null) unsupported("identifier_list")
+                    if (msoStatus.identifierList != null) identified("mso-identifier-list") {
+                        add(reference(credential, requireNotNull(MDocEntryExtractor().extractIdentifierList(credential)), StatusProtocol.ISO_MSO_IDENTIFIER_LIST))
+                    }
                     if (msoStatus.type != null || msoStatus.purpose != null || msoStatus.index != null || msoStatus.uri != null) unsupported("ETSI mdoc status")
                     if (msoStatus.statusList == null && msoStatus.identifierList == null) unsupported("mdoc status method")
                 }
@@ -312,7 +279,7 @@ class CredentialStatusResolver(
                     identified("status-method:$method") { unsupported(method, "status-method:$method") }
                 }
             }
-            credential.credentialData["credentialStatus"]?.let { raw ->
+            W3CEntryExtractor().extract(credential)?.let { raw ->
                 val list = when (raw) {
                     is JsonArray -> raw
                     is JsonObject -> listOf(raw)
@@ -357,18 +324,22 @@ class CredentialStatusResolver(
         return Discovery(CredentialStatus.references(entries.values.toList()), references.values.toList())
     }
 
-    private fun reference(credential: DigitalCredential, entry: StatusEntry, protocol: StatusProtocol): Reference {
+    private fun reference(credential: DigitalCredential, entry: StatusReference, protocol: StatusProtocol): Reference {
         requireStatusEndpoint(entry.uri)
-        if (entry.index > Int.MAX_VALUE.toULong()) fail(CheckFailure.Reason.RESOURCE_LIMIT)
+        if (entry is StatusEntry && entry.index > Int.MAX_VALUE.toULong()) fail(CheckFailure.Reason.RESOURCE_LIMIT)
         val purpose = when (protocol) {
             StatusProtocol.TOKEN_STATUS_LIST -> "token"
-            StatusProtocol.ISO_MSO_STATUS_LIST -> "revocation"
+            StatusProtocol.ISO_MSO_STATUS_LIST, StatusProtocol.ISO_MSO_IDENTIFIER_LIST -> "revocation"
             else -> (entry as W3CEntry).purpose.also { require(it.isNotBlank()) }
         }
-        val id = referenceId(credential, "$protocol|$purpose|${entry.uri}|${entry.index}")
+        val selector = when (entry) {
+            is StatusEntry -> entry.index.toString()
+            is IdentifierListEntry -> entry.identifier.toByteArray().toHexString()
+        }
+        val id = referenceId(credential, "$protocol|$purpose|${entry.uri}|$selector")
         val status = when (protocol) {
             StatusProtocol.TOKEN_STATUS_LIST -> CredentialStatusEntry.Token(id, Check.NotChecked)
-            StatusProtocol.ISO_MSO_STATUS_LIST -> CredentialStatusEntry.Mso(id, Check.NotChecked)
+            StatusProtocol.ISO_MSO_STATUS_LIST, StatusProtocol.ISO_MSO_IDENTIFIER_LIST -> CredentialStatusEntry.Mso(id, Check.NotChecked, protocol)
             StatusProtocol.BITSTRING_STATUS_LIST -> CredentialStatusEntry.Bitstring(id, BitstringPurpose.fromValue(purpose), Check.NotChecked)
             StatusProtocol.STATUS_LIST_2021 -> CredentialStatusEntry.Legacy(id, LegacyPurpose.fromValue(purpose), Check.NotChecked)
         }
@@ -405,15 +376,15 @@ class CredentialStatusResolver(
         val at = now()
         val content = resource.content
         val evaluated = when (val entry = reference.entry) {
+            is IdentifierListEntry -> MsoIdentifierListValidator(legacyFetcher, signatureVerifier)
+                .evaluate(entry, credential as MdocsCredential, signerAuthorizer, content, at).getOrThrow()
             is IETFEntry -> {
                 if (credential is SdJwtCredential && content !is StatusListContent.Text) fail(CheckFailure.Reason.UNSUPPORTED_PROOF)
-                if (reference.protocol == StatusProtocol.ISO_MSO_STATUS_LIST) requireMsoProfile(content)
                 val statusList = when (content) {
                     is StatusListContent.Text -> jwtReader.read(content).getOrThrow()
                     is StatusListContent.Binary -> cwtReader.read(content).getOrThrow()
                 }
                 if (statusList.size !in setOf(1, 2, 4, 8)) fail(CheckFailure.Reason.INVALID_LIST)
-                if (reference.protocol == StatusProtocol.ISO_MSO_STATUS_LIST && statusList.size != 1) fail(CheckFailure.Reason.INVALID_LIST)
                 val validator = if (resource.storageAllowed) ietfValidator else IETFStatusValidator(
                     legacyFetcher, BitValueReaderFactory(), boundedAlgorithm(TokenStatusListCodec, cacheAllowed = false),
                     jwtReader, cwtReader, signatureVerifier = signatureVerifier,
@@ -432,7 +403,7 @@ class CredentialStatusResolver(
             listOfNotNull(jwt.instantClaim("exp"), data.dateClaim("validUntil"), data.dateClaim("expirationDate")).minOrNull()
         }
         val credentialCertificateDeadline = certificateDeadline(referencedCredentialCertificateChain(credential), at)
-        val explicitStatusAnchorDeadline = (credential as? MdocsCredential)?.msoStatusTrustPoint()?.let {
+        val explicitStatusAnchorDeadline = (credential as? MdocsCredential)?.msoStatusTrustPoint(reference.protocol)?.let {
             certificateDeadline(listOf(Base64.encode(it)), at)
         }
         val validUntil = listOfNotNull(listValidUntil, credentialExpiry, evaluated.authorizationValidUntil,
@@ -447,7 +418,7 @@ class CredentialStatusResolver(
             is CredentialStatusEntry.Mso -> {
                 require(evaluated.value <= 1u)
                 CredentialStatusEntry.Mso(owner.referenceId, Check.Observed(Observation(
-                    if (evaluated.value == 0u) MsoStatus.CLEAR else MsoStatus.REVOKED, resource.retrievedAt, freshUntil, validUntil)))
+                    if (evaluated.value == 0u) MsoStatus.CLEAR else MsoStatus.REVOKED, resource.retrievedAt, freshUntil, validUntil)), owner.protocol)
             }
             is CredentialStatusEntry.Bitstring -> CredentialStatusEntry.Bitstring(owner.referenceId, owner.purpose,
                 Check.Observed(Observation(code, resource.retrievedAt, freshUntil, validUntil)))
@@ -458,17 +429,6 @@ class CredentialStatusResolver(
             }
             else -> error("Unsupported reference cannot be evaluated")
         }
-    }
-
-    @OptIn(ExperimentalSerializationApi::class, ExperimentalUnsignedTypes::class)
-    private fun requireMsoProfile(content: StatusListContent) {
-        if (content !is StatusListContent.Binary) fail(CheckFailure.Reason.UNSUPPORTED_PROOF)
-        val sign1 = CoseSign1.fromTagged(content.content)
-        val headers = coseCompliantCbor.decodeFromByteArray<CoseHeaders>(sign1.protected)
-        if (headers.x5chain.isNullOrEmpty()) fail(CheckFailure.Reason.INVALID_SIGNATURE)
-        val claims = coseCompliantCbor.decodeFromByteArray(CborElement.serializer(), requireNotNull(sign1.payload)) as? CborMap
-            ?: fail(CheckFailure.Reason.INVALID_LIST)
-        if (claims[CborInteger(4)] == null) fail(CheckFailure.Reason.INVALID_VALIDITY)
     }
 
     @OptIn(ExperimentalSerializationApi::class)
@@ -485,17 +445,7 @@ class CredentialStatusResolver(
                 val claims = IetfStatusListTokenClaims.jwtValidity(jwt, reference.entry.uri)
                 claims.expiresAt?.toStatusInstant() to claims.ttl?.seconds
             } else {
-                val vc = jwt["vc"] as? JsonObject ?: jwt
-                val from = listOfNotNull(jwt.instantClaim("nbf"), vc.dateClaim("validFrom"), vc.dateClaim("issuanceDate")).maxOrNull()
-                val expiry = listOfNotNull(jwt.instantClaim("exp"), vc.dateClaim("validUntil"), vc.dateClaim("expirationDate")).minOrNull()
-                if (from != null && now() < from || expiry != null && now() >= expiry) fail(CheckFailure.Reason.INVALID_VALIDITY)
-                if (vc["id"] != null && vc["id"]?.jsonPrimitive?.contentOrNull != reference.entry.uri) fail(CheckFailure.Reason.INVALID_LIST)
-                val types = vc["type"]?.let { if (it is JsonArray) it else listOf(it) }.orEmpty()
-                    .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                val expected = if (reference.protocol == StatusProtocol.BITSTRING_STATUS_LIST) "BitstringStatusListCredential" else "StatusList2021Credential"
-                if (expected !in types) fail(CheckFailure.Reason.INVALID_LIST)
-                val subject = vc["credentialSubject"] as? JsonObject ?: fail(CheckFailure.Reason.INVALID_LIST)
-                expiry to if (reference.protocol == StatusProtocol.BITSTRING_STATUS_LIST) subject.nonnegativeLongClaim("ttl")?.milliseconds else null
+                w3cStatusListValidity(jwt, reference.entry as W3CEntry, now())
             }
         }
     }
@@ -529,26 +479,6 @@ class CredentialStatusResolver(
         is SignatureInvalidException, is KeyResolutionFailedException -> CheckFailure.Reason.INVALID_SIGNATURE
         is UnsupportedOperationException -> CheckFailure.Reason.UNSUPPORTED_PROOF
         else -> fallback
-    }
-
-    private fun JsonObject.instantClaim(name: String): Instant? = this[name]?.let {
-        val value = it as? JsonPrimitive ?: fail(CheckFailure.Reason.INVALID_VALIDITY)
-        if (value.isString) fail(CheckFailure.Reason.INVALID_VALIDITY)
-        value.longOrNull?.let { epoch -> Instant.fromEpochSeconds(epoch) }
-            ?: value.doubleOrNull?.takeIf { number -> number.isFinite() }?.let { number ->
-                val seconds = floor(number)
-                Instant.fromEpochSeconds(seconds.toLong(), ((number - seconds) * 1_000_000_000).toLong())
-            } ?: fail(CheckFailure.Reason.INVALID_VALIDITY)
-    }
-
-    private fun JsonObject.nonnegativeLongClaim(name: String): Long? = this[name]?.let {
-        val number = it as? JsonPrimitive ?: fail(CheckFailure.Reason.INVALID_LIST)
-        if (number.isString) fail(CheckFailure.Reason.INVALID_LIST)
-        number.longOrNull?.takeIf { value -> value >= 0 } ?: fail(CheckFailure.Reason.INVALID_LIST)
-    }
-
-    private fun JsonObject.dateClaim(name: String): Instant? = this[name]?.let {
-        Instant.parse((it as? JsonPrimitive)?.contentOrNull ?: fail(CheckFailure.Reason.INVALID_VALIDITY))
     }
 
     private fun Double.toStatusInstant(): Instant {

@@ -11,7 +11,7 @@ import kotlin.time.Instant
 enum class StatusMeaning { CLEAR, REVOKED, INVALID, SUSPENDED, REFRESH, APPLICATION_SPECIFIC, RESERVED }
 
 @Serializable
-enum class StatusProtocol { TOKEN_STATUS_LIST, ISO_MSO_STATUS_LIST, BITSTRING_STATUS_LIST, STATUS_LIST_2021 }
+enum class StatusProtocol { TOKEN_STATUS_LIST, ISO_MSO_STATUS_LIST, ISO_MSO_IDENTIFIER_LIST, BITSTRING_STATUS_LIST, STATUS_LIST_2021 }
 
 @Serializable(with = TokenStatusSerializer::class)
 sealed interface TokenStatus {
@@ -155,8 +155,16 @@ sealed class CredentialStatusEntry {
         init { require(referenceId.isNotBlank()); require(check !is Check.Conflict || irreversible) }
     }
     @Serializable
-    class Mso internal constructor(override val referenceId: String, val check: Check<MsoStatus>) : CredentialStatusEntry() {
-        init { require(referenceId.isNotBlank()); require(check !is Check.Conflict || irreversible) }
+    class Mso internal constructor(
+        override val referenceId: String,
+        val check: Check<MsoStatus>,
+        val protocol: StatusProtocol = StatusProtocol.ISO_MSO_STATUS_LIST,
+    ) : CredentialStatusEntry() {
+        internal constructor(referenceId: String, check: Check<MsoStatus>) : this(referenceId, check, StatusProtocol.ISO_MSO_STATUS_LIST)
+        init {
+            require(protocol == StatusProtocol.ISO_MSO_STATUS_LIST || protocol == StatusProtocol.ISO_MSO_IDENTIFIER_LIST)
+            require(referenceId.isNotBlank()); require(check !is Check.Conflict || irreversible)
+        }
     }
     @Serializable
     class Bitstring internal constructor(override val referenceId: String, val purpose: BitstringPurpose, val check: Check<UByte>) : CredentialStatusEntry() {

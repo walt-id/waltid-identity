@@ -2,7 +2,9 @@ package id.walt.policies2.vc.policies.status
 
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
+import id.walt.policies2.vc.policies.status.validator.MsoIdentifierListValidator
 import id.walt.policies2.vc.policies.status.Values
+
 import id.walt.policies2.vc.policies.status.bit.BitValueReaderFactory
 import id.walt.policies2.vc.policies.status.content.CwtParser
 import id.walt.policies2.vc.policies.status.content.JsonElementParser
@@ -108,6 +110,18 @@ object StatusPolicyImplementation {
         signerAuthorizer: StatusListSignerAuthorizer? = null,
     ): Result<JsonElement> {
         val statusEntry = try {
+            if (data is MdocsCredential && attributes is IETFStatusPolicyAttribute) {
+                mdocEntryExtractor.extractIdentifierList(data)?.let { entry ->
+                    val status = requireNotNull(data.documentMso.status)
+                    if (status.type != null || status.purpose != null || status.index != null || status.uri != null) {
+                        return Result.failure(IllegalArgumentException("Unsupported ETSI mdoc status profile alongside identifier_list"))
+                    }
+                    val result = MsoIdentifierListValidator(credentialFetcher, statusListSignatureVerifier)
+                        .validate(entry, attributes, data, signerAuthorizer)
+                    if (result.isFailure) return Result.failure(requireNotNull(result.exceptionOrNull()))
+                    if (data.documentMso.status?.statusList == null) return Result.success(JsonObject(emptyMap()))
+                }
+            }
             when (attributes) {
                 is AutoStatusPolicyAttribute -> return runStatusCheck { verifyAutomatically(data, attributes, signerAuthorizer) }
                     .map { available -> JsonObject(mapOf("policy_available" to JsonPrimitive(available))) }
@@ -197,12 +211,19 @@ object StatusPolicyImplementation {
         args: AutoStatusPolicyAttribute,
         signerAuthorizer: StatusListSignerAuthorizer?,
     ): Boolean {
+        if (credential is MdocsCredential) {
+            val status = credential.documentMso.status ?: return false
+            val mechanisms = Json.encodeToJsonElement(status).jsonObject.keys
+            require(mechanisms.isNotEmpty() && mechanisms.all { it == "status_list" || it == "identifier_list" }) {
+                "Unsupported credential status mechanisms: ${mechanisms - setOf("status_list", "identifier_list")}"
+            }
+            verifyWithAttributes(credential, IETFStatusPolicyAttribute(args.value, args.values), signerAuthorizer).getOrThrow()
+            return true
+        }
         val ietf = ietfEntryExtractor.extract(credential)
         val w3c = w3cEntryExtractor.extract(credential)
         ietf?.let {
-            val declarations = if (credential is MdocsCredential) {
-                credential.documentMso.status?.let { status -> Json.encodeToJsonElement(status).jsonObject }
-            } else it as? JsonObject
+            val declarations = it as? JsonObject
             val mechanisms = declarations?.keys.orEmpty()
             require(mechanisms == setOf("status_list")) {
                 "Unsupported credential status mechanisms: ${mechanisms - "status_list"}"

@@ -34,6 +34,14 @@ import id.walt.mdoc.objects.engagement.DeviceEngagementSecurity
 import id.walt.mdoc.proximity.MdocSessionHandover
 import id.walt.policies2.vc.VCPolicyList
 import id.walt.policies2.vc.policies.RegexPolicy
+import id.walt.policies2.vc.policies.CredentialSignaturePolicy
+import id.walt.policies2.vc.policies.StatusPolicy
+import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
+import id.walt.credentials.status.MsoStatusTestIssuer
+import id.walt.credentials.status.StatusListTestServer
+import id.walt.mdoc.objects.mso.Status
+import id.walt.mdoc.objects.mso.UniformResourceIdentifier
+import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
 import id.walt.policies2.vp.policies.DeviceAuthMdocVpPolicy
 import id.walt.policies2.vp.policies.VPPolicyList
 import id.walt.verifier2.InMemoryVerificationSessionRepository
@@ -163,7 +171,7 @@ class ExternalReaderVerificationTest {
         application { installRoutes(repository, secure) }
     }
 
-    private suspend fun fixture(nfc: Boolean = false, familyName: String = "Doe", docType: String = "org.iso.18013.5.1.mDL", staticHandover: Boolean = false): ExternalReaderDeviceResponse {
+    private suspend fun fixture(nfc: Boolean = false, familyName: String = "Doe", docType: String = "org.iso.18013.5.1.mDL", staticHandover: Boolean = false, status: Status? = null): ExternalReaderDeviceResponse {
         val holder = restoreMdlHolderCrypto2Key("external-reader-holder")
         val readerKey = (holder.capabilities.publicKeyExporter!!.exportPublicKey() as EncodedKey.Jwk).toCoseKey()
         val engagement = DeviceEngagement("1.0", DeviceEngagementSecurity(1u, ByteStringWrapper(readerKey, coseCompliantCbor.encodeToByteArray(readerKey))))
@@ -176,7 +184,7 @@ class ExternalReaderVerificationTest {
         val credential = mdlFixtureCredential(buildJsonObject {
             put("docType", docType)
             put("org.iso.18013.5.1", buildJsonObject { put("family_name", familyName) })
-        }.toString())
+        }.toString(), status = status)
         val namespaces = ByteStringWrapper(DeviceNameSpaces(emptyMap()))
         val signature = CoseSign1.createAndSignDetached(
             protectedHeaders = CoseHeaders(algorithm = Cose.Algorithm.ES256),
@@ -196,6 +204,45 @@ class ExternalReaderVerificationTest {
                 if (!staticHandover) put("handoverRequest", Base64.encode(request))
             } else JsonPrimitive("qr"),
         )
+    }
+
+    @Test
+    fun `identifier list decisions are returned and stored by the OSS HTTP flow`() = testApplication {
+        startup()
+        routes()
+        val previous = PrivateNetworkGuardSettings.allowLoopback
+        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+        try {
+            PrivateNetworkGuardSettings.allowLoopback = true
+            StatusListTestServer("application/identifierlist+cwt").use { list ->
+                val issuer = MsoStatusTestIssuer.create()
+                val identifier = byteArrayOf(1, 2, 3)
+                val status = Status(identifierList = Status.IdentifierListInfo(identifier,
+                    UniformResourceIdentifier(list.uri), issuer.ca.encodedDer.toByteArray()))
+                val request = fixture(status = status).copy(core = GeneralFlowConfig(policies =
+                    Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(
+                        CredentialSignaturePolicy(), StatusPolicy(IETFStatusPolicyAttribute(value = 0u)),
+                    )))))
+                val http = createClient { install(ClientContentNegotiation) { json() } }
+                for (revoked in listOf(false, true)) {
+                    list.body = issuer.identifierList(list.uri, if (revoked) listOf(identifier) else emptyList())
+                    val response = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(request) }
+                    assertEquals(HttpStatusCode.OK, response.status)
+                    val session = response.body<Verification2Session>()
+                    assertEquals(if (revoked) VerificationSessionStatus.FAILED else VerificationSessionStatus.SUCCESSFUL,
+                        session.status, session.failure.toString())
+                    assertNotNull(session.presentedCredentials)
+                    val results = assertNotNull(session.policyResults).vcPolicies
+                    assertTrue(results.single { it.policy is CredentialSignaturePolicy }.success)
+                    assertEquals(!revoked, results.single { it.policy is StatusPolicy }.success)
+                    assertEquals(session.status, http.get("/verification-session/${session.id}/info").body<Verification2Session>().status)
+                }
+                assertEquals(2, list.requests.get())
+            }
+        } finally {
+            if (explicit) PrivateNetworkGuardSettings.allowLoopback = previous
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
+        }
     }
 
     @Test

@@ -146,8 +146,6 @@ class CredentialStatusVariantTest {
     @Test
     fun `mdoc status objects without a status list fail with the mechanism named`() = runTest {
         val cases = listOf(
-            "identifier-list" to Status(identifierList = identifierList()) to
-                "mdoc has ISO/IEC 18013-5 identifier_list and no status_list. $IETF_STATUS_LIST.",
             "etsi-flat" to Status(
                 type = "TokenStatusList",
                 purpose = "revocation",
@@ -162,7 +160,7 @@ class CredentialStatusVariantTest {
                 type = "TokenStatusList",
                 uri = UniformResourceIdentifier("https://status.example/etsi"),
             ) to
-                "mdoc has ISO/IEC 18013-5 identifier_list and ETSI TS 119 472-1 flat status (type, uri) and no status_list. $IETF_STATUS_LIST.",
+                "Unsupported ETSI mdoc status profile alongside identifier_list",
         )
         cases.forEach { (nameAndStatus, expected) ->
             val (name, status) = nameAndStatus

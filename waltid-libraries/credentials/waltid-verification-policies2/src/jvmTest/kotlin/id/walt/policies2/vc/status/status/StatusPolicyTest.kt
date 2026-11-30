@@ -1,6 +1,8 @@
 package id.walt.policies2.vc.status.status
 
 import id.walt.credentials.CredentialParser
+import id.walt.credentials.status.MsoStatusTestIssuer
+import id.walt.credentials.status.StatusListTestServer
 import id.walt.mdoc.objects.mso.Status
 import id.walt.mdoc.objects.mso.UniformResourceIdentifier
 import id.walt.policies2.vc.policies.status.model.IETFEntry
@@ -125,28 +127,18 @@ class StatusPolicyTest {
 
     @Test
     fun `automatic mdoc status rejects unsupported siblings while explicit IETF still evaluates its list`() = runTest {
-        MdocIssuerFixture.ensureKeys()
-        val context = server.credentials.values.flatten().map { it.data }
-            .filterIsInstance<SingleStatusResourceData>()
-            .first { it.valid && it.attribute is IETFStatusPolicyAttribute && it.attribute.getAllowedValues() == listOf(0u) }
-        val entry = jsonModule.decodeFromJsonElement<IETFEntry>(context.holderCredential.getValue("status"))
-        val status = Status(statusList = Status.StatusListInfo(entry.index, UniformResourceIdentifier(entry.uri)))
-        val execution = PolicyExecutionContext(mapOf(
-            PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER to StatusListSignerAuthorizer { true },
-        ))
-        val clear = MdocIssuerFixture.issue(status)
-        val verified = StatusPolicy().verify(clear, execution)
-        assertTrue(verified.isSuccess, verified.exceptionOrNull()?.message)
-        for ((name, declared) in listOf(
-            "identifier_list" to status.copy(identifierList = Status.IdentifierListInfo(
-                byteArrayOf(1), UniformResourceIdentifier("https://status.example/identifier-list"))),
-            "type" to status.copy(type = "UnsupportedStatus", uri = UniformResourceIdentifier("https://status.example/etsi")),
-        )) {
-            val credential = MdocIssuerFixture.issue(declared)
-            val result = StatusPolicy().verify(credential, execution)
-            assertTrue(result.isFailure, "$name must not disappear during extraction")
-            assertTrue(result.exceptionOrNull()?.message.orEmpty().contains(name))
-            val explicit = StatusPolicy(IETFStatusPolicyAttribute(value = 0u)).verify(credential, execution)
+        val issuer = MsoStatusTestIssuer.create()
+        StatusListTestServer("application/statuslist+cwt").use { endpoint ->
+            endpoint.body = issuer.statusList(endpoint.uri, value = 0u)
+            val status = Status(statusList = Status.StatusListInfo(0u, UniformResourceIdentifier(endpoint.uri)))
+            val verified = StatusPolicy().verify(issuer.credential(status))
+            assertTrue(verified.isSuccess, verified.exceptionOrNull()?.message)
+            val credential = issuer.credential(status.copy(type = "UnsupportedStatus",
+                uri = UniformResourceIdentifier("https://status.example/etsi")))
+            val result = StatusPolicy().verify(credential)
+            assertTrue(result.isFailure, "Unsupported MSO members must not disappear during extraction")
+            assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("type"))
+            val explicit = StatusPolicy(IETFStatusPolicyAttribute(value = 0u)).verify(credential)
             assertTrue(explicit.isSuccess, explicit.exceptionOrNull()?.message)
         }
     }
