@@ -1,6 +1,8 @@
 package id.walt.policies2.vc.policies.status
 
 import id.walt.credentials.formats.DigitalCredential
+import id.walt.credentials.formats.MdocsCredential
+import id.walt.policies2.vc.policies.status.validator.MsoIdentifierListValidator
 import id.walt.policies2.vc.policies.status.bit.BitValueReaderFactory
 import id.walt.policies2.vc.policies.status.content.CwtParser
 import id.walt.policies2.vc.policies.status.content.JsonElementParser
@@ -103,6 +105,18 @@ object StatusPolicyImplementation {
         signerAuthorizer: StatusListSignerAuthorizer? = null,
     ): Result<JsonElement> {
         val statusEntry = try {
+            if (data is MdocsCredential && attributes is IETFStatusPolicyAttribute) {
+                mdocEntryExtractor.extractIdentifierList(data)?.let { entry ->
+                    val status = requireNotNull(data.documentMso.status)
+                    if (status.type != null || status.purpose != null || status.index != null || status.uri != null) {
+                        return Result.failure(IllegalArgumentException("Unsupported ETSI mdoc status profile alongside identifier_list"))
+                    }
+                    val result = MsoIdentifierListValidator(credentialFetcher, statusListSignatureVerifier)
+                        .validate(entry, attributes, data, signerAuthorizer)
+                    if (result.isFailure) return Result.failure(requireNotNull(result.exceptionOrNull()))
+                    if (data.documentMso.status?.statusList == null) return Result.success(JsonObject(emptyMap()))
+                }
+            }
             getStatusEntryElementExtractor(attributes).extract(data)
         } catch (error: IllegalArgumentException) {
             return Result.failure(error)
