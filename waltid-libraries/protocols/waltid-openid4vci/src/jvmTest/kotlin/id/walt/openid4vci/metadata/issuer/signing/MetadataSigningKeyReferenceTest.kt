@@ -105,6 +105,23 @@ class MetadataSigningKeyReferenceTest {
     }
 
     @Test
+    fun `referenced key agreement only certificate fails signer initialization`() = runTest {
+        val fixture = MetadataCertificateFixture(leafUsage = KeyUsage.keyAgreement)
+        val key = fixture.crypto2SigningKey()
+        val leaf = fixture.config().certificateChainPem.first()
+        val signingConfig = config(MetadataSigningMethod.KeyReference("key", listOf("leaf")))
+
+        val error = assertFailsWith<IllegalArgumentException> {
+            MetadataJwtSigner.dedicatedSigner(
+                signingConfig,
+                MetadataSigningKeyReferenceResolver { ResolvedMetadataSigningKey(key) },
+                MetadataSigningCertificateReferenceResolver { leaf },
+            )
+        }
+        assertTrue(error.message.orEmpty().contains("leaf certificate Key Usage"), error.message)
+    }
+
+    @Test
     fun `explicit certificates override resolver certificates and never fall back when invalid`() = runTest {
         val fixture = MetadataCertificateFixture()
         val key = fixture.crypto2SigningKey()

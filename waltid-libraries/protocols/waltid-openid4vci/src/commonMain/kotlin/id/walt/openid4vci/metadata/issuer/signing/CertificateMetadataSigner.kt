@@ -133,6 +133,13 @@ internal class CertificateMetadataSigner private constructor(
                     )
                 }
             }
+            checked("leaf certificate Key Usage must include digitalSignature or contentCommitment (nonRepudiation)") {
+                val leafKeyUsage = certificates.first().data.extensionKeyUsage?.keyPurposeIdList
+                require(
+                    leafKeyUsage == null || CertificateKeyUsage.digitalSignature in leafKeyUsage ||
+                        CertificateKeyUsage.nonRepudiation in leafKeyUsage
+                )
+            }
             return certificates
         }
 
