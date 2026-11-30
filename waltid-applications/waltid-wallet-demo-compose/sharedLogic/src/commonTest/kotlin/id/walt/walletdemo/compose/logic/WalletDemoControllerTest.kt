@@ -3566,6 +3566,25 @@ class WalletDemoControllerTest {
     }
 
     @Test
+    fun unreadableStatusDiscardsTheNewlyAcquiredPreview() = runTest {
+        val base = FakeDemoWallet(credentials = listOf(sampleCredential))
+        val wallet = object : DemoWallet by base {
+            override suspend fun credentialStatusSnapshot(): WalletDemoCredentialStatuses {
+                check(base.previewPresentationCalls == 0) { "Status is unavailable" }
+                return base.credentialStatusSnapshot()
+            }
+        }
+        val controller = unlockedControllerWith(wallet, this)
+        controller.updatePresentationRequestUrl("openid4vp://example")
+        controller.previewPresentation()
+        runCurrent()
+
+        assertIs<WalletOperationState.Failed>(controller.state.value.operation)
+        assertNull(controller.state.value.presentationPreview)
+        assertEquals(listOf(presentationPreviewHandle), base.discardedPresentationPreviewHandles)
+    }
+
+    @Test
     fun lockDiscardsPresentationPreviewResolvedAfterCancellation() = runTest {
         val previewGate = CompletableDeferred<Unit>()
         val wallet = FakeDemoWallet(
