@@ -688,28 +688,6 @@ public class Wallet internal constructor(
         persistenceOwner?.storageLease?.finishErase()
     }
 
-    private var deletionHandle: Wallet? = null
-    private var eraseReserved = false
-
-    private suspend fun reserveStorageForErasure() {
-        if (eraseReserved) return
-        val owner = persistenceOwner ?: return
-        owner.storageLease?.beginErase()
-        try {
-            val target = if (persistenceClosed) owner.openForDeletion().also { deletionHandle = it } else this
-            target.persistenceOwner?.reserveErasure?.invoke()
-            eraseReserved = true
-        } catch (failure: Throwable) {
-            withContext(NonCancellable) {
-                try { deletionHandle?.close() } finally {
-                    deletionHandle = null
-                    owner.storageLease?.cancelErase(reopen = !persistenceClosed)
-                }
-            }
-            throw failure
-        }
-    }
-
     /**
      * Starts the authorization-code browser request for an accepted issuance session.
      *
@@ -785,6 +763,25 @@ public class Wallet internal constructor(
         registration.afterMutation()
     }
 
+    private suspend fun reserveStorageForErasure() {
+        if (eraseReserved) return
+        val owner = persistenceOwner ?: return
+        owner.storageLease?.beginErase()
+        try {
+            val target = if (persistenceClosed) owner.openForDeletion().also { deletionHandle = it } else this
+            target.persistenceOwner?.reserveErasure?.invoke()
+            eraseReserved = true
+        } catch (failure: Throwable) {
+            withContext(NonCancellable) {
+                try { deletionHandle?.close() } finally {
+                    deletionHandle = null
+                    owner.storageLease?.cancelErase(reopen = !persistenceClosed)
+                }
+            }
+            throw failure
+        }
+    }
+
     private suspend fun closePersistence() {
         if (persistenceClosed) return
         persistenceOwner?.close?.invoke()
@@ -808,6 +805,8 @@ public class Wallet internal constructor(
     private var persistenceClosed = false
     private val lifecycle = WalletLifecycle()
 
+    private var deletionHandle: Wallet? = null
+    private var eraseReserved = false
     private var localStoresCleared = false
 
     private val paymentConsentPolicy = PaymentConsentPolicy(

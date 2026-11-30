@@ -85,7 +85,10 @@ internal class HostCredentialStore(private val records: HostRecords) : WalletCre
     private suspend fun statusInputs(ids: List<String>): List<CredentialStatusInput> {
         if (ids.isEmpty()) return emptyList()
         val snapshot = records.snapshot(buildSet {
-            for (id in ids) { add(credential(id)); add(status(id)) }
+            for (id in ids) {
+                add(credential(id))
+                add(status(id))
+            }
         })
         return ids.mapNotNull { id ->
             val original = snapshot[credential(id)] ?: return@mapNotNull null

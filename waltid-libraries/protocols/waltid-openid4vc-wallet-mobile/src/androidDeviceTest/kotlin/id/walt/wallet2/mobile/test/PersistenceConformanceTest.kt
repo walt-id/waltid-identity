@@ -3,6 +3,8 @@ package id.walt.wallet2.mobile.test
 import androidx.test.platform.app.InstrumentationRegistry
 import android.net.Uri
 import android.os.Bundle
+import id.walt.credentials.CredentialParser
+import id.walt.credentials.examples.SdJwtExamples
 import id.walt.credentials.formats.W3C11
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -16,6 +18,7 @@ import id.walt.wallet2.mobile.open
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
 import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.status.CredentialStatusInput
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import id.walt.wallet2.stores.inmemory.InMemoryDidStore
 import id.walt.wallet2.mobile.identity.SigningIdentityOperationResult
@@ -82,9 +85,7 @@ class PersistenceConformanceTest {
         val connection = AndroidHostStore(context).open("snapshot-" + Uuid.random())
         try {
             val seed = HostCredentialStore(HostRecords(connection))
-            val credential = W3C11(credentialData = Json.parseToJsonElement(
-                """{"@context":["https://www.w3.org/2018/credentials/v1"],"type":["VerifiableCredential"],"credentialSubject":{"id":"did:example:test"}}"""
-            ).jsonObject)
+            val credential = CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2).second
             for (id in listOf("a", "b")) seed.addCredential(StoredCredential(id, credential))
             val reads = mutableListOf<List<WalletRecordKey>>()
             val reader = object : HostWalletConnection by connection {
@@ -95,7 +96,8 @@ class PersistenceConformanceTest {
                 override suspend fun commit(conditions: List<WalletRecordCondition>, changes: List<WalletRecordChange>): Boolean =
                     error("Status reads must use a snapshot")
             }
-            assertEquals(2, HostCredentialStore(HostRecords(reader)).statusPage(null, 2).size)
+            val page = HostCredentialStore(HostRecords(reader)).statusPage(null, 2)
+            assertEquals(listOf("a", "b"), page.map { assertIs<CredentialStatusInput.Signed>(it).id })
             assertEquals(setOf(
                 WalletRecordKey("credentials", "a"), WalletRecordKey("credential-status", "a"),
                 WalletRecordKey("credentials", "b"), WalletRecordKey("credential-status", "b"),
