@@ -2895,12 +2895,36 @@ class WalletIssuanceSessionServiceTest {
         assertTrue(dismissed.signingApprovalRequired)
         assertFalse(dismissed.error.canRetryOffer)
         assertEquals("second", dismissed.failure?.target?.credentialConfigurationId)
+        assertEquals(listOf(handle), dismissed.deferredCredentials.map { it.id })
         assertEquals(1, attempt.requests)
 
         val receipt = assertIs<WalletIssuanceOutcome.Deferred>(attempt.open().retrySigning(attempt.id))
         assertEquals(listOf(handle), receipt.credentials.map { it.id })
         assertEquals(attempt.credentials.credentials.single().id, receipt.storedCredentialIds.single())
         assertEquals(2, attempt.requests)
+    }
+
+    @Test fun anUnreadableEarlierDeliveryIsReportedAfterTheRemainingCredentialIsStored() = runTest {
+        val attempt = dismissSigning(listOf("first", "second"), first = FirstResponse.Defer)
+        val handle = attempt.failure.deferredCredentials.single().id
+        attempt.records.failNextReadOf = attempt.records.records.values.single {
+            it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL
+        }.id
+
+        val receipt = assertIs<WalletIssuanceOutcome.Failed>(attempt.open().retrySigning(attempt.id))
+        assertEquals(WalletIssuanceErrorCode.STORAGE, receipt.error.code)
+        assertFalse(receipt.signingApprovalRequired)
+        assertFalse(receipt.error.canRetryOffer)
+        assertEquals(attempt.credentials.credentials.single().id, receipt.storedCredentialIds.single())
+        assertEquals(WalletIssuanceContinuation(handle), receipt.deferredCredentials.single())
+        assertEquals(listOf(handle), attempt.open().listIssuanceContinuations().map { it.id })
+        assertIs<WalletIssuanceOutcome.Failed>(attempt.open().retrySigning(attempt.id))
+        attempt.advance(11)
+        val collected = assertIs<WalletIssuanceOutcome.Stored>(attempt.open().resumeDeferred(handle))
+        assertEquals(receipt.storedCredentialIds + collected.credentialIds, attempt.credentials.credentials.map { it.id })
+        assertEquals(1, attempt.exchanges)
+        assertEquals(2, attempt.requests)
+        assertEquals(1, attempt.polls)
     }
 
     @Test fun aDismissedFreshProofAfterAnExplicitNonceRejectionCanBeApproved() = runTest {
@@ -2930,6 +2954,7 @@ class WalletIssuanceSessionServiceTest {
     private class SigningAttempt(val records: RecordingSessionStore) {
         val credentials = RecordingCredentialStore()
         var now = Clock.System.now()
+        var exchanges = 0
         var requests = 0
         var polls = 0
         var nonces = 0
@@ -2964,13 +2989,12 @@ class WalletIssuanceSessionServiceTest {
         DidService.minimalInit()
         val did = Crypto2DidService.registerByKey("key", holder).did
         val issued = issuedCredentialBody(signedTestCredential(JWKKey.generate(KeyType.secp256r1), did))
-        var tokens = 0
         val http = client { request ->
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, nonceEndpoint = first == FirstResponse.RejectNonce, configurationIds = targets))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = browser))
                 TOKEN_ENDPOINT -> {
-                    check(++tokens == 1) { "Single-use grant was redeemed twice" }
+                    check(++attempt.exchanges == 1) { "Single-use grant was redeemed twice" }
                     jsonResponse("""{"access_token":"retained","token_type":"Bearer","expires_in":$tokenSeconds,"refresh_token":"unused-refresh"}""")
                 }
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"nonce-${++attempt.nonces}"}""")
@@ -2996,7 +3020,7 @@ class WalletIssuanceSessionServiceTest {
         } else wallet.continuePreAuthorized(session.id)
         attempt.failure = assertIs<WalletIssuanceOutcome.Failed>(outcome)
         assertTrue(attempt.failure.signingApprovalRequired)
-        assertEquals(1, tokens)
+        assertEquals(1, attempt.exchanges)
         assertTrue(records.records.values.none { "unused-refresh" in it.payload })
         return attempt
     }
