@@ -36,6 +36,8 @@ SNIPPETS = (
     Snippet("swift-receive-offer", SWIFT_JOURNEY, (DOCC / "IssuingCredentials.md",), "3.receive-credentials.md"),
     Snippet("kotlin-resume-authorization", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
     Snippet("swift-resume-authorization", SWIFT_JOURNEY, (DOCC / "IssuingCredentials.md",), "3.receive-credentials.md"),
+    Snippet("kotlin-presentation-recovery", KOTLIN_JOURNEY, (), "10.integrate-the-sdk.md"),
+    Snippet("swift-presentation-recovery", SWIFT_JOURNEY, (), "10.integrate-the-sdk.md"),
     Snippet("kotlin-review-submit", KOTLIN_JOURNEY, (), "4.present-credentials.md"),
     Snippet("swift-review-submit", SWIFT_JOURNEY, (DOCC / "PresentingCredentials.md",), "4.present-credentials.md"),
     Snippet(

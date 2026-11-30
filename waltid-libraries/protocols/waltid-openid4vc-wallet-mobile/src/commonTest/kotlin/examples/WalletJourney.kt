@@ -11,12 +11,12 @@ import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
 // doc-snippet:end kotlin-resume-imports
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.wallet2.consent.PreparedPaymentConsent
-import id.walt.wallet2.handlers.PresentationReviewChangedException
 import id.walt.wallet2.handlers.WalletIssuanceOfferPreview
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceTransactionCode
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletConfiguration
+import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.mobile.WalletEvent
 import id.walt.wallet2.mobile.credentials.WalletCredential
 import id.walt.wallet2.mobile.identity.SigningIdentityOperationResult
@@ -27,8 +27,8 @@ import id.walt.wallet2.mobile.presentation.PresentationPreviewResult
 import id.walt.wallet2.mobile.presentation.PresentationResult
 import id.walt.wallet2.mobile.presentation.PresentationSelection
 import id.walt.wallet2.mobile.presentation.ReviewedPresentationClaims
-import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.wallet2.status.WalletCredentialStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -48,6 +48,9 @@ private interface Screen {
     suspend fun choose(preview: PresentationPreview): PresentationSelection
     suspend fun confirm(claims: ReviewedPresentationClaims, statuses: List<WalletCredentialStatus>, payment: PreparedPaymentConsent?): Boolean
     fun deliver(result: PresentationResult)
+    fun showMessage(text: String)
+    fun logEvent(name: String)
+    fun checkOriginalVerifierTransaction()
     fun reviewChanged()
 }
 
@@ -98,7 +101,18 @@ private suspend fun walletJourney(openWallet: suspend (WalletConfiguration) -> W
                 } catch (failure: Exception) {
                     // A failed submission can already have consumed the handle.
                     withContext(NonCancellable) { runCatching { wallet.discardPresentationPreview(handle) } }
-                    if (failure is CredentialStatusReviewChangedException || failure is PresentationReviewChangedException) ui.reviewChanged() else throw failure
+                    // doc-snippet:start kotlin-presentation-recovery
+                    if (failure is CancellationException) throw failure
+                    when (val reason = WalletFailure.classify(failure)) {
+                        WalletFailure.deliveryUncertain -> {
+                            ui.showMessage(reason.userMessage)
+                            ui.logEvent("wallet.presentation.delivery_uncertain")
+                            ui.checkOriginalVerifierTransaction()
+                        }
+                        WalletFailure.credentialStatusReviewChanged, WalletFailure.presentationReviewChanged -> ui.reviewChanged()
+                        else -> throw failure
+                    }
+                    // doc-snippet:end kotlin-presentation-recovery
                 }
             }
         }

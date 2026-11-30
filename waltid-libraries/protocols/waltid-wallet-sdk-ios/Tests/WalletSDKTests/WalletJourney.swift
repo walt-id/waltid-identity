@@ -14,6 +14,9 @@ import WalletSDK
     func choose(_ preview: PresentationPreview) async -> PresentationSelection
     func confirm(_ claims: ReviewedPresentationClaims, _ warnings: [CredentialStatusRecord], _ payment: PaymentConsent?) async -> Bool
     func deliver(_ result: PresentationResult)
+    func showMessage(_ text: String)
+    func logEvent(_ name: String)
+    func checkOriginalVerifierTransaction()
     func reviewChanged()
 }
 
@@ -65,12 +68,21 @@ import WalletSDK
                     try await wallet.discardPresentationPreview(handle)
                 }
                 // doc-snippet:end swift-review-submit
-            } catch WalletError.credentialStatusReviewChanged, WalletError.presentationReviewChanged {
-                try? await wallet.discardPresentationPreview(handle)
-                ui.reviewChanged()
             } catch {
                 try? await Task { try await wallet.discardPresentationPreview(handle) }.value
-                throw error
+                // doc-snippet:start swift-presentation-recovery
+                guard let failure = error as? WalletError else { throw error }
+                switch failure {
+                case .deliveryUncertain:
+                    ui.showMessage(failure.localizedDescription)
+                    ui.logEvent("wallet.presentation.delivery_uncertain")
+                    ui.checkOriginalVerifierTransaction()
+                case .credentialStatusReviewChanged, .presentationReviewChanged:
+                    ui.reviewChanged()
+                default:
+                    throw failure
+                }
+                // doc-snippet:end swift-presentation-recovery
             }
         }
     }
