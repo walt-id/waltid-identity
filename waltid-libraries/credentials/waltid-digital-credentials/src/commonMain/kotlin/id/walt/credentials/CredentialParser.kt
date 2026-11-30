@@ -38,10 +38,12 @@ import id.walt.mdoc.objects.document.Document
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.elements.IssuerSignedItem
 import id.walt.sdjwt.SDJwt
+import id.walt.sdjwt.SdJwtDisclosureReader
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.json.*
+import kotlin.coroutines.coroutineContext
 
 /** Thrown when an SD-JWT contains disclosures that cannot be reached from any payload digest hash (RFC 9901 §7.1 step 5) */
 class UnreachableDisclosuresException(message: String) : IllegalArgumentException(message)
@@ -294,7 +296,7 @@ object CredentialParser {
         )
     }
 
-    private fun parseSdJwt(
+    private suspend fun parseSdJwt(
         credential: String,
         issuerJwt: String,
         header: JsonObject,
@@ -317,7 +319,9 @@ object CredentialParser {
         )
 
         val type = header["typ"]?.jsonPrimitive?.content
-        val compact = if (type == "dc+sd-jwt" || type == "vc+sd-jwt") SDJwt.parse(credential) else null
+        val compact = if (type == "dc+sd-jwt" || type == "vc+sd-jwt") {
+            coroutineContext[SdJwtDisclosureReader]?.parse(credential) ?: SDJwt.parse(credential)
+        } else null
         val availableDisclosures = if (compact == null) {
             parseDisclosureString(credential.substringAfter("~", ""))?.let { SdJwtDisclosureLocator.locate(payload, it) }
         } else if (credential.indexOf('~') == credential.lastIndex) {

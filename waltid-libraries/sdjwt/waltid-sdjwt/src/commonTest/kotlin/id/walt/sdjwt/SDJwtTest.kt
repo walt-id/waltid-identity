@@ -9,6 +9,34 @@ import kotlin.test.*
 
 class SDJwtTest {
     @Test
+    fun repeatedReadsReuseOnlyExactLargeScalarDisclosuresWhileOpen() {
+        val reader = SdJwtDisclosureReader()
+        fun compact(value: JsonElement, salt: String = "salt"): String {
+            val encoded = buildJsonArray { add(salt); add("claim"); add(value) }
+                .toString().encodeToByteArray().encodeToBase64Url()
+            val digest = SHA256().digest(encoded.encodeToByteArray()).encodeToBase64Url()
+            val body = """{"_sd":["$digest"]}""".encodeToByteArray().encodeToBase64Url()
+            return "e30.$body.AA~$encoded~"
+        }
+        fun read(token: String) = reader.parse(token).digestedDisclosures.values.single()
+        val value = JsonPrimitive("a".repeat(4096))
+        val token = compact(value)
+        val first = read(token)
+        assertSame(first, read(token))
+        assertEquals("new salt", read(compact(value, "new salt")).salt)
+        val container = compact(buildJsonArray { add(value) })
+        assertNotSame(read(container), read(container))
+        val cached = read(token)
+        assertFailsWith<SDJwtVerificationException> {
+            reader.parse("e30.e30.AA~" + token.substringAfter('~')).fullPayload
+        }
+        reader.close()
+        val closedRead = read(token)
+        assertNotSame(cached, closedRead)
+        assertNotSame(closedRead, read(token))
+    }
+
+    @Test
     fun largeBase64UrlPartsPreserveBytesAndRejectInvalidInputAcrossBlocks() {
         for (size in listOf(3071, 3072, 3073, 6145, 6146, 6147)) {
             val bytes = ByteArray(size) { (it * 31).toByte() }

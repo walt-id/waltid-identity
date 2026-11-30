@@ -230,7 +230,9 @@ open class SDJwt internal constructor(
         /**
          * Parse SD-JWT from a token string
          */
-        fun parse(sdJwt: String): SDJwt {
+        fun parse(sdJwt: String): SDJwt = parse(sdJwt, SDisclosure::parse)
+
+        internal fun parse(sdJwt: String, readDisclosure: (String) -> SDisclosure): SDJwt {
             fun invalidFormat(): Nothing = throw IllegalArgumentException("Invalid SD-JWT format")
 
             // The compact serialization is ASCII. Android's regex matcher copies its whole input
@@ -254,7 +256,8 @@ open class SDJwt internal constructor(
                 header = Json.parseToJsonElement(issuerParts[0].decodeFromBase64Url().decodeToString()).jsonObject,
                 sdPayload = SDPayload.parse(
                     jwtBody = issuerParts[1],
-                    disclosures = uniqueDisclosures
+                    disclosures = uniqueDisclosures,
+                    readDisclosure = readDisclosure,
                 ),
                 keyBindingJwt = keyBindingJwt?.let { KeyBindingJwt.parse(it) },
                 isPresentation = isPresentation

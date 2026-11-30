@@ -65,6 +65,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.uuid.Uuid
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -86,7 +88,7 @@ class WalletCredentialStatusService private constructor(
     limits: CredentialStatusLimits,
     referenceAuthorizer: CredentialStatusReferenceAuthorizer?,
     signerAuthorizer: StatusListSignerAuthorizer?,
-    parentScope: CoroutineScope?,
+    parentContext: CoroutineContext?,
     private val onNoticeCommitted: () -> Unit = {},
 ) : AutoCloseable {
     constructor(
@@ -98,7 +100,7 @@ class WalletCredentialStatusService private constructor(
         referenceAuthorizer: CredentialStatusReferenceAuthorizer? = null,
         signerAuthorizer: StatusListSignerAuthorizer? = null,
         parentScope: CoroutineScope? = null,
-    ) : this(Owner.Foreground(wallet), client, now, { trustPolicyId }, limits, referenceAuthorizer, signerAuthorizer, parentScope)
+    ) : this(Owner.Foreground(wallet), client, now, { trustPolicyId }, limits, referenceAuthorizer, signerAuthorizer, parentScope?.coroutineContext)
 
     val wallet: Wallet get() = (owner as Owner.Foreground).wallet
 
@@ -110,8 +112,12 @@ class WalletCredentialStatusService private constructor(
     companion object {
         /** Uses the same built-in status resolver as restricted maintenance. */
         fun managed(wallet: Wallet, trustPolicy: suspend () -> String?): WalletCredentialStatusService =
+            managed(wallet, EmptyCoroutineContext, trustPolicy)
+
+        /** Carries the foreground wallet's read context into local status observation. */
+        fun managed(wallet: Wallet, readContext: CoroutineContext, trustPolicy: suspend () -> String?): WalletCredentialStatusService =
             WalletCredentialStatusService(Owner.Foreground(wallet), null, { Clock.System.now() }, trustPolicy,
-                CredentialStatusLimits(), null, null, null)
+                CredentialStatusLimits(), null, null, Dispatchers.Default + readContext)
 
         /** One bounded, due-only pass over a restricted store, with progress recorded before each attempt. */
         suspend fun refreshMaintenancePage(
@@ -126,7 +132,7 @@ class WalletCredentialStatusService private constructor(
         ): Unit = coroutineScope {
             val owner = Owner.Maintenance(inventory)
             WalletCredentialStatusService(owner, client, { Clock.System.now() }, trustPolicy,
-                CredentialStatusLimits(), null, null, this, onNoticeCommitted).use { service ->
+                CredentialStatusLimits(), null, null, coroutineContext, onNoticeCommitted).use { service ->
                 service.maintenancePage(owner, ids, maxItems, advance, onItem)
             }
         }
@@ -175,8 +181,8 @@ class WalletCredentialStatusService private constructor(
     )
     private class Flight(val result: Deferred<CredentialStatusRefreshResult>, var owners: Int = 0)
 
-    private val job = SupervisorJob(parentScope?.coroutineContext?.get(Job))
-    private val scope = CoroutineScope((parentScope?.coroutineContext ?: Dispatchers.Default) + job)
+    private val job = SupervisorJob(parentContext?.get(Job))
+    private val scope = CoroutineScope((parentContext ?: Dispatchers.Default) + job)
     private val ownedFetcher = if (client == null) WebDataFetcher("wallet-credential-status", WebDataFetchingConfiguration(
         maxResponseBytes = limits.maxResponseBytes.toLong(),
         logging = LoggingConfiguration(enable = false),

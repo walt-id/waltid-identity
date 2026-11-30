@@ -521,10 +521,13 @@ data class SDPayload internal constructor(
          * @param jwtBody  Undisclosed JWT body payload
          * @param disclosures Encoded disclosure string, as appended to JWT token
          */
-        fun parse(jwtBody: String, disclosures: Set<String>): SDPayload {
+        fun parse(jwtBody: String, disclosures: Set<String>): SDPayload =
+            parse(jwtBody, disclosures, SDisclosure::parse)
+
+        internal fun parse(jwtBody: String, disclosures: Set<String>, readDisclosure: (String) -> SDisclosure): SDPayload {
             val digestMap = mutableMapOf<String, SDisclosure>()
             disclosures.forEach { d ->
-                val parsed = SDisclosure.parse(d)
+                val parsed = readDisclosure(d)
                 val digestStr = calculateSha256Base64Url(d)
                 if (digestMap.put(digestStr, parsed) != null) {
                     throw SDJwtVerificationException(
