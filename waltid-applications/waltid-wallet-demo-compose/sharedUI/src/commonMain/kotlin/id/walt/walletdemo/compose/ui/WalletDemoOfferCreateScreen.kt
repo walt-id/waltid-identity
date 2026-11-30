@@ -96,7 +96,6 @@ fun WalletDemoOfferCreateScreen(
                     ) {
                         OfferReviewSection(
                             preview = offer,
-                            acceptEnabled = acceptEnabled,
                             reviewEnabled = enabled,
                             txCode = txCode,
                             onTxCodeChange = { choices.transactionCode = requirement?.normalizeInput(it) ?: it },
@@ -106,9 +105,6 @@ fun WalletDemoOfferCreateScreen(
                                     choices.copies = copies + (id to count.coerceIn(0, (offer.batchSize ?: 1).coerceAtLeast(1)))
                                 }
                             },
-                            onAccept = accept,
-                            onDecline = onDecline,
-                            showActions = false,
                         )
                     }
                 }

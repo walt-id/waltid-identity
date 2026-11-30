@@ -13,7 +13,7 @@ internal fun OfferReviewActions(
     reviewEnabled: Boolean,
     onAccept: () -> Unit,
     onDecline: () -> Unit,
-    awaitingSigning: Boolean = false,
+    awaitingSigning: Boolean,
 ) {
     val primaryLabel = when {
         awaitingSigning -> stringResource(Res.string.issuance_approve_signing)

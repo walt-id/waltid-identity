@@ -25,16 +25,11 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun OfferReviewSection(
     preview: WalletDemoOfferPreview,
-    acceptEnabled: Boolean,
     reviewEnabled: Boolean,
     txCode: String,
     onTxCodeChange: (String) -> Unit,
-    onAccept: () -> Unit,
-    onDecline: () -> Unit,
-    modifier: Modifier = Modifier,
-    showActions: Boolean = true,
-    copies: Map<String, Int> = emptyMap(),
-    onCopiesChange: ((String, Int) -> Unit)? = null,
+    copies: Map<String, Int>,
+    onCopiesChange: (String, Int) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     val awaitingSigning = preview.awaitingSigning
@@ -44,7 +39,7 @@ internal fun OfferReviewSection(
     val changeCopies = onCopiesChange.takeUnless { awaitingSigning }
 
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .testTag(WalletUiTestTags.OfferReview),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -139,17 +134,6 @@ internal fun OfferReviewSection(
                         .testTag(WalletUiTestTags.TxCodeInput),
                 )
             }
-        }
-
-        if (showActions) {
-            OfferReviewActions(
-                requiresIssuerAuthentication = preview.requiresIssuerAuthentication,
-                acceptEnabled = acceptEnabled,
-                reviewEnabled = reviewEnabled,
-                onAccept = onAccept,
-                onDecline = onDecline,
-                awaitingSigning = awaitingSigning,
-            )
         }
     }
 }

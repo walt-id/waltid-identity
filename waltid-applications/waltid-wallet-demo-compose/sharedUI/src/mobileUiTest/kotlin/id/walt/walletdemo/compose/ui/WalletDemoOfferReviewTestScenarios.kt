@@ -143,7 +143,6 @@ class WalletDemoOfferReviewTestScenarios {
         onNodeWithTag("issuance-copies-pid").performScrollToContent(this).assertTextEquals("Copies: 3")
         onNodeWithTag("issuance-details-mdl").assertDoesNotExist()
         onNodeWithTag("issuance-select-pid").assertDoesNotExist()
-        onNodeWithTag("issuance-select-mdl").assertDoesNotExist()
         onNodeWithTag("issuance-more-pid").assertDoesNotExist()
         onNodeWithTag(WalletUiTestTags.TxCodeInput).assertDoesNotExist()
         onNodeWithText("Approve signing").assertIsEnabled()

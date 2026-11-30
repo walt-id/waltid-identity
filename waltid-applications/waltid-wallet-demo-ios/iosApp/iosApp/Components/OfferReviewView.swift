@@ -3,18 +3,13 @@ import WalletDemoSharingUI
 import WalletSDK
 
 struct OfferReviewView: View {
-    @Environment(\.walletDemoBranding) private var branding
     let preview: IssuanceOfferPreview
-    let isAcceptEnabled: Bool
     let isReviewEnabled: Bool
     let copies: [String: Int]
     let onCopiesChange: (String, Int) -> Void
     let txCode: String
     let onTxCodeChange: (String) -> Void
-    let onAccept: () -> Void
-    let onDecline: () -> Void
-    var showActions: Bool = true
-    var signingTargets: [IssuanceCredentialTarget] = []
+    let signingTargets: [IssuanceCredentialTarget]
 
     private var awaitingSigning: Bool { !signingTargets.isEmpty }
 
@@ -97,17 +92,6 @@ struct OfferReviewView: View {
                     }
                 }
             }
-
-            if showActions {
-                OfferReviewActions(
-                    requiresIssuerAuthentication: preview.grant == .authorizationCode,
-                    isAcceptEnabled: isAcceptEnabled,
-                    isReviewEnabled: isReviewEnabled,
-                    onAccept: onAccept,
-                    onDecline: onDecline,
-                    awaitingSigning: awaitingSigning
-                )
-            }
         }
     }
 
@@ -116,8 +100,6 @@ struct OfferReviewView: View {
         return selected.isEmpty ? String(localized: "Select at least one credential to continue.")
             : String(format: String(localized: "%d of %d credential types selected"), selected.count, preview.credentials.count)
     }
-
-
 }
 
 struct OfferReviewActions: View {
@@ -127,7 +109,7 @@ struct OfferReviewActions: View {
     let onAccept: () -> Void
     let onDecline: () -> Void
 
-    var awaitingSigning = false
+    let awaitingSigning: Bool
 
     var body: some View {
         WalletActions(
