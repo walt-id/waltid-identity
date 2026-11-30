@@ -58,9 +58,11 @@ class W3CStatusListValidationTest {
                 "validFrom" to JsonPrimitive(now.toString()), "validUntil" to JsonPrimitive((now + 1.hours).toString()),
             )))), "vc+jwt"))
         }).use { client ->
-            val result = validator(client) { Clock.System.now() }.validate(entry,
-                W3CStatusPolicyAttribute(value = 0u, purpose = entry.purpose, type = "BitstringStatusList"), credential, null)
+            val validator = validator(client) { Clock.System.now() }
+            val attribute = W3CStatusPolicyAttribute(value = 0u, purpose = entry.purpose, type = "BitstringStatusList")
+            val result = validator.validate(entry, attribute, credential, null)
             assertTrue(result.isSuccess, result.exceptionOrNull()?.message)
+            assertEquals(0u, validator.evaluate(entry, attribute, credential, null).getOrThrow().value)
         }
     }
 
