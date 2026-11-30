@@ -75,20 +75,29 @@ internal class HostCredentialStore(private val records: HostRecords) : WalletCre
     override suspend fun readCredentialStatusRecord(credentialId: String) =
         records.get(status(credentialId))?.let { Json.decodeFromString<StatusPayload>(it).evidence }
 
-    override suspend fun readStatusInput(id: String): CredentialStatusInput? {
-        // Validate both versions in a single transaction before returning evidence for these signed bytes.
-        val pair = records.transaction { get(credential(id)) to get(status(id)) }
-        val original = pair.first ?: return null
-        return try {
-            val saved = pair.second?.let { Json.decodeFromString<StatusPayload>(it) }
-            CredentialStatusInput.Signed(Json.decodeFromString<CredentialPayload>(original).decode(id), saved?.evidence, saved?.notice)
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { CredentialStatusInput.Unreadable(id) }
-    }
+    override suspend fun readStatusInput(id: String): CredentialStatusInput? = statusInputs(listOf(id)).singleOrNull()
 
     override suspend fun statusPage(afterId: String?, limit: Int): List<CredentialStatusInput> {
         require(limit in 1..1001)
-        return records.page("credentials", afterId, limit).mapNotNull { (id, _) -> readStatusInput(id) }
+        return statusInputs(records.page("credentials", afterId, limit).map { it.first })
+    }
+
+    private suspend fun statusInputs(ids: List<String>): List<CredentialStatusInput> {
+        if (ids.isEmpty()) return emptyList()
+        val snapshot = records.snapshot(buildSet {
+            for (id in ids) { add(credential(id)); add(status(id)) }
+        })
+        return ids.mapNotNull { id ->
+            val original = snapshot[credential(id)] ?: return@mapNotNull null
+            try {
+                val saved = snapshot[status(id)]?.let { Json.decodeFromString<StatusPayload>(it) }
+                CredentialStatusInput.Signed(Json.decodeFromString<CredentialPayload>(original).decode(id), saved?.evidence, saved?.notice)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                CredentialStatusInput.Unreadable(id)
+            }
+        }
     }
 
     override suspend fun acknowledgeStatusNotice(credentialId: String, version: String): Boolean = records.transaction {

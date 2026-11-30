@@ -23,6 +23,19 @@ internal class HostRecords(private val connection: HostWalletConnection) {
         return records.singleOrNull()
     }
 
+    /** Read related records as one snapshot without taking a write transaction. */
+    suspend fun snapshot(keys: Set<WalletRecordKey>): Map<WalletRecordKey, String> {
+        val result = hostStoreCall { connection.read(keys.toList()) }
+        return buildMap {
+            for (record in result) {
+                if (record.key !in keys || record.key in this || record.value.version.isEmpty()) {
+                    throw HostWalletStorageException(HostWalletStorageFailure.CORRUPT)
+                }
+                put(record.key, record.value.decode())
+            }
+        }
+    }
+
     suspend fun page(collection: String, after: String?, limit: Int): List<Pair<String, String>> {
         val page = hostStoreCall { connection.page(collection, after, limit) }
         if (page.size > limit || page.any { it.key.collection != collection || it.value.version.isEmpty() }) {

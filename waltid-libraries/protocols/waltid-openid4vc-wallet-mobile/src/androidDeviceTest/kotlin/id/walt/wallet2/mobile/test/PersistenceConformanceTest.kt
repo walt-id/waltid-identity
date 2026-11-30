@@ -78,6 +78,33 @@ class PersistenceConformanceTest {
         finally { reopened.deleteLocalData() }
     }
 
+    @Test fun statusPageReadsCredentialAndEvidenceInOneSnapshot() = runBlocking {
+        val connection = AndroidHostStore(context).open("snapshot-" + Uuid.random())
+        try {
+            val seed = HostCredentialStore(HostRecords(connection))
+            val credential = W3C11(credentialData = Json.parseToJsonElement(
+                """{"@context":["https://www.w3.org/2018/credentials/v1"],"type":["VerifiableCredential"],"credentialSubject":{"id":"did:example:test"}}"""
+            ).jsonObject)
+            for (id in listOf("a", "b")) seed.addCredential(StoredCredential(id, credential))
+            val reads = mutableListOf<List<WalletRecordKey>>()
+            val reader = object : HostWalletConnection by connection {
+                override suspend fun read(keys: List<WalletRecordKey>): List<WalletRecord> {
+                    reads += keys
+                    return connection.read(keys)
+                }
+                override suspend fun commit(conditions: List<WalletRecordCondition>, changes: List<WalletRecordChange>): Boolean =
+                    error("Status reads must use a snapshot")
+            }
+            assertEquals(2, HostCredentialStore(HostRecords(reader)).statusPage(null, 2).size)
+            assertEquals(setOf(
+                WalletRecordKey("credentials", "a"), WalletRecordKey("credential-status", "a"),
+                WalletRecordKey("credentials", "b"), WalletRecordKey("credential-status", "b"),
+            ), reads.single().toSet())
+        } finally {
+            try { connection.reserveErasure(); connection.erase() } finally { connection.close() }
+        }
+    }
+
     @Test fun providerDeletionSurvivesTerminationAfterTheDatabaseIsGone() = runBlocking {
         val id = "interrupted-provider-" + Uuid.random()
         val pid = peer("interruptKeyDeletion", id).getInt("pid")
