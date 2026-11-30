@@ -72,8 +72,7 @@ internal class AnnexCPresentationEngine(
             parsedRequest = parseDeviceRequest(deviceRequest),
             verifiedOrigin = request.verifiedOrigin,
             selectedRegistryEntryIds = request.selectedRegistryEntryIds,
-            deviceRequestBase64Url = deviceRequest,
-            encryptionInfoBase64Url = encryptionInfo,
+            rawRequest = AnnexCRawRequest(deviceRequest, encryptionInfo),
         )
     }
 
@@ -95,8 +94,7 @@ internal class AnnexCPresentationEngine(
             verifiedOrigin = validated.origin,
             parsedRequest = validated.parsedRequest,
             credentialOptions = options,
-            readerAuthentication = reader.authentication,
-            readerTrust = reader.trust,
+            readerAuthentication = reader,
         )
     }
 
@@ -156,24 +154,21 @@ internal class AnnexCPresentationEngine(
      */
     private suspend fun validate(request: AnnexCRequest): ValidatedRequest {
         val origin = DcApiWallet.canonicalizePlatformOrigin(request.verifiedOrigin)
-        require((request.deviceRequestBase64Url == null) == (request.encryptionInfoBase64Url == null)) {
-            "Raw Annex C deviceRequest and encryptionInfo must be supplied together"
-        }
         val parsedRequest = request.parsedRequest.normalized()
-        val deviceRequest = request.deviceRequestBase64Url?.let(::decodeAndValidateDeviceRequest)
+        val deviceRequest = request.rawRequest?.deviceRequestBase64Url?.let(::decodeAndValidateDeviceRequest)
         require(deviceRequest == null || deviceRequest.toParsedRequest() == parsedRequest) {
             "Parsed and raw Annex C requests are inconsistent"
         }
-        request.encryptionInfoBase64Url?.let { decodeAndValidateEncryptionInfo(it) }
+        request.rawRequest?.encryptionInfoBase64Url?.let { decodeAndValidateEncryptionInfo(it) }
         return ValidatedRequest(
             parsedRequest = parsedRequest,
             origin = origin,
             deviceRequest = deviceRequest,
-            encryptionInfoBase64Url = request.encryptionInfoBase64Url,
-            rawRequest = request.deviceRequestBase64Url?.let { deviceRequestBase64Url ->
+            encryptionInfoBase64Url = request.rawRequest?.encryptionInfoBase64Url,
+            rawRequest = request.rawRequest?.let { raw ->
                 RawRequest(
-                    deviceRequestDigest = deviceRequestBase64Url.decodeFromBase64Url().sha256(),
-                    encryptionInfoBase64Url = requireNotNull(request.encryptionInfoBase64Url),
+                    deviceRequestDigest = raw.deviceRequestBase64Url.decodeFromBase64Url().sha256(),
+                    encryptionInfoBase64Url = raw.encryptionInfoBase64Url,
                 )
             },
             selectedRegistryEntryIds = request.selectedRegistryEntryIds,
@@ -220,14 +215,8 @@ internal class AnnexCPresentationEngine(
         return options
     }
 
-    /** Reader authentication state, with the trust decision present only for a verified reader. */
-    private data class ReaderAuthenticationOutcome(
-        val authentication: DigitalCredentialReaderAuthentication,
-        val trust: ReaderTrustDecision? = null,
-    )
-
-    private suspend fun authenticateReader(request: ValidatedRequest): ReaderAuthenticationOutcome =
-        if (request.deviceRequest == null) ReaderAuthenticationOutcome(DigitalCredentialReaderAuthentication.PENDING_RAW_REQUEST)
+    private suspend fun authenticateReader(request: ValidatedRequest): DigitalCredentialReaderAuthentication =
+        if (request.deviceRequest == null) DigitalCredentialReaderAuthentication.PendingRawRequest
         else verifyReaderAuthentication(
             deviceRequest = request.deviceRequest,
             transcript = AnnexCDcapiHandoverInfo.sessionTranscript(
@@ -350,7 +339,7 @@ internal class AnnexCPresentationEngine(
      * policy whether the verified reader is one it recognises.
      *
      * Reader authentication is optional in Annex C, so its absence is reported as
-     * [DigitalCredentialReaderAuthentication.NOT_AUTHENTICATED] and the request stays processable - an anonymous
+     * [DigitalCredentialReaderAuthentication.NotAuthenticated] and the request stays processable - an anonymous
      * reader is a reader the user can still decline. A signature that is *present but does not
      * verify* is different in kind: it means the request was tampered with or replayed, so every
      * such case throws and the request never reaches consent or a response.
@@ -363,11 +352,11 @@ internal class AnnexCPresentationEngine(
     private suspend fun verifyReaderAuthentication(
         deviceRequest: DeviceRequest,
         transcript: SessionTranscript,
-    ): ReaderAuthenticationOutcome {
+    ): DigitalCredentialReaderAuthentication {
         val authenticatedRequests = deviceRequest.docRequests.filter { it.readerAuth != null }
         val readerAuthAll = deviceRequest.readerAuthAll.orEmpty()
         if (authenticatedRequests.isEmpty() && readerAuthAll.isEmpty()) {
-            return ReaderAuthenticationOutcome(DigitalCredentialReaderAuthentication.NOT_AUTHENTICATED)
+            return DigitalCredentialReaderAuthentication.NotAuthenticated
         }
         require(readerAuthAll.isNotEmpty() || authenticatedRequests.size == deviceRequest.docRequests.size) {
             "Mixed authenticated and unauthenticated Annex C document requests are rejected"
@@ -467,7 +456,7 @@ internal class AnnexCPresentationEngine(
                         .data.subjectDn,
             )
         }
-        return ReaderAuthenticationOutcome(DigitalCredentialReaderAuthentication.VERIFIED, trust)
+        return DigitalCredentialReaderAuthentication.Verified(trust)
     }
 
     /** Per the [ReaderTrustEvaluator] contract, a failing policy leaves the reader untrusted rather than failing the request. */

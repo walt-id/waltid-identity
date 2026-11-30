@@ -22,7 +22,6 @@ internal fun PreviewDcApiPresentationResult.toDigitalCredentialPreview(
         ),
         credentialOptions = credentialOptions.map { it.toPresentationCredentialOption() },
         credentialRequirements = credentialRequirements.map { it.toPresentationCredentialRequirement() },
-        readerAuthentication = DigitalCredentialReaderAuthentication.NOT_APPLICABLE,
-        readerTrust = null,
+        readerAuthentication = DigitalCredentialReaderAuthentication.NotApplicable,
     )
 }

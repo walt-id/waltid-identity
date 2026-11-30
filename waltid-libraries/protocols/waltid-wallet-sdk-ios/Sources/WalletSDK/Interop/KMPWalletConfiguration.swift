@@ -23,7 +23,8 @@ extension WalletConfiguration {
                 issuerMetadataTrustResolver: issuance.metadataTrustResolver.map { KMPIssuerMetadataTrustResolverAdapter(resolver: $0) },
                 receiptAuthoritiesJson: try issuance.receiptAuthorities.map {
                     String(decoding: try JSONEncoder().encode($0.map(\.fields)), as: UTF8.self)
-                }
+                },
+                keyAttestationProviderResolver: issuance.keyAttestationProvider.map { KMPKeyAttestationProviderResolverAdapter(resolver: $0) }
             ),
             presentation: WalletBridgePresentationConfiguration(
                 clientIdTrustConfiguration: presentation.verifierTrust.toKMPClientIDTrustConfiguration(),

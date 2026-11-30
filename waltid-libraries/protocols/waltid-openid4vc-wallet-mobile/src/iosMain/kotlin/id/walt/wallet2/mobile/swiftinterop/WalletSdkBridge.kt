@@ -124,16 +124,6 @@ public class WalletSdkBridge private constructor(
     /** Closes this instance and status observers without deleting persisted data. */
     public suspend fun close(): WalletBridgeResult<Unit> = walletBridgeCall { operations.close() }
 
-    /** Attaches runtime key attestation support to this wallet instance. */
-    public suspend fun attachKeyAttestationProvider(
-        provider: WalletBridgeKeyAttestationProvider,
-    ): WalletBridgeResult<Unit> = walletBridgeCall { operations.attachKeyAttestationProvider(provider) }
-
-    /** Attaches issuer-specific runtime key attestation support to this wallet instance. */
-    public suspend fun attachKeyAttestationProviderResolver(
-        resolver: WalletBridgeKeyAttestationProviderResolver,
-    ): WalletBridgeResult<Unit> = walletBridgeCall { operations.attachKeyAttestationProviderResolver(resolver) }
-
     /** Reopens the selected identity or creates the configured default through the shared lifecycle. */
     public suspend fun initializeSigningIdentity(): WalletBridgeResult<SigningIdentityOperationResult> =
         walletBridgeCall { operations.signingIdentity.initialize() }

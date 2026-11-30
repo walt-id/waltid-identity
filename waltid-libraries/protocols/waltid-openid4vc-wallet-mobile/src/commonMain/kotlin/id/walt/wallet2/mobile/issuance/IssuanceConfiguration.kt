@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.issuance
 
+import id.walt.wallet2.handlers.KeyAttestationProviderResolver
 import id.walt.wallet2.issuance.CredentialReceiptTrust
 import id.walt.crypto.utils.requireEndpointHost
 import id.walt.crypto.utils.requireHttpEndpoint
@@ -19,6 +20,8 @@ public data class IssuanceConfiguration(
     public val metadataTrustResolver: CredentialIssuerMetadataTrustResolver? = null,
     /** Optional issuer authentication before credential storage and OS indexing. */
     public val receiptTrust: CredentialReceiptTrust? = null,
+    /** Issuer-specific key attestation, with [walletProvider] as the fallback when configured for keys. */
+    public val keyAttestationProviderResolver: KeyAttestationProviderResolver? = null,
 ) {
     init {
         attestation?.let { requireServiceEndpoint(it.baseUrl, it.attesterPath, it.hostHeader) }

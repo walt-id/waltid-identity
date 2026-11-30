@@ -5,7 +5,7 @@ import androidx.fragment.app.FragmentActivity
 import id.walt.wallet2.mobile.AndroidWalletNfcConfiguration
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletConfiguration
-import id.walt.wallet2.mobile.WalletFactory
+import id.walt.wallet2.mobile.open
 import id.walt.wallet2.mobile.identity.WalletKeyAuthorization
 import id.walt.wallet2.mobile.issuance.IssuanceConfiguration
 import id.walt.wallet2.mobile.presentation.PresentationConfiguration
@@ -53,12 +53,11 @@ suspend fun openAndroidDemoWallet(
 ): AndroidDemoWallet {
     val transactionDataProfiles = config.resolveDemoTransactionDataProfiles()
     return AndroidDemoWallet(
-        wallet = WalletFactory(
+        wallet = Wallet.open(
             context = context,
             interactionContextProvider = interactionContextProvider,
             nfcConfiguration = AndroidWalletNfcConfiguration(DemoMdocHostApduService::class.java),
-        ).open(
-            WalletConfiguration(
+            config = WalletConfiguration(
                 walletId = config.walletId,
                 keyAuthorization = WalletKeyAuthorization(
                     policy = config.signingProtectionMode.defaultSelection.toKeyUseAuthorizationPolicy(),
@@ -78,6 +77,7 @@ suspend fun openAndroidDemoWallet(
                 issuance = IssuanceConfiguration(
                     attestation = config.toWalletAttestationConfig(),
                     walletProvider = config.toWalletProviderConfig(),
+                    keyAttestationProviderResolver = DemoKeyAttestationProviders(),
                 ),
                 presentation = PresentationConfiguration(
                     verifierTrust = DemoClientIdTrust.configuration,
@@ -85,7 +85,7 @@ suspend fun openAndroidDemoWallet(
                     paymentCredentialIssuers = config.paymentCredentialIssuers(),
                 ),
             ),
-        ).attachKeyAttestationProviderResolver(DemoKeyAttestationProviders()),
+        ),
         transactionDataProfilesWarning = transactionDataProfiles.warning,
     )
 }
@@ -96,10 +96,19 @@ fun createAndroidDemoWallet(
     interactionContextProvider: () -> FragmentActivity? = { null },
 ): ProximityDemoWallet {
 
-    return LazyProximityDemoWallet {
+    return lazyAndroidDemoWallet(context, config.walletId) {
         openAndroidDemoWallet(context, config, interactionContextProvider).let { created ->
             SdkDemoWallet(created.wallet, warning = created.transactionDataProfilesWarning,
                 preferredSigningProtection = config.signingProtectionMode.defaultSelection)
         }
     }
+}
+
+internal fun lazyAndroidDemoWallet(context: Context, walletId: String, create: suspend () -> ProximityDemoWallet): ProximityDemoWallet {
+    val preferences = context.applicationContext.getSharedPreferences("wallet-browser-issuance", Context.MODE_PRIVATE)
+    return LazyProximityDemoWallet(
+        readAuthorization = { preferences.getString(walletId, null) },
+        writeAuthorization = { value -> check(preferences.edit().putString(walletId, value).commit()) { "Could not save browser issuance" } },
+        createWallet = create,
+    )
 }

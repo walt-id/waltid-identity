@@ -59,7 +59,7 @@ class WalletPersistenceIntegrationTest {
                     metadata = unreadableData,
                 ),
             )
-            val wallet = WalletFactory().open(registryConfig(registry, credentials))
+            val wallet = Wallet.open(registryConfig(registry, credentials))
             try {
                 val expected = if (registry === UnavailableCredentialRegistry) "Digital credential registration is unavailable" else "An App Group is required"
                 assertEquals(expected, wallet.refreshDigitalCredentialRegistration().reason)
@@ -108,7 +108,7 @@ class WalletPersistenceIntegrationTest {
                 ),
             ),
         )
-        val wallet = WalletFactory().open(registryConfig(registry, credentials))
+        val wallet = Wallet.open(registryConfig(registry, credentials))
         try {
             assertEquals(2, wallet.refreshDigitalCredentialRegistration().entryCount)
             assertEquals(setOf("mdl-1", "pid-1"), published.map { it.credentialId }.toSet())
@@ -129,7 +129,6 @@ class WalletPersistenceIntegrationTest {
                 material = ByteArray(32) { index -> (index + 5).toByte() },
             )
         )
-        val factory = WalletFactory()
         val config = WalletConfiguration(
             walletId = walletId,
             persistence = WalletPersistence(
@@ -137,11 +136,11 @@ class WalletPersistenceIntegrationTest {
             ),
         )
 
-        val wallet = factory.open(config)
+        val wallet = Wallet.open(config)
         assertEquals(emptyList(), wallet.credentials())
 
         wallet.close()
-        val reopenedWallet = factory.open(config)
+        val reopenedWallet = Wallet.open(config)
         assertEquals(emptyList(), reopenedWallet.credentials())
         assertEquals(listOf("$walletId:$databaseName", "$walletId:$databaseName"), provider.requestedKeys)
         reopenedWallet.deleteLocalData()
@@ -159,7 +158,6 @@ class WalletPersistenceIntegrationTest {
                 material = ByteArray(32) { index -> (index + 7).toByte() },
             )
         )
-        val factory = WalletFactory()
         val config = WalletConfiguration(
             walletId = walletId,
             persistence = WalletPersistence(
@@ -170,7 +168,7 @@ class WalletPersistenceIntegrationTest {
 
         // Kotlin/Native iOS test hosts can report Keychain as unavailable. App-hosted
         // Swift integration tests cover managed Keychain persistence with this store shape.
-        val wallet = factory.open(config)
+        val wallet = Wallet.open(config)
         assertEquals(emptyList(), wallet.credentials())
         assertEquals(listOf("$walletId:$databaseName"), databaseKeyProvider.requestedKeys)
         assertEquals(1, credentialStore.listCredentialsCalls)

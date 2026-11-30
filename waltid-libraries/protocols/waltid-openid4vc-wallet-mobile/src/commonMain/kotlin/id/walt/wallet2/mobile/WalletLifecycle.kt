@@ -40,7 +40,7 @@ internal class WalletLifecycle {
     suspend fun close(cleanup: suspend () -> Unit) = deletionMutex.withLock {
         if (disposed || deleted) return@withLock
         mutex.withLock {
-            check(activeOperations == 0) { "Cannot close the wallet while an operation is in progress" }
+            if (activeOperations != 0) throw WalletStorageInUseException("Cannot close the wallet while an operation is in progress")
             closed.value = true
         }
         withContext(NonCancellable) {
@@ -56,7 +56,7 @@ internal class WalletLifecycle {
     suspend fun delete(admit: suspend () -> Unit = {}, cleanup: suspend () -> Unit) = deletionMutex.withLock {
         if (deleted) return@withLock
         mutex.withLock {
-            check(activeOperations == 0) { "Cannot delete wallet data while an operation is in progress" }
+            if (activeOperations != 0) throw WalletStorageInUseException("Cannot delete wallet data while an operation is in progress")
             admit()
             closed.value = true
         }

@@ -10,7 +10,8 @@ import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.mobile.WalletConfiguration
-import id.walt.wallet2.mobile.WalletFactory
+import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.open
 import id.walt.wallet2.mobile.persistence.DatabaseKeySource
 import id.walt.wallet2.mobile.persistence.WalletPersistence
 import id.walt.wallet2.mobile.identity.WalletKeyAuthorization
@@ -192,7 +193,7 @@ class WalletEncryptionTest {
         deleteDatabaseFiles(databaseFileName)
 
         val firstKey = provider.getOrCreateKey(walletId, databaseName)
-        val wallet = WalletFactory(context).open(
+        val wallet = Wallet.open(context,
             WalletConfiguration(
                 walletId = walletId,
                 keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),
@@ -223,7 +224,6 @@ class WalletEncryptionTest {
         )
         deleteDatabaseFiles(databaseFileName)
 
-        val factory = WalletFactory(context)
         val config = WalletConfiguration(
             walletId = walletId,
             persistence = WalletPersistence(
@@ -231,11 +231,11 @@ class WalletEncryptionTest {
             ),
             keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),
         )
-        val wallet = factory.open(config)
+        val wallet = Wallet.open(context, config)
 
         val bootstrap = wallet.signingIdentity.initialize().activeIdentity()
         wallet.close()
-        val reopenedWallet = factory.open(config)
+        val reopenedWallet = Wallet.open(context, config)
         val reopenedBootstrap = reopenedWallet.signingIdentity.initialize().activeIdentity()
 
         assertEquals(bootstrap, reopenedBootstrap)
@@ -260,15 +260,14 @@ class WalletEncryptionTest {
             ),
             keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),
         )
-        val factory = WalletFactory(context)
         deleteDatabaseFiles(databaseFileName)
 
-        val wallet = factory.open(config)
+        val wallet = Wallet.open(context, config)
 
         val bootstrap = wallet.signingIdentity.initialize().activeIdentity()
         val credentials = wallet.credentials()
         wallet.close()
-        val reopenedWallet = factory.open(config)
+        val reopenedWallet = Wallet.open(context, config)
         val reopenedBootstrap = reopenedWallet.signingIdentity.initialize().activeIdentity()
         val reopenedCredentials = reopenedWallet.credentials()
 

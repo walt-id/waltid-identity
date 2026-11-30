@@ -49,7 +49,7 @@ extension WalletCore.AnnexCPreview {
                 }
             ),
             credentialOptions: try requiredBridgeArray(credentialOptions, of: WalletCore.PresentationCredentialOption.self).map { try $0.toSwiftCredentialOption() },
-            readerTrust: readerAuthentication.toSwiftReaderTrust(decision: readerTrust)
+            readerTrust: try readerAuthentication.toSwiftReaderTrust()
         )
     }
 }
@@ -68,17 +68,18 @@ extension AnnexCSubmission {
     }
 }
 private extension WalletCore.DigitalCredentialReaderAuthentication {
-    func toSwiftReaderTrust(decision: Waltid_mdoc_reader_trustReaderTrustDecision?) -> ReaderTrust {
+    func toSwiftReaderTrust() throws -> ReaderTrust {
         switch self {
-        case .notApplicable: return .notApplicable
-        case .notAuthenticated: return .notAuthenticated
-        case .pendingRawRequest: return .pendingRawRequest
-        case .verified:
-            guard let decision else { return .untrusted(reason: "No reader trust decision was made") }
+        case is WalletCore.DigitalCredentialReaderAuthentication.NotApplicable: return .notApplicable
+        case is WalletCore.DigitalCredentialReaderAuthentication.NotAuthenticated: return .notAuthenticated
+        case is WalletCore.DigitalCredentialReaderAuthentication.PendingRawRequest: return .pendingRawRequest
+        case let verified as WalletCore.DigitalCredentialReaderAuthentication.Verified:
+            let decision = verified.trust
             if decision.state == .trusted, let displayName = decision.displayName {
                 return .trusted(certificateSubject: displayName)
             }
             return .untrusted(reason: decision.reason ?? "The reader is not trusted")
+        default: throw WalletError.internalFailure("Unrecognized reader authentication")
         }
     }
 }

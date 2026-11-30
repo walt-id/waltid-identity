@@ -13,12 +13,6 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
             configuration: configuration.toKMPConfiguration()
         )
         self.bridge = try Self.successValue(result, as: WalletSdkBridge.self, operation: "create wallet bridge")
-        if let provider = configuration.issuance.keyAttestationProvider {
-            let attached = try await bridge.attachKeyAttestationProviderResolver(
-                resolver: KMPKeyAttestationProviderResolverAdapter(resolver: provider)
-            )
-            _ = try Self.successAnyValue(attached, operation: "attach key attestation provider")
-        }
     }
 
     var events: AsyncStream<WalletEvent> {
@@ -390,8 +384,7 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
                 parsedRequest: parsedRequest.toKMPParsedRequest(),
                 verifiedOrigin: verifiedOrigin,
                 selectedRegistryEntryIds: selectedRegistryEntryIDs,
-                deviceRequestBase64Url: nil,
-                encryptionInfoBase64Url: nil
+                rawRequest: nil
             )
         )
         return try Self.successValue(

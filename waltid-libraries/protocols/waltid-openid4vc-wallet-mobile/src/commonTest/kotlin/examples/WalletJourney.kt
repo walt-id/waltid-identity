@@ -18,7 +18,6 @@ import id.walt.wallet2.handlers.WalletIssuanceTransactionCode
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletConfiguration
 import id.walt.wallet2.mobile.WalletEvent
-import id.walt.wallet2.mobile.WalletFactory
 import id.walt.wallet2.mobile.credentials.WalletCredential
 import id.walt.wallet2.mobile.identity.SigningIdentityOperationResult
 import id.walt.wallet2.mobile.issuance.IssuanceClientRegistration
@@ -52,12 +51,12 @@ private interface Screen {
     fun reviewChanged()
 }
 
-private suspend fun walletJourney(factory: WalletFactory, offer: String, request: String,
+private suspend fun walletJourney(openWallet: suspend (WalletConfiguration) -> Wallet, offer: String, request: String,
     registrationFor: (String) -> IssuanceClientRegistration,
     trust: ClientIdTrustConfiguration, ui: Screen) {
     val config = WalletConfiguration(walletId = "member", presentation = PresentationConfiguration(verifierTrust = trust))
     suspend fun useWallet(block: suspend (Wallet) -> Unit) = coroutineScope {
-        val wallet = factory.open(config)
+        val wallet = openWallet(config)
         val observer = launch { wallet.events.collect(ui::progress) }
         try {
             block(wallet)

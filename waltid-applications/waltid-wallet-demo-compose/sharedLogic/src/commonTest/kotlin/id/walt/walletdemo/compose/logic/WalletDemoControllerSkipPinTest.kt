@@ -155,7 +155,7 @@ class WalletDemoControllerSkipPinTest {
     }
 }
 
-private class RecordingDemoWallet : DemoWallet {
+internal class RecordingDemoWallet : DemoWallet {
     var bootstrapCalls = 0
     var pendingSession: WalletDemoIssuanceSession? = null
     var authorizationCallback: String? = null

@@ -19,7 +19,7 @@ import id.walt.wallet2.handlers.WalletIssuanceErrorCode
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletConfiguration
-import id.walt.wallet2.mobile.WalletFactory
+import id.walt.wallet2.mobile.open
 import id.walt.wallet2.mobile.ScaAuthorizationTestActivity
 import id.walt.wallet2.mobile.identity.WalletKeyAuthorization
 import id.walt.wallet2.mobile.identity.SigningIdentity
@@ -169,7 +169,7 @@ class EnterpriseMobileWalletIntegrationTest {
         val offer = fixture.createOffer(scenario, EnterpriseMobilePlatform.ANDROID)
         val walletId = "android-enterprise-batch-${UUID.randomUUID()}"
         // The selected identity can differ from the build's default. Copies must retain its policy.
-        val wallet = WalletFactory(context).open(WalletConfiguration(
+        val wallet = Wallet.open(context, WalletConfiguration(
             walletId = walletId,
             keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.BiometricTimedReuse(10)),
             signingIdentity = SigningIdentityConfiguration(
@@ -275,8 +275,8 @@ class EnterpriseMobileWalletIntegrationTest {
             val scenario = enterpriseScenario(fixture, "enterprise-mdl")
             val offer = fixture.createOffer(scenario, EnterpriseMobilePlatform.ANDROID)
             val walletId = "android-enterprise-batch-cancel-${UUID.randomUUID()}"
-            val wallet = WalletFactory(activity, interactionContextProvider = { activity }).open(
-                WalletConfiguration(
+            val wallet = Wallet.open(activity, interactionContextProvider = { activity },
+                config = WalletConfiguration(
                     walletId = walletId,
                     keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),
                 ),
@@ -366,7 +366,7 @@ class EnterpriseMobileWalletIntegrationTest {
     private suspend fun createWallet(
         walletId: String,
         attestation: EnterpriseMobileAttestationConfig?,
-    ) = WalletFactory(context).open(
+    ) = Wallet.open(context,
         WalletConfiguration(
             walletId = walletId,
             keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),

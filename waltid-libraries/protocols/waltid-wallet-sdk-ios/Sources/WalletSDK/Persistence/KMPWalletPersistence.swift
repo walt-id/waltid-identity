@@ -104,7 +104,7 @@ private extension StoredCredential {
             serializedCredential: serializedCredential,
             format: format,
             label: label,
-            addedAt: addedAt.map { ISO8601DateFormatter().string(from: $0) },
+            addedAt: addedAt.map(formatWalletISO8601Date),
             metadataJson: metadataJSON
         )
     }

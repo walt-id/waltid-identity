@@ -1843,6 +1843,7 @@ public enum WalletError : Error, Equatable, Sendable {
     case invalidInput(String)
     case presentationValidation(code: WalletSDK.PresentationErrorCode, message: String, responseSafetyFailure: String)
     case storage(String)
+    case storageInUse(String)
     case keyUseAuthorization(WalletSDK.WalletKeyUseAuthorizationFailure)
     case paymentConsent(WalletSDK.PaymentConsentFailure, message: String)
     case cancelled

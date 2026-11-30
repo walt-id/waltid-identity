@@ -42,7 +42,10 @@ public data class WalletBridgePersistence(
 public data class WalletBridgeDatabaseEncryptionKey(
     public val keyId: String,
     public val material: ByteArray,
-)
+) {
+    /** Describes the key reference while redacting its material. */
+    override fun toString(): String = "WalletBridgeDatabaseEncryptionKey(keyId=$keyId, material=<redacted>)"
+}
 
 /**
  * Swift-facing provider for app-supplied encrypted wallet database keys.

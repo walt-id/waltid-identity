@@ -24,7 +24,7 @@ key retains its timed policy for ordinary operations. This adapter does not supp
 transaction UI, authentication batching across payments, or full SCA assurance.
 
 The examples below build `WalletConfiguration` values. Pass the selected config
-to `WalletFactory(...).open(config)` from a coroutine to create the
+to `Wallet.open(context, config)` from a coroutine to create the
 wallet.
 
 Use the encrypted default when the app does not need custom persistence:
@@ -94,6 +94,6 @@ val config = WalletConfiguration(
 
 Call `Wallet.deleteLocalData()` to delete local wallet material for a wallet: stored key descriptors, credentials, DIDs, platform signing keys, encrypted database files and sidecars, and the configured database key. Credential and DID custom stores receive the corresponding remove calls.
 
-Close every in-process wallet using the database, its managed key or a shared credential or DID store before erasing it. If an app and extension share storage, the host must coordinate both processes before erasure.
+Close every in-process wallet using the database, its managed key or a shared credential or DID store before erasing it. Kotlin reports `WalletStorageInUseException` and Swift reports `WalletError.storageInUse` when a peer owns the storage or work is active. The handle stays usable. Once erasure begins, retry any failed cleanup on that same handle. If an app and extension share storage, the host must coordinate both processes before erasure.
 
 If opening fails, restore the matching database key and encrypted database from the host’s recovery source. If recovery is unavailable and the user chooses to discard the wallet, use the host’s reset procedure for the database, key provider and custom stores. A disposable Android development installation can clear app storage. The SDK does not migrate plaintext databases.

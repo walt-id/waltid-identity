@@ -64,8 +64,6 @@ public data class DigitalCredentialRequestInfo(
  * @property credentialOptions Matching wallet credentials.
  * @property credentialRequirements Required credential-query combinations.
  * @property readerAuthentication Whether and how the reader authenticated the request.
- * @property readerTrust Trust policy decision for the authenticated reader; present only when
- * [readerAuthentication] is [DigitalCredentialReaderAuthentication.VERIFIED].
  */
 public data class DigitalCredentialPreview(
     public val requestId: String,
@@ -75,22 +73,21 @@ public data class DigitalCredentialPreview(
     public val credentialOptions: List<PresentationCredentialOption>,
     public val credentialRequirements: List<PresentationCredentialRequirement>,
     public val readerAuthentication: DigitalCredentialReaderAuthentication,
-    public val readerTrust: ReaderTrustDecision?,
 )
 
 /**
  * Reader authentication state of a presentation request.
  *
  * A request whose reader authentication fails cryptographic verification is rejected and produces no
- * state at all, so every state here describes a still-processable request. Only [VERIFIED] comes with
+ * state at all, so every state here describes a still-processable request. Only [Verified] comes with
  * a trust decision, and only a [ReaderTrustState.TRUSTED] decision means a reader was identified.
  */
-public enum class DigitalCredentialReaderAuthentication {
+public sealed class DigitalCredentialReaderAuthentication {
     /** The protocol carries no reader authentication, as with the OpenID4VP Digital Credentials API. */
-    NOT_APPLICABLE,
+    public data object NotApplicable : DigitalCredentialReaderAuthentication()
 
     /** The request supports reader authentication but carried none, so the reader is anonymous. */
-    NOT_AUTHENTICATED,
+    public data object NotAuthenticated : DigitalCredentialReaderAuthentication()
 
     /**
      * Reader authentication has not been checked yet because the platform withholds the raw request
@@ -100,10 +97,13 @@ public enum class DigitalCredentialReaderAuthentication {
      * still verified before any credential data is released, but that happens at submission, so a
      * consent dialog cannot yet name the reader.
      */
-    PENDING_RAW_REQUEST,
+    public data object PendingRawRequest : DigitalCredentialReaderAuthentication()
 
-    /** Every reader authentication signature verified, and the reader trust policy was consulted. */
-    VERIFIED,
+    /**
+     * Every reader authentication signature verified.
+     * @property trust The configured reader trust policy's decision for the verified signer.
+     */
+    public data class Verified(public val trust: ReaderTrustDecision) : DigitalCredentialReaderAuthentication()
 }
 
 /**

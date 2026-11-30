@@ -164,6 +164,7 @@ internal fun openSqlDelightWallet(
             ))
         },
         attestationConfig = config.issuance.attestation,
+        keyAttestationProviderResolver = config.issuance.keyAttestationProviderResolver,
         walletProviderConfig = config.issuance.walletProvider,
         preferredLocales = config.preferredLocales,
         receiptTrust = config.issuance.receiptTrust,

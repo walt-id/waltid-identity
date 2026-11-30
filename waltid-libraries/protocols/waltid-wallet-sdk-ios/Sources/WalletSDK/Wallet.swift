@@ -235,6 +235,7 @@ public actor Wallet {
     /// Deletes wallet-local state and managed persistence material.
     ///
     /// - Throws: ``WalletError`` when local wallet material cannot be deleted.
+    ///   A busy wallet throws ``WalletError/storageInUse(_:)`` before deletion begins. Close overlapping handles or finish active work and retry.
     public func deleteLocalData() async throws {
         try await bridge.deleteLocalData()
     }
