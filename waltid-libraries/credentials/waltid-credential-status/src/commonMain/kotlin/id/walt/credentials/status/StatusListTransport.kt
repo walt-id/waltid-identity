@@ -74,6 +74,7 @@ internal enum class StatusListRepresentation(val accept: String) {
     ANY_STATUS_LIST("application/statuslist+jwt, application/statuslist+cwt, application/vc+jwt"),
     TOKEN_JWT("application/statuslist+jwt"),
     TOKEN_CWT("application/statuslist+cwt"),
+    IDENTIFIER_LIST_CWT("application/identifierlist+cwt"),
     TOKEN_JWT_OR_CWT("application/statuslist+jwt, application/statuslist+cwt"),
     VC_JWT("application/vc+jwt"),
 }
@@ -253,7 +254,7 @@ internal class StatusListTransport(
                 val freshUntil = if (!storageAllowed) receivedAt else
                     receivedAt + (lifetime - correctedAge).coerceAtLeast(Duration.ZERO)
                 val content = if (notModified) requireNotNull(previous).resource.content else {
-                    if (response.contentType()?.contentSubtype == "statuslist+cwt") StatusListContent.Binary(bytes)
+                    if (response.contentType()?.contentSubtype in setOf("statuslist+cwt", "identifierlist+cwt")) StatusListContent.Binary(bytes)
                     else StatusListContent.Text(bytes.decodeToString())
                 }
                 val resource = StatusListResource(content, receivedAt, freshUntil, storageAllowed, fingerprint(bytes))
