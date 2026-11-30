@@ -52,11 +52,9 @@ let wallet = try await Wallet(
 ```
 <!-- doc-snippet:end swift-credential-and-did-overrides -->
 
-> Important: Keep Kotlin Multiplatform and generated bridge symbols behind
-> `WalletSDK`. Native iOS consumers should import this Swift package and work
-> with Swift-owned types.
+Use `import WalletSDK` with either the `WalletSDK` or the `WalletSDKShared` product. When the app and its Identity Document Provider extension both use the wallet, link `WalletSDKShared` in both targets and embed it once in the containing app. Import each optional adapter by its module name.
 
-### Bootstrap DID State
+### Initialize the signing identity
 
 Call ``SigningIdentityManager/initialize()`` before issuance or presentation
 flows that need wallet key material.
