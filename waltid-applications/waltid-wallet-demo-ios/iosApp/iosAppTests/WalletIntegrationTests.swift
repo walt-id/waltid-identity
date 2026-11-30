@@ -34,13 +34,21 @@ final class WalletIntegrationTests: XCTestCase {
             XCTAssertEqual(review.historyCount, 1)
             let transferable = try XCTUnwrap(review.items.first { $0.action == .restoreFromFile })
             phase = "commit visitor pass"
-            let receipt = try await review.restore(itemIDs: [transferable.id], restoreHistory: true)
+            let receipt = try await review.restore(itemIDs: Set(review.items.map(\.id)), restoreHistory: true)
             XCTAssertEqual(receipt.items.filter { $0.disposition == .restored }.count, 1)
+            XCTAssertTrue(receipt.items.contains { $0.item.credentialType == transferable.credentialType && $0.disposition == .restored })
+            guard case .visitIssuer(let visit) = try await receipt.nextReissuance() else {
+                throw WalletError.internalFailure("Expected the selected PID issuer visit")
+            }
+            let issuer = try XCTUnwrap(profiles.first { $0.issuerType == .PIDProvider })
+            XCTAssertEqual(visit.item.credentialType, issuer.credentialType)
+            let service = try await visit.begin()
+            XCTAssertEqual(service, issuer.supplyPointURL)
             phase = "review Swift export"
             let export = try await wallet.reviewMigrationExport()
             XCTAssertEqual(export.items.count, 1)
             phase = "encrypt Swift document"
-            try await wallet.exportMigration(export, includingValuesFor: Set(export.items.map(\.id)), passphrase: password, to: file)
+            try await export.export(includingValuesFor: Set(export.items.map(\.id)), passphrase: password, to: file)
             phase = "authenticate Swift export"
             let roundTrip = try await wallet.previewMigrationImport(from: file, passphrase: password)
             XCTAssertEqual(roundTrip.items.map(\.action), [.restoreFromFile])

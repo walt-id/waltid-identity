@@ -75,22 +75,33 @@ public struct MigrationItem: Decodable, Identifiable, Sendable {
     public let action: Action
 }
 
-struct MigrationReviewData: Decodable, Sendable {
-    let token: String
-    let items: [MigrationItem]
-    let historyCount: Int
-    let historyStartsAfterUpgrade: Bool?
-}
-
 /// A source-wallet inventory for choosing which eligible credential values to export.
 public struct MigrationExportReview: Sendable {
     let data: MigrationReviewData
+    let wallet: Wallet
     /// The credentials to display before exporting.
     public var items: [MigrationItem] { data.items }
     /// The number of retained transactions the file will carry.
     public var historyCount: Int { data.historyCount }
     /// Indicates that the wallet began retaining history after an upgrade.
     public var historyStartsAfterUpgrade: Bool { data.historyStartsAfterUpgrade ?? false }
+
+    /// Writes an authenticated, passphrase-encrypted migration document at the chosen destination.
+    ///
+    /// - Parameters:
+    ///   - ids: Identifiers of eligible credentials whose signed values the holder agreed to include.
+    ///   - passphrase: Holder-selected passphrase for encrypting the document.
+    ///   - destination: Writable file URL chosen by the holder.
+    public func export(includingValuesFor ids: Set<String>, passphrase: String, to destination: URL) async throws {
+        guard destination.isFileURL else { throw WalletError.invalidInput("Choose a local document URL") }
+        let manager = FileManager.default
+        let staging = destination.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".tmp")
+        defer { try? manager.removeItem(at: staging) }
+        try await wallet.migration.write(token: data.token, ids: Array(ids), passphrase: passphrase, path: staging.path)
+        try Task.checkCancellation()
+        if manager.fileExists(atPath: destination.path) { _ = try manager.replaceItemAt(destination, withItemAt: staging) }
+        else { try manager.moveItem(at: staging, to: destination) }
+    }
 }
 
 /// An authenticated file review bound to the destination wallet that opened it.
@@ -135,8 +146,6 @@ public struct MigrationItemResult: Decodable, Sendable {
     public let disposition: Disposition
 }
 
-struct MigrationReceipt: Decodable, Sendable { let id: String; let items: [MigrationItemResult] }
-
 /// A destination-wallet receipt for an applied selection and any outstanding issuer requests.
 public struct MigrationRestore: Identifiable, Sendable {
     /// The durable restore identifier used to resume issuer work.
@@ -156,7 +165,7 @@ public struct MigrationRestore: Identifiable, Sendable {
 /// The next host action for the selected credentials that need an issuer.
 public enum MigrationReissuanceStep: Sendable {
     /// Ask the holder to visit the registered issuer service for this item.
-    case visitIssuer(MigrationItem)
+    case visitIssuer(MigrationIssuerVisit)
     /// Present the normal issuance review for the matched offer.
     case reviewOffer(IssuanceSession)
     /// Resume the stored deferred issuance identified by this continuation.
@@ -168,6 +177,83 @@ public enum MigrationReissuanceStep: Sendable {
     /// All selected issuer work in this restore has completed.
     case complete
 }
+
+/// The selected issuer request in the wallet that owns the restore.
+public struct MigrationIssuerVisit: Sendable {
+    /// The credential the holder can request from this issuer.
+    public let item: MigrationItem
+    fileprivate let wallet: Wallet
+    fileprivate let restoreID: String
+
+    /// Records this visit and returns the trusted service URL to open for the holder.
+    public func begin() async throws -> URL {
+        let service = try await wallet.migration.beginVisit(restore: restoreID, item: item.id)
+        guard let url = URL(string: service) else { throw WalletError.invalidInput("Issuer service is unavailable") }
+        return url
+    }
+
+    /// Checks the returned offer against this visit and opens its ordinary issuance session.
+    /// - Parameter offer: Credential offer received from the issuer.
+    public func reviewOffer(_ offer: IssuanceRequest) async throws -> IssuanceSession {
+        let id = try await wallet.migration.submitOffer(restore: restoreID, item: item.id, request: offer)
+        guard let sessionID = IssuanceSessionID(rawValue: id), let session = try await wallet.resumeIssuance(sessionID) else {
+            throw WalletError.internalFailure("Reopen pending issuer requests")
+        }
+        return session
+    }
+}
+
+public extension Wallet {
+    /// Reads the wallet's eligible credentials and retained history for the export screen.
+    func reviewMigrationExport() async throws -> MigrationExportReview {
+        try await MigrationExportReview(data: migration.migrationReview(), wallet: self)
+    }
+
+    /// Authenticates the complete document and returns the rows the host can offer for selection.
+    ///
+    /// - Parameters:
+    ///   - source: Readable file URL obtained from the document picker.
+    ///   - passphrase: Passphrase used to encrypt the document.
+    func previewMigrationImport(from source: URL, passphrase: String) async throws -> MigrationImportReview {
+        guard source.isFileURL else { throw WalletError.invalidInput("Choose a local document URL") }
+        let core = try migration
+        return try await MigrationImportReview(data: core.preview(path: source.path, passphrase: passphrase), wallet: self)
+    }
+
+    /// Lists restores with outstanding issuer work in the open wallet.
+    func pendingMigrationRestores() async throws -> [MigrationRestore] {
+        try await migration.pending().map { MigrationRestore($0, wallet: self) }
+    }
+
+    fileprivate func nextMigrationReissuance(_ id: String) async throws -> MigrationReissuanceStep {
+        switch try await migration.next(id: id) {
+        case .visit(let item): return .visitIssuer(MigrationIssuerVisit(item: item, wallet: self, restoreID: id))
+        case .unavailable(let item): return .unavailable(item)
+        case .deferred(let id): return .resumeDeferred(id)
+        case .awaiting(let id): return .awaitingIssuance(id)
+        case .review(let id):
+            guard let session = try await resumeIssuance(id) else { throw WalletError.internalFailure("Reopen pending issuer requests") }
+            return .reviewOffer(session)
+        case .complete: return .complete
+        }
+    }
+
+    fileprivate var migration: any MigrationCore {
+        get throws {
+            guard let core = bridge.migrationCore else { throw WalletError.internalFailure("Wallet migration is unavailable") }
+            return core
+        }
+    }
+}
+
+struct MigrationReviewData: Decodable, Sendable {
+    let token: String
+    let items: [MigrationItem]
+    let historyCount: Int
+    let historyStartsAfterUpgrade: Bool?
+}
+
+struct MigrationReceipt: Decodable, Sendable { let id: String; let items: [MigrationItemResult] }
 
 enum MigrationStepData: Decodable, Sendable {
     case visit(item: MigrationItem)
@@ -188,89 +274,4 @@ protocol MigrationCore: Sendable {
     func next(id: String) async throws -> MigrationStepData
     func beginVisit(restore: String, item: String) async throws -> String
     func submitOffer(restore: String, item: String, request: IssuanceRequest) async throws -> String
-}
-
-public extension Wallet {
-    fileprivate var migration: any MigrationCore {
-        get throws {
-            guard let core = bridge.migrationCore else { throw WalletError.internalFailure("Wallet migration is unavailable") }
-            return core
-        }
-    }
-
-    /// Reads the wallet's eligible credentials and retained history for the export screen.
-    func reviewMigrationExport() async throws -> MigrationExportReview {
-        try await MigrationExportReview(data: migration.migrationReview())
-    }
-
-    /// Writes an authenticated, passphrase-encrypted migration document at the chosen destination.
-    ///
-    /// - Parameters:
-    ///   - review: Current export inventory obtained from this wallet.
-    ///   - ids: Identifiers of eligible credentials whose signed values the holder agreed to include.
-    ///   - passphrase: Holder-selected passphrase for encrypting the document.
-    ///   - destination: Writable file URL chosen by the holder.
-    func exportMigration(_ review: MigrationExportReview, includingValuesFor ids: Set<String>,
-                         passphrase: String, to destination: URL) async throws {
-        guard destination.isFileURL else { throw WalletError.invalidInput("Choose a local document URL") }
-        let manager = FileManager.default
-        let staging = destination.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".tmp")
-        defer { try? manager.removeItem(at: staging) }
-        try await migration.write(token: review.data.token, ids: Array(ids), passphrase: passphrase, path: staging.path)
-        try Task.checkCancellation()
-        if manager.fileExists(atPath: destination.path) { _ = try manager.replaceItemAt(destination, withItemAt: staging) }
-        else { try manager.moveItem(at: staging, to: destination) }
-    }
-
-    /// Authenticates the complete document and returns the rows the host can offer for selection.
-    ///
-    /// - Parameters:
-    ///   - source: Readable file URL obtained from the document picker.
-    ///   - passphrase: Passphrase used to encrypt the document.
-    func previewMigrationImport(from source: URL, passphrase: String) async throws -> MigrationImportReview {
-        guard source.isFileURL else { throw WalletError.invalidInput("Choose a local document URL") }
-        let core = try migration
-        return try await MigrationImportReview(data: core.preview(path: source.path, passphrase: passphrase), wallet: self)
-    }
-
-    /// Lists restores with outstanding issuer work in the open wallet.
-    func pendingMigrationRestores() async throws -> [MigrationRestore] {
-        try await migration.pending().map { MigrationRestore($0, wallet: self) }
-    }
-
-    internal func nextMigrationReissuance(_ id: String) async throws -> MigrationReissuanceStep {
-        switch try await migration.next(id: id) {
-        case .visit(let item): return .visitIssuer(item)
-        case .unavailable(let item): return .unavailable(item)
-        case .deferred(let id): return .resumeDeferred(id)
-        case .awaiting(let id): return .awaitingIssuance(id)
-        case .review(let id):
-            guard let session = try await resumeIssuance(id) else { throw WalletError.internalFailure("Reopen pending issuer requests") }
-            return .reviewOffer(session)
-        case .complete: return .complete
-        }
-    }
-
-    /// Records the selected issuer visit and returns the service URL to open for the holder.
-    ///
-    /// - Parameters:
-    ///   - restoreID: Identifier of the applied restore in this wallet.
-    ///   - itemID: Reviewed issuer request returned by the next reissuance step.
-    func beginMigrationIssuerVisit(restoreID: String, itemID: String) async throws -> URL {
-        let service = try await migration.beginVisit(restore: restoreID, item: itemID)
-        guard let url = URL(string: service) else { throw WalletError.invalidInput("Issuer service is unavailable") }
-        return url
-    }
-
-    /// Matches the offer returned by an issuer visit and opens its normal issuance session.
-    ///
-    /// - Parameters:
-    ///   - restoreID: Identifier of the restore that started the issuer visit.
-    ///   - itemID: Reviewed item selected for reissuance.
-    ///   - request: Credential offer received from the issuer during that visit.
-    func submitMigrationOffer(restoreID: String, itemID: String, request: IssuanceRequest) async throws -> IssuanceSession {
-        let id = try await migration.submitOffer(restore: restoreID, item: itemID, request: request)
-        guard let sessionID = IssuanceSessionID(rawValue: id), let session = try await resumeIssuance(sessionID) else { throw WalletError.internalFailure("Reopen pending issuer requests") }
-        return session
-    }
 }

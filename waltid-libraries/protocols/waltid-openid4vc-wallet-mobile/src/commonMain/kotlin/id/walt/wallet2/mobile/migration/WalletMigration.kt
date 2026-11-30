@@ -48,7 +48,7 @@ internal class WalletMigration(
         data object Conflict : ImportWrite(MigrationDisposition.Conflict)
     }
 
-    suspend fun reviewExport(): MigrationExportReview = withContext(Dispatchers.Default) {
+    suspend fun reviewExport(wallet: Wallet): MigrationExportReview = withContext(Dispatchers.Default) {
         mutex.withLock {
             val snapshot = snapshot()
             val token = Uuid.random().toString()
@@ -56,7 +56,7 @@ internal class WalletMigration(
             val count = historyCount()
             checkRevision(snapshot.revision)
             exporting = token to snapshot.revision
-            MigrationExportReview(token, items, count, snapshot.partialHistory)
+            MigrationExportReview(token, items, count, snapshot.partialHistory, wallet)
         }
     }
 
@@ -115,8 +115,9 @@ internal class WalletMigration(
     suspend fun discard(token: String) = mutex.withLock { if (importing?.token == token) importing = null }
     fun close() { importing = null; exporting = null }
 
-    suspend fun apply(wallet: Wallet, review: MigrationImportReview, itemIds: Set<String>, restoreHistory: Boolean): MigrationRestore =
-        withContext(Dispatchers.Default) { mutex.withLock {
+    suspend fun apply(wallet: Wallet, review: MigrationImportReview, itemIds: Set<String>, restoreHistory: Boolean): MigrationRestore {
+        var credentialsChanged = false
+        val restore = withContext(Dispatchers.Default) { mutex.withLock {
             val reviewed = requireNotNull(importing?.takeIf { it.token == review.token }) { "Open and review the file again" }
             val selected = selectedIds(review.token, itemIds)
             require(selected.all { id -> reviewed.items.any { it.display.id == id && it.display.action != MigrationAction.Unavailable } }) {
@@ -168,19 +169,25 @@ internal class WalletMigration(
                 }
             }
             importing = null
-            finishStaged()
+            val recovered = finishStaged()
+            credentialsChanged = recovered || (localCredentials != null && writes.values.any { it is ImportWrite.Store })
             receipt(wallet, reviewed.documentId, reviewed.items.filter { it.display.id !in selected }.map { it.display })
         } }
+        if (credentialsChanged) wallet.notifyCredentialInventoryChanged()
+        return restore
+    }
 
     /** The host credential store may have accepted a write just before process death. */
     suspend fun recover() = mutex.withLock { finishStaged() }
 
-    private suspend fun finishStaged() {
-        for (row in queries.migrationItemsInState("Staged").executeAsList()) {
+    private suspend fun finishStaged(): Boolean {
+        val staged = queries.migrationItemsInState("Staged").executeAsList()
+        if (staged.isEmpty()) return false
+        val outcomes = staged.associateWith { row ->
             val item = row.item()
             val value = requireNotNull(item.staged)
             val existing = credentials.getCredential(requireNotNull(row.credential_id))
-            val state = when {
+            when {
                 existing != null -> if (existing.originalValue() == value.credential) "Restored" else "Conflict"
                 else -> {
                     val record = inventory.prepare(value)
@@ -190,12 +197,17 @@ internal class WalletMigration(
                     }
                 }
             }
-            queries.finishMigrationCredential(state, migrationJson.encodeToString(item.copy(staged = null)), row.id)
         }
+        // Keep every row recoverable until all host writes have completed.
+        queries.transaction {
+            for ((row, state) in outcomes) {
+                queries.finishMigrationCredential(state, migrationJson.encodeToString(row.item().copy(staged = null)), row.id)
+            }
+        }
+        return "Restored" in outcomes.values
     }
 
     suspend fun pending(wallet: Wallet): List<MigrationRestore> = mutex.withLock {
-        finishStaged()
         reconcile()
         queries.migrationItemsInState("Pending").executeAsList().map { it.document_id }.distinct().map { receipt(wallet, it) }
     }
@@ -206,7 +218,7 @@ internal class WalletMigration(
         val recorded = results.mapTo(mutableSetOf()) { it.item.id }
         return MigrationRestore(documentId, results + omitted.filterNot { it.id in recorded }.map {
             MigrationItemResult(it, MigrationDisposition.Skipped)
-        }, wallet::nextMigrationReissuance)
+        }, wallet)
     }
 
     suspend fun next(wallet: Wallet, documentId: String): MigrationReissuanceStep = mutex.withLock {
@@ -218,7 +230,7 @@ internal class WalletMigration(
                 val item = row.item()
                 return@withLock if (item.reference?.let(inventory::issuerFor) == null)
                     MigrationReissuanceStep.Unavailable(item.display)
-                else MigrationReissuanceStep.VisitIssuer(item.display)
+                else MigrationReissuanceStep.VisitIssuer(item.display, wallet, documentId)
             }
             wallet.migrationIssuanceStep(session)?.let { return@withLock it }
             // Issuance stores its result before removing its session. Check for that save before releasing the link.

@@ -109,17 +109,16 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
                 when (val next = step) {
                     is MigrationReissuanceStep.VisitIssuer -> if (onboarding) Text(stringResource(Res.string.migration_create_identity)) else {
                         Text(listOfNotNull(next.item.issuer, next.item.credentialType).joinToString(" · "), style = MaterialTheme.typography.titleSmall)
-                        TextButton(onClick = { runAction { uriHandler.openUri(requireNotNull(dest).beginMigrationIssuerVisit(result.id, next.item.id)) } }) { Text(stringResource(Res.string.migration_visit)) }
+                        TextButton(onClick = { runAction { uriHandler.openUri(next.begin()) } }) { Text(stringResource(Res.string.migration_visit)) }
                         OutlinedTextField(offer, { offer = it }, label = { Text(stringResource(Res.string.migration_offer)) }, singleLine = true)
                         WalletActions(primary = WalletAction(stringResource(Res.string.migration_review), {
-                            runAction { onIssuance(requireNotNull(dest).submitMigrationOffer(result.id, next.item.id,
-                                IssuanceRequest(CredentialOfferInput.Uri(offer)))) }
+                            runAction { onIssuance(next.reviewOffer(IssuanceRequest(CredentialOfferInput.Uri(offer)))) }
                         }, !busy && offer.isNotBlank()))
                     }
                     is MigrationReissuanceStep.ReviewOffer -> WalletActions(primary = WalletAction(stringResource(Res.string.migration_review),
                         { onIssuance(next.session) }, !onboarding && !busy))
                     is MigrationReissuanceStep.ResumeDeferred -> WalletActions(primary = WalletAction(stringResource(Res.string.migration_resume_deferred),
-                        { onDeferred(next.continuationId) }, !onboarding && !busy))
+                        { onDeferred(next.continuationId.value) }, !onboarding && !busy))
                     is MigrationReissuanceStep.AwaitingIssuance -> Text(stringResource(Res.string.migration_pending))
                     is MigrationReissuanceStep.Unavailable -> Text(unavailable)
                     MigrationReissuanceStep.Complete -> Text(stringResource(Res.string.migration_done))
@@ -155,7 +154,7 @@ internal fun WalletMigrationScreen(openWallet: suspend () -> Wallet, onboarding:
                         val buffer = Buffer()
                         val chars = passphrase.toCharArray()
                         passphrase = ""; confirmation = ""
-                        try { requireNotNull(dest).exportMigration(requireNotNull(ex), selected.toSet(), chars, buffer) }
+                        try { requireNotNull(ex).export(selected.toSet(), chars, buffer) }
                         finally { chars.fill(0.toChar()) }
                         picker.save(buffer.readByteArray())
                     } }, !busy && passphrase.isNotEmpty() && passphrase == confirmation))

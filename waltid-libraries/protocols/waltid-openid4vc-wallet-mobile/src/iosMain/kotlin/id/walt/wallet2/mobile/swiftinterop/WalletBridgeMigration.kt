@@ -41,7 +41,7 @@ public class WalletBridgeMigration internal constructor(private val wallet: Wall
             withContext(Dispatchers.Default) {
                 val chars = passphrase.toCharArray()
                 try {
-                    SystemFileSystem.sink(Path(path)).buffered().use { wallet.exportMigration(review, ids.toSet(), chars, it) }
+                    SystemFileSystem.sink(Path(path)).buffered().use { review.export(ids.toSet(), chars, it) }
                 } finally { chars.fill(0.toChar()) }
             }
         } }
@@ -60,8 +60,10 @@ public class WalletBridgeMigration internal constructor(private val wallet: Wall
 
     /** Discards a dismissed review. */
     public suspend fun discard(token: String): WalletBridgeResult<Unit> = walletBridgeCall { mutex.withLock {
-        importing?.takeIf { it.token == token }?.let { it.discard(); importing = null }
-        Unit
+        if (importing?.token == token) {
+            importing?.discard()
+            importing = null
+        }
     } }
 
     /** Commits the holder's local selections. */
@@ -84,8 +86,8 @@ public class WalletBridgeMigration internal constructor(private val wallet: Wall
             when (step) {
                 is MigrationReissuanceStep.VisitIssuer -> putJsonObject("visit") { put("item", migrationJson.encodeToJsonElement(step.item)) }
                 is MigrationReissuanceStep.ReviewOffer -> putJsonObject("review") { put("session", step.session.id.value) }
-                is MigrationReissuanceStep.ResumeDeferred -> putJsonObject("deferred") { put("continuation", step.continuationId) }
-                is MigrationReissuanceStep.AwaitingIssuance -> putJsonObject("awaiting") { put("session", step.sessionId) }
+                is MigrationReissuanceStep.ResumeDeferred -> putJsonObject("deferred") { put("continuation", step.continuationId.value) }
+                is MigrationReissuanceStep.AwaitingIssuance -> putJsonObject("awaiting") { put("session", step.sessionId.value) }
                 is MigrationReissuanceStep.Unavailable -> putJsonObject("unavailable") { put("item", migrationJson.encodeToJsonElement(step.item)) }
                 MigrationReissuanceStep.Complete -> putJsonObject("complete") {}
             }

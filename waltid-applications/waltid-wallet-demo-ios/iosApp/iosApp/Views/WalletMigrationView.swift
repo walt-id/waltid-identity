@@ -154,18 +154,17 @@ struct WalletMigrationView: View {
 
     @ViewBuilder private var nextStep: some View {
         switch step {
-        case .visitIssuer(let item):
+        case .visitIssuer(let visit):
             if onboarding { Text("Finish setting up the signing key to request credentials.") }
             else {
-                Text([item.issuer, item.credentialType].compactMap { $0 }.joined(separator: " · ")).font(.headline)
+                Text([visit.item.issuer, visit.item.credentialType].compactMap { $0 }.joined(separator: " · ")).font(.headline)
                 Button("Visit issuer") { run {
-                    guard let wallet, let restore else { return }
-                    openURL(try await wallet.beginMigrationIssuerVisit(restoreID: restore.id, itemID: item.id))
+                    openURL(try await visit.begin())
                 } }
                 TextField("Credential offer from issuer", text: $offer).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Review issuer offer") { run {
-                    guard let wallet, let restore, let url = URL(string: offer) else { throw WalletError.invalidInput("Choose the issuer offer") }
-                    let session = try await wallet.submitMigrationOffer(restoreID: restore.id, itemID: item.id, request: .init(offer: url))
+                    guard let url = URL(string: offer) else { throw WalletError.invalidInput("Choose the issuer offer") }
+                    let session = try await visit.reviewOffer(.init(offer: url))
                     viewModel.reviewMigrationIssuance(session)
                 } }.disabled(offer.isEmpty)
             }
@@ -222,10 +221,9 @@ struct WalletMigrationView: View {
     }
 
     private func stage(_ review: MigrationExportReview) async throws {
-        guard let wallet else { return }
         let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: path); passphrase = ""; confirmation = "" }
-        try await wallet.exportMigration(review, includingValuesFor: selected, passphrase: passphrase, to: path)
+        try await review.export(includingValuesFor: selected, passphrase: passphrase, to: path)
         encrypted = EncryptedWalletFile(contents: try Data(contentsOf: path, options: .mappedIfSafe))
         saving = true
     }

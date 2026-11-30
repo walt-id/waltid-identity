@@ -44,9 +44,7 @@ extension KMPWalletCoreBridge: MigrationCore {
     }
 
     func submitOffer(restore: String, item: String, request: IssuanceRequest) async throws -> String {
-        let input = WalletCore.IssuanceRequest(offer: WalletCore.CredentialOfferInputUri(value: request.offer.absoluteString),
-            keyId: request.keyID, did: request.did, keyPolicy: request.keyPolicy.toKMPSigningIdentityPolicy())
-        return try await Self.successValue(documents.submitOffer(restoreId: restore, itemId: item, request: input),
+        return try await Self.successValue(documents.submitOffer(restoreId: restore, itemId: item, request: request.toKMP()),
                                            as: String.self, operation: "review issuer offer")
     }
 }

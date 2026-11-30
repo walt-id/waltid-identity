@@ -186,54 +186,18 @@ public class Wallet internal constructor(
     public val events: Flow<WalletEvent>
         get() = lifecycle.observe(eventStream.events)
 
-    private val migration: WalletMigration get() = requireNotNull(migrationStore) { "Open this wallet with WalletFactory to migrate data" }
-
     /** Reviews the wallet inventory before the holder chooses which credential values may leave the wallet. */
-    public suspend fun reviewMigrationExport(): MigrationExportReview = lifecycle.use { migration.reviewExport() }
-
-    /** Writes a TS10 compact JWE to the borrowed sink. The host closes and publishes the document. */
-    public suspend fun exportMigration(review: MigrationExportReview, includeValuesFor: Set<String>, passphrase: CharArray,
-        destination: Sink): Unit = lifecycle.use { migration.export(review, includeValuesFor, passphrase, destination) }
+    public suspend fun reviewMigrationExport(): MigrationExportReview = lifecycle.use { migration.reviewExport(this) }
 
     /** Authenticates the complete document and creates a wallet-owned, single-use review. */
     public suspend fun previewMigrationImport(source: Source, passphrase: CharArray): MigrationImportReview =
         lifecycle.use { migration.preview(this, source, passphrase) }
 
-    internal suspend fun discardMigrationReview(token: String) { migration.discard(token) }
-
-    internal suspend fun restoreMigration(review: MigrationImportReview, itemIds: Set<String>, restoreHistory: Boolean): MigrationRestore =
-        lifecycle.use {
-            migration.apply(this, review, itemIds, restoreHistory).also {
-                wallet.notifyCredentialStatusInventoryChanged()
-                registration.afterMutation()
-            }
-        }
-
     /** Reopens durable, unfinished restores after restart. */
-    public suspend fun pendingMigrationRestores(): List<MigrationRestore> = lifecycle.use { migration.pending(this) }
-
-    /** Marks the selected restore item before the host opens its trusted service in a browser. */
-    public suspend fun beginMigrationIssuerVisit(restoreId: String, itemId: String): String =
-        lifecycle.use { migration.beginVisit(restoreId, itemId) }
-
-    /** Reviews an actual offer obtained during a selected issuer visit. */
-    public suspend fun submitMigrationOffer(restoreId: String, itemId: String, offer: IssuanceRequest): IssuanceSession =
-        lifecycle.use { migration.submitOffer(this, restoreId, itemId, offer) }
-
-    internal suspend fun nextMigrationReissuance(id: String): MigrationReissuanceStep = lifecycle.use { migration.next(this, id) }
-    internal suspend fun migrationIssuanceStep(sessionId: String): MigrationReissuanceStep? {
-        val state = issuanceSessions.offerState(sessionId)
-        if (state is IssuanceOfferState.AwaitingConsent)
-            return MigrationReissuanceStep.ReviewOffer(IssuanceSession.from(state.review, this))
-        val deferred = issuanceSessions.listIssuanceContinuations(sessionId).firstOrNull()
-        return when {
-            deferred != null -> MigrationReissuanceStep.ResumeDeferred(deferred.id)
-            state == IssuanceOfferState.InProgress -> MigrationReissuanceStep.AwaitingIssuance(sessionId)
-            else -> null
-        }
+    public suspend fun pendingMigrationRestores(): List<MigrationRestore> = lifecycle.use {
+        recoverMigration()
+        migration.pending(this)
     }
-
-    internal suspend fun recoverMigration() { migrationStore?.recover() }
 
     /** Reads retained TS10 transactions from the wallet's encrypted log. */
     public suspend fun transactionHistory(): List<JsonObject> = lifecycle.use { migration.history() }
@@ -456,8 +420,7 @@ public class Wallet internal constructor(
      */
     public suspend fun deleteCredential(credentialId: String): Boolean = lifecycle.use {
         val removed = migrationStore?.deleteCredential(credentialId) ?: credentialStore.removeCredential(credentialId)
-        wallet.notifyCredentialStatusInventoryChanged()
-        registration.afterMutation()
+        notifyCredentialInventoryChanged()
         return@use removed
     }
 
@@ -752,6 +715,47 @@ public class Wallet internal constructor(
                 onCredentialsAccepted = accepted,
             )
         }.alsoRefreshDigitalCredentialRegistration()
+    }
+
+    private val migration: WalletMigration get() = checkNotNull(migrationStore) { "Migration requires a wallet opened with Wallet.open" }
+
+    /** Writes a TS10 compact JWE to the borrowed sink. The host closes and publishes the document. */
+    internal suspend fun exportMigration(review: MigrationExportReview, includeValuesFor: Set<String>, passphrase: CharArray,
+        destination: Sink): Unit = lifecycle.use { migration.export(review, includeValuesFor, passphrase, destination) }
+
+    internal suspend fun discardMigrationReview(token: String) { migration.discard(token) }
+
+    internal suspend fun restoreMigration(review: MigrationImportReview, itemIds: Set<String>, restoreHistory: Boolean): MigrationRestore =
+        lifecycle.use { migration.apply(this, review, itemIds, restoreHistory) }
+
+    /** Marks the selected restore item before the host opens its trusted service in a browser. */
+    internal suspend fun beginMigrationIssuerVisit(restoreId: String, itemId: String): String =
+        lifecycle.use { migration.beginVisit(restoreId, itemId) }
+
+    /** Reviews an actual offer obtained during a selected issuer visit. */
+    internal suspend fun submitMigrationOffer(restoreId: String, itemId: String, offer: IssuanceRequest): IssuanceSession =
+        lifecycle.use { migration.submitOffer(this, restoreId, itemId, offer) }
+
+    internal suspend fun nextMigrationReissuance(id: String): MigrationReissuanceStep = lifecycle.use { migration.next(this, id) }
+    internal suspend fun migrationIssuanceStep(sessionId: String): MigrationReissuanceStep? {
+        val state = issuanceSessions.offerState(sessionId)
+        if (state is IssuanceOfferState.AwaitingConsent)
+            return MigrationReissuanceStep.ReviewOffer(IssuanceSession.from(state.review, this))
+        val deferred = issuanceSessions.listIssuanceContinuations(sessionId).firstOrNull()
+        return when {
+            deferred != null -> MigrationReissuanceStep.ResumeDeferred(DeferredIssuanceId(deferred.id))
+            state == IssuanceOfferState.InProgress -> MigrationReissuanceStep.AwaitingIssuance(IssuanceSessionId(sessionId))
+            else -> null
+        }
+    }
+
+    internal suspend fun recoverMigration() {
+        if (migrationStore?.recover() == true) notifyCredentialInventoryChanged()
+    }
+
+    internal suspend fun notifyCredentialInventoryChanged() {
+        wallet.notifyCredentialStatusInventoryChanged()
+        registration.afterMutation()
     }
 
     private fun closePersistence() {

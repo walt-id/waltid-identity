@@ -2,6 +2,13 @@ import Foundation
 #if canImport(WalletCore) && os(iOS)
 @preconcurrency import WalletCore
 
+extension IssuanceRequest {
+    func toKMP() -> WalletCore.IssuanceRequest {
+        .init(offer: WalletCore.CredentialOfferInputUri(value: offer.absoluteString),
+              keyId: keyID, did: did, keyPolicy: keyPolicy.toKMPSigningIdentityPolicy())
+    }
+}
+
 extension Waltid_openid4vc_walletWalletIssuanceOfferReview {
     func toSwiftOfferReview() throws -> IssuanceOfferReview {
         let identification: IssuanceClientIdentification

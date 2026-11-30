@@ -1,9 +1,14 @@
 package id.walt.wallet2.mobile.migration
 
+import id.walt.crypto.utils.requireHttpEndpoint
 import id.walt.wallet2.issuance.CredentialReceiptAuthority
 import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.issuance.DeferredIssuanceId
+import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.IssuanceSession
-import io.ktor.http.Url
+import id.walt.wallet2.mobile.issuance.IssuanceSessionId
+import io.ktor.http.parseUrl
+import kotlinx.io.Sink
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -33,12 +38,13 @@ public class MigrationCredentialProfile(
 ) {
     init {
         require(listOf(credentialType, issuerName, identifierScheme, identifier).all(String::isNotBlank))
-        require(supplyPointURL.substringAfter("://", "").substringBefore('/').substringBefore('?').substringBefore('#').isNotBlank() &&
-            supplyPointURL.none(Char::isWhitespace)) { "Configure an absolute issuer service URL" }
-        val service = Url(supplyPointURL)
-        val localService = service.protocol.name == "http" && service.host in setOf("127.0.0.1", "localhost", "[::1]")
-        require((service.protocol.name == "https" || localService) && supplyPointURL.startsWith(service.protocol.name + "://", ignoreCase = true) && service.host.isNotBlank() && service.user == null && service.password == null &&
-            service.parameters.isEmpty() && service.fragment.isEmpty())
+        require(supplyPointURL.none(Char::isWhitespace)) { "Issuer service URL contains whitespace" }
+        val service = requireNotNull(parseUrl(supplyPointURL)) { "Invalid issuer service URL" }
+        requireHttpEndpoint(supplyPointURL.replaceBefore(':', service.protocol.name), "Migration issuer service")
+        val loopback = service.host in setOf("127.0.0.1", "localhost", "[::1]")
+        require(service.host.isNotBlank() && service.port in 1..65535 && (service.protocol.name == "https" || loopback)) {
+            "Configure an HTTPS issuer service or a loopback test service"
+        }
         require(!permitsValueTransfer || (issuerType != MigrationIssuerType.PIDProvider && authority is CredentialReceiptAuthority.SdJwtVc)) {
             "Only non-PID SD-JWT VC profiles can permit value transfer"
         }
@@ -75,7 +81,16 @@ public class MigrationExportReview internal constructor(
     public val historyCount: Int,
     /** True when records before the database upgrade were unavailable. */
     public val historyStartsAfterUpgrade: Boolean,
-)
+    private val wallet: Wallet,
+) {
+    /** Writes the selected credential values and history to a borrowed sink. The host closes and publishes it.
+     * @param includeValuesFor IDs from [items] whose signed values the holder chose to transfer.
+     * @param passphrase Holder-selected passphrase for this export.
+     * @param destination Writable document sink supplied by the host.
+     */
+    public suspend fun export(includeValuesFor: Set<String>, passphrase: CharArray, destination: Sink): Unit =
+        wallet.exportMigration(this, includeValuesFor, passphrase, destination)
+}
 
 /** Authenticated snapshot owned by the wallet that opened the file. */
 public class MigrationImportReview internal constructor(
@@ -116,10 +131,10 @@ public class MigrationRestore internal constructor(
     public val id: String,
     /** Credential entries for this review or receipt. */
     public val items: List<MigrationItemResult>,
-    private val next: suspend (String) -> MigrationReissuanceStep,
+    private val wallet: Wallet,
 ) {
     /** Returns the next selected PID or attestation, using durable save state. */
-    public suspend fun nextReissuance(): MigrationReissuanceStep = next(id)
+    public suspend fun nextReissuance(): MigrationReissuanceStep = wallet.nextMigrationReissuance(id)
 }
 
 /** Work a host can present after the local restore commit. */
@@ -128,7 +143,16 @@ public sealed interface MigrationReissuanceStep {
     public class VisitIssuer internal constructor(
         /** Credential awaiting reissuance. */
         public val item: MigrationItem,
-    ) : MigrationReissuanceStep
+        private val wallet: Wallet,
+        private val restoreId: String,
+    ) : MigrationReissuanceStep {
+        /** Records this visit before returning the trusted service URL for the host to open. */
+        public suspend fun begin(): String = wallet.beginMigrationIssuerVisit(restoreId, item.id)
+
+        /** Checks the returned [offer] against this visit and opens its ordinary issuance session. */
+        public suspend fun reviewOffer(offer: IssuanceRequest): IssuanceSession =
+            wallet.submitMigrationOffer(restoreId, item.id, offer)
+    }
     /** Show ordinary issuance consent for the correlated offer. */
     public class ReviewOffer internal constructor(
         /** Normal wallet issuance session to present to the holder. */
@@ -137,12 +161,12 @@ public sealed interface MigrationReissuanceStep {
     /** Show the normal deferred-receipt action for this issuer request. */
     public class ResumeDeferred internal constructor(
         /** Stable handle accepted by the wallet's deferred issuance API. */
-        public val continuationId: String,
+        public val continuationId: DeferredIssuanceId,
     ) : MigrationReissuanceStep
     /** Continue the existing callback or reconcile an uncertain outcome using the same session. */
     public class AwaitingIssuance internal constructor(
         /** Issuance session correlated with this selected credential. */
-        public val sessionId: String,
+        public val sessionId: IssuanceSessionId,
     ) : MigrationReissuanceStep
     /** Issuer registration or receipt trust is unavailable on this wallet. */
     public class Unavailable internal constructor(

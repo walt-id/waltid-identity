@@ -2,6 +2,7 @@ package id.walt.walletdemo.compose.logic
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.proximity.ProximityCapabilities
 import id.walt.wallet2.mobile.proximity.ProximityConfiguration
 import id.walt.wallet2.mobile.proximity.ProximitySession
@@ -17,19 +18,16 @@ interface ProximityPresentationBackend {
     ): ProximitySession
 }
 
-/** Mobile demo backend that adds the Wallet SDK proximity capability without transport internals. */
-interface ProximityDemoWallet : DemoWallet, ProximityPresentationBackend
+/** Mobile wallet capabilities shared by Android and iOS demo hosts. */
+interface MobileDemoWallet : DemoWallet, ProximityPresentationBackend {
+    suspend fun migrationWallet(): Wallet
+}
 
 /** The platform stores this wallet's opaque IDs before the browser can leave the app. */
 @Serializable
 internal data class BrowserIssuance(val sessionId: String, val authorizationId: String)
 
-/** Additional wallet capabilities available when the mobile host opens encrypted local storage. */
-interface MobileDemoWallet : ProximityDemoWallet {
-    suspend fun migrationWallet(): id.walt.wallet2.mobile.Wallet
-}
-
-internal class LazyProximityDemoWallet(
+internal class LazyMobileDemoWallet(
     private val readAuthorization: () -> String?,
     private val writeAuthorization: (String?) -> Unit,
     createWallet: suspend () -> MobileDemoWallet,
