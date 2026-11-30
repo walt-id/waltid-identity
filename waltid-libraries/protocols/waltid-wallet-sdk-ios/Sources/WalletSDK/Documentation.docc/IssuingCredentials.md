@@ -35,10 +35,11 @@ Start with the offer URL. Show its issuer and credential metadata, then handle t
 
 Look up your registration using the grant’s `authorizationServer`. The pre-authorized offer exposes its effective client-identification requirement and transaction-code prompt.
 
+<!-- doc-snippet:start swift-receive-offer -->
 ```swift
 let session = try await wallet.startIssuance(.init(offer: offerURL))
 guard await ui.accept(session.offer) else {
-    _ = try await wallet.cancelIssuance(sessionID: session.id)
+    ui.received(try await wallet.cancelIssuance(sessionID: session.id))
     return
 }
 let outcome: IssuanceOutcome
@@ -59,17 +60,20 @@ case .authorizationCode(let grant):
 }
 ui.received(outcome)
 ```
+<!-- doc-snippet:end swift-receive-offer -->
 
 Save the session ID during offer review. After reopening the same wallet, call `resumeIssuance(_:)` to redisplay the offer while it is still available.
 
-Persist ``IssuanceAuthorizationID/rawValue`` together with the owning wallet’s identity before opening the browser. If the callback arrives after a restart, reopen that wallet and pass the restored ID and callback URL to ``Wallet/completeAuthorization(_:callback:)``.
+Persist ``IssuanceAuthorizationID/rawValue`` together with the owning wallet’s identity before opening the browser. If the callback arrives after a restart, reopen that wallet in the redirect handler and return the outcome of ``Wallet/completeAuthorization(_:callback:)``.
 
+<!-- doc-snippet:start swift-resume-authorization -->
 ```swift
 guard let id = IssuanceAuthorizationID(rawValue: savedID) else {
     throw WalletError.invalidInput("Invalid saved authorization ID")
 }
-let outcome = try await wallet.completeAuthorization(id, callback: callback)
+return try await wallet.completeAuthorization(id, callback: callback)
 ```
+<!-- doc-snippet:end swift-resume-authorization -->
 
 ### Select configurations and copies
 
