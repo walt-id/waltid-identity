@@ -33,9 +33,8 @@ internal fun OfferReviewSection(
 ) {
     val focusManager = LocalFocusManager.current
     val awaitingSigning = preview.awaitingSigning
-    val credentials = preview.signingReview?.remainingSigningTargets?.mapNotNull { id ->
-        preview.offeredCredentials.firstOrNull { it.configurationId == id }
-    } ?: preview.offeredCredentials
+    val signingRecords = preview.signingReview?.remainingSigningTargets?.groupingBy { it }?.eachCount()
+    val credentials = preview.offeredCredentials.filter { signingRecords == null || it.configurationId in signingRecords }
     val changeCopies = onCopiesChange.takeUnless { awaitingSigning }
 
     Column(
@@ -68,6 +67,7 @@ internal fun OfferReviewSection(
                         enabled = reviewEnabled,
                         allowsSelection = preview.offeredCredentials.size > 1,
                         largeArt = preview.offeredCredentials.size == 1,
+                        recordCount = signingRecords?.get(credential.configurationId) ?: 1,
                         onCountChange = changeCopies?.let { change -> { count -> change(credential.configurationId, count) } },
                     )
                 }

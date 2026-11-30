@@ -136,11 +136,11 @@ class WalletDemoOfferReviewTestScenarios {
         assertEquals(1, accepted.size)
 
         val failure = WalletDemoIssuanceOutcome.Failed(
-            "Signing dismissed", signingApprovalRequired = true, remainingSigningTargets = listOf("pid"),
+            "Signing dismissed", signingApprovalRequired = true, remainingSigningTargets = listOf("pid", "pid"),
         )
         runOnIdle { state.value = WalletDemoOfferCreateUiState.Review(preview.copy(signingReview = failure)) }
         onNodeWithTag("issuance-details-pid").performScrollToContent(this).assertIsDisplayed()
-        onNodeWithTag("issuance-copies-pid").performScrollToContent(this).assertTextEquals("Copies: 3")
+        onNodeWithTag("issuance-copies-pid").performScrollToContent(this).assertTextEquals("Records: 2 · Copies per record: 3")
         onNodeWithTag("issuance-details-mdl").assertDoesNotExist()
         onNodeWithTag("issuance-select-pid").assertDoesNotExist()
         onNodeWithTag("issuance-more-pid").assertDoesNotExist()

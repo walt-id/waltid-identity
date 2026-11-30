@@ -209,7 +209,8 @@ actor MockWalletClient: WalletClient {
             dismissSigningOnce = false
             return .failed(sessionID: sessionID,
                 error: .init(code: .crypto, message: "Signing approval was not completed.",
-                    targetFailure: .init(target: .init(configurationID: "ExampleCredential"), stage: .proof, notAttempted: []),
+                    targetFailure: .init(target: .init(configurationID: "ExampleCredential", credentialIdentifier: "record-1"),
+                                         stage: .proof, notAttempted: [.init(configurationID: "ExampleCredential", credentialIdentifier: "record-2")]),
                     canRetryOffer: false, signingApprovalRequired: true),
                 storedCredentialIDs: [], deferredCredentials: [])
         }

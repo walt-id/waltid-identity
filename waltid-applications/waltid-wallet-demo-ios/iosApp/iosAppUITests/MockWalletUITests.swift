@@ -912,6 +912,7 @@ final class MockWalletUITests: XCTestCase {
         ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
         XCTAssertTrue(app.buttons["Approve signing"].waitForExistence(timeout: 10))
         ui.assertExists(identifier: "issuance-large-art-ExampleCredential", timeout: 5)
+        XCTAssertEqual(app.staticTexts["issuance-copies-ExampleCredential"].label, "Records: 2 · Copies per record: 1")
         ui.tapButton(identifier: "issuance-details-ExampleCredential", fallbackLabel: "Credential information")
         XCTAssertTrue(app.staticTexts["Values have not been received yet."].waitForExistence(timeout: 5))
     }

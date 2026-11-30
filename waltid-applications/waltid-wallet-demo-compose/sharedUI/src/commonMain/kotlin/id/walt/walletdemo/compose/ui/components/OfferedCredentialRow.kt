@@ -38,6 +38,7 @@ internal fun OfferedCredentialRow(
     allowsSelection: Boolean,
     onCountChange: ((Int) -> Unit)?,
     largeArt: Boolean = false,
+    recordCount: Int = 1,
 ) {
     val navigation = LocalWalletReviewNavigation.current
     var showDetails by rememberSaveable(credential.configurationId) { mutableStateOf(false) }
@@ -94,8 +95,8 @@ internal fun OfferedCredentialRow(
                 }
             }
         }
-        if (count > 0 && limit > 1) {
-            CopyCount(credential.configurationId, title, count, limit, enabled, onCountChange)
+        if (count > 0 && (limit > 1 || recordCount > 1)) {
+            CopyCount(credential.configurationId, title, count, limit, recordCount, enabled, onCountChange)
         }
         if (onSelectionChange != null) WalletNavigationRow(
             title = informationLabel, onClick = openInformation,
@@ -118,9 +119,11 @@ private fun OfferSelection(id: String, label: String, count: Int, enabled: Boole
 }
 
 @Composable
-private fun CopyCount(id: String, title: String, count: Int, limit: Int, enabled: Boolean, onChange: ((Int) -> Unit)?) {
+private fun CopyCount(id: String, title: String, count: Int, limit: Int, recordCount: Int, enabled: Boolean, onChange: ((Int) -> Unit)?) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(Res.string.issuance_copies, count), Modifier.weight(1f).testTag("issuance-copies-$id"),
+        val summary = if (recordCount > 1) stringResource(Res.string.issuance_copies_per_record, recordCount, count)
+            else stringResource(Res.string.issuance_copies, count)
+        Text(summary, Modifier.weight(1f).testTag("issuance-copies-$id"),
             style = MaterialTheme.typography.bodyMedium)
         if (onChange != null) {
             val fewer = stringResource(Res.string.issuance_fewer_copies, title)

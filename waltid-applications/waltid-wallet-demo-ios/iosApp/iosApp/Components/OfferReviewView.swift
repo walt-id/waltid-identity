@@ -13,15 +13,9 @@ struct OfferReviewView: View {
 
     private var awaitingSigning: Bool { !signingTargets.isEmpty }
 
-    private var visibleCredentials: [IssuanceCredentialPreview] {
-        guard awaitingSigning else { return preview.credentials }
-        return signingTargets.compactMap { target in
-            preview.credentials.first { $0.configurationID == target.configurationID }
-        }
-    }
-
     var body: some View {
-        let credentials = visibleCredentials
+        let signingRecords = Dictionary(grouping: signingTargets, by: \.configurationID)
+        let credentials = preview.credentials.filter { !awaitingSigning || signingRecords[$0.configurationID] != nil }
         VStack(alignment: .leading, spacing: 14) {
             IssuanceIssuerSection(issuer: preview.issuer)
 
@@ -29,7 +23,7 @@ struct OfferReviewView: View {
                 WalletSection(awaitingSigning ? "Credentials to sign" : "Offered credentials",
                     titleIdentifier: WalletAccessibilityID.offerCredentialsSection) {
                     VStack(spacing: 0) {
-                        ForEach(Array(credentials.enumerated()), id: \.offset) { index, credential in
+                        ForEach(credentials, id: \.configurationID) { credential in
                             OfferedCredentialRow(credential: credential,
                                 issuerName: preview.issuer.name ?? preview.issuer.identifier,
                                 issuerIdentifier: preview.issuer.identifier,
@@ -37,9 +31,9 @@ struct OfferReviewView: View {
                                                 set: { onCopiesChange(credential.configurationID, $0) }),
                                 limit: preview.batchSize ?? 1, enabled: isReviewEnabled,
                                 allowsSelection: !awaitingSigning && preview.credentials.count > 1,
-                                largeArt: preview.credentials.count == 1, copiesEditable: !awaitingSigning)
-                                .id(credential.configurationID)
-                            if index < credentials.count - 1 { Divider() }
+                                largeArt: preview.credentials.count == 1,
+                                signingRecordCount: signingRecords[credential.configurationID]?.count)
+                            if credential.configurationID != credentials.last?.configurationID { Divider() }
                         }
                     }
                 }

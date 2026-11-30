@@ -11,14 +11,14 @@ public struct OfferedCredentialRow: View {
     private let enabled: Bool
     private let allowsSelection: Bool
     private let largeArt: Bool
-    private let copiesEditable: Bool
+    private let signingRecordCount: Int?
     @State private var showDetails = false
     @Environment(\.walletReviewNavigationAvailable) private var hasNavigation
     @Environment(\.sizeCategory) private var sizeCategory
 
     public init(credential: IssuanceCredentialPreview, issuerName: String, issuerIdentifier: String,
                 copies: Binding<Int>, limit: Int, enabled: Bool, allowsSelection: Bool, largeArt: Bool = false,
-                copiesEditable: Bool = true) {
+                signingRecordCount: Int? = nil) {
         self.credential = credential
         self.issuerName = issuerName
         self.issuerIdentifier = issuerIdentifier
@@ -27,7 +27,7 @@ public struct OfferedCredentialRow: View {
         self.enabled = enabled
         self.allowsSelection = allowsSelection
         self.largeArt = largeArt && !allowsSelection
-        self.copiesEditable = copiesEditable
+        self.signingRecordCount = signingRecordCount
     }
 
     public var body: some View {
@@ -40,12 +40,12 @@ public struct OfferedCredentialRow: View {
                     .accessibilityIdentifier("issuance-details-\(credential.configurationID)")
             }
             if copies.wrappedValue > 0 {
-                if limit > 1 {
+                if limit > 1 || (signingRecordCount ?? 1) > 1 {
                     HStack {
-                        Text(String(format: String(localized: "Copies: %d", bundle: .module), copies.wrappedValue))
+                        Text(copySummary)
                             .font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("issuance-copies-\(credential.configurationID)")
-                        if copiesEditable {
+                        if signingRecordCount == nil {
                             WalletCountControl(value: copies, range: 1...limit, enabled: enabled,
                                 decreaseLabel: String(format: String(localized: "Fewer copies of %@", bundle: .module), CredentialCardSummary.offered(from: credential).title),
                                 increaseLabel: String(format: String(localized: "More copies of %@", bundle: .module), CredentialCardSummary.offered(from: credential).title),
@@ -69,6 +69,14 @@ public struct OfferedCredentialRow: View {
                 }
             }.accessibilityIdentifier("issuance-credential-details")
         }
+    }
+
+    private var copySummary: String {
+        if let signingRecordCount, signingRecordCount > 1 {
+            return String(format: String(localized: "Records: %d · Copies per record: %d", bundle: .module),
+                          signingRecordCount, copies.wrappedValue)
+        }
+        return String(format: String(localized: "Copies: %d", bundle: .module), copies.wrappedValue)
     }
 
     private var information: some View {
