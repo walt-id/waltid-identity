@@ -324,8 +324,10 @@ internal fun fingerprint(bytes: ByteArray): String = SHA256().digest(bytes).toHe
 
 internal fun requireStatusEndpoint(uri: String, allowLocalHttp: Boolean = false) {
     val url = try { Url(uri) } catch (_: IllegalArgumentException) { fail(CheckFailure.Reason.INVALID_LIST) }
+    val host = url.host.lowercase().removeSuffix(".")
+    // RFC 6761 reserves localhost and its subdomains for loopback use.
     val localHttp = allowLocalHttp && url.protocol == URLProtocol.HTTP &&
-        url.host.lowercase() in setOf("localhost", "127.0.0.1", "::1", "[::1]")
+        (host in setOf("localhost", "127.0.0.1", "::1", "[::1]") || host.endsWith(".localhost"))
     if ((!localHttp && url.protocol != URLProtocol.HTTPS) || !url.user.isNullOrEmpty() || !url.password.isNullOrEmpty() || url.fragment.isNotEmpty()) {
         fail(CheckFailure.Reason.INVALID_LIST)
     }
