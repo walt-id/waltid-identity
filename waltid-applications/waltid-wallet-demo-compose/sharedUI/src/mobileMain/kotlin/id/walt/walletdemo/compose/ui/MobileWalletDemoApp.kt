@@ -82,7 +82,7 @@ fun MobileWalletDemoApp(
         if (showingNearbySheet) displayedProximity.displayedCredentialIds else emptySet()
     }
     val credentialDetailsById by key(controller, credentialIds) {
-        produceState<Map<String, CredentialDetails>>(emptyMap()) {
+        produceState<Map<String, CredentialDetails>?>(null) {
             value = withContext(Dispatchers.Default) {
                 loadProximityCredentialDetails(credentialIds, controller::credentialDetails)
             }

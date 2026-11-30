@@ -32,8 +32,7 @@ case .ready(let preview):
             verifierKeyThumbprint: details.verifierKeyThumbprint
         )
     }
-    let selected = chooseCredentials(preview.credentialOptions)
-    let disclosures = chooseDisclosures(preview.credentialOptions)
+    let (selected, disclosures) = chooseCredentialsAndDisclosures(preview.credentialOptions)
     let review = try await wallet.reviewPresentation(
         previewHandle: preview.previewHandle, selectedCredentialOptions: selected,
         selectedDisclosureOptions: disclosures, did: identity.did
@@ -75,7 +74,7 @@ succeeds, and surface delivery failures so the user can retry.
 
 ### Review the Effective Claims
 
-The selection and confirmation functions above belong to the app. For SD-JWT and mdoc options with requested claims, the compact preview carries type hints in the credential JSON field. ``Wallet/previewPresentation(request:)`` remains available for consumers that need the full option data.
+The app’s chooser returns credential selections and disclosure paths for those same query and credential IDs. For SD-JWT and mdoc options with requested claims, the compact preview carries type hints in the credential JSON field. ``Wallet/previewPresentation(request:)`` remains available for consumers that need the full option data.
 
 After selecting credentials and disclosures, call `reviewPresentation` on the retained preview handle.
 The returned claims include clear-text data carried by selected ancestor disclosures. Preserve each query's

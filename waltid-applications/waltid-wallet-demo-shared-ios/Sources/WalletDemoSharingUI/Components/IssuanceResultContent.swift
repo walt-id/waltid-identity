@@ -22,12 +22,6 @@ public struct IssuanceResultContent: View {
     private let onResume: (DeferredCredential) -> Void
     private let missingSavedCount: Int
 
-    public init(receipt: IssuanceReceipt?, saved: [Credential], pending: [DeferredCredential], busy: Bool,
-                missingSavedCount: Int = 0, onResume: @escaping (DeferredCredential) -> Void) {
-        self.init(receipt: receipt, summaries: saved.map(CredentialSummary.init), pending: pending, busy: busy,
-                  missingSavedCount: missingSavedCount, loadCredential: { id in saved.first { $0.id == id } }, onResume: onResume)
-    }
-
     public init(receipt: IssuanceReceipt?, summaries: [CredentialSummary], pending: [DeferredCredential], busy: Bool,
                 missingSavedCount: Int = 0, loadCredential: @escaping (String) async throws -> Credential?,
                 onResume: @escaping (DeferredCredential) -> Void) {

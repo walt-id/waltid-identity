@@ -110,7 +110,7 @@ internal fun WalletReviewNavigationHost(
                                         CredentialDetailsBody(stored, onTechnicalDetails = { pageName = ReviewDetailPage.Technical.name })
                                     }
                                     displayedRoute.startsWith("stored:") -> if (latestDetail == StoredCredentialDetail.Unavailable)
-                                        Text("Credential details unavailable") else CircularProgressIndicator()
+                                        Text(stringResource(Res.string.credential_details_unavailable)) else CircularProgressIndicator()
                                     offered != null -> OfferedCredentialDetails(offered,
                                         offer.issuer.display?.name?.trim()?.takeIf(String::isNotEmpty) ?: offer.issuer.credentialIssuer,
                                         offer.issuer.credentialIssuer)

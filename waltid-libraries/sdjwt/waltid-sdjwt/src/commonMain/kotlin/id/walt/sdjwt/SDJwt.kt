@@ -231,7 +231,7 @@ open class SDJwt internal constructor(
          * Parse SD-JWT from a token string
          */
         fun parse(sdJwt: String): SDJwt {
-            fun invalidFormat(): Nothing = throw IllegalArgumentException("Invalid SD-JWT format: $sdJwt")
+            fun invalidFormat(): Nothing = throw IllegalArgumentException("Invalid SD-JWT format")
 
             // The compact serialization is ASCII. Android's regex matcher copies its whole input
             // to native UTF-16, including any large disclosures.

@@ -324,8 +324,7 @@ when (val result = wallet.previewPresentationForClaimReview(requestUrl)) {
     is MobileWalletPresentationPreviewResult.Invalid -> showRequestError(result.message)
     is MobileWalletPresentationPreviewResult.Ready -> {
         val preview = result.preview
-        val selections = chooseCredentials(preview.credentialOptions)
-        val disclosures = chooseDisclosures(preview.credentialOptions)
+        val (selections, disclosures) = chooseCredentialsAndDisclosures(preview.credentialOptions)
         val review = wallet.reviewPresentation(preview.previewHandle, selections, disclosures)
         if (confirmSharing(review)) {
             wallet.submitPresentation(preview.previewHandle, selections, disclosures)
@@ -336,7 +335,7 @@ when (val result = wallet.previewPresentationForClaimReview(requestUrl)) {
 }
 ```
 
-The selection and confirmation functions above belong to the host. For SD-JWT and mdoc options with requested claims, this preview carries type hints in the option's credential JSON. Render the effective claims returned by `reviewPresentation` and submit the same choices after consent. `previewPresentation` retains its full-payload behavior. On Android, use `previewDigitalCredentialPresentationForClaimReview` and `reviewDigitalCredentialPresentation` for the corresponding Digital Credentials API flow.
+The host’s chooser returns credential selections and disclosure paths for those same query and credential IDs. For SD-JWT and mdoc options with requested claims, this preview carries type hints in the option's credential JSON. Render the effective claims returned by `reviewPresentation` and submit the same choices after consent. `previewPresentation` retains its full-payload behavior. On Android, use `previewDigitalCredentialPresentationForClaimReview` and `reviewDigitalCredentialPresentation` for the corresponding Digital Credentials API flow.
 
 Response-encryption metadata describes protection of the authorization response. It
 does not establish verifier trust and does not expose verifier key material.

@@ -41,7 +41,7 @@ class SDJwtTest {
             "$issuerJwt~Å", "$issuerJwt~AA\n", "$issuerJwt.BB", "e30..AA",
         )) {
             val error = assertFailsWith<IllegalArgumentException> { SDJwt.parse(invalid) }
-            assertTrue(error.message.orEmpty().startsWith("Invalid SD-JWT format:"))
+            assertEquals("Invalid SD-JWT format", error.message)
         }
     }
 

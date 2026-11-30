@@ -12,11 +12,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.lang.ref.WeakReference
 
@@ -81,7 +79,9 @@ internal abstract class DigitalCredentialActivityModel : ViewModel() {
         operation?.cancel()
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                withContext(NonCancellable) { withTimeoutOrNull(5_000) { operation?.join(); releaseRequest() } }
+                // Start the cleanup budget after the cancelled operation releases its wallet lease.
+                operation?.join()
+                withTimeoutOrNull(5_000) { releaseRequest() }
             } finally { scope.cancel() }
         }
         super.onCleared()

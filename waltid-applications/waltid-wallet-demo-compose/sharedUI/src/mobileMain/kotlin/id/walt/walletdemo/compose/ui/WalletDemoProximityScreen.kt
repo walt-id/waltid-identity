@@ -53,7 +53,7 @@ import id.walt.walletdemo.compose.ui.components.ReviewCredentialStatus
 @Composable
 internal fun WalletDemoProximityScreen(
     state: WalletDemoProximityUiState,
-    credentialDetailsById: Map<String, CredentialDetails>,
+    credentialDetailsById: Map<String, CredentialDetails>?,
     hostActions: WalletDemoProximityHostActionExecutor,
     hostActionForDisplay: (ProximityRemediationAction) ->
         ProximityRemediationAction = { it },
@@ -106,7 +106,9 @@ internal fun WalletDemoProximityScreen(
             WalletDemoProximityReview(
                 state = state,
                 review = review,
-                credentialDetailsById = credentialDetailsById,
+                credentialDetailsById = credentialDetailsById.orEmpty(),
+                selectedDetailsUnavailable = credentialDetailsById != null &&
+                    state.selections.any { it.credentialId !in credentialDetailsById },
                 onSelectCredential = onSelectCredential,
                 onToggleElement = onToggleElement,
                 onContinueAfterResponseChange = onContinueAfterResponseChange,
@@ -121,7 +123,7 @@ internal fun WalletDemoProximityScreen(
             Box(Modifier.weight(1f, fill = fillViewport)
                 .then(if (showsFooter) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)))
                 .padding(horizontal = 20.dp, vertical = 8.dp)) {
-                ProximityEngagementContent(state, credentialDetailsById, onShowEngagement, onApprovalModeChange, onConnectionOptions,
+                ProximityEngagementContent(state, credentialDetailsById.orEmpty(), onShowEngagement, onApprovalModeChange, onConnectionOptions,
                     fillViewport = fillViewport)
             }
             if (showsFooter) {
@@ -149,7 +151,7 @@ internal fun WalletDemoProximityScreen(
                 state.preparedSharing?.takeIf { sessionState is ProximityState.CheckingPrerequisites ||
                     sessionState is ProximityState.Preparing || sessionState is ProximityState.EngagementReady ||
                     sessionState is ProximityState.Connecting || sessionState is ProximityState.AwaitingRequest }?.let {
-                    ProximityPreparedSharingSummary(it, credentialDetailsById)
+                    ProximityPreparedSharingSummary(it, credentialDetailsById.orEmpty())
                 }
                 when (sessionState) {
                     null -> ProximityProgressContent(stringResource(Res.string.proximity_checking_device))
@@ -189,7 +191,7 @@ internal fun WalletDemoProximityScreen(
                             stringResource(Res.string.proximity_presentation_complete_message)
                         },
                             details = {
-                                sessionState.receipt?.let { ProximitySharingReceiptContent(it.review, it.submission, it.approvalTiming, it.completedAt, credentialDetailsById) }
+                                sessionState.receipt?.let { ProximitySharingReceiptContent(it.review, it.submission, it.approvalTiming, it.completedAt, credentialDetailsById.orEmpty()) }
 
                             },
                         )
@@ -217,6 +219,7 @@ private fun WalletDemoProximityReview(
     state: WalletDemoProximityUiState,
     review: ProximityReview,
     credentialDetailsById: Map<String, CredentialDetails>,
+    selectedDetailsUnavailable: Boolean,
     onSelectCredential: (Int, String) -> Unit,
     onToggleElement: (Int, ProximityElementReference) -> Unit,
     onContinueAfterResponseChange: (Boolean) -> Unit,
@@ -267,6 +270,10 @@ private fun WalletDemoProximityReview(
         },
     ) {
         ReviewChangedNotice(submission)
+        if (selectedDetailsUnavailable) {
+            Text(stringResource(Res.string.credential_details_unavailable), color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
         val reason = when (val current = state.sessionState) {
             is ProximityState.ReviewRequired -> current.reason
             is ProximityState.PreparationRequired -> current.reason

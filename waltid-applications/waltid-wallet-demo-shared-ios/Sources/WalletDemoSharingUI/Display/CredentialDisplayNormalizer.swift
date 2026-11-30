@@ -4,16 +4,6 @@ import WalletSDK
 public enum CredentialDisplayNormalizer {
     private static let queue = DispatchQueue(label: "id.walt.credential-display", qos: .userInitiated)
 
-    public static func cards(for credentials: [Credential]) async -> [CredentialCardItem] {
-        await withCheckedContinuation { continuation in
-            queue.async {
-                continuation.resume(returning: credentials.map {
-                    CredentialCardItem(id: $0.id, summary: .stored(from: $0))
-                })
-            }
-        }
-    }
-
     public static func cards(for summaries: [CredentialSummary]) async -> [CredentialCardItem] {
         await withCheckedContinuation { continuation in
             queue.async {

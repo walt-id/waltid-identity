@@ -208,7 +208,7 @@ internal fun CredentialsTab(
                         )
                         when (detail) {
                             StoredCredentialDetail.Loading -> CircularProgressIndicator()
-                            StoredCredentialDetail.Unavailable -> Text("Credential details unavailable")
+                            StoredCredentialDetail.Unavailable -> Text(stringResource(Res.string.credential_details_unavailable))
                             else -> Unit
                         }
                         AnimatedContent(

@@ -61,7 +61,7 @@ class PreparedProximitySharingAndroidTest {
         val state = mutableStateOf(WalletDemoProximityUiState(active = true,
             sessionState = ProximityState.PreparationRequired(plan), recentPlan = plan,
             selections = listOf(WalletDemoProximityDocumentSelection(0, "credential", setOf(field, secondField)))))
-        val details = mutableStateOf(emptyMap<String, CredentialDetails>())
+        val details = mutableStateOf<Map<String, CredentialDetails>?>(null)
         var approved = false
         var cancelled = false
         setContent {
@@ -82,10 +82,15 @@ class PreparedProximitySharingAndroidTest {
         onNodeWithText("Review before reconnecting").assertIsDisplayed()
         onNodeWithText("City service desk").assertIsDisplayed()
         onNodeWithText("Approve and get ready").assertIsDisplayed().assertIsNotEnabled()
+        onNodeWithText("Credential details unavailable").assertDoesNotExist()
+        details.value = emptyMap()
+        onNodeWithText("Credential details unavailable").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Approve and get ready").assertIsNotEnabled()
         details.value = loadProximityCredentialDetails(state.value.displayedCredentialIds) { id ->
             WalletDemoCredential(id, "mso_mdoc", "Example issuer", label = "Credential",
                 credentialDataJson = """{"org.iso.18013.5.1":{"given_name":"Ada","family_name":"Example"}}""")
         }
+        onNodeWithText("Credential details unavailable").assertDoesNotExist()
         onNodeWithText("Ada").performScrollTo().assertIsDisplayed()
         onNodeWithText("Approve and get ready").assertIsEnabled()
         onAllNodesWithText("Stay connected for another request").assertCountEquals(0)
