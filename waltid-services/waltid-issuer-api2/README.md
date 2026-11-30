@@ -573,6 +573,15 @@ separately. These examples do not assert full EUDI compliance for every credenti
 Restart OSS issuer2 after editing the metadata/profile configuration files. Existing offers
 should be replaced with offers selecting the intended profile after a policy change.
 
+## Issuer2 authorization-code lifetime
+
+Omit `authorizationCodeLifetimeSeconds` from `issuer-service.conf` to use the default.
+For a shorter lifetime, set e.g. `authorizationCodeLifetimeSeconds = 30` and restart the service.
+The default is 60 seconds. Valid values are 1 through 600. HAIP and FAPI 2.0 deployments must use 60 seconds or less.
+At the deadline, the token endpoint returns HTTP 400
+`invalid_grant` and the wallet must start a fresh authorization. Shortening the lifetime
+also limits outstanding codes. Increasing it preserves their original expiry.
+
 ## Issuer2 PKCE requirement
 
 In `issuer-service.conf`:
