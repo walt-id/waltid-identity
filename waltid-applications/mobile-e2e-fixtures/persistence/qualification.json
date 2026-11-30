@@ -1,11 +1,13 @@
 {
   "date": "2026-11-30",
-  "storageImplementation": "a57fa8eccbc7f5e05cbdadfb3a030aa31e4f646b",
-  "parent": "32ddee06005aff3b327284d3f30694985d7e803a",
+  "storageImplementation": "9e32de547d65b704229ceb52ab97ec81b7e650b4",
+  "isolatedReleaseBuild": "a57fa8eccbc7f5e05cbdadfb3a030aa31e4f646b",
+  "parent": "62ceb6303f72c45013ca479ccda2fa110461f844",
   "sizePackagingAncestor": "4af21361c412114f1725632c194d65596b68ae2c",
   "comparison": {
     "android": "Gradle 9.9.1, AGP 9.3.3, Kotlin 2.4.20, JDK 21, Android API 37 arm64, build-tools 37.0.0, bundletool 1.18.3. R8 and resource shrinking. Separate empty caches.",
-    "ios": "Xcode 27.2, Swift 6.4.2. Release -O, dead-code stripping. Separate empty SwiftPM checkouts. Unsigned arm64 app, embedded frameworks and action extension. Executed on an iOS 27.2 simulator."
+    "ios": "Xcode 27.2, Swift 6.4.2. Release -O, dead-code stripping. Separate empty SwiftPM checkouts. Unsigned arm64 app, embedded frameworks and action extension. Executed on an iOS 27.2 simulator.",
+    "requalification": "The rebased SDK reproduced all three Android AARs and published module metadata, and the device and simulator slices of both Apple frameworks, byte for byte. All four optimized app journeys were repeated with those release binaries."
   },
   "android": {
     "host": {
@@ -175,10 +177,12 @@
   },
   "coverage": {
     "androidConformanceContinuationAndMigration": 23,
-    "kotlinHost": 390,
+    "kotlinHost": 401,
+    "nativeSigningKeys": 11,
     "composeIos": 2,
-    "nativeSwiftUIAndOverrides": 9,
-    "composeAndroid": 1
+    "nativeSwiftUIAndOverrides": 15,
+    "composeAndroid": 1,
+    "nativeSwiftPackageBridge": 121
   },
   "optionalSwiftProducts": {
     "deviceArchiveAppBytes": 47084824,
