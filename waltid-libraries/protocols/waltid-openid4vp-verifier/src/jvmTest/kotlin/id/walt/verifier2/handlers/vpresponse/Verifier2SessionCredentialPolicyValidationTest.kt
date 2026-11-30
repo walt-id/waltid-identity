@@ -19,6 +19,12 @@ import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.policies2.vc.VCPolicyList
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.X509TrustPolicy
+import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
+import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertEquals
 import id.walt.verifier2.data.Verification2Session
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
@@ -72,6 +78,53 @@ class Verifier2SessionCredentialPolicyValidationTest {
         assertFalse(results.vcPolicies.single { it.policy is X509TrustPolicy }.success)
     }
 
+    @Test
+    fun statusTrafficWaitsForGeneralAndSpecificIssuerSignatures() = runTest {
+        val requests = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/list") { exchange ->
+                requests.incrementAndGet()
+                exchange.sendResponseHeaders(200, 0)
+                exchange.responseBody.use { it.write("invalid list".encodeToByteArray()) }
+            }
+            start()
+        }
+        val previous = PrivateNetworkGuardSettings.allowLoopback
+        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+        try {
+            PrivateNetworkGuardSettings.allowLoopback = true
+            val uri = "http://127.0.0.1:${server.address.port}/list"
+            val status = Json.decodeFromString<CredentialVerificationPolicy2>(
+                """{"policy":"credential-status","argument":{"discriminator":"ietf","value":0}}"""
+            )
+            for (signatureIsSpecific in listOf(false, true)) {
+                val (_, credential) = x5cSdJwtUnderRoot(statusUri = uri, invalidSignature = true)
+                val signature = CredentialSignaturePolicy()
+                val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+                    policies = Verification2Session.DefinedVerificationPolicies(
+                        vc_policies = VCPolicyList(if (signatureIsSpecific) listOf(status) else listOf(status, signature)),
+                        specific_vc_policies = if (signatureIsSpecific) mapOf("pid" to VCPolicyList(listOf(signature))) else null,
+                    ),
+                    validatedCredentials = mapOf("pid" to listOf(credential)),
+                )
+                assertTrue(results.vcPolicies.single { it.policy === status }.error.orEmpty().contains("skipped"))
+                assertEquals(0, requests.get())
+            }
+            val (_, valid) = x5cSdJwtUnderRoot(statusUri = uri)
+            val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+                policies = Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(status, CredentialSignaturePolicy()))),
+                validatedCredentials = mapOf("pid" to listOf(valid)),
+            )
+            assertTrue(results.vcPolicies.single { it.policy is CredentialSignaturePolicy }.success)
+            assertFalse(results.vcPolicies.single { it.policy === status }.success)
+            assertEquals(1, requests.get())
+        } finally {
+            server.stop(0)
+            if (explicit) PrivateNetworkGuardSettings.allowLoopback = previous
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
+        }
+    }
+
     private suspend fun generateKey(id: String) = runtime.generateSoftwareKey(
         GenerateSoftwareKeyRequest(
             id = KeyId(id),
@@ -81,7 +134,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
     )
 
     /** An SD-JWT VC signed by a leaf certificate in its `x5c`, issued under a fresh root CA (returned first). */
-    private suspend fun x5cSdJwtUnderRoot(): Pair<X509Certificate, DigitalCredential> {
+    private suspend fun x5cSdJwtUnderRoot(statusUri: String? = null, invalidSignature: Boolean = false): Pair<X509Certificate, DigitalCredential> {
         val rootKey = generateKey("root-key")
         val root = X509CertificateUtil.createSelfSignedCertificate(rootKey, sigAlg) {
             subjectDn = "CN=Root CA"
@@ -96,10 +149,11 @@ class Verifier2SessionCredentialPolicyValidationTest {
             put("iss", "https://issuer.example")
             put("vct", "https://issuer.example/identity-credential")
             put("_sd_alg", "sha-256")
+            statusUri?.let { uri -> putJsonObject("status") { putJsonObject("status_list") { put("uri", uri); put("idx", 0) } } }
         }
         val signed = CompactJws.sign(
             payload = Json.encodeToString(payload).encodeToByteArray(),
-            key = key,
+            key = if (invalidSignature) generateKey("unrelated-key") else key,
             algorithm = JwsAlgorithm.ES256,
             protectedHeader = buildJsonObject {
                 put("typ", "dc+sd-jwt")
