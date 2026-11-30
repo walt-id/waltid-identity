@@ -98,6 +98,8 @@ object Issuer2ManagementRoutesDocs {
             - Migration: send `"issuerStateMode": "INCLUDE"` to preserve previous OSS behavior and recover
               the original offer session. Without it, authorization creates a profile-derived session.
             - `expiresInSeconds` defaults to `600` seconds (ten minutes) from session creation. Use `-1` for no expiry.
+              To carry a custom offer deadline through authorization-code redemption, select `INCLUDE`
+              and return the supplied `issuer_state`. With `OMIT`, the new profile-derived session gets its own 600 seconds.
 
             **Runtime overrides**
 
