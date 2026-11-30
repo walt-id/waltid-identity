@@ -36,7 +36,7 @@ public protocol HostWalletConnection: Sendable {
     func close() async throws
 }
 
-/// Opaque, case-sensitive address within one wallet.
+/// Opaque address within one wallet. Equality preserves the exact UTF-8 spelling of each component.
 public struct WalletRecordKey: Sendable, Hashable {
     /// SDK-assigned collection.
     public let collection: String
@@ -47,6 +47,22 @@ public struct WalletRecordKey: Sendable, Hashable {
     ///   - collection: Collection returned by the SDK.
     ///   - id: Opaque record identifier within that collection.
     public init(collection: String, id: String) { self.collection = collection; self.id = id }
+
+    /// Compares both address components using the byte ordering of the host contract.
+    /// - Parameters:
+    ///   - lhs: First wallet-local address.
+    ///   - rhs: Second wallet-local address.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.collection.utf8.elementsEqual(rhs.collection.utf8) && lhs.id.utf8.elementsEqual(rhs.id.utf8)
+    }
+
+    /// Hashes the same UTF-8 bytes used to compare record keys.
+    /// - Parameter hasher: The hash function for this collection.
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(collection.utf8.count)
+        for byte in collection.utf8 { hasher.combine(byte) }
+        for byte in id.utf8 { hasher.combine(byte) }
+    }
 }
 
 /// Unique write version and confidential SDK-owned payload. Store the strings exactly.

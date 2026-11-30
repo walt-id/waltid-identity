@@ -1,7 +1,6 @@
 package id.walt.wallet2.mobile.migration
 
 import id.walt.wallet2.data.StoredCredential
-import id.walt.wallet2.status.statusFingerprint
 import id.walt.wallet2.persistence.db.Pending_override_deletions
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.persistence.db.Migration_restore_items
@@ -117,16 +116,17 @@ internal class SqlMigrationStorage(private val queries: WalletPersistenceQueries
 
     override suspend fun deleteWithHistory(record: StoredCredential, event: JsonObject): Boolean {
         val id = record.id
+        val original = record.originalValue() ?: return false
         if (localCredentials == null) {
             val pending = queries.transactionWithResult {
-                queries.prepareOverrideDeletion(id, record.statusFingerprint(), event.toString())
+                queries.prepareOverrideDeletion(id, migrationDigest(original), event.toString())
                 queries.overrideDeletion(id).executeAsOne()
             }
             return finishOverrideDeletion(pending)
         }
         return queries.transactionWithResult {
             val current = queries.selectCredentialById(id).executeAsOneOrNull() ?: return@transactionWithResult false
-            if (current.serialized_credential != record.originalValue()) return@transactionWithResult false
+            if (current.serialized_credential != original) return@transactionWithResult false
             queries.deleteCredentialStatus(id)
             queries.deleteCredentialById(id)
             append(event, imported = false)
@@ -146,7 +146,7 @@ internal class SqlMigrationStorage(private val queries: WalletPersistenceQueries
     private suspend fun finishOverrideDeletion(pending: Pending_override_deletions): Boolean {
         val id = pending.credential_id
         val current = credentials.getCredential(id)
-        val sameVersion = current == null || current.statusFingerprint() == pending.fingerprint
+        val sameVersion = current == null || current.originalValue()?.let(::migrationDigest) == pending.fingerprint
         if (current != null && sameVersion) credentials.removeCredential(id)
         return queries.transactionWithResult {
             val outstanding = queries.overrideDeletion(id).executeAsOneOrNull()

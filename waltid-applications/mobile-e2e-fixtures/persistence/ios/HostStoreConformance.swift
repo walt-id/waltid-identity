@@ -22,6 +22,8 @@ func checkHostStore(_ store: any HostWalletStore) async throws {
     func require(_ result: Bool) throws {
         if !result { throw NSError(domain: "Host store conformance", code: 1) }
     }
+    let opaqueIDs = ["\u{00e9}", "e\u{0301}"].map { WalletRecordKey(collection: "test", id: $0) }
+    try require(Set(opaqueIDs).count == 2)
     try require(try await a.commit(conditions: [absent], changes: [insert]))
     try require(try await other.commit(conditions: [absent], changes: [insert]))
     let expect = [WalletRecordCondition(key: key, version: "v1")]

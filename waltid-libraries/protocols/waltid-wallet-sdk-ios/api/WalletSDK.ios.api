@@ -2098,6 +2098,8 @@ public struct WalletRecordKey : Sendable, Hashable {
     public let collection: String
     public let id: String
     public init(collection: String, id: String)
+    public static func == (lhs: WalletSDK.WalletRecordKey, rhs: WalletSDK.WalletRecordKey) -> Bool
+    public func hash(into hasher: inout Hasher)
 }
 public struct WalletRecordValue : Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public let version: String
