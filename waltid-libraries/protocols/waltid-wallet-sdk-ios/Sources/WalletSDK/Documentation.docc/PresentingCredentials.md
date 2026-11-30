@@ -8,13 +8,13 @@ classified error. A ready preview supplies candidate credentials and claim paths
 
 ### Review the effective claims
 
-Start with the ready `preview` and its `previewHandle`. The host's `ui.choose` selects credentials and
+Set `handle` to `preview.previewHandle` in the ready branch. The host's `ui.choose` selects credentials and
 claim paths. `ui.confirm` shows the effective claims, the selected credentials' status warnings and any
 payment instructions, and waits for the holder. A nil disclosure selection enables request-matched
 defaults. An explicit list captures the user's selection. Review again whenever that selection changes.
 
+<!-- doc-snippet:start swift-review-submit -->
 ```swift
-let handle = preview.previewHandle
 let selection = await ui.choose(preview)
 let review = try await wallet.reviewPresentation(previewHandle: handle, selection: selection)
 if await ui.confirm(review.claims, review.statuses, review.payment) {
@@ -23,6 +23,7 @@ if await ui.confirm(review.claims, review.statuses, review.payment) {
     try await wallet.discardPresentationPreview(handle)
 }
 ```
+<!-- doc-snippet:end swift-review-submit -->
 
 For SD-JWT, selecting an ancestor disclosure can include clear-text children. Render the actual claims
 in the review, keeping each query's contribution separate. For mdoc, a location marked `isBinary` carries
