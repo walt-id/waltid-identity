@@ -539,13 +539,16 @@ class WalletBatchIssuanceTest {
                 val selection = listOf(fixture.selection(2))
                 val failure = when (entryPoint) {
                     "retained" -> {
-                        val service = newSessionService(fixture.wallet, http)
+                        val records = InMemoryIssuanceSessionStore()
+                        val service = newSessionService(fixture.wallet, http, records)
                         val session = service.start(WalletIssuanceSessionRequest(offerJson = batchTestOffer()))
                         val result = assertIs<WalletIssuanceOutcome.Failed>(
                             service.continuePreAuthorized(session.id, credentials = selection))
-                        val expected = if (body == "not-json") WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN else WalletIssuanceErrorCode.PROTOCOL
-                        assertEquals(expected, result.error.code)
+                        assertEquals(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN, result.error.code)
                         assertTrue(result.storedCredentialIds.isEmpty())
+                        val reopened = newSessionService(fixture.wallet.copy(), http, records)
+                        assertEquals(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN,
+                            assertIs<WalletIssuanceOutcome.Failed>(reopened.continuePreAuthorized(session.id)).error.code)
                         result.failure
                     }
                     "authorized" -> WalletIssuanceHandler.receiveCredentialsAuthCode(fixture.wallet,
@@ -1690,8 +1693,8 @@ class WalletBatchIssuanceTest {
         assertTrue(records.list().isEmpty())
     }
 
-    @Test fun lostOrCancelledDeferredResponseCannotBeAutomaticallyRepolledAfterRestart() = runTest {
-        for (cancel in listOf(false, true)) {
+    @Test fun interruptedOrInvalidDeferredResponseCannotBeAutomaticallyRepolledAfterRestart() = runTest {
+        for (reply in listOf("lost", "cancelled", "invalid")) {
             val fixture = batchTestFixture(true)
             val records = InMemoryIssuanceSessionStore()
             var polls = 0
@@ -1699,13 +1702,16 @@ class WalletBatchIssuanceTest {
                 credential = { """{"transaction_id":"lost-response","interval":1}""" },
                 deferred = {
                     polls++
-                    if (cancel) throw kotlinx.coroutines.CancellationException("Interrupted after sending")
-                    else throw IllegalStateException("Response lost after sending")
+                    when (reply) {
+                        "lost" -> throw IllegalStateException("Response lost after sending")
+                        "cancelled" -> throw kotlinx.coroutines.CancellationException("Interrupted after sending")
+                        else -> """{"credentials":[]}"""
+                    }
                 })
             val service = newSessionService(fixture.wallet, sessionStore = records, httpClient = http)
             val review = service.start(WalletIssuanceSessionRequest(offerJson = batchTestOffer()))
             val pending = assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(review.id)).credentials.single()
-            if (cancel) assertFailsWith<kotlinx.coroutines.CancellationException> { service.resumeWhenDue(pending.id) }
+            if (reply == "cancelled") assertFailsWith<kotlinx.coroutines.CancellationException> { service.resumeWhenDue(pending.id) }
             else assertEquals(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN,
                 assertIs<WalletIssuanceOutcome.Failed>(service.resumeWhenDue(pending.id)).error.code)
             val restarted = newSessionService(fixture.wallet, sessionStore = records, httpClient = http)

@@ -16,6 +16,26 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
     }
 
     #if canImport(WalletCore) && os(iOS)
+    func testPublicDeleteClassifiesACustomStoreErrorWithoutExposingItsDiagnostic() async throws {
+        let detail = "private store diagnostic"
+        let store = AppCredentialStore(removalError: NSError(domain: "wallet-fixture", code: 1,
+            userInfo: [NSLocalizedDescriptionKey: detail]))
+        let wallet = try await Wallet(configuration: .init(
+            walletID: "test-custom-store-failure", persistence: .init(credentialStore: store)
+        ))
+        deleteAfterTest(wallet)
+        do {
+            _ = try await wallet.deleteCredential(id: "pid")
+            XCTFail("Expected the store failure")
+        } catch let error as WalletError {
+            guard case .storage(let message) = error else { return XCTFail("Expected a storage error") }
+            XCTAssertFalse(message.contains(detail))
+            XCTAssertFalse(error.localizedDescription.contains(detail))
+        }
+        let credentials = try await wallet.credentials()
+        XCTAssertTrue(credentials.isEmpty)
+    }
+
     func testCustomSwiftStoreReturnsTheOpaqueHolderBindingThroughANewAdapter() async throws {
         let persistence = WalletPersistence(credentialStore: AppCredentialStore())
         let writer = try XCTUnwrap(persistence.toKMPPersistence().credentialStore)
@@ -159,6 +179,9 @@ private struct KMSDatabaseKeyProvider: DatabaseEncryptionKeyProvider {
 
 private actor AppCredentialStore: WalletCredentialStore {
     private var entries: [String: StoredCredential] = [:]
+    private let removalError: NSError?
+
+    init(removalError: NSError? = nil) { self.removalError = removalError }
 
     func credential(id: String) async throws -> StoredCredential? {
         entries[id]
@@ -173,7 +196,8 @@ private actor AppCredentialStore: WalletCredentialStore {
     }
 
     func removeCredential(id: String) async throws -> Bool {
-        entries.removeValue(forKey: id) != nil
+        if let removalError { throw removalError }
+        return entries.removeValue(forKey: id) != nil
     }
 }
 

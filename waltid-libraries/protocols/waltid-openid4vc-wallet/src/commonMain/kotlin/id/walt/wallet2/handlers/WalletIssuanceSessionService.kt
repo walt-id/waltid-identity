@@ -2,6 +2,7 @@ package id.walt.wallet2.handlers
 
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto2.CryptoRuntime
+import id.walt.crypto2.keys.KeyUseAuthorizationException
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.selectJwsAlgorithm
 import id.walt.crypto2.keys.Key
@@ -371,8 +372,8 @@ class WalletIssuanceSessionService(
             log.error { "Could not persist accepted issuance session" }
             return failAndRemove(active, WalletIssuanceErrorCode.STORAGE)
         }
-        return complete(active, retryTokenRejection = requirement != null) {
-            tokenForPreAuthorized(active, grant.preAuthorizedCode, effectiveTransactionCode)
+        return complete(active, retryTokenRejection = requirement != null) { preparation ->
+            tokenForPreAuthorized(active, grant.preAuthorizedCode, effectiveTransactionCode, preparation)
         }
     }
 
@@ -408,8 +409,8 @@ class WalletIssuanceSessionService(
         } catch (_: Exception) {
             return failAndRemove(active, WalletIssuanceErrorCode.INVALID_CALLBACK)
         }
-        return complete(active) {
-            tokenForAuthorizationCode(active, parsed.code, authorization.pkce.codeVerifier)
+        return complete(active) { preparation ->
+            tokenForAuthorizationCode(active, parsed.code, authorization.pkce.codeVerifier, preparation)
         }
     }
 
@@ -684,7 +685,7 @@ class WalletIssuanceSessionService(
                 if (response.status == HttpStatusCode.Accepted || legacyPending) {
                     val pendingBody = response.readCredential(legacyPending)
                     val pending = if (legacyPending) pendingBody.validateLegacyDeferredPendingResponse(request.transactionId)
-                        else pendingBody.validateCredentialResponse(response.status.value, request.transactionId)
+                        else pendingBody
                     record = record.copy(
                         public = record.public.copy(intervalSeconds = pending.interval),
                         content = DeferredContent.Remote(updatedRequest.copy(
@@ -703,7 +704,6 @@ class WalletIssuanceSessionService(
                         deferredCredentials = if (terminal) emptyList() else listOf(record.public))
                 }
                 val issued = response.readCredential()
-                    .validateCredentialResponse(response.status.value, request.transactionId)
                 val credentials = requireNotNull(issued.credentials)
                 val configured = request.validation as? DeferredResponseValidation.Configured
                 // 1.1.0 stored one key for the whole returned array, without configuration/proof metadata.
@@ -840,14 +840,22 @@ class WalletIssuanceSessionService(
     private suspend fun complete(
         active: ActiveSession,
         retryTokenRejection: Boolean = false,
-        obtainToken: suspend () -> TokenRequestBuilder.TokenResponse,
+        obtainToken: suspend (TokenPreparation) -> TokenRequestBuilder.TokenResponse,
     ): WalletIssuanceOutcome {
         val storedIds = mutableListOf<String>()
         val deferredResults = mutableListOf<WalletIssuanceContinuation>()
+        val preparation = TokenPreparation()
         var remoteOutcomePending = true
         return try {
             val advertisedDpop = active.dpopAlgorithms()
-            val token = obtainToken()
+            val token = try {
+                obtainToken(preparation)
+            } catch (failure: Exception) {
+                if (preparation.interruptedBeforeSubmission && failure !is CancellationException) {
+                    return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.CRYPTO)
+                }
+                throw failure
+            }
             remoteOutcomePending = false
             val dpop = dpopAlgorithmsForToken(token.token_type, advertisedDpop)
             emitEvent(WalletSessionEvent.issuance_token_obtained)
@@ -861,7 +869,11 @@ class WalletIssuanceSessionService(
                 WalletIssuanceOutcome.Stored(active.public.id, storedIds)
             }
         } catch (error: CancellationException) {
-            if (!remoteOutcomePending) invalidateActiveSessionBestEffort(active.public.id, active)
+            if (preparation.interruptedBeforeSubmission) {
+                withContext(NonCancellable) {
+                    try { restoreOffer(active) } catch (failure: Exception) { error.addSuppressed(failure) }
+                }
+            } else if (!remoteOutcomePending) invalidateActiveSessionBestEffort(active.public.id, active)
             throw error
         } catch (error: TokenRequestException) {
             log.warn {
@@ -942,11 +954,12 @@ class WalletIssuanceSessionService(
         active: ActiveSession,
         preAuthorizedCode: String,
         transactionCode: String?,
+        preparation: TokenPreparation,
     ): TokenRequestBuilder.TokenResponse {
         val metadata = active.resolved.authorizationServerMetadata
         val tokenEndpoint = requireNotNull(metadata.tokenEndpoint) { "Authorization server has no token endpoint" }
         val attestationJwt = if (parseManualClientAttestationHeaders(active.request.tokenRequestHeaders) == null) {
-            obtainAttestationJwt(active)
+            preparation.sign { obtainAttestationJwt(active) }
         } else null
         val anonymous = metadata.preAuthorizedGrantAnonymousAccessSupported == true &&
             active.request.tokenRequestHeaders.isEmpty() && attestationJwt == null
@@ -962,11 +975,12 @@ class WalletIssuanceSessionService(
             ),
             additionalHeaders = active.request.tokenRequestHeaders,
             attestationHeadersFactory = attestationJwt?.let { reusableAttestationJwt ->
-                { buildAttestationHeaders(active, reusableAttestationJwt) }
+                { preparation.sign { buildAttestationHeaders(active, reusableAttestationJwt) } }
             },
             anonymous = anonymous,
-            dpopProofFactory = active.dpopFactory(),
+            dpopProofFactory = active.dpopFactory(preparation),
             onResponseHeaders = { headers ->
+                preparation.receivedResponse = true
                 rememberAttestationChallenge(
                     active,
                     headers,
@@ -980,11 +994,12 @@ class WalletIssuanceSessionService(
         active: ActiveSession,
         code: String,
         codeVerifier: String,
+        preparation: TokenPreparation,
     ): TokenRequestBuilder.TokenResponse {
         val metadata = active.resolved.authorizationServerMetadata
         val tokenEndpoint = requireNotNull(metadata.tokenEndpoint) { "Authorization server has no token endpoint" }
         val attestationJwt = if (parseManualClientAttestationHeaders(active.request.tokenRequestHeaders) == null) {
-            obtainAttestationJwt(active)
+            preparation.sign { obtainAttestationJwt(active) }
         } else null
         active.tokenRequestAnonymous = false
         val token = TokenRequestBuilder(active.clientConfiguration(), httpClient).exchangeAuthorizationCode(
@@ -993,10 +1008,11 @@ class WalletIssuanceSessionService(
             codeVerifier = codeVerifier,
             additionalHeaders = active.request.tokenRequestHeaders,
             attestationHeadersFactory = attestationJwt?.let { reusableAttestationJwt ->
-                { buildAttestationHeaders(active, reusableAttestationJwt) }
+                { preparation.sign { buildAttestationHeaders(active, reusableAttestationJwt) } }
             },
-            dpopProofFactory = active.dpopFactory(),
+            dpopProofFactory = active.dpopFactory(preparation),
             onResponseHeaders = { headers ->
+                preparation.receivedResponse = true
                 rememberAttestationChallenge(
                     active,
                     headers,
@@ -1019,16 +1035,32 @@ class WalletIssuanceSessionService(
     private fun ActiveSession.dpopAlgorithms(): Set<String>? =
         resolved.authorizationServerMetadata.dpopSigningAlgorithms()
 
-    private fun ActiveSession.dpopFactory(): DPoPProofFactory? =
+    private class TokenPreparation {
+        var receivedResponse = false
+        var interruptedBeforeSubmission = false
+            private set
+
+        suspend fun <T> sign(block: suspend () -> T): T = try {
+            block()
+        } catch (failure: Exception) {
+            interruptedBeforeSubmission = !receivedResponse &&
+                (failure is CancellationException || failure is KeyUseAuthorizationException)
+            throw failure
+        }
+    }
+
+    private fun ActiveSession.dpopFactory(preparation: TokenPreparation): DPoPProofFactory? =
         dpopAlgorithms()?.let { algorithms ->
             { endpoint: String, nonce: String? ->
                 try {
-                    buildDpopProof(
-                        keyMaterial = keyMaterial,
-                        algorithms = algorithms,
-                        endpoint = endpoint,
-                        nonce = nonce ?: authorizationServerDpopNonce,
-                    )
+                    preparation.sign {
+                        buildDpopProof(
+                            keyMaterial = keyMaterial,
+                            algorithms = algorithms,
+                            endpoint = endpoint,
+                            nonce = nonce ?: authorizationServerDpopNonce,
+                        )
+                    }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {

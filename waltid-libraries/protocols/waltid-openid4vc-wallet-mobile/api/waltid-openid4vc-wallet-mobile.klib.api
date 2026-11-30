@@ -765,6 +765,7 @@ final enum class id.walt.wallet2.mobile/WalletFailure : kotlin/Enum<id.walt.wall
     enum entry presentationValidation // id.walt.wallet2.mobile/WalletFailure.presentationValidation|null[0]
     enum entry remoteResponse // id.walt.wallet2.mobile/WalletFailure.remoteResponse|null[0]
     enum entry storage // id.walt.wallet2.mobile/WalletFailure.storage|null[0]
+    enum entry storageInUse // id.walt.wallet2.mobile/WalletFailure.storageInUse|null[0]
     enum entry timeout // id.walt.wallet2.mobile/WalletFailure.timeout|null[0]
 
     final val entries // id.walt.wallet2.mobile/WalletFailure.entries|#static{}entries[0]

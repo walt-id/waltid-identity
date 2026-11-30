@@ -144,14 +144,7 @@ internal suspend fun HttpClient.requestCredentialResponse(
         dpop?.nonce = response.headers[DPOP_NONCE_HEADER] ?: dpopNonce
         if (response.status.isSuccess()) {
             onStage(CredentialIssuanceStage.RESPONSE)
-            val credentialResponse = try {
-                response.readCredentialResponse(prepared.responseDecryptionKey)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                throw CredentialDeliveryUncertainException(error)
-            }
-            return credentialResponse.validateCredentialResponse(response.status.value, expectedTransactionId)
+            return response.readCredentialResponse(prepared.responseDecryptionKey, expectedTransactionId)
         }
 
         // Read the DPoP signals before the body: oauthErrorCode() consumes it.
@@ -192,10 +185,20 @@ internal suspend fun HttpClient.requestCredentialResponse(
     error("DPoP nonce retry exhausted for the credential endpoint")
 }
 
-internal suspend fun HttpResponse.readCredentialResponse(decryptionKey: Crypto2Key?): CredentialResponse {
-    if (decryptionKey == null) return body()
-    require(contentType().isApplicationJwt()) { "Encrypted credential response must use application/jwt" }
-    return endpointJson.decodeFromString(CredentialEncryption.decryptResponse(bodyAsText(), decryptionKey))
+internal suspend fun HttpResponse.readCredentialResponse(
+    decryptionKey: Crypto2Key?,
+    expectedTransactionId: String?,
+): CredentialResponse = try {
+    val receipt: CredentialResponse = if (decryptionKey == null) body() else {
+        require(contentType().isApplicationJwt()) { "Encrypted credential response must use application/jwt" }
+        endpointJson.decodeFromString(CredentialEncryption.decryptResponse(bodyAsText(), decryptionKey))
+    }
+    if (status.isSuccess()) receipt.validateCredentialResponse(status.value, expectedTransactionId) else receipt
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (error: Exception) {
+    if (status.isSuccess()) throw CredentialDeliveryUncertainException(error)
+    throw error
 }
 
 internal suspend fun requestProofNonce(

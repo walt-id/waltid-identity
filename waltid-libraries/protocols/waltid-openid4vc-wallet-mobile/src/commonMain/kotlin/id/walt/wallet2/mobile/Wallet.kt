@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile
 
+import id.walt.crypto2.keys.KeyUseAuthorizationException
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.mdoc.proximity.mobile.BleProximityTransportFactory
@@ -95,6 +96,7 @@ import id.walt.wallet2.mobile.proximity.ProximityConfiguration
 import id.walt.wallet2.mobile.proximity.ProximityCoordinator
 import id.walt.wallet2.mobile.proximity.ProximitySession
 import id.walt.wallet2.mobile.proximity.snapshot
+import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import id.walt.wallet2.persistence.keys.PolicyAwareWalletKeyStore
 import id.walt.wallet2.status.CredentialStatusRefreshMode
 import id.walt.wallet2.status.CredentialStatusRefreshResult
@@ -110,6 +112,7 @@ import id.waltid.openid4vp.wallet.DcApiWallet
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2
 import io.ktor.client.HttpClient
 import io.ktor.http.Url
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -295,12 +298,12 @@ public class Wallet internal constructor(
      * @return Credential entries, including display JSON, ordered by the underlying credential store.
      */
     public suspend fun credentials(): List<WalletCredential> = lifecycle.use {
-        wallet.streamAllCredentials().map { it.toWalletCredential() }.toList()
+        accessCredentialStore { credentialStore.listCredentials().map { it.toWalletCredential() }.toList() }
     }
 
     /** Reads credentials with typed, local status metadata without rebuilding them for status updates. */
     public suspend fun credentialReads(): List<CredentialWithStatus> = lifecycle.use {
-        wallet.readCredentialsWithStatus().map { read ->
+        accessCredentialStore { wallet.readCredentialsWithStatus() }.map { read ->
             CredentialWithStatus(read.credential.toWalletCredential(), read.status, read.evaluatedAt)
         }
     }
@@ -317,12 +320,13 @@ public class Wallet internal constructor(
 
     /** Current local status; no issuer request is made by this operation. */
     public suspend fun credentialStatusSnapshot(): WalletCredentialStatusSnapshot = lifecycle.use {
-        wallet.credentialStatuses().snapshot()
+        accessCredentialStore { wallet.credentialStatuses().snapshot() }
     }
 
     /** Acknowledges only the notice version presented to the holder. */
     public suspend fun acknowledgeCredentialStatusNotice(credentialId: String, version: String): Unit = lifecycle.use {
-        wallet.credentialStatuses().acknowledgeNotice(WalletCredentialReference(0, credentialId), version)
+        val reference = WalletCredentialReference(0, credentialId)
+        accessCredentialStore { wallet.credentialStatuses().acknowledgeNotice(reference, version) }
     }
 
     /** Makes the local status stream reread encrypted snapshots written by another handle. */
@@ -391,7 +395,7 @@ public class Wallet internal constructor(
      * the credential, regardless of whether the platform registry could be updated afterwards.
      */
     public suspend fun deleteCredential(credentialId: String): Boolean = lifecycle.use {
-        val removed = credentialStore.removeCredential(credentialId)
+        val removed = accessCredentialStore { credentialStore.removeCredential(credentialId) }
         wallet.notifyCredentialStatusInventoryChanged()
         registration.afterMutation()
         return@use removed
@@ -805,4 +809,17 @@ public class Wallet internal constructor(
         onEvent(walletEvent)
     }
 
+}
+
+internal class CredentialStoreAccessException(cause: Exception) :
+    Exception("Could not access the wallet credential store.", cause)
+
+private inline fun <T> accessCredentialStore(block: () -> T): T = try {
+    block()
+} catch (failure: Exception) {
+    when (failure) {
+        is CancellationException, is WalletPersistenceException, is WalletStorageInUseException,
+        is KeyUseAuthorizationException -> throw failure
+        else -> throw CredentialStoreAccessException(failure)
+    }
 }

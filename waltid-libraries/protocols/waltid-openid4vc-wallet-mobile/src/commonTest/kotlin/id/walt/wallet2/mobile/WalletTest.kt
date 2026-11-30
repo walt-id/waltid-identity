@@ -172,6 +172,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -183,12 +184,15 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.io.IOException
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.JsonObject
@@ -845,6 +849,48 @@ class WalletTest {
         assertFailsWith<IllegalArgumentException> {
             WalletPresentResult(transmissionSuccess = true).toPresentationResult()
         }
+    }
+
+    @Test
+    fun localReadAndDeleteFailuresKeepTheirCauseAndLeaveTheInventoryAuthoritative() = runTest {
+        val records = InMemoryCredentialStore()
+        val (_, credential) = CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2)
+        records.addCredential(StoredCredential(id = "pid", credential = credential))
+        val diskError = IOException("private store diagnostic")
+        var readFailure: Exception? = diskError
+        var deletes = 0
+        val store = object : WalletCredentialStore by records {
+            override suspend fun listCredentials(): Flow<StoredCredential> = flow {
+                readFailure?.let { throw it }
+                emitAll(records.listCredentials())
+            }
+
+            override suspend fun removeCredential(id: String): Boolean {
+                deletes++
+                records.removeCredential(id)
+                throw diskError
+            }
+        }
+        val wallet = Wallet("local-failure", InMemoryPolicyAwareWalletKeyStore(), InMemoryDidStore(), store)
+        val read = assertFailsWith<CredentialStoreAccessException> { wallet.credentials() }
+        assertSame(diskError, read.cause)
+        assertEquals(WalletFailure.storage, WalletFailure.classify(read))
+        assertFalse(read.message.orEmpty().contains("private store diagnostic"))
+        assertEquals(WalletFailure.storage, WalletFailure.classify(
+            assertFailsWith<CredentialStoreAccessException> { wallet.credentialReads() },
+        ))
+
+        val cancelled = CancellationException("cancelled read")
+        readFailure = cancelled
+        assertSame(cancelled, assertFailsWith<CancellationException> { wallet.credentials() })
+        readFailure = null
+        assertEquals(listOf("pid"), wallet.credentials().map { it.id })
+        val deletion = assertFailsWith<CredentialStoreAccessException> { wallet.deleteCredential("pid") }
+        assertSame(diskError, deletion.cause)
+        assertEquals(WalletFailure.storage, WalletFailure.classify(deletion))
+        assertTrue(wallet.credentials().isEmpty())
+        assertEquals(1, deletes)
+        wallet.close()
     }
 
     @Test

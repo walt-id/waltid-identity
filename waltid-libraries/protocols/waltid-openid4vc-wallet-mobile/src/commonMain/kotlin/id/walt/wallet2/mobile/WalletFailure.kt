@@ -58,7 +58,7 @@ public enum class WalletFailure(
             is PaymentConsentException -> paymentConsent
             is KeyUseAuthorizationException -> authorization
             is WalletStorageInUseException -> storageInUse
-            is WalletPersistenceException, is IssuanceSessionStorageException -> storage
+            is CredentialStoreAccessException, is WalletPersistenceException, is IssuanceSessionStorageException -> storage
             is CryptoArgumentException, is CryptoStateException -> crypto
             is HttpRequestTimeoutException, is SocketTimeoutException, is ConnectTimeoutException -> timeout
             is ResponseException -> remoteResponse

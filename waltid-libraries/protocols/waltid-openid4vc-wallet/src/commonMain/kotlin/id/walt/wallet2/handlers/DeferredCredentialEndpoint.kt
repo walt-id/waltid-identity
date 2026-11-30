@@ -25,19 +25,14 @@ import kotlinx.coroutines.CancellationException
 internal class DeferredCredentialResponse(
     private val response: HttpResponse,
     private val decryptionKey: Key?,
+    private val transactionId: String,
     val dpopNonce: String?,
     val oauthError: String?,
 ) {
     val status: HttpStatusCode get() = response.status
 
-    suspend fun readCredential(legacyPending: Boolean = false): CredentialResponse = try {
-        response.readCredentialResponse(decryptionKey.takeIf { status.isSuccess() && !legacyPending })
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (error: Exception) {
-        if (status == HttpStatusCode.OK) throw CredentialDeliveryUncertainException(error)
-        throw error
-    }
+    suspend fun readCredential(legacyPending: Boolean = false): CredentialResponse =
+        response.readCredentialResponse(decryptionKey.takeIf { status.isSuccess() && !legacyPending }, transactionId)
 }
 
 internal suspend fun HttpClient.pollDeferredCredential(
@@ -88,7 +83,7 @@ internal suspend fun HttpClient.pollDeferredCredential(
             nonce = suppliedNonce
             return@repeat
         }
-        return DeferredCredentialResponse(response, prepared.responseDecryptionKey, suppliedNonce ?: nonce, oauthError)
+        return DeferredCredentialResponse(response, prepared.responseDecryptionKey, request.transactionId, suppliedNonce ?: nonce, oauthError)
     }
     error("DPoP nonce retry exhausted")
 }

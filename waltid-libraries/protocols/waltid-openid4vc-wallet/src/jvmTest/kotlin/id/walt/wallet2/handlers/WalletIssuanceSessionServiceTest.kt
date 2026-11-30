@@ -76,6 +76,8 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -2665,6 +2667,66 @@ class WalletIssuanceSessionServiceTest {
         val retryable = legacy.copy(canRetryOffer = true)
         assertTrue(retryable.copy(message = "Correct the code").canRetryOffer)
         assertEquals(retryable, Json.decodeFromString<WalletIssuanceError>(Json.encodeToString(retryable)))
+    }
+
+    @Test
+    fun interruptedTokenSigningRestoresTheOfferUntilTheFirstTokenPost() = runTest {
+        for (browser in listOf(false, true)) {
+            val holder = crypto2SigningKey("token-signer")
+            val signerEntered = CompletableDeferred<Unit>()
+            var awaitPrompt = true
+            var signingFailure: Exception? = null
+            val protectedKey = object : Crypto2Key by holder {
+                override val capabilities = holder.capabilities.copy(signer = Signer { data, algorithm ->
+                    if (awaitPrompt) {
+                        signerEntered.complete(Unit)
+                        awaitCancellation()
+                    }
+                    signingFailure?.let { throw it }
+                    requireNotNull(holder.capabilities.signer).sign(data, algorithm)
+                })
+            }
+            val keys = InMemoryKeyStore().apply { addCrypto2Key(protectedKey) }
+            val records = RecordingSessionStore()
+            var tokens = 0
+            var requests = 0
+            val http = client { request ->
+                when (request.url.toString()) {
+                    ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
+                    AS_METADATA -> jsonResponse(authorizationServerMetadata(dpop = true, authorizationCode = browser))
+                    TOKEN_ENDPOINT -> { tokens++; jsonResponse("""{"access_token":"access","token_type":"DPoP"}""") }
+                    CREDENTIAL_ENDPOINT -> { requests++; jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted) }
+                    else -> error("Unexpected request to ${request.url}")
+                }
+            }
+            fun open() = WalletIssuanceSessionService(
+                wallet = Wallet("token-signing", keyStores = listOf(keys)),
+                sessionStore = records, httpClient = http,
+            )
+            val first = open()
+            val offer = if (browser) authRequest() else preAuthorizedRequest()
+            val id = first.start(offer.copy(keyId = holder.id.value)).id
+            suspend fun approve(service: WalletIssuanceSessionService): WalletIssuanceOutcome {
+                if (!browser) return service.continuePreAuthorized(id)
+                val authorization = service.beginAuthorization(id)
+                return service.continueAuthorization(WalletIssuanceAuthorizationCallback(id, callback(authorization, "code")))
+            }
+            val approving = async { approve(first) }
+            signerEntered.await()
+            approving.cancelAndJoin()
+            assertTrue(approving.isCancelled)
+            awaitPrompt = false
+            signingFailure = KeyUseAuthorizationException(KeyUseAuthorizationFailure.AuthorizationNotCompleted, "Dismissed")
+            val retryable = assertIs<WalletIssuanceOutcome.Failed>(approve(open()))
+            assertEquals(WalletIssuanceErrorCode.CRYPTO, retryable.error.code)
+            assertTrue(retryable.error.canRetryOffer)
+            assertEquals(0, tokens)
+            assertEquals(0, requests)
+            signingFailure = null
+            assertIs<WalletIssuanceOutcome.Deferred>(approve(open()))
+            assertEquals(1, tokens)
+            assertEquals(1, requests)
+        }
     }
 
     @Test

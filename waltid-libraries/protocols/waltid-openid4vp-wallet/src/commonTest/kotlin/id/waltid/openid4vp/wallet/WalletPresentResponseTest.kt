@@ -20,6 +20,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 class WalletPresentResponseTest {
@@ -52,7 +53,7 @@ class WalletPresentResponseTest {
             request = RequestConfiguration(expectSuccess = true))
         val transport = WebDataFetcher.wrapping(HttpClient(MockEngine {
             requests++
-            respond("declined", HttpStatusCode.BadRequest)
+            respond("""{"redirect_uri":false}""", HttpStatusCode.BadRequest)
         }), "wallet-response-policy-test", config)
         transport.use {
             val fields = parametersOf("vp_token", "synthetic")
@@ -62,7 +63,27 @@ class WalletPresentResponseTest {
             assertEquals(0, requests)
             val receipt = WalletPresentFunctionality2.postFormResponse("https://verifier.example/result", fields, it)
             assertEquals(false, receipt.transmissionSuccess)
+            assertNull(receipt.redirectTo)
             assertEquals(1, requests)
+        }
+    }
+
+    @Test
+    fun acceptedSubmissionKeepsItsReceiptWhenTheOptionalRedirectIsMalformed() = runTest {
+        val body = """{"redirect_uri":{},"result":"received"}"""
+        var posts = 0
+        val transport = WebDataFetcher.wrapping(HttpClient(MockEngine {
+            posts++
+            respond(body, HttpStatusCode.OK)
+        }), "wallet-response-test")
+        transport.use {
+            val receipt = WalletPresentFunctionality2.postFormResponse(
+                "https://verifier.example/result", parametersOf("vp_token", "synthetic"), it,
+            )
+            assertEquals(true, receipt.transmissionSuccess)
+            assertEquals(Json.parseToJsonElement(body), receipt.verifierResponse)
+            assertNull(receipt.redirectTo)
+            assertEquals(1, posts)
         }
     }
 

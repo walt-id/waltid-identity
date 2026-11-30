@@ -465,11 +465,12 @@ object WalletPresentFunctionality2 {
         val responseBodyJson = responseBody.takeIf(String::isNotBlank)
             ?.let { body -> runCatching { Json.parseToJsonElement(body) }.getOrElse { JsonPrimitive(body) } }
             ?: JsonObject(emptyMap())
+        val redirect = (responseBodyJson as? JsonObject)?.get("redirect_uri") as? JsonPrimitive
 
         return WalletPresentResult(
             transmissionSuccess = success,
             verifierResponse = responseBodyJson,
-            redirectTo = (responseBodyJson as? JsonObject)?.get("redirect_uri")?.jsonPrimitive?.content,
+            redirectTo = redirect?.takeIf { it.isString && it.content.isNotBlank() }?.content,
         )
     }
 
