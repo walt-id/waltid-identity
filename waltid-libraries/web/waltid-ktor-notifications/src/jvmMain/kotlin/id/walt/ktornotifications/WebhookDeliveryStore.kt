@@ -46,6 +46,23 @@ interface WebhookDeliveryStore {
     suspend fun redrive(deliveryId: String, nowEpochMilliseconds: Long): Boolean
 }
 
+/** An outbox that can keep a worker's active deliveries out of an atomic claim. */
+interface WebhookDeliveryStoreWithExclusions : WebhookDeliveryStore {
+    override suspend fun claimDue(
+        nowEpochMilliseconds: Long,
+        leaseUntilEpochMilliseconds: Long,
+        limit: Int,
+    ): List<WebhookDeliveryClaim> = claimDue(nowEpochMilliseconds, leaseUntilEpochMilliseconds, limit, emptySet())
+
+    /** Apply the exclusions before selecting and leasing up to [limit] deliveries. */
+    suspend fun claimDue(
+        nowEpochMilliseconds: Long,
+        leaseUntilEpochMilliseconds: Long,
+        limit: Int,
+        excludedDeliveryIds: Set<String>,
+    ): List<WebhookDeliveryClaim>
+}
+
 /** Opaque durable marker keys avoid persisting tenant paths or session IDs after erasure. */
 fun webhookSessionKey(sessionOwner: String): String =
     HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(sessionOwner.encodeToByteArray()))
@@ -66,7 +83,7 @@ internal class FileWebhookDeliveryStore(
         ignoreUnknownKeys = true
         prettyPrint = true
     },
-) : WebhookDeliveryStore {
+) : WebhookDeliveryStoreWithExclusions {
     private val mutex = Mutex()
     private val dispatches = mutableMapOf<String, MutableSet<CompletableDeferred<Unit>>>()
     private val generations = root.resolve("session-erasure")
@@ -155,11 +172,13 @@ internal class FileWebhookDeliveryStore(
         nowEpochMilliseconds: Long,
         leaseUntilEpochMilliseconds: Long,
         limit: Int,
+        excludedDeliveryIds: Set<String>,
     ): List<WebhookDeliveryClaim> = mutex.withLock {
         val due = listDeliveryFiles(pendingDirectory)
             .mapNotNull(::readPending)
             .filter {
-                it.nextAttemptAtEpochMilliseconds <= nowEpochMilliseconds &&
+                it.deliveryId !in excludedDeliveryIds &&
+                    it.nextAttemptAtEpochMilliseconds <= nowEpochMilliseconds &&
                     (it.leaseUntilEpochMilliseconds == null || it.leaseUntilEpochMilliseconds <= nowEpochMilliseconds)
             }
             .sortedWith(compareBy(WebhookDelivery::nextAttemptAtEpochMilliseconds, WebhookDelivery::enqueueOrder))
