@@ -1,8 +1,5 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile.digitalcredentials
 
-import kotlinx.serialization.ExperimentalSerializationApi
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.wallet2.mobile.presentation.PresentationTransactionData

@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.wallet2.mobile.digitalcredentials
 
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -338,6 +336,7 @@ internal class AnnexCPresentationEngine(
      * accept; the check runs here rather than at submission because a reader that sent unusable
      * encryption metadata must not reach the consent dialog.
      */
+    @OptIn(ExperimentalSerializationApi::class)
     private suspend fun decodeAndValidateEncryptionInfo(base64Url: String): DCAPIEncryptionInfo =
         coseCompliantCbor.decodeFromByteArray(
             DCAPIEncryptionInfo.serializer(),
@@ -360,6 +359,7 @@ internal class AnnexCPresentationEngine(
      * holder-configured policy decides proximity and Annex C readers alike. The reader counts as
      * trusted only if every statement is; a revoked reader certificate rejects the request.
      */
+    @OptIn(ExperimentalSerializationApi::class)
     private suspend fun verifyReaderAuthentication(
         deviceRequest: DeviceRequest,
         transcript: SessionTranscript,
