@@ -120,10 +120,13 @@ class StatusPolicyRetrievalLimitsTest {
                     assertTrue(fetcher.fetch("http://127.0.0.1/list").isFailure)
                     assertEquals(0, requests)
                     PrivateNetworkGuardSettings.allowLoopback = true
-                    assertTrue(fetcher.fetch("http://127.0.0.1/list").isSuccess)
-                    assertEquals(1, requests)
+                    for (host in listOf("127.0.0.1", "enterprise.localhost", "tenant.enterprise.localhost")) {
+                        assertTrue(fetcher.fetch("http://$host/list").isSuccess)
+                    }
+                    assertEquals(3, requests)
                     assertTrue(fetcher.fetch("http://status.example/list").isFailure)
-                    assertEquals(1, requests)
+                    assertTrue(fetcher.fetch("http://localhost.status.example/list").isFailure)
+                    assertEquals(3, requests)
                 }
             }
         } finally {

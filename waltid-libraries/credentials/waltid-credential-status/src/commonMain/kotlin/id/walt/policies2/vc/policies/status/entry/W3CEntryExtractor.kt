@@ -19,10 +19,19 @@ class W3CEntryExtractor : EntryExtractor {
         require(entry["statusPurpose"] == null || entry["statusPurpose"] == JsonPrimitive("revocation")) {
             "RevocationList2020 has an implicit revocation purpose"
         }
+        fun field(original: String, alias: String): JsonElement {
+            val originalValue = entry[original]
+            val aliasValue = entry[alias]
+            require(originalValue == null || aliasValue == null || originalValue == aliasValue) {
+                "Conflicting $original and $alias"
+            }
+            return requireNotNull(originalValue ?: aliasValue) { "Missing $original" }
+        }
+        // Previously issued credentials used the later profile's aliases; keep those signed references readable.
         return JsonObject((entry - setOf("revocationListIndex", "revocationListCredential")) + mapOf(
             "statusPurpose" to JsonPrimitive("revocation"),
-            "statusListIndex" to requireNotNull(entry["revocationListIndex"]) { "Missing revocationListIndex" },
-            "statusListCredential" to requireNotNull(entry["revocationListCredential"]) { "Missing revocationListCredential" },
+            "statusListIndex" to field("revocationListIndex", "statusListIndex"),
+            "statusListCredential" to field("revocationListCredential", "statusListCredential"),
         ))
     }
 }
