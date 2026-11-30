@@ -99,6 +99,20 @@ class NfcV2ApduProcessorTest {
     }
 
     @Test
+    fun `application select with Le is accepted and returns the select payload`() = runTest {
+        val processor = NfcV2ApduProcessor(
+            NfcV2MaximumCommandDataLength(65_536),
+            128 * 1_024,
+            select = { selection(DeviceRetrievalMethod.NfcV2) },
+        )
+        val selectWithLe = NfcCommandApdu(0u, 0xa4u, 0x04u, 0u, MdocNfcAid.NFC_V2, expectedResponseDataLength = 256).encode()
+
+        val selectResponse = response(processor.process(selectWithLe))
+        assertEquals(NfcStatusWord.SUCCESS, selectResponse.statusWord)
+        assertContentEquals("a1001a00010000".hexToByteArray(), selectResponse.data.toByteArray())
+    }
+
+    @Test
     fun `select and NFC-only handover match the pinned provisional shape`() = runTest {
         val nfcV2 = DeviceRetrievalMethod.NfcV2
         val exactRequest = request(nfcV2)

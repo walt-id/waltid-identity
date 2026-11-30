@@ -9,6 +9,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.Volatile
 
 /** One of the three ISO mdoc applications routed through a single host-card session. */
 internal enum class NfcHostApplication { ENGAGEMENT, RETRIEVAL, NFC_V2 }
@@ -31,9 +32,11 @@ public class NfcHostApduRouter internal constructor(
     internal val retrievalConnection: NfcApduProximityConnection = NfcApduProximityConnection()
     internal val nfcV2Connection: NfcApduProximityConnection = NfcApduProximityConnection()
 
+    @Volatile
     private var selectedApplication: NfcHostApplication? = null
     private val processMutex = Mutex()
     private val deactivationMutex = Mutex()
+    @Volatile
     private var deactivated = false
 
     init {
@@ -94,6 +97,28 @@ public class NfcHostApduRouter internal constructor(
             onApplicationSelected(selection)
         }
         response
+    }
+
+    /**
+     * Whether losing the NFC field now can be survived: at most the engagement application has
+     * been selected, and the reader has not yet committed to a handover. Readers commonly select
+     * the application, drop the field for a few milliseconds and reconnect for the real exchange,
+     * so ending the session on that first field loss makes NFC engagement fail with them.
+     */
+    internal val resumableAfterFieldLoss: Boolean
+        get() = !deactivated && engagement != null && !engagement.handoverStarted &&
+            selectedApplication.let { it == null || it == NfcHostApplication.ENGAGEMENT }
+
+    /**
+     * Clears the per-field state after a field loss, so the next field starts again from
+     * application selection. Returns false, changing nothing, when the session can no longer
+     * resume; the caller must then [deactivate] it.
+     */
+    internal suspend fun resetAfterFieldLoss(): Boolean = processMutex.withLock {
+        if (isDeactivated() || !resumableAfterFieldLoss) return@withLock false
+        selectedApplication = null
+        engagement?.deactivate()
+        true
     }
 
     /** Invalidates all in-flight callbacks and requires fresh application selection. */

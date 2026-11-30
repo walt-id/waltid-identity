@@ -2,6 +2,7 @@ package id.walt.mdoc.proximity.mobile
 
 import kotlinx.io.bytestring.ByteString
 import kotlinx.coroutines.CancellationException
+import kotlin.concurrent.Volatile
 
 /** Exact conventional NFC Connection Handover result used by the session transcript. */
 internal sealed interface NfcConnectionHandover {
@@ -369,6 +370,15 @@ internal class NfcEngagementApduProcessor(
     private var negotiatedPhase: NegotiatedPhase? = null
     private var writeBuffer: MutableList<Byte>? = null
 
+    /**
+     * Set once the reader has committed to a handover: a Handover Request was accepted, or a static
+     * Handover Select was read in full. It survives [deactivate], so losing the field after this
+     * point still ends the session; before it, a reader may drop the field and select again.
+     */
+    @Volatile
+    internal var handoverStarted: Boolean = false
+        private set
+
     init {
         if (configuration is NfcEngagementConfiguration.Static) {
             NfcHandoverCodec.validateSelect(configuration.handoverSelect.toByteArray(), limits)
@@ -425,7 +435,8 @@ internal class NfcEngagementApduProcessor(
         return when (command.parameter1.toInt()) {
             SELECT_BY_NAME -> {
                 if (command.parameter2 != 0.toUByte()) return response(NfcStatusWord.INCORRECT_PARAMETERS)
-                if (command.expectedResponseDataLength != null) return response(NfcStatusWord.WRONG_LENGTH)
+                // The NFC Forum Type 4 Tag NDEF Tag Application Select carries Le = 00, and readers
+                // send it; the response has no data, so any Le is accepted and ignored.
                 if (command.data != MdocNfcAid.NDEF_APPLICATION) return response(NfcStatusWord.FILE_NOT_FOUND)
                 resetApplicationTransaction()
                 applicationSelected = true
@@ -462,6 +473,7 @@ internal class NfcEngagementApduProcessor(
             !staticHandoverReported && readCoverage.all { it }
         ) {
             staticHandoverReported = true
+            handoverStarted = true
             onHandover(NfcConnectionHandover.Static(configuration.handoverSelect))
         }
         return NfcResponseApdu(ByteString(bytes), NfcStatusWord.SUCCESS).encode()
@@ -513,6 +525,7 @@ internal class NfcEngagementApduProcessor(
             }
             NegotiatedPhase.EXPECT_HANDOVER_REQUEST -> {
                 NfcHandoverCodec.validateRequest(encodedNdef, limits)
+                handoverStarted = true
                 val exactRequest = ByteString(encodedNdef)
                 val negotiated = configuration as? NfcEngagementConfiguration.Negotiated
                     ?: error("Negotiated handover configuration is required")

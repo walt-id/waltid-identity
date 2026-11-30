@@ -98,6 +98,57 @@ class AndroidMdocHostApduServiceTest {
     }
 
     @Test
+    fun resumableFieldLossKeepsTheGenerationAndResetsBeforeTheNextFieldsCommand() = runBlocking {
+        val service = service()
+        val router = ResumableRouter()
+        val generation = AndroidNfcSessionRegistry.arm(router, Job())
+        assertNull(service.processCommandApdu(byteArrayOf(1), null))
+        eventually { service.responses.size == 1 }
+
+        service.onDeactivated(HostApduService.DEACTIVATION_LINK_LOSS)
+
+        assertTrue(AndroidNfcSessionRegistry.isCurrent(generation))
+        assertNull(service.processCommandApdu(byteArrayOf(2), null))
+        eventually { service.responses.size == 2 }
+        assertEquals(listOf("process 1", "reset", "process 2"), router.events)
+        assertTrue(router.closeReasons.isEmpty())
+        AndroidNfcSessionRegistry.disarm(generation, ProximityCloseReason.COMPLETED)
+    }
+
+    @Test
+    fun aResponseComputedForALostFieldIsNotSentIntoTheNextField() = runBlocking {
+        val service = service()
+        val router = ResumableRouter(blockFirst = true)
+        val generation = AndroidNfcSessionRegistry.arm(router, Job())
+        assertNull(service.processCommandApdu(byteArrayOf(1), null))
+        withTimeout(TEST_TIMEOUT_MILLIS) { router.firstEntered.await() }
+
+        service.onDeactivated(HostApduService.DEACTIVATION_LINK_LOSS)
+        assertNull(service.processCommandApdu(byteArrayOf(2), null))
+        router.releaseFirst.complete(Unit)
+
+        eventually { service.responses.size == 1 }
+        assertContentEquals(byteArrayOf(2, 0x90.toByte(), 0x00), service.responses.single())
+        assertEquals(listOf("process 1", "reset", "process 2"), router.events)
+        assertTrue(AndroidNfcSessionRegistry.isCurrent(generation))
+        AndroidNfcSessionRegistry.disarm(generation, ProximityCloseReason.COMPLETED)
+    }
+
+    @Test
+    fun aFailedFieldLossResetDeactivatesTheGeneration() = runBlocking {
+        val service = service()
+        val router = ResumableRouter(resetSucceeds = false)
+        AndroidNfcSessionRegistry.arm(router, Job())
+        assertNull(service.processCommandApdu(byteArrayOf(1), null))
+        eventually { service.responses.size == 1 }
+
+        service.onDeactivated(HostApduService.DEACTIVATION_LINK_LOSS)
+
+        eventually { router.closeReasons == listOf(ProximityCloseReason.PEER_DISCONNECTED) }
+        assertNull(AndroidNfcSessionRegistry.current())
+    }
+
+    @Test
     fun commandCancellationDoesNotKillTheServiceWorkerForTheNextGeneration() = runBlocking {
         val service = service()
         val cancelledGeneration = AndroidNfcSessionRegistry.arm(CancellingRouter(), Job())
@@ -259,6 +310,33 @@ class AndroidMdocHostApduServiceTest {
             entered.complete(Unit)
             release.await()
             return super.process(command)
+        }
+    }
+
+    /** A router still in its engagement phase, so a field loss leaves it resumable. */
+    private class ResumableRouter(
+        private val blockFirst: Boolean = false,
+        private val resetSucceeds: Boolean = true,
+    ) : RecordingRouter() {
+        val events = CopyOnWriteArrayList<String>()
+        val firstEntered = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+
+        override suspend fun process(command: ByteArray): ByteString {
+            val value = command.single().toInt()
+            events += "process $value"
+            if (blockFirst && value == 1) {
+                firstEntered.complete(Unit)
+                releaseFirst.await()
+            }
+            return ByteString(byteArrayOf(value.toByte(), 0x90.toByte(), 0x00))
+        }
+
+        override fun resumableAfterFieldLoss(): Boolean = true
+
+        override suspend fun resetAfterFieldLoss(): Boolean {
+            events += "reset"
+            return resetSucceeds
         }
     }
 

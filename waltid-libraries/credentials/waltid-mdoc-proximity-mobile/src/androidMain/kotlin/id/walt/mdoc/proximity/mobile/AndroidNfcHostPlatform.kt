@@ -379,12 +379,22 @@ private class AndroidPreparedNfcHostSession(
 /** Base service used by app-owned dedicated mdoc HostApduService declarations. */
 public abstract class AndroidMdocHostApduService : HostApduService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val commands = Channel<PendingCommand>(capacity = 1)
+    // One command in flight plus a queued field-loss reset, which must run before the next field's command.
+    private val commands = Channel<WorkItem>(capacity = 2)
     private val fieldGeneration = AtomicLong(NO_FIELD_GENERATION)
+    // Advances on every field loss, so a response computed for a lost field is never sent into the next one.
+    private val fieldEpoch = AtomicLong(0)
 
     init {
         serviceScope.launch {
-            for (pending in commands) {
+            for (item in commands) {
+                val pending = when (item) {
+                    is WorkItem.FieldLost -> {
+                        resumeAfterFieldLoss(item.session)
+                        continue
+                    }
+                    is WorkItem.Command -> item
+                }
                 pending.session.beginResponseDelivery()
                 val response = try {
                     pending.session.process(pending.command)
@@ -394,7 +404,9 @@ public abstract class AndroidMdocHostApduService : HostApduService() {
                 } catch (_: Throwable) {
                     ByteString(STATUS_UNKNOWN_ERROR)
                 }
-                if (AndroidNfcSessionRegistry.isCurrent(pending.session.generation)) {
+                if (pending.fieldEpoch != fieldEpoch.get()) {
+                    pending.session.responseAbandoned()
+                } else if (AndroidNfcSessionRegistry.isCurrent(pending.session.generation)) {
                     try {
                         sendResponse(response.toByteArray())
                         pending.session.responseSent(response)
@@ -428,7 +440,7 @@ public abstract class AndroidMdocHostApduService : HostApduService() {
         } else if (boundGeneration != session.generation) {
             return STATUS_CONDITIONS_NOT_SATISFIED.copyOf()
         }
-        if (commands.trySend(PendingCommand(session, commandApdu.copyOf())).isFailure) {
+        if (commands.trySend(WorkItem.Command(session, commandApdu.copyOf(), fieldEpoch.get())).isFailure) {
             return STATUS_UNKNOWN_ERROR.copyOf()
         }
         return null
@@ -439,14 +451,39 @@ public abstract class AndroidMdocHostApduService : HostApduService() {
         sendResponseApdu(response)
     }
 
-    /** Invalidates the current generation when Android reports that the NFC field was removed. */
+    /**
+     * Handles Android reporting that the NFC field was removed.
+     *
+     * Before the reader has committed to a handover, the session stays armed and only its per-field
+     * state is reset, in order with the commands, so a reader that drops the field after selecting
+     * the application and reconnects can select again. Otherwise the generation is invalidated.
+     */
     final override fun onDeactivated(reason: Int) {
         val generation = fieldGeneration.getAndSet(NO_FIELD_GENERATION)
+        fieldEpoch.incrementAndGet()
         if (generation == NO_FIELD_GENERATION) return
+        val session = AndroidNfcSessionRegistry.current()?.takeIf { it.generation == generation }
+        if (session != null && session.resumableAfterFieldLoss() &&
+            commands.trySend(WorkItem.FieldLost(session)).isSuccess
+        ) {
+            return
+        }
         AndroidNfcSessionRegistry.requestDisarm(
             generation,
             ProximityCloseReason.PEER_DISCONNECTED,
         )
+    }
+
+    private suspend fun resumeAfterFieldLoss(session: AndroidNfcSessionRegistry.Session) {
+        val resumed = try {
+            AndroidNfcSessionRegistry.isCurrent(session.generation) && session.resetAfterFieldLoss()
+        } catch (cancelled: CancellationException) {
+            if (serviceScope.coroutineContext[Job]?.isActive != true) throw cancelled
+            false
+        } catch (_: Throwable) {
+            false
+        }
+        if (!resumed) AndroidNfcSessionRegistry.requestDisarm(session.generation, ProximityCloseReason.PEER_DISCONNECTED)
     }
 
     /** Releases the service worker and invalidates any generation still owned by this service. */
@@ -463,10 +500,15 @@ public abstract class AndroidMdocHostApduService : HostApduService() {
         super.onDestroy()
     }
 
-    private data class PendingCommand(
-        val session: AndroidNfcSessionRegistry.Session,
-        val command: ByteArray,
-    )
+    private sealed interface WorkItem {
+        class Command(
+            val session: AndroidNfcSessionRegistry.Session,
+            val command: ByteArray,
+            val fieldEpoch: Long,
+        ) : WorkItem
+
+        class FieldLost(val session: AndroidNfcSessionRegistry.Session) : WorkItem
+    }
 
     private companion object {
         const val NO_FIELD_GENERATION = 0L
@@ -480,11 +522,19 @@ internal object AndroidNfcSessionRegistry {
     internal interface Router {
         suspend fun process(command: ByteArray): ByteString
         suspend fun deactivate(reason: ProximityCloseReason)
+
+        /** Whether a field loss now leaves the session resumable; see [NfcHostApduRouter.resumableAfterFieldLoss]. */
+        fun resumableAfterFieldLoss(): Boolean = false
+
+        /** Resets per-field state after a field loss; false when the session must be deactivated instead. */
+        suspend fun resetAfterFieldLoss(): Boolean = false
     }
 
     private class CommonRouter(private val delegate: NfcHostApduRouter) : Router {
         override suspend fun process(command: ByteArray): ByteString = delegate.process(command)
         override suspend fun deactivate(reason: ProximityCloseReason) = delegate.deactivate(reason)
+        override fun resumableAfterFieldLoss(): Boolean = delegate.resumableAfterFieldLoss
+        override suspend fun resetAfterFieldLoss(): Boolean = delegate.resetAfterFieldLoss()
     }
 
     class Session(
@@ -511,6 +561,18 @@ internal object AndroidNfcSessionRegistry {
             if (bytes.size >= 2 && bytes[bytes.size - 2] != 0x61.toByte()) {
                 responseDelivery.get().complete(Unit)
             }
+        }
+
+        /** A response that will not be sent, because its field is gone, no longer holds up a closing session. */
+        fun responseAbandoned() {
+            responseDelivery.get().complete(Unit)
+        }
+
+        fun resumableAfterFieldLoss(): Boolean = router.resumableAfterFieldLoss()
+
+        suspend fun resetAfterFieldLoss(): Boolean {
+            check(isCurrent(generation)) { "The Android NFC session is stale" }
+            return router.resetAfterFieldLoss()
         }
 
         suspend fun awaitResponseDelivery(): Boolean =

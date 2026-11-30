@@ -207,7 +207,7 @@ internal class NfcV2ApduProcessor(
         if (command.parameter1.toInt() != SELECT_BY_NAME || command.parameter2 != 0.toUByte()) {
             return response(NfcStatusWord.INCORRECT_PARAMETERS)
         }
-        if (command.expectedResponseDataLength != null) return response(NfcStatusWord.WRONG_LENGTH)
+        // The select response carries data, so a reader may send Le (typically 00); it is not required.
         if (command.data != MdocNfcAid.NFC_V2) return response(NfcStatusWord.FILE_NOT_FOUND)
         val selectPayload = coseCompliantCbor.encodeToByteArray(
             CborElement.serializer(),

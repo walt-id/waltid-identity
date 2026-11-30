@@ -29,6 +29,16 @@ class NfcEngagementApduProcessorTest {
     }
 
     @Test
+    fun `NDEF application select with Le from a Type 4 Tag reader is accepted`() = runTest {
+        val handoverSelect = handoverMessage("Hs")
+        val processor = NfcEngagementApduProcessor(NfcEngagementConfiguration.Static(ByteString(handoverSelect)))
+
+        // Exactly what a reader sent in the field: SELECT D2760000850101 with Le = 00.
+        assertStatus(NfcStatusWord.SUCCESS, processor.process("00a4040007d276000085010100".hexToByteArray()))
+        assertStatus(NfcStatusWord.SUCCESS, processor.process(selectFile(0xe103)))
+    }
+
+    @Test
     fun `static handover completes only after every NDEF file byte has been read`() = runTest {
         val handoverSelect = handoverMessage("Hs")
         val ndefFile = withNlen(handoverSelect)
