@@ -13,18 +13,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 internal object RegistryIcons {
-    @Suppress("UNUSED_PARAMETER")
-    suspend fun resolveIconPng(
-        metadata: JsonObject?,
-        credentialData: JsonObject,
-        displayName: String,
-        preferredLocales: List<String> = emptyList(),
-        fetchHttps: suspend (String) -> ByteArray?,
-    ): ByteArray = resolveIconPng(
-        art = extractCardArt(metadata, credentialData, preferredLocales),
-        fetchHttps = fetchHttps,
-    )
-
     suspend fun resolveIconPng(
         art: CardArt,
         fetchHttps: suspend (String) -> ByteArray?,
