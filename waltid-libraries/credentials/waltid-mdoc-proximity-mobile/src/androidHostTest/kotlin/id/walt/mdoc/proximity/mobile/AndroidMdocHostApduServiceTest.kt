@@ -116,6 +116,21 @@ class AndroidMdocHostApduServiceTest {
     }
 
     @Test
+    fun applicationDeselectionDisarmsAnOtherwiseResumableSession() = runBlocking {
+        val service = service()
+        val router = ResumableRouter()
+        AndroidNfcSessionRegistry.arm(router, Job())
+        assertNull(service.processCommandApdu(byteArrayOf(1), null))
+        eventually { service.responses.size == 1 }
+
+        service.onDeactivated(HostApduService.DEACTIVATION_DESELECTED)
+
+        eventually { router.closeReasons == listOf(ProximityCloseReason.PEER_DISCONNECTED) }
+        assertNull(AndroidNfcSessionRegistry.current())
+        assertEquals(listOf("process 1"), router.events)
+    }
+
+    @Test
     fun aResponseComputedForALostFieldIsNotSentIntoTheNextField() = runBlocking {
         val service = service()
         val router = ResumableRouter(blockFirst = true)

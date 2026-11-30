@@ -435,8 +435,11 @@ internal class NfcEngagementApduProcessor(
         return when (command.parameter1.toInt()) {
             SELECT_BY_NAME -> {
                 if (command.parameter2 != 0.toUByte()) return response(NfcStatusWord.INCORRECT_PARAMETERS)
-                // The NFC Forum Type 4 Tag NDEF Tag Application Select carries Le = 00, and readers
-                // send it; the response has no data, so any Le is accepted and ignored.
+                // The Type 4 Tag NDEF application SELECT can carry short Le = 00 (256 bytes).
+                val expectedLength = command.expectedResponseDataLength
+                if (expectedLength != null && expectedLength != NDEF_SELECT_RESPONSE_LENGTH) {
+                    return response(NfcStatusWord.WRONG_LENGTH)
+                }
                 if (command.data != MdocNfcAid.NDEF_APPLICATION) return response(NfcStatusWord.FILE_NOT_FOUND)
                 resetApplicationTransaction()
                 applicationSelected = true
@@ -596,6 +599,7 @@ internal class NfcEngagementApduProcessor(
         const val READ_BINARY_INSTRUCTION: Int = 0xb0
         const val UPDATE_BINARY_INSTRUCTION: Int = 0xd6
         const val SELECT_BY_NAME: Int = 0x04
+        const val NDEF_SELECT_RESPONSE_LENGTH = 256
         const val SELECT_BY_FILE_ID: Int = 0x00
         const val SELECT_FIRST_OR_ONLY: Int = 0x0c
         const val CAPABILITY_CONTAINER_FILE_ID: Int = 0xe103

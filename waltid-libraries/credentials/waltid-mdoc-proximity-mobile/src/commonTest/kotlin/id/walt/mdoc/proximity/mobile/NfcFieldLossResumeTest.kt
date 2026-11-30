@@ -3,6 +3,7 @@ package id.walt.mdoc.proximity.mobile
 import kotlinx.io.bytestring.ByteString
 import id.walt.mdoc.objects.engagement.DeviceRetrievalMethod
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -71,6 +72,7 @@ class NfcFieldLossResumeTest {
     }
 
     @Test
+    @OptIn(ExperimentalSerializationApi::class)
     fun `field loss after the retrieval application was selected ends the session`() = runTest {
         val router = NfcHostApduRouter(
             engagement = NfcEngagementApduProcessor(NfcEngagementConfiguration.Static(ByteString(handoverMessage("Hs")))),
@@ -99,6 +101,7 @@ class NfcFieldLossResumeTest {
     }
 
     @Test
+    @OptIn(ExperimentalSerializationApi::class)
     fun `a router without the engagement application is never resumable`() = runTest {
         val router = NfcHostApduRouter(
             engagement = null,

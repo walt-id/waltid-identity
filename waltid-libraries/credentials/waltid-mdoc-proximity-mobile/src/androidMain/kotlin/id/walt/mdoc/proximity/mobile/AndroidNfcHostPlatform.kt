@@ -452,7 +452,7 @@ public abstract class AndroidMdocHostApduService : HostApduService() {
     }
 
     /**
-     * Handles Android reporting that the NFC field was removed.
+     * Handles Android reporting NFC link loss or application deselection.
      *
      * Before the reader has committed to a handover, the session stays armed and only its per-field
      * state is reset, in order with the commands, so a reader that drops the field after selecting
@@ -463,7 +463,7 @@ public abstract class AndroidMdocHostApduService : HostApduService() {
         fieldEpoch.incrementAndGet()
         if (generation == NO_FIELD_GENERATION) return
         val session = AndroidNfcSessionRegistry.current()?.takeIf { it.generation == generation }
-        if (session != null && session.resumableAfterFieldLoss() &&
+        if (reason == DEACTIVATION_LINK_LOSS && session != null && session.resumableAfterFieldLoss() &&
             commands.trySend(WorkItem.FieldLost(session)).isSuccess
         ) {
             return

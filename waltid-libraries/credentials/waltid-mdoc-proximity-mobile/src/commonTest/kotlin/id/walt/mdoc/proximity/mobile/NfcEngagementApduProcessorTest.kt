@@ -39,6 +39,15 @@ class NfcEngagementApduProcessorTest {
     }
 
     @Test
+    fun `NDEF application select rejects an unexpected Le`() = runTest {
+        val handoverSelect = handoverMessage("Hs")
+        val processor = NfcEngagementApduProcessor(NfcEngagementConfiguration.Static(ByteString(handoverSelect)))
+        val select = "00a4040007d276000085010101".hexToByteArray()
+
+        assertStatus(NfcStatusWord.WRONG_LENGTH, processor.process(select))
+    }
+
+    @Test
     fun `static handover completes only after every NDEF file byte has been read`() = runTest {
         val handoverSelect = handoverMessage("Hs")
         val ndefFile = withNlen(handoverSelect)
