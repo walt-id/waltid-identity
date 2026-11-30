@@ -49,6 +49,7 @@ kotlin {
         }
         jvmMain.dependencies {
             implementation(identityLibs.jaywayjsonpath)
+            implementation(identityLibs.jsonpathkt)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

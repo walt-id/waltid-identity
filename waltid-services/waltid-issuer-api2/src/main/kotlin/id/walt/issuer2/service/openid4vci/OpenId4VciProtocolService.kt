@@ -563,8 +563,8 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             resolvedIdToken.decodeJws().payload
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            logger.warn(e) { "Could not decode external id_token for issuance session ${session.sessionId}" }
+        } catch (_: Exception) {
+            logger.warn { "Could not decode external id_token for issuance session ${session.sessionId}" }
             val authorizationError = OAuthError(
                 OAuthErrorCodes.SERVER_ERROR,
                 "Could not process the external identity token",
@@ -595,8 +595,8 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            logger.warn(e) { "Could not map id_token claims for issuance session ${session.sessionId}" }
+        } catch (_: Exception) {
+            logger.warn { "Could not map id_token claims for issuance session ${session.sessionId}" }
             val authorizationError = OAuthError(
                 OAuthErrorCodes.SERVER_ERROR,
                 "Could not map external identity claims to credential data",
