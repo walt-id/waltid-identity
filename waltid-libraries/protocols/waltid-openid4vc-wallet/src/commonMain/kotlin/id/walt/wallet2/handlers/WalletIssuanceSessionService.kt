@@ -1201,8 +1201,10 @@ class WalletIssuanceSessionService(
             try {
                 issueCredentials(active, token, dpop, storedIds, deferredResults)
             } catch (dismissed: SigningDismissed) {
+                // Keep earlier handles even when their receipt details could not be read this time.
+                val deferredIds = (pending?.deferredIds.orEmpty() + deferredResults.map { it.id }).distinct()
                 val proof = PendingIssuanceProof(token.copy(refresh_token = null), active.tokenRequestAnonymous,
-                    deadline, dismissed.failure.target, storedIds.toList(), deferredResults.map { it.id })
+                    deadline, dismissed.failure.target, storedIds.toList(), deferredIds)
                 val retained = retainProof(active, proof)
                 return failed(active.public.id, WalletIssuanceErrorCode.CRYPTO, storedIds, deferredResults,
                     dismissed.failure, retry = IssuanceRetry.SIGNING.takeIf { retained },
@@ -1241,21 +1243,23 @@ class WalletIssuanceSessionService(
         }
     }
 
-    private suspend fun remainingDeliveries(ids: List<String>): List<WalletIssuanceContinuation> = try {
+    private suspend fun remainingDeliveries(ids: List<String>): List<WalletIssuanceContinuation> =
         ids.mapNotNull { id ->
-            val cached = mutex.withLock { deferred[id] }
-            val persisted = sessionStore?.get(deferredRecordId(id))
-            when {
-                cached != null && (!cached.persistable || sessionStore == null || cached.persistedSnapshot == persisted) -> cached.public
-                persisted != null -> decodePersistedDeferred(persisted).public
-                else -> null
+            try {
+                val cached = mutex.withLock { deferred[id] }
+                val persisted = sessionStore?.get(deferredRecordId(id))
+                when {
+                    cached != null && (!cached.persistable || sessionStore == null || cached.persistedSnapshot == persisted) -> cached.public
+                    persisted != null -> decodePersistedDeferred(persisted).public
+                    else -> null
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                log.warn { "Could not read an earlier deferred delivery for the issuance receipt" }
+                null
             }
         }
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (error: Exception) {
-        throw IssuanceStageException(WalletIssuanceErrorCode.STORAGE, error)
-    }
 
     private class SigningDismissed(val failure: CredentialIssuanceFailure) : Exception()
 

@@ -2882,6 +2882,27 @@ class WalletIssuanceSessionServiceTest {
         assertEquals(1, attempt.polls)
     }
 
+    @Test fun aDeferredReceiptReadFailureDoesNotDiscardDismissedSigning() = runTest {
+        val attempt = dismissSigning(listOf("first", "second"), first = FirstResponse.Defer, dismissals = 2)
+        val handle = attempt.failure.deferredCredentials.single().id
+        attempt.records.failNextReadOf = attempt.records.records.values.single {
+            it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL
+        }.id
+
+        val dismissed = assertIs<WalletIssuanceOutcome.Failed>(attempt.open().retrySigning(attempt.id))
+        assertNull(attempt.records.failNextReadOf)
+        assertEquals(WalletIssuanceErrorCode.CRYPTO, dismissed.error.code)
+        assertTrue(dismissed.signingApprovalRequired)
+        assertFalse(dismissed.error.canRetryOffer)
+        assertEquals("second", dismissed.failure?.target?.credentialConfigurationId)
+        assertEquals(1, attempt.requests)
+
+        val receipt = assertIs<WalletIssuanceOutcome.Deferred>(attempt.open().retrySigning(attempt.id))
+        assertEquals(listOf(handle), receipt.credentials.map { it.id })
+        assertEquals(attempt.credentials.credentials.single().id, receipt.storedCredentialIds.single())
+        assertEquals(2, attempt.requests)
+    }
+
     @Test fun aDismissedFreshProofAfterAnExplicitNonceRejectionCanBeApproved() = runTest {
         val attempt = dismissSigning(first = FirstResponse.RejectNonce)
         assertEquals(2, attempt.nonces)
@@ -2926,6 +2947,7 @@ class WalletIssuanceSessionServiceTest {
         keys: InMemoryKeyStore = InMemoryKeyStore(),
         records: RecordingSessionStore = RecordingSessionStore(),
         keyId: String = "holder",
+        dismissals: Int = 1,
         beforeResponse: suspend () -> Unit = {},
     ): SigningAttempt {
         val attempt = SigningAttempt(records)
@@ -2934,7 +2956,7 @@ class WalletIssuanceSessionServiceTest {
         var prompts = 0
         keys.addCrypto2Key(object : Crypto2Key by holder {
             override val capabilities = holder.capabilities.copy(signer = Signer { data, algorithm ->
-                if (++prompts == dismissAt)
+                if (++prompts in dismissAt until (dismissAt + dismissals))
                     throw KeyUseAuthorizationException(KeyUseAuthorizationFailure.AuthorizationNotCompleted, "Signing dismissed")
                 requireNotNull(holder.capabilities.signer).sign(data, algorithm)
             })
@@ -3237,8 +3259,13 @@ class WalletIssuanceSessionServiceTest {
     private class RecordingSessionStore : AtomicWalletIssuanceSessionStore {
         val records = linkedMapOf<String, WalletIssuanceSessionRecord>()
         var readsBeforeFailure: Int? = null
+        var failNextReadOf: String? = null
 
         override suspend fun get(id: String): WalletIssuanceSessionRecord? {
+            if (id == failNextReadOf) {
+                failNextReadOf = null
+                throw IOException("Issuance session record temporarily unavailable")
+            }
             readsBeforeFailure?.let { left ->
                 if (left == 0) {
                     readsBeforeFailure = null

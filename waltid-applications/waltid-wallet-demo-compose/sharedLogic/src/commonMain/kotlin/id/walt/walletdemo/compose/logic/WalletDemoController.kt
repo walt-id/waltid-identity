@@ -1231,8 +1231,7 @@ class WalletDemoController(
         val declined = finishDecliningOffer()
         scope.launch(dispatcher) {
             try {
-                val result = wallet.cancelIssuance(sessionId)
-                if (result is WalletDemoIssuanceOutcome.Failed) error(result.message)
+                wallet.cancelIssuance(sessionId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
