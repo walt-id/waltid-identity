@@ -1,5 +1,3 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
-
 package id.walt.wallet2.persistence.keys
 
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
@@ -9,6 +7,7 @@ import platform.Foundation.NSError
 import platform.LocalAuthentication.*
 
 /** Non-interactive availability only; native key access control still authorizes every operation. */
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 internal fun iosAuthorizationAvailabilityFailure(policy: KeyUseAuthorizationPolicy): KeyUseAuthorizationUnsupportedReason? {
     if (policy == KeyUseAuthorizationPolicy.None) return null
     val context = LAContext()
