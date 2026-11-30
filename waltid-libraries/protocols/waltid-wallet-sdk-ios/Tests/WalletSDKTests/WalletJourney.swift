@@ -45,28 +45,7 @@ import WalletSDK
             ui.setup(identity)
             return
         }
-        let session = try await wallet.startIssuance(.init(offer: offer))
-        let outcome: IssuanceOutcome
-        if await ui.accept(session.offer) {
-            switch session.grant {
-            case .preAuthorized(let grant):
-                var code: String?
-                if let requirement = grant.transactionCode { code = await ui.code(requirement) }
-                let clientID = grant.clientIdentification == .clientIDRequired ? try registrationFor(grant.authorizationServer).clientID : nil
-                outcome = try await grant.accept(transactionCode: code, clientID: clientID)
-            case .authorizationCode(let grant):
-                let authorization = try await grant.beginAuthorization(using: registrationFor(grant.authorizationServer))
-                try await ui.saveAuthorization(authorization.id)
-                if let redirected = try await ui.browser(authorization.request.url) {
-                    outcome = try await authorization.complete(redirected)
-                } else {
-                    outcome = try await wallet.cancelIssuance(sessionID: session.id)
-                }
-            }
-        } else {
-            outcome = try await wallet.cancelIssuance(sessionID: session.id)
-        }
-        ui.received(outcome)
+        try await receiveOffer(wallet: wallet, offerURL: offer, registrationFor: registrationFor, ui: ui)
     }
 
     try await useWallet { wallet in
@@ -77,15 +56,15 @@ import WalletSDK
         case .ready(let preview):
             let handle = preview.previewHandle
             do {
+                // doc-snippet:start swift-review-submit
                 let selection = await ui.choose(preview)
                 let review = try await wallet.reviewPresentation(previewHandle: handle, selection: selection)
-                let result: PresentationResult
                 if await ui.confirm(review.claims, review.statuses, review.payment) {
-                    result = try await wallet.submitPresentation(review)
+                    ui.deliver(try await wallet.submitPresentation(review))
                 } else {
-                    result = try await wallet.rejectPresentation(previewHandle: handle)
+                    try await wallet.discardPresentationPreview(handle)
                 }
-                ui.deliver(result)
+                // doc-snippet:end swift-review-submit
             } catch WalletError.credentialStatusReviewChanged, WalletError.presentationReviewChanged {
                 try? await wallet.discardPresentationPreview(handle)
                 ui.reviewChanged()
@@ -97,10 +76,41 @@ import WalletSDK
     }
 }
 
+@MainActor private func receiveOffer(wallet: Wallet, offerURL: URL,
+                                    registrationFor: (String) throws -> IssuanceClientRegistration,
+                                    ui: any JourneyScreen) async throws {
+    // doc-snippet:start swift-receive-offer
+    let session = try await wallet.startIssuance(.init(offer: offerURL))
+    guard await ui.accept(session.offer) else {
+        ui.received(try await wallet.cancelIssuance(sessionID: session.id))
+        return
+    }
+    let outcome: IssuanceOutcome
+    switch session.grant {
+    case .preAuthorized(let grant):
+        var code: String?
+        if let requirement = grant.transactionCode { code = await ui.code(requirement) }
+        let clientID = grant.clientIdentification == .clientIDRequired ? try registrationFor(grant.authorizationServer).clientID : nil
+        outcome = try await grant.accept(transactionCode: code, clientID: clientID)
+    case .authorizationCode(let grant):
+        let authorization = try await grant.beginAuthorization(using: registrationFor(grant.authorizationServer))
+        try await ui.saveAuthorization(authorization.id)
+        if let callback = try await ui.browser(authorization.request.url) {
+            outcome = try await authorization.complete(callback)
+        } else {
+            outcome = try await wallet.cancelIssuance(sessionID: session.id)
+        }
+    }
+    ui.received(outcome)
+    // doc-snippet:end swift-receive-offer
+}
+
 // Called by the application's redirect handler after opening the same wallet.
 private func completeSavedAuthorization(wallet: Wallet, savedID: String, callback: URL) async throws -> IssuanceOutcome {
+    // doc-snippet:start swift-resume-authorization
     guard let id = IssuanceAuthorizationID(rawValue: savedID) else {
         throw WalletError.invalidInput("Invalid saved authorization ID")
     }
     return try await wallet.completeAuthorization(id, callback: callback)
+    // doc-snippet:end swift-resume-authorization
 }
