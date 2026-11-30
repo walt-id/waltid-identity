@@ -25,6 +25,7 @@ import id.walt.issuer2.domain.CredentialStatusIssuanceOperation
 import id.walt.issuer2.repository.CredentialStatusConsumptionRepository
 import id.walt.issuer2.repository.CredentialStatusCapacityException
 import id.walt.issuer2.repository.CredentialStatusOperationException
+import id.walt.issuer2.models.DEFAULT_ISSUANCE_SESSION_LIFETIME
 import id.walt.issuer2.notifications.IssuanceNotificationService
 import id.walt.issuer2.notifications.IssuanceSessionEvent
 import id.walt.issuer2.service.CredentialProfileService
@@ -119,7 +120,6 @@ import kotlinx.serialization.json.put
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.minutes
 
 private val logger = KotlinLogging.logger {}
 
@@ -133,8 +133,6 @@ private fun NotificationEvent.toIssuanceSessionEvent(): IssuanceSessionEvent = w
     NotificationEvent.CREDENTIAL_FAILURE -> IssuanceSessionEvent.WALLET_CREDENTIAL_FAILURE
     NotificationEvent.CREDENTIAL_DELETED -> IssuanceSessionEvent.WALLET_CREDENTIAL_DELETED
 }
-
-private val AUTHORIZATION_CODE_SESSION_LIFETIME = 5.minutes
 
 internal suspend fun restoreSessionIssuerCrypto2Key(
     issuanceRequest: IssuanceRequest,
@@ -1915,7 +1913,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                 authenticationMethod = AuthenticationMethod.AUTHORIZED,
                 issuanceRequests = profiles.map(::createIssuanceRequest),
                 authorizationRequest = authorizationRequest.toDefaultAuthorizationRequest(),
-                expiresAt = Clock.System.now() + AUTHORIZATION_CODE_SESSION_LIFETIME,
+                expiresAt = Clock.System.now() + DEFAULT_ISSUANCE_SESSION_LIFETIME,
                 notifications = notifications,
             )
         )

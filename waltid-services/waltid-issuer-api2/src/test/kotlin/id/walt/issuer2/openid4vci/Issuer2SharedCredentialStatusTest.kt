@@ -368,6 +368,7 @@ class Issuer2SharedCredentialStatusTest {
             issuerMetadata, authorizationMetadata,
         )
         for ((index, stateMode) in listOf(null, IssuerStateMode.OMIT, IssuerStateMode.INCLUDE).withIndex()) {
+            val earliestDeadline = kotlin.time.Clock.System.now() + 10.minutes
             val created = if (stateMode != null) {
                 fixture.client.createCredentialOffer(example.copy(
                     authMethod = AuthenticationMethod.AUTHORIZED, issuerStateMode = stateMode, runtimeOverrides = null,
@@ -383,6 +384,7 @@ class Issuer2SharedCredentialStatusTest {
             val parameters = redirect.substringAfter("/external_login/").decodeExternalLoginAuthorizationParameters()
             val sessionId = parameters.getValue("_issuer2_session_id").single()
             val saved = assertNotNull(fixture.repository.get(sessionId))
+            assertTrue(saved.expiresAt in earliestDeadline..(kotlin.time.Clock.System.now() + 10.minutes))
             if (stateMode == IssuerStateMode.INCLUDE) assertEquals(created!!.offerId, sessionId)
             else assertNull(saved.credentialOffer, "Session was derived from the profile")
             val code = UUID.randomUUID().toString()

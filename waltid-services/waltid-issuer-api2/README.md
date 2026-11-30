@@ -737,6 +737,14 @@ At the deadline, the token endpoint returns HTTP 400
 `invalid_grant` and the wallet must start a fresh authorization. Shortening the lifetime
 also limits outstanding codes. Increasing it preserves their original expiry.
 
+New issuance sessions default to 600 seconds from session creation. Issuers can override this
+duration with `expiresInSeconds` on authorization-code and pre-authorized offers.
+Wallet-initiated flows create a session with the same
+ten-minute default during authorization. The authorization-code clock starts when the issuer issues
+the code. Redemption requires both the code and its session to be valid. For example, if a session
+has four minutes left when the issuer issues a code with a 600-second lifetime, the wallet has
+at most four minutes to redeem it. Existing sessions keep their stored expiry.
+
 ## Issuer2 PKCE requirement
 
 In `issuer-service.conf`:

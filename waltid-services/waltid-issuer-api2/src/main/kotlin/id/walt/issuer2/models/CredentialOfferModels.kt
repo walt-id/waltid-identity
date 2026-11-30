@@ -18,6 +18,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Duration.Companion.minutes
 
+internal val DEFAULT_ISSUANCE_SESSION_LIFETIME = 10.minutes
+
 // The management API and offer service currently use the same data shape.
 // Keep one shared model instead of duplicating DTO and service variants until those contracts diverge.
 @Serializable
@@ -45,7 +47,7 @@ data class CredentialOfferCreateRequest(
     val authMethod: AuthenticationMethod,
     val issuerStateMode: IssuerStateMode? = null,
     val valueMode: CredentialOfferValueMode = CredentialOfferValueMode.BY_REFERENCE,
-    val expiresInSeconds: Long = 5.minutes.inWholeSeconds,
+    val expiresInSeconds: Long = DEFAULT_ISSUANCE_SESSION_LIFETIME.inWholeSeconds,
     val txCode: TxCode? = null,
     val txCodeValue: String? = null,
     val runtimeOverrides: CredentialOfferRuntimeOverrides? = null,
@@ -107,7 +109,7 @@ data class MultiCredentialOfferCreateRequest(
     val authMethod: AuthenticationMethod,
     val issuerStateMode: IssuerStateMode? = null,
     val valueMode: CredentialOfferValueMode = CredentialOfferValueMode.BY_REFERENCE,
-    val expiresInSeconds: Long = 5.minutes.inWholeSeconds,
+    val expiresInSeconds: Long = DEFAULT_ISSUANCE_SESSION_LIFETIME.inWholeSeconds,
     val txCode: TxCode? = null,
     val txCodeValue: String? = null,
     val sessionId: String? = null,
