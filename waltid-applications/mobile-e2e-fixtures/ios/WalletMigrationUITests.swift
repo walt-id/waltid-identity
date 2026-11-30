@@ -36,9 +36,12 @@ final class WalletMigrationUITests: XCTestCase {
     private func openReview(passphrase: String) throws {
         try tap("wallet.migrationImport")
         let passwordField = element("wallet.migrationPassword")
-        XCTAssertTrue(passwordField.waitForExistence(timeout: 12))
+        XCTAssertTrue(passwordField.wait(for: \.isHittable, toEqual: true, timeout: 15))
         passwordField.tap()
-        passwordField.typeText(passphrase)
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) {
+            passwordField.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).tap()
+        }
+        app.typeText(passphrase)
         try tap("wallet.migrationUnlock")
         XCTAssertTrue(element("wallet.migrationItem.urn:example:migration:visitor").waitForExistence(timeout: 20))
     }
@@ -71,6 +74,7 @@ final class WalletMigrationUITests: XCTestCase {
         capture("migration-local-result")
         leaveOnboarding()
         ui.completeKeySetupIfNeeded()
+        XCTAssertTrue(element("wallet.settingsButton").wait(for: \.isHittable, toEqual: true, timeout: 30))
         app.terminate()
         ui.launch(environment: environment)
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
