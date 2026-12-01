@@ -23,6 +23,7 @@ const formatted = computed(() => {
   <div class="rounded-lg border border-[--color-border]">
     <button
       type="button"
+      :aria-expanded="open"
       class="w-full flex items-center justify-between px-3 py-2 text-left"
       @click="open = !open"
     >
@@ -38,6 +39,7 @@ const formatted = computed(() => {
     </button>
 
     <div v-if="open" class="px-3 pb-3">
+      <slot />
       <div v-if="loading" class="text-sm text-[--color-text-muted]">Loading…</div>
       <div v-else-if="error" class="text-sm text-red-500">{{ error }}</div>
       <pre v-else-if="formatted" class="log-box max-h-80 text-xs">{{ formatted }}</pre>

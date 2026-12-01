@@ -12,7 +12,7 @@ const walletUrl = config.public.walletUrl as string;
 </script>
 
 <template>
-  <div class="grid gap-4">
+  <div class="grid grid-cols-1 gap-4">
     <template v-if="result">
       <QrDisplay
         v-if="
@@ -42,14 +42,17 @@ const walletUrl = config.public.walletUrl as string;
         </p>
       </div>
 
-      <section v-if="result.batch" class="grid gap-2 text-sm">
+      <section v-if="result.batch" class="grid grid-cols-1 gap-2 text-sm">
         <h3 class="font-semibold">Collect a batch</h3>
         <p v-if="result.batch.walletId === 'walt-id'">Choose the number of copies when reviewing this credential in the wallet. Each copy needs a different holder key.</p>
         <p v-else>The wallet requests copies according to its key policy. This issuer accepts up to {{ result.batch.limit }} per credential request.</p>
-        <template v-if="result.batch.preAuthorized && result.batch.copies">
-          <p>With Wallet API2, replace each key placeholder with a distinct wallet key and POST this body to <code>/wallet/{walletId}/credentials/receive</code>.</p>
-          <JsonViewer label="Wallet API2 batch request" :value="batchReceiveBody(result.credentialOffer, result.batch.configurationId, result.batch.copies)" />
-        </template>
+        <JsonViewer
+          v-if="result.batch.preAuthorized && result.batch.copies"
+          label="Wallet API2 batch request"
+          :value="batchReceiveBody(result.credentialOffer, result.batch.configurationId, result.batch.copies)"
+        >
+          <p class="mb-2">Replace each key placeholder with a distinct wallet key and POST this body to <code class="[overflow-wrap:anywhere]">/wallet/{walletId}/credentials/receive</code>.</p>
+        </JsonViewer>
       </section>
 
       <section v-if="result.approval" class="grid justify-items-start gap-2 text-sm">
