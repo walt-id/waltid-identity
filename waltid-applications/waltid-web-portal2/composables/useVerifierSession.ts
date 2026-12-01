@@ -1,3 +1,4 @@
+import { isMobileWalletDevice } from "~/utils/walletLaunch";
 import { parsePaymentJson, stringifyPaymentJson } from "~/utils/ts12Payment";
 import {
   formatDcApiPresentationUnsupportedMessage,
@@ -7,7 +8,7 @@ import {
 export interface VerifierSessionResult {
   sessionId: string;
   authorizationRequestUrl?: string;
-  flowType: "qr" | "dc_api";
+  flowType: "qr" | "same_device" | "dc_api";
   finalInfo?: unknown;
 }
 
@@ -58,7 +59,10 @@ export function useVerifierSession(verifierBase: string) {
   }
 
   async function createSession(payload: unknown) {
-    return createQrSession("/api/verification-session/create", withWallet(payload));
+    const body = withWallet(payload);
+    const sameDevice = body.walletId !== "walt-id" && isMobileWalletDevice(navigator) &&
+      (body.flow_type === "cross_device" || body.flow_type === "same_device");
+    return createQrSession(body, sameDevice);
   }
 
   async function createPidSession(
@@ -68,20 +72,20 @@ export function useVerifierSession(verifierBase: string) {
     return createSession(payload);
   }
 
-  async function createQrSession(url: string, payload: unknown) {
+  async function createQrSession(payload: Record<string, unknown>, sameDevice: boolean) {
     loading.value = true;
     error.value = null;
     result.value = null;
     sse.close();
 
     try {
-      const res = await fetch(url, {
+      const res = await fetch("/api/verification-session/create", {
         method: "POST",
         headers: {
           "content-type": "application/json",
           accept: "application/json",
         },
-        body: stringifyPaymentJson(payload),
+        body: stringifyPaymentJson({ ...payload, portalSameDevice: sameDevice }),
       });
       if (!res.ok) {
         const body = await res.text();
@@ -96,7 +100,7 @@ export function useVerifierSession(verifierBase: string) {
         data.authorizationRequestUrl ??
         data.request_uri;
 
-      result.value = { sessionId, authorizationRequestUrl, flowType: "qr" };
+      result.value = { sessionId, authorizationRequestUrl, flowType: sameDevice ? "same_device" : "qr" };
 
       sse.open(`${verifierBase}/verification-session/${sessionId}/events`);
     } catch (e) {

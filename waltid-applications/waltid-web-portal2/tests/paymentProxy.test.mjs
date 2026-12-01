@@ -16,7 +16,17 @@ test("Portal2 verification proxy", { timeout: 30_000 }, async (t) => {
   const x5c = ["synthetic-certificate"];
   const clientId = "x509_san_dns:verifier.example";
   let upstreamStatus = 200;
+  let verificationStatus = "SUCCESSFUL";
   const upstream = createServer(async (req, res) => {
+    if (req.method === "GET" && req.url === "/verification-session/synthetic-payment/info") {
+      const valid = verificationStatus !== "SUCCESSFUL" || req.headers["x-response-code"] === "wallet-code";
+      res.writeHead(valid ? 200 : 400, { "content-type": "application/json" });
+      res.end(JSON.stringify({
+        id: "synthetic-payment", setup: { flow_type: "same_device" }, status: verificationStatus,
+        presented_credentials: { pid: ["synthetic PID"] },
+      }));
+      return;
+    }
     let body = "";
     for await (const chunk of req) body += chunk;
     captured.push(body);
@@ -64,7 +74,7 @@ test("Portal2 verification proxy", { timeout: 30_000 }, async (t) => {
       const req = request({ socketPath, ...options }, async res => {
         let response = "";
         for await (const chunk of res) response += chunk;
-        resolve({ status: res.statusCode, body: response });
+        resolve({ status: res.statusCode, body: response, headers: res.headers });
       });
       req.on("error", reject);
       req.end(body);
@@ -98,6 +108,38 @@ test("Portal2 verification proxy", { timeout: 30_000 }, async (t) => {
     assert.equal(page.status, 200);
     assert.match(page.body, /verifierBase/);
     assert.doesNotMatch(page.body, /verifierKeyJwk|key-canary/);
+  });
+
+  await t.test("binds mobile redirects to the initiating browser and checks the verifier result", async () => {
+    const body = JSON.stringify({
+      walletId: "eudi-reference-wallet", portalSameDevice: true,
+      flow_type: "cross_device", core_flow: { dcql_query: { credentials: [] } },
+    });
+    const created = await post(body);
+    assert.equal(created.status, 200);
+    const forwarded = JSON.parse(captured.at(-1));
+    assert.equal(forwarded.flow_type, "same_device");
+    assert.equal(forwarded.core_flow.signed_request, true);
+    assert.equal(forwarded.portalSameDevice, undefined);
+    const callback = new URL(forwarded.redirects.success_redirect_uri);
+    assert.equal(callback.hostname, "localhost");
+    assert.equal(forwarded.redirects.error_redirect_uri, callback.href);
+    assert.match(callback.pathname, /^\/wallet-return\/[a-f0-9-]{36}$/);
+    const path = callback.pathname.replace("/wallet-return/", "/api/verification-session/return/");
+    const cookie = created.headers["set-cookie"][0];
+    assert.ok(cookie.includes("Path=" + path));
+    assert.match(cookie, /HttpOnly/);
+    const complete = headers => requestPortal({ path, method: "POST", headers });
+    assert.equal((await complete({ "x-response-code": "wallet-code" })).status, 400);
+    const headers = { cookie: cookie.split(";")[0] };
+    assert.equal((await complete(headers)).status, 400);
+    assert.equal((await complete({ ...headers, "x-response-code": "wrong" })).status, 400);
+    const success = await complete({ ...headers, "x-response-code": "wallet-code" });
+    assert.equal(success.headers["cache-control"], "no-store");
+    assert.deepEqual(JSON.parse(success.body), { status: "SUCCESSFUL", credentials: { pid: ["synthetic PID"] } });
+    verificationStatus = "FAILED";
+    const failed = await complete(headers);
+    assert.deepEqual(JSON.parse(failed.body), { status: "FAILED" });
   });
 
   await t.test("injects server-held material for signed sessions and redacts upstream responses", async () => {

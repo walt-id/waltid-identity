@@ -128,6 +128,15 @@ For the walt.id Wallet, choose a suggested count, open the web wallet and confir
 
 For QR / deep link delivery, **Collection** defaults to **Deferred** for a supported wallet when the issuer advertises a deferred endpoint. Otherwise it defaults to **Instant**. Choose **Instant** to issue immediately. For **Deferred**, keep the portal result open, claim the offer in the wallet, then select **Approve issuance**. The wallet can collect after its polling interval. Either timing works with a single credential or a batch.
 
+### Opening the selected wallet
+
+On a phone or tablet, the **Open in** button launches the selected native wallet with the offer or presentation request. On desktop, scan the QR code with that wallet. Selecting **walt.id Wallet** opens the configured web wallet on either device. Wallets can share URI schemes, so the operating system may ask which app to open. Android Chrome targets the EUDI demo and d-you sandbox packages directly.
+
+Mobile native verification uses Verifier2’s `same_device` flow. After consent or cancellation, the wallet can return to Portal2. Use the browser that started the request to see the verifier’s result. Desktop verification uses the cross-device flow.
+
+France Identité supports presentation in Portal2. Issuance is available for the EUDI Reference Wallet and d-you.
+
+
 ### Development
 
 1. **Install dependencies**:

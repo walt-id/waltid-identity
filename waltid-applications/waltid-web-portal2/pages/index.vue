@@ -71,6 +71,8 @@ const simpleAction = ref<"issue" | "verify">("issue");
 
 watch(walletId, () => {
   simpleProfileId.value = null;
+  issuerSession.clear();
+  verifierSession.clear();
 });
 
 watch(
@@ -128,6 +130,7 @@ const hasResult = computed(() =>
           </label>
           <select
             id="wallet-select"
+            :disabled="issuerSession.loading.value || verifierSession.loading.value"
             v-model="walletId"
             class="form-select w-full sm:w-auto sm:min-w-56 text-sm"
           >

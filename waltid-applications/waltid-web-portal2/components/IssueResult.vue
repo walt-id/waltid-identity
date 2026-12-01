@@ -14,6 +14,7 @@ const walletUrl = config.public.walletUrl as string;
   <div class="grid grid-cols-1 gap-4">
     <template v-if="result">
       <QrDisplay
+        action="issue"
         v-if="
           result.flowType === 'qr' &&
           result.credentialOffer
