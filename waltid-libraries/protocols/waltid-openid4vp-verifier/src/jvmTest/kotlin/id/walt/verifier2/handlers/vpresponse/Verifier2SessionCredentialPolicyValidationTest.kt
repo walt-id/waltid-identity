@@ -53,7 +53,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
 
     @Test
     @OptIn(ExperimentalSerializationApi::class)
-    fun vicalIacaAuthorizesMsoListsWithoutAnEmbeddedCa() = runTest {
+    fun configuredIacaAuthorizesMsoListsWithoutAnEmbeddedCa() = runTest {
         val issuer = MsoStatusTestIssuer.create()
         val foreign = MsoStatusTestIssuer.create()
         suspend fun vical(source: MsoStatusTestIssuer, docType: String = "org.iso.18013.5.1.mDL") = VicalPolicy(
@@ -68,6 +68,8 @@ class Verifier2SessionCredentialPolicyValidationTest {
             enableDocumentTypeValidation = true,
         )
         val trusted = vical(issuer)
+        val trustPolicies = listOf(trusted, X509TrustPolicy(listOf(issuer.ca.encodedPem)),
+            X509TrustPolicy(listOf(Base64.encode(issuer.ca.encodedDer.toByteArray()))))
         val wrongType = vical(issuer, "org.example.other")
         val unrelated = vical(foreign)
         val previous = PrivateNetworkGuardSettings.allowLoopback
@@ -85,31 +87,32 @@ class Verifier2SessionCredentialPolicyValidationTest {
                     ).second
                     val credential = credential(status())
                     val check = StatusPolicy(IETFStatusPolicyAttribute(value = 0u))
-                    suspend fun verify(policy: VicalPolicy, data: DigitalCredential = credential) =
+                    suspend fun verify(policy: CredentialVerificationPolicy2, data: DigitalCredential = credential) =
                         Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
                             policies = Verification2Session.DefinedVerificationPolicies(
                                 vc_policies = VCPolicyList(listOf(check)),
                                 specific_vc_policies = mapOf("mdl" to VCPolicyList(listOf(policy))),
                             ), validatedCredentials = mapOf("mdl" to listOf(data), "without-vical" to listOf(data)),
                         )
-                    for (revoked in listOf(false, true)) {
+                    for (policy in trustPolicies) for (revoked in listOf(false, true)) {
                         server.body = if (identifierList) issuer.identifierList(server.uri, if (revoked) listOf(identifier) else emptyList())
                         else issuer.statusList(server.uri, if (revoked) 1u else 0u)
-                        val results = verify(trusted)
+                        val results = verify(policy)
                         val result = results.vcPolicies.single { it.queryId == "mdl" }
                         assertEquals(!revoked, result.success, result.error)
                         if (revoked) assertTrue(result.error.orEmpty().contains("got 1"), result.error)
                         assertTrue(results.specificVcPolicies.getValue("mdl").single().success)
                         assertFalse(results.vcPolicies.single { it.queryId == "without-vical" }.success,
-                            "A query-specific VICAL must not authorize other credentials")
+                            "A query-specific trust policy must not authorize other credentials")
                     }
                     server.body = if (identifierList) issuer.identifierList(server.uri, emptyList()) else issuer.statusList(server.uri)
-                    for (policy in listOf(wrongType, unrelated))
+                    for (policy in listOf(wrongType, unrelated, X509TrustPolicy(listOf(foreign.ca.encodedPem))))
                         assertFalse(verify(policy).vcPolicies.single { it.queryId == "mdl" }.success)
                     if (identifierList) {
                         val explicitTrust = credential(status(foreign.ca.encodedDer.toByteArray()))
-                        assertFalse(verify(trusted, explicitTrust).vcPolicies.single { it.queryId == "mdl" }.success,
-                            "The VICAL fallback must not override an explicit MSO trust point")
+                        for (policy in trustPolicies)
+                            assertFalse(verify(policy, explicitTrust).vcPolicies.single { it.queryId == "mdl" }.success,
+                                "The configured IACA must not override an explicit MSO trust point")
                     }
                 }
             }
