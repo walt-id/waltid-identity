@@ -52,6 +52,9 @@ data class DefaultAuthorizationRequest(
 
     override fun withAuthenticatedClient(authenticatedClient: AuthenticatedClient?): AuthorizationRequest =
         copy(authenticatedClient = authenticatedClient)
+
+    override fun withDpopBinding(dpopBinding: DPoPBinding): AuthorizationRequest =
+        copy(dpopBinding = dpopBinding)
 }
 
 /** Snapshot the declared request fields for persistence across authentication. */

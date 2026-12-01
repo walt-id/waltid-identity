@@ -37,9 +37,9 @@ interface AuthorizationRequest {
     fun withIssuer(issClaim: String?): AuthorizationRequest
     fun withRedirectUri(uri: String?): AuthorizationRequest
     fun withAuthenticatedClient(authenticatedClient: AuthenticatedClient?): AuthorizationRequest
-    /** Custom request types can override this to retain their additional fields. */
+    /** Carries validated DPoP state while retaining the original request for endpoint handlers. */
     fun withDpopBinding(dpopBinding: DPoPBinding): AuthorizationRequest =
-        toDefaultAuthorizationRequest().copy(dpopBinding = dpopBinding)
+        AuthorizationRequestWithDpopBinding(this, dpopBinding)
 
     fun didHandleAllResponseTypes(): Boolean =
         responseTypes.isNotEmpty() && responseTypes.all { handledResponseTypes.contains(it) }

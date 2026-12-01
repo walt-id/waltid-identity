@@ -1,6 +1,7 @@
 package id.walt.openid4vci.handlers.endpoints.authorization
 
 import id.walt.openid4vci.Session
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.requests.authorization.AuthorizationRequest
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 
@@ -15,4 +16,11 @@ interface AuthorizationEndpointHandler {
         authorizationRequest: AuthorizationRequest,
         session: Session,
     ): AuthorizationResponseResult
+
+    /** Handles a validated request with the DPoP state supplied separately from its model. */
+    suspend fun handleAuthorizationEndpointRequest(
+        authorizationRequest: AuthorizationRequest,
+        session: Session,
+        dpopBinding: DPoPBinding?,
+    ): AuthorizationResponseResult = handleAuthorizationEndpointRequest(authorizationRequest, session)
 }
