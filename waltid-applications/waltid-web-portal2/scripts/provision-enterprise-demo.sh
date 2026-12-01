@@ -301,6 +301,8 @@ body = {
     "tokenKeyId": existing.get("tokenKeyId") or data["tokenKeyId"],
     "credentialConfigurations": configurations,
 }
+if issuer in ("eudi-reference", "d-you"):
+    body["batchCredentialIssuance"] = existing.get("batchCredentialIssuance") or {"batch_size": 10}
 if existing.get("signedMetadata"):
     body["signedMetadata"] = existing["signedMetadata"]
 print(json.dumps(body))

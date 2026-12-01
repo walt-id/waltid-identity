@@ -129,6 +129,14 @@ NUXT_ES_DYOU_ISSUER_TARGET=
 
 Hosted portal2 reads the same six names from the `portal2-enterprise-secret` Kubernetes secret. Manual branch deploys create that secret from `PORTAL2_ENTERPRISE_ENV_TEST`, a dotenv document that is not committed. Test and demo deployments use the secret already present in the cluster, alongside `portal2-pid-secret`.
 
+### Batch and deferred issuance in Simple view
+
+Select a credential card and choose **Issue**. **Batch issuance** is available when the issuer advertises a batch size greater than one and the credential supports holder proofs. The offer contains one credential configuration. The wallet requests a copy for each distinct holder key in a single Credential Request.
+
+For the walt.id Wallet, choose a suggested count, open the web wallet and confirm or adjust it during review. For a pre-authorized offer, the result also includes a Wallet API2 receive request. Replace each key placeholder with a different key from the receiving wallet. When scanning a QR code or using Digital Credentials API, choose the count in the wallet if it offers that choice. EUDI Reference Wallet and d-you apply their own key policies. The portal offers d-you batches for the mdoc PID and German SD-JWT PID when advertised. The Enterprise demo provisioning script configures batch support on both issuers.
+
+For walt.id and EUDI Reference Wallet, select **Deferred issuance** to hold the credential until approval. Keep the portal result open, claim the offer in the wallet, then select **Approve issuance**. The wallet can collect the credential after its polling interval. Batch and deferred issuance can be combined.
+
 ### Development
 
 1. **Install dependencies**:

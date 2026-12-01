@@ -4,12 +4,13 @@ import { webWalletHref as walletHref } from "~/utils/webWalletLink";
 
 const props = defineProps<{
   value: string; // raw openid4vp:// or openid-credential-offer:// URL (for QR)
+  copies?: number;
   walletUrl: string; // web wallet base URL
 }>();
 
 const copied = ref(false);
 
-const webWalletHref = computed(() => walletHref(props.walletUrl, props.value));
+const webWalletHref = computed(() => walletHref(props.walletUrl, props.value, props.copies));
 
 async function copyToClipboard() {
   await navigator.clipboard.writeText(props.value);

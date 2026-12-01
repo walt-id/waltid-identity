@@ -21,6 +21,7 @@ export interface WalletDefinition {
   dcApi: boolean;
   /** When false, the portal keeps verification and does not offer issuance. */
   issuance: boolean;
+  deferredIssuance: boolean;
   verification: {
     signed: boolean;
     encrypted: boolean;
@@ -36,6 +37,7 @@ export const WALLETS: readonly WalletDefinition[] = [
     issuer: "community",
     dcApi: true,
     issuance: true,
+    deferredIssuance: true,
     verification: { signed: false, encrypted: false },
   },
   {
@@ -47,6 +49,7 @@ export const WALLETS: readonly WalletDefinition[] = [
     materialId: "eudi-reference-wallet",
     dcApi: true,
     issuance: true,
+    deferredIssuance: true,
     verification: { signed: true, encrypted: true },
   },
   {
@@ -58,6 +61,7 @@ export const WALLETS: readonly WalletDefinition[] = [
     materialId: "france-identite",
     dcApi: false,
     issuance: false,
+    deferredIssuance: false,
     verification: { signed: true, encrypted: true },
   },
   {
@@ -70,6 +74,7 @@ export const WALLETS: readonly WalletDefinition[] = [
     materialId: "german-eudi-wallet",
     dcApi: false,
     issuance: true,
+    deferredIssuance: false,
     verification: { signed: true, encrypted: true },
   },
 ];
