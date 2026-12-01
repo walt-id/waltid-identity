@@ -49,15 +49,19 @@ class X509Crl(encoded: ByteArray) {
     val crlNumber: Long? = extensions.firstOrNull { it.child(0).asOid() == Oids.EXT_CRL_NUMBER }
         ?.let { runCatching { Der.parse(it.children.last().asOctetString()).asLong() }.getOrNull() }
 
+    /** X.509 expiredCertsOnCRL: earliest certificate expiry retained by this CRL issuer. */
+    val expiredCertificatesRetainedSince: Instant? get() = extensions.firstOrNull { it.child(0).asOid() == "2.5.29.60" }
+        ?.let { Der.parse(it.children.last().asOctetString()).asTime() }
+
     val isDelta: Boolean = extensions.any { it.child(0).asOid() == Oids.EXT_DELTA_CRL_INDICATOR }
 
     val authorityKeyIdentifier: ByteArray? = extensions.firstOrNull { it.child(0).asOid() == Oids.EXT_AUTHORITY_KEY_ID }
         ?.let { Der.parse(it.children.last().asOctetString()).contextChild(0)?.content }
 
     /** RFC 5280 6.3.3: a scoped CRL cannot establish good standing outside its covered certificate class/reasons. */
-    fun covers(certificate: X509Certificate): Boolean {
-        if (certificate.crlDistributionPointReasons?.containsAll((1..8).toList()) == false) return false
-        val known = setOf(Oids.EXT_CRL_NUMBER, Oids.EXT_AUTHORITY_KEY_ID, "2.5.29.28")
+    fun covers(certificate: X509Certificate, sourceUrl: String? = null): Boolean {
+        if (certificate.crlDistributionPointReasonsFor(sourceUrl)?.containsAll((1..8).toList()) == false) return false
+        val known = setOf(Oids.EXT_CRL_NUMBER, Oids.EXT_AUTHORITY_KEY_ID, "2.5.29.28", "2.5.29.60")
         if (extensions.any { it.children.size == 3 && it.child(1).asBoolean() && it.child(0).asOid() !in known }) return false
         val scope = extensions.firstOrNull { it.child(0).asOid() == "2.5.29.28" }
             ?.let { Der.parse(it.children.last().asOctetString()).expectSequence() } ?: return true
