@@ -8,6 +8,7 @@ import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
 import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vc.policies.RevocationPolicy
 import id.walt.policies2.vc.policies.VicalPolicy
+import id.walt.policies2.vc.policies.X509TrustPolicy
 import id.walt.policies2.vc.policies.PolicyServiceKey
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
 import kotlinx.coroutines.CancellationException
@@ -47,12 +48,18 @@ object Verifier2SessionCredentialPolicyValidation {
                     // --- Specific VC Policies ---
                     val specificPolicies = policies.specific_vc_policies?.get(queryId)?.policies.orEmpty()
                     val allPolicies = generalPolicies + specificPolicies
-                    val vicalPolicies = allPolicies.filterIsInstance<VicalPolicy>()
-                    val credentialContext = if (vicalPolicies.isEmpty()) context else {
+                    val statusAuthorizers = allPolicies.mapNotNull { policy ->
+                        when (policy) {
+                            is VicalPolicy -> StatusListSignerAuthorizer(policy::authorizeStatusListSigner)
+                            is X509TrustPolicy -> policy.statusListSignerAuthorizer()
+                            else -> null
+                        }
+                    }
+                    val credentialContext = if (statusAuthorizers.isEmpty()) context else {
                         val configured = context.getService<StatusListSignerAuthorizer>(PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER)
                         PolicyExecutionContext(context.services + (PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER to
                             StatusListSignerAuthorizer { request ->
-                                configured?.authorize(request) == true || vicalPolicies.any { it.authorizeStatusListSigner(request) }
+                                configured?.authorize(request) == true || statusAuthorizers.any { it.authorize(request) }
                             }))
                     }
                     suspend fun verify(policy: CredentialVerificationPolicy2): CredentialPolicyResult {
