@@ -44,6 +44,7 @@ import id.walt.wallet2.mobile.identity.SigningIdentityOperationResult
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.CREDENTIAL_OPERATION_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.UI_ELEMENT_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.assertClaimValueVisibleAfterScrolling
+import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.assertResourceVisibleAfterScrolling
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.assertTextContainingVisibleAfterScrolling
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.assertTextContainingVisibleInForegroundWindow
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.clickByTag
@@ -272,7 +273,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
 
         val portraitDisclosure = presentation.substringBeforeLast('~').split('~').drop(1)
             .map { Json.parseToJsonElement(Base64.decode(it, Base64.URL_SAFE).decodeToString()).jsonArray }
-            .single { it[1].jsonPrimitive.content == "portrait" }
+            .single { it[1].jsonPrimitive.content == "picture" }
         assertArrayEquals(
             "SD-JWT must return the image as a selective disclosure",
             IMAGE_BYTES,
@@ -331,11 +332,12 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 val expectedFailure = "TS12 authentication evidence is unavailable:"
                 val outcome = if (showPreview) {
                     fixture.enterProviderReview(request, scenario.credentialConfigurationId)
+                    assertResourceVisibleAfterScrolling(fixture.device, "payment-consent", "Payment review did not render")
                     listOf(DemoTestBackend.SCA_PAYMENT_PAYEE_NAME, "merchant-001", "EUR", SCA_AMOUNT_TEXT).forEach { value ->
                         assertTextContainingVisibleAfterScrolling(fixture.device, value, "Payment review is missing '$value'")
                     }
                     listOf("Confirm this payment", "Payee", "Payee ID", "Amount",
-                        "Check the payee and amount before confirming.", "Confirm payment", "Cancel payment").forEach { label ->
+                        "Check the payee, amounts, timing and recurring terms before confirming.", "Confirm payment", "Cancel payment").forEach { label ->
                         WalletComposeE2EHelper.assertTextVisibleAfterScrolling(fixture.device, listOf(label),
                             "Payment review is missing issuer instruction '$label'")
                     }
@@ -915,7 +917,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
             assertEquals(IMAGE_BYTES.size, portrait.getValue("length").jsonPrimitive.int)
             Base64.decode(portrait.getValue("base64url").jsonPrimitive.content, Base64.URL_SAFE)
         } else {
-            Base64.decode(presented.getValue("portrait").jsonPrimitive.content, Base64.DEFAULT)
+            Base64.decode(presented.getValue("picture").jsonPrimitive.content, Base64.DEFAULT)
         }
         assertArrayEquals("Verifier received different image bytes for $presentedCredentialId", IMAGE_BYTES, returnedImage)
         assertTrue("Image fixture must exercise the large-response path", responseJson.length > 200_000)
@@ -936,13 +938,13 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                     if (scenario.format == "mso_mdoc") {
                         put(MDL_NAMESPACE, buildJsonObject { put("portrait", portrait) })
                     } else {
-                        put("portrait", portrait)
+                        put("picture", portrait)
                     }
                 })
                 if (scenario.format == "dc+sd-jwt") {
                     put("selectiveDisclosure", buildJsonObject {
                         put("fields", buildJsonObject {
-                            listOf("birth_date", "portrait").forEach { name ->
+                            listOf("birthdate", "picture").forEach { name ->
                                 put(name, buildJsonObject { put("sd", JsonPrimitive(true)) })
                             }
                         })
@@ -1009,7 +1011,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 add(buildJsonObject {
                     put("path", buildJsonArray {
                         if (scenario.format == "mso_mdoc") add(JsonPrimitive(MDL_NAMESPACE))
-                        add(JsonPrimitive("portrait"))
+                        add(JsonPrimitive(if (scenario.format == "mso_mdoc") "portrait" else "picture"))
                     })
                 })
             }))
