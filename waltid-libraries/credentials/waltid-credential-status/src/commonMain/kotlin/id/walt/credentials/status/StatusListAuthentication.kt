@@ -2,6 +2,7 @@ package id.walt.credentials.status
 
 import id.walt.cose.CoseSign1
 import id.walt.cose.CoseHeaders
+import id.walt.cose.Cose
 import id.walt.cose.coseCompliantCbor
 import kotlinx.serialization.cbor.CborElement
 import kotlinx.serialization.cbor.CborMap
@@ -127,6 +128,9 @@ internal fun requireMsoProfile(content: StatusListContent) {
     val sign1 = CoseSign1.fromTagged(content.content)
     val headers = coseCompliantCbor.decodeFromByteArray<CoseHeaders>(sign1.protected)
     if (headers.x5chain.isNullOrEmpty()) fail(CheckFailure.Reason.INVALID_SIGNATURE)
+    // ISO/IEC DIS 18013-5:2025 section 12.3.6.3 applies to both MSO revocation mechanisms.
+    if (headers.algorithm !in setOf(Cose.Algorithm.ES256, Cose.Algorithm.ES384,
+            Cose.Algorithm.ES512, Cose.Algorithm.EdDSA)) fail(CheckFailure.Reason.UNSUPPORTED_PROOF)
     val claims = coseCompliantCbor.decodeFromByteArray(CborElement.serializer(), requireNotNull(sign1.payload)) as? CborMap
         ?: fail(CheckFailure.Reason.INVALID_LIST)
     if (claims[CborInteger(4)] == null) fail(CheckFailure.Reason.INVALID_VALIDITY)
