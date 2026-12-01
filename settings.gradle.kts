@@ -98,6 +98,8 @@ val modules = listOfNotNull(
         "waltid-openid4vc-wallet-custody-enterprise" whenEnabled enableIosBuild,
         "waltid-openid4vc-wallet-server",
         "waltid-mobile-test-utils" whenEnabled enableAndroidBuild,
+        "waltid-scim",
+        "waltid-scim-testkit",
     ),
 
     * "$libraries:sdjwt".group(
