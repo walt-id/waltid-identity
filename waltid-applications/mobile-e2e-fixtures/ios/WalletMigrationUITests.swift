@@ -1,0 +1,114 @@
+import XCTest
+
+/// Runs the same authenticated file, cancellation and resume journey on both iOS hosts.
+@MainActor
+final class WalletMigrationUITests: XCTestCase {
+    private let app = XCUIApplication()
+
+    private func configuration() async throws -> (environment: [String: String], passphrase: String) {
+        let fixture = try await WalletMigrationFixture.load(for: Self.self)
+        let walletID = "ui-migration-" + UUID().uuidString
+        return (["E2E_WALLET_ID": walletID, "WALLET_ID": walletID,
+                 "WALLET_MIGRATION_PROFILES": String(decoding: fixture.profiles, as: UTF8.self),
+                 "E2E_MIGRATION_DOCUMENT": fixture.document.base64EncodedString()], fixture.passphrase)
+    }
+
+    private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+    private func tap(_ id: String) throws {
+        let item = element(id)
+        XCTAssertTrue(item.waitForExistence(timeout: 15), "Missing " + id)
+        if !item.isHittable { app.swipeUp() }
+        item.tap()
+    }
+    private func toggle(_ id: String) throws {
+        let item = element(id)
+        XCTAssertTrue(item.waitForExistence(timeout: 12))
+        XCTAssertTrue(item.isEnabled)
+        if !item.isHittable { app.swipeUp() }
+        item.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+    }
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+    private func openReview(passphrase: String) throws {
+        try tap("wallet.migrationImport")
+        let passwordField = element("wallet.migrationPassword")
+        XCTAssertTrue(passwordField.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        passwordField.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) {
+            passwordField.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).tap()
+        }
+        app.typeText(passphrase)
+        try tap("wallet.migrationUnlock")
+        XCTAssertTrue(element("wallet.migrationItem.urn:example:migration:visitor").waitForExistence(timeout: 20))
+    }
+    private func leaveOnboarding() {
+        let close = app.buttons["Close"].firstMatch
+        if close.exists { close.tap() } else { app.buttons["Back"].firstMatch.tap() }
+    }
+
+    func testOnboardingSelectionAndSettingsResume() async throws {
+        continueAfterFailure = false
+        let (environment, passphrase) = try await configuration()
+        defer { app.terminate() }
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: environment, initializeSigningIdentity: false)
+        try tap("wallet.onboardingImport")
+        try openReview(passphrase: passphrase)
+        XCTAssertFalse(element("wallet.migrationApply").isEnabled)
+        capture("migration-authenticated-review")
+        try toggle("wallet.migrationItem.urn:example:migration:visitor")
+        leaveOnboarding()
+        try tap("wallet.onboardingImport")
+        try openReview(passphrase: passphrase)
+        XCTAssertFalse(element("wallet.migrationApply").isEnabled)
+        try toggle("wallet.migrationItem.urn:example:migration:visitor")
+        try toggle("wallet.migrationItem.urn:eudi:pid:wal1874:test")
+        try toggle("wallet.migrationHistory")
+        XCTAssertTrue(element("wallet.migrationApply").isEnabled)
+        try tap("wallet.migrationApply")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Restored")).firstMatch.waitForExistence(timeout: 15))
+        capture("migration-local-result")
+        leaveOnboarding()
+        ui.completeKeySetupIfNeeded()
+        XCTAssertTrue(element("wallet.settingsButton").wait(for: \.isHittable, toEqual: true, timeout: 30))
+        app.terminate()
+        ui.launch(environment: environment)
+        ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
+        try tap("wallet.settingsMigration")
+        XCTAssertTrue(element("wallet.migrationExport").exists)
+        XCTAssertTrue(element("wallet.migrationImport").exists)
+        let pending = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Pending issuer requests")).firstMatch
+        XCTAssertTrue(pending.waitForExistence(timeout: 15))
+        pending.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Visit issuer")).firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func testSettingsImportUpdatesHome() async throws {
+        continueAfterFailure = false
+        let (environment, passphrase) = try await configuration()
+        defer { app.terminate() }
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: environment)
+        XCTAssertTrue(element("wallet.credentials.empty").waitForExistence(timeout: 20))
+        ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
+        try tap("wallet.settingsMigration")
+        try openReview(passphrase: passphrase)
+        try toggle("wallet.migrationItem.urn:example:migration:visitor")
+        try tap("wallet.migrationApply")
+        XCTAssertTrue(app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Restored")).firstMatch.waitForExistence(timeout: 15))
+        for _ in 0..<2 {
+            let settingsBack = element("wallet.settingsBack")
+            if settingsBack.exists && settingsBack.isHittable { settingsBack.tap() }
+            else if app.buttons["Back"].firstMatch.exists { app.buttons["Back"].firstMatch.tap() }
+            else { app.navigationBars.buttons.firstMatch.tap() }
+            if element("wallet.settingsButton").waitForExistence(timeout: 2) { break }
+        }
+        let card = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "wallet.credentialCard.")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 20))
+    }
+}

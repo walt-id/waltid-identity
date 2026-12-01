@@ -36,6 +36,7 @@ internal fun IdentitySetupScreen(
     progress: String? = null,
     biometricAvailability: DemoBiometricAvailability = DemoBiometricAvailability.Available,
     biometricKind: DemoBiometricKind = DemoBiometricKind.Generic,
+    onImport: (() -> Unit)? = null,
 ) {
     val refreshing = progress != null
     val options = (setup as? WalletDemoIdentitySetup.Choose)?.options.orEmpty()
@@ -145,12 +146,20 @@ internal fun IdentitySetupScreen(
                                     Text(stringResource(Res.string.setup_intro), style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     setup.message?.let { Text(it) }
-                                    if (selected != null) WalletSection(stringResource(Res.string.setup_summary), selected.recovery.detail) {
-                                        SigningKeySummary(
-                                            if (selected.recovery.id == "new") stringResource(Res.string.setup_no_backup) else selected.recovery.title,
-                                            selected.storage.title, intendedApproval?.title ?: selected.approval.title, enabled = !refreshing,
-                                            onEdit = { selectedStep -> pageName = IdentitySetupPage.entries.first { it.choiceStep == selectedStep }.name },
-                                        )
+                                    if (selected != null) {
+                                        WalletSection(stringResource(Res.string.setup_summary), selected.recovery.detail) {
+                                            SigningKeySummary(
+                                                if (selected.recovery.id == "new") stringResource(Res.string.setup_no_backup) else selected.recovery.title,
+                                                selected.storage.title, intendedApproval?.title ?: selected.approval.title, enabled = !refreshing,
+                                                onEdit = { selectedStep -> pageName = IdentitySetupPage.entries.first { it.choiceStep == selectedStep }.name },
+                                            )
+                                        }
+                                        if (onImport != null) WalletSection {
+                                            WalletNavigationRow(stringResource(Res.string.migration_import), onImport,
+                                                Modifier.testTag("wallet.onboardingImport"), enabled = !refreshing,
+                                                summary = stringResource(Res.string.migration_summary),
+                                                icon = { SettingsSymbol(Res.drawable.settings_import) })
+                                        }
                                     } else if (!refreshing) {
                                         Text(intendedApproval?.title ?: stringResource(Res.string.setup_no_options))
                                         setup.recoveryUnavailableReasons.distinct().forEach { SettingsNotice(it) }

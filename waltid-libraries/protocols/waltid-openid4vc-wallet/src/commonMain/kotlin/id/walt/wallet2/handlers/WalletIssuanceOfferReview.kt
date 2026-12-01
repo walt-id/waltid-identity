@@ -12,3 +12,10 @@ enum class IssuanceClientIdentification {
     ANONYMOUS_ALLOWED,
     CLIENT_ID_REQUIRED,
 }
+
+/** A retained grant can be in use even when there is no offer left to review. */
+sealed interface IssuanceOfferState {
+    data class AwaitingConsent(val review: WalletIssuanceOfferReview) : IssuanceOfferState
+    data object InProgress : IssuanceOfferState
+    data object Ended : IssuanceOfferState
+}

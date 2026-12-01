@@ -15,6 +15,55 @@ import CryptoKit
 /// These are integration tests (not E2E UI tests) - they test the library directly
 /// without UI automation.
 final class WalletIntegrationTests: XCTestCase {
+    /// Restores a Kotlin wallet export and authenticates the Swift re-export. Live runs also hand it back to Android.
+    func testMigrationKotlinFileRoundTrip() async throws {
+        let fixture = try await WalletMigrationFixture.load(for: Self.self)
+        let profiles = try JSONDecoder().decode([MigrationCredentialProfile].self, from: fixture.profiles)
+        let password = fixture.passphrase
+        var phase = "open destination wallet"
+        let wallet = try await Wallet(configuration: .init(walletID: "migration-" + UUID().uuidString,
+            issuance: .init(migrationProfiles: profiles)))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        do {
+            phase = "read Kotlin document"
+            try fixture.document.write(to: file, options: .atomic)
+            phase = "authenticate Kotlin document"
+            let review = try await wallet.previewMigrationImport(from: file, passphrase: password)
+            XCTAssertEqual(review.items.filter { $0.action == .requestFromIssuer }.count, 2)
+            XCTAssertEqual(review.historyCount, 1)
+            let transferable = try XCTUnwrap(review.items.first { $0.action == .restoreFromFile })
+            phase = "commit visitor pass"
+            let receipt = try await review.restore(itemIDs: Set(review.items.map(\.id)), restoreHistory: true)
+            XCTAssertEqual(receipt.items.filter { $0.disposition == .restored }.count, 1)
+            XCTAssertTrue(receipt.items.contains { $0.item.credentialType == transferable.credentialType && $0.disposition == .restored })
+            guard case .visitIssuer(let visit) = try await receipt.nextReissuance() else {
+                throw WalletError.internalFailure("Expected the selected PID issuer visit")
+            }
+            let issuer = try XCTUnwrap(profiles.first { $0.issuerType == .PIDProvider })
+            XCTAssertEqual(visit.item.credentialType, issuer.credentialType)
+            let service = try await visit.begin()
+            XCTAssertEqual(service, issuer.supplyPointURL)
+            phase = "review Swift export"
+            let export = try await wallet.reviewMigrationExport()
+            XCTAssertEqual(export.items.count, 1)
+            phase = "encrypt Swift document"
+            try await export.export(includingValuesFor: Set(export.items.map(\.id)), passphrase: password, to: file)
+            phase = "authenticate Swift export"
+            let roundTrip = try await wallet.previewMigrationImport(from: file, passphrase: password)
+            XCTAssertEqual(roundTrip.items.map(\.action), [.restoreFromFile])
+            XCTAssertEqual(roundTrip.historyCount, review.historyCount)
+            await roundTrip.discard()
+            phase = "handoff Swift document"
+            try await fixture.shareSwiftExport(at: file)
+        } catch {
+            XCTFail("Migration failed during \(phase): \(error)")
+            try? await wallet.deleteLocalData()
+            return
+        }
+        try await wallet.deleteLocalData()
+    }
+
     func testDemoItbAttestationSignatureKeyNonceAndUnassessedClaims() async throws {
         let resolver = DemoKeyAttestationProviders()
         let selected = try await resolver.resolve(credentialIssuer: DemoKeyAttestationProviders.itbIssuer)

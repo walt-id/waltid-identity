@@ -30,6 +30,8 @@ class Snippet:
 
 
 SNIPPETS = (
+    Snippet("kotlin-wallet-migration", KOTLIN_JOURNEY, (), "8.backup-and-recovery.md"),
+    Snippet("swift-wallet-migration", SWIFT_JOURNEY, (), "8.backup-and-recovery.md"),
     Snippet("kotlin-receive-imports", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
     Snippet("kotlin-resume-imports", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
     Snippet("kotlin-receive-offer", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),

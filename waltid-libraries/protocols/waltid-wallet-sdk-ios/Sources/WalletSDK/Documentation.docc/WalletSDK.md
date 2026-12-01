@@ -21,6 +21,8 @@ let session = try await wallet.startIssuance(.init(offer: credentialOfferURL))
 await showOffer(session.offer)
 ```
 
+<doc:MovingWalletData> covers encrypted file export, consent and resuming issuer requests.
+
 <doc:IssuingCredentials> shows how to accept each grant and resume deferred receipt.
 
 <doc:PresentingCredentials> shows preview, claim selection, consent, denial and delivery. Close the wallet after its tasks finish.

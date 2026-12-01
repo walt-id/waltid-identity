@@ -2,6 +2,7 @@ import Foundation
 
 @available(macOS 10.15, *)
 protocol WalletCoreBridge: Sendable {
+    var migrationCore: (any MigrationCore)? { get }
     var events: AsyncStream<WalletEvent> { get }
     var credentialStatuses: AsyncThrowingStream<CredentialStatusSnapshot, Error> { get }
     func credentialStatusSnapshot() async throws -> CredentialStatusSnapshot
@@ -53,6 +54,11 @@ protocol WalletCoreBridge: Sendable {
     ) async throws -> AnnexCPresentationPreview
     func submitStatusReviewedAnnexCPresentation(_ submission: AnnexCSubmission, reviewedStatus: [String: String]) async throws -> DigitalCredentialResponse
     func submitAnnexCPresentation(_ submission: AnnexCSubmission) async throws -> DigitalCredentialResponse
+}
+
+@available(macOS 10.15, *)
+extension WalletCoreBridge {
+    var migrationCore: (any MigrationCore)? { nil }
 }
 
 @available(macOS 10.15, *)

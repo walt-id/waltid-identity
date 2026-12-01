@@ -116,6 +116,13 @@
       "title": "Settings"
     },
     {
+      "id": "settings.migration.default",
+      "requirements": ["Export and import actions in the dedicated wallet settings destination"],
+      "composeTest": "settingsMigration",
+      "swiftTest": "testSettingsMigration",
+      "title": "Import and export"
+    },
+    {
       "id": "credential.details.identity",
       "requirements": [
         "Credential identity and nested claims"
@@ -442,10 +449,11 @@
     },
     {
       "id": "onboarding.key.summary",
+      "title": "Onboarding — signing key setup",
       "composeTest": "keySummary",
       "swiftTest": "testKeySummary",
       "requirements": [
-        "Key identity summary and available choices"
+        "Signing-key choices followed by a separate Import wallet data row"
       ],
       "note": "SDK-shaped synthetic options; summary-first setup and focused customization. Real key creation and compatibility have separate behavior tests."
     },
@@ -1186,6 +1194,7 @@
     },
     {
       "id": "onboarding.key.approval_unavailable",
+      "title": "Onboarding — signing approval unavailable",
       "requirements": [
         "Unavailable signing approval feedback"
       ],
@@ -1521,6 +1530,7 @@
     "sharing.information.selected",
     "credential.details.identity",
     "nearby.ready.qr",
+    "onboarding.key.summary",
     "settings.root.default"
   ],
   "galleryVariants": [

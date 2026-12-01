@@ -24,7 +24,8 @@ extension WalletConfiguration {
                 receiptAuthoritiesJson: try issuance.receiptAuthorities.map {
                     String(decoding: try JSONEncoder().encode($0.map(\.fields)), as: UTF8.self)
                 },
-                keyAttestationProviderResolver: issuance.keyAttestationProvider.map { KMPKeyAttestationProviderResolverAdapter(resolver: $0) }
+                keyAttestationProviderResolver: issuance.keyAttestationProvider.map { KMPKeyAttestationProviderResolverAdapter(resolver: $0) },
+                migrationProfilesJson: String(decoding: try JSONEncoder().encode(issuance.migrationProfiles), as: UTF8.self)
             ),
             presentation: WalletBridgePresentationConfiguration(
                 clientIdTrustConfiguration: presentation.verifierTrust.toKMPClientIDTrustConfiguration(),

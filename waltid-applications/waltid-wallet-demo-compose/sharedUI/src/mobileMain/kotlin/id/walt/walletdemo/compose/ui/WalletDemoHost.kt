@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.liveRegion
 import id.walt.walletdemo.compose.logic.CredentialDetails
 import id.walt.walletdemo.compose.logic.DemoReaderTrustSettingsController
 import id.walt.walletdemo.compose.logic.WalletAuthState
+import id.walt.walletdemo.compose.logic.toDemoIssuanceSession
 import id.walt.walletdemo.compose.logic.WalletDemoController
 import id.walt.walletdemo.compose.logic.WalletDemoProximityController
 import id.walt.walletdemo.compose.logic.WalletDemoProximityUiState
@@ -49,6 +50,7 @@ fun WalletDemoHost(
     proximityController: WalletDemoProximityController,
     readerTrustSettingsController: DemoReaderTrustSettingsController,
     branding: WalletDemoBranding = WalletDemoBranding(),
+    migrationWallet: (suspend () -> id.walt.wallet2.mobile.Wallet)? = null,
 ) {
     val walletState by controller.state.collectAsState()
     val proximity by proximityController.state.collectAsState()
@@ -116,6 +118,13 @@ fun WalletDemoHost(
     LaunchedEffect(walletState.proximityApprovalMode, walletState.proximityTransportProfile) {
         proximityController.refreshPreferences()
     }
+    val migrationContent: WalletMigrationDestination? = if (migrationWallet == null) null else { onboarding, close ->
+        WalletMigrationScreen(migrationWallet, onboarding, close,
+            onChanged = controller::refreshCredentialsFromStore,
+            onIssuance = { session -> controller.reviewMigrationIssuance(session.toDemoIssuanceSession()); close() },
+            onDeferred = { id -> controller.resumeDeferredCredential(id); close() })
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalWalletMigration provides migrationContent) {
     WalletDemoAppHost(
         controller = controller,
         branding = branding,
@@ -229,4 +238,5 @@ fun WalletDemoHost(
             )
         },
     )
+    }
 }

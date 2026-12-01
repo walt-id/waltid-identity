@@ -71,6 +71,8 @@ kotlin {
             implementation(identityLibs.ktor.serialization.kotlinx.json)
             implementation(identityLibs.ktor.client.content.negotiation)
             implementation(identityLibs.whyoleg.cryptography.random)
+            implementation(identityLibs.cryptography.core)
+            api(identityLibs.kotlinx.io.core)
             implementation(identityLibs.signum.indispensable)
             api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet"))
             api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile"))
@@ -121,6 +123,7 @@ kotlin {
                     implementation(identityLibs.robolectric)
                     // Independent reader oracle; never part of the published wallet runtime.
                     implementation(identityLibs.multipaz.jvm)
+                    implementation(identityLibs.nimbus.jose.jwt)
                 }
             }
             named("androidHostTest") {

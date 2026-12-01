@@ -683,6 +683,74 @@ public enum MetadataTrustType : Equatable, Sendable {
     case trustedIssuer
     case trustedDelegate
 }
+public struct MigrationCredentialProfile : Codable, Sendable {
+    public enum IssuerType : String, Codable, Sendable {
+        case PIDProvider
+        case QEAAProvider
+        case NonQEAAProvider
+        case PubEEAProvider
+    }
+    public let credentialType: String
+    public let issuerName: String
+    public let identifierScheme: String
+    public let identifier: String
+    public let issuerType: WalletSDK.MigrationCredentialProfile.IssuerType
+    public let supplyPointURL: URL
+    public let permitsValueTransfer: Bool
+    public init(authority: WalletSDK.CredentialReceiptAuthority, credentialType: String, issuerName: String, identifierScheme: String, identifier: String, issuerType: WalletSDK.MigrationCredentialProfile.IssuerType, supplyPointURL: URL, permitsValueTransfer: Bool = false)
+}
+public struct MigrationExportReview : Sendable {
+    public var items: [WalletSDK.MigrationItem] { get }
+    public var historyCount: Int { get }
+    public var historyStartsAfterUpgrade: Bool { get }
+    public func export(includingValuesFor ids: Set<String>, passphrase: String, to destination: URL) async throws
+}
+public struct MigrationImportReview : Sendable {
+    public var items: [WalletSDK.MigrationItem] { get }
+    public var historyCount: Int { get }
+    public func discard() async
+    public func restore(itemIDs: Set<String>, restoreHistory: Bool) async throws -> WalletSDK.MigrationRestore
+}
+public struct MigrationIssuerVisit : Sendable {
+    public let item: WalletSDK.MigrationItem
+    public func begin() async throws -> URL
+    public func reviewOffer(_ offer: WalletSDK.IssuanceRequest) async throws -> WalletSDK.IssuanceSession
+}
+public struct MigrationItem : Decodable, Identifiable, Sendable {
+    public enum Action : String, Decodable, Sendable {
+        case restoreFromFile
+        case requestFromIssuer
+        case unavailable
+    }
+    public let id: String
+    public let credentialType: String
+    public let issuer: String?
+    public let action: WalletSDK.MigrationItem.Action
+}
+public struct MigrationItemResult : Decodable, Sendable {
+    public enum Disposition : String, Decodable, Sendable {
+        case restored
+        case skipped
+        case conflict
+        case pending
+        case reissued
+    }
+    public let item: WalletSDK.MigrationItem
+    public let disposition: WalletSDK.MigrationItemResult.Disposition
+}
+public enum MigrationReissuanceStep : Sendable {
+    case visitIssuer(WalletSDK.MigrationIssuerVisit)
+    case reviewOffer(WalletSDK.IssuanceSession)
+    case resumeDeferred(WalletSDK.DeferredIssuanceID)
+    case awaitingIssuance(WalletSDK.IssuanceSessionID)
+    case unavailable(WalletSDK.MigrationItem)
+    case complete
+}
+public struct MigrationRestore : Identifiable, Sendable {
+    public let id: String
+    public let items: [WalletSDK.MigrationItemResult]
+    public func nextReissuance() async throws -> WalletSDK.MigrationReissuanceStep
+}
 public struct PartialPresentationRequest : Equatable, Sendable {
     public let clientID: String
     public let verifierMetadata: WalletSDK.VerifierMetadata?
@@ -1782,6 +1850,11 @@ public actor Wallet {
     public func submitStatusReviewedAnnexCPresentation(_ submission: WalletSDK.AnnexCSubmission, reviewedStatus: [String : String]) async throws -> WalletSDK.DigitalCredentialResponse
     public func submitAnnexCPresentation(_ submission: WalletSDK.AnnexCSubmission) async throws -> WalletSDK.DigitalCredentialResponse
 }
+extension Wallet {
+    public func reviewMigrationExport() async throws -> WalletSDK.MigrationExportReview
+    public func previewMigrationImport(from source: URL, passphrase: String) async throws -> WalletSDK.MigrationImportReview
+    public func pendingMigrationRestores() async throws -> [WalletSDK.MigrationRestore]
+}
 public struct WalletAttestationConfiguration : Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public var description: String { get }
     public var debugDescription: String { get }
@@ -1817,8 +1890,9 @@ public struct WalletConfiguration : Sendable {
         public var walletProvider: WalletSDK.WalletProviderConfiguration?
         public var metadataTrustResolver: (any WalletSDK.IssuerMetadataTrustResolver)?
         public var receiptAuthorities: [WalletSDK.CredentialReceiptAuthority]?
+        public var migrationProfiles: [WalletSDK.MigrationCredentialProfile]
         public var keyAttestationProvider: (any WalletSDK.KeyAttestationProviderResolver)?
-        public init(attestation: WalletSDK.WalletAttestationConfiguration? = nil, walletProvider: WalletSDK.WalletProviderConfiguration? = nil, metadataTrustResolver: (any WalletSDK.IssuerMetadataTrustResolver)? = nil, receiptAuthorities: [WalletSDK.CredentialReceiptAuthority]? = nil, keyAttestationProvider: (any WalletSDK.KeyAttestationProviderResolver)? = nil)
+        public init(attestation: WalletSDK.WalletAttestationConfiguration? = nil, walletProvider: WalletSDK.WalletProviderConfiguration? = nil, metadataTrustResolver: (any WalletSDK.IssuerMetadataTrustResolver)? = nil, receiptAuthorities: [WalletSDK.CredentialReceiptAuthority]? = nil, migrationProfiles: [WalletSDK.MigrationCredentialProfile] = [], keyAttestationProvider: (any WalletSDK.KeyAttestationProviderResolver)? = nil)
     }
     public struct Presentation : Sendable, Equatable {
         public let verifierTrust: WalletSDK.WalletClientIDTrustConfiguration

@@ -95,6 +95,8 @@ public struct WalletConfiguration: Sendable {
         public var metadataTrustResolver: (any IssuerMetadataTrustResolver)?
         /// Optional receipt authorities. An empty configured list denies all credential receipts.
         public var receiptAuthorities: [CredentialReceiptAuthority]?
+        /// Issuer-provisioned credential types, service addresses and transfer permissions.
+        public var migrationProfiles: [MigrationCredentialProfile]
 
         /// Runtime attester for issuers requiring holder-key attestation. Supply it again when reopening the wallet.
         public var keyAttestationProvider: (any KeyAttestationProviderResolver)?
@@ -105,18 +107,21 @@ public struct WalletConfiguration: Sendable {
         ///   - walletProvider: Enterprise service supplying wallet-instance or holder-key attestations.
         ///   - metadataTrustResolver: Verifier for signed Credential Issuer Metadata. The wallet requests signed metadata only when configured.
         ///   - receiptAuthorities: Independently provisioned issuer verification keys. Nil uses ordinary receipt.
+        ///   - migrationProfiles: Trusted issuer identities, service locations and value-transfer permissions for migration.
         ///   - keyAttestationProvider: Runtime attester for issuers requiring holder-key attestation. Supply it again when reopening the wallet.
         public init(
             attestation: WalletAttestationConfiguration? = nil,
             walletProvider: WalletProviderConfiguration? = nil,
             metadataTrustResolver: (any IssuerMetadataTrustResolver)? = nil,
             receiptAuthorities: [CredentialReceiptAuthority]? = nil,
+            migrationProfiles: [MigrationCredentialProfile] = [],
             keyAttestationProvider: (any KeyAttestationProviderResolver)? = nil
         ) {
             self.attestation = attestation
             self.walletProvider = walletProvider
             self.metadataTrustResolver = metadataTrustResolver
             self.receiptAuthorities = receiptAuthorities
+            self.migrationProfiles = migrationProfiles
             self.keyAttestationProvider = keyAttestationProvider
         }
     }

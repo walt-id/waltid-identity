@@ -23,7 +23,7 @@ import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKeyProvider
 import id.walt.wallet2.persistence.keys.PlatformManagedKeyProvider
 import id.walt.wallet2.persistence.keys.WalletKeyCreationRequest
 import id.walt.wallet2.persistence.keys.WalletKeyRequirements
-import id.walt.wallet2.persistence.stores.SqlDelightCredentialStore
+import id.walt.wallet2.mobile.migration.WalletMigration
 import id.walt.wallet2.persistence.stores.SqlDelightDidStore
 import id.walt.wallet2.persistence.stores.SqlDelightIssuanceSessionStore
 import id.walt.wallet2.persistence.stores.SqlDelightKeyStore
@@ -89,7 +89,7 @@ internal suspend fun openEncryptedSqlDelightWallet(
                     deleteDatabase(databaseName)
                     databaseKeyProvider.deleteKey(config.walletId, databaseName)
                 },
-            )
+            ).also { it.recoverMigration() }
         } catch (failure: Throwable) {
             try { driver.close() } catch (closeFailure: Throwable) { failure.addSuppressed(closeFailure) }
             throw failure
@@ -121,7 +121,7 @@ internal fun openSqlDelightWallet(
     val queries = db.walletPersistenceQueries
     val managedStatus = config.persistence.databaseKeySource == DatabaseKeySource.Managed && config.persistence.credentialStore == null
     val keyStore = SqlDelightKeyStore(keyProvider, queries, config.walletId)
-    val credentialStore = config.persistence.credentialStore ?: SqlDelightCredentialStore(queries)
+    val migration = WalletMigration(queries, config.persistence.credentialStore, config.issuance.migrationProfiles, config.issuance.receiptTrust)
     val didStore = config.persistence.didStore?.let { delegate ->
         object : WalletDidStore by delegate {
             override suspend fun getDefaultDid(): String? =
@@ -144,7 +144,8 @@ internal fun openSqlDelightWallet(
         statusMaintenance = StatusMaintenanceEnrollmentStore(config.walletId, queries) {
             if (managedStatus) maintenanceLocation() else null
         },
-        credentialStore = credentialStore,
+        credentialStore = migration.credentials,
+        migrationStore = migration,
         issuanceSessionStore = issuanceSessionStore,
         runKeyUseAuthorizationPreflight = { keyType, policy ->
             keyStore.preflight(

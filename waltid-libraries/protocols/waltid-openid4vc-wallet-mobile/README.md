@@ -40,6 +40,7 @@ session and its lifecycle. Import feature types from these packages under `id.wa
 | [identity](src/commonMain/kotlin/id/walt/wallet2/mobile/identity) | Signing identities, key authorization, custody and recovery |
 | [credentials](src/commonMain/kotlin/id/walt/wallet2/mobile/credentials) | Stored credentials, status reads and background checks |
 | [persistence](src/commonMain/kotlin/id/walt/wallet2/mobile/persistence) | Database key ownership and credential and DID store overrides |
+| [migration](src/commonMain/kotlin/id/walt/wallet2/mobile/migration) | Encrypted export, authenticated import review and selected issuer requests |
 | [issuance](src/commonMain/kotlin/id/walt/wallet2/mobile/issuance) | Offers, holder bindings, accepted credentials and attestation settings |
 | [presentation](src/commonMain/kotlin/id/walt/wallet2/mobile/presentation) | Verifier requests, disclosure choices, consent and response delivery |
 | [proximity](src/commonMain/kotlin/id/walt/wallet2/mobile/proximity) | Nearby transport, approval and session state |

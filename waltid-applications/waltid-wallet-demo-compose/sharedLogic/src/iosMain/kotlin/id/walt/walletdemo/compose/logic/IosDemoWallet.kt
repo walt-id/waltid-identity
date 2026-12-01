@@ -30,11 +30,11 @@ fun createIosDemoWallet(
     crossProcessAccess: WalletAppGroupAccess,
     nfcHostPlatformAdapter: NfcHostPlatformAdapter,
     onDigitalCredentialRegistryChanged: suspend () -> Unit,
-): ProximityDemoWallet {
+): MobileDemoWallet {
 
     val defaults = platform.Foundation.NSUserDefaults.standardUserDefaults
     val key = "wallet.browser-issuance.${config.walletId}"
-    return LazyProximityDemoWallet(
+    return LazyMobileDemoWallet(
         readAuthorization = { defaults.stringForKey(key) },
         writeAuthorization = { value -> if (value == null) defaults.removeObjectForKey(key) else defaults.setObject(value, key) },
     ) {
@@ -57,6 +57,7 @@ fun createIosDemoWallet(
                         platform = id.walt.crypto2.keys.PlatformKeyConfiguration.IosKeychain(accessGroup = crossProcessAccess.keychainAccessGroup),
                     ),
                     issuance = IssuanceConfiguration(
+                        migrationProfiles = config.migrationProfiles(),
                         attestation = config.toWalletAttestationConfig(),
                         walletProvider = config.toWalletProviderConfig(),
                         keyAttestationProviderResolver = DemoKeyAttestationProviders(),

@@ -147,9 +147,22 @@ class WalletIssuanceSessionService(
     suspend fun reviewBatch(sessionId: String): WalletIssuanceBatchSession? = reviewOffer(sessionId)?.session
 
     /** Reopens the offer and evaluates client identification using this wallet's configured authentication. */
-    suspend fun reviewOffer(sessionId: String): WalletIssuanceOfferReview? {
-        val active = loadActive(sessionId) ?: return null
-        return mutex.withLock { active.takeIf { sessions[sessionId] === it && it.state == SessionState.AWAITING_ACCEPTANCE }?.toOfferReview(attestationAssembler != null) }
+    suspend fun reviewOffer(sessionId: String): WalletIssuanceOfferReview? =
+        (offerState(sessionId) as? IssuanceOfferState.AwaitingConsent)?.review
+
+    /** Distinguishes an ended session from a callback or a grant another runtime still owns. */
+    suspend fun offerState(sessionId: String): IssuanceOfferState {
+        val active = try {
+            loadActive(sessionId) ?: return IssuanceOfferState.Ended
+        } catch (failure: IssuanceStageException) {
+            if (failure.code == WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN) return IssuanceOfferState.InProgress
+            throw failure
+        }
+        return mutex.withLock {
+            if (sessions[sessionId] === active && active.state == SessionState.AWAITING_ACCEPTANCE)
+                IssuanceOfferState.AwaitingConsent(active.toOfferReview(attestationAssembler != null))
+            else IssuanceOfferState.InProgress
+        }
     }
 
     private suspend fun startSession(
@@ -521,11 +534,14 @@ class WalletIssuanceSessionService(
     }
 
     /** Lists retained work after cancellation, partial failure or process recreation without polling. */
-    suspend fun listIssuanceContinuations(): List<WalletIssuanceContinuation> {
+    suspend fun listIssuanceContinuations(): List<WalletIssuanceContinuation> = listIssuanceContinuations(null)
+
+    /** Returns pending continuations belonging to the supplied issuance session without polling the issuer. */
+    suspend fun listIssuanceContinuations(sessionId: String?): List<WalletIssuanceContinuation> {
         val results = linkedMapOf<String, WalletIssuanceContinuation>()
         val persistedRecords = sessionStore?.list().orEmpty().associateBy { it.id }
         persistedRecords.values
-            .filter { it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL }
+            .filter { it.kind == WalletIssuanceSessionRecordKind.DEFERRED_CREDENTIAL && (sessionId == null || it.sessionId == sessionId) }
             .forEach { record ->
                 val persisted = json.decodePersistedDeferred(record)
                 require(record.id == deferredRecordId(persisted.public.id) && record.sessionId == persisted.sessionId) {
@@ -543,8 +559,8 @@ class WalletIssuanceSessionService(
         // Unsaved progress remains valid only while its durable predecessor is still current.
         mutex.withLock {
             deferred.values.filter { record ->
-                sessionStore == null || !record.persistable ||
-                    persistedRecords[deferredRecordId(record.public.id)] == record.persistedSnapshot
+                (sessionId == null || record.sessionId == sessionId) && (sessionStore == null || !record.persistable ||
+                    persistedRecords[deferredRecordId(record.public.id)] == record.persistedSnapshot)
             }.forEach { record ->
                 results[record.public.id] = record.public.withPresentation(
                     remote = record.content is DeferredContent.Remote,
@@ -704,7 +720,8 @@ class WalletIssuanceSessionService(
                     val value = it.credential
                     if (value is JsonPrimitive) value.content else value.toString()
                 }, bindings, request.label, request.metadata, configured?.proofRequired ?: false,
-                    expectedConfiguration = configured?.configuration, typeMetadataHttpClient = httpClient, credentialIssuer = request.credentialIssuer)
+                    expectedConfiguration = configured?.configuration, typeMetadataHttpClient = httpClient, credentialIssuer = request.credentialIssuer,
+                    issuanceSessionId = record.sessionId)
                 record = record.copy(
                     content = DeferredContent.Received(prepared),
                     claimed = false,
