@@ -166,11 +166,23 @@ jobs:
         run: |
           set -euo pipefail
           : "${RUN_URL:?Dispatch did not return a run URL}"
+          # GitHub can return a run ID before the run is visible to the status API.
+          visibility_retries=3
           while true; do
-            result="$(gh api "$RUN_URL" --jq '[.status, .conclusion // ""] | join("/")')"
+            sleep 30
+            if ! result="$(gh api "$RUN_URL" --jq '[.status, .conclusion // ""] | join("/")' 2>&1)"; then
+              if [[ "$result" == *"(HTTP 404)"* && $visibility_retries -gt 0 ]]; then
+                visibility_retries=$((visibility_retries - 1))
+                echo "Waiting for GitHub to make $RUN_URL visible."
+                continue
+              fi
+              echo "$result" >&2
+              exit 1
+            fi
+            visibility_retries=0
             case "$result" in
               completed/success) exit 0 ;;
-              queued/|in_progress/|pending/|requested/|waiting/) sleep 30 ;;
+              queued/|in_progress/|pending/|requested/|waiting/) continue ;;
               *) echo "::error::Dispatched workflow at $RUN_URL returned '$result'."; exit 1 ;;
             esac
           done
