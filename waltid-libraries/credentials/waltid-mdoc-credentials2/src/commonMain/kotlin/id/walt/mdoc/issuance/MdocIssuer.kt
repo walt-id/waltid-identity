@@ -173,6 +173,9 @@ object MdocIssuer {
         require(nonEmptyNamespaceItems.isNotEmpty()) {
             "Cannot issue mdoc: at least one issuer-signed item is required"
         }
+        require(docType != MdlAge.DOC_TYPE || issuerCertificate.isNotEmpty()) {
+            "Cannot issue ISO mDL: a document signer certificate is required"
+        }
 
         val valueDigests = nonEmptyNamespaceItems.mapValues { (namespace, issuerSignedItems) ->
             ValueDigestList(issuerSignedItems.map { issuerSignedItem ->

@@ -18,6 +18,7 @@ import id.walt.crypto2.keys.KeySpec
 import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.mdoc.issuance.MdlAge
 import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.mdoc.objects.document.Document
 import id.walt.mdoc.objects.document.IssuerSigned
@@ -74,15 +75,25 @@ class IssuerAuthenticationMsoSignedTimeTest {
         }
     }
 
+    @Test
+    fun `direct ISO mDL issuance requires a document signer certificate`() = runTest {
+        val error = assertFailsWith<IllegalArgumentException> { issueAt(notBefore, includeCertificate = false) }
+        assertEquals("Cannot issue ISO mDL: a document signer certificate is required", error.message)
+    }
+
     private suspend fun verifyAt(signedAt: Instant) {
         val issued = issueAt(signedAt, forVerification = true)
         verifyIssuerAuthentication(
-            document = Document(docType = "org.example.mdoc", issuerSigned = issued),
+            document = Document(docType = MdlAge.DOC_TYPE, issuerSigned = issued),
             validateCertificateConstraints = false,
         )
     }
 
-    private suspend fun issueAt(signedAt: Instant, forVerification: Boolean = false): IssuerSigned {
+    private suspend fun issueAt(
+        signedAt: Instant,
+        forVerification: Boolean = false,
+        includeCertificate: Boolean = true,
+    ): IssuerSigned {
         val issuerKey = runtime.generateSoftwareKey(
             GenerateSoftwareKeyRequest(
                 id = KeyId("issuer-auth-$signedAt"),
@@ -112,11 +123,11 @@ class IssuerAuthenticationMsoSignedTimeTest {
         val issued = MdocIssuer.issueUniversal(
             issuerKey = issuerKey,
             signatureAlgorithm = Cose.Algorithm.ES256,
-            issuerCertificate = listOf(issuingLeaf),
+            issuerCertificate = if (includeCertificate) listOf(issuingLeaf) else emptyList(),
             holderKey = holderCoseKey,
-            docType = "org.example.mdoc",
+            docType = MdlAge.DOC_TYPE,
             data = MdocIssuer.MdocUniversalIssuanceData(
-                mapOf("org.example" to JsonObject(mapOf("given_name" to JsonPrimitive("Jane"))))
+                mapOf(MdlAge.NAMESPACE to JsonObject(mapOf("given_name" to JsonPrimitive("Jane"))))
             ),
             signedAt = signedAt,
             validFrom = signedAt,

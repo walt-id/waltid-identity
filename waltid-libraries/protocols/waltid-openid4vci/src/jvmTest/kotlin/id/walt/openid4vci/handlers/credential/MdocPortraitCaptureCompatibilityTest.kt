@@ -1,9 +1,15 @@
 package id.walt.openid4vci.handlers.credential
 
+import id.walt.certificate.x509.X509Certificate
+import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.cose.CoseCertificate
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.verify
 import id.walt.crypto.utils.Base64Utils.base64UrlDecode
 import id.walt.crypto2.CryptoRuntime
+import id.walt.crypto2.algorithms.DigestAlgorithm
+import id.walt.crypto2.algorithms.EcdsaSignatureEncoding
+import id.walt.crypto2.algorithms.SignatureAlgorithm
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
@@ -20,6 +26,8 @@ import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.*
 import kotlin.test.*
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
 
 @OptIn(ExperimentalSerializationApi::class)
 class MdocPortraitCaptureCompatibilityTest {
@@ -120,9 +128,19 @@ class MdocPortraitCaptureCompatibilityTest {
         ))
         val issuer = key("portrait-issuer")
         val holder = key("portrait-holder")
+        val signedAt = Instant.parse("2026-09-01T12:00:00Z")
+        val certificate = X509CertificateUtil.createSelfSignedCertificate(
+            issuer,
+            SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER),
+        ) {
+            subjectDn = "CN=Portrait Issuer Test"
+            validity = X509Certificate.Validity(signedAt - 1.days, signedAt + 1.days)
+        }
         val credential = MdocCredentialSigner.generateMdocCredential(
             credentialData = data, issuerKey = issuer, signatureAlgorithm = -7,
-            issuerCertificate = emptyList(),
+            issuerCertificate = listOf(CoseCertificate(certificate.encodedDer.toByteArray())),
+            signedAt = signedAt,
+            validUntil = signedAt + 1.days,
             docType = docType,
             mDocNameSpacesDataMappingConfig = mapping,
             valueMappingFunction = { type, fieldNamespace, element, value ->
