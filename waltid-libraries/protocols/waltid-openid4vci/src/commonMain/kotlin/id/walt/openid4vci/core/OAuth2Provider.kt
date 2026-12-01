@@ -86,6 +86,13 @@ interface OAuth2Provider {
         headers: Map<String, List<String>>,
     ): AuthorizationRequestResult
 
+    /** [parEndpointUri] comes from trusted issuer configuration. */
+    suspend fun createPushedAuthorizationRequest(
+        parameters: Map<String, List<String>>,
+        headers: Map<String, List<String>>,
+        parEndpointUri: String?,
+    ): AuthorizationRequestResult = createPushedAuthorizationRequest(parameters, headers)
+
     suspend fun createPushedAuthorizationResponse(
         authorizationRequest: AuthorizationRequest,
         clientAuthentication: Map<String, String> = emptyMap(),

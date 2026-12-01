@@ -79,6 +79,11 @@ class AuthorizationCodeAuthorizationEndpoint(
             is PkceAuthorizationResult.Failure -> return AuthorizationResponseResult.Failure(result.error)
         }
 
+        val dpopBinding = authorizationRequest.dpopBinding
+            ?: return AuthorizationResponseResult.Failure(
+                OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Restart authorization to establish DPoP binding state"),
+            )
+
         val (code, _) = generateAndSaveUnique {
             DefaultAuthorizationCodeRecord(
                 code = it,
@@ -89,6 +94,7 @@ class AuthorizationCodeAuthorizationEndpoint(
                 session = session.copy().withSubject(subject).withExpiresAt(TokenType.AUTHORIZATION_CODE, expiresAt),
                 expiresAt = expiresAt,
                 pkceBinding = pkceBinding,
+                dpopBinding = dpopBinding,
             )
         }
 
