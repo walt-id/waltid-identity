@@ -931,6 +931,7 @@ internal class WalletVisualScenarios(
                 }
             } else WalletDemoProximityScreen(state, fixtures.details,
                 WalletDemoProximityHostActionExecutor { ProximityHostActionResult.Completed },
+                credentialSummaries = listOf(fixtures.credential.copy(content = CredentialContent.Inventory("{}"))),
                 onSelectCredential = { _, _ -> }, onToggleElement = { _, _ -> }, onContinueAfterResponseChange = {},
                 onApprove = { _, _ -> }, onDecline = {}, onRetry = {}, onRemediate = { _, _ -> },
                 onCancel = {}, onDismiss = {}, onRestart = {}, headerOwnsClose = true)

@@ -244,7 +244,7 @@ struct PresentView: View {
             headerOwnsClose: true,
             onConnectionOptions: proximityPresentation.showsConnectionOptions
                 ? { showingConnectionOptions = true } : nil,
-            credentialDetailsByID: credentialDetailsByID)
+            credentialSummaries: viewModel.credentials, credentialDetailsByID: credentialDetailsByID)
             .id(proximityPresentation.review?.reviewID)
             .disabled(proximityPresentation.closing || !proximityPresentation.active)
             .allowsHitTesting(proximityPresentation.active && !proximityPresentation.closing)

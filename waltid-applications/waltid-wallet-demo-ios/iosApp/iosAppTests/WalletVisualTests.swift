@@ -825,7 +825,7 @@ final class WalletVisualTests: XCTestCase {
         let details = CredentialDisplayNormalizer.details(for: try WalletVisualFixtures().nearbyCredential())
         let screen = NavigationView {
             ProximityPresentationView(viewModel: model.proximityPresentation, approvalMode: .constant(.askEachTime),
-                headerOwnsClose: true,
+                headerOwnsClose: true, credentialSummaries: model.credentials,
                 credentialDetailsByID: [details.id: details])
                 .navigationTitle("Share nearby").navigationBarTitleDisplayMode(.inline)
                 .toolbar {

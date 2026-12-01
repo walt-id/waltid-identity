@@ -29,6 +29,7 @@ import id.walt.wallet2.mobile.ProximityReviewReason
 import id.walt.wallet2.mobile.ProximityState
 import id.walt.wallet2.mobile.legalActions
 import id.walt.walletdemo.compose.logic.toCardDisplayData
+import id.walt.walletdemo.compose.logic.WalletDemoCredential
 import id.walt.walletdemo.compose.logic.CredentialDetails
 import id.walt.walletdemo.compose.logic.WalletDemoProximityApprovalMode
 import id.walt.walletdemo.compose.logic.WalletDemoProximityHostActionExecutor
@@ -72,6 +73,7 @@ internal fun WalletDemoProximityScreen(
     onApprovalModeChange: (WalletDemoProximityApprovalMode) -> Unit = {},
     onReviewRecentRequest: () -> Unit = {},
     onConnectionOptions: (() -> Unit)? = null,
+    credentialSummaries: List<WalletDemoCredential> = emptyList(),
     headerOwnsClose: Boolean = false,
     fillViewport: Boolean = !LocalWalletSheet.current,
 ) {
@@ -107,6 +109,7 @@ internal fun WalletDemoProximityScreen(
                 state = state,
                 review = review,
                 credentialDetailsById = credentialDetailsById.orEmpty(),
+                credentialSummaries = credentialSummaries,
                 selectedDetailsUnavailable = credentialDetailsById != null &&
                     state.selections.any { it.credentialId !in credentialDetailsById },
                 onSelectCredential = onSelectCredential,
@@ -219,6 +222,7 @@ private fun WalletDemoProximityReview(
     state: WalletDemoProximityUiState,
     review: ProximityReview,
     credentialDetailsById: Map<String, CredentialDetails>,
+    credentialSummaries: List<WalletDemoCredential>,
     selectedDetailsUnavailable: Boolean,
     onSelectCredential: (Int, String) -> Unit,
     onToggleElement: (Int, ProximityElementReference) -> Unit,
@@ -290,6 +294,7 @@ private fun WalletDemoProximityReview(
         ProximityReviewContent(
             review = review,
             selections = state.selections,
+            credentialSummaries = credentialSummaries,
             credentialDetailsById = credentialDetailsById,
             continueAfterResponse = state.continueAfterResponse,
             onSelectCredential = onSelectCredential,

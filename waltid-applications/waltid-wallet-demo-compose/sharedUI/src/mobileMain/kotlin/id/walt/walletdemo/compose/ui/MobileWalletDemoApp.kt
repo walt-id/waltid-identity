@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import id.walt.walletdemo.compose.logic.CredentialDetails
 import id.walt.walletdemo.compose.logic.DemoReaderTrustSettingsController
+import id.walt.walletdemo.compose.logic.WalletSessionState
 import id.walt.walletdemo.compose.logic.WalletAuthState
 import id.walt.walletdemo.compose.logic.WalletDemoController
 import id.walt.walletdemo.compose.logic.WalletDemoProximityController
@@ -185,6 +186,7 @@ fun MobileWalletDemoApp(
                                             headerOwnsClose = true,
                                             state = proximity.copy(approvalMode = walletState.proximityApprovalMode),
                                             credentialDetailsById = credentialDetailsById,
+                                            credentialSummaries = (walletState.session as? WalletSessionState.Ready)?.credentials.orEmpty(),
                                             hostActions = hostActions.executor,
                                             hostActionForDisplay = hostActions::displayedAction,
                                             onSelectCredential = proximityController::selectCredential,
