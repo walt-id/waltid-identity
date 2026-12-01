@@ -1,5 +1,6 @@
 package id.walt.policies2.vc.policies
 
+import kotlinx.coroutines.CancellationException
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateTrustStore
 import id.walt.certificate.x509.X509CertificateUtil
@@ -103,6 +104,8 @@ data class VicalPolicy(
             } else {
                 Result.failure(Exception("Certificate Chain validation failed"))
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             return Result.failure(e)
         }
@@ -120,7 +123,7 @@ data class VicalPolicy(
      * Resolves the raw VICAL CBOR bytes from either the inline Base64 [vical] string
      * or by fetching [vicalUrl] over HTTP(S).
      */
-    private suspend fun resolveVicalBytes(): ByteArray {
+    suspend fun resolveVicalBytes(): ByteArray {
         return if (vicalUrl != null) {
             log.debug { "Fetching VICAL from URL: $vicalUrl" }
             fetchVicalFromUrl(vicalUrl)
