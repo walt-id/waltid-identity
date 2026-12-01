@@ -85,6 +85,8 @@ data class OAuth2ProviderConfig(
     val attestationStatusResolver: AttestationStatusResolver? = null,
 
     val notificationRequestValidator: NotificationRequestValidator = DefaultNotificationRequestValidator(),
+    /** Token endpoint proof policy for the issuer serving this request. */
+    val requireDpop: suspend () -> Boolean = { false },
 )
 
 data class PushedAuthorizationConfig(

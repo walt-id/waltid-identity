@@ -477,7 +477,7 @@ class DefaultOAuth2Provider(
         if (proof != null) {
             return AccessTokenRequestResult.Success(result.request.withDpopJwkThumbprint(proof.jwkThumbprint))
         }
-        return result
+        return if (config.requireDpop()) invalidDPoPTokenRequest("DPoP proof is required") else result
     }
 
     private suspend fun verifyOptionalDPoPProof(
