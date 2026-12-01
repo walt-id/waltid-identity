@@ -23,6 +23,8 @@ import id.walt.issuer2.service.openid4vci.MetadataService
 import id.walt.issuer2.service.openid4vci.OpenId4VciProtocolService
 import id.walt.issuer2.testsupport.createIssuer2ClientAttestationTestMaterial
 import id.walt.issuer2.testsupport.generateIssuer2WalletInstanceKey
+import id.walt.issuer2.web.plugins.DEFAULT_PAR_REQUESTS_PER_MINUTE
+import id.walt.issuer2.web.plugins.configureIssuer2ParRateLimiting
 import id.walt.issuer2.web.plugins.configureMonitoring
 import id.walt.ktornotifications.core.KtorSessionUpdate
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders
@@ -356,6 +358,16 @@ class Issuer2PARRouteTest {
     }
 
     @Test
+    fun `par route enforces its request budget`() = testParApplication(parRequestsPerMinute = 1) { client ->
+        val accepted = client.post("/openid4vci/par") { setBody(validParForm()) }
+        assertEquals(HttpStatusCode.Created, accepted.status)
+
+        val limited = client.post("/openid4vci/par") { setBody(validParForm()) }
+        assertEquals(HttpStatusCode.TooManyRequests, limited.status)
+        assertNotNull(limited.headers[HttpHeaders.RetryAfter])
+    }
+
+    @Test
     fun `nonce route returns a signed no-store nonce`() = testApplication {
         val serviceConfig = Issuer2ServiceConfig(baseUrl = "http://localhost")
         application {
@@ -499,18 +511,21 @@ class Issuer2PARRouteTest {
         serviceConfig: Issuer2ServiceConfig = Issuer2ServiceConfig(baseUrl = "http://localhost"),
         issuanceSessionRepository: IssuanceSessionRepository = NoopIssuanceSessionRepository,
         parRepository: PARRepository = InMemoryPARRepository(),
+        parRequestsPerMinute: Int = DEFAULT_PAR_REQUESTS_PER_MINUTE,
         test: suspend ApplicationTestBuilder.(HttpClient) -> Unit,
     ) = testApplication {
-        test(createParTestClient(serviceConfig, issuanceSessionRepository, parRepository))
+        test(createParTestClient(serviceConfig, issuanceSessionRepository, parRepository, parRequestsPerMinute))
     }
 
     private fun ApplicationTestBuilder.createParTestClient(
         serviceConfig: Issuer2ServiceConfig = Issuer2ServiceConfig(baseUrl = "http://localhost"),
         issuanceSessionRepository: IssuanceSessionRepository = NoopIssuanceSessionRepository,
         parRepository: PARRepository = InMemoryPARRepository(),
+        parRequestsPerMinute: Int = DEFAULT_PAR_REQUESTS_PER_MINUTE,
     ): HttpClient {
         application {
             configureMonitoring()
+            configureIssuer2ParRateLimiting(parRequestsPerMinute)
             install(ServerContentNegotiation) { json(json) }
             install(Authentication) { bearer("auth-oauth") {} }
             routing {

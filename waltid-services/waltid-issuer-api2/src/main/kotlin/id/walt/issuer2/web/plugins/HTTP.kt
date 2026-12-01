@@ -6,6 +6,22 @@ import io.ktor.server.application.*
 import io.ktor.server.plugins.compression.*
 import io.ktor.server.plugins.cors.routing.*
 import io.ktor.server.plugins.forwardedheaders.*
+import io.ktor.server.plugins.ratelimit.RateLimit
+import io.ktor.server.plugins.ratelimit.RateLimitName
+import kotlin.time.Duration.Companion.minutes
+
+internal val Issuer2ParRateLimit = RateLimitName("issuer2-par-endpoint")
+internal const val DEFAULT_PAR_REQUESTS_PER_MINUTE = 6_000
+
+internal fun Application.configureIssuer2ParRateLimiting(requestsPerMinute: Int = DEFAULT_PAR_REQUESTS_PER_MINUTE) {
+    if (pluginOrNull(RateLimit) != null) return
+    install(RateLimit) {
+        register(Issuer2ParRateLimit) {
+            requestKey { call -> call.request.local.remoteHost }
+            rateLimiter(limit = requestsPerMinute, refillPeriod = 1.minutes)
+        }
+    }
+}
 
 fun Application.configureHTTP() {
     install(Compression)

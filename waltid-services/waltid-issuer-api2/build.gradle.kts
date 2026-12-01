@@ -21,6 +21,7 @@ dependencies {
     implementation(identityLibs.ktor.server.double.receive)
     implementation(identityLibs.ktor.server.host.common)
     implementation(identityLibs.ktor.server.status.pages)
+    implementation(identityLibs.ktor.server.rate.limit)
     implementation(identityLibs.ktor.server.compression)
     implementation(identityLibs.ktor.server.cors)
     implementation(identityLibs.ktor.server.forwarded.header)
