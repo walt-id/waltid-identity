@@ -197,6 +197,9 @@ object OpenId4VciRoutesDocs {
                     }
                 }
             }
+            HttpStatusCode.TooManyRequests to {
+                description = "PAR rate limit exceeded for this connection peer"
+            }
             HttpStatusCode.InternalServerError to {
                 description = "PAR processing failed"
                 body<OAuthError>()
@@ -249,7 +252,11 @@ object OpenId4VciRoutesDocs {
                 body<JsonObject>()
             }
             HttpStatusCode.BadRequest to {
-                description = "Invalid token request, or use_attestation_challenge with OAuth-Client-Attestation-Challenge header"
+                description = "Invalid token request. For use_attestation_challenge, retry with a newly signed attestation PoP containing " +
+                        "the challenge from the OAuth-Client-Attestation-Challenge response header. An invalid DPoP proof, or a missing " +
+                        "proof with requireDpop=true, fails before grant consumption. A valid proof from the wrong key for a bound " +
+                        "authorization code consumes the code. A missing proof for a bound code with requireDpop=false also consumes " +
+                        "it. Start authorization again after either case."
                 header<String>(ClientAttestationHeaders.CLIENT_ATTESTATION_CHALLENGE) {
                     description = "Fresh challenge for a retry with a newly signed attestation PoP"
                 }
