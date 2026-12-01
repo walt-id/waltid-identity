@@ -58,6 +58,7 @@ class Issuer2ServiceConfigTest {
 
         assertNull(config.clientAuthenticationConfig)
         assertFalse(config.requirePkce)
+        assertFalse(config.requireDpop)
         assertNull(config.signedMetadata)
         assertNull(config.clientAttestationConfig())
         assertEquals(false, config.supportsPreAuthAnonymous())
@@ -70,6 +71,18 @@ class Issuer2ServiceConfigTest {
             clearIssuer2TestEnvironment()
             val config = loadServiceConfig("baseUrl = \"http://localhost\"\nrequirePkce = $required")
             assertEquals(required, config.requirePkce)
+        }
+    }
+
+    @Test
+    fun `service config decodes explicit DPoP enforcement`() {
+        for (required in listOf(false, true)) {
+            clearIssuer2TestEnvironment()
+            val config = loadServiceConfig("""
+                baseUrl = "http://localhost"
+                requireDpop = $required
+            """.trimIndent())
+            assertEquals(required, config.requireDpop)
         }
     }
 

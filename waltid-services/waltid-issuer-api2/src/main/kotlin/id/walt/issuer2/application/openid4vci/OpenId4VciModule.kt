@@ -211,6 +211,7 @@ data class OpenId4VciModule(
                     accessTokenIssuer = accessTokenIssuer,
                     accessTokenVerifier = accessTokenVerifier,
                     dpopProofVerifier = DefaultDPoPProofVerifier(),
+                    requireDpop = { config.requireDpop },
 
                     refreshTokenIssuer = refreshTokenIssuer,
                     refreshTokenVerifier = refreshTokenVerifier,
