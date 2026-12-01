@@ -192,6 +192,16 @@ Settings → Signing key shows the storage policy, observed key protection, key 
 
 The web demo uses account sign-in instead of a local PIN. Its Settings root retains Technical details, Sign out, and Reset wallet; device-only signing and sharing controls are hidden.
 
+## Wallet Provider setup
+
+After PIN confirmation, the fourth row of **Set up your wallet** offers **No Wallet Provider**, the deployment preset when configured, and **Add a Wallet Provider**. To add a provider, enter its display name, API origin, and `organization.tenant.service` path. Creating or restoring the signing key saves that choice per wallet and restores it for issuance links and Android Credential Manager. Resetting the wallet clears the choice and its session. Existing wallets without a saved choice keep the previous default.
+
+The SDK uses the provider only when attestation is needed and uses the wallet-unit ID returned by activation. An issuer’s attestation requirement still applies when the provider is unavailable or rejects the session.
+
+Deployments can offer a preset through the Android Gradle properties `walletProvider.displayName`, `walletProvider.baseUrl` and `walletProvider.servicePath`, or the iOS settings `WALLET_PROVIDER_DISPLAY_NAME`, `WALLET_PROVIDER_BASE_URL` and `WALLET_PROVIDER_SERVICE_PATH`. Use a provisioned provider's HTTPS origin. Local debug fixtures can use loopback HTTP.
+
+If the provider requires authentication, enter a short-lived bearer session token issued by the deployment during setup or in **Settings → Wallet Provider**. Android stores it encrypted with an Android Keystore key outside backups. iOS uses device-only Keychain storage. The next provider request uses the replacement session. The app scopes saved sessions to the wallet and provider route.
+
 ## Automatic test key attestations
 
 The Compose Android and iOS demos automatically select ITB/EUDI test key attestation when

@@ -164,11 +164,19 @@ public expect class MobileWalletFactory {
         clientIdTrustConfiguration: ClientIdTrustConfiguration,
     ): MobileWallet
 
+    /** Selects a provider once, when issuance first needs its configuration. The source must be ready before issuance. */
+    public suspend fun create(
+        config: MobileWalletConfig,
+        clientIdTrustConfiguration: ClientIdTrustConfiguration,
+        walletProviderSource: () -> WalletProviderConnection?,
+    ): MobileWallet
+
 }
 
 internal suspend fun createEncryptedSqlDelightMobileWallet(
     config: MobileWalletConfig,
     clientIdTrustConfiguration: ClientIdTrustConfiguration,
+    walletProviderSource: (() -> WalletProviderConnection?)? = null,
     managedDatabaseKeyProvider: DatabaseEncryptionKeyProvider,
     platformKeyProvider: PlatformManagedKeyProvider,
     proximityTransportFactory: BleProximityTransportFactory,
@@ -184,6 +192,7 @@ internal suspend fun createEncryptedSqlDelightMobileWallet(
     maintenanceLocation: (databaseName: String) -> String? = { null },
     registrationProjection: MobileWalletRegistryProjection = MobileWalletRegistryProjection.Full,
 ): MobileWallet {
+    require(walletProviderSource == null || config.walletProvider == null) { "Supply one wallet provider configuration source" }
     // Resolver state belongs to this process, including when all wallet keys already exist.
     MobileDidSupport.ensureInitialized()
     val databaseName = "wallet_${config.walletId}"
@@ -203,6 +212,7 @@ internal suspend fun createEncryptedSqlDelightMobileWallet(
         config = config,
         clientIdTrustConfiguration = clientIdTrustConfiguration,
         db = db,
+        walletProviderSource = walletProviderSource,
         maintenanceLocation = { maintenanceLocation(databaseName) },
         keyProvider = platformKeyProvider,
         registrationProjection = registrationProjection,
@@ -221,6 +231,7 @@ internal fun createSqlDelightMobileWallet(
     config: MobileWalletConfig,
     clientIdTrustConfiguration: ClientIdTrustConfiguration,
     db: WalletPersistenceDatabase,
+    walletProviderSource: (() -> WalletProviderConnection?)? = null,
     keyProvider: PlatformManagedKeyProvider,
     proximityTransportFactory: BleProximityTransportFactory? = null,
     proximityNfcHostPlatformAdapter: NfcHostPlatformAdapter? = null,
@@ -277,6 +288,7 @@ internal fun createSqlDelightMobileWallet(
         },
         attestationConfig = config.attestationConfig,
         walletProviderConfig = config.walletProvider,
+        walletProviderSource = walletProviderSource,
         preferredLocales = config.preferredLocales,
         transactionDataProfiles = config.transactionDataProfiles,
         paymentCredentialIssuers = config.paymentCredentialIssuers,

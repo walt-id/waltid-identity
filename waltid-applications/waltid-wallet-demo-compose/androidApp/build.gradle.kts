@@ -1,5 +1,6 @@
 import com.android.build.api.variant.BuildConfigField
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import groovy.json.JsonOutput
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -47,6 +48,13 @@ android {
         buildConfigField("String", "ATTESTATION_ATTESTER_PATH", "\"${providers.gradleProperty("attestation.attesterPath").getOrElse("")}\"")
         buildConfigField("String", "ATTESTATION_BEARER_TOKEN", "\"${providers.gradleProperty("attestation.bearerToken").getOrElse("")}\"")
         buildConfigField("String", "ATTESTATION_HOST_HEADER", "\"${providers.gradleProperty("attestation.hostHeader").getOrElse("")}\"")
+        for ((field, property) in mapOf(
+            "WALLET_PROVIDER_DISPLAY_NAME" to "walletProvider.displayName",
+            "WALLET_PROVIDER_BASE_URL" to "walletProvider.baseUrl",
+            "WALLET_PROVIDER_SERVICE_PATH" to "walletProvider.servicePath",
+        )) {
+            buildConfigField("String", field, JsonOutput.toJson(providers.gradleProperty(property).getOrElse("")))
+        }
         buildConfigField("String", "TRANSACTION_DATA_PROFILES_URL", "\"${providers.gradleProperty("transactionDataProfiles.url").getOrElse(publicDemoTransactionDataProfilesUrl)}\"")
         buildConfigField("boolean", "ITB_PAYMENT_TRUST", "false")
         buildConfigField("String", "WALLET_SIGNING_PROTECTION_MODE", "\"$walletSigningProtectionMode\"")

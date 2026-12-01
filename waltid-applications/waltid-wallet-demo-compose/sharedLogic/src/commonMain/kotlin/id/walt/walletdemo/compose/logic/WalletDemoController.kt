@@ -52,8 +52,10 @@ class WalletDemoController(
     initialForeground: Boolean = true,
     private val batchSuggestion: WalletBatchSuggestion? = null,
     private val clearStatusNotification: () -> Unit = {},
+    private val walletProviderPreferences: WalletDemoProviderPreferences? = null,
 ) {
     private val backgroundStatusMutex = Mutex()
+    private val walletProviderMutex = Mutex()
     val supportsBackgroundStatusChecks: Boolean get() = reconcileBackgroundStatusSchedule != null
 
     private var credentialStatusRefreshJob: Job? = null
@@ -93,16 +95,24 @@ class WalletDemoController(
     private var foregroundSequence = 0L
     private var lastWarnedForegroundSequence: Long? = null
 
-    private fun initialState(): WalletDemoUiState = WalletDemoUiState(
-        access = WalletAccessController.initialState(pinStore, biometricAuthenticator, skipPin),
-        signingProtectionMode = signingProtectionMode,
-        selectedSigningProtection = signingProtectionMode.resolve(signingProtectionStore.load()),
-        showDcApiPresentationPreview = sharingSettings.showDcApiPresentationPreview(),
-        proximityTransportProfile = sharingSettings.proximityTransportProfile(),
-        proximityApprovalMode = sharingSettings.proximityApprovalMode(),
-        pinLockEnabled = !skipPin,
-        automaticCredentialStatusChecks = sharingSettings.automaticCredentialStatusChecks(),
-    )
+    private fun initialState(): WalletDemoUiState {
+        val providerChoice = walletProviderPreferences?.load()
+        val access = WalletAccessController.initialState(pinStore, biometricAuthenticator, skipPin)
+        return WalletDemoUiState(
+            access = access,
+            walletProviderSetup = walletProviderPreferences
+                ?.takeIf { access.auth is WalletAuthState.Setup || providerChoice != null }
+                ?.let { WalletDemoProviderSetup(it.preset, providerChoice?.takeUnless { choice -> choice == WalletDemoProviderChoice.Pending }) },
+            walletProvider = walletProviderPreferences?.providerFor(providerChoice),
+            signingProtectionMode = signingProtectionMode,
+            selectedSigningProtection = signingProtectionMode.resolve(signingProtectionStore.load()),
+            showDcApiPresentationPreview = sharingSettings.showDcApiPresentationPreview(),
+            proximityTransportProfile = sharingSettings.proximityTransportProfile(),
+            proximityApprovalMode = sharingSettings.proximityApprovalMode(),
+            pinLockEnabled = !skipPin,
+            automaticCredentialStatusChecks = sharingSettings.automaticCredentialStatusChecks(),
+        )
+    }
 
     init {
         scope.launch(dispatcher) {
@@ -189,8 +199,14 @@ class WalletDemoController(
         store = pinStore, biometrics = biometricAuthenticator, scope = scope, dispatcher = dispatcher,
         current = { _state.value.access },
         update = { transform -> getAndUpdateState { it.copy(access = transform(it.access)) }.access },
-        beforeSetupSave = { signingProtectionStore.save(_state.value.selectedSigningProtection) },
+        beforeSetupSave = {
+            signingProtectionStore.save(_state.value.selectedSigningProtection)
+            walletProviderPreferences?.beginSetup()
+        },
         onUnlocked = {
+            if (_state.value.walletProviderSetup != null && biometricSigningAvailabilityJob == null) {
+                refreshBiometricSigningAvailability(foregroundSequence)
+            }
             showBiometricSigningWarningIfNeeded(foregroundSequence.takeIf { it > 0 })
             bootstrapIfNeeded()
         },
@@ -201,6 +217,23 @@ class WalletDemoController(
     fun editSetupPin() = accessController.back()
     fun clearPin() = accessController.clearPin()
     fun submitPin() = accessController.submitPin()
+
+    suspend fun updateWalletProviderSession(bearerToken: String): Boolean = withContext(dispatcher) {
+        walletProviderMutex.withLock {
+            val current = _state.value
+            val provider = current.walletProvider ?: return@withLock false
+            if (current.auth != WalletAuthState.Unlocked || current.session !is WalletSessionState.Ready ||
+                walletResetJob?.isActive == true) return@withLock false
+            try {
+                checkNotNull(walletProviderPreferences).saveSession(provider, bearerToken)
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
     fun retryPinStorage() = accessController.retryStorage()
     fun unlockWithBiometrics(force: Boolean = false) = accessController.unlockWithBiometrics(force)
     fun retryBiometricSetup() = accessController.retryBiometricSetup()
@@ -852,7 +885,12 @@ class WalletDemoController(
                 setOperationError(WalletDisplayText.ResetWalletFailed, error, _state.value.selectedTab)
                 return@launch
             }
-            val pinCleared = runCatching { pinStore.clear() }
+            val pinCleared = runCatching {
+                walletProviderMutex.withLock {
+                    walletProviderPreferences?.clear()
+                    pinStore.clear()
+                }
+            }
             statusHideJob?.cancel()
             val schedulingAvailable = _state.value.backgroundStatusSchedulingAvailable
             _state.value = initialState().copy(
@@ -2179,10 +2217,25 @@ class WalletDemoController(
         }
     }
 
-    fun chooseIdentity(choiceId: String) {
+    fun chooseIdentity(choiceId: String, provider: WalletDemoProviderDraft = WalletDemoProviderDraft()) {
         val setup = (_state.value.session as? WalletSessionState.IdentitySetup)?.setup as? WalletDemoIdentitySetup.Choose
-        val restoring = setup?.options?.find { it.id == choiceId }?.restoring == true
-        runIdentityChoice(if (restoring) "Restoring key…" else "Creating key…") { wallet.chooseIdentity(choiceId) }
+        val option = setup?.options?.find { it.id == choiceId } ?: return
+        runIdentityChoice(if (option.restoring) "Restoring key…" else "Creating key…") {
+            val providerSetup = _state.value.walletProviderSetup
+            if (providerSetup != null && providerSetup.confirmedChoice == null) {
+                val preferences = checkNotNull(walletProviderPreferences)
+                try {
+                    walletProviderMutex.withLock { preferences.choose(provider.choice, provider.bearerToken) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    throw WalletDemoKeyOperationException("Could not save the Wallet Provider settings. Check the provider and try again.")
+                }
+                _state.update { it.copy(walletProviderSetup = providerSetup.copy(confirmedChoice = provider.choice),
+                    walletProvider = preferences.providerFor(provider.choice)) }
+            }
+            wallet.chooseIdentity(choiceId)
+        }
     }
     fun cancelIdentity(identityId: String) = runIdentityChoice("Cancelling setup…") { wallet.cancelIdentity(identityId) }
     fun resumeSigningIdentity(identityId: String) = runIdentityChoice("Resuming setup…") { wallet.resumeSigningIdentity(identityId) }
@@ -2275,6 +2328,7 @@ class WalletDemoController(
                 _state.update {
                     if (it.auth != WalletAuthState.Unlocked || loadingGeneration.value != generation) return@update it
                     it.copy(
+                        walletProviderSetup = null,
                         session = WalletSessionState.Ready(
                             did = result.did,
                             keyId = result.keyId,
@@ -2355,6 +2409,7 @@ class WalletDemoController(
 
     @OptIn(DelicateCoroutinesApi::class)
     private fun refreshBiometricSigningAvailability(warningSequence: Long? = null) {
+        if (walletProviderPreferences != null && _state.value.auth is WalletAuthState.Setup) return
         val previous = biometricSigningAvailabilityJob
         // Cancel on the background dispatcher. Closing the previous call from the main
         // thread makes the Android HTTP engine throw NetworkOnMainThreadException.
