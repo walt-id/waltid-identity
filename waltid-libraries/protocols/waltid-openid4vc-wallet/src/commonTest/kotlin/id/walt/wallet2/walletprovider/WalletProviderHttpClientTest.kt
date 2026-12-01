@@ -114,7 +114,7 @@ class WalletProviderHttpClientTest {
     }
 
     @Test
-    fun `reports the provider status when activation fails`() = runTest {
+    fun `reports the provider status without exposing the response body when activation fails`() = runTest {
         val provider = provider(
             HttpClient(MockEngine) { engine { addHandler { respond("missing", HttpStatusCode.NotFound) } } },
             softwareKey("provider"),
@@ -122,8 +122,7 @@ class WalletProviderHttpClientTest {
         val failure = assertFailsWith<IllegalStateException> {
             provider.getAttestationJwt(publicKey("holder-1"), "wallet-client")
         }
-        assertTrue(failure.message!!.contains("HTTP 404"))
-        assertTrue(failure.message!!.contains("missing"))
+        assertEquals("Wallet Provider returned HTTP 404", failure.message)
     }
 
     private suspend fun softwareKey(id: String): Key = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(

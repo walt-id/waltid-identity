@@ -1,0 +1,15 @@
+<resources>
+    <string name="wallet_provider_setup_title">Choose a Wallet Provider</string>
+    <string name="wallet_provider_none">No Wallet Provider</string>
+    <string name="wallet_provider_setup_intro">Review your wallet settings. Tap a row to change it.</string>
+    <string name="wallet_provider_add">Add a Wallet Provider</string>
+    <string name="wallet_provider_name">Provider display name</string>
+    <string name="wallet_provider_origin">Provider API origin</string>
+    <string name="wallet_provider_service">Service path</string>
+    <string name="wallet_provider_session">Session token (optional)</string>
+    <string name="wallet_provider_settings">Wallet Provider</string>
+    <string name="wallet_provider_save_session">Save session</string>
+    <string name="wallet_provider_session_saved">Session saved.</string>
+    <string name="wallet_provider_session_save_failed">Could not save the session. Check the token and try again.</string>
+    <string name="wallet_provider_invalid_session">Enter a valid bearer session token.</string>
+</resources>

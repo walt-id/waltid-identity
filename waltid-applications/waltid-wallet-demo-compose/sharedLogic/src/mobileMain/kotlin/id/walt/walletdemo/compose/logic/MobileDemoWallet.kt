@@ -490,12 +490,23 @@ private fun MobileWalletPresentationResult.toDemoOperationResult(
         is MobileWalletPresentationResult.Transmitted.Failed -> WalletDemoOperationResult.Failure(failureMessage)
     }
 
-internal fun DemoWalletConfig.toWalletProviderConfig(): id.walt.wallet2.mobile.WalletProviderConfig? =
-    if (!walletProviderEnabled) null else id.walt.wallet2.mobile.WalletProviderConfig(
-        baseUrl = walletProviderBaseUrl,
-        servicePath = walletProviderServicePath,
-        bearerToken = walletProviderBearerToken,
-    )
+internal fun DemoWalletConfig.toWalletProviderConnection(
+    preferences: WalletDemoProviderPreferences,
+    choice: WalletDemoProviderChoice?,
+): id.walt.wallet2.mobile.WalletProviderConnection? {
+    if (choice == null && walletProviderEnabled) {
+        return id.walt.wallet2.mobile.WalletProviderConnection(id.walt.wallet2.mobile.WalletProviderConfig(
+            baseUrl = walletProviderBaseUrl,
+            servicePath = walletProviderServicePath,
+            bearerToken = walletProviderBearerToken,
+        ))
+    }
+    if (choice == null || choice == WalletDemoProviderChoice.None) return null
+    val provider = checkNotNull(preferences.providerFor(choice)) { "The selected Wallet Provider is no longer available." }
+    return id.walt.wallet2.mobile.WalletProviderConnection(
+        id.walt.wallet2.mobile.WalletProviderConfig(baseUrl = provider.baseUrl, servicePath = provider.servicePath),
+    ) { preferences.session(provider) }
+}
 
 internal fun DemoWalletConfig.toWalletAttestationConfig(): WalletAttestationConfig? =
     attestationBaseUrl.takeIf { it.isNotBlank() }?.let {

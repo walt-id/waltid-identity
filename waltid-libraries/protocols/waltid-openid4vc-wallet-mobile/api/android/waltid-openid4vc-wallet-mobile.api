@@ -819,6 +819,7 @@ public final class id/walt/wallet2/mobile/MobileWalletFactory {
 	public fun <init> (Landroid/content/Context;Lkotlin/jvm/functions/Function0;Lid/walt/wallet2/mobile/AndroidMobileWalletNfcConfiguration;)V
 	public synthetic fun <init> (Landroid/content/Context;Lkotlin/jvm/functions/Function0;Lid/walt/wallet2/mobile/AndroidMobileWalletNfcConfiguration;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun create (Lid/walt/wallet2/mobile/MobileWalletConfig;Lid/walt/openid4vp/clientidprefix/ClientIdTrustConfiguration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun create (Lid/walt/wallet2/mobile/MobileWalletConfig;Lid/walt/openid4vp/clientidprefix/ClientIdTrustConfiguration;Lkotlin/jvm/functions/Function0;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun create (Lid/walt/wallet2/mobile/MobileWalletConfig;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun create$default (Lid/walt/wallet2/mobile/MobileWalletFactory;Lid/walt/wallet2/mobile/MobileWalletConfig;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
@@ -3184,6 +3185,13 @@ public final class id/walt/wallet2/mobile/WalletProviderConfig {
 	public final fun getServicePath ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class id/walt/wallet2/mobile/WalletProviderConnection {
+	public fun <init> (Lid/walt/wallet2/mobile/WalletProviderConfig;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lid/walt/wallet2/mobile/WalletProviderConfig;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBearerToken ()Lkotlin/jvm/functions/Function1;
+	public final fun getConfig ()Lid/walt/wallet2/mobile/WalletProviderConfig;
 }
 
 public final class id/walt/wallet2/mobile/identity/IdentityBackupReference {

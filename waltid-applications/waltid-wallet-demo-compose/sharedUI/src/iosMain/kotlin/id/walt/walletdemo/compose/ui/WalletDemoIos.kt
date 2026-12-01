@@ -17,6 +17,7 @@ import id.walt.mdoc.proximity.mobile.NfcHostAvailability
 import id.walt.mdoc.proximity.mobile.NfcHostPreparation
 import id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter
 import id.walt.mdoc.proximity.mobile.PreparedNfcHostSession
+import id.walt.walletdemo.compose.logic.DemoPublicBackendDefaults
 import id.walt.walletdemo.compose.logic.DemoWalletConfig
 import id.walt.walletdemo.compose.logic.WalletDemoController
 import id.walt.walletdemo.compose.logic.WalletDemoProximityController
@@ -27,6 +28,7 @@ import id.walt.walletdemo.compose.logic.createIosDemoSharingSettingsStore
 import id.walt.walletdemo.compose.logic.createIosDemoReaderTrustSettingsStore
 import id.walt.walletdemo.compose.logic.createIosDemoBiometricAuthenticator
 import id.walt.walletdemo.compose.logic.createIosDemoSigningProtectionStore
+import id.walt.walletdemo.compose.logic.createIosDemoWalletProviderPreferences
 import id.walt.walletdemo.compose.logic.WalletDemoSigningProtectionMode
 import platform.UIKit.UIViewController
 
@@ -99,7 +101,11 @@ fun walletDemoViewController(
     onBackgroundStatusEnrollmentChanged: (String?) -> Unit,
     onCredentialStatusNoticesCleared: () -> Unit,
     backgroundStatusSchedulingAvailable: () -> Boolean,
-
+    walletProviderDisplayName: String = "",
+    walletProviderBaseUrl: String = "",
+    walletProviderServicePath: String = "",
+    loadWalletProviderSession: (String) -> String?,
+    saveWalletProviderSession: (String, String?) -> Boolean,
 ): UIViewController {
     installWalletImageLoader()
     val parsedSigningProtectionMode = WalletDemoSigningProtectionMode.parse(signingProtectionMode)
@@ -109,6 +115,9 @@ fun walletDemoViewController(
         attestationAttesterPath = attestationAttesterPath,
         attestationBearerToken = attestationBearerToken,
         attestationHostHeader = attestationHostHeader,
+        walletProviderDisplayName = walletProviderDisplayName,
+        walletProviderBaseUrl = walletProviderBaseUrl.ifBlank { DemoPublicBackendDefaults.walletProviderBaseUrl },
+        walletProviderServicePath = walletProviderServicePath.ifBlank { DemoPublicBackendDefaults.walletProviderServicePath },
         transactionDataProfilesUrl = transactionDataProfilesUrl,
         signingProtectionMode = parsedSigningProtectionMode,
     )
@@ -122,11 +131,13 @@ fun walletDemoViewController(
         appGroupIdentifier = appGroupIdentifier,
         keychainAccessGroup = keychainAccessGroup,
     )
+    val providerPreferences = createIosDemoWalletProviderPreferences(config, loadWalletProviderSession, saveWalletProviderSession)
     val wallet = createIosDemoWallet(
         config = config,
         crossProcessAccess = crossProcessAccess,
         nfcHostPlatformAdapter = nfcHostPlatformAdapter,
         onDigitalCredentialRegistryChanged = { onDigitalCredentialRegistryChanged() },
+        providerPreferences = providerPreferences,
     )
     val sharingSettings = createIosDemoSharingSettingsStore(appGroupIdentifier)
     iosControllerScope?.cancel()
@@ -160,6 +171,7 @@ fun walletDemoViewController(
         clearStatusNotification = { controllerScope.launch(Dispatchers.Main) { onCredentialStatusNoticesCleared() } },
         scope = controllerScope,
         canOpenExternalRequest = { !proximityController.state.value.active },
+        walletProviderPreferences = providerPreferences,
     )
     controller.setBackgroundStatusSchedulingAvailable(backgroundStatusSchedulingAvailable())
     iosController = controller

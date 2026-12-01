@@ -27,9 +27,12 @@ fun createIosDemoWallet(
     crossProcessAccess: MobileWalletCrossProcessAccess,
     nfcHostPlatformAdapter: NfcHostPlatformAdapter,
     onDigitalCredentialRegistryChanged: suspend () -> Unit,
+    providerPreferences: WalletDemoProviderPreferences,
 ): ProximityDemoWallet {
 
     return LazyProximityDemoWallet {
+        val pinStore = createIosDemoPinStore(config.walletId)
+        val legacy = providerPreferences.load() == null && pinStore.hasPin()
         val transactionDataProfiles = config.resolveDemoTransactionDataProfiles()
         MobileDemoWallet(
             MobileWalletFactory(nfcHostPlatformAdapter).create(
@@ -40,10 +43,9 @@ fun createIosDemoWallet(
                         alternativeAuthorizations = config.signingProtectionMode.alternativeAuthorizations(),
                         platform = id.walt.crypto2.keys.PlatformKeyConfiguration.IosKeychain(accessGroup = crossProcessAccess.keychainAccessGroup),
                     ),
-                    attestationConfig = config.toWalletAttestationConfig(),
-                    walletProvider = config.toWalletProviderConfig(),
+                    attestationConfig = if (legacy) config.toWalletAttestationConfig() else null,
                     transactionDataProfiles = transactionDataProfiles.profiles,
-                paymentCredentialIssuers = config.paymentCredentialIssuers(),
+                    paymentCredentialIssuers = config.paymentCredentialIssuers(),
                     preferredLocales = NSLocale.preferredLanguages.mapNotNull { it as? String },
                     crossProcessAccess = crossProcessAccess,
                     onDigitalCredentialRegistryChanged = onDigitalCredentialRegistryChanged,
@@ -55,6 +57,9 @@ fun createIosDemoWallet(
                     ),
                 ),
                 DemoClientIdTrust.configuration,
+                walletProviderSource = {
+                    config.toWalletProviderConnection(providerPreferences, providerPreferences.loadForIssuance(pinStore::hasPin))
+                },
             ).attachKeyAttestationProviderResolver(DemoKeyAttestationProviders()),
             warning = transactionDataProfiles.warning,
             isIos = true,
