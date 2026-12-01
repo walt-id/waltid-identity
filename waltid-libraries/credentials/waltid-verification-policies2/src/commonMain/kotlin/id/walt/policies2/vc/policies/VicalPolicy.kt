@@ -8,6 +8,8 @@ import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.signatures.CoseCredentialSignature
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizationRequest
+import id.walt.policies2.vc.policies.status.signature.msoStatusListSignerAuthorizer
 import id.walt.vical.Vical
 import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetcherId
@@ -105,6 +107,13 @@ data class VicalPolicy(
             return Result.failure(e)
         }
 
+    }
+
+    /** Supplies the same document-type-filtered IACA trust to MSO status verification. */
+    suspend fun authorizeStatusListSigner(request: StatusListSignerAuthorizationRequest): Boolean {
+        val credential = request.referencedCredential as? MdocsCredential ?: return false
+        val anchors = loadTrustAnchorsFromVicalBytes(resolveVicalBytes(), credential.docType) ?: return false
+        return msoStatusListSignerAuthorizer(anchors).authorize(request)
     }
 
     /**
