@@ -2135,14 +2135,92 @@ class WalletDemoControllerTest {
         controller.acceptOffer()
         runCurrent()
         assertTrue(controller.state.value.offerPreview?.awaitingSigning == true)
-        assertTrue(controller.closeExternalFlow())
+        wallet.signingDeclineOutcome = WalletDemoIssuanceOutcome.Failed("Could not save decline", offerConsumed = true)
+        controller.closeExternalFlow()
         runCurrent()
-        assertEquals(listOf("issuance-session"), wallet.signingDeclineSessionIds)
+        assertNotNull(controller.state.value.externalFlow)
+        assertTrue(controller.state.value.offerPreview?.awaitingSigning == true)
+        assertTrue(assertIs<WalletOperationState.Failed>(controller.state.value.operation).message.contains("Could not save decline"))
+
+        wallet.signingDeclineOutcome = WalletDemoIssuanceOutcome.Cancelled
+        controller.closeExternalFlow()
+        runCurrent()
+        assertNull(controller.state.value.externalFlow)
+        assertEquals(listOf("issuance-session", "issuance-session"), wallet.signingDeclineSessionIds)
         assertTrue(wallet.cancelledIssuanceSessionIds.isEmpty())
         controller.resumeDeferredCredential(pending.id)
         runCurrent()
         assertEquals(listOf(pending.id), wallet.resumedDeferredCredentialIds)
         assertEquals(listOf(sampleCredential.id), controller.state.value.lastReceivedCredentialIds)
+    }
+
+    @Test
+    fun lockingDuringTheSigningStatusReadPreservesTheEarlierDelivery() = runTest {
+        val pending = WalletDemoDeferredCredential("earlier", "first", 5)
+        val wallet = FakeDemoWallet(preAuthorizedOutcome = WalletDemoIssuanceOutcome.Failed("Signing dismissed",
+            deferredCredentials = listOf(pending), signingApprovalRequired = true, remainingSigningTargets = listOf("second")),
+            deferredOutcome = WalletDemoIssuanceOutcome.Stored(listOf(sampleCredential.id)))
+        val controller = unlockedControllerWith(wallet, this)
+        controller.updateOfferUrl("openid-credential-offer://example")
+        controller.previewOffer()
+        runCurrent()
+        wallet.pendingCredentials = listOf(pending)
+        val read = CompletableDeferred<Unit>()
+        wallet.listDeferredGate = read
+        controller.acceptOffer()
+        runCurrent()
+        assertEquals(1, wallet.receiveCalls)
+        assertEquals(WalletOperationState.Receiving, controller.state.value.operation)
+        controller.lock()
+        read.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("issuance-session"), wallet.signingDeclineSessionIds)
+        assertTrue(wallet.cancelledIssuanceSessionIds.isEmpty())
+        controller.updatePin("1234")
+        controller.submitPin()
+        runCurrent()
+        controller.refreshIssuanceStatus()
+        runCurrent()
+        controller.resumeDeferredCredential(pending.id)
+        runCurrent()
+        assertEquals(listOf(pending.id), wallet.resumedDeferredCredentialIds)
+        assertEquals(listOf(sampleCredential.id), controller.state.value.lastReceivedCredentialIds)
+    }
+
+    @Test
+    fun successfulSigningReconcilesOnlyKnownDeliveriesAfterAConfirmedRead() = runTest {
+        val earlier = WalletDemoDeferredCredential("earlier", "first", 5)
+        val unrelated = earlier.copy(id = "other-session")
+        val next = earlier.copy(id = "new-delivery")
+        val stored = WalletDemoIssuanceOutcome.Stored(listOf(sampleCredential.id))
+        val deferred = WalletDemoIssuanceOutcome.Deferred(emptyList(), listOf(earlier, next))
+        val collectedBeforeRead = WalletDemoIssuanceOutcome.Deferred(stored.credentialIds, listOf(earlier))
+        for ((approval, readFails) in listOf(stored to false, deferred to false, collectedBeforeRead to false, stored to true)) {
+            val wallet = FakeDemoWallet(credentials = listOf(sampleCredential), pendingCredentials = listOf(unrelated),
+                preAuthorizedOutcome = WalletDemoIssuanceOutcome.Failed("Signing dismissed",
+                    deferredCredentials = listOf(earlier), signingApprovalRequired = true, remainingSigningTargets = listOf("second")))
+            val controller = unlockedControllerWith(wallet, this)
+            controller.updateOfferUrl("openid-credential-offer://example")
+            controller.previewOffer()
+            runCurrent()
+            wallet.pendingCredentials = listOf(unrelated, earlier)
+            controller.acceptOffer()
+            runCurrent()
+            assertEquals(setOf(unrelated.id, earlier.id), controller.state.value.deferredCredentials.map { it.id }.toSet())
+            wallet.pendingCredentials = if (approval == deferred) listOf(unrelated, next) else listOf(unrelated)
+            if (readFails) wallet.listDeferredError = IllegalStateException("Status unavailable")
+            wallet.signingApprovalOutcome = approval
+            controller.acceptOffer()
+            runCurrent()
+            val expected = when {
+                readFails -> setOf(unrelated.id, earlier.id)
+                approval == deferred -> setOf(unrelated.id, next.id)
+                else -> setOf(unrelated.id)
+            }
+            assertEquals(expected, controller.state.value.deferredCredentials.map { it.id }.toSet())
+            assertEquals(if (approval == deferred) setOf(next.id) else emptySet(), controller.state.value.issuanceReceipt?.pendingIds)
+            if (approval == collectedBeforeRead) assertTrue(controller.state.value.receiveCompleted)
+        }
     }
 
     @Test
@@ -4533,6 +4611,7 @@ private class FakeDemoWallet(
         (credentials.map { it.id } + presentationPreview.credentialOptions.map { it.credentialId }).associateWith {
             WalletDemoCredentialStatus("NOT_PROVIDED", "NONE", "UNKNOWN", "NONE", "no-reference", storeIndex = 0)
         })
+    var listDeferredGate: CompletableDeferred<Unit>? = null
     var listDeferredError: Throwable? = null
     var bootstrapCalls = 0
     var bootstrapError: Throwable? = null
@@ -4654,6 +4733,7 @@ private class FakeDemoWallet(
 
 
     override suspend fun listDeferredIssuance(): List<WalletDemoDeferredCredential> {
+        listDeferredGate?.await()
         listDeferredError?.let { throw it }
         return pendingCredentials
     }

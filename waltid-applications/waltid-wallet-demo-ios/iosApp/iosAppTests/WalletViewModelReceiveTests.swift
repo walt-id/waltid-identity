@@ -62,7 +62,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
     }
 
     func testPendingRegistrationDoesNotBlockStartupOrReceivingAndReconcilesAgain() async throws {
-        let registration = PendingRegistrationUpdate()
+        let registration = SuspendedUpdate()
         let client = TransactionCodeWalletClient(transactionCode: nil)
         let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {
             try await registration.update()
@@ -465,6 +465,54 @@ final class WalletViewModelReceiveTests: XCTestCase {
         XCTAssertNil(model.offerPreview)
     }
 
+    func testLockDuringSigningStatusReadPreservesEarlierDelivery() async throws {
+        let (model, client) = try await offerBeforeSigning(withProgress: true)
+        let read = SuspendedUpdate()
+        await client.setPendingRead {
+            try await read.update()
+            return []
+        }
+        model.acceptOffer()
+        try await waitUntilAsync { await read.count == 1 }
+        model.lock()
+        await read.complete()
+        try await waitUntilAsync { await client.signingDeclineSessionIDs == ["transaction-code-session"] }
+        let cancelled = await client.cancelledIssuanceSessionIDs
+        XCTAssertTrue(cancelled.isEmpty)
+        await client.setPendingRead(nil)
+        model.unlockForTests()
+        try await waitUntil { model.isReady && !model.isLoading }
+        model.refreshIssuanceStatus()
+        try await waitUntil { !model.isLoading }
+        XCTAssertEqual(model.deferredCredentials.map(\.id), ["pending"])
+    }
+
+    func testSuccessfulSigningReconcilesOnlyEarlierDeliveriesAfterAConfirmedRead() async throws {
+        let unrelated = DeferredCredential(id: "other-session", credentialConfigurationID: "other", intervalSeconds: 5)
+        let newDelivery = DeferredCredential(id: "new", credentialConfigurationID: "second", intervalSeconds: 5)
+        let cases: [(deferred: Bool, next: [DeferredCredential], readFails: Bool)] = [
+            (false, [], false), (true, [newDelivery], false), (true, [], false), (false, [], true)
+        ]
+        for (deferred, next, readFails) in cases {
+            let (model, client) = try await signingReview(withProgress: true)
+            let earlier = try XCTUnwrap(model.deferredCredentials.first)
+            await client.setPendingRead { [earlier, unrelated] }
+            model.refreshIssuanceStatus()
+            try await waitUntil { !model.isLoading }
+            await client.setPendingRead {
+                if readFails { throw WalletError.invalidInput("Status unavailable") }
+                return [unrelated] + next
+            }
+            if deferred { await client.deferSigningApproval([earlier] + next) }
+            model.acceptOffer()
+            try await waitUntil { model.issuanceReceipt != nil && !model.isLoading }
+            let expected = [unrelated] + (readFails ? [earlier] : next)
+            XCTAssertEqual(Set(model.deferredCredentials.map(\.id)), Set(expected.map(\.id)))
+            XCTAssertEqual(model.issuanceReceipt?.pendingIDs, Set(next.map(\.id)))
+            if deferred && next.isEmpty { XCTAssertTrue(model.receiveCompleted) }
+        }
+    }
+
     func testExpiredSigningRetainsEarlierSavedAndDeferredCredentials() async throws {
         let (model, client) = try await signingReview(withProgress: true)
         let saved = try XCTUnwrap(model.lastReceivedCredentialIDs.first)
@@ -489,10 +537,11 @@ final class WalletViewModelReceiveTests: XCTestCase {
             .success(storageFailure), .failure(.invalidInput("Could not open wallet"))
         ] {
             await client.setNextSigningDecline(reply)
-            model.declineOffer()
+            XCTAssertTrue(model.closeExternalFlow())
             XCTAssertTrue(model.isLoading)
             XCTAssertNotNil(model.offerPreview)
             try await waitUntil { model.isError && !model.isLoading }
+            XCTAssertNotNil(model.externalFlow)
             XCTAssertTrue(model.statusMessage.contains("Could not decline signing"))
             XCTAssertTrue(model.awaitingSigning)
             XCTAssertTrue(model.acceptOfferEnabled)
@@ -500,6 +549,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
 
         model.declineOffer()
         try await waitUntil { model.offerPreview == nil && !model.isLoading }
+        XCTAssertNil(model.externalFlow)
         XCTAssertEqual(model.statusMessage, "Credential offer declined")
         XCTAssertEqual(model.selectedTab, .credentials)
         let declinedIDs = await client.signingDeclineSessionIDs
@@ -983,7 +1033,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
         )
     }
 
-    private func signingReview(withProgress: Bool = false) async throws -> (WalletViewModel, TransactionCodeWalletClient) {
+    private func offerBeforeSigning(withProgress: Bool) async throws -> (WalletViewModel, TransactionCodeWalletClient) {
         let target = IssuanceCredentialTarget(configurationID: "ExampleCredential")
         let failure = IssuanceFailure(
             code: .crypto, message: "Signing was dismissed",
@@ -994,12 +1044,18 @@ final class WalletViewModelReceiveTests: XCTestCase {
         let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         model.unlockForTests()
         try await waitUntil { model.isReady }
-        model.offerUrl = "openid-credential-offer://issuer.example"
-        model.previewOffer()
+        let url = try XCTUnwrap(URL(string: "openid-credential-offer://issuer.example"))
+        model.openResolvedLink(url, kind: .offer)
+        model.prepareExternalFlow()
         try await waitUntil { model.offerPreview != nil && !model.isLoading }
+        return (model, client)
+    }
+
+    private func signingReview(withProgress: Bool = false) async throws -> (WalletViewModel, TransactionCodeWalletClient) {
+        let (model, client) = try await offerBeforeSigning(withProgress: withProgress)
         model.acceptOffer()
         try await waitUntil { model.awaitingSigning && !model.isLoading }
-        XCTAssertEqual(model.signingTargets, [target])
+        XCTAssertEqual(model.signingTargets, [IssuanceCredentialTarget(configurationID: "ExampleCredential")])
         return (model, client)
     }
 
@@ -1032,7 +1088,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
     }
 }
 
-private actor PendingRegistrationUpdate {
+private actor SuspendedUpdate {
     private(set) var count = 0
     private var continuation: CheckedContinuation<Void, Error>?
 
@@ -1050,6 +1106,9 @@ private actor PendingRegistrationUpdate {
 private actor TransactionCodeWalletClient: WalletClient {
     private(set) var signingApprovals = 0
     private var nextSigningApprovalFailure: IssuanceFailure?
+    private var nextSigningDeliveries: [DeferredCredential]?
+
+    func deferSigningApproval(_ pending: [DeferredCredential]) { nextSigningDeliveries = pending }
 
     func failNextSigningApproval(_ failure: IssuanceFailure) {
         nextSigningApprovalFailure = failure
@@ -1057,6 +1116,10 @@ private actor TransactionCodeWalletClient: WalletClient {
 
     func approveSigning(sessionID: String) async throws -> IssuanceOutcome {
         signingApprovals += 1
+        if let pending = nextSigningDeliveries {
+            nextSigningDeliveries = nil
+            return .deferred(sessionID: sessionID, storedCredentialIDs: [Self.credential.id], credentials: pending)
+        }
         if let failure = nextSigningApprovalFailure {
             nextSigningApprovalFailure = nil
             return .failed(sessionID: sessionID, error: failure, storedCredentialIDs: [], deferredCredentials: [])
@@ -1191,8 +1254,17 @@ private actor TransactionCodeWalletClient: WalletClient {
     func setVisibleReceivedIDs(_ ids: Set<String>) { visibleReceivedIDs = ids }
     func setCredentialReadFailure(_ fail: Bool) { credentialReadFailure = fail }
 
-    func listDeferredIssuance() async throws -> [DeferredCredential] {
+    private var pendingRead: (@Sendable () async throws -> [DeferredCredential])?
+
+    func setPendingRead(_ read: (@Sendable () async throws -> [DeferredCredential])?) { pendingRead = read }
+
+    private var reportedPending: [DeferredCredential] {
         (failWithProgress || deferWithProgress) && credentialIssued ? [.init(id: "pending", credentialConfigurationID: "ExampleCredential", intervalSeconds: 5)] : []
+    }
+
+    func listDeferredIssuance() async throws -> [DeferredCredential] {
+        if let pendingRead { return try await pendingRead() }
+        return reportedPending
     }
 
     func startIssuance(_ request: IssuanceRequest) async throws -> IssuanceSession {
@@ -1238,7 +1310,7 @@ private actor TransactionCodeWalletClient: WalletClient {
             firstAcceptanceFailure = nil
             credentialIssued = failWithProgress
             return .failed(sessionID: sessionID, error: failure, storedCredentialIDs: credentialIssued ? [Self.credential.id] : [],
-                           deferredCredentials: try await listDeferredIssuance())
+                           deferredCredentials: reportedPending)
         }
         credentialIssued = true
         deletedCredentialIDs.remove(Self.credential.id)

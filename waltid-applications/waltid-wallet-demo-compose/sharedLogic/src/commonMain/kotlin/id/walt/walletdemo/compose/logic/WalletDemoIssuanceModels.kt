@@ -103,13 +103,17 @@ fun WalletDemoIssuanceOutcome.signingDeclineError(): String? = when (this) {
 fun WalletDemoIssuanceOutcome.Failed.problem() =
     WalletDemoIssuanceProblem(message, kind, failedTargetCount, notAttemptedTargetCount)
 
+internal fun WalletDemoIssuanceOutcome.Failed?.collectedDeliveryIds(latest: List<WalletDemoDeferredCredential>?): Set<String> =
+    if (this == null || latest == null) emptySet() else deferredCredentials.map { it.id }.toSet() - latest.map { it.id }.toSet()
+
 fun WalletDemoIssuanceOutcome.withContinuations(
     latest: List<WalletDemoDeferredCredential>?,
     resumingId: String? = null,
     signingReview: WalletDemoIssuanceOutcome.Failed? = null,
 ): WalletDemoIssuanceOutcome {
     val byId = latest.orEmpty().associateBy { it.id }
-    fun updated(items: List<WalletDemoDeferredCredential>) = items.map { item ->
+    val collected = signingReview.collectedDeliveryIds(latest)
+    fun updated(items: List<WalletDemoDeferredCredential>) = items.filterNot { it.id in collected }.map { item ->
         val retained = byId[item.id]
         val uncertain = if (item.id == resumingId) when ((this as? WalletDemoIssuanceOutcome.Failed)?.kind) {
             WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain -> WalletDemoContinuationStatus.RemoteOutcomeUncertain
@@ -121,12 +125,15 @@ fun WalletDemoIssuanceOutcome.withContinuations(
             displayMetadataJson = retained?.displayMetadataJson ?: item.displayMetadataJson)
     }
     return when (this) {
-        is WalletDemoIssuanceOutcome.Deferred -> copy(credentials = updated(credentials))
+        is WalletDemoIssuanceOutcome.Deferred -> {
+            val pending = updated(credentials)
+            if (credentials.isNotEmpty() && pending.isEmpty() && storedCredentialIds.isNotEmpty()) WalletDemoIssuanceOutcome.Stored(storedCredentialIds)
+            else copy(credentials = pending)
+        }
         is WalletDemoIssuanceOutcome.Failed -> {
             val prior = signingReview.takeIf { offerConsumed }
-            val outstanding = prior?.deferredCredentials.orEmpty().filter { latest == null || it.id in byId }
             copy(storedCredentialIds = (prior?.storedCredentialIds.orEmpty() + storedCredentialIds).distinct(),
-                deferredCredentials = updated((outstanding + deferredCredentials).associateBy { it.id }.values.toList()))
+                deferredCredentials = updated((prior?.deferredCredentials.orEmpty() + deferredCredentials).associateBy { it.id }.values.toList()))
         }
         else -> this
     }

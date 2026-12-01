@@ -268,7 +268,13 @@ class WalletViewModel: ObservableObject {
         return [targets.target] + targets.notAttempted
     }
     var awaitingSigning: Bool { signingReview != nil }
-    private var issuanceSession: IssuanceSession? { didSet { signingReview = nil } }
+    private var preserveIssuanceDeliveries = false
+    private var issuanceSession: IssuanceSession? {
+        didSet {
+            signingReview = nil
+            preserveIssuanceDeliveries = false
+        }
+    }
     private var pendingPresentationSuccessMessage: String?
     private var presentationTask: Task<Void, Never>?
     private var paymentConsentTask: Task<Void, Never>?
@@ -1218,6 +1224,10 @@ class WalletViewModel: ObservableObject {
 
     @discardableResult func closeExternalFlow() -> Bool {
         guard externalFlow != nil, canDismissExternalFlow else { return false }
+        if awaitingSigning {
+            declineOffer()
+            return true
+        }
         externalFlow = nil
         incomingLinkNotice = nil
         startNewReceiveFlow()
@@ -1357,6 +1367,7 @@ class WalletViewModel: ObservableObject {
                 guard isCurrent(request) else { return }
                 switch session.offer.grant {
                 case .preAuthorizedCode:
+                    preserveIssuanceDeliveries = true
                     try await completeIssuanceOutcome(
                         try await walletClient.continuePreAuthorizedIssuance(
                             sessionID: session.id,
@@ -1451,6 +1462,7 @@ class WalletViewModel: ObservableObject {
         setLoading(WalletStatusText.receivingCredential, tab: .receive, committing: true)
         receiveTask = Task {
             do {
+                preserveIssuanceDeliveries = true
                 try await completeIssuanceOutcome(
                     try await walletClient.continueAuthorizationIssuance(
                         sessionID: session.id,
@@ -1476,9 +1488,14 @@ class WalletViewModel: ObservableObject {
     ) async throws {
         try Task.checkCancellation()
         guard isCurrent(request) else { return }
-        let outcome = try await refreshContinuations(rawOutcome, signingReview: signingReview)
+        let previousReview = signingReview
+        let latest = try await readContinuations(rawOutcome, signingReview: previousReview)
         try Task.checkCancellation()
         guard isCurrent(request) else { return }
+        if let collected = previousReview?.collectedDeliveryIDs(in: latest), !collected.isEmpty {
+            deferredCredentials.removeAll { collected.contains($0.id) }
+        }
+        let outcome = rawOutcome.withContinuations(latest, signingReview: previousReview)
         let issuer = offerPreview?.issuer
         let credentialIDs: [String]
         switch outcome {
@@ -1519,10 +1536,7 @@ class WalletViewModel: ObservableObject {
                 return
             }
             let terminal = !error.canRetryOffer && !error.signingApprovalRequired
-            if terminal, case let .failed(_, _, _, priorPending) = signingReview {
-                let priorIDs = Set(priorPending.map(\.id))
-                deferredCredentials.removeAll { priorIDs.contains($0.id) }
-            }
+            preserveIssuanceDeliveries = error.signingApprovalRequired || !pending.isEmpty
             deferredCredentials = (deferredCredentials + pending).reduce(into: []) { result, credential in
                 if let index = result.firstIndex(where: { $0.id == credential.id }) { result[index] = credential }
                 else { result.append(credential) }
@@ -1614,7 +1628,9 @@ class WalletViewModel: ObservableObject {
         setLoading(WalletStatusText.receivingCredential, tab: .receive, committing: true)
         receiveTask = Task {
             do {
-                let outcome = try await refreshContinuations(walletClient.resumeDeferredIssuance(deferredCredentialID: credential.id), resumingID: credential.id)
+                let result = try await walletClient.resumeDeferredIssuance(deferredCredentialID: credential.id)
+                let latest = try await readContinuations(result)
+                let outcome = result.withContinuations(latest, resumingID: credential.id)
                 try Task.checkCancellation()
                 guard isCurrent(request) else { return }
                 switch outcome {
@@ -1686,15 +1702,11 @@ class WalletViewModel: ObservableObject {
         }
     }
 
-    private func refreshContinuations(_ outcome: IssuanceOutcome, resumingID: String? = nil,
-                                      signingReview: IssuanceOutcome? = nil) async throws -> IssuanceOutcome {
-        var latest: [DeferredCredential]?
-        if outcome.hasPendingCredentials || signingReview?.hasPendingCredentials == true {
-            do { latest = try await walletClient.listDeferredIssuance() }
-            catch is CancellationError { throw CancellationError() }
-            catch { latest = nil } // A failed read cannot establish that an earlier delivery settled.
-        }
-        return outcome.withContinuations(latest, resumingID: resumingID, signingReview: signingReview)
+    private func readContinuations(_ outcome: IssuanceOutcome, signingReview: IssuanceOutcome? = nil) async throws -> [DeferredCredential]? {
+        guard outcome.hasPendingCredentials || signingReview?.hasPendingCredentials == true else { return nil }
+        do { return try await walletClient.listDeferredIssuance() }
+        catch is CancellationError { throw CancellationError() }
+        catch { return nil } // A failed read cannot establish that an earlier delivery settled.
     }
 
     /// Refresh local state only; this never polls the issuer or takes over another writer.
@@ -2047,11 +2059,12 @@ class WalletViewModel: ObservableObject {
 
     private func cancelIssuanceIfPresent() {
         guard let sessionID = issuanceSession?.id else { return }
-        let signing = awaitingSigning
+        // A submitted grant may have created deliveries before its result reaches the review.
+        let preserveDeliveries = preserveIssuanceDeliveries
         issuanceSession = nil
         authorizationRequestURL = nil
         Task {
-            if signing { _ = try? await walletClient.declineSigning(sessionID: sessionID) }
+            if preserveDeliveries { _ = try? await walletClient.declineSigning(sessionID: sessionID) }
             else { _ = try? await walletClient.cancelIssuance(sessionID: sessionID) }
         }
     }
