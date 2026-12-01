@@ -20,6 +20,8 @@ import id.walt.crypto.exceptions.KeyVaultUnavailable
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
+import id.walt.crypto.keys.KeyManager
+import id.walt.crypto.keys.KeySerialization
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.crypto2.algorithms.EcdsaSignatureCodec
@@ -31,7 +33,6 @@ import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import reactor.core.publisher.Mono
 import java.security.MessageDigest
@@ -75,6 +76,7 @@ class AzureSdkKeyVersionTest {
 
     @Test
     fun `restored HSM keys resolve their version and sign with the original public key`() = runTest {
+        WaltCryptoAzure.init()
         for (type in listOf(KeyType.secp256r1, KeyType.RSA)) for (id in listOf(NAME, "keys/$NAME")) {
             val original = JWKKey.generate(type)
             val publicKey = original.getPublicKey()
@@ -89,8 +91,8 @@ class AzureSdkKeyVersionTest {
             })
 
             // Serialize and restore the configured key, as an issuer restart does.
-            val encoded = Json.encodeToString(AzureKey.serializer(), stored(publicKey, id))
-            val restored = Json.decodeFromString(AzureKey.serializer(), encoded)
+            val encoded = KeySerialization.serializeKey(stored(publicKey, id))
+            val restored = assertIs<AzureKey>(KeyManager.resolveSerializedKey(encoded))
             assertEquals(id, restored.id)
             assertTrue(publicKey.verifyRaw(restored.signRaw(message), message).isSuccess)
             assertEquals(publicKey.getThumbprint(), restored.getPublicKey().getThumbprint())
