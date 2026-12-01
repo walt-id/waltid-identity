@@ -3,6 +3,7 @@
 package id.walt.credentials.status
 
 import id.walt.certificate.x509.X509Certificate
+import id.walt.certificate.x509.truststore.InMemoryTrustStore
 import id.walt.mdoc.objects.mso.Status
 import id.walt.mdoc.objects.mso.UniformResourceIdentifier
 import id.walt.policies2.vc.policies.status.CredentialFetcher
@@ -15,6 +16,7 @@ import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.reader.IETFCwtStatusValueReader
 import id.walt.policies2.vc.policies.status.reader.format.CwtFormatMatcher
 import id.walt.policies2.vc.policies.status.signature.StatusListSignatureVerifier
+import id.walt.policies2.vc.policies.status.signature.msoStatusListSignerAuthorizer
 import id.walt.policies2.vc.policies.status.validator.IETFStatusValidator
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -41,7 +43,11 @@ class MsoCredentialStatusResolverTest {
         val statusSigner = issuer.statusSigner
         val at = issuer.at
         val uri = "https://status.example/mdoc-list"
-        val credential = issuer.credential(Status(statusList = Status.StatusListInfo(0u, UniformResourceIdentifier(uri))))
+val status = Status(statusList = Status.StatusListInfo(0u, UniformResourceIdentifier(uri)))
+        val credential = issuer.credential(status)
+        // ISO issuerAuth omits the IACA. Status verification must use the configured trust source.
+        val withoutCa = issuer.credential(status, includeCa = false)
+        val outOfBand = msoStatusListSignerAuthorizer(InMemoryTrustStore(listOf(issuer.ca)))
         suspend fun token(bits: Int = 1, exp: Long? = (at + 1.hours).epochSeconds,
             protectedChain: Boolean = true, certificate: X509Certificate = statusSigner, value: UInt = 1u): ByteArray =
             issuer.statusList(uri, value, bits, exp, protectedChain, certificate)
@@ -75,10 +81,15 @@ class MsoCredentialStatusResolverTest {
             body = token(value = 0u)
             val clearPolicy = policyValidator.validate(policyEntry, attribute, credential, null)
             assertTrue(clearPolicy.isSuccess, clearPolicy.exceptionOrNull()?.message)
+            assertTrue(policyValidator.validate(policyEntry, attribute, withoutCa, null).isFailure)
+            val clearOutOfBand = policyValidator.validate(policyEntry, attribute, withoutCa, outOfBand)
+            assertTrue(clearOutOfBand.isSuccess, clearOutOfBand.exceptionOrNull()?.message)
             body = token(value = 1u)
             val revokedPolicy = policyValidator.validate(policyEntry, attribute, credential, null)
             assertTrue(revokedPolicy.isFailure)
             assertTrue(revokedPolicy.exceptionOrNull()?.message.orEmpty().contains("got 1"))
+            assertTrue(policyValidator.validate(policyEntry, attribute, withoutCa, outOfBand)
+                .exceptionOrNull()?.message.orEmpty().contains("got 1"))
             for ((candidate, expected) in listOf(
                 token(protectedChain = false) to CheckFailure.Reason.INVALID_SIGNATURE,
                 token(exp = null) to CheckFailure.Reason.INVALID_VALIDITY,
@@ -89,8 +100,14 @@ class MsoCredentialStatusResolverTest {
                 val failure = resolver.resolve(credential, force = true).metadata.entries.single().failure
                 assertEquals(expected, failure)
             }
-            val foreignStatus = issuer.unrelatedCertificate()
-            body = token(certificate = foreignStatus)
+// A matching CA name is insufficient; the credential and list must share its key.
+            val foreign = MsoStatusTestIssuer.create()
+            body = foreign.statusList(uri)
+            val twoRoots = msoStatusListSignerAuthorizer(InMemoryTrustStore(listOf(issuer.ca, foreign.ca)))
+            assertTrue(policyValidator.validate(policyEntry, attribute, withoutCa, twoRoots).isFailure,
+                "Trusting both CAs must not authorize a list issued by a different CA")
+            assertTrue(policyValidator.validate(policyEntry, attribute, withoutCa,
+                msoStatusListSignerAuthorizer(InMemoryTrustStore(listOf(foreign.ca)))).isFailure)
             assertTrue(policyValidator.validate(policyEntry, attribute, credential, null).isFailure)
             assertEquals(CheckFailure.Reason.UNAUTHORIZED_SIGNER,
                 resolver.resolve(credential, force = true).metadata.entries.single().failure)

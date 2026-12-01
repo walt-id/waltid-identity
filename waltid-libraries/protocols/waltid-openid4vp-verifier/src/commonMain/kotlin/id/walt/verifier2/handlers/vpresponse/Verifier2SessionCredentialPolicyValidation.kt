@@ -7,6 +7,9 @@ import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
 import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vc.policies.RevocationPolicy
+import id.walt.policies2.vc.policies.VicalPolicy
+import id.walt.policies2.vc.policies.PolicyServiceKey
+import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
 import kotlinx.coroutines.CancellationException
 import id.walt.verifier2.data.Verification2Session
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -39,10 +42,23 @@ object Verifier2SessionCredentialPolicyValidation {
         val credentialJobs = validatedCredentials.flatMap { (queryId, credentials) ->
             credentials.mapIndexed { credentialIndex, credential ->
                 async(Dispatchers.Default) {
+                    // --- General VC Policies ---
+                    val generalPolicies = policies.vc_policies?.policies.orEmpty()
+                    // --- Specific VC Policies ---
+                    val specificPolicies = policies.specific_vc_policies?.get(queryId)?.policies.orEmpty()
+                    val allPolicies = generalPolicies + specificPolicies
+                    val vicalPolicies = allPolicies.filterIsInstance<VicalPolicy>()
+                    val credentialContext = if (vicalPolicies.isEmpty()) context else {
+                        val configured = context.getService<StatusListSignerAuthorizer>(PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER)
+                        PolicyExecutionContext(context.services + (PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER to
+                            StatusListSignerAuthorizer { request ->
+                                configured?.authorize(request) == true || vicalPolicies.any { it.authorizeStatusListSigner(request) }
+                            }))
+                    }
                     suspend fun verify(policy: CredentialVerificationPolicy2): CredentialPolicyResult {
                         log.trace { "Validating '$queryId' credential#$credentialIndex with policy '${policy.id}'" }
                         val result = try {
-                            policy.verify(credential, context)
+                            policy.verify(credential, credentialContext)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -59,11 +75,6 @@ object Verifier2SessionCredentialPolicyValidation {
                         )
                     }
 
-                    // --- General VC Policies ---
-                    val generalPolicies = policies.vc_policies?.policies.orEmpty()
-                    // --- Specific VC Policies ---
-                    val specificPolicies = policies.specific_vc_policies?.get(queryId)?.policies.orEmpty()
-                    val allPolicies = generalPolicies + specificPolicies
                     // Authenticate before any status traffic. Explicit callers without a signature policy keep their configured behavior.
                     val signatureResults = allPolicies.filterIsInstance<CredentialSignaturePolicy>()
                         .map { policy -> async { policy to verify(policy) } }.awaitAll().toMap()
