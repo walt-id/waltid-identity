@@ -77,7 +77,7 @@ class CertificateChainValidator(
             is RevocationStatus.Good -> status.issuedAt <= evidenceAvailableAt &&
                 status.issuedAt >= time - policy.revocationFreshness &&
                 (status.nextUpdate?.let { it >= time } ?: true)
-            is RevocationStatus.Revoked -> true
+            is RevocationStatus.Revoked -> status.revocationTime <= time || status.issuedAt <= evidenceAvailableAt
             is RevocationStatus.Unknown -> false
         }
     }
@@ -115,7 +115,7 @@ class CertificateChainValidator(
             for (i in 0 until chain.size - 1) {
                 val cert = chain[i]
                 if (cert.hasOcspNoCheck && Oids.EKU_OCSP_SIGNING in cert.extendedKeyUsage) continue
-                statuses[cert] = resolver.revocationStatus(cert, chain[i + 1], time, fresh)
+                statuses[cert] = resolver.revocationStatus(cert, chain[i + 1], time, policy.revocationFreshness, fresh)
             }
             val signingStatus = statuses[certificate]
             val revoked = statuses.entries.firstOrNull { (_, status) -> status is RevocationStatus.Revoked && status.revocationTime <= time }
