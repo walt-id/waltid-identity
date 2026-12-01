@@ -76,12 +76,20 @@ class X509Certificate(encoded: ByteArray) {
         } ?: emptyList()
 
     /** RFC 5280 reason flags shared by every advertised distribution point; null means unrestricted. */
-    val crlDistributionPointReasons: Set<Int>?
-        get() = extension(Oids.EXT_CRL_DISTRIBUTION_POINTS)?.parsed?.children
-            ?.mapNotNull { point ->
-                point.contextChild(1)?.asBitList()
-                    ?.mapIndexedNotNull { index, included -> index.takeIf { included } }?.toSet()
-            }?.reduceOrNull { common, reasons -> common intersect reasons }
+    val crlDistributionPointReasons: Set<Int>? get() = crlDistributionPointReasonsFor(null)
+
+    /** Keep each reason mask associated with the URL that supplied the CRL (RFC 5280 6.3.3(d)). */
+    fun crlDistributionPointReasonsFor(url: String?): Set<Int>? {
+        val points = extension(Oids.EXT_CRL_DISTRIBUTION_POINTS)?.parsed?.children ?: return null
+        val applicable = if (url == null) points else points.filter { point ->
+            point.contextChild(0)?.contextChild(0)?.let(::uris)?.contains(url) == true
+        }
+        if (applicable.isEmpty()) return emptySet()
+        return applicable.map { point ->
+            point.contextChild(1)?.asBitList()?.mapIndexedNotNull { index, included -> index.takeIf { included } }?.toSet()
+                ?: (1..8).toSet()
+        }.reduce { common, reasons -> common intersect reasons }
+    }
 
     val ocspResponderUrls: List<String> get() = accessLocations(Oids.AD_OCSP)
     val caIssuersUrls: List<String> get() = accessLocations(Oids.AD_CA_ISSUERS)
