@@ -2840,10 +2840,14 @@ class WalletIssuanceSessionServiceTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val attempt = dismissSigning(browser = true) { started.complete(Unit); release.await() }
-        val owner = async { attempt.open().retrySigning(attempt.id) }
+        val wallet = attempt.open()
+        val owner = async { wallet.retrySigning(attempt.id) }
         started.await()
         try {
             assertTrue(attempt.records.records.values.none { "retained" in it.payload })
+            attempt.advance(601)
+            val duplicate = assertIs<WalletIssuanceOutcome.Failed>(wallet.retrySigning(attempt.id))
+            assertEquals(WalletIssuanceErrorCode.INVALID_SESSION, duplicate.error.code)
             val competing = assertIs<WalletIssuanceOutcome.Failed>(attempt.open().retrySigning(attempt.id))
             assertEquals(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN, competing.error.code)
         } finally {
@@ -2874,6 +2878,18 @@ class WalletIssuanceSessionServiceTest {
             assertIs<WalletIssuanceOutcome.Failed>(attempt.open().retrySigning(attempt.id))
             assertEquals(listOf(handle), attempt.open().listDeferredCredentials().map { it.id })
             assertEquals(1, attempt.requests)
+        }
+    }
+
+    @Test fun exchangingTheTokenJustBeforeTheDeadlineDoesNotExtendSigning() = runTest {
+        for (browser in listOf(false, true)) {
+            val attempt = dismissSigning(browser = browser, secondsBeforeExchange = 599)
+            attempt.advance(1)
+            val expired = assertIs<WalletIssuanceOutcome.Failed>(attempt.open().retrySigning(attempt.id))
+            assertEquals(WalletIssuanceErrorCode.INVALID_SESSION, expired.error.code)
+            assertFalse(expired.signingApprovalRequired)
+            assertEquals(1, attempt.exchanges)
+            assertEquals(0, attempt.requests)
         }
     }
 
@@ -2983,6 +2999,7 @@ class WalletIssuanceSessionServiceTest {
         first: FirstResponse = FirstResponse.Store,
         browser: Boolean = false,
         tokenSeconds: Int = 1200,
+        secondsBeforeExchange: Long = 0,
         keys: InMemoryKeyStore = InMemoryKeyStore(),
         records: RecordingSessionStore = RecordingSessionStore(),
         keyId: String = "holder",
@@ -3041,8 +3058,9 @@ class WalletIssuanceSessionServiceTest {
             credentialStores = listOf(attempt.credentials)), sessionStore = records, httpClient = http, now = { attempt.now }) }
         val wallet = attempt.open()
         val session = wallet.start((if (browser) authRequest() else preAuthorizedRequest(targets)).copy(keyId = keyId, did = did))
-        val outcome = if (browser) {
-            val authorization = wallet.beginAuthorization(session.id)
+        val authorization = if (browser) wallet.beginAuthorization(session.id) else null
+        attempt.advance(secondsBeforeExchange)
+        val outcome = if (authorization != null) {
             wallet.continueAuthorization(WalletIssuanceAuthorizationCallback(session.id, callback(authorization, "once")))
         } else {
             val selections = firstHolderKeyId?.let { id ->

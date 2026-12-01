@@ -1201,8 +1201,10 @@ class WalletIssuanceSessionService(
             val advertisedDpop = active.dpopAlgorithms()
             val token = pending?.token ?: checkNotNull(obtainToken).invoke()
             val dpop = dpopAlgorithmsForToken(token.token_type, advertisedDpop)
-            val deadline = pending?.expiresAt ?: (now() + minOf(sessionPolicy.reviewTtl,
-                token.expires_in?.seconds ?: sessionPolicy.reviewTtl)).toEpochMilliseconds()
+            val deadline = pending?.expiresAt ?: minOf(
+                active.expiresAtEpochMilliseconds,
+                (now() + minOf(sessionPolicy.reviewTtl, token.expires_in?.seconds ?: sessionPolicy.reviewTtl)).toEpochMilliseconds(),
+            )
             if (pending == null) emitEvent(WalletSessionEvent.issuance_token_obtained)
             try {
                 issueCredentials(active, token, dpop, storedIds, deferredResults)
@@ -1882,9 +1884,9 @@ class WalletIssuanceSessionService(
     ): ActiveSession? {
         val active = loadActive(sessionId) ?: return null
         val marked = mutex.withLock {
-            if (sessions[sessionId] !== active || active.state != expected) return@withLock false
+            if (sessions[sessionId] !== active || active.state != expected ||
+                active.expiresAtEpochMilliseconds <= nowEpochMilliseconds()) return@withLock false
             active.state = SessionState.PROCESSING
-            active.expiresAtEpochMilliseconds = PROCESSING_EXPIRY
             true
         }
         if (!marked) return null
@@ -1934,11 +1936,14 @@ class WalletIssuanceSessionService(
         }
         val record = readRecord()
         if (cached != null && (!cached.persistable || store == null || record == cached.persistedSnapshot)) {
-            if (cached.expiresAtEpochMilliseconds <= nowEpochMilliseconds()) {
-                invalidateActiveSessionBestEffort(sessionId)
-                return null
+            mutex.withLock {
+                if (sessions[sessionId] !== cached) return null
+                // An in-flight operation keeps its claim even after the holder's decision window closes.
+                if (cached.state == SessionState.PROCESSING || cached.expiresAtEpochMilliseconds > nowEpochMilliseconds()) return cached
+                sessions.remove(sessionId)
             }
-            return cached
+            withContext(NonCancellable) { removePersistedActiveBestEffort(cached) }
+            return null
         }
         mutex.withLock { if (sessions[sessionId] === cached) sessions.remove(sessionId) }
         if (store == null || record == null) return null
@@ -2463,11 +2468,15 @@ class WalletIssuanceSessionService(
             val active = mutex.withLock {
                 if (expected == null || sessions[sessionId] === expected) sessions.remove(sessionId) else null
             }
-            try {
-                active?.let { removePersistedActive(it) }
-            } catch (_: Exception) {
-                // A retained PROCESSING marker reports uncertainty when next loaded.
-            }
+            active?.let { removePersistedActiveBestEffort(it) }
+        }
+    }
+
+    private suspend fun removePersistedActiveBestEffort(active: ActiveSession) {
+        try {
+            removePersistedActive(active)
+        } catch (_: Exception) {
+            // A retained PROCESSING marker reports uncertainty when next loaded.
         }
     }
 
@@ -2852,7 +2861,6 @@ class WalletIssuanceSessionService(
 
     private companion object {
         const val MAX_ACTIVE_SESSIONS = 32
-        const val PROCESSING_EXPIRY = Long.MAX_VALUE
         const val ACTIVE_RECORD_PREFIX = "active:"
         const val DEFERRED_RECORD_PREFIX = "deferred:"
 
