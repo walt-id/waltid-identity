@@ -94,6 +94,33 @@ class Verifier2SessionCredentialPolicyValidationTest {
                                 specific_vc_policies = mapOf("mdl" to VCPolicyList(listOf(policy))),
                             ), validatedCredentials = mapOf("mdl" to listOf(data), "without-vical" to listOf(data)),
                         )
+                    val vicalRequests = AtomicInteger()
+                    var unavailable = false
+                    val vicalServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+                        createContext("/vical") { exchange ->
+                            val request = vicalRequests.incrementAndGet()
+                            val body = Base64.decode(if (request == 1) trusted.vical else unrelated.vical)
+                            exchange.responseHeaders.add("Content-Type", "application/cbor")
+                            exchange.responseHeaders.add("Cache-Control", "no-store")
+                            exchange.sendResponseHeaders(if (unavailable) 503 else 200, body.size.toLong())
+                            exchange.responseBody.use { it.write(body) }
+                        }
+                        start()
+                    }
+                    try {
+                        server.body = if (identifierList) issuer.identifierList(server.uri, emptyList()) else issuer.statusList(server.uri)
+                        val remote = trusted.copy(vical = "", vicalUrl = "http://127.0.0.1:${vicalServer.address.port}/vical")
+                        val snapshot = verify(remote)
+                        assertTrue(snapshot.vcPolicies.single { it.queryId == "mdl" }.success)
+                        assertTrue(snapshot.specificVcPolicies.getValue("mdl").single().success)
+                        assertEquals(remote, snapshot.specificVcPolicies.getValue("mdl").single().policy)
+                        assertEquals(1, vicalRequests.get(), "Trust and status must use the same VICAL snapshot")
+                        unavailable = true
+                        val failed = verify(remote)
+                        assertFalse(failed.vcPolicies.single { it.queryId == "mdl" }.success)
+                        assertFalse(failed.specificVcPolicies.getValue("mdl").single().success)
+                        assertEquals(2, vicalRequests.get(), "A failed source is also resolved only once per evaluation")
+                    } finally { vicalServer.stop(0) }
                     for (policy in trustPolicies) for (revoked in listOf(false, true)) {
                         server.body = if (identifierList) issuer.identifierList(server.uri, if (revoked) listOf(identifier) else emptyList())
                         else issuer.statusList(server.uri, if (revoked) 1u else 0u)
