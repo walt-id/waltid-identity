@@ -1,7 +1,6 @@
 package id.walt.openid4vci.handlers.par
 
 import id.walt.crypto.utils.UuidUtils
-import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.handlers.endpoints.par.PushedAuthorizationEndpointHandler
@@ -30,13 +29,6 @@ class PushedAuthorizationRequestEndpointHandler(
     override suspend fun handlePushedAuthorizationEndpointRequest(
         authorizationRequest: AuthorizationRequest,
         clientAuthentication: Map<String, String>,
-    ): PushedAuthorizationResponseResult =
-        handlePushedAuthorizationEndpointRequest(authorizationRequest, clientAuthentication, authorizationRequest.dpopBinding)
-
-    override suspend fun handlePushedAuthorizationEndpointRequest(
-        authorizationRequest: AuthorizationRequest,
-        clientAuthentication: Map<String, String>,
-        dpopBinding: DPoPBinding?,
     ): PushedAuthorizationResponseResult {
         val requestId = requestIdGenerator()
         val now = Clock.System.now()
@@ -45,7 +37,6 @@ class PushedAuthorizationRequestEndpointHandler(
                 requestId = requestId,
                 authorizationRequest = authorizationRequest.toDefaultAuthorizationRequest().copy(
                     requestForm = authorizationRequest.requestForm.withoutEndpointOnlyParameters(),
-                    dpopBinding = dpopBinding,
                 ),
                 createdAt = now,
                 expiresAt = now + requestLifetimeSeconds.seconds,

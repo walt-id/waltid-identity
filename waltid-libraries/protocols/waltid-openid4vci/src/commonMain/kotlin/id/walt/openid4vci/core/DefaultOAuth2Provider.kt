@@ -42,7 +42,7 @@ import id.walt.openid4vci.platform.urlEncode
 import id.walt.openid4vci.requests.authorization.AuthorizationRequest
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestWithDpopBinding
-import id.walt.openid4vci.requests.authorization.unwrapDpopBinding
+import id.walt.openid4vci.requests.authorization.originalRequest
 import id.walt.openid4vci.requests.token.AccessTokenRequest
 import id.walt.openid4vci.requests.token.AccessTokenRequestResult
 import id.walt.openid4vci.requests.credential.CredentialRequest
@@ -175,11 +175,7 @@ class DefaultOAuth2Provider(
         validatePkce(authorizationRequest)?.let { return AuthorizationResponseResult.Failure(it) }
         val responses = mutableListOf<AuthorizationResponseResult>()
         for (handler in config.authorizationEndpointHandlers) {
-            responses += handler.handleAuthorizationEndpointRequest(
-                authorizationRequest.unwrapDpopBinding(),
-                session,
-                authorizationRequest.dpopBinding,
-            )
+            responses += handler.handleAuthorizationEndpointRequest(authorizationRequest, session)
         }
 
         val success = responses.filterIsInstance<AuthorizationResponseResult.Success>().firstOrNull()
@@ -330,10 +326,10 @@ class DefaultOAuth2Provider(
         }
 
         val binding = (proof?.jwkThumbprint ?: thumbprint)?.let { DPoPBinding.Bound(it) } ?: DPoPBinding.Unbound
-        val originalRequest = request.unwrapDpopBinding()
+        val originalRequest = request.originalRequest()
         val boundRequest = originalRequest.withDpopBinding(binding)
         val preservedRequest = boundRequest.takeIf {
-            it.dpopBinding == binding && it.unwrapDpopBinding()::class == originalRequest::class
+            it.dpopBinding == binding && it.originalRequest()::class == originalRequest::class
         } ?: AuthorizationRequestWithDpopBinding(originalRequest, binding)
         return AuthorizationRequestResult.Success(preservedRequest)
     }
@@ -375,11 +371,10 @@ class DefaultOAuth2Provider(
         for (handler in config.pushedAuthorizationEndpointHandlers) {
             when (
                 val result = handler.handlePushedAuthorizationEndpointRequest(
-                    authorizationRequest = authorizationRequest.unwrapDpopBinding(),
+                    authorizationRequest = authorizationRequest,
                     clientAuthentication = clientAuthentication.ifEmpty {
                         authorizationRequest.authenticatedClient?.toMetadataMap().orEmpty()
                     },
-                    dpopBinding = authorizationRequest.dpopBinding,
                 )
             ) {
                 is PushedAuthorizationResponseResult.Success -> return result

@@ -30,8 +30,12 @@ internal class AuthorizationRequestWithDpopBinding(
         AuthorizationRequestWithDpopBinding(request, dpopBinding)
 
     private fun withRequest(updated: AuthorizationRequest): AuthorizationRequest =
-        AuthorizationRequestWithDpopBinding(updated.unwrapDpopBinding(), dpopBinding)
+        AuthorizationRequestWithDpopBinding(updated.originalRequest(), dpopBinding)
 }
 
-internal fun AuthorizationRequest.unwrapDpopBinding(): AuthorizationRequest =
+/**
+ * Returns the underlying model for inspection of custom fields.
+ * Forward the received request when delegating so its validated DPoP binding stays attached.
+ */
+fun AuthorizationRequest.originalRequest(): AuthorizationRequest =
     (this as? AuthorizationRequestWithDpopBinding)?.request ?: this

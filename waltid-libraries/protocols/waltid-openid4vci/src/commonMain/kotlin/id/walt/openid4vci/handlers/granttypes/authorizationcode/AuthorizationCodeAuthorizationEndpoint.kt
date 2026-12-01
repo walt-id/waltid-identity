@@ -6,7 +6,6 @@ import id.walt.openid4vci.DEFAULT_AUTHORIZATION_CODE_LIFETIME_SECONDS
 import id.walt.openid4vci.Session
 import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.ResponseType
-import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.pkce.PkceAuthorizationResult
@@ -40,13 +39,6 @@ class AuthorizationCodeAuthorizationEndpoint(
     override suspend fun handleAuthorizationEndpointRequest(
         authorizationRequest: AuthorizationRequest,
         session: Session,
-    ): AuthorizationResponseResult =
-        handleAuthorizationEndpointRequest(authorizationRequest, session, authorizationRequest.dpopBinding)
-
-    override suspend fun handleAuthorizationEndpointRequest(
-        authorizationRequest: AuthorizationRequest,
-        session: Session,
-        dpopBinding: DPoPBinding?,
     ): AuthorizationResponseResult {
         if (!authorizationRequest.responseTypes.contains(ResponseType.CODE.value)) {
             return AuthorizationResponseResult.Failure(
@@ -87,11 +79,10 @@ class AuthorizationCodeAuthorizationEndpoint(
             is PkceAuthorizationResult.Failure -> return AuthorizationResponseResult.Failure(result.error)
         }
 
-        if (dpopBinding == null) {
-            return AuthorizationResponseResult.Failure(
+        val dpopBinding = authorizationRequest.dpopBinding
+            ?: return AuthorizationResponseResult.Failure(
                 OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Restart authorization to establish DPoP binding state"),
             )
-        }
 
         val (code, _) = generateAndSaveUnique {
             DefaultAuthorizationCodeRecord(
