@@ -5,6 +5,7 @@ package id.walt.credentials.status
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.certificate.x509.truststore.InMemoryTrustStore
 import id.walt.cose.Cose
 import id.walt.cose.CoseCertificate
 import id.walt.cose.CoseContentType
@@ -29,6 +30,7 @@ import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.mdoc.objects.document.Document
+import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.mso.Status
 import id.walt.mdoc.objects.mso.UniformResourceIdentifier
 import id.walt.policies2.vc.policies.status.CredentialFetcher
@@ -41,6 +43,7 @@ import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.reader.IETFCwtStatusValueReader
 import id.walt.policies2.vc.policies.status.reader.format.CwtFormatMatcher
 import id.walt.policies2.vc.policies.status.signature.StatusListSignatureVerifier
+import id.walt.policies2.vc.policies.status.signature.msoStatusListSignerAuthorizer
 import id.walt.policies2.vc.policies.status.validator.IETFStatusValidator
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -106,6 +109,16 @@ class MsoCredentialStatusResolverTest {
             signed = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(
                 coseCompliantCbor.encodeToByteArray(Document(docType = docType, issuerSigned = issuerSigned))),
         )
+        // ISO issuerAuth omits the IACA. Status verification must use the configured trust source.
+        val withoutCa = MdocsCredential(
+            credentialData = buildJsonObject {}, docType = docType,
+            signed = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(
+                coseCompliantCbor.encodeToByteArray(Document(docType = docType, issuerSigned = IssuerSigned.fromIssuerSignedLists(
+                    namespaces = requireNotNull(issuerSigned.namespaces),
+                    issuerAuth = issuerSigned.issuerAuth.copy(unprotected = CoseHeaders(x5chain = listOf(issuer.cose()))),
+                )))),
+        )
+        val outOfBand = msoStatusListSignerAuthorizer(InMemoryTrustStore(listOf(ca)))
         suspend fun token(bits: Int = 1, exp: Long? = (at + 1.hours).epochSeconds,
             protectedChain: Boolean = true, certificate: X509Certificate = statusSigner, value: UInt = 1u): ByteArray =
             CoseSign1.createAndSign(
@@ -147,10 +160,15 @@ class MsoCredentialStatusResolverTest {
             body = token(value = 0u)
             val clearPolicy = policyValidator.validate(policyEntry, attribute, credential, null)
             assertTrue(clearPolicy.isSuccess, clearPolicy.exceptionOrNull()?.message)
+            assertTrue(policyValidator.validate(policyEntry, attribute, withoutCa, null).isFailure)
+            val clearOutOfBand = policyValidator.validate(policyEntry, attribute, withoutCa, outOfBand)
+            assertTrue(clearOutOfBand.isSuccess, clearOutOfBand.exceptionOrNull()?.message)
             body = token(value = 1u)
             val revokedPolicy = policyValidator.validate(policyEntry, attribute, credential, null)
             assertTrue(revokedPolicy.isFailure)
             assertTrue(revokedPolicy.exceptionOrNull()?.message.orEmpty().contains("got 1"))
+            assertTrue(policyValidator.validate(policyEntry, attribute, withoutCa, outOfBand)
+                .exceptionOrNull()?.message.orEmpty().contains("got 1"))
             for ((candidate, expected) in listOf(
                 token(protectedChain = false) to CheckFailure.Reason.INVALID_SIGNATURE,
                 token(exp = null) to CheckFailure.Reason.INVALID_VALIDITY,
@@ -163,12 +181,18 @@ class MsoCredentialStatusResolverTest {
             }
             val foreignCaKey = key("foreign-ca")
             val foreignCa = X509CertificateUtil.createSelfSignedCertificate(foreignCaKey, algorithm) {
-                subjectDn = "CN=Foreign CA"; extensionBasicConstraints { cA = true }
+                // A matching CA name is insufficient; the credential and list must share its key.
+                subjectDn = "CN=Test IACA"; extensionBasicConstraints { cA = true }
             }
             val foreignStatus = X509CertificateUtil.createCertificate(foreignCaKey, foreignCa, algorithm) {
                 subjectDn = "CN=Foreign status signer"; subjectPublicKey(statusKey)
             }
             body = token(certificate = foreignStatus)
+            val twoRoots = msoStatusListSignerAuthorizer(InMemoryTrustStore(listOf(ca, foreignCa)))
+            assertTrue(policyValidator.validate(policyEntry, attribute, withoutCa, twoRoots).isFailure,
+                "Trusting both CAs must not authorize a list issued by a different CA")
+            assertTrue(policyValidator.validate(policyEntry, attribute, withoutCa,
+                msoStatusListSignerAuthorizer(InMemoryTrustStore(listOf(foreignCa)))).isFailure)
             assertTrue(policyValidator.validate(policyEntry, attribute, credential, null).isFailure)
             assertEquals(CheckFailure.Reason.UNAUTHORIZED_SIGNER,
                 resolver.resolve(credential, force = true).metadata.entries.single().failure)
