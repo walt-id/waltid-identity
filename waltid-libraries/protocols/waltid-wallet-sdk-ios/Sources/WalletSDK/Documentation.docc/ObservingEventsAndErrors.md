@@ -53,4 +53,4 @@ The response-destination safety checks still apply before any remote reporting.
 
 Inspect ``IssuanceOutcome`` after accepting an offer. Its failed and deferred cases carry any credentials already stored and the remaining continuations. A thrown storage, validation, or key-authorization error describes the operation that threw it. A retained presentation or credential-status review that changed must be shown to the holder again. Host callbacks can throw their own Swift errors, and a cancelled task can throw `CancellationError`.
 
-A direct-post rejection returns `PresentationResult.transmitted(.failed(...))`. If the SDK throws `WalletError.deliveryUncertain`, check the original verifier transaction before sharing again. The presentation may already have been disclosed.
+Both submission and rejection return a ``PresentationResult``. A verifier refusal returns `.transmitted(.failed(...))`. A lost direct-post receipt returns `.deliveryUncertain`. Check the original verifier transaction before sending again. A submitted presentation may already have disclosed credentials. A holder decline sends only a protocol error.

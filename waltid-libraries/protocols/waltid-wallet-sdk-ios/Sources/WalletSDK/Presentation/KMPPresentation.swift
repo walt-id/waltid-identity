@@ -118,21 +118,14 @@ extension WalletCore.PresentationResult {
     func toSwiftPresentationResult() throws -> PresentationResult {
         switch self {
         case let result as WalletCore.PresentationResultTransmittedSucceeded:
-            let redirectURL: URL?
-            if let value = result.redirectUrl {
-                guard let url = URL(string: value) else {
-                    throw WalletError.invalidInput("Invalid presentation redirect URL: \(value)")
-                }
-                redirectURL = url
-            } else {
-                redirectURL = nil
-            }
             return .transmitted(
                 .succeeded(
                     verifierResponseJSON: result.verifierResponseJson,
-                    redirectURL: redirectURL
+                    redirectURL: result.redirectUrl.flatMap(URL.init(string:))
                 )
             )
+        case is WalletCore.PresentationResultDeliveryUncertain:
+            return .deliveryUncertain
         case let result as WalletCore.PresentationResultPreparedOpenUrl:
             guard let url = URL(string: result.url) else {
                 throw WalletError.invalidInput("Invalid presentation continuation URL: \(result.url)")

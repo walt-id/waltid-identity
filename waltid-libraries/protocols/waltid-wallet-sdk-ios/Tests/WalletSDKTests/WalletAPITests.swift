@@ -137,7 +137,7 @@ final class WalletAPITests: XCTestCase {
     func testThrownTransportFailuresRemainDistinctAtTheWalletFacade() async throws {
         let bridge = FakeWalletCoreBridge()
         let wallet = Wallet(bridge: bridge)
-        for expected in [WalletError.network, .timeout, .remoteResponse, .deliveryUncertain, .issuanceOutcomeUncertain] {
+        for expected in [WalletError.network, .timeout, .remoteResponse, .issuanceOutcomeUncertain] {
             bridge.error = expected
             do {
                 _ = try await wallet.credentials()

@@ -13,11 +13,27 @@ import WalletSDK
     func stored(_ credentials: [Credential])
     func choose(_ preview: PresentationPreview) async -> PresentationSelection
     func confirm(_ claims: ReviewedPresentationClaims, _ warnings: [CredentialStatusRecord], _ payment: PaymentConsent?) async -> Bool
-    func deliver(_ result: PresentationResult)
+    func deliverPrepared(_ response: PresentationResult.Prepared)
+    func showVerifierOutcome(_ response: PresentationResult.Transmitted)
     func showMessage(_ text: String)
     func logEvent(_ name: String)
     func checkOriginalVerifierTransaction()
     func reviewChanged()
+}
+
+private extension JourneyScreen {
+    func deliver(_ result: PresentationResult) {
+        // doc-snippet:start swift-presentation-recovery
+        switch result {
+        case .prepared(let response): deliverPrepared(response)
+        case .transmitted(let response): showVerifierOutcome(response)
+        case .deliveryUncertain:
+            showMessage("Delivery could not be confirmed. Check the original verifier transaction before trying again.")
+            logEvent("wallet.presentation.delivery_uncertain")
+            checkOriginalVerifierTransaction()
+        }
+        // doc-snippet:end swift-presentation-recovery
+    }
 }
 
 @MainActor private func walletJourney(offer: URL, request: URL, registrationFor: (String) throws -> IssuanceClientRegistration,
@@ -70,19 +86,13 @@ import WalletSDK
                 // doc-snippet:end swift-review-submit
             } catch {
                 try? await Task { try await wallet.discardPresentationPreview(handle) }.value
-                // doc-snippet:start swift-presentation-recovery
                 guard let failure = error as? WalletError else { throw error }
                 switch failure {
-                case .deliveryUncertain:
-                    ui.showMessage(failure.localizedDescription)
-                    ui.logEvent("wallet.presentation.delivery_uncertain")
-                    ui.checkOriginalVerifierTransaction()
                 case .credentialStatusReviewChanged, .presentationReviewChanged:
                     ui.reviewChanged()
                 default:
                     throw failure
                 }
-                // doc-snippet:end swift-presentation-recovery
             }
         }
     }

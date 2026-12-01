@@ -12,7 +12,6 @@ import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.webdatafetching.DataFetchingException
 import id.walt.webdatafetching.ssrf.BlockedAddressException
-import id.waltid.openid4vp.wallet.PresentationDeliveryUncertainException
 import id.waltid.openid4vp.wallet.UnsafePresentationErrorResponseException
 import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.network.sockets.SocketTimeoutException
@@ -57,16 +56,13 @@ public enum class WalletFailure(
     /** A cryptographic operation failed. */
     crypto("The requested cryptographic operation failed."),
     /** The issuance claim is active or its outcome is unknown. Check the original transaction. */
-    issuanceOutcomeUncertain("Issuance is already in progress or its outcome is unknown. Check its status."),
-    /** The verifier may have received the submission. Reconcile before sharing again. */
-    deliveryUncertain("Delivery could not be confirmed. Check the verifier transaction before sharing again.");
+    issuanceOutcomeUncertain("Issuance is already in progress or its outcome is unknown. Check its status.");
 
-    /** Classifies thrown errors. Returned issuance receipts carry their own recovery state. */
+    /** Classifies thrown errors. Issuance and presentation results carry their own recovery state. */
     public companion object {
         /** Classifies a thrown failure without parsing its message. Rethrow parent cancellation in suspend callers. */
         public fun classify(error: Throwable): WalletFailure = when (error) {
             is CancellationException -> cancelled
-            is PresentationDeliveryUncertainException -> deliveryUncertain
             is IssuanceOutcomeUncertainException -> issuanceOutcomeUncertain
             is UnsafePresentationErrorResponseException -> presentationValidation
             is PresentationReviewChangedException -> presentationReviewChanged

@@ -755,7 +755,6 @@ final enum class id.walt.wallet2.mobile/WalletFailure : kotlin/Enum<id.walt.wall
     enum entry cancelled // id.walt.wallet2.mobile/WalletFailure.cancelled|null[0]
     enum entry credentialStatusReviewChanged // id.walt.wallet2.mobile/WalletFailure.credentialStatusReviewChanged|null[0]
     enum entry crypto // id.walt.wallet2.mobile/WalletFailure.crypto|null[0]
-    enum entry deliveryUncertain // id.walt.wallet2.mobile/WalletFailure.deliveryUncertain|null[0]
     enum entry internalFailure // id.walt.wallet2.mobile/WalletFailure.internalFailure|null[0]
     enum entry invalidInput // id.walt.wallet2.mobile/WalletFailure.invalidInput|null[0]
     enum entry issuanceOutcomeUncertain // id.walt.wallet2.mobile/WalletFailure.issuanceOutcomeUncertain|null[0]
@@ -1647,6 +1646,12 @@ sealed interface id.walt.wallet2.mobile.presentation/PresentationResult { // id.
             final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.presentation/PresentationResult.Transmitted.Succeeded.hashCode|hashCode(){}[0]
             final fun toString(): kotlin/String // id.walt.wallet2.mobile.presentation/PresentationResult.Transmitted.Succeeded.toString|toString(){}[0]
         }
+    }
+
+    final object DeliveryUncertain : id.walt.wallet2.mobile.presentation/PresentationResult { // id.walt.wallet2.mobile.presentation/PresentationResult.DeliveryUncertain|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.presentation/PresentationResult.DeliveryUncertain.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.presentation/PresentationResult.DeliveryUncertain.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // id.walt.wallet2.mobile.presentation/PresentationResult.DeliveryUncertain.toString|toString(){}[0]
     }
 }
 

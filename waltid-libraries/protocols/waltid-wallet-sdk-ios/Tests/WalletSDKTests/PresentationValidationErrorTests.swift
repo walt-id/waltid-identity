@@ -1,5 +1,8 @@
 import XCTest
 @testable import WalletSDK
+#if canImport(WalletCore) && os(iOS)
+import class WalletCore.PresentationResultTransmittedSucceeded
+#endif
 #if os(iOS)
 import WalletSDKKeychainRecovery
 #endif
@@ -16,6 +19,13 @@ final class PresentationValidationErrorTests: XCTestCase {
     }
 
 #if canImport(WalletCore) && os(iOS)
+    func testAcceptedPresentationKeepsItsReceiptWhenTheOptionalRedirectIsInvalid() throws {
+        WalletCoreRuntime.initializeIfNeeded()
+        let response = #"{"redirect_uri":"https://["}"#
+        let confirmed = PresentationResultTransmittedSucceeded(verifierResponseJson: response, redirectUrl: "https://[")
+        XCTAssertEqual(try confirmed.toSwiftPresentationResult(), .transmitted(.succeeded(verifierResponseJSON: response)))
+    }
+
     func testInvalidPlatformConfigurationIsRecoverableBeforeStorage() async throws {
         let provider = try KeychainIdentityRecovery(namespace: "validation")
         let base = WalletConfiguration(persistence: .init(databaseKeySource: .provided(UnusedDatabaseKeyProvider())))

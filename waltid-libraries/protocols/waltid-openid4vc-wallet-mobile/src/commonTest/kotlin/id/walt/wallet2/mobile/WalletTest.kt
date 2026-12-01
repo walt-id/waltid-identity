@@ -127,6 +127,7 @@ import id.walt.wallet2.mobile.presentation.PresentationResponseEncryption
 import id.walt.wallet2.mobile.presentation.PresentationTransactionData
 import id.walt.wallet2.mobile.presentation.TransactionDataProfile
 import id.walt.wallet2.mobile.presentation.VerifierMetadata
+import id.walt.wallet2.mobile.presentation.deliverPresentation
 import id.walt.wallet2.mobile.presentation.toPresentationResult
 import id.walt.wallet2.mobile.presentation.toPresentationRequestAuthentication
 import id.walt.wallet2.mobile.presentation.toTransactionDataTypeRegistry
@@ -140,6 +141,7 @@ import id.walt.x509.GenericX509CertificateProfileData
 import id.walt.x509.X509DistinguishedName
 import id.walt.x509.X509KeyUsage
 import id.waltid.openid4vp.wallet.UnsafePresentationErrorResponseException
+import id.waltid.openid4vp.wallet.PresentationDeliveryUncertainException
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
 import id.waltid.openid4vp.wallet.request.RequestObjectAuthentication
@@ -824,6 +826,15 @@ class WalletTest {
             responseUrl,
         )
         assertEquals(PresentationResult.Prepared.SubmitForm("<form></form>"), formPost)
+    }
+
+    @Test
+    fun lostReceiptReturnsDeliveryUncertainWhileCancellationPropagates() = runTest {
+        val result = deliverPresentation { throw PresentationDeliveryUncertainException(IOException("lost receipt")) }
+        assertEquals(PresentationResult.DeliveryUncertain, result)
+
+        val cancellation = CancellationException("holder left the screen")
+        assertSame(cancellation, assertFailsWith<CancellationException> { deliverPresentation { throw cancellation } })
     }
 
     @Test

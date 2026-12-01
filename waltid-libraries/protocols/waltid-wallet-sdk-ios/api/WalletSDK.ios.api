@@ -885,6 +885,7 @@ public enum PresentationResult : Equatable, Sendable {
     }
     case prepared(WalletSDK.PresentationResult.Prepared)
     case transmitted(WalletSDK.PresentationResult.Transmitted)
+    case deliveryUncertain
 }
 final public class PresentationReview : Sendable {
     public let claims: WalletSDK.ReviewedPresentationClaims
@@ -1859,7 +1860,6 @@ public enum WalletError : Error, Equatable, Sendable {
     case remoteResponse
     case crypto
     case issuanceOutcomeUncertain
-    case deliveryUncertain
     case internalFailure(String)
 }
 extension WalletError : LocalizedError {

@@ -86,7 +86,7 @@ import id.walt.wallet2.mobile.presentation.PresentationReview
 import id.walt.wallet2.mobile.presentation.PresentationSelection
 import id.walt.wallet2.mobile.presentation.ReviewedPresentationClaims
 import id.walt.wallet2.mobile.presentation.TransactionDataProfile
-import id.walt.wallet2.mobile.presentation.toPresentationResult
+import id.walt.wallet2.mobile.presentation.deliverPresentation
 import id.walt.wallet2.mobile.presentation.toPresentationPreviewResult
 import id.walt.wallet2.mobile.presentation.toReviewedPresentationClaims
 import id.walt.wallet2.mobile.presentation.toTransactionDataTypeRegistry
@@ -586,8 +586,10 @@ public class Wallet internal constructor(
 
     /** Releases the exact reviewed selection after the host obtains confirmation. */
     public suspend fun submitPresentation(review: PresentationReview): PresentationResult = lifecycle.use {
-        WalletPresentationHandler.submitReviewedPresentation(wallet, review.retained,
-            transactionDataProfiles.toTransactionDataTypeRegistry(), scaAuthorizer, ::emitSessionEvent).toPresentationResult()
+        deliverPresentation {
+            WalletPresentationHandler.submitReviewedPresentation(wallet, review.retained,
+                transactionDataProfiles.toTransactionDataTypeRegistry(), scaAuthorizer, ::emitSessionEvent)
+        }
     }
 
     /** Same selection review for a retained Digital Credentials API request. */
@@ -617,15 +619,17 @@ public class Wallet internal constructor(
         errorCode: PresentationErrorCode? = null,
         errorDescription: String? = null,
     ): PresentationResult = lifecycle.use {
-        WalletPresentationHandler.rejectInstancePresentation(
-            wallet = wallet,
-            request = RejectPresentationRequest(
-                previewHandle = CorePresentationPreviewHandle(previewHandle.value),
-                errorCode = errorCode?.errorCode,
-                errorDescription = errorDescription,
-            ),
-            onEvent = ::emitSessionEvent,
-        ).toPresentationResult()
+        deliverPresentation {
+            WalletPresentationHandler.rejectInstancePresentation(
+                wallet = wallet,
+                request = RejectPresentationRequest(
+                    previewHandle = CorePresentationPreviewHandle(previewHandle.value),
+                    errorCode = errorCode?.errorCode,
+                    errorDescription = errorDescription,
+                ),
+                onEvent = ::emitSessionEvent,
+            )
+        }
     }
 
     /**

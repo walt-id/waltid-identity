@@ -41,8 +41,6 @@ public enum WalletError: Error, Equatable, Sendable {
     case crypto
     /// Another owner holds this issuance claim or the issuer outcome is unknown.
     case issuanceOutcomeUncertain
-    /// A sent protocol response may have reached the verifier.
-    case deliveryUncertain
 
     /// The SDK encountered an unexpected internal failure.
     case internalFailure(String)
@@ -87,7 +85,6 @@ extension WalletError: LocalizedError {
         case .remoteResponse: return "The remote service returned an error."
         case .crypto: return "The requested cryptographic operation failed."
         case .issuanceOutcomeUncertain: return "Issuance is already in progress or its outcome is unknown. Check its status."
-        case .deliveryUncertain: return "Delivery could not be confirmed. Check the verifier transaction before sharing again."
         case .keyUseAuthorization(let failure):
             return "Wallet key authorization failed: \(failure)"
         case .presentationReviewChanged:

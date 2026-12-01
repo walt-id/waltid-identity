@@ -1386,7 +1386,7 @@ class WalletDemoAppTestScenarios(
             override suspend fun continuePreAuthorizedIssuance(
                 sessionId: String, transactionCode: String?, credentials: List<WalletDemoCredentialSelection>,
             ): WalletDemoIssuanceOutcome {
-                check(transactionCode == "123456") { "The transaction code is incorrect" }
+                if (transactionCode != "123456") return WalletDemoIssuanceOutcome.Failed("The transaction code is incorrect")
                 return backing.continuePreAuthorizedIssuance(sessionId, transactionCode, credentials)
             }
         }

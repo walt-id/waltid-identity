@@ -56,6 +56,8 @@ internal object WalletDisplayText {
     const val PresentationRejected = "Presentation rejected"
     const val PresentationFinishedWithoutVerifierConfirmation = "Presentation finished without verifier confirmation"
     const val RejectionFinishedWithoutVerifierConfirmation = "Rejection finished without verifier confirmation"
+    const val VerifierRejectedResponse = "The verifier did not accept the response."
+    const val PresentationDeliveryUncertain = "Delivery could not be confirmed. Check the original verifier transaction before trying again."
     const val PresentationContinuationFailed = "Could not deliver the verifier response"
     const val ReceiveFailed = "Receive failed"
     const val PreviewFailed = "Preview failed"

@@ -35,7 +35,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// The app implements these UI decisions and delivers each Prepared or Transmitted result.
+// The app implements these UI decisions for the holder.
 private interface Screen {
     fun progress(event: WalletEvent)
     fun setup(result: SigningIdentityOperationResult)
@@ -47,11 +47,26 @@ private interface Screen {
     fun stored(credentials: List<WalletCredential>)
     suspend fun choose(preview: PresentationPreview): PresentationSelection
     suspend fun confirm(claims: ReviewedPresentationClaims, statuses: List<WalletCredentialStatus>, payment: PreparedPaymentConsent?): Boolean
-    fun deliver(result: PresentationResult)
+    fun deliverPrepared(response: PresentationResult.Prepared)
+    fun showVerifierOutcome(response: PresentationResult.Transmitted)
     fun showMessage(text: String)
     fun logEvent(name: String)
     fun checkOriginalVerifierTransaction()
     fun reviewChanged()
+}
+
+private fun Screen.deliver(result: PresentationResult) {
+    // doc-snippet:start kotlin-presentation-recovery
+    when (result) {
+        is PresentationResult.Prepared -> deliverPrepared(result)
+        is PresentationResult.Transmitted -> showVerifierOutcome(result)
+        PresentationResult.DeliveryUncertain -> {
+            showMessage("Delivery could not be confirmed. Check the original verifier transaction before trying again.")
+            logEvent("wallet.presentation.delivery_uncertain")
+            checkOriginalVerifierTransaction()
+        }
+    }
+    // doc-snippet:end kotlin-presentation-recovery
 }
 
 private suspend fun walletJourney(openWallet: suspend (WalletConfiguration) -> Wallet, offer: String, request: String,
@@ -101,18 +116,11 @@ private suspend fun walletJourney(openWallet: suspend (WalletConfiguration) -> W
                 } catch (failure: Exception) {
                     // A failed submission can already have consumed the handle.
                     withContext(NonCancellable) { runCatching { wallet.discardPresentationPreview(handle) } }
-                    // doc-snippet:start kotlin-presentation-recovery
                     if (failure is CancellationException) throw failure
-                    when (val reason = WalletFailure.classify(failure)) {
-                        WalletFailure.deliveryUncertain -> {
-                            ui.showMessage(reason.userMessage)
-                            ui.logEvent("wallet.presentation.delivery_uncertain")
-                            ui.checkOriginalVerifierTransaction()
-                        }
+                    when (WalletFailure.classify(failure)) {
                         WalletFailure.credentialStatusReviewChanged, WalletFailure.presentationReviewChanged -> ui.reviewChanged()
                         else -> throw failure
                     }
-                    // doc-snippet:end kotlin-presentation-recovery
                 }
             }
         }

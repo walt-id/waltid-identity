@@ -7,6 +7,9 @@ package id.walt.wallet2.mobile.presentation
  * mutually exclusive response artifacts out of the same result instance.
  */
 public sealed interface PresentationResult {
+    /** The verifier may have received the response. Check the original transaction before sending again. */
+    public data object DeliveryUncertain : PresentationResult
+
     /** The protocol response still requires a host-app delivery action. */
     public sealed interface Prepared : PresentationResult {
         /** The host app must open [url] to deliver the protocol response. */

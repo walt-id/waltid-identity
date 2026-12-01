@@ -144,7 +144,6 @@ public final class id/walt/wallet2/mobile/WalletFailure : java/lang/Enum {
 	public static final field cancelled Lid/walt/wallet2/mobile/WalletFailure;
 	public static final field credentialStatusReviewChanged Lid/walt/wallet2/mobile/WalletFailure;
 	public static final field crypto Lid/walt/wallet2/mobile/WalletFailure;
-	public static final field deliveryUncertain Lid/walt/wallet2/mobile/WalletFailure;
 	public static final field internalFailure Lid/walt/wallet2/mobile/WalletFailure;
 	public static final field invalidInput Lid/walt/wallet2/mobile/WalletFailure;
 	public static final field issuanceOutcomeUncertain Lid/walt/wallet2/mobile/WalletFailure;
@@ -2195,6 +2194,13 @@ public final class id/walt/wallet2/mobile/presentation/PresentationResponseEncry
 }
 
 public abstract interface class id/walt/wallet2/mobile/presentation/PresentationResult {
+}
+
+public final class id/walt/wallet2/mobile/presentation/PresentationResult$DeliveryUncertain : id/walt/wallet2/mobile/presentation/PresentationResult {
+	public static final field INSTANCE Lid/walt/wallet2/mobile/presentation/PresentationResult$DeliveryUncertain;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public abstract interface class id/walt/wallet2/mobile/presentation/PresentationResult$Prepared : id/walt/wallet2/mobile/presentation/PresentationResult {

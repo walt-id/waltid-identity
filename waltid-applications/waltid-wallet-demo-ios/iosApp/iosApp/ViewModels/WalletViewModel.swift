@@ -47,8 +47,8 @@ private enum WalletStatusText {
     static let verifierNotified = "Verifier notified"
     static let presentationReviewCancelled = "Presentation review cancelled"
     static let presentationRejected = "Presentation rejected"
-    static let presentationFinishedWithoutVerifierConfirmation = "Presentation finished without verifier confirmation"
-    static let rejectionFinishedWithoutVerifierConfirmation = "Rejection finished without verifier confirmation"
+    static let verifierRejectedResponse = "The verifier did not accept the response."
+    static let presentationDeliveryUncertain = "Delivery could not be confirmed. Check the original verifier transaction before trying again."
     static let receiveFailed = "Receive failed"
     static let previewFailed = "Preview failed"
     static let presentFailed = "Present failed"
@@ -1851,11 +1851,7 @@ class WalletViewModel: ObservableObject {
                 let result = try await review.submit()
                 try Task.checkCancellation()
                 resetPresentationToEntry()
-                handlePresentationResult(
-                    result,
-                    successMessage: WalletStatusText.presentationSent,
-                    failureMessage: WalletStatusText.presentationFinishedWithoutVerifierConfirmation
-                )
+                handlePresentationResult(result, successMessage: WalletStatusText.presentationSent)
             } catch is CancellationError {
                 return
             } catch WalletError.presentationReviewChanged {
@@ -1907,8 +1903,7 @@ class WalletViewModel: ObservableObject {
                     result,
                     successMessage: isReportingError
                         ? WalletStatusText.verifierNotified
-                        : WalletStatusText.presentationRejected,
-                    failureMessage: WalletStatusText.rejectionFinishedWithoutVerifierConfirmation
+                        : WalletStatusText.presentationRejected
                 )
             } catch is CancellationError {
                 return
@@ -1967,16 +1962,15 @@ class WalletViewModel: ObservableObject {
         )
     }
 
-    private func handlePresentationResult(
-        _ result: PresentationResult,
-        successMessage: String,
-        failureMessage: String
-    ) {
+    private func handlePresentationResult(_ result: PresentationResult, successMessage: String) {
         clearPendingPresentationContinuation()
         switch result {
         case .transmitted(.failed):
             presentationCompleted = true
-            setError(failureMessage, tab: .present)
+            setError(WalletStatusText.verifierRejectedResponse, tab: .present)
+        case .deliveryUncertain:
+            presentationCompleted = true
+            setError(WalletStatusText.presentationDeliveryUncertain, tab: .present)
         case .prepared(.openURL(let url)):
             pendingPresentationSuccessMessage = successMessage
             pendingPresentationContinuationURL = url

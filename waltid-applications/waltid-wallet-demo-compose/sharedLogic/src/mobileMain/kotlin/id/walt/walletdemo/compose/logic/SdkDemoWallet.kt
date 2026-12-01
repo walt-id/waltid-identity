@@ -361,8 +361,7 @@ internal class SdkDemoWallet(
         val statuses = WalletDemoCredentialStatuses(review.statuses.associate { it.reference.credentialId to it.toDemoStatus() })
         return review.claims.toDemoClaimReview().copy(retained = WalletDemoRetainedPresentation(statuses, review.payment?.toDemoPaymentConsent()) {
             try {
-                wallet.submitPresentation(review).toDemoOperationResult(WalletDisplayText.PresentationSent,
-                    WalletDisplayText.PresentationFinishedWithoutVerifierConfirmation)
+                wallet.submitPresentation(review).toDemoOperationResult(WalletDisplayText.PresentationSent)
             } catch (_: CredentialStatusReviewChangedException) {
                 throw WalletDemoStatusReviewChanged()
             } catch (_: PresentationReviewChangedException) {
@@ -379,10 +378,7 @@ internal class SdkDemoWallet(
     ): WalletDemoOperationResult =
         wallet.rejectPresentation(
             previewHandle = PresentationPreviewHandle(previewHandle.value),
-        ).toDemoOperationResult(
-            successMessage = WalletDisplayText.PresentationRejected,
-            failureMessage = WalletDisplayText.RejectionFinishedWithoutVerifierConfirmation,
-        )
+        ).toDemoOperationResult(WalletDisplayText.PresentationRejected)
 
     override suspend fun deleteCredential(credentialId: String): Boolean =
         wallet.deleteCredential(credentialId)
@@ -427,10 +423,7 @@ internal fun KeyUseAuthorizationPolicy.toDemoSigningProtection(): WalletDemoSign
     )
 }
 
-private fun PresentationResult.toDemoOperationResult(
-    successMessage: String,
-    failureMessage: String,
-): WalletDemoOperationResult =
+private fun PresentationResult.toDemoOperationResult(successMessage: String): WalletDemoOperationResult =
     when (this) {
         is PresentationResult.Prepared.OpenUrl -> WalletDemoOperationResult.Success(
             successMessage,
@@ -447,7 +440,8 @@ private fun PresentationResult.toDemoOperationResult(
             redirectUrl?.let(WalletDemoPresentationContinuation::Url),
         )
 
-        is PresentationResult.Transmitted.Failed -> WalletDemoOperationResult.Failure(failureMessage)
+        is PresentationResult.Transmitted.Failed -> WalletDemoOperationResult.Failure(WalletDisplayText.VerifierRejectedResponse)
+        PresentationResult.DeliveryUncertain -> WalletDemoOperationResult.Failure(WalletDisplayText.PresentationDeliveryUncertain)
     }
 
 internal fun DemoWalletConfig.toWalletProviderConfig(): id.walt.wallet2.mobile.issuance.WalletProviderConfig? =

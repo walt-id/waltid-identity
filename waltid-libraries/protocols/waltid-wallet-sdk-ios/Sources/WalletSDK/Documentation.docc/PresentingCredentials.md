@@ -29,7 +29,7 @@ For SD-JWT, selecting an ancestor disclosure can include clear-text children. Re
 in the review, keeping each query's contribution separate. For mdoc, a location marked `isBinary` carries
 an unpadded base64url string. Use source paths for controls and received paths for rendered data.
 
-A new review supersedes the previous one. Submit the wallet-issued review after confirmation. Status or selection changes can require another review before delivery. A prepared URL or form needs host delivery. A transmitted result contains the verifier outcome.
+A new review supersedes the previous one. Submit the wallet-issued review after confirmation. Status or selection changes can require another review before delivery. A prepared URL or form needs host delivery. A transmitted result contains the verifier outcome. If its optional redirect cannot be parsed, the successful receipt is still available. A lost direct-post receipt returns `.deliveryUncertain` for both submission and rejection. Check the original verifier transaction before sending again.
 
 ### Reject a Presentation Request
 
@@ -56,6 +56,8 @@ case .prepared(.submitForm(let html)):
     await renderAndSubmitFormPost(html)
 case .transmitted(.failed):
     showRejectionFailure()
+case .deliveryUncertain:
+    checkOriginalVerifierTransaction()
 }
 ```
 

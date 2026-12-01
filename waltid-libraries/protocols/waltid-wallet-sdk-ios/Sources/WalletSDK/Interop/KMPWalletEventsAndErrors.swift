@@ -64,7 +64,6 @@ extension WalletBridgeError {
         case .remoteResponse: return .remoteResponse
         case .crypto: return .crypto
         case .issuanceOutcomeUncertain: return .issuanceOutcomeUncertain
-        case .deliveryUncertain: return .deliveryUncertain
         case .internalFailure:
             return .internalFailure(message)
         }
