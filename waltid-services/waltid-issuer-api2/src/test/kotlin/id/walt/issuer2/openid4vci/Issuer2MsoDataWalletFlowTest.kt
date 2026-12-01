@@ -4,7 +4,9 @@ import id.walt.credentials.issuance.CredentialDataMergeUtils.mdocNamespaceMappin
 import id.walt.credentials.issuance.InstantClock
 import id.walt.credentials.issuance.IssuanceClock
 import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.crypto.keys.KeySerialization
 import id.walt.crypto.keys.KeyType
+import id.walt.crypto.utils.JweUtils
 import id.walt.issuer2.repository.openid4vci.ConfiguredPreAuthorizedCodeRepository
 import id.walt.issuer2.config.Issuer2ProfilesConfig
 import id.walt.issuer2.controller.openapi.Issuer2RequestExamples
@@ -40,9 +42,12 @@ import id.walt.mdoc.issuance.MsoData
 import id.waltid.openid4vci.wallet.oauth.ClientConfiguration
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.offers.IssuerStateMode
+import id.walt.openid4vci.metadata.issuer.BatchCredentialIssuance
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRecord
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRepository
+import id.walt.openid4vci.requests.credential.encryption.CredentialEncryptionProfile
 import io.ktor.client.HttpClient
+import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.post
@@ -78,6 +83,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -96,6 +102,12 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 class Issuer2MsoDataWalletFlowTest {
+
+    private enum class MdlIssuanceMode(val proofCount: Int) {
+        PLAIN(1),
+        ENCRYPTED(1),
+        BATCH(2),
+    }
 
     @AfterEach
     fun tearDown() {
@@ -265,7 +277,14 @@ class Issuer2MsoDataWalletFlowTest {
             notAfter = java.time.Instant.parse("2029-01-01T00:00:00Z"),
         ).config()
         val key = JWKKey.importPEM(certificate.privateKeyPem).getOrThrow().exportJWKObject()
-        installIssuer2WithConfigFiles(configureProfilesConfig = { config ->
+        val issuerEncryptionKey = JWKKey.generate(KeyType.secp256r1)
+        val walletEncryptionKey = JWKKey.generate(KeyType.secp256r1)
+        installIssuer2WithConfigFiles(configureServiceConfig = {
+            it.copy(
+                batchCredentialIssuance = BatchCredentialIssuance(batchSize = 2),
+                credentialEncryptionKey = KeySerialization.serializeKey(issuerEncryptionKey),
+            )
+        }, configureProfilesConfig = { config ->
             val id = Issuer2CredentialScenarios.ISO_MDL_PROFILE_ID
             val profile = config.profiles.getValue(id).copy(
                 issuerKey = buildJsonObject {
@@ -286,19 +305,76 @@ class Issuer2MsoDataWalletFlowTest {
             runtimeOverrides = overrides,
         )
 
-        suspend fun redeem(offer: CredentialOfferCreateResponse, age: Int?, validFrom: Instant) {
-            val resolved = walletFlow.resolve(offer)
-            val token = walletFlow.exchangePreAuthorizedCode(resolved, txCode = null)
-            val payload = walletFlow.requestCredential(resolved, token.access_token, includeDidInProof = false)
+        fun assertSignedMdl(payload: JsonObject, age: Int?, validFrom: Instant) {
             assertIsoMdlCredentialPayload(payload)
-            assertEquals(validFrom, mdocValidityInfo(payload).validFrom)
             val issuerSigned = decodeIssuerSigned(payload)
+            assertEquals(validFrom, issuerSigned.decodeMobileSecurityObject().validityInfo.validFrom)
             val namespace = issuerSigned.namespacesToJson().getValue(ISO_MDL_NAMESPACE).jsonObject
             assertEquals(age?.let(::JsonPrimitive), namespace["age_in_years"])
             assertNull(namespace["signature_usual_mark"])
             assertEquals(JsonPrimitive("AT"), namespace["nationality"])
             val signedElements = assertNotNull(issuerSigned.namespaces?.get(ISO_MDL_NAMESPACE)).entries
             assertTrue(signedElements.none { it.value.elementIdentifier.startsWith("biometric_template_") })
+        }
+
+        suspend fun redeem(
+            offer: CredentialOfferCreateResponse,
+            age: Int?,
+            validFrom: Instant,
+            mode: MdlIssuanceMode = MdlIssuanceMode.PLAIN,
+        ) {
+            val resolved = walletFlow.resolve(offer)
+            val token = walletFlow.exchangePreAuthorizedCode(resolved, txCode = null)
+            val configurationId = resolved.offer.credentialConfigurationIds.single()
+            val proofs = walletFlow.buildJwtProofs(resolved.issuerMetadata, configurationId, includeDidInProof = false)
+            val requestProofs = if (mode == MdlIssuanceMode.BATCH) {
+                val second = walletFlow.buildJwtProofs(resolved.issuerMetadata, configurationId, includeDidInProof = false)
+                proofs.copy(jwt = requireNotNull(proofs.jwt) + requireNotNull(second.jwt))
+            } else {
+                proofs
+            }
+            val request = credentialRequest(configurationId, requestProofs)
+            val encryptedRequest = if (mode == MdlIssuanceMode.ENCRYPTED) {
+                val encryption = buildJsonObject {
+                    put("jwk", JsonObject(walletEncryptionKey.getPublicKey().exportJWKObject() + mapOf(
+                        "alg" to JsonPrimitive(CredentialEncryptionProfile.ALG_ECDH_ES),
+                        "use" to JsonPrimitive(CredentialEncryptionProfile.KEY_USE_ENC),
+                    )))
+                    put("enc", CredentialEncryptionProfile.ENC_A128GCM)
+                }
+                JweUtils.toJWE(
+                    payload = JsonObject(request + ("credential_response_encryption" to encryption)),
+                    jwk = issuerEncryptionKey.getPublicKey().exportJWK(),
+                    alg = CredentialEncryptionProfile.ALG_ECDH_ES,
+                    enc = CredentialEncryptionProfile.ENC_A128GCM,
+                    headerParams = mapOf("kid" to JsonPrimitive(issuerEncryptionKey.getKeyId())),
+                )
+            } else {
+                null
+            }
+            val response = client.post(resolved.issuerMetadata.credentialEndpoint) {
+                bearerAuth(token.access_token)
+                if (encryptedRequest != null) {
+                    contentType(ContentType.parse(CredentialEncryptionProfile.MEDIA_TYPE_JWT))
+                    setBody(encryptedRequest)
+                } else {
+                    contentType(ContentType.Application.Json)
+                    setBody(request)
+                }
+            }
+
+            assertEquals(HttpStatusCode.OK, response.status, "$mode: ${response.bodyAsText()}")
+            val payload = if (mode == MdlIssuanceMode.ENCRYPTED) {
+                assertEquals(CredentialEncryptionProfile.MEDIA_TYPE_JWT, response.contentType()?.withoutParameters()?.toString())
+                JweUtils.parseJWE(response.bodyAsText(), walletEncryptionKey.exportJWK()).payload
+            } else {
+                response.body<JsonObject>()
+            }
+            val credentials = payload.getValue("credentials").jsonArray
+            assertEquals(mode.proofCount, credentials.size, "$mode credential count")
+            credentials.forEach { credential ->
+                assertSignedMdl(JsonObject(mapOf("credentials" to JsonArray(listOf(credential)))), age, validFrom)
+            }
         }
 
         fun overrides(age: Int, validFrom: Instant? = null) = CredentialOfferRuntimeOverrides(
@@ -310,7 +386,9 @@ class Issuer2MsoDataWalletFlowTest {
         val crossingBirthday = offer(overrides(age = 38))
         redeem(offer(), age = null, validFrom = issuedAt)
         issuedAt = beforeBirthday
-        redeem(offer(), age = null, validFrom = Instant.parse("2027-08-24T12:00:00Z"))
+        for (mode in MdlIssuanceMode.entries) {
+            redeem(offer(), age = null, validFrom = Instant.parse("2027-08-24T12:00:00Z"), mode = mode)
+        }
         redeem(
             offer(overrides(age = 38, validFrom = beforeBirthday)),
             age = 38,
@@ -322,7 +400,9 @@ class Issuer2MsoDataWalletFlowTest {
             validFrom = birthday,
         )
         issuedAt = birthday
-        redeem(offer(), age = null, validFrom = birthday)
+        for (mode in MdlIssuanceMode.entries) {
+            redeem(offer(), age = null, validFrom = birthday, mode = mode)
+        }
         val resolved = walletFlow.resolve(crossingBirthday)
         val token = walletFlow.exchangePreAuthorizedCode(resolved, txCode = null)
         val configurationId = resolved.offer.credentialConfigurationIds.single()
