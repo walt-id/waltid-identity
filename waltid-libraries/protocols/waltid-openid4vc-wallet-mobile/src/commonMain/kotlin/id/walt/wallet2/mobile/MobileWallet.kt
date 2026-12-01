@@ -233,10 +233,17 @@ public data class WalletProviderConfig(
     public val hostHeader: String = "",
     public val composition: String = "wia_ka",
 ) {
+    /** Returns a diagnostic description containing only the attestation composition. */
     override fun toString(): String = "WalletProviderConfig(composition=$composition)"
 }
 
-/** One wallet's selected provider and the source of its current request credential. */
+/**
+ * One wallet's selected provider and the source of its current request credential.
+ *
+ * @property config Provider endpoint and attestation settings for this wallet.
+ * @property bearerToken Reads the current bearer token before each provider request. Defaults to
+ * [WalletProviderConfig.bearerToken]. A null or blank result sends the request without an Authorization header.
+ */
 public class WalletProviderConnection(
     public val config: WalletProviderConfig,
     public val bearerToken: suspend () -> String? = { config.bearerToken },
