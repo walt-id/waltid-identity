@@ -50,6 +50,9 @@ suspend fun createAndroidDemoMobileWallet(
     config: DemoWalletConfig = DemoWalletConfig(),
     interactionContextProvider: () -> FragmentActivity? = { null },
 ): AndroidDemoMobileWallet {
+    val providerPreferences = createAndroidDemoWalletProviderPreferences(context, config)
+    val pinStore = createAndroidDemoPinStore(context, config.walletId)
+    val legacy = providerPreferences.load() == null && pinStore.hasPin()
     val transactionDataProfiles = config.resolveDemoTransactionDataProfiles()
     return AndroidDemoMobileWallet(
         wallet = MobileWalletFactory(
@@ -67,8 +70,7 @@ suspend fun createAndroidDemoMobileWallet(
                     ),
                     alternativeAuthorizations = config.signingProtectionMode.alternativeAuthorizations(),
                 ),
-                attestationConfig = config.toWalletAttestationConfig(),
-                walletProvider = config.toWalletProviderConfig(),
+                attestationConfig = if (legacy) config.toWalletAttestationConfig() else null,
                 transactionDataProfiles = transactionDataProfiles.profiles,
                 paymentCredentialIssuers = config.paymentCredentialIssuers(),
                 preferredLocales = LocaleList.getDefault().let { locales ->
@@ -82,6 +84,9 @@ suspend fun createAndroidDemoMobileWallet(
                 ),
             ),
             DemoClientIdTrust.configuration,
+            walletProviderSource = {
+                config.toWalletProviderConnection(providerPreferences, providerPreferences.loadForIssuance(pinStore::hasPin))
+            },
         ).attachKeyAttestationProviderResolver(DemoKeyAttestationProviders()),
         transactionDataProfilesWarning = transactionDataProfiles.warning,
     )

@@ -146,12 +146,10 @@ WalletConfiguration(
 )
 ```
 
-The Compose demo turns this on through `DemoWalletConfig`. `walletProviderEnabled` stays `false`. Set it to `true` and supply the test URL, service path, and bearer. The enabled config always uses composition `wia_ka`.
+The Compose demos support an optional deployment preset and custom provider entry during first-time setup. Configure a display name, API origin and service path through the [Compose Wallet Provider setup](../waltid-applications/waltid-wallet-demo-compose/README.md#wallet-provider-setup) and supply the session at runtime. A host can open the local wallet for signing-key discovery and supply `walletProviderSource` to `MobileWalletFactory.create`. The SDK resolves that source once when issuance starts using the wallet. Return `null` for an explicit opt-out, or throw while setup is unfinished. A `WalletProviderConnection` supplies the route and a callback for the current bearer on each provider request. The Compose demos use composition `wia_ka`. Existing Compose wallets without a saved choice retain the previous `walletProviderEnabled` default.
 
 | App | Where to set it |
 |-----|-----------------|
-| Compose Android | `demoWalletConfig()` in `waltid-applications/waltid-wallet-demo-compose/androidApp/src/main/java/id/walt/walletdemo/compose/android/DemoWalletConfiguration.kt` |
-| Compose iOS | `DemoWalletConfig(...)` in `waltid-applications/waltid-wallet-demo-compose/sharedUI/src/iosMain/kotlin/id/walt/walletdemo/compose/ui/WalletDemoIos.kt` |
 | Native iOS | `walletProvider:` on `WalletConfiguration` in `waltid-applications/waltid-wallet-demo-ios/iosApp/iosApp/ViewModels/WalletViewModel.swift` |
 
 Do not enable the hosted demo constants. They name a provider that is not deployed.

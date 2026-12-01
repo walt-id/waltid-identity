@@ -15,6 +15,7 @@ data class DemoWalletConfig(
     val signingProtectionMode: WalletDemoSigningProtectionMode = WalletDemoSigningProtectionMode.Optional,
     /** Independent issuer identifiers and public signing JWKs for payment consent verification. */
     val paymentCredentialIssuerKeys: Map<String, String> = emptyMap(),
+    val walletProviderDisplayName: String = "",
 )
 
 object DemoPublicBackendDefaults {

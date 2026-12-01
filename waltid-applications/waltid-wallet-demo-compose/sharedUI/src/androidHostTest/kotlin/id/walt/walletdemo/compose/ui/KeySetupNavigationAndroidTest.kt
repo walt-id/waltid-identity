@@ -45,7 +45,7 @@ class KeySetupNavigationAndroidTest {
         val setup = mutableStateOf(WalletDemoIdentitySetup.Choose(listOf(unprotected), preferredApproval = biometric))
         var submitted: String? = null
         val restoration = StateRestorationTester(this)
-        restoration.setContent { IdentitySetupScreen(setup.value, null, { submitted = it }, {}, {}, {},
+        restoration.setContent { IdentitySetupScreen(setup.value, null, { id, _ -> submitted = id }, {}, {}, {},
             biometricAvailability = DemoBiometricAvailability.Unavailable, biometricKind = DemoBiometricKind.FaceId) }
         onNodeWithTag("wallet.keySetupEdit.Approval").assertTextContains(biometric.title)
         onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsNotEnabled()
@@ -70,7 +70,7 @@ class KeySetupNavigationAndroidTest {
         val setup = mutableStateOf(WalletDemoIdentitySetup.Choose(listOf(plain, database), preferredApproval = protected.approval))
         val availability = mutableStateOf(DemoBiometricAvailability.Unavailable)
         var submitted: String? = null
-        setContent { IdentitySetupScreen(setup.value, null, { submitted = it }, {}, {}, {}, biometricAvailability = availability.value) }
+        setContent { IdentitySetupScreen(setup.value, null, { id, _ -> submitted = id }, {}, {}, {}, biometricAvailability = availability.value) }
         onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsNotEnabled()
         runOnUiThread {
             setup.value = setup.value.copy(options = listOf(protected, plain, database))
@@ -204,7 +204,7 @@ class KeySetupNavigationAndroidTest {
         var cancelled = false
         setContent {
             IdentitySetupScreen(WalletDemoIdentitySetup.Pending("pending", "A different backup uses this identifier.", false),
-                null, {}, {}, { cancelled = it == "pending" }, {})
+                null, { _, _ -> }, {}, { cancelled = it == "pending" }, {})
         }
         onNodeWithText("A different backup uses this identifier.").assertIsDisplayed()
         onAllNodesWithText("Retry setup").assertCountEquals(0)
@@ -245,7 +245,7 @@ class KeySetupNavigationAndroidTest {
         var refreshed = false
         setContent {
             IdentitySetupScreen(WalletDemoIdentitySetup.Choose(emptyList(), recoveryUnavailableReasons = listOf("Sign in to your backup provider.")),
-                null, {}, {}, {}, { refreshed = true })
+                null, { _, _ -> }, {}, {}, { refreshed = true })
         }
         onNodeWithText("Sign in to your backup provider.").assertIsDisplayed()
         onAllNodesWithText("Check again").assertCountEquals(0)
@@ -262,7 +262,7 @@ class KeySetupNavigationAndroidTest {
             recoveryUnavailableReasons = listOf("Encrypted cloud backup: Google reports encryption unavailable.")))
         var refreshed = false
         val warning = mutableStateOf<String?>("Key options unavailable")
-        setContent { IdentitySetupScreen(setup.value, warning.value, {}, {}, {}, {
+        setContent { IdentitySetupScreen(setup.value, warning.value, { _, _ -> }, {}, {}, {
             refreshed = true
             warning.value = null
             setup.value = setup.value.copy(recoveryUnavailableReasons = emptyList())
@@ -291,7 +291,7 @@ class KeySetupNavigationAndroidTest {
         val setup = mutableStateOf(WalletDemoIdentitySetup.Choose(options))
         var submitted: String? = null
         val restoration = StateRestorationTester(this)
-        restoration.setContent { IdentitySetupScreen(setup.value, null, { submitted = it }, {}, {}, {}) }
+        restoration.setContent { IdentitySetupScreen(setup.value, null, { id, _ -> submitted = id }, {}, {}, {}) }
         onNodeWithTag("wallet.keySetupEdit.Storage").performClick()
         onNodeWithTag(WalletUiTestTags.keySetupChoice("Storage", 1)).performScrollToContent(this).performClick()
         kotlin.test.assertNull(submitted)

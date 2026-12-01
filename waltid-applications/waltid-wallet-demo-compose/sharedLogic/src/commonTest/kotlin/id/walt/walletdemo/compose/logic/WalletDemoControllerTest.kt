@@ -36,6 +36,62 @@ private val presentationPreviewHandle = WalletDemoPresentationPreviewHandle("pre
 class WalletDemoControllerTest {
 
     @Test
+    fun walletProviderChoiceSurvivesInterruptedSetupAndIsReadyForColdOffers() = runTest {
+        val preset = WalletDemoProviderDescriptor("Demo Wallet Provider", "https://provider.example", "org.demo.wallet-provider")
+        val pin = InMemoryDemoPinStore()
+        var stored: String? = null
+        val preferences = WalletDemoProviderPreferences(preset, { stored }, { stored = it })
+        val option = WalletDemoKeySetupOption("create", WalletDemoKeyChoice("new", "No backup", ""),
+            WalletDemoKeyChoice("native", "Native", ""), WalletDemoKeyChoice("approval", "Approval", ""))
+        val base = FakeDemoWallet().apply { identitySetupValue = WalletDemoIdentitySetup.Choose(listOf(option)) }
+        val chosen = WalletDemoProviderChoice.Preset(preset.id)
+        val wallet = object : DemoWallet by base {
+            override suspend fun chooseIdentity(choiceId: String) {
+                assertEquals(chosen, preferences.loadForIssuance(pin::hasPin))
+                base.identitySetupValue = null
+            }
+        }
+        fun controller() = WalletDemoController(wallet, pin, walletProviderPreferences = preferences,
+            scope = backgroundScope, dispatcher = StandardTestDispatcher(testScheduler), initialForeground = false)
+        val first = controller()
+        first.updatePin("1234")
+        first.updatePinConfirmation("1234")
+        runCurrent()
+        assertIs<WalletSessionState.IdentitySetup>(first.state.value.session)
+        assertEquals(WalletDemoProviderChoice.Pending, preferences.load())
+        kotlin.test.assertFailsWith<IllegalStateException> { preferences.loadForIssuance(pin::hasPin) }
+        first.handleApplicationBackgrounded()
+
+        val resumed = controller()
+        val offer = "openid-credential-offer://example"
+        resumed.handleDeepLink(offer)
+        resumed.updatePin("1234")
+        runCurrent()
+        assertIs<WalletSessionState.IdentitySetup>(resumed.state.value.session)
+        resumed.prepareExternalFlow()
+        runCurrent()
+        assertEquals(0, base.startIssuanceCalls)
+        assertEquals(preset, resumed.state.value.walletProviderSetup?.preset)
+        resumed.chooseIdentity("create", WalletDemoProviderDraft(chosen))
+        runCurrent()
+        assertIs<WalletSessionState.Ready>(resumed.state.value.session)
+        resumed.handleApplicationBackgrounded()
+
+        val reopened = controller()
+        reopened.handleDeepLink(offer)
+        reopened.updatePin("1234")
+        runCurrent()
+        reopened.prepareExternalFlow()
+        runCurrent()
+        assertEquals(offer, base.resolvedOfferUrl)
+        assertEquals(preset, reopened.state.value.walletProvider)
+        assertNull(reopened.state.value.walletProviderSetup)
+        reopened.resetWallet()
+        runCurrent()
+        assertNull(stored)
+    }
+
+    @Test
     fun anInterruptedPauseIsRestoredBeforeAnyAutomaticRefresh() = runTest {
         val finishRecovery = CompletableDeferred<Unit>()
         val finishManual = CompletableDeferred<Unit>()
