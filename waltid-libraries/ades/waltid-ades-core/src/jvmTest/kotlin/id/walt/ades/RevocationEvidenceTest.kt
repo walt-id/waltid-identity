@@ -1,5 +1,8 @@
 package id.walt.ades
 
+import id.walt.ades.transport.AdesTransport
+import org.bouncycastle.asn1.DERGeneralizedTime
+import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import id.walt.ades.crypto.AdesDigestAlgorithm
 import id.walt.ades.crypto.AdesSignatureAlgorithm
 import id.walt.ades.test.TestEntity
@@ -17,6 +20,7 @@ import id.walt.ades.validation.TimestampValidator
 import id.walt.ades.validation.ValidationData
 import id.walt.ades.validation.ValidationDataCollector
 import id.walt.ades.validation.ValidationDataResolver
+import id.walt.ades.x509.RevocationReason
 import id.walt.ades.x509.OcspCertId
 import id.walt.ades.x509.OcspResponse
 import id.walt.ades.x509.X509Crl
@@ -69,13 +73,24 @@ class RevocationEvidenceTest {
     fun delegatedResponderMustBeValidAndNotRevokedAtProduction() = runTest {
         val expired = pki.issue("CN=Expired Responder", pki.issuingCa, eku = KeyPurposeId.id_kp_OCSPSigning,
             ocspNoCheck = true, notBefore = pki.now - 30.days, notAfter = pki.now - 1.days)
-        val checked = pki.issue("CN=Checked Responder", pki.issuingCa, eku = KeyPurposeId.id_kp_OCSPSigning)
+        val checked = pki.issue("CN=Checked Responder", pki.issuingCa, eku = KeyPurposeId.id_kp_OCSPSigning, withRevocationInfo = true)
+        val staleCrl = X509Crl(pki.crl(pki.issuingCa, pki.now - 6.days))
+        assertNull(ValidationDataResolver(ValidationData(crls = listOf(staleCrl)), null)
+            .ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate))
+        assertIs<RevocationStatus.Good>(ValidationDataResolver(ValidationData(crls = listOf(staleCrl)), null)
+            .ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate, responderFreshness = 7.days))
+        pki.requests.clear()
+        assertIs<RevocationStatus.Good>(ValidationDataResolver(ValidationData(crls = listOf(staleCrl)), pki.transport)
+            .ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate))
+        assertTrue(pki.requests.any { it.contains("/crl/") }, "Stale responder evidence must trigger a CRL refresh")
         val goodCrl = X509Crl(pki.crl(pki.issuingCa, pki.now - 1.hours))
         val resolver = ValidationDataResolver(ValidationData(crls = listOf(goodCrl)), null)
         assertNull(resolver.ocspStatus(response(expired), pki.signer.certificate, pki.issuingCa.certificate))
         assertIs<RevocationStatus.Good>(resolver.ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate))
         assertNull(ValidationDataResolver(ValidationData(), null).ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate))
         pki.revoke(checked, pki.now - 2.hours)
+        assertNull(ValidationDataResolver(ValidationData(crls = listOf(staleCrl)), pki.transport)
+            .ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate))
         val revoked = ValidationDataResolver(ValidationData(crls = listOf(X509Crl(pki.crl(pki.issuingCa)))), null)
         assertNull(revoked.ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate))
     }
@@ -89,6 +104,10 @@ class RevocationEvidenceTest {
         assertFalse(fresh(RevocationStatus.Good("response", pki.now + 1.hours, pki.now + 1.days)))
         assertFalse(fresh(RevocationStatus.Good("response", pki.now - 2.days, null)))
         assertFalse(fresh(RevocationStatus.Good("response", pki.now - 7.days, pki.now + 1.days)))
+        assertFalse(fresh(RevocationStatus.Revoked("response", pki.now + 2.hours, pki.now + 1.hours,
+            RevocationReason.KEY_COMPROMISE)))
+        assertTrue(fresh(RevocationStatus.Revoked("response", pki.now - 1.hours, pki.now + 1.hours,
+            RevocationReason.KEY_COMPROMISE)))
     }
 
     @Test
@@ -150,6 +169,11 @@ class RevocationEvidenceTest {
             val crl = X509Crl(pki.crl(pki.issuingCa))
             assertFalse(restricted.certificate.crlDistributionPointReasons.orEmpty().containsAll((1..8).toList()))
             assertNull(ValidationDataResolver(ValidationData(), null).crlStatus(crl, restricted.certificate, pki.issuingCa.certificate))
+            val online = object : AdesTransport by pki.transport {
+                override suspend fun get(url: String): ByteArray = crl.encoded
+            }
+            val result = ValidationDataResolver(ValidationData(), online).fetchCrl(restricted.certificate, pki.issuingCa.certificate)
+            if (reasons.last() == null) assertIs<RevocationStatus.Good>(result) else assertNull(result)
         }
     }
 
@@ -195,6 +219,42 @@ class RevocationEvidenceTest {
         val result = AdesSignatureValidator(AdesValidationPolicy(anchors, validationTime = pki.now + 2.hours, transport = pki.transport)).validate(evidence)
         assertTrue(result.isValid, result.toString())
         assertTrue(result.timestamps.single().passed)
+    }
+
+    @Test
+    fun staleOnlineOcspFallsBackToAFreshCrl() = runTest {
+        val stale = response(pki.ocspResponder, pki.now - 2.days).encoded
+        val requests = mutableListOf<String>()
+        val online = object : AdesTransport by pki.transport {
+            override suspend fun post(url: String, contentType: String, body: ByteArray, headers: Map<String, String>): ByteArray {
+                requests += "ocsp"
+                return stale
+            }
+            override suspend fun get(url: String): ByteArray {
+                requests += "crl"
+                return pki.transport.get(url)
+            }
+        }
+        val resolver = ValidationDataResolver(ValidationData(), online)
+        val fresh = CertificateChainValidator(resolver, AdesValidationPolicy(anchors)).freshAt(pki.now)
+        val result = resolver.revocationStatus(pki.signer.certificate, pki.issuingCa.certificate, pki.now, fresh = fresh)
+        assertIs<X509Crl>(assertIs<RevocationStatus.Good>(result).source)
+        assertTrue(requests.indexOf("crl") > requests.indexOf("ocsp"))
+    }
+
+    @Test
+    fun postExpiryCrlAbsenceRequiresRetentionEvidence() = runTest {
+        val expired = pki.expiredSigner.certificate
+        val crl = X509Crl(pki.crl(pki.issuingCa))
+        val resolver = ValidationDataResolver(ValidationData(), null)
+        assertNull(resolver.crlStatus(crl, expired, pki.issuingCa.certificate))
+        val builder = X509v2CRLBuilder(X509CRLHolder(crl.encoded))
+        builder.addExtension(ASN1ObjectIdentifier("2.5.29.60"), false,
+            DERGeneralizedTime(Date.from((expired.notAfter - 1.days).toJavaInstant())))
+        val retained = X509Crl(builder.build(JcaContentSignerBuilder("SHA256withECDSA").build(pki.issuingCa.keyPair.private)).encoded)
+        assertIs<RevocationStatus.Good>(resolver.crlStatus(retained, expired, pki.issuingCa.certificate))
+        val historical = X509Crl(pki.crl(pki.issuingCa, expired.notAfter - 1.hours))
+        assertIs<RevocationStatus.Good>(resolver.crlStatus(historical, expired, pki.issuingCa.certificate))
     }
 
     private suspend fun response(responder: TestEntity, produced: Instant = pki.now): OcspResponse {
