@@ -201,7 +201,11 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
     ): PushedAuthorizationResponseHttp {
         val parRequest = when (
             val requestResult = try {
-                oauth2Provider.createPushedAuthorizationRequest(parameters, headers)
+                oauth2Provider.createPushedAuthorizationRequest(
+                    parameters = parameters,
+                    headers = headers,
+                    parEndpointUri = endpointUri("par"),
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
