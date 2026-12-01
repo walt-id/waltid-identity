@@ -19,6 +19,7 @@ import id.walt.openid4vci.requests.notification.NotificationEvent
 import id.walt.wallet2.data.*
 import id.walt.wallet2.issuance.CredentialReceiptTrustException
 import id.walt.wallet2.issuance.receiptOrigin
+import id.walt.wallet2.walletprovider.WalletProviderResponseException
 import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetcherId
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationAssembler
@@ -895,8 +896,9 @@ class WalletIssuanceSessionService(
             else failAndRemove(active, error.code, storedIds, deferredResults, error.failure, error.receiptFailure)
         } catch (_: IllegalArgumentException) {
             failAndRemove(active, WalletIssuanceErrorCode.PROTOCOL, storedIds, deferredResults)
-        } catch (_: Exception) {
-            failAndRemove(active, WalletIssuanceErrorCode.ISSUER_RESPONSE, storedIds, deferredResults)
+        } catch (error: Exception) {
+            failAndRemove(active, error.walletProviderFailureCode() ?: WalletIssuanceErrorCode.ISSUER_RESPONSE,
+                storedIds, deferredResults)
         }
     }
 
@@ -928,7 +930,10 @@ class WalletIssuanceSessionService(
         } catch (error: CredentialIssuanceException) {
             error.storageOutcome?.let { deferredResults += it.deferredCredentials }
             val cause = error.cause
-            val code = error.storageOutcome?.error?.code ?: (cause as? IssuanceStageException)?.code ?: when {
+            val code = error.storageOutcome?.error?.code
+                ?: (cause as? IssuanceStageException)?.code
+                ?: cause.walletProviderFailureCode()
+                ?: when {
                 cause is CredentialDeliveryUncertainException -> WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN
                 cause is NonceRequestException -> when (cause.error) {
                     NonceRequestError.INVALID_ENDPOINT -> WalletIssuanceErrorCode.ISSUER_METADATA
@@ -1932,11 +1937,18 @@ class WalletIssuanceSessionService(
             ),
         )
 
+    private fun Throwable?.walletProviderFailureCode(): WalletIssuanceErrorCode? =
+        when ((this as? WalletProviderResponseException)?.rejection) {
+            WalletProviderResponseException.Rejection.UnitRevoked -> WalletIssuanceErrorCode.WALLET_UNIT_REVOKED
+            WalletProviderResponseException.Rejection.AccessDenied -> WalletIssuanceErrorCode.AUTHORIZATION_FAILED
+            WalletProviderResponseException.Rejection.Other, null -> null
+        }
+
     private fun WalletIssuanceErrorCode.publicDescription(): String = when (this) {
         WalletIssuanceErrorCode.INVALID_SESSION -> "The issuance session is unknown, expired, or already consumed."
         WalletIssuanceErrorCode.INVALID_CALLBACK -> "The authorization callback did not match the issuance session."
         WalletIssuanceErrorCode.INVALID_INPUT -> "The issuance continuation input is incomplete or invalid."
-        WalletIssuanceErrorCode.AUTHORIZATION_FAILED -> "The authorization server rejected the authorization request."
+        WalletIssuanceErrorCode.AUTHORIZATION_FAILED -> "Authorization for this issuance was rejected."
         WalletIssuanceErrorCode.ISSUER_METADATA -> "The issuer metadata is incomplete or inconsistent."
         WalletIssuanceErrorCode.ISSUER_RESPONSE -> "The issuer returned an invalid or unsuccessful response."
         WalletIssuanceErrorCode.NETWORK -> "The issuer could not be reached."
@@ -1945,6 +1957,7 @@ class WalletIssuanceSessionService(
         WalletIssuanceErrorCode.CRYPTO -> "The selected holder key could not create the required proof."
         WalletIssuanceErrorCode.STORAGE -> "The issued credential could not be stored."
         WalletIssuanceErrorCode.PROTOCOL -> "The issuance response did not satisfy OpenID4VCI 1.0 requirements."
+        WalletIssuanceErrorCode.WALLET_UNIT_REVOKED -> "Your wallet provider has deactivated this wallet on this device. Contact your wallet provider for help setting it up again."
     }
 
     private fun nowEpochMilliseconds(): Long = now().toEpochMilliseconds()

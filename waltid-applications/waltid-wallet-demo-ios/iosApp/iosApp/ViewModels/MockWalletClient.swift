@@ -30,6 +30,7 @@ actor MockWalletClient: WalletClient {
     private let emptyPresentationOptions: Bool
     private let transactionCodeRequired: Bool
     private let issuanceGrant: IssuanceGrant
+    private let revokeWalletUnitAfterIssuance: Bool
     private let presentationPreviewResultOverride: PresentationPreviewResult?
     private let claimPreparation: (@Sendable ([PresentationCredentialSelection], [PresentationDisclosureSelection]) async throws -> ReviewedPresentationClaims)?
     private(set) var submittedClaimSelections: [[PresentationDisclosureSelection]] = []
@@ -55,6 +56,7 @@ actor MockWalletClient: WalletClient {
         emptyPresentationOptions: Bool = false,
         transactionCodeRequired: Bool = false,
         issuanceGrant: IssuanceGrant = .preAuthorizedCode,
+        revokeWalletUnitAfterIssuance: Bool = false,
         presentationPreviewResult: PresentationPreviewResult? = nil,
         claimPreparation: (@Sendable ([PresentationCredentialSelection], [PresentationDisclosureSelection]) async throws -> ReviewedPresentationClaims)? = nil,
         paymentConsent: @escaping @Sendable () async throws -> PaymentConsent? = { nil },
@@ -79,6 +81,7 @@ actor MockWalletClient: WalletClient {
         self.emptyPresentationOptions = emptyPresentationOptions
         self.transactionCodeRequired = transactionCodeRequired
         self.issuanceGrant = issuanceGrant
+        self.revokeWalletUnitAfterIssuance = revokeWalletUnitAfterIssuance
         self.presentationPreviewResultOverride = presentationPreviewResult
         self.claimPreparation = claimPreparation
         self.paymentConsent = paymentConsent
@@ -308,6 +311,11 @@ actor MockWalletClient: WalletClient {
     }
     private func finishIssuance(_ sessionID: String) async throws -> IssuanceOutcome {
         try await delayOperation()
+        if revokeWalletUnitAfterIssuance, !storedCredentials.isEmpty {
+            return .failed(sessionID: sessionID,
+                error: .init(code: .walletUnitRevoked, message: "private provider diagnostic"),
+                storedCredentialIDs: [], deferredCredentials: [])
+        }
         storedCredentials = [mdocMetadata ? Self.photoIDCredential : sampleCredential]
         return .stored(sessionID: sessionID, credentialIDs: storedCredentials.map(\.id))
     }

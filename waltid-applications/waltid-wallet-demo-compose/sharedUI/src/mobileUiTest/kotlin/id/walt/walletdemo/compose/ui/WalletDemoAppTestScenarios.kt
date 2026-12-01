@@ -102,6 +102,7 @@ import id.walt.walletdemo.compose.logic.WalletDemoMetadataDisplay
 import id.walt.walletdemo.compose.logic.WalletDemoOperationResult
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceAuthorization
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceGrant
+import id.walt.walletdemo.compose.logic.WalletDemoIssuanceFailureKind
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceOutcome
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceSession
 import id.walt.walletdemo.compose.logic.WalletDemoOfferPreview
@@ -1378,6 +1379,40 @@ class WalletDemoAppTestScenarios(
         onNodeWithTag(WalletUiTestTags.OfferAcceptButton).assertIsNotEnabled()
         onNodeWithTag("wallet.external.close").performClick()
         onAllNodesWithTag("wallet.external.flow").assertCountEquals(0)
+    }
+
+    fun revokedWalletUnitShowsProviderRecoveryAndDone() = runComposeUiTest {
+        val backing = WalletUiTestWallet(credentials = listOf(sampleCredential))
+        val wallet = object : DemoWallet by backing {
+            override suspend fun continuePreAuthorizedIssuance(
+                sessionId: String, transactionCode: String?, credentials: List<WalletDemoCredentialSelection>,
+            ): WalletDemoIssuanceOutcome = WalletDemoIssuanceOutcome.Failed(
+                message = "private provider diagnostic",
+                storedCredentialIds = listOf(sampleCredential.id),
+                offerConsumed = true,
+                kind = WalletDemoIssuanceFailureKind.WalletUnitRevoked,
+                failedConfigurationId = "ExampleCredential",
+            )
+        }
+        val controller = WalletDemoController(wallet, InMemoryDemoPinStore())
+        setWalletContent { WalletDemoApp(controller) }
+        unlockWithPin()
+        waitUntil(timeoutMillis = 5_000) { controller.state.value.session is WalletSessionState.Ready }
+
+        openWalletLink("openid-credential-offer://example")
+        waitUntil(timeoutMillis = 5_000) { controller.state.value.offerPreview != null }
+        onNodeWithTag(WalletUiTestTags.OfferAcceptButton).performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil(timeoutMillis = 5_000) { controller.state.value.operation is WalletOperationState.Failed }
+
+        val recovery = "This wallet can’t receive Example Credential. Your wallet provider has deactivated this wallet on this device. " +
+            "Contact your wallet provider for help setting it up again."
+        onNodeWithText(recovery).performScrollToContent(this).assertIsDisplayed()
+        onAllNodesWithText("Ask the issuer for a new offer", substring = true).assertCountEquals(0)
+        onAllNodesWithText("private provider diagnostic", substring = true).assertCountEquals(0)
+        onAllNodesWithTag(WalletUiTestTags.OfferAcceptButton).assertCountEquals(0)
+        onNodeWithTag("issuance-saved-${sampleCredential.id}").assertExists()
+        onNodeWithTag("issuance-done").assertTextContains("Done").performClick()
+        awaitTaggedNode(WalletUiTestTags.credentialCard(sampleCredential.id))
     }
 
     fun externalOfferFailureRemainsVisibleAndCanBeCorrected() = runComposeUiTest {

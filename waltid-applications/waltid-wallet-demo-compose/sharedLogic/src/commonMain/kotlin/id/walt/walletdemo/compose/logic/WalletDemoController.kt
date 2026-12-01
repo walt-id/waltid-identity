@@ -1243,10 +1243,23 @@ class WalletDemoController(
     ) {
         currentCoroutineContext().ensureActive()
         if (!isCurrent(request)) return
-        val outcome = refreshContinuations(rawOutcome)
+        val refreshed = refreshContinuations(rawOutcome)
         currentCoroutineContext().ensureActive()
         if (!isCurrent(request)) return
-        val issuer = _state.value.offerPreview?.issuer
+        val reviewed = _state.value
+        val issuer = reviewed.offerPreview?.issuer
+        val outcome = if (refreshed is WalletDemoIssuanceOutcome.Failed &&
+            refreshed.kind == WalletDemoIssuanceFailureKind.WalletUnitRevoked
+        ) {
+            val offered = reviewed.offerPreview?.offeredCredentials.orEmpty()
+            val credential = if (refreshed.failedConfigurationId != null) {
+                offered.firstOrNull { it.configurationId == refreshed.failedConfigurationId }
+            } else {
+                offered.singleOrNull { (reviewed.issuanceCopyCounts[it.configurationId] ?: 1) > 0 }
+            }
+            val name = credential?.display?.name?.trim()?.takeIf(String::isNotEmpty)
+            refreshed.copy(message = WalletDisplayText.walletUnitRevoked(name))
+        } else refreshed
         val ids = when (outcome) {
             is WalletDemoIssuanceOutcome.Stored -> outcome.credentialIds
             is WalletDemoIssuanceOutcome.Deferred -> {

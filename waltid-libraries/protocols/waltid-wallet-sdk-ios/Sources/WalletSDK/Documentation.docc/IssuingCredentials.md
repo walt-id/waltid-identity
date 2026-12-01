@@ -96,6 +96,11 @@ unattempted targets. Keep Accept available for the same offer only when
 rejected transaction code. Losing the token response closes the offer and leaves
 the issuer's outcome unknown.
 
+If the result contains `IssuanceErrorCode.walletUnitRevoked`, the wallet provider has deactivated
+this wallet on the device. End the offer and direct the holder to the wallet provider for help
+setting it up again. `canRetryOffer` is false. Show any credentials already saved and any pending
+targets returned with the failure.
+
 ```swift
 switch result {
 case let .stored(_, ids):

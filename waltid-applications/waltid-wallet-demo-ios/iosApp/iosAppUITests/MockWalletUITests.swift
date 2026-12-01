@@ -945,6 +945,30 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertTrue(app.buttons["wallet.scanButton"].waitForExistence(timeout: 5))
     }
 
+    func testRevokedWalletUnitShowsProviderRecoveryAndDone() {
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: ["E2E_MOCK_WALLET": "1", "E2E_MOCK_REVOKE_WALLET_UNIT_AFTER_ISSUANCE": "1"])
+        XCTAssertEqual(ui.waitUntilWalletReady(timeout: 10), "Wallet ready")
+        receiveMockCredential(app: app, ui: ui)
+        ui.tapButton(identifier: "issuance-done", fallbackLabel: "Done")
+
+        ui.openWalletLink("openid-credential-offer://mock-fresh")
+        ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
+        let done = app.buttons["issuance-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertEqual(done.label, "Done")
+        let recovery = "This wallet can’t receive Example. Your wallet provider has deactivated this wallet on this device. " +
+            "Contact your wallet provider for help setting it up again."
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", recovery)).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Ask the issuer for a new offer")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "private provider diagnostic")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["wallet.offerAcceptButton"].exists)
+        done.tap()
+        XCTAssertTrue(app.buttons["wallet.credentialCard.cred-1"].waitForExistence(timeout: 5))
+    }
+
     func testReceivedAndStoredCredentialDetailsRetainSuccessAndImages() {
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
