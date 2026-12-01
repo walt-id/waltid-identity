@@ -302,6 +302,7 @@ class VciWalletConformanceAdapter(
                     put("clientId", CLIENT_ID)
                     put("redirectUri", getRedirectUri())
                     put("usePkce", true)
+                    put("useDpop", true)
                     if (useScope) put("useScope", true)
                 }.toString()
             )
