@@ -38,4 +38,5 @@ private fun AuthorizationCodeRecord.toDefaultRecord() = DefaultAuthorizationCode
     session = session,
     expiresAt = expiresAt,
     pkceBinding = pkceBinding,
+    dpopBinding = dpopBinding,
 )
