@@ -273,7 +273,7 @@ class CredentialStatusResolver(
                     identified("status-method:$method") { unsupported(method, "status-method:$method") }
                 }
             }
-            W3CEntryExtractor().extract(credential)?.let { raw ->
+            W3CEntryExtractor().extractRaw(credential)?.let { raw ->
                 val list = when (raw) {
                     is JsonArray -> raw
                     is JsonObject -> listOf(raw)
@@ -382,7 +382,7 @@ class CredentialStatusResolver(
             }
             is W3CEntry -> createW3cValidator(resource.storageAllowed, entry).evaluate(entry, W3CStatusPolicyAttribute(value = 0u,
                 purpose = entry.purpose, type = if (reference.protocol == StatusProtocol.BITSTRING_STATUS_LIST) "BitstringStatusList" else "StatusList2021"),
-                credential, signerAuthorizer, content, at.epochSeconds).getOrThrow()
+                credential, signerAuthorizer, content, at.epochSeconds, evaluatedAt = at).getOrThrow()
         }
         val (listValidUntil, ttl) = lifetime(content, reference)
         val credentialExpiry = if (credential is MdocsCredential) credential.documentMso.validityInfo.validUntil else {
