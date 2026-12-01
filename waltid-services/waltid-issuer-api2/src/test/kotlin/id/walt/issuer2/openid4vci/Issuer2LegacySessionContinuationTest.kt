@@ -17,6 +17,7 @@ import id.walt.issuer2.repository.openid4vci.ConfiguredAuthorizationCodeReposito
 import id.walt.issuer2.controller.openapi.Issuer2RequestExamples
 import id.walt.issuer2.testsupport.*
 import id.waltid.openid4vci.wallet.token.TokenRequestException
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.offers.AuthenticationMethod
@@ -81,6 +82,7 @@ class Issuer2LegacySessionContinuationTest {
                 val code = java.util.UUID.randomUUID().toString()
                 authorizationCodes.save(DefaultAuthorizationCodeRecord(
                     pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+                    dpopBinding = DPoPBinding.Unbound,
                     code = code, clientId = "issuer2-wallet-test", redirectUri = "https://wallet.example/callback",
                     grantedScopes = setOf(baseline.credentialConfigurationId), grantedAudience = emptySet(),
                     session = DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to current.expiresAt)),

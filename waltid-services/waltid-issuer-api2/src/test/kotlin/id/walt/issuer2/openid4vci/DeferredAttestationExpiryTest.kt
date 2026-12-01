@@ -19,6 +19,7 @@ import id.walt.issuer2.repository.*
 import id.walt.issuer2.repository.openid4vci.ConfiguredAuthorizationCodeRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredRefreshTokenRepository
 import id.walt.issuer2.testsupport.*
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders
@@ -169,6 +170,7 @@ class DeferredAttestationExpiryTest {
                 code, "issuer2-wallet-test", "https://wallet.example/callback", setOf(configurationId), emptySet(),
                 DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to session.expiresAt)), session.expiresAt,
                 pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+                dpopBinding = DPoPBinding.Unbound,
             ))
         }
         val initial = token(Parameters.build {
