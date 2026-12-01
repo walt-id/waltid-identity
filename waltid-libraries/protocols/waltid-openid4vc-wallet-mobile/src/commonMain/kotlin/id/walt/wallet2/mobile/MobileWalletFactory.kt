@@ -176,7 +176,6 @@ public expect class MobileWalletFactory {
 internal suspend fun createEncryptedSqlDelightMobileWallet(
     config: MobileWalletConfig,
     clientIdTrustConfiguration: ClientIdTrustConfiguration,
-    walletProviderSource: (() -> WalletProviderConnection?)? = null,
     managedDatabaseKeyProvider: DatabaseEncryptionKeyProvider,
     platformKeyProvider: PlatformManagedKeyProvider,
     proximityTransportFactory: BleProximityTransportFactory,
@@ -191,6 +190,7 @@ internal suspend fun createEncryptedSqlDelightMobileWallet(
     deleteDatabase: (databaseName: String) -> Unit,
     maintenanceLocation: (databaseName: String) -> String? = { null },
     registrationProjection: MobileWalletRegistryProjection = MobileWalletRegistryProjection.Full,
+    walletProviderSource: (() -> WalletProviderConnection?)? = null,
 ): MobileWallet {
     require(walletProviderSource == null || config.walletProvider == null) { "Supply one wallet provider configuration source" }
     // Resolver state belongs to this process, including when all wallet keys already exist.
@@ -238,7 +238,6 @@ internal fun createSqlDelightMobileWallet(
     config: MobileWalletConfig,
     clientIdTrustConfiguration: ClientIdTrustConfiguration,
     db: WalletPersistenceDatabase,
-    walletProviderSource: (() -> WalletProviderConnection?)? = null,
     keyProvider: PlatformManagedKeyProvider,
     proximityTransportFactory: BleProximityTransportFactory? = null,
     proximityNfcHostPlatformAdapter: NfcHostPlatformAdapter? = null,
@@ -249,6 +248,7 @@ internal fun createSqlDelightMobileWallet(
     preparePersistenceForDeletion: suspend () -> Unit = {},
     registrationProjection: MobileWalletRegistryProjection = MobileWalletRegistryProjection.Full,
     maintenanceLocation: () -> String? = { null },
+    walletProviderSource: (() -> WalletProviderConnection?)? = null,
 ): MobileWallet {
     val queries = db.walletPersistenceQueries
     val keyStore = SqlDelightKeyStore(keyProvider, queries, config.walletId)
