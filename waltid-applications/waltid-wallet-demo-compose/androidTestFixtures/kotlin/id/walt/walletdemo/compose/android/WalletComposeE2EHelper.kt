@@ -496,6 +496,13 @@ internal object WalletComposeE2EHelper {
         tag: String,
         timeoutMs: Long = UI_ELEMENT_TIMEOUT,
         onPoll: () -> Unit = {},
+    ): UiObject2? = waitForAnyResourceAfterScrolling(device, listOf(tag), timeoutMs, onPoll)
+
+    fun waitForAnyResourceAfterScrolling(
+        device: UiDevice,
+        tags: List<String>,
+        timeoutMs: Long = UI_ELEMENT_TIMEOUT,
+        onPoll: () -> Unit = {},
     ): UiObject2? {
         val deadline = System.currentTimeMillis() + timeoutMs
         var towardBottom = true
@@ -503,7 +510,7 @@ internal object WalletComposeE2EHelper {
         while (System.currentTimeMillis() < deadline) {
             try {
                 onPoll()
-                findVisibleResource(device, tag)?.let { return it }
+                tags.firstNotNullOfOrNull { findVisibleResource(device, it) }?.let { return it }
                 if (towardBottom) device.scrollDown() else device.scrollUp()
                 stepsInDirection++
                 if (stepsInDirection == 6) {
