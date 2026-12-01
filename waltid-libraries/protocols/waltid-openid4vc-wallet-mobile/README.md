@@ -166,8 +166,12 @@ when its budget expires after a commit. Cancel it when the OS expires or stops t
 Use `reconcileCredentialStatusMaintenance` when the app loads its automatic-check preference
 or the holder changes it. Pass `resumePaused` as true only after an explicit re-enable. Use
 `OFF` for explicit opt-out. Pausing or opting out retires the current binding before the host
-cancels its request. Resuming creates a new binding. Wallet deletion also retires it. Custom database key providers and
-credential stores use foreground refresh. The app owns the schedule and must get opt-in.
+cancels its request. Resuming creates a new binding. Wallet deletion also retires it.
+
+With a host-managed wallet store, app-provided database key, or credential-store override,
+enrollment returns `null`. If a host-owned task can reopen the same wallet without user interaction,
+it can call `wallet.refreshCredentialStatuses(credentialIds = ids)` for a nonempty batch.
+The host enforces its own per-wallet opt-in and cancels work on opt-out, erasure, or task expiration.
 
 On unlock or resume, read local status first. After a same-process wake,
 `invalidateCredentialStatusSnapshot()` prompts the existing observer to reread the managed

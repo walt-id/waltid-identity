@@ -87,7 +87,12 @@ At background delivery, call ``Wallet/refreshDueStatusesForExistingWallet(bindin
 with the binding and the original App Group and Keychain access group, if configured. The operation
 checks due records in existing managed storage and reports a flag when it commits a new retainable
 adverse change, including when its budget expires after a commit. The app owns consent, scheduling and mapping
-expiration to cancellation. Custom stores remain eligible for foreground refresh.
+expiration to cancellation.
+
+With a host-managed wallet store, app-provided database key, or credential-store override,
+enrollment returns `nil`. If a host-owned task can reopen the same wallet without user interaction,
+it can call ``Wallet/refreshCredentialStatuses(ids:force:)`` for a nonempty batch. The host enforces
+its own per-wallet opt-in and cancels work on opt-out, erasure, or task expiration.
 
 Use ``Wallet/reconcileCredentialStatusMaintenance(automaticChecks:resumePaused:)`` to reconcile the
 app's automatic-check preference. Only an explicit re-enable resumes a paused opt-in. Pause or
