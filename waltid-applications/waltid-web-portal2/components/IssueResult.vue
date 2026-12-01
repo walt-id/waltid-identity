@@ -42,7 +42,7 @@ const walletUrl = config.public.walletUrl as string;
         </p>
       </div>
 
-      <section v-if="result.batch" class="grid grid-cols-1 gap-2 text-sm">
+      <section v-if="result.flowType === 'dc_api' && result.batch" class="grid grid-cols-1 gap-2 text-sm">
         <h3 class="font-semibold">Collect a batch</h3>
         <p v-if="result.batch.walletId === 'walt-id'">Choose the number of copies when reviewing this credential in the wallet. Each copy needs a different holder key.</p>
         <p v-else>The wallet requests copies according to its key policy. This issuer accepts up to {{ result.batch.limit }} per credential request.</p>
