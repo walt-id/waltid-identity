@@ -14,7 +14,8 @@ extension XCTestCase {
             return
         }
         func text(_ value: String) -> XCUIElement {
-            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", value)).firstMatch
+            // Compose exposes section headings as accessibility elements other than static text.
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", value)).firstMatch
         }
         for value in ["Confirm this payment", "Super Store", "merchant-001", "Payee ID", "Amount", "11.56", "EUR",
                       "Check the payee, amounts, timing and recurring terms before confirming."] {
@@ -37,15 +38,17 @@ extension XCTestCase {
             revealPaymentElement(website, in: app)
             revealPaymentElement(payee, in: app)
             payee.tap()
-            XCTAssertFalse(website.exists, "Collapsing payee details must hide the website")
+            XCTAssertTrue(website.waitForNonExistence(timeout: 5), "Collapsing payee details must hide the website")
             for value in payment == .scheduled ? ["Payment timing", "Execution date and time"] :
                 ["Payment timing", "First payment", "Last payment", "Monthly", "Payment terms",
                  "9007199254740993.01", "-1.23", "Annual percentage rate", "0.1234567890123456789"] {
                 revealPaymentElement(text(value), in: app)
             }
             let details = app.descendants(matching: .any).matching(identifier: "payment-details-toggle").firstMatch
+            // XCTest's default tap can miss the Compose disclosure even when it is visible.
+            let detailsCenter = details.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             revealPaymentElement(details, in: app)
-            details.tap()
+            detailsCenter.tap()
             for value in ["Example Payments Ltd", "Estimated amount", "wal-1665-\(payment.rawValue)"] {
                 revealPaymentElement(text(value), in: app)
             }
@@ -54,11 +57,12 @@ extension XCTestCase {
             }
             captureGallery(app, name: "\(capturePrefix)-details")
             revealPaymentElement(details, in: app)
-            details.tap()
-            XCTAssertFalse(text("Example Payments Ltd").exists, "Details must collapse without submitting")
+            detailsCenter.tap()
+            XCTAssertTrue(text("Example Payments Ltd").waitForNonExistence(timeout: 5), "Details must collapse without submitting")
         }
         XCTAssertTrue(app.buttons["wallet.presentationRejectButton"].isEnabled)
-        XCTAssertTrue(app.buttons["wallet.presentationSubmitButton"].isEnabled)
+        XCTAssertTrue(app.buttons["wallet.presentationSubmitButton"].isEnabled,
+                      "Payment confirmation must remain available after review and return from the payee website")
     }
 
     private func revealPaymentElement(_ element: XCUIElement, in app: XCUIApplication) {
@@ -70,8 +74,12 @@ extension XCTestCase {
         }
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
-        for _ in 0..<12 { if visible() { break }; start.press(forDuration: 0.05, thenDragTo: end) }
-        for _ in 0..<24 { if visible() { break }; end.press(forDuration: 0.05, thenDragTo: start) }
+        func drag(from origin: XCUICoordinate, to destination: XCUICoordinate) {
+            // Release after the drag stops so Compose does not consume the next tap to stop a fling.
+            origin.press(forDuration: 0.05, thenDragTo: destination, withVelocity: .default, thenHoldForDuration: 0.2)
+        }
+        for _ in 0..<12 { if visible() { break }; drag(from: start, to: end) }
+        for _ in 0..<24 { if visible() { break }; drag(from: end, to: start) }
         XCTAssertTrue(visible(), "Payment field/control is not visible: \(element.identifier) \(element.label)")
     }
 }
