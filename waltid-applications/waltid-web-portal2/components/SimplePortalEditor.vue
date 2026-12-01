@@ -30,6 +30,7 @@ watch(issuanceSupported, (supported) => {
   if (!supported) action.value = "verify";
 }, { immediate: true });
 const issuerBatchSize = ref<number>();
+const issuerSupportsDeferred = ref(false);
 const cards = ref<ProfileCard[]>([]);
 const cardsLoading = ref(false);
 const cardsError = ref<string | null>(null);
@@ -38,6 +39,7 @@ interface IssuerMetadataResponse {
   issuerKind: "community" | "enterprise";
   credentialIssuerMetadata?: {
     batch_credential_issuance?: { batch_size?: number };
+    deferred_credential_endpoint?: string;
     credential_configurations_supported?: Record<string, IssuerCredentialConfiguration>;
   };
   profiles?: IssuerProfile[];
@@ -67,6 +69,7 @@ async function loadCards() {
     const data = (await response.json()) as IssuerMetadataResponse;
     if (request !== metadataRequest) return;
     issuerBatchSize.value = data.credentialIssuerMetadata?.batch_credential_issuance?.batch_size;
+    issuerSupportsDeferred.value = !!data.credentialIssuerMetadata?.deferred_credential_endpoint;
     const configurations =
       data.credentialIssuerMetadata?.credential_configurations_supported ?? {};
     const profiles = Array.isArray(data.profiles) ? data.profiles : [];
@@ -206,6 +209,7 @@ function clearSelection() {
           :key="walletId + ':' + selectedCard.profileId"
           :card="selectedCard"
           :issuer-batch-size="issuerBatchSize"
+          :issuer-supports-deferred="issuerSupportsDeferred"
           :profile-id="selectedCard.profileId"
           :session="issuerSession"
           :profiles="profiles"

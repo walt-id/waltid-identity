@@ -17,6 +17,7 @@ const props = defineProps<{
   profileId?: string | null;
   card?: ProfileCard | null;
   issuerBatchSize?: number;
+  issuerSupportsDeferred?: boolean;
   embedded?: boolean;
 }>();
 
@@ -32,7 +33,7 @@ const authMethod = ref<AuthMethod>("PRE_AUTHORIZED");
 const deliveryMethod = ref<DeliveryMethod>("qr");
 const batch = ref(false);
 const copies = ref(2);
-const deferred = ref(false);
+const deferred = ref(true);
 const dcApiSupport = ref(getDcApiIssuanceSupport());
 
 onMounted(() => {
@@ -47,7 +48,7 @@ watch(deliveryMethod, (method) => {
 });
 
 watch(
-  () => wallet.value.dcApi,
+  () => wallet.value.dcApi.issuance,
   (allowed) => {
     if (!allowed) deliveryMethod.value = "qr";
   },
@@ -83,8 +84,10 @@ const batchLimit = computed(() => supportedBatchSize(
   props.issuerBatchSize,
 ));
 const batchSelected = computed(() => batch.value && batchLimit.value >= 2);
-const chooseCopies = computed(() => batchSelected.value && wallet.value.id === "walt-id");
-// Keep generated API examples and prefilled consent requests small even on custom issuers.
+const chooseCopies = computed(() => batchSelected.value && wallet.value.id === "walt-id" && deliveryMethod.value === "qr");
+const canDefer = computed(() => wallet.value.deferredIssuance && !!props.issuerSupportsDeferred);
+const deferredSelected = computed(() => canDefer.value && deferred.value);
+// Keep prefilled web wallet requests small even on custom issuers.
 const suggestedLimit = computed(() => Math.min(batchLimit.value, 10));
 const canSubmit = computed(() => {
   if (chooseCopies.value &&
@@ -108,7 +111,7 @@ async function submit() {
   if (!canSubmit.value || !selectedCard.value) return;
   const payload = {
     profileId: selectedCard.value.profileId,
-    ...(wallet.value.deferredIssuance && deferred.value && { deferred: true }),
+    ...(deferredSelected.value && { deferred: true }),
     authMethod: authMethod.value,
   };
   const batchReview = batchSelected.value ? {
@@ -226,26 +229,32 @@ async function submit() {
         </div>
       </section>
 
-      <fieldset v-if="batchLimit > 1 || wallet.deferredIssuance" class="grid gap-3">
-        <legend class="form-label">Issuance options</legend>
-        <label v-if="batchLimit > 1" class="flex items-center gap-2 text-sm">
-          <input v-model="batch" type="checkbox" />
-          Batch issuance
-        </label>
-        <div v-if="batchSelected" class="ml-6 grid gap-2 text-sm">
-          <p>The wallet can request up to {{ batchLimit }} copies of this credential, each bound to a different holder key.</p>
+      <div class="grid gap-3">
+        <div class="flex flex-wrap gap-x-6 gap-y-3">
+          <SegmentedControl
+            label="Quantity"
+            :model-value="batchSelected"
+            :options="[{ label: 'Single', value: false }, { label: 'Batch', value: true, disabled: batchLimit < 2 }]"
+            @update:model-value="batch = $event"
+          />
+          <SegmentedControl
+            label="Collection"
+            :model-value="deferredSelected"
+            :options="[{ label: 'Instant', value: false }, { label: 'Deferred', value: true, disabled: !canDefer }]"
+            @update:model-value="deferred = $event"
+          />
+        </div>
+        <div v-if="batchSelected" class="grid gap-2 text-sm">
+          <p v-if="deliveryMethod === 'dc_api'">Choose the number of copies in your wallet during review. Each copy uses a different holder key.</p>
+          <p v-else>The wallet can request up to {{ batchLimit }} copies of this credential, each bound to a different holder key.</p>
           <label v-if="chooseCopies" class="flex items-center gap-2">
             Suggested copies (2–{{ suggestedLimit }})
             <input v-model.number="copies" type="number" min="2" :max="suggestedLimit" step="1" class="w-20 rounded border px-2 py-1" />
           </label>
         </div>
-        <label v-if="wallet.deferredIssuance" class="flex items-center gap-2 text-sm">
-          <input v-model="deferred" type="checkbox" />
-          Deferred issuance (approve before collection)
-        </label>
-      </fieldset>
+      </div>
 
-      <section v-if="wallet.dcApi">
+      <section v-if="wallet.dcApi.issuance">
         <label class="form-label">Delivery method</label>
         <div
           class="inline-flex rounded-lg border border-[--color-border-strong] bg-white p-1"

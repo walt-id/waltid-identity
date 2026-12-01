@@ -47,11 +47,11 @@ const walletUrl = config.public.walletUrl as string;
         <p v-if="result.batch.walletId === 'walt-id'">Choose the number of copies when reviewing this credential in the wallet. Each copy needs a different holder key.</p>
         <p v-else>The wallet requests copies according to its key policy. This issuer accepts up to {{ result.batch.limit }} per credential request.</p>
         <JsonViewer
-          v-if="result.batch.preAuthorized && result.batch.copies"
+          v-if="result.batch.preAuthorized && result.batch.walletId === 'walt-id'"
           label="Wallet API2 batch request"
-          :value="batchReceiveBody(result.credentialOffer, result.batch.configurationId, result.batch.copies)"
+          :value="batchReceiveBody(result.credentialOffer, result.batch.configurationId, 2)"
         >
-          <p class="mb-2">Replace each key placeholder with a distinct wallet key and POST this body to <code class="[overflow-wrap:anywhere]">/wallet/{walletId}/credentials/receive</code>.</p>
+          <p class="mb-2">To request two copies with Wallet API2, replace each key placeholder with a distinct wallet key and POST this body to <code class="[overflow-wrap:anywhere]">/wallet/{walletId}/credentials/receive</code>.</p>
         </JsonViewer>
       </section>
 

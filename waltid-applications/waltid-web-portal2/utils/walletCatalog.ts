@@ -18,7 +18,7 @@ export interface WalletDefinition {
   issuerTargetEnv?: string;
   /** Verifier material injected by portal2. Absent for unsigned wallets. */
   materialId?: "german-eudi-wallet" | "france-identite" | "eudi-reference-wallet";
-  dcApi: boolean;
+  dcApi: { issuance: boolean; presentation: boolean };
   /** When false, the portal keeps verification and does not offer issuance. */
   issuance: boolean;
   deferredIssuance: boolean;
@@ -35,7 +35,7 @@ export const WALLETS: readonly WalletDefinition[] = [
     learnMoreUrl:
       "https://github.com/walt-id/waltid-identity#test-out-the-waltid-products",
     issuer: "community",
-    dcApi: true,
+    dcApi: { issuance: true, presentation: true },
     issuance: true,
     deferredIssuance: true,
     verification: { signed: false, encrypted: false },
@@ -47,7 +47,7 @@ export const WALLETS: readonly WalletDefinition[] = [
     issuer: "enterprise",
     issuerTargetEnv: "NUXT_ES_EUDI_REF_ISSUER_TARGET",
     materialId: "eudi-reference-wallet",
-    dcApi: true,
+    dcApi: { issuance: false, presentation: true },
     issuance: true,
     deferredIssuance: true,
     verification: { signed: true, encrypted: true },
@@ -59,7 +59,7 @@ export const WALLETS: readonly WalletDefinition[] = [
     issuer: "enterprise",
     issuerTargetEnv: "NUXT_ES_FRANCE_IDENTITE_ISSUER_TARGET",
     materialId: "france-identite",
-    dcApi: false,
+    dcApi: { issuance: false, presentation: false },
     issuance: false,
     deferredIssuance: false,
     verification: { signed: true, encrypted: true },
@@ -72,7 +72,7 @@ export const WALLETS: readonly WalletDefinition[] = [
     issuer: "enterprise",
     issuerTargetEnv: "NUXT_ES_DYOU_ISSUER_TARGET",
     materialId: "german-eudi-wallet",
-    dcApi: false,
+    dcApi: { issuance: false, presentation: false },
     issuance: true,
     deferredIssuance: false,
     verification: { signed: true, encrypted: true },

@@ -16,6 +16,11 @@ test("France Identité stays verification-only", () => {
   assert.equal(getWallet("d-you").deferredIssuance, false);
 });
 
+test("Simple view offers DC API creation only for a wallet with an issuance provider", () => {
+  assert.deepEqual(getWallet("walt-id").dcApi, { issuance: true, presentation: true });
+  assert.deepEqual(getWallet("eudi-reference-wallet").dcApi, { issuance: false, presentation: true });
+});
+
 test("community offers drop wallet selection and issuer configuration secrets", () => {
   const body = communityOfferBody({
     walletId: "walt-id",

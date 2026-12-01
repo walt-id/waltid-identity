@@ -60,18 +60,9 @@ This portal enables users to:
 
 #### Digital Credentials API issuance requirements
 
-DC API issuance is experimental (Chrome origin trial). Official setup guide:
-[Digital Credentials API for credential issuance](https://developer.chrome.com/blog/digital-credentials-api-143-issuance-ot).
+Chrome 155 and later support issuance from a secure context (HTTPS or localhost). Use a compatible Android wallet on the same device or scan Chrome’s cross-device QR code with an Android device. The browser hands the offer to the wallet, which completes issuance with the issuer. [Chrome issuance guide](https://developer.chrome.com/blog/digital-credentials-api-issuance)
 
-To try it:
-
-- Chrome 143+ on desktop and/or Android
-- Enable `chrome://flags/#web-identity-digital-credentials-creation`
-- Google Play services 24.0+ on Android, plus a compatible wallet (for example CMWallet)
-- Prefer HTTPS (or localhost) so the page is a secure context
-- Hosted demos may also need a Chrome origin-trial token for the site origin
-
-If DC API is unavailable, the portal disables that delivery option and links to the docs above — use QR / deep link instead. The issuer API is unchanged.
+In Simple view, the walt.id Android wallet supports batch selection during review and deferred collection after issuer approval. The EUDI Reference Wallet receives issuance offers by QR / deep link and uses DC API for presentation. [EUDI wallet DC API protocols](https://github.com/eu-digital-identity-wallet/eudi-lib-android-wallet-core/blob/main/DIGITAL_CREDENTIAL_API.md#supported-protocols)
 
 ### Credential Verification Flow
 
@@ -131,11 +122,11 @@ Hosted portal2 reads the same six names from the `portal2-enterprise-secret` Kub
 
 ### Batch and deferred issuance in Simple view
 
-Select a credential card and choose **Issue**. **Batch issuance** is available when the issuer advertises a batch size greater than one and the credential supports holder proofs. The offer contains one credential configuration. The wallet requests a copy for each distinct holder key in a single Credential Request.
+Select a credential card and choose **Issue**. **Quantity** defaults to **Single**. Choose **Batch** when the issuer advertises a batch size greater than one and the credential and wallet support holder-bound copies. The offer contains one credential configuration. The wallet requests a copy for each distinct holder key in a single Credential Request.
 
 For the walt.id Wallet, choose a suggested count, open the web wallet and confirm or adjust it during review. When scanning a QR code or using Digital Credentials API, choose the count in the wallet if it offers that choice. The pre-authorized Digital Credentials API result also includes a Wallet API2 receive request with a placeholder for each holder key. EUDI Reference Wallet and d-you apply their own key policies. The portal offers d-you batches for the mdoc PID and German SD-JWT PID when advertised. The Enterprise demo provisioning script configures batch support on both issuers.
 
-For walt.id and EUDI Reference Wallet, select **Deferred issuance** to hold the credential until approval. Keep the portal result open, claim the offer in the wallet, then select **Approve issuance**. The wallet can collect the credential after its polling interval. Batch and deferred issuance can be combined.
+**Collection** defaults to **Deferred** for a supported wallet when the issuer advertises a deferred endpoint. Otherwise it defaults to **Instant**. Choose **Instant** to issue immediately. For **Deferred**, keep the portal result open, claim the offer in the wallet, then select **Approve issuance**. The wallet can collect after its polling interval. Either timing works with a single credential or a batch.
 
 ### Development
 
