@@ -50,6 +50,10 @@ The ISO mdoc policies require a protected CWT certificate chain and an expiry. T
 mechanism additionally requires one-bit entries.
 Each mechanism uses its own MSO trust point, or the issuing CA. Hosts can supply the existing
 signer authorization hook when the IACA must be resolved out of band.
+Verifier2 supplies IACAs from the credential's configured `vical` and `x509-trust` policies to
+status verification. Both document-signer and list-signer chains must reach the same issuing CA;
+an explicit MSO trust point takes precedence. Query-specific trust stays within that query.
+Other hosts can use `msoStatusListSignerAuthorizer(trustStore)` with their own IACA trust store.
 
 Verifier2 completes configured issuer-signature policies before starting status policies for that
 credential. A signature failure skips the lookup and records a failed status result. Other
