@@ -69,18 +69,18 @@ struct ComposeWalletDemoApp: App {
             backgroundStatusSchedulingAvailable: { WalletDemoBackgroundStatusScheduler.shared.canSchedule }
         )
         .ignoresSafeArea()
-        .task { await enterForeground() }
+        .task { if scenePhase == .active { enterForeground() } }
         .onChange(of: scenePhase) { phase in
             if phase == .background {
                 enteredForeground = false
                 sharedUI.WalletDemoIosKt.handleWalletDemoApplicationBackgrounded()
             }
-            if phase == .active { Task { await enterForeground() } }
+            // The one-argument onChange captures the previous environment value.
+            if phase == .active { enterForeground() }
         }
     }
 
-    private func enterForeground() async {
-        guard scenePhase == .active else { return }
+    private func enterForeground() {
         activated = true
         handleStatusNotification()
         sharedUI.WalletDemoIosKt.setWalletDemoBackgroundStatusSchedulingAvailable(
@@ -89,7 +89,7 @@ struct ComposeWalletDemoApp: App {
         guard !enteredForeground else { return }
         enteredForeground = true
         sharedUI.WalletDemoIosKt.handleWalletDemoApplicationForegrounded()
-        await Self.reconcileRegistrations()
+        Task { await Self.reconcileRegistrations() }
     }
 
     private func handleStatusNotification() {
