@@ -19,6 +19,10 @@ export default defineNuxtConfig({
     },
   },
 
+  routeRules: {
+    "/wallet-return/**": { headers: { "referrer-policy": "no-referrer", "cache-control": "no-store" } },
+  },
+
   modules: ["@nuxtjs/tailwindcss"],
 
   css: ["~/assets/css/main.css"],
