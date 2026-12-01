@@ -14,6 +14,8 @@ import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
 import kotlinx.coroutines.CancellationException
 import id.walt.verifier2.data.Verification2Session
 import io.github.oshai.kotlinlogging.KotlinLogging
+import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -48,9 +50,23 @@ object Verifier2SessionCredentialPolicyValidation {
                     // --- Specific VC Policies ---
                     val specificPolicies = policies.specific_vc_policies?.get(queryId)?.policies.orEmpty()
                     val allPolicies = generalPolicies + specificPolicies
+                    // Each credential evaluation uses one immutable snapshot of each configured VICAL source.
+                    val vicalSources = allPolicies.filterIsInstance<VicalPolicy>()
+                        .distinctBy { it.vicalUrl ?: it.vical }.associate { policy ->
+                            (policy.vicalUrl ?: policy.vical) to async(start = CoroutineStart.LAZY) {
+                                try { Result.success(policy.resolveVicalBytes().encodeToBase64()) }
+                                catch (cancelled: CancellationException) { throw cancelled }
+                                catch (error: Exception) { Result.failure(error) }
+                            }
+                        }
+                    suspend fun VicalPolicy.resolvedForEvaluation() = copy(
+                        vical = vicalSources.getValue(vicalUrl ?: vical).await().getOrThrow(), vicalUrl = null,
+                    )
                     val statusAuthorizers = allPolicies.mapNotNull { policy ->
                         when (policy) {
-                            is VicalPolicy -> StatusListSignerAuthorizer(policy::authorizeStatusListSigner)
+                            is VicalPolicy -> StatusListSignerAuthorizer { request ->
+                                policy.resolvedForEvaluation().authorizeStatusListSigner(request)
+                            }
                             is X509TrustPolicy -> policy.statusListSignerAuthorizer()
                             else -> null
                         }
@@ -65,7 +81,8 @@ object Verifier2SessionCredentialPolicyValidation {
                     suspend fun verify(policy: CredentialVerificationPolicy2): CredentialPolicyResult {
                         log.trace { "Validating '$queryId' credential#$credentialIndex with policy '${policy.id}'" }
                         val result = try {
-                            policy.verify(credential, credentialContext)
+                            val evaluationPolicy = if (policy is VicalPolicy) policy.resolvedForEvaluation() else policy
+                            evaluationPolicy.verify(credential, credentialContext)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
