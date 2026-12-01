@@ -9,9 +9,14 @@ import kotlinx.serialization.json.JsonObject
 
 class W3CEntryExtractor : EntryExtractor {
     override fun extract(data: DigitalCredential): JsonElement? {
-        val claims = data.statusClaims()
-        val status = ((claims["vc"] as? JsonObject) ?: claims)["credentialStatus"] ?: return null
+        val status = extractRaw(data) ?: return null
         return if (status is JsonArray) JsonArray(status.map(::normalizeLegacyEntry)) else normalizeLegacyEntry(status)
+    }
+
+    /** Wallet discovery classifies signed entries separately, including unsupported legacy profiles. */
+    internal fun extractRaw(data: DigitalCredential): JsonElement? {
+        val claims = data.statusClaims()
+        return ((claims["vc"] as? JsonObject) ?: claims)["credentialStatus"]
     }
     /** The legacy profile has an implicit revocation purpose and its original field names. */
     private fun normalizeLegacyEntry(entry: JsonElement): JsonElement {
