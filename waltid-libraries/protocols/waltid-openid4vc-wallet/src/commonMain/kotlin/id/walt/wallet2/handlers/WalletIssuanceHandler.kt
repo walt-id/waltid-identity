@@ -3205,7 +3205,21 @@ data class CredentialIssuanceFailure(
     val notAttempted: List<CredentialIssuanceTarget> = emptyList(),
     /** Why the target failed, where the stage alone does not tell. Absent for every other failure. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val reason: CredentialIssuanceFailureReason? = null,
-)
+) {
+    /** Retains the released constructor, which Swift and compiled Kotlin callers cannot reach through a default. */
+    constructor(
+        target: CredentialIssuanceTarget,
+        stage: CredentialIssuanceStage,
+        notAttempted: List<CredentialIssuanceTarget> = emptyList(),
+    ) : this(target, stage, notAttempted, reason = null)
+
+    /** Retains the released copy contract and the [reason]. */
+    fun copy(
+        target: CredentialIssuanceTarget = this.target,
+        stage: CredentialIssuanceStage = this.stage,
+        notAttempted: List<CredentialIssuanceTarget> = this.notAttempted,
+    ): CredentialIssuanceFailure = CredentialIssuanceFailure(target, stage, notAttempted, reason)
+}
 
 @Serializable
 enum class CredentialIssuanceStage { PROOF, REQUEST, RESPONSE, STORAGE, OBSERVER }
