@@ -31,7 +31,8 @@ suspend fun <T> withIssuerReplica(
     environment: Map<String, String> = emptyMap(),
     block: suspend () -> T,
 ): T {
-    val directory = Files.createTempDirectory("issuer-replica-")
+    val reports = Files.createDirectories(Path.of("build", "reports", "issuer-replicas").toAbsolutePath())
+    val directory = Files.createTempDirectory(reports, "replica-")
     val ready = directory.resolve("ready")
     val log = directory.resolve("server.log")
     // Gradle test workers load the suite in a separate classloader from the worker main.
@@ -46,6 +47,7 @@ suspend fun <T> withIssuerReplica(
         listOf("@$classpath", mainClass.name, ready.toString()) + args
     val process = ProcessBuilder(command).apply { environment().putAll(environment) }
         .redirectErrorStream(true).redirectOutput(log.toFile()).start()
+    var blockSucceeded = false
     try {
         withTimeout(2.minutes) {
             while (!Files.exists(ready)) {
@@ -53,11 +55,17 @@ suspend fun <T> withIssuerReplica(
                 delay(100)
             }
         }
-        return block()
+        val result = block()
+        blockSucceeded = true
+        return result
     } finally {
         process.outputStream.close()
         if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly().waitFor()
-        if (process.exitValue() == 0) directory.toFile().deleteRecursively()
+        if (blockSucceeded && process.exitValue() == 0) {
+            directory.toFile().deleteRecursively()
+        } else {
+            System.err.println("Issuer replica log retained at $log")
+        }
     }
 }
 
