@@ -67,7 +67,7 @@ Configure your Key Vault URL in the `AzureKeyMetadataSDK`:
 
 ```kotlin
 val config = AzureKeyMetadataSDK(
-    auth = AzureAuth(keyVaultUrl = "https://your-vault.vault.azure.net/"),
+    auth = AzureSDKAuth(keyVaultUrl = "https://your-vault.vault.azure.net/"),
     keyName = "my-key-name",
     tags = mapOf("environment" to "production")
 )
@@ -75,15 +75,41 @@ val config = AzureKeyMetadataSDK(
 
 ## Usage
 
+### Existing HSM Keys and Upgrading from 1.2.x
+
+Existing Key Vault Premium `EC-HSM` and `RSA-HSM` signing keys are supported. Both the SDK and
+REST adapters normalize Azure's HSM key types to standard public JWK types before importing
+the public material. Private key material stays in Azure. Key generation still creates software
+keys by default; create HSM-protected keys in Azure before configuring them here.
+
+Use the bare key name for the SDK key's `id`, for example `my-signing-key`. The WAL-1895 fix also
+accepts legacy `keys/my-signing-key` records. Version lookup remains bound to the stored public
+key, including after a vault key rotation and a service restart. Version 1.3.0 requires the bare
+name and cannot import the HSM public-key response during signing; upgrade rather than
+changing the HSM protection or the stored public key.
+
+The opt-in live HSM regression creates EC and RSA HSM keys in an existing Premium vault,
+signs after serialization/reload, and deletes the keys. It uses the normal Azure default
+credential chain (including managed identity):
+
+```shell
+AZURE_HSM_KEY_VAULT_URL=https://your-premium-vault.vault.azure.net \
+  gradle :waltid-libraries:crypto:waltid-crypto-azure:test --tests '*AzureHsmKeyIntegrationTest'
+```
+
+Run the command from `waltid-unified-build`. Without that dedicated variable the live test is
+skipped; local regression tests use real Azure SDK key models and simulated vault responses.
+
 ### Generate a Key
 
 ```kotlin
 import id.walt.crypto.keys.azure.AzureKey
 import id.walt.crypto.keys.azure.AzureKeyMetadataSDK
+import id.walt.crypto.keys.azure.AzureSDKAuth
 import id.walt.crypto.keys.KeyType
 
 val config = AzureKeyMetadataSDK(
-    auth = AzureAuth(keyVaultUrl = "https://your-vault.vault.azure.net/"),
+    auth = AzureSDKAuth(keyVaultUrl = "https://your-vault.vault.azure.net/"),
     keyName = "my-signing-key"
 )
 
