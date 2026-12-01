@@ -280,11 +280,11 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 ## onboarding-key-summary
 
-**onboarding · key · summary**
+**Onboarding — signing key setup**
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.key.summary.png" alt="onboarding · key · summary, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.key.summary.png" alt="onboarding · key · summary, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-summary.native-ios27_0-phone-en-light.png" alt="onboarding · key · summary, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.key.summary.png" alt="Onboarding — signing key setup, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.key.summary.png" alt="Onboarding — signing key setup, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-summary.native-ios27_0-phone-en-light.png" alt="Onboarding — signing key setup, Native iOS" width="240"> |
 
 ## onboarding-key-recovery
 
@@ -768,11 +768,11 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 ## onboarding-key-approval_unavailable
 
-**onboarding · key · approval unavailable**
+**Onboarding — signing approval unavailable**
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.key.approval_unavailable.png" alt="onboarding · key · approval unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.key.approval_unavailable.png" alt="onboarding · key · approval unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-approval_unavailable.native-ios27_0-phone-en-light.png" alt="onboarding · key · approval unavailable, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.key.approval_unavailable.png" alt="Onboarding — signing approval unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.key.approval_unavailable.png" alt="Onboarding — signing approval unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-approval_unavailable.native-ios27_0-phone-en-light.png" alt="Onboarding — signing approval unavailable, Native iOS" width="240"> |
 
 ## access-unlock-biometric_unavailable
 

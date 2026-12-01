@@ -81,11 +81,8 @@ struct WalletIdentityView: View {
                     }
                 }
             } else if let selected = model.selected {
-                if let onImport, model.step == .summary {
-                    Button("Import wallet data", action: onImport).accessibilityIdentifier("wallet.onboardingImport")
-                }
                 SigningKeySetupContent(options: model.setupOptions, selected: selected, step: model.step, requestedApproval: model.requestedApproval,
-                    onSelect: model.select, onEdit: model.edit)
+                    onSelect: model.select, onEdit: model.edit, onImport: onImport)
             }
             if model.identity == nil && model.step == .summary && model.loaded && !model.refreshing {
                 if !model.canCreate && biometricAvailability != .available {
