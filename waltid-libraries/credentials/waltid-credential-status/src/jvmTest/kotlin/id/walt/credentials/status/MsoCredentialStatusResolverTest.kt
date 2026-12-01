@@ -34,6 +34,7 @@ import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.mso.Status
 import id.walt.mdoc.objects.mso.UniformResourceIdentifier
 import id.walt.policies2.vc.policies.status.CredentialFetcher
+import id.walt.policies2.vc.policies.status.StatusListContent
 import id.walt.policies2.vc.policies.status.bit.BitValueReaderFactory
 import id.walt.policies2.vc.policies.status.content.CwtParser
 import id.walt.policies2.vc.policies.status.entry.MDocEntryExtractor
@@ -43,6 +44,7 @@ import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.reader.IETFCwtStatusValueReader
 import id.walt.policies2.vc.policies.status.reader.format.CwtFormatMatcher
 import id.walt.policies2.vc.policies.status.signature.StatusListSignatureVerifier
+import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
 import id.walt.policies2.vc.policies.status.signature.msoStatusListSignerAuthorizer
 import id.walt.policies2.vc.policies.status.validator.IETFStatusValidator
 import kotlinx.serialization.json.Json
@@ -120,15 +122,16 @@ class MsoCredentialStatusResolverTest {
         )
         val outOfBand = msoStatusListSignerAuthorizer(InMemoryTrustStore(listOf(ca)))
         suspend fun token(bits: Int = 1, exp: Long? = (at + 1.hours).epochSeconds,
-            protectedChain: Boolean = true, certificate: X509Certificate = statusSigner, value: UInt = 1u): ByteArray =
+            protectedChain: Boolean = true, certificate: X509Certificate = statusSigner, value: UInt = 1u,
+            signer: Key = statusKey, coseAlgorithm: Int = Cose.Algorithm.ES256): ByteArray =
             CoseSign1.createAndSign(
-                protectedHeaders = CoseHeaders(algorithm = Cose.Algorithm.ES256,
+                protectedHeaders = CoseHeaders(algorithm = coseAlgorithm,
                     type = CoseContentType.AsString("application/statuslist+cwt"),
                     x5chain = listOf(certificate.cose()).takeIf { protectedChain }),
                 unprotectedHeaders = CoseHeaders(x5chain = listOf(certificate.cose()).takeUnless { protectedChain }),
                 payload = coseCompliantCbor.encodeToByteArray(Token(uri, exp, at.epochSeconds,
                     IETFStatusContent(bits, TokenStatusListCodec.encode(listOf(IndexedStatus(0, value)), bits, 16)))),
-                signer = statusKey.toCoseSigner(Cose.Algorithm.ES256),
+                signer = signer.toCoseSigner(coseAlgorithm),
             ).toTagged()
         var body = token()
         var requests = 0
@@ -169,6 +172,17 @@ class MsoCredentialStatusResolverTest {
             assertTrue(revokedPolicy.exceptionOrNull()?.message.orEmpty().contains("got 1"))
             assertTrue(policyValidator.validate(policyEntry, attribute, withoutCa, outOfBand)
                 .exceptionOrNull()?.message.orEmpty().contains("got 1"))
+            val rsa = runtime.generateSoftwareKey(GenerateSoftwareKeyRequest(
+                id = KeyId("rsa-status"), spec = KeySpec.Rsa(2048), usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY)))
+            val rsaCertificate = issued(rsa, "RSA status signer")
+            val rsaBody = token(certificate = rsaCertificate, value = 0u, signer = rsa, coseAlgorithm = Cose.Algorithm.RS256)
+            body = rsaBody
+            assertTrue(policyValidator.validate(policyEntry, attribute, credential, outOfBand).isFailure)
+            assertEquals(CheckFailure.Reason.UNSUPPORTED_PROOF,
+                resolver.resolve(credential, force = true).metadata.entries.single().failure)
+            val generic = policyValidator.evaluate(policyEntry, attribute, credential, StatusListSignerAuthorizer { true },
+                suppliedContent = StatusListContent.Binary(rsaBody), profile = StatusProtocol.TOKEN_STATUS_LIST)
+            assertEquals(0u, generic.getOrThrow().value, "Generic IETF status lists retain RSA support")
             for ((candidate, expected) in listOf(
                 token(protectedChain = false) to CheckFailure.Reason.INVALID_SIGNATURE,
                 token(exp = null) to CheckFailure.Reason.INVALID_VALIDITY,
