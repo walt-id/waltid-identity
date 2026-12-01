@@ -392,41 +392,44 @@ class WalletIssuanceTrustTest {
     }
 
     @Test
-    fun `a deferred credential from an untrusted issuer is checked when it arrives, stores nothing and ends the continuation`() = runTest {
-        val fixture = batchTestFixture(true)
-        val issuer = issuer()
-        val evaluator = RecordingEvaluator { TrustDecision(TrustDecisionCode.NOT_TRUSTED, FreshnessState.FRESH, accepted) }
-        fixture.wallet.attachIssuanceTrust(WalletIssuanceTrust(evaluator))
-        var proofs = emptyList<String>()
-        var current = Clock.System.now()
-        val notifications = mutableListOf<JsonObject>()
-        val http = batchTestClient(
-            metadata = batchTestMetadata(notificationEndpoint = true),
-            credentialStatus = HttpStatusCode.Accepted,
-            credential = { proofs = it.batchProofs(); """{"transaction_id":"untrusted","interval":1}""" },
-            deferred = { response(proofs.map { sdJwt(issuer, it.proofJwk()) }, notificationId = "deferred-notification") },
-            notification = { notifications += it },
-        )
-        val service = WalletIssuanceSessionService(fixture.wallet, httpClient = http, now = { current })
+    fun `a refused deferred credential is checked when it arrives, stores nothing and ends the continuation`() = runTest {
+        // An issuer the registry does not trust, and a certificate chain the registry is never asked about.
+        for ((laterX5c, registryRequests) in listOf(emptyList<String>() to 1, listOf("not Base64!") to 0)) {
+            val fixture = batchTestFixture(true)
+            val issuer = issuer()
+            val evaluator = RecordingEvaluator { TrustDecision(TrustDecisionCode.NOT_TRUSTED, FreshnessState.FRESH, accepted) }
+            fixture.wallet.attachIssuanceTrust(WalletIssuanceTrust(evaluator))
+            var proofs = emptyList<String>()
+            var current = Clock.System.now()
+            val notifications = mutableListOf<JsonObject>()
+            val http = batchTestClient(
+                metadata = batchTestMetadata(notificationEndpoint = true),
+                credentialStatus = HttpStatusCode.Accepted,
+                credential = { proofs = it.batchProofs(); """{"transaction_id":"untrusted","interval":1}""" },
+                deferred = { response(proofs.map { sdJwt(issuer, it.proofJwk(), laterX5c = laterX5c) }, notificationId = "deferred-notification") },
+                notification = { notifications += it },
+            )
+            val service = WalletIssuanceSessionService(fixture.wallet, httpClient = http, now = { current })
 
-        val review = service.start(WalletIssuanceSessionRequest(offerJson = batchTestOffer()))
-        val pending = assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(review.id)).credentials.single()
-        assertEquals(0, evaluator.requests.size)
-        current += 2.seconds
-        val outcome = assertIs<WalletIssuanceOutcome.Failed>(service.resumeDeferred(pending.id))
+            val review = service.start(WalletIssuanceSessionRequest(offerJson = batchTestOffer()))
+            val pending = assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(review.id)).credentials.single()
+            assertEquals(0, evaluator.requests.size)
+            current += 2.seconds
+            val outcome = assertIs<WalletIssuanceOutcome.Failed>(service.resumeDeferred(pending.id))
 
-        assertEquals(WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED, outcome.error.code)
-        assertTrue(fixture.store.listCredentials().toList().isEmpty())
-        assertEquals(1, evaluator.requests.size)
-        // The issuer learns of the refusal, and the spent transaction is no longer offered for polling.
-        val notification = notifications.single()
-        assertEquals("deferred-notification", notification["notification_id"]?.jsonPrimitive?.content)
-        assertEquals("credential_failure", notification["event"]?.jsonPrimitive?.content)
-        assertTrue(outcome.deferredCredentials.isEmpty())
-        assertTrue(service.listIssuanceContinuations().isEmpty())
-        assertEquals(WalletIssuanceErrorCode.INVALID_SESSION,
-            assertIs<WalletIssuanceOutcome.Failed>(service.resumeDeferred(pending.id)).error.code)
-        service.closeSessions()
+            assertEquals(WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED, outcome.error.code)
+            assertTrue(fixture.store.listCredentials().toList().isEmpty())
+            assertEquals(registryRequests, evaluator.requests.size)
+            // The issuer learns of the refusal, and the spent transaction is no longer offered for polling.
+            val notification = notifications.single()
+            assertEquals("deferred-notification", notification["notification_id"]?.jsonPrimitive?.content)
+            assertEquals("credential_failure", notification["event"]?.jsonPrimitive?.content)
+            assertTrue(outcome.deferredCredentials.isEmpty())
+            assertTrue(service.listIssuanceContinuations().isEmpty())
+            assertEquals(WalletIssuanceErrorCode.INVALID_SESSION,
+                assertIs<WalletIssuanceOutcome.Failed>(service.resumeDeferred(pending.id)).error.code)
+            service.closeSessions()
+        }
     }
 
     // ---------------------------------------------------------------------------
@@ -522,7 +525,12 @@ class WalletIssuanceTrustTest {
         return "$header.$payload.${base64Url.encode(forged)}" + raw.removePrefix(jwt)
     }
 
-    private suspend fun sdJwt(issuer: Issuer, holderJwk: JsonObject?, vct: String = "identity"): String = CompactJws.sign(
+    private suspend fun sdJwt(
+        issuer: Issuer,
+        holderJwk: JsonObject?,
+        vct: String = "identity",
+        laterX5c: List<String> = emptyList(),
+    ): String = CompactJws.sign(
         payload = buildJsonObject {
             put("iss", BATCH_TEST_ISSUER)
             put("vct", vct)
@@ -534,7 +542,10 @@ class WalletIssuanceTrustTest {
         algorithm = JwsAlgorithm.ES256,
         protectedHeader = buildJsonObject {
             put("typ", "dc+sd-jwt")
-            putJsonArray("x5c") { add(Base64.encode(issuer.certificate)) }
+            putJsonArray("x5c") {
+                add(Base64.encode(issuer.certificate))
+                laterX5c.forEach { add(it) }
+            }
         },
     ) + "~"
 

@@ -130,6 +130,25 @@ class IssuerTrustMaterialTest {
     }
 
     @Test
+    fun `a chain with a later entry that is not a certificate is rejected`() = runTest {
+        val signer = generateKey("signer")
+        val leaf = selfSignedCertificate(signer, "CN=Issuer")
+        val noCertificate = "not a certificate".encodeToByteArray()
+        val credentials = buildList {
+            for (entry in listOf("not Base64!", Base64.encode(noCertificate))) {
+                add(parse("${signedJwt(signer, "dc+sd-jwt", leaf, laterX5c = listOf(entry))}~"))
+                add(parse(signedJwt(signer, "JWT", leaf, w3c = true, laterX5c = listOf(entry))))
+            }
+            add(mdoc(signer, listOf(leaf, noCertificate)))
+        }
+
+        for (credential in credentials) {
+            val error = assertFailsWith<IssuerTrustMaterialException> { credential.verifiedIssuerTrustMaterial() }
+            assertContains(error.message!!, "certificate chain")
+        }
+    }
+
+    @Test
     fun `did-jwk-signed JWT without x5c yields the public key, not a chain`() = runTest {
         DidService.minimalInit()
         val signer = generateKey("did-signer")
@@ -215,7 +234,13 @@ class IssuerTrustMaterialTest {
         return assertIs<MdocsCredential>(parse(base64Url.encode(coseCompliantCbor.encodeToByteArray(document))))
     }
 
-    private suspend fun signedJwt(signer: Key, typ: String, x5c: ByteArray, w3c: Boolean = false): String = CompactJws.sign(
+    private suspend fun signedJwt(
+        signer: Key,
+        typ: String,
+        x5c: ByteArray,
+        w3c: Boolean = false,
+        laterX5c: List<String> = emptyList(),
+    ): String = CompactJws.sign(
         payload = buildJsonObject {
             put("iss", "https://issuer.example")
             if (w3c) {
@@ -232,7 +257,10 @@ class IssuerTrustMaterialTest {
         algorithm = JwsAlgorithm.ES256,
         protectedHeader = buildJsonObject {
             put("typ", typ)
-            putJsonArray("x5c") { add(Base64.encode(x5c)) }
+            putJsonArray("x5c") {
+                add(Base64.encode(x5c))
+                laterX5c.forEach { add(it) }
+            }
         },
     )
 }

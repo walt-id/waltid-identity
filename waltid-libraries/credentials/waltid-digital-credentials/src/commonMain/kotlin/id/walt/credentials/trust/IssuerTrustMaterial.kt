@@ -1,5 +1,6 @@
 package id.walt.credentials.trust
 
+import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.cose.protectedAlgorithm
 import id.walt.cose.verify
 import id.walt.credentials.formats.DigitalCredential
@@ -22,6 +23,7 @@ import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.did.dids.document.models.verification.relationship.VerificationRelationshipType
 import id.walt.w3c.schemes.JwsSignatureScheme
 import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.coroutines.cancellation.CancellationException
@@ -48,7 +50,7 @@ sealed class IssuerTrustMaterial {
     data class PublicKey(val jwk: String) : IssuerTrustMaterial()
 }
 
-/** The issuer trust material could not be established: unsupported credential, unresolvable key or invalid signature. */
+/** The issuer trust material could not be established: unsupported credential, unresolvable key, invalid signature or malformed chain. */
 class IssuerTrustMaterialException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
@@ -67,7 +69,7 @@ class IssuerTrustMaterialException(message: String, cause: Throwable? = null) : 
  * whose chain or JWK is returned, and not left to a separate step.
  *
  * @throws IssuerTrustMaterialException if the credential format is not supported, the key cannot be
- *   resolved or the signature does not verify.
+ *   resolved, the signature does not verify or a certificate of the chain cannot be parsed.
  */
 suspend fun DigitalCredential.verifiedIssuerTrustMaterial(): IssuerTrustMaterial {
     val signature = signature
@@ -111,7 +113,7 @@ private suspend fun mdocTrustMaterial(credential: MdocsCredential): IssuerTrustM
     if (!verified) {
         throw IssuerTrustMaterialException("mDoc IssuerAuth signature does not verify with its x5chain leaf certificate key")
     }
-    return IssuerTrustMaterial.CertificateChain(parsed.x5c.map { buildPemCertificate(it.decodeFromBase64()) })
+    return certificateChainMaterial(parsed.x5c)
 }
 
 /**
@@ -171,9 +173,7 @@ private suspend fun jwtTrustMaterial(
     }
     if (certificateChain != null) {
         log.debug { "Using the ${certificateChain.size}-certificate x5c chain of the ${resolved.source} issuer key" }
-        return IssuerTrustMaterial.CertificateChain(
-            certificateChain.map { buildPemCertificate(it.decodeFromBase64()) }
-        )
+        return certificateChainMaterial(certificateChain)
     }
 
     log.debug { "Resolved issuer public key via ${resolved.source} for trust matching" }
@@ -190,6 +190,20 @@ private suspend fun exportIssuerJwk(key: Key): EncodedKey.Jwk {
     val exporter = key.capabilities.publicKeyExporter
         ?: throw IssuerTrustMaterialException("Resolved issuer key does not support public key export")
     return exporter.exportPublicKey().toPublicJwk(key.spec)
+}
+
+/**
+ * The chain of Base64 DER [certificates], leaf first. Key resolution parses only the leaf. The others are parsed
+ * here, so a malformed chain is an issuer failure and not one of the trust source that would have to parse it.
+ */
+private fun certificateChainMaterial(certificates: List<String>): IssuerTrustMaterial.CertificateChain = try {
+    IssuerTrustMaterial.CertificateChain(certificates.map {
+        val der = it.decodeFromBase64()
+        X509CertificateUtil.parseCertificateDerEncoded(ByteString(der))
+        buildPemCertificate(der)
+    })
+} catch (e: Exception) {
+    throw IssuerTrustMaterialException("The issuer's certificate chain could not be parsed: ${e.message}", e)
 }
 
 private fun buildPemCertificate(derBytes: ByteArray): String {
