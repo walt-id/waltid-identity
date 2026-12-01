@@ -78,9 +78,7 @@ fun MobileWalletDemoApp(
     LaunchedEffect(proximity.canChangeConnectionOptions) {
         if (proximity.active && !proximity.closing && !proximity.canChangeConnectionOptions) showingConnectionOptions = false
     }
-    val credentialIds = remember(showingNearbySheet, displayedProximity.sessionState, displayedProximity.preparedSharing) {
-        if (showingNearbySheet) displayedProximity.displayedCredentialIds else emptySet()
-    }
+    val credentialIds = if (showingNearbySheet) displayedProximity.displayedCredentialIds else emptySet()
     val credentialDetailsById by key(controller, credentialIds) {
         produceState<Map<String, CredentialDetails>?>(null) {
             value = withContext(Dispatchers.Default) {

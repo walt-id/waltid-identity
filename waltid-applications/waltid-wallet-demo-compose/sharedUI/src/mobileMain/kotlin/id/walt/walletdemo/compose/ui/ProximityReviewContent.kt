@@ -8,7 +8,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -20,7 +19,6 @@ import id.walt.wallet2.mobile.ProximityReview
 import id.walt.walletdemo.compose.logic.ClaimItem
 import id.walt.walletdemo.compose.logic.CredentialDetails
 import id.walt.walletdemo.compose.logic.WalletDemoProximityDocumentSelection
-import id.walt.walletdemo.compose.logic.toCardDisplayData
 import id.walt.walletdemo.compose.ui.components.*
 import id.walt.walletdemo.compose.ui.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -78,7 +76,7 @@ internal fun ProximityReviewContent(
             review.documents.forEach { document ->
                 document.credentialOptions.forEachIndexed { index, credential ->
                     if (index > 0) MetadataRowDivider()
-                    CredentialOption(document.requestIndex, credential, credentialDetailsById[credential.credentialId],
+                    CredentialOption(document.requestIndex, credential,
                         selections.singleOrNull { it.requestIndex == document.requestIndex }?.credentialId == credential.credentialId,
                         onSelectCredential, enabled, document.credentialOptions.size > 1)
                 }
@@ -118,7 +116,6 @@ internal fun ProximityReviewContent(
 private fun CredentialOption(
     requestIndex: Int,
     credential: ProximityCredentialOption,
-    details: CredentialDetails?,
     selected: Boolean,
     onSelect: (Int, String) -> Unit,
     enabled: Boolean,
@@ -127,15 +124,10 @@ private fun CredentialOption(
     ReviewCredentialChoice(selected, multiple = false, enabled = enabled, readOnly = !allowsSelection,
         modifier = Modifier.testTag(WalletUiTestTags.proximityCredential(requestIndex, credential.credentialId)),
         onSelect = { if (!selected) onSelect(requestIndex, credential.credentialId) }) {
-        if (details != null) {
-            val display = remember(details) { details.toCardDisplayData() }
-            CredentialSummaryRow(display.toCardArt(), display.issuer)
-        } else {
-            Text(credential.label ?: stringResource(Res.string.proximity_generic_credential))
-            credential.issuer?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            Text(stringResource(Res.string.proximity_valid_until), style = MaterialTheme.typography.labelMedium)
-            WalletInstantText(credential.validUntil)
-        }
+        Text(credential.label ?: stringResource(Res.string.proximity_generic_credential))
+        credential.issuer?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        Text(stringResource(Res.string.proximity_valid_until), style = MaterialTheme.typography.labelMedium)
+        WalletInstantText(credential.validUntil)
     }
     CredentialStatusSection(credential.credentialId, compact = true)
 }

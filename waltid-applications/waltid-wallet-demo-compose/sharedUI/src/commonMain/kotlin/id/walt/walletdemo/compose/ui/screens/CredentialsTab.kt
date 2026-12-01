@@ -103,7 +103,8 @@ internal fun CredentialsTab(
     onStatusNoticeOpenedOnHome: () -> Unit = {},
 ) {
     val session = state.session
-    val credentials = (session as? WalletSessionState.Ready)?.credentials.orEmpty()
+    val ready = session as? WalletSessionState.Ready
+    val credentials = ready?.credentials.orEmpty()
     val cards by produceState<List<CredentialCardDisplayData>>(emptyList(), credentials) {
         value = emptyList()
         value = withContext(Dispatchers.Default) { credentials.map { it.toCardDisplayData() } }
@@ -115,7 +116,8 @@ internal fun CredentialsTab(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val selectedCredential = credentials.firstOrNull { it.id == expandedId }
-    val detail = selectedCredential?.let { storedCredentialDetail(it, loadCredential) }
+    val detail = if (ready != null && selectedCredential != null)
+        storedCredentialDetail(selectedCredential, ready.credentialRevision, loadCredential) else null
     val expanded = (detail as? StoredCredentialDetail.Ready)?.details
     val rawCredential = (detail as? StoredCredentialDetail.Ready)?.raw
     val showingDetails = selectedCredential != null

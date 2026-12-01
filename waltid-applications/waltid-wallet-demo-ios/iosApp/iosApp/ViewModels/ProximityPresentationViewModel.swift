@@ -134,7 +134,7 @@ final class ProximityPresentationViewModel: ObservableObject {
     }
 
     var displayedCredentialIDs: Set<String> {
-        if let review { return Set(review.documents.flatMap { $0.credentialOptions.map(\.credentialID) }) }
+        if review != nil { return Set(selections.map(\.credentialID)) }
         if case .completed(_, _, let receipt) = sessionState {
             return Set(receipt?.submission.documents.map(\.credentialID) ?? [])
         }

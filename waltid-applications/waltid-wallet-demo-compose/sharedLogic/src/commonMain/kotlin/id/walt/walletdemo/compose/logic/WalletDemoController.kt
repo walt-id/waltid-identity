@@ -803,10 +803,10 @@ class WalletDemoController(
                     runCatching { wallet.listCredentialSummaries() }
                         .onSuccess { credentials ->
                             val previous = getAndUpdateState { state ->
-                                val currentReady = state.session as? WalletSessionState.Ready ?: return@getAndUpdateState state
+                                if (state.session !is WalletSessionState.Ready) return@getAndUpdateState state
                                 val hadReview = state.presentationReview != null
                                 state.copy(
-                                    session = currentReady.copy(credentials = credentials),
+                                    session = state.sessionWithCredentials(credentials),
                                     presentationReview = null,
                                     paymentReview = WalletDemoPaymentReview.NotRequired,
                                     claimReview = WalletDemoClaimReview.Legacy,
@@ -881,6 +881,11 @@ class WalletDemoController(
         _state.update { it.copy(selectedTab = tab) }
     }
 
+    private fun WalletDemoUiState.sessionWithCredentials(credentials: List<WalletDemoCredential>): WalletSessionState {
+        val ready = session as? WalletSessionState.Ready ?: return session
+        return ready.copy(credentials = credentials, credentialRevision = ready.credentialRevision + 1)
+    }
+
     /**
      * Reloads credentials from the store into the ready session.
      *
@@ -893,8 +898,7 @@ class WalletDemoController(
             runCatching { wallet.listCredentialSummaries() }
                 .onSuccess { credentials ->
                     _state.update { state ->
-                        val currentReady = state.session as? WalletSessionState.Ready ?: return@update state
-                        state.copy(session = currentReady.copy(credentials = credentials))
+                        state.copy(session = state.sessionWithCredentials(credentials))
                     }
                 }
         }
@@ -1317,7 +1321,7 @@ class WalletDemoController(
                 currentCoroutineContext().ensureActive()
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     it.copy(
-                        session = ready.copy(credentials = credentials),
+                        session = it.sessionWithCredentials(credentials),
                         operation = WalletOperationState.Succeeded(
                             requireNotNull(outcome.partialProgressSummary()),
                             WalletDemoTab.Receive,
@@ -1371,7 +1375,7 @@ class WalletDemoController(
                 val credentials = if (outcome.storedCredentialIds.isNotEmpty()) wallet.listCredentialSummaries() else ready.credentials
                 currentCoroutineContext().ensureActive()
                 updateIfCurrent(request, WalletOperationState.Receiving) {
-                    it.copy(session = ready.copy(credentials = credentials)).withFailedOperation(
+                    it.copy(session = it.sessionWithCredentials(credentials)).withFailedOperation(
                         WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, progress.messageWithProgress()),
                         WalletDemoTab.Receive,
                     )
@@ -1397,7 +1401,7 @@ class WalletDemoController(
         if (receivedCredentialIds.isEmpty()) {
             updateIfCurrent(request, WalletOperationState.Receiving) {
                 it.copy(
-                    session = ready.copy(credentials = credentials),
+                    session = it.sessionWithCredentials(credentials),
                     offerPreview = null,
                     authorizationRequestUrl = null,
                     lastReceivedCredentialIds = emptyList(),
@@ -1416,7 +1420,7 @@ class WalletDemoController(
         }
         updateIfCurrent(request, WalletOperationState.Receiving) {
             it.copy(
-                session = ready.copy(credentials = credentials),
+                session = it.sessionWithCredentials(credentials),
                 offerPreview = null,
                 authorizationRequestUrl = null,
                 requestDrafts = it.requestDrafts.copy(offerUrl = "", txCode = ""),
@@ -1471,7 +1475,7 @@ class WalletDemoController(
                                 && detailsError == null
                                 && (priorIds + outcome.credentialIds).all { id -> credentials.any { it.id == id } }
                             it.copy(
-                                session = ready.copy(credentials = credentials),
+                                session = it.sessionWithCredentials(credentials),
                                 deferredCredentials = remainingDeferred,
                                 lastReceivedCredentialIds = (priorIds + outcome.credentialIds).distinct(),
                                 issuanceReceipt = receipt(emptyList()).copy(detailsError = detailsError),
@@ -1500,7 +1504,7 @@ class WalletDemoController(
                         currentCoroutineContext().ensureActive()
                         updateIfCurrent(request, WalletOperationState.Receiving) {
                             it.copy(
-                                session = ready.copy(credentials = credentials),
+                                session = it.sessionWithCredentials(credentials),
                                 lastReceivedCredentialIds = (priorIds + outcome.storedCredentialIds).distinct(),
                                 issuanceReceipt = receipt(outcome.credentials),
                                 deferredCredentials = (
@@ -1533,7 +1537,7 @@ class WalletDemoController(
                         val credentials = if (outcome.storedCredentialIds.isNotEmpty()) wallet.listCredentialSummaries() else ready.credentials
                         currentCoroutineContext().ensureActive()
                         updateIfCurrent(request, WalletOperationState.Receiving) {
-                            it.copy(session = ready.copy(credentials = credentials)).withFailedOperation(
+                            it.copy(session = it.sessionWithCredentials(credentials)).withFailedOperation(
                                 WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, outcome.messageWithProgress()),
                                 WalletDemoTab.Receive,
                             )
@@ -1568,8 +1572,7 @@ class WalletDemoController(
     /** Observe another writer's progress without polling the issuer or repeating a local save. */
     fun refreshIssuanceStatus() {
         val current = _state.value
-        val ready = current.session as? WalletSessionState.Ready ?: return
-        if (current.isBusy) return
+        if (current.session !is WalletSessionState.Ready || current.isBusy) return
         val request = ReceiveRequest(current.requestDrafts.offerUrl.trim(), current.receiveNavigationResetKey)
         if (!_state.compareAndSet(current, current.copy(operation = WalletOperationState.Receiving))) return
         receiveJob = scope.launch(dispatcher) {
@@ -1579,7 +1582,7 @@ class WalletDemoController(
                 currentCoroutineContext().ensureActive()
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     val preview = it.offerPreview
-                    val refreshed = it.copy(session = ready.copy(credentials = credentials), deferredCredentials = pending,
+                    val refreshed = it.copy(session = it.sessionWithCredentials(credentials), deferredCredentials = pending,
                         offerPreview = preview?.copy(signingReview = preview.signingReview?.withPendingDeliveries(pending)),
                         issuanceReceipt = it.issuanceReceipt?.let { receipt -> receipt.copy(
                             pendingIds = receipt.pendingIds.intersect(pending.map { item -> item.id }.toSet()), detailsError = null) },

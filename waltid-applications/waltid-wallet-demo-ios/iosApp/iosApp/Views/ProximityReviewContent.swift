@@ -59,16 +59,12 @@ struct ProximityReviewContent: View {
                                 selected: selections.first(where: { $0.requestIndex == document.requestIndex })?.credentialID == credential.credentialID,
                                 enabled: enabled, readOnly: document.credentialOptions.count == 1,
                                 onSelect: { onSelectCredential(document.requestIndex, credential.credentialID) }) {
-                                if let details = credentialDetailsByID[credential.credentialID] {
-                                    CredentialSummaryRow(summary: details.cardSummary)
-                                } else {
-                                    Text(credential.label ?? String(localized: "Wallet credential"))
-                                    if let issuer = credential.issuer { Text(issuer).font(.footnote).foregroundStyle(.secondary) }
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Valid until")
-                                        WalletInstantText(credential.validUntil)
-                                    }.font(.footnote)
-                                }
+                                Text(credential.label ?? String(localized: "Wallet credential"))
+                                if let issuer = credential.issuer { Text(issuer).font(.footnote).foregroundStyle(.secondary) }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Valid until")
+                                    WalletInstantText(credential.validUntil)
+                                }.font(.footnote)
                             }.accessibilityIdentifier(WalletAccessibilityID.proximityCredential(
                                 requestIndex: document.requestIndex, credentialID: credential.credentialID))
                             CredentialStatusSection(credentialID: credential.credentialID, compact: true)

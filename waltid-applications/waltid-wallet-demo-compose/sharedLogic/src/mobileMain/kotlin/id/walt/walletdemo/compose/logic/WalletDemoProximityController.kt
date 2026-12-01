@@ -111,9 +111,7 @@ data class WalletDemoProximityUiState(
 
     val displayedCredentialIds: Set<String>
         get() {
-            review?.let { current ->
-                return current.documents.flatMap { document -> document.credentialOptions.map { it.credentialId } }.toSet()
-            }
+            if (review != null) return selections.mapTo(mutableSetOf()) { it.credentialId }
             val submission = when (sessionState) {
                 is ProximityState.Completed -> sessionState.receipt?.submission
                 else -> preparedSharing?.submission

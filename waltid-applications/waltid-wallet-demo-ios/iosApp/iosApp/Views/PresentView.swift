@@ -126,13 +126,7 @@ struct PresentView: View {
         let ids = proximityCredentialIDs
         credentialDetailsByID = [:]
         proximityDetailsUnavailable = false
-        var result: [String: CredentialDetails] = [:]
-        for id in ids {
-            guard !Task.isCancelled else { return }
-            if let credential = try? await viewModel.credential(id: id) {
-                result[id] = await CredentialDisplayNormalizer.loadDetails(for: credential)
-            }
-        }
+        let result = await loadProximityCredentialDetails(for: ids, read: viewModel.credential(id:))
         guard !Task.isCancelled else { return }
         credentialDetailsByID = result
         proximityDetailsUnavailable = result.count != ids.count
@@ -328,4 +322,18 @@ private struct PresentationFormPostWebView: UIViewRepresentable {
             onFailed(error.localizedDescription)
         }
     }
+}
+
+@MainActor
+func loadProximityCredentialDetails(
+    for ids: Set<String>, read: (String) async throws -> Credential?
+) async -> [String: CredentialDetails] {
+    var result: [String: CredentialDetails] = [:]
+    for id in ids {
+        guard !Task.isCancelled else { break }
+        if let credential = try? await read(id) {
+            result[id] = await CredentialDisplayNormalizer.loadDetails(for: credential)
+        }
+    }
+    return result
 }

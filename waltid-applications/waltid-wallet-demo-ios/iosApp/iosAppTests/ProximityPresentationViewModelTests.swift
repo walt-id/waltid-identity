@@ -159,8 +159,22 @@ final class ProximityPresentationViewModelTests: XCTestCase {
         await session.emit(.reviewRequired(review))
         try await waitUntil { viewModel.review == review }
         let candidates = Set(review.documents.flatMap { $0.credentialOptions.map(\.credentialID) })
-        XCTAssertEqual(viewModel.displayedCredentialIDs, candidates)
+        XCTAssertEqual(viewModel.displayedCredentialIDs, ["proof-credential"])
+        viewModel.selectCredential(requestIndex: 0, credentialID: "payment-a")
         let selected = try fixtureSubmission(review)
+        var details: [String: CredentialDetails] = [:]
+        let load = Task {
+            details = await loadProximityCredentialDetails(for: viewModel.displayedCredentialIDs) { id in
+                if id == "payment-b" { try await Task.sleep(nanoseconds: 60_000_000_000) }
+                return Credential(id: id, format: "mso_mdoc", issuer: nil, subject: nil, label: id, addedAt: nil,
+                    credentialDataJSON: #"{"org.iso.18013.5.1":{"family_name":"Example"}}"#)
+            }
+        }
+        defer { load.cancel() }
+        try await waitUntil { Set(details.keys) == Set(selected.documents.map(\.credentialID)) }
+        XCTAssertTrue(viewModel.canApprove)
+        viewModel.approve()
+        try await waitUntilAsync { await session.actions.count == 1 }
         await session.emit(.completed(exchanges: 1, declined: false,
             receipt: .init(review: review, submission: selected, approvalTiming: .duringConnection, completedAt: Date())))
         try await waitUntil { viewModel.isTerminal }

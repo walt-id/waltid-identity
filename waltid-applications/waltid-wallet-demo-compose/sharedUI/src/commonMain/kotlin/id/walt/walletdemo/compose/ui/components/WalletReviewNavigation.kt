@@ -35,6 +35,7 @@ internal fun WalletReviewNavigationHost(
     requestKey: String,
     offer: WalletDemoOfferPreview? = null,
     savedCredentials: List<WalletDemoCredential> = emptyList(),
+    credentialRevision: Long = 0,
     loadCredential: suspend (String) -> WalletDemoCredential? = { null },
     enabled: Boolean = true,
     onClose: (() -> Unit)? = null,
@@ -47,7 +48,7 @@ internal fun WalletReviewNavigationHost(
     val page = ReviewDetailPage.valueOf(pageName)
     val offered = offer?.offeredCredentials?.find { route == "offer:${it.configurationId}" }
     val storedCredential = savedCredentials.find { route == "stored:${it.id}" }
-    val loaded = storedCredential?.let { storedCredentialDetail(it, loadCredential) }
+    val loaded = storedCredential?.let { storedCredentialDetail(it, credentialRevision, loadCredential) }
     val latestDetail by rememberUpdatedState(loaded)
     val latestOffer by rememberUpdatedState(offer)
     val latestContent by rememberUpdatedState(content)

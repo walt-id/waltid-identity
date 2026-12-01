@@ -156,7 +156,13 @@ class WalletViewModel: ObservableObject {
     @Published var did = ""
     @Published var keyID = ""
     @Published var publicJWK = ""
-    @Published var credentials: [CredentialSummary] = [] { didSet { scheduleCredentialStatusCheck() } }
+    private(set) var credentialRevision: UInt = 0
+    @Published var credentials: [CredentialSummary] = [] {
+        didSet {
+            credentialRevision &+= 1
+            scheduleCredentialStatusCheck()
+        }
+    }
     @Published var statusMessage = WalletStatusText.startingWallet
     @Published var isLoading = false { didSet { if !isLoading { scheduleCredentialStatusCheck() } } }
     @Published var isError = false

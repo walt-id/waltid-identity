@@ -38,8 +38,9 @@ internal sealed interface StoredCredentialDetail {
 @Composable
 internal fun storedCredentialDetail(
     row: WalletDemoCredential,
+    revision: Long,
     load: suspend (String) -> WalletDemoCredential?,
-): StoredCredentialDetail = key(row) {
+): StoredCredentialDetail = key(row, revision) {
     produceState<StoredCredentialDetail>(StoredCredentialDetail.Loading) {
         value = try {
             withContext(Dispatchers.Default) {
