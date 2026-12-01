@@ -136,6 +136,24 @@ class DigitalCredentialCreateModelTest {
         host.pause().stop().destroy()
     }
 
+    @Test fun expiredSigningKeepsEarlierProgressInTheProviderReceipt() = runTest(dispatcher) {
+        val client = Client()
+        val pending = WalletDemoDeferredCredential("earlier", "pid", 5)
+        client.pending = listOf(pending, pending.copy(id = "another-session"))
+        client.outcome = WalletDemoIssuanceOutcome.Failed("Signing dismissed", storedCredentialIds = listOf("saved"),
+            deferredCredentials = listOf(pending), signingApprovalRequired = true, remainingSigningTargets = listOf("mdl"))
+        val model = model(client)
+        model.start(Intent(), false); runCurrent()
+        model.accept("1234", mapOf("pid" to 1, "mdl" to 1)); runCurrent()
+        client.outcome = WalletDemoIssuanceOutcome.Failed("Session expired", offerConsumed = true)
+        model.accept(null, emptyMap()); runCurrent()
+        val receipt = assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state)
+        assertEquals(listOf("saved"), receipt.receivedIds.toList())
+        assertEquals(listOf(pending.id), receipt.pending.map { it.id })
+        assertEquals("Session expired", receipt.receipt.problem?.message)
+        model.done(); store.clear(); runCurrent()
+    }
+
     @Test fun decliningSigningWaitsForConfirmationAndKeepsEarlierDeliveries() = runTest(dispatcher) {
         val client = Client()
         val pending = WalletDemoDeferredCredential("earlier", "pid", 5)

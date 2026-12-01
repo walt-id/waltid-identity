@@ -742,6 +742,7 @@ class WalletDemoController(
         receiveJob?.cancel()
         paymentConsentJob?.cancel()
         presentationJob?.cancel()
+        cancelIssuance()
         val previous = getAndUpdateState {
             it.copy(
                 access = it.access.copy(auth = WalletAuthState.Login(), operation = WalletAccessOperation.Idle,
@@ -763,7 +764,6 @@ class WalletDemoController(
                 presentationNavigationResetKey = it.presentationNavigationResetKey + 1,
             )
         }
-        cancelIssuance()
         discardPresentationPreview(previous.activePresentationPreviewHandle())
     }
 
@@ -925,6 +925,7 @@ class WalletDemoController(
 
     fun updateOfferUrl(value: String) {
         receiveJob?.cancel()
+        cancelIssuance()
         getAndUpdateState {
             it.copy(
                 requestDrafts = it.requestDrafts.copy(
@@ -938,7 +939,6 @@ class WalletDemoController(
                 operation = WalletOperationState.Idle,
             )
         }
-        cancelIssuance()
     }
 
     fun updateTxCode(value: String) {
@@ -1006,6 +1006,7 @@ class WalletDemoController(
         receiveJob?.cancel()
         paymentConsentJob?.cancel()
         presentationJob?.cancel()
+        cancelIssuance()
         val previous = getAndUpdateState {
             it.copy(
                 selectedTab = if (flowKind == WalletExternalFlow.Kind.Offer) WalletDemoTab.Receive else WalletDemoTab.Present,
@@ -1031,7 +1032,6 @@ class WalletDemoController(
                 operation = WalletOperationState.Idle,
             )
         }
-        cancelIssuance()
         discardPresentationPreview(previous.activePresentationPreviewHandle())
     }
 
@@ -1061,6 +1061,7 @@ class WalletDemoController(
 
     fun startNewReceiveFlow() {
         receiveJob?.cancel()
+        cancelIssuance()
         getAndUpdateState {
             it.copy(
                 requestDrafts = it.requestDrafts.copy(
@@ -1075,7 +1076,6 @@ class WalletDemoController(
                 operation = WalletOperationState.Idle,
             )
         }
-        cancelIssuance()
     }
 
     fun startNewPresentationFlow() {
@@ -1172,7 +1172,7 @@ class WalletDemoController(
         receiveJob = scope.launch(dispatcher) {
             try {
                 if (preview.awaitingSigning) {
-                    completeIssuanceOutcome(ready, request, wallet.approveSigning(session.id))
+                    completeIssuanceOutcome(ready, request, wallet.approveSigning(session.id), preview.signingReview)
                     return@launch
                 }
                 val selections = preview.credentialSelections(current.issuanceCopyCounts, WalletDemoHolderBinding(ready.keyId, ready.did))
@@ -1266,10 +1266,11 @@ class WalletDemoController(
         ready: WalletSessionState.Ready,
         request: ReceiveRequest,
         rawOutcome: WalletDemoIssuanceOutcome,
+        previousReview: WalletDemoIssuanceOutcome.Failed? = null,
     ) {
         currentCoroutineContext().ensureActive()
         if (!isCurrent(request)) return
-        val outcome = refreshContinuations(rawOutcome)
+        val outcome = refreshContinuations(rawOutcome, signingReview = previousReview)
         currentCoroutineContext().ensureActive()
         if (!isCurrent(request)) return
         val issuer = _state.value.offerPreview?.issuer
@@ -1323,7 +1324,8 @@ class WalletDemoController(
             }
             is WalletDemoIssuanceOutcome.Failed -> {
                 if (outcome.offerConsumed) issuanceSession = null
-                val signingReview = outcome.signingReviewAfter(_state.value.offerPreview?.signingReview)
+                val signingReview = outcome.signingReviewAfter(previousReview)
+                val previousPendingIds = previousReview.takeIf { outcome.offerConsumed }?.deferredCredentials.orEmpty().map { it.id }.toSet()
                 val progress = signingReview ?: outcome
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     it.copy(
@@ -1331,7 +1333,7 @@ class WalletDemoController(
                             else it.offerPreview?.copy(signingReview = signingReview),
                         authorizationRequestUrl = null,
                         requestDrafts = if (outcome.offerConsumed) it.requestDrafts.copy(txCode = "") else it.requestDrafts,
-                        deferredCredentials = (it.deferredCredentials + outcome.deferredCredentials)
+                        deferredCredentials = (it.deferredCredentials.filterNot { prior -> prior.id in previousPendingIds } + outcome.deferredCredentials)
                             .associateBy(WalletDemoDeferredCredential::id).values.toList(),
                         lastReceivedCredentialIds = progress.storedCredentialIds,
                         issuanceReceipt = if (outcome.offerConsumed) WalletDemoIssuanceReceipt(
@@ -1521,17 +1523,20 @@ class WalletDemoController(
         }
     }
 
-    private suspend fun refreshContinuations(outcome: WalletDemoIssuanceOutcome, resumingId: String? = null): WalletDemoIssuanceOutcome {
+    private suspend fun refreshContinuations(
+        outcome: WalletDemoIssuanceOutcome, resumingId: String? = null, signingReview: WalletDemoIssuanceOutcome.Failed? = null,
+    ): WalletDemoIssuanceOutcome {
         val hasPending = when (outcome) {
             is WalletDemoIssuanceOutcome.Deferred -> outcome.credentials.isNotEmpty()
             is WalletDemoIssuanceOutcome.Failed -> outcome.deferredCredentials.isNotEmpty()
             else -> false
         }
-        if (!hasPending) return outcome
-        return try { outcome.withContinuations(wallet.listDeferredIssuance(), resumingId) }
-        catch (cancelled: CancellationException) { throw cancelled }
-        // The operation's actual result must survive a failed supplementary status read.
-        catch (_: Exception) { outcome.withContinuations(emptyList(), resumingId) }
+        val latest = if (hasPending || !signingReview?.deferredCredentials.isNullOrEmpty()) {
+            try { wallet.listDeferredIssuance() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { null } // A failed read cannot establish that an earlier delivery settled.
+        } else null
+        return outcome.withContinuations(latest, resumingId, signingReview)
     }
 
     /** Observe another writer's progress without polling the issuer or repeating a local save. */

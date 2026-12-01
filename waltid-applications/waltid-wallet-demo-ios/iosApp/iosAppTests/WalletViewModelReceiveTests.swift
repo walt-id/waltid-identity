@@ -465,6 +465,19 @@ final class WalletViewModelReceiveTests: XCTestCase {
         XCTAssertNil(model.offerPreview)
     }
 
+    func testExpiredSigningRetainsEarlierSavedAndDeferredCredentials() async throws {
+        let (model, client) = try await signingReview(withProgress: true)
+        let saved = try XCTUnwrap(model.lastReceivedCredentialIDs.first)
+        await client.failNextSigningApproval(.init(code: .invalidSession, message: "Session expired"))
+        model.acceptOffer()
+        try await waitUntil { model.issuanceReceipt != nil && !model.isLoading }
+        XCTAssertFalse(model.awaitingSigning)
+        XCTAssertNil(model.offerPreview)
+        XCTAssertEqual(model.lastReceivedCredentialIDs, [saved])
+        XCTAssertEqual(model.issuanceReceipt?.pendingIDs, ["pending"])
+        XCTAssertEqual(model.issuanceReceipt?.problem?.code, .invalidSession)
+    }
+
     func testSigningDeclineKeepsReviewUntilTheWalletConfirmsCancellation() async throws {
         let (model, client) = try await signingReview()
         let sessionID = "transaction-code-session"
@@ -970,14 +983,14 @@ final class WalletViewModelReceiveTests: XCTestCase {
         )
     }
 
-    private func signingReview() async throws -> (WalletViewModel, TransactionCodeWalletClient) {
+    private func signingReview(withProgress: Bool = false) async throws -> (WalletViewModel, TransactionCodeWalletClient) {
         let target = IssuanceCredentialTarget(configurationID: "ExampleCredential")
         let failure = IssuanceFailure(
             code: .crypto, message: "Signing was dismissed",
             targetFailure: .init(target: target, stage: .proof, notAttempted: []),
             signingApprovalRequired: true
         )
-        let client = TransactionCodeWalletClient(transactionCode: nil, firstAcceptanceFailure: failure)
+        let client = TransactionCodeWalletClient(transactionCode: nil, firstAcceptanceFailure: failure, failWithProgress: withProgress)
         let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         model.unlockForTests()
         try await waitUntil { model.isReady }
@@ -1223,7 +1236,9 @@ private actor TransactionCodeWalletClient: WalletClient {
         receivedTxCodes.append(transactionCode ?? "")
         if let failure = firstAcceptanceFailure {
             firstAcceptanceFailure = nil
-            return .failed(sessionID: sessionID, error: failure, storedCredentialIDs: [], deferredCredentials: [])
+            credentialIssued = failWithProgress
+            return .failed(sessionID: sessionID, error: failure, storedCredentialIDs: credentialIssued ? [Self.credential.id] : [],
+                           deferredCredentials: try await listDeferredIssuance())
         }
         credentialIssued = true
         deletedCredentialIDs.remove(Self.credential.id)

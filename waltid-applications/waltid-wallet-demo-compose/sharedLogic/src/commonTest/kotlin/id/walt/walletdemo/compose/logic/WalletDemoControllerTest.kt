@@ -2122,6 +2122,56 @@ class WalletDemoControllerTest {
     }
 
     @Test
+    fun closingExternalSigningReviewPreservesTheEarlierDeliveryForPolling() = runTest {
+        val pending = WalletDemoDeferredCredential("earlier", "first", 5)
+        val wallet = FakeDemoWallet(pendingCredentials = listOf(pending),
+            preAuthorizedOutcome = WalletDemoIssuanceOutcome.Failed("Signing dismissed", deferredCredentials = listOf(pending),
+                signingApprovalRequired = true, remainingSigningTargets = listOf("second")),
+            deferredOutcome = WalletDemoIssuanceOutcome.Stored(listOf(sampleCredential.id)))
+        val controller = unlockedControllerWith(wallet, this)
+        controller.openResolvedLink("openid-credential-offer://example", WalletLinkKind.Offer)
+        controller.prepareExternalFlow()
+        runCurrent()
+        controller.acceptOffer()
+        runCurrent()
+        assertTrue(controller.state.value.offerPreview?.awaitingSigning == true)
+        assertTrue(controller.closeExternalFlow())
+        runCurrent()
+        assertEquals(listOf("issuance-session"), wallet.signingDeclineSessionIds)
+        assertTrue(wallet.cancelledIssuanceSessionIds.isEmpty())
+        controller.resumeDeferredCredential(pending.id)
+        runCurrent()
+        assertEquals(listOf(pending.id), wallet.resumedDeferredCredentialIds)
+        assertEquals(listOf(sampleCredential.id), controller.state.value.lastReceivedCredentialIds)
+    }
+
+    @Test
+    fun expiredSigningShowsConfirmedIdsAndOnlyItsOutstandingDeliveries() = runTest {
+        val pending = WalletDemoDeferredCredential("earlier", "first", 5)
+        val collected = pending.copy(id = "collected")
+        val unrelated = pending.copy(id = "other-session")
+        val wallet = FakeDemoWallet(pendingCredentials = listOf(pending, collected, unrelated),
+            preAuthorizedOutcome = WalletDemoIssuanceOutcome.Failed("Signing dismissed", storedCredentialIds = listOf("saved"),
+                deferredCredentials = listOf(pending, collected), signingApprovalRequired = true, remainingSigningTargets = listOf("last")))
+        val controller = unlockedControllerWith(wallet, this)
+        controller.updateOfferUrl("openid-credential-offer://example")
+        controller.previewOffer()
+        runCurrent()
+        controller.acceptOffer()
+        runCurrent()
+        wallet.pendingCredentials = listOf(pending, unrelated)
+        wallet.signingApprovalOutcome = WalletDemoIssuanceOutcome.Failed("Session expired", offerConsumed = true)
+        controller.acceptOffer()
+        runCurrent()
+        val state = controller.state.value
+        assertNull(state.offerPreview)
+        assertEquals(listOf("saved"), state.lastReceivedCredentialIds)
+        assertEquals(setOf(pending.id), state.issuanceReceipt?.pendingIds)
+        assertEquals("Session expired", state.issuanceReceipt?.problem?.message)
+        assertFalse(state.deferredCredentials.any { it.id == collected.id })
+    }
+
+    @Test
     fun decliningSigningKeepsTheReviewWhenTheWalletCannotCommitTheDecision() = runTest {
         val wallet = FakeDemoWallet(preAuthorizedOutcome = WalletDemoIssuanceOutcome.Failed(
             "Signing was dismissed", signingApprovalRequired = true, remainingSigningTargets = listOf("remaining")))

@@ -2800,7 +2800,9 @@ class WalletIssuanceSessionServiceTest {
     )
 
     @Test fun approvingSigningResumesOnlyTheRemainingAcceptedTarget() = runTest {
-        val attempt = dismissSigning(targets = listOf("first", "second"))
+        val keys = InMemoryKeyStore()
+        val attempt = dismissSigning(targets = listOf("first", "second"), keys = keys, firstHolderKeyId = "completed")
+        assertTrue(keys.removeKey("completed"))
         val original = attempt.failure.storedCredentialIds.single()
         assertTrue(attempt.failure.signingApprovalRequired)
         assertFalse(attempt.failure.error.canRetryOffer)
@@ -2849,6 +2851,18 @@ class WalletIssuanceSessionServiceTest {
         }
         assertIs<WalletIssuanceOutcome.Stored>(owner.await())
         assertEquals(1, attempt.requests)
+    }
+
+    @Test fun losingTheCredentialResponseAfterApprovalDoesNotReplayTheRequest() = runTest {
+        val attempt = dismissSigning { throw IOException("Credential response lost") }
+        val failed = assertIs<WalletIssuanceOutcome.Failed>(attempt.open().retrySigning(attempt.id))
+        assertEquals(CredentialIssuanceStage.REQUEST, failed.failure?.stage)
+        assertFalse(failed.signingApprovalRequired)
+        assertFalse(failed.error.canRetryOffer)
+        assertIs<WalletIssuanceOutcome.Failed>(attempt.open().retrySigning(attempt.id))
+        assertEquals(1, attempt.requests)
+        assertEquals(1, attempt.exchanges)
+        assertTrue(attempt.credentials.credentials.isEmpty())
     }
 
     @Test fun decliningTwiceOrAfterTheReviewDeadlinePreservesEarlierDeferredDelivery() = runTest {
@@ -2973,11 +2987,16 @@ class WalletIssuanceSessionServiceTest {
         records: RecordingSessionStore = RecordingSessionStore(),
         keyId: String = "holder",
         dismissals: Int = 1,
+        firstHolderKeyId: String? = null,
         beforeResponse: suspend () -> Unit = {},
     ): SigningAttempt {
         val attempt = SigningAttempt(records)
         val holder = crypto2SigningKey(keyId)
-        val dismissAt = if (first == FirstResponse.RejectNonce) 2 else targets.size
+        val dismissAt = when {
+            first == FirstResponse.RejectNonce -> 2
+            firstHolderKeyId != null -> 1
+            else -> targets.size
+        }
         var prompts = 0
         keys.addCrypto2Key(object : Crypto2Key by holder {
             override val capabilities = holder.capabilities.copy(signer = Signer { data, algorithm ->
@@ -2988,7 +3007,14 @@ class WalletIssuanceSessionServiceTest {
         })
         DidService.minimalInit()
         val did = Crypto2DidService.registerByKey("key", holder).did
-        val issued = issuedCredentialBody(signedTestCredential(JWKKey.generate(KeyType.secp256r1), did))
+        val issuerKey = JWKKey.generate(KeyType.secp256r1)
+        val issued = issuedCredentialBody(signedTestCredential(issuerKey, did))
+        val firstDid = firstHolderKeyId?.let {
+            val firstHolder = crypto2SigningKey(it)
+            keys.addCrypto2Key(firstHolder)
+            Crypto2DidService.registerByKey("key", firstHolder).did
+        }
+        val firstIssued = firstDid?.let { issuedCredentialBody(signedTestCredential(issuerKey, it)) } ?: issued
         val http = client { request ->
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, nonceEndpoint = first == FirstResponse.RejectNonce, configurationIds = targets))
@@ -2999,9 +3025,10 @@ class WalletIssuanceSessionServiceTest {
                 }
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"nonce-${++attempt.nonces}"}""")
                 CREDENTIAL_ENDPOINT -> {
+                    attempt.requests++
                     beforeResponse()
-                    when (if (++attempt.requests == 1) first else FirstResponse.Store) {
-                        FirstResponse.Store -> jsonResponse(issued)
+                    when (if (attempt.requests == 1) first else FirstResponse.Store) {
+                        FirstResponse.Store -> jsonResponse(if (attempt.requests == 1) firstIssued else issued)
                         FirstResponse.Defer -> jsonResponse("""{"transaction_id":"first-pending","interval":10}""", HttpStatusCode.Accepted)
                         FirstResponse.RejectNonce -> jsonResponse("""{"error":"invalid_nonce"}""", HttpStatusCode.BadRequest)
                     }
@@ -3017,7 +3044,13 @@ class WalletIssuanceSessionServiceTest {
         val outcome = if (browser) {
             val authorization = wallet.beginAuthorization(session.id)
             wallet.continueAuthorization(WalletIssuanceAuthorizationCallback(session.id, callback(authorization, "once")))
-        } else wallet.continuePreAuthorized(session.id)
+        } else {
+            val selections = firstHolderKeyId?.let { id ->
+                listOf(WalletCredentialSelection(targets.first(), holderBindings = listOf(CredentialHolderBinding(id, firstDid)))) +
+                    targets.drop(1).map { WalletCredentialSelection(it) }
+            }
+            wallet.continuePreAuthorized(session.id, credentials = selections)
+        }
         attempt.failure = assertIs<WalletIssuanceOutcome.Failed>(outcome)
         assertTrue(attempt.failure.signingApprovalRequired)
         assertEquals(1, attempt.exchanges)

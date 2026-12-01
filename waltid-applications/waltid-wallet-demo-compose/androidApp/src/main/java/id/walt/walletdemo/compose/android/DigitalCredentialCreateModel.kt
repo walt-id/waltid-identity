@@ -57,7 +57,7 @@ internal class DigitalCredentialCreateModel(
         perform {
             if (review.preview.awaitingSigning) {
                 preserveContinuations = true
-                completeOutcome(client.approveSigning(started.id))
+                completeOutcome(client.approveSigning(started.id), signingReview = review.preview.signingReview)
                 return@perform
             }
             val selections = started.preview.credentialSelections(copies, requireNotNull(holder))
@@ -168,6 +168,7 @@ internal class DigitalCredentialCreateModel(
         mapped: WalletDemoIssuanceOutcome,
         previous: WalletDemoOfferCreateUiState.Receipt? = null,
         resumingId: String? = null,
+        signingReview: WalletDemoIssuanceOutcome.Failed? = null,
     ) {
         // Store changes are observable even when a later target fails.
         WalletDemoCredentialStoreNotifier.notifyChanged()
@@ -176,17 +177,16 @@ internal class DigitalCredentialCreateModel(
         catch (cause: CancellationException) { throw cause }
         catch (cause: Exception) {
             refreshError = "Could not refresh pending credentials. Check the wallet before starting another request."
-            emptyList()
+            null
         }
-        val outcome = mapped.withContinuations(latest, resumingId)
+        val outcome = mapped.withContinuations(latest, resumingId, signingReview)
         if (previous == null && outcome is WalletDemoIssuanceOutcome.Failed && !outcome.offerConsumed &&
             (outcome.signingApprovalRequired || (session?.grant == WalletDemoIssuanceGrant.PreAuthorizedCode &&
                 outcome.storedCredentialIds.isEmpty() && outcome.deferredCredentials.isEmpty()))) {
-            val currentReview = (state as? WalletDemoOfferCreateUiState.Review)?.preview?.signingReview
-            val signingReview = outcome.signingReviewAfter(currentReview)
-            preserveContinuations = signingReview != null
-            val preview = requireNotNull(session).preview.copy(signingReview = signingReview)
-            state = WalletDemoOfferCreateUiState.Review(preview, errorMessage = (signingReview ?: outcome).messageWithProgress())
+            val review = outcome.signingReviewAfter(signingReview)
+            preserveContinuations = review != null
+            val preview = requireNotNull(session).preview.copy(signingReview = review)
+            state = WalletDemoOfferCreateUiState.Review(preview, errorMessage = (review ?: outcome).messageWithProgress())
             return
         }
         val newIds: List<String>

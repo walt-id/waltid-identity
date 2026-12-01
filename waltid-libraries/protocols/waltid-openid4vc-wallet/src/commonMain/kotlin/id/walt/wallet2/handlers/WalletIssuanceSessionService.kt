@@ -1271,6 +1271,18 @@ class WalletIssuanceSessionService(
 
     private class SigningDismissed(val failure: CredentialIssuanceFailure) : Exception()
 
+    private fun <T> PendingIssuanceProof.remainingSelections(
+        selections: List<T>, metadata: CredentialIssuerMetadata, selection: (T) -> WalletCredentialSelection,
+    ): List<T> {
+        val first = selections.indexOfFirst { selection(it).includes(target) }
+        require(first >= 0) { "Signing target is outside the accepted selection" }
+        val remaining = selections.drop(first)
+        val granted = CredentialRequestBuilder.resolveTargets(metadata,
+            remaining.map { selection(it).credentialConfigurationId }.distinct(), token.authorization_details, token.scope)
+        require(target in granted) { "Signing target is outside the grant" }
+        return remaining.filter { granted.any(selection(it)::includes) }
+    }
+
     private suspend fun retainProof(active: ActiveSession, proof: PendingIssuanceProof): Boolean {
         if (proof.expiresAt <= nowEpochMilliseconds()) {
             invalidateActiveSessionBestEffort(active.public.id, active)
@@ -1280,6 +1292,7 @@ class WalletIssuanceSessionService(
             mutex.withLock {
                 if (sessions[active.public.id] !== active || active.state != SessionState.PROCESSING) return@withLock false
                 val awaiting = active.copy(state = SessionState.AWAITING_SIGNATURE, pendingProof = proof,
+                    selections = proof.remainingSelections(requireNotNull(active.selections), active.resolved.issuerMetadata.metadata) { it.selection },
                     authorization = null, expiresAtEpochMilliseconds = proof.expiresAt)
                 persistActive(awaiting)
                 sessions[active.public.id] = awaiting
@@ -2018,7 +2031,10 @@ class WalletIssuanceSessionService(
             attestationChallenge = persisted.attestationChallenge,
             authorizationServerDpopNonce = persisted.authorizationServerDpopNonce,
             persistedSnapshot = record,
-            selections = persisted.selections?.map { ResolvedWalletCredentialSelection(it.selection, restoreBindings(it.bindings)) },
+            selections = persisted.selections?.let { accepted ->
+                val remaining = persisted.pendingProof?.remainingSelections(accepted, issuerMetadata.metadata) { it.selection } ?: accepted
+                remaining.map { ResolvedWalletCredentialSelection(it.selection, restoreBindings(it.bindings)) }
+            },
         )
         return mutex.withLock {
             if (runtime.closed) return@withLock null

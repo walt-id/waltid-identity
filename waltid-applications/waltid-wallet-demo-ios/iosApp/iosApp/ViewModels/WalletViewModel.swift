@@ -262,9 +262,13 @@ class WalletViewModel: ObservableObject {
     private var statusDismissedKey: String?
     private var statusHideTask: Task<Void, Never>?
     private var receiveTask: Task<Void, Never>?
-    @Published private(set) var signingTargets: [IssuanceCredentialTarget] = []
-    var awaitingSigning: Bool { !signingTargets.isEmpty }
-    private var issuanceSession: IssuanceSession? { didSet { signingTargets = [] } }
+    @Published private var signingReview: IssuanceOutcome?
+    var signingTargets: [IssuanceCredentialTarget] {
+        guard case let .failed(_, failure, _, _) = signingReview, let targets = failure.targetFailure else { return [] }
+        return [targets.target] + targets.notAttempted
+    }
+    var awaitingSigning: Bool { signingReview != nil }
+    private var issuanceSession: IssuanceSession? { didSet { signingReview = nil } }
     private var pendingPresentationSuccessMessage: String?
     private var presentationTask: Task<Void, Never>?
     private var paymentConsentTask: Task<Void, Never>?
@@ -1472,7 +1476,7 @@ class WalletViewModel: ObservableObject {
     ) async throws {
         try Task.checkCancellation()
         guard isCurrent(request) else { return }
-        let outcome = try await refreshContinuations(rawOutcome)
+        let outcome = try await refreshContinuations(rawOutcome, signingReview: signingReview)
         try Task.checkCancellation()
         guard isCurrent(request) else { return }
         let issuer = offerPreview?.issuer
@@ -1514,13 +1518,18 @@ class WalletViewModel: ObservableObject {
                 setError(WalletStatusText.failure(WalletStatusText.receiveFailed, error.message), tab: .receive)
                 return
             }
+            let terminal = !error.canRetryOffer && !error.signingApprovalRequired
+            if terminal, case let .failed(_, _, _, priorPending) = signingReview {
+                let priorIDs = Set(priorPending.map(\.id))
+                deferredCredentials.removeAll { priorIDs.contains($0.id) }
+            }
             deferredCredentials = (deferredCredentials + pending).reduce(into: []) { result, credential in
                 if let index = result.firstIndex(where: { $0.id == credential.id }) { result[index] = credential }
                 else { result.append(credential) }
             }
             lastReceivedCredentialIDs = storedIDs
-            signingTargets = error.signingApprovalRequired ? error.targetFailure.map { [$0.target] + $0.notAttempted } ?? [] : []
-            if !error.canRetryOffer && !error.signingApprovalRequired {
+            signingReview = error.signingApprovalRequired ? outcome : nil
+            if terminal {
                 issuanceReceipt = IssuanceReceipt(issuer: issuer, pendingIDs: Set(pending.map(\.id)), problem: error)
                 issuanceSession = nil
                 offerPreview = nil
@@ -1677,12 +1686,15 @@ class WalletViewModel: ObservableObject {
         }
     }
 
-    private func refreshContinuations(_ outcome: IssuanceOutcome, resumingID: String? = nil) async throws -> IssuanceOutcome {
-        guard outcome.hasPendingCredentials else { return outcome }
-        do { return outcome.withContinuations(try await walletClient.listDeferredIssuance(), resumingID: resumingID) }
-        catch is CancellationError { throw CancellationError() }
-        // A status-read failure must not discard an already completed issuance result.
-        catch { return outcome.withContinuations([], resumingID: resumingID) }
+    private func refreshContinuations(_ outcome: IssuanceOutcome, resumingID: String? = nil,
+                                      signingReview: IssuanceOutcome? = nil) async throws -> IssuanceOutcome {
+        var latest: [DeferredCredential]?
+        if outcome.hasPendingCredentials || signingReview?.hasPendingCredentials == true {
+            do { latest = try await walletClient.listDeferredIssuance() }
+            catch is CancellationError { throw CancellationError() }
+            catch { latest = nil } // A failed read cannot establish that an earlier delivery settled.
+        }
+        return outcome.withContinuations(latest, resumingID: resumingID, signingReview: signingReview)
     }
 
     /// Refresh local state only; this never polls the issuer or takes over another writer.

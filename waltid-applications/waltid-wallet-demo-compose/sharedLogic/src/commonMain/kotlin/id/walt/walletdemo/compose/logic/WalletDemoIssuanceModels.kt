@@ -103,8 +103,12 @@ fun WalletDemoIssuanceOutcome.signingDeclineError(): String? = when (this) {
 fun WalletDemoIssuanceOutcome.Failed.problem() =
     WalletDemoIssuanceProblem(message, kind, failedTargetCount, notAttemptedTargetCount)
 
-fun WalletDemoIssuanceOutcome.withContinuations(latest: List<WalletDemoDeferredCredential>, resumingId: String? = null): WalletDemoIssuanceOutcome {
-    val byId = latest.associateBy { it.id }
+fun WalletDemoIssuanceOutcome.withContinuations(
+    latest: List<WalletDemoDeferredCredential>?,
+    resumingId: String? = null,
+    signingReview: WalletDemoIssuanceOutcome.Failed? = null,
+): WalletDemoIssuanceOutcome {
+    val byId = latest.orEmpty().associateBy { it.id }
     fun updated(items: List<WalletDemoDeferredCredential>) = items.map { item ->
         val retained = byId[item.id]
         val uncertain = if (item.id == resumingId) when ((this as? WalletDemoIssuanceOutcome.Failed)?.kind) {
@@ -118,7 +122,12 @@ fun WalletDemoIssuanceOutcome.withContinuations(latest: List<WalletDemoDeferredC
     }
     return when (this) {
         is WalletDemoIssuanceOutcome.Deferred -> copy(credentials = updated(credentials))
-        is WalletDemoIssuanceOutcome.Failed -> copy(deferredCredentials = updated(deferredCredentials))
+        is WalletDemoIssuanceOutcome.Failed -> {
+            val prior = signingReview.takeIf { offerConsumed }
+            val outstanding = prior?.deferredCredentials.orEmpty().filter { latest == null || it.id in byId }
+            copy(storedCredentialIds = (prior?.storedCredentialIds.orEmpty() + storedCredentialIds).distinct(),
+                deferredCredentials = updated((outstanding + deferredCredentials).associateBy { it.id }.values.toList()))
+        }
         else -> this
     }
 }

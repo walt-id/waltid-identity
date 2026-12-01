@@ -31,10 +31,11 @@ extension IssuanceOutcome {
         }
     }
 
-    public func withContinuations(_ latest: [DeferredCredential], resumingID: String? = nil) -> IssuanceOutcome {
+    public func withContinuations(_ latest: [DeferredCredential]?, resumingID: String? = nil,
+                                  signingReview: IssuanceOutcome? = nil) -> IssuanceOutcome {
         func updated(_ items: [DeferredCredential]) -> [DeferredCredential] {
             items.map { item in
-                let retained = latest.first(where: { $0.id == item.id })
+                let retained = latest?.first(where: { $0.id == item.id })
                 var status = retained?.status ?? item.status
                 if status == .unresolved, item.id == resumingID, case let .failed(_, error, _, _) = self {
                     if error.code == .remoteOutcomeUncertain { status = .remoteOutcomeUncertain }
@@ -49,7 +50,16 @@ extension IssuanceOutcome {
         case let .deferred(sessionID, storedIDs, pending):
             return .deferred(sessionID: sessionID, storedCredentialIDs: storedIDs, credentials: updated(pending))
         case let .failed(sessionID, error, storedIDs, pending):
-            return .failed(sessionID: sessionID, error: error, storedCredentialIDs: storedIDs, deferredCredentials: updated(pending))
+            guard !error.canRetryOffer, !error.signingApprovalRequired,
+                  case let .failed(priorID, _, priorStored, priorPending) = signingReview, priorID == sessionID else {
+                return .failed(sessionID: sessionID, error: error, storedCredentialIDs: storedIDs, deferredCredentials: updated(pending))
+            }
+            let reportedIDs = Set(pending.map(\.id))
+            let liveIDs = latest.map { Set($0.map(\.id)) }
+            let outstanding = priorPending.filter { !reportedIDs.contains($0.id) && liveIDs?.contains($0.id) != false }
+            let confirmed = priorStored + storedIDs.filter { !priorStored.contains($0) }
+            return .failed(sessionID: sessionID, error: error, storedCredentialIDs: confirmed,
+                           deferredCredentials: updated(outstanding + pending))
         default: return self
         }
     }
