@@ -291,7 +291,7 @@ when (val material = credential.verifiedIssuerTrustMaterial()) {
 }
 ```
 
-It verifies the signature with that key before returning, so trust is never decided for a key that did not sign: an mdoc's IssuerAuth with its x5chain leaf, a JWT with the key resolved from its DID `iss`, `x5c` or HTTPS issuer metadata. An inline `jwk` header is not accepted. It checks possession only: mdoc value digests, MSO validity and the certificate profile are left to the caller. It throws `IssuerTrustMaterialException` if the format is unsupported, the key cannot be resolved or the signature does not verify.
+It verifies the signature with that key before returning, so trust is never decided for a key that did not sign: an mdoc's IssuerAuth with its x5chain leaf, a JWT with the key resolved from its DID `iss`, `x5c` or HTTPS issuer metadata. An inline `jwk` header is not accepted. It checks possession only: mdoc value digests, MSO validity and the certificate profile are left to the caller. It throws `IssuerTrustMaterialException` if the format is unsupported, the key cannot be resolved, the signature does not verify or a certificate of the chain cannot be parsed.
 
 ### Working with Presentations
 
