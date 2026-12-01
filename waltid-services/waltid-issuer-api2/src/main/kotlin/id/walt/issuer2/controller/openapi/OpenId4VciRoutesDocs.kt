@@ -164,13 +164,21 @@ object OpenId4VciRoutesDocs {
 
     fun pushedAuthorizationRequest(): RouteConfig.() -> Unit = {
         summary = "Pushed Authorization Request (PAR)"
-        description = "RFC 9126 PAR endpoint: submit authorization parameters and receive a request_uri." +
+        description = "Submit authorization parameters and receive a request_uri (RFC 9126). " +
+                "To bind the code to a key, send dpop_jkt, a DPoP header proof for this endpoint, or both with the same key." +
                 ATTESTATION_CHALLENGE_RETRY
         request {
             body<Map<String, List<String>>> {
-                description = "Authorization request parameters (form-encoded)"
+                description = "Form-encoded authorization parameters. Optional dpop_jkt is an unpadded base64url-encoded SHA-256 JWK thumbprint."
                 example("S256 PKCE authorization") { value = pkceAuthorizationExample }
+                example("Authorization with DPoP key binding") {
+                    value = pkceAuthorizationExample + ("dpop_jkt" to listOf("NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"))
+                }
                 mediaTypes(ContentType.Application.FormUrlEncoded)
+            }
+            headerParameter<String>("DPoP") {
+                required = false
+                description = "RFC 9449 DPoP proof JWT for the PAR endpoint. When dpop_jkt is also sent, it must match the proof key."
             }
         }
         response {
@@ -201,7 +209,8 @@ object OpenId4VciRoutesDocs {
         description =
             "When requirePkce is true in issuer-service.conf, authorization-code requests require S256 PKCE. " +
                 "When enforcePushedAuthorizationRequests is true, use /par first, then /authorize?client_id=wallet&request_uri=urn:ietf:params:oauth:request_uri:example. " +
-                "For PKCE, include code_challenge and code_challenge_method=S256 as shown in the PAR example; retain the verifier for /token."
+                "For PKCE, include code_challenge and code_challenge_method=S256 as shown in the PAR example and retain the verifier for /token. " +
+                "For direct authorization, dpop_jkt can bind the code to a DPoP key. With request_uri, the binding comes from PAR."
         response {
             HttpStatusCode.Found to {
                 description = "Redirect containing authorization response parameters"
@@ -229,7 +238,9 @@ object OpenId4VciRoutesDocs {
             }
             headerParameter<String>("DPoP") {
                 required = false
-                description = "RFC 9449 DPoP proof JWT for this token request"
+                description = "Fresh RFC 9449 proof JWT for /token. Required for every grant when requireDpop is true " +
+                        "(default false), or when redeeming a DPoP-bound authorization code or refresh token. " +
+                        "For a bound grant, use the key already associated with it."
             }
         }
         response {
