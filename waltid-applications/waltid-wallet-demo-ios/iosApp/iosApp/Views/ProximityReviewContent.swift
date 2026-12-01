@@ -61,7 +61,7 @@ struct ProximityReviewContent: View {
                                 enabled: enabled, readOnly: document.credentialOptions.count == 1,
                                 onSelect: { onSelectCredential(document.requestIndex, credential.credentialID) }) {
                                 if let summary = credentialSummaries.first(where: { $0.id == credential.credentialID }) {
-                                    CredentialSummaryRow(summary: .stored(from: summary))
+                                    CredentialSummaryRow(summary: .stored(from: summary, includeIssuer: true))
                                 } else {
                                     Text(credential.label ?? String(localized: "Wallet credential"))
                                     if let issuer = credential.issuer { Text(issuer).font(.footnote).foregroundStyle(.secondary) }
