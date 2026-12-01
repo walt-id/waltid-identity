@@ -463,7 +463,7 @@ class Issuer2ProfileEndpointTest {
         profilesConfig: Issuer2ProfilesConfig,
     ): IssuerMaterial =
         if (profilesConfig.defaultEudiIssuerKey != null &&
-            profileId in setOf("identityCredentialSdJwtEudi", "isoPhotoIdEudi", "eudiPidSdJwt", "eudiPidMdoc")
+            profileId in setOf("identityCredentialSdJwtEudi", "isoPhotoIdEudi", "eudiPidSdJwt")
         ) {
             IssuerMaterial(
                 key = assertNotNull(profilesConfig.defaultEudiIssuerKey, "Expected defaultEudiIssuerKey"),

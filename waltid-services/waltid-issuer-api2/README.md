@@ -690,13 +690,14 @@ The shipped catalog does not require key attestation. `key_attestations_required
 out in `issuer-service.conf`. Uncomment a credential's attestation metadata together with
 `keyAttestationConfig` to require it. `{}` requires attestation without adding storage or
 user-authentication assurance constraints.
-To share the signed-metadata signer with `eudiPidSdJwt` and `eudiPidMdoc`, set
-`defaultEudiIssuerKey` and `defaultEudiIssuerX5chain` in `issuer2-profiles.conf` and reference
-them from each profile's `issuerKey` and `x5Chain`. Omit `issuerDid` for these
-certificate-based profiles. Use the matching key and certificate from `issuer-service.conf`'s
-`signedMetadata`; mdoc embeds the matching leaf chain in `issuerAuth`'s `x5chain`, and SD-JWT
-publishes it in `x5c`. Replace the key and chain in both configurations together when using
-your own signing material.
+To share the signed-metadata signer with `eudiPidSdJwt`, set `defaultEudiIssuerKey`
+and `defaultEudiIssuerX5chain` in `issuer2-profiles.conf` to the matching key and
+certificate chain from `issuer-service.conf`'s `signedMetadata`.
+
+The bundled `eudiPidMdoc` profile uses the demo document signer, as it does in Docker Compose.
+When configuring your own PID mdoc issuer, supply the matching key and ISO document-signer chain
+trusted by your relying parties in the profile's `issuerKey` and `x5Chain`.
+Omit `issuerDid` for these certificate-based profiles.
 
 The following shipped EUDI-related catalog entries include commented attestation examples:
 
