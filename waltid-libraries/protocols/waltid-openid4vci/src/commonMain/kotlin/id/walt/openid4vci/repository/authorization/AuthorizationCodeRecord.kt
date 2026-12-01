@@ -1,6 +1,7 @@
 package id.walt.openid4vci.repository.authorization
 
 import id.walt.openid4vci.Session
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.pkce.PkceBinding
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
@@ -18,6 +19,8 @@ interface AuthorizationCodeRecord {
     val expiresAt: Instant
     /** Null identifies an older code whose original PKCE state is unknown and must be rejected. */
     val pkceBinding: PkceBinding?
+    /** Null identifies an older code whose original DPoP binding is unknown. */
+    val dpopBinding: DPoPBinding? get() = null
 }
 
 @Serializable
@@ -30,4 +33,5 @@ data class DefaultAuthorizationCodeRecord(
     override val session: Session,
     override val expiresAt: Instant,
     override val pkceBinding: PkceBinding? = null,
+    override val dpopBinding: DPoPBinding? = null,
 ) : AuthorizationCodeRecord
