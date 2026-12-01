@@ -24,6 +24,7 @@ import id.walt.openid4vci.clientauth.ClientAuthenticationServiceResolution
 import id.walt.openid4vci.clientauth.isAnonymousPreAuthorizedCodeTokenRequest
 import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.dpop.DPoPProofVerificationRequest
+import id.walt.openid4vci.dpop.VerifiedDPoPProof
 import id.walt.openid4vci.deferred.*
 import id.walt.openid4vci.requests.credential.*
 import id.walt.openid4vci.requests.credential.encryption.CredentialResponseEncryptionParameters
@@ -410,36 +411,38 @@ class DefaultOAuth2Provider(
         headers: Map<String, List<String>>,
         tokenEndpointUri: String?,
     ): AccessTokenRequestResult {
+        val proof = verifyOptionalDPoPProof(headers, tokenEndpointUri).getOrElse {
+            return invalidDPoPTokenRequest(it.message ?: "Invalid DPoP proof")
+        }
+        if (proof != null) {
+            return AccessTokenRequestResult.Success(result.request.withDpopJwkThumbprint(proof.jwkThumbprint))
+        }
+        return result
+    }
+
+    private suspend fun verifyOptionalDPoPProof(
+        headers: Map<String, List<String>>,
+        endpointUri: String?,
+    ): Result<VerifiedDPoPProof?> {
         val proofHeaders = headers.entries
             .asSequence()
             .filter { (name, _) -> name.equals(DPoPConstants.HEADER_NAME, ignoreCase = true) }
             .flatMap { (_, values) -> values.asSequence() }
             .toList()
-        if (proofHeaders.isEmpty()) return result
-        if (proofHeaders.size != 1 || proofHeaders.single().isBlank()) {
-            return invalidDPoPTokenRequest("Token request must contain exactly one DPoP proof")
-        }
-
-        val verifier = config.dpopProofVerifier
-            ?: return invalidDPoPTokenRequest("DPoP proof verification is not configured")
-        val targetUri = tokenEndpointUri?.takeIf { it.isNotBlank() }
-            ?: return invalidDPoPTokenRequest("Token endpoint URI is required for DPoP verification")
+        if (proofHeaders.isEmpty()) return Result.success(null)
 
         return try {
-            val verified = verifier.verify(
-                DPoPProofVerificationRequest(
-                    proofJwt = proofHeaders.single(),
-                    method = HTTP_POST,
-                    targetUri = targetUri,
-                ),
-            )
-            AccessTokenRequestResult.Success(
-                result.request.withDpopJwkThumbprint(verified.jwkThumbprint),
-            )
+            val proof = proofHeaders.singleOrNull()?.takeIf { it.isNotBlank() }
+                ?: throw IllegalArgumentException("Request must contain exactly one DPoP proof")
+            val verifier = requireNotNull(config.dpopProofVerifier) { "DPoP proof verification is not configured" }
+            val targetUri = requireNotNull(endpointUri?.takeIf { it.isNotBlank() }) {
+                "Endpoint URI is required for DPoP verification"
+            }
+            Result.success(verifier.verify(DPoPProofVerificationRequest(proof, HTTP_POST, targetUri)))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            invalidDPoPTokenRequest(e.message ?: "Invalid DPoP proof")
+            Result.failure(e)
         }
     }
 
