@@ -82,7 +82,6 @@ object MdocDocs {
                     "family_name": "Doe",
                     "given_name": "John",
                     "birth_date": "1986-03-22",
-                    "age_in_years": 40,
                     "issue_date": "2019-10-20",
                     "expiry_date": "2029-10-20",
                     "issuing_country": "AT",
