@@ -119,6 +119,31 @@ class Issuer2AttestationChallengeTest {
     }
 
     @Test
+    fun `fresh code for an expired or evicted issuance session returns invalid grant`() = testApplication {
+        val fixture = fixture(enabled = false)
+        val client = install(fixture)
+        for (evicted in listOf(false, true)) {
+            val code = fixture.authorizationCode()
+            val session = fixture.sessions.listSessions().single()
+            if (evicted) fixture.sessions.removeSession(session.sessionId)
+            else fixture.sessions.saveSession(session.copy(expiresAt = Clock.System.now() - 1.seconds))
+
+            val response = client.token(fixture, Parameters.build {
+                append("grant_type", "authorization_code")
+                append("client_id", "wallet")
+                append("redirect_uri", REDIRECT)
+                append("code", code)
+            }, null)
+            assertEquals(HttpStatusCode.BadRequest, response.status)
+            val body = response.body<JsonObject>()
+            assertEquals("invalid_grant", body.string("error"))
+            assertNull(body["access_token"])
+            assertNull(body["refresh_token"])
+            if (!evicted) fixture.sessions.removeSession(session.sessionId)
+        }
+    }
+
+    @Test
     fun `PKCE token exchange is enforced by the provider through HTTP`() = testApplication {
         val fixture = fixture(enabled = false)
         val client = install(fixture)
