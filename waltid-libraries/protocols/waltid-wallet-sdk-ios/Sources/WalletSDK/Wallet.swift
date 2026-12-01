@@ -126,6 +126,8 @@ public actor Wallet {
     }
 
     /// Closes this instance and its status work while preserving persisted wallet data.
+    /// A reopened wallet with the same ID in this process can continue a pending OpenID4VP review.
+    /// Call `discardPresentationPreview(_:)` when dismissing the review to release it immediately.
     public func close() async throws { try await bridge.close() }
 
     /// Checks whether a key-use authorization request is supported without creating a key.

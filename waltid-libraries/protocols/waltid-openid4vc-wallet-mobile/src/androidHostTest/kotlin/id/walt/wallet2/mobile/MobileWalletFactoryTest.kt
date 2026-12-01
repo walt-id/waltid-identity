@@ -109,6 +109,33 @@ class MobileWalletFactoryTest {
     }
 
     @Test
+    fun reopenedWalletCanReviewPendingOpenIdAndDigitalCredentialPreviews() = runTest {
+        database().use { database ->
+            val config = MobileWalletConfig(walletId = "pending-previews")
+            val provider = FakePlatformManagedKeyProvider()
+            val original = wallet(config, database, provider)
+            val verifier = JWKKey.generate(KeyType.secp256r1)
+            val did = DidKeyRegistrar().registerByKey(verifier, DidKeyCreateOptions()).did
+            val kid = "$did#${did.removePrefix("did:key:")}"
+            val (online, dc) = try {
+                original.signingIdentity.initialize()
+                SqlDelightCredentialStore(database.queries).addCredential(StoredCredential(
+                    id = "saved-pid",
+                    credential = CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2).second,
+                ))
+                signedPreviews(original, verifier, did, kid)
+            } finally { original.close() }
+
+            val reopened = wallet(config, database, provider)
+            try {
+                val selected = listOf(MobileWalletPresentationCredentialSelection("pid", "saved-pid"))
+                assertEquals("saved-pid", reopened.reviewPresentation(online.previewHandle, selected).credentials.single().credentialId)
+                assertEquals("saved-pid", reopened.reviewDigitalCredentialPresentation(dc.requestId, selected).credentials.single().credentialId)
+            } finally { reopened.deleteWallet() }
+        }
+    }
+
+    @Test
     fun `cold factory reopens saved identity and authenticates DID requests without creating keys`() = runTest {
         val verifier = JWKKey.generate(KeyType.secp256r1)
         val did = DidKeyRegistrar().registerByKey(verifier, DidKeyCreateOptions()).did
@@ -175,17 +202,10 @@ class MobileWalletFactoryTest {
                 assertTrue(Crypto2DidService.resolveToKeys(verifierDid).isFailure)
                 val reopened = encryptedWallet(config, database, provider)
                 // Authenticate before initialize(): resolver setup must not depend on identity work.
-                val online = assertIs<MobileWalletPresentationPreviewResult.Ready>(reopened.previewPresentation(
-                    requestUrl(clientId, signedDidRequest(verifier, verifierDid, "direct_post", kid)),
-                )).preview
+                val (online, dc) = signedPreviews(reopened, verifier, verifierDid, kid)
                 assertEquals(clientId, online.request.clientId)
                 assertEquals("saved-pid", online.credentialOptions.single().credentialId)
                 assertIs<MobileWalletRequestAuthentication.Authenticated>(online.request.requestAuthentication)
-                val dc = reopened.previewDigitalCredentialPresentation(MobileWalletDigitalCredentialRequest(
-                    protocol = MobileWalletDigitalCredentialProtocols.OPENID4VP_SIGNED,
-                    dataJson = buildJsonObject { put("request", signedDidRequest(verifier, verifierDid, "dc_api", kid)) }.toString(),
-                    verifiedOrigin = "https://verifier.example",
-                ))
                 assertEquals(clientId, dc.request.clientId)
                 assertEquals("saved-pid", dc.credentialOptions.single().credentialId)
                 assertEquals(identity, assertIs<SigningIdentityOperationResult.Active>(reopened.signingIdentity.initialize()).identity)
@@ -244,6 +264,19 @@ class MobileWalletFactoryTest {
         openEncryptedDriver = { _, _, _, _ -> openDriver() },
         deleteDatabase = {},
     )
+
+    private suspend fun signedPreviews(wallet: MobileWallet, verifier: JWKKey, did: String, kid: String):
+        Pair<MobileWalletPresentationPreview, MobileWalletDigitalCredentialPreview> {
+        val online = assertIs<MobileWalletPresentationPreviewResult.Ready>(wallet.previewPresentation(
+            requestUrl("decentralized_identifier:$did", signedDidRequest(verifier, did, "direct_post", kid)),
+        )).preview
+        val dc = wallet.previewDigitalCredentialPresentation(MobileWalletDigitalCredentialRequest(
+            protocol = MobileWalletDigitalCredentialProtocols.OPENID4VP_SIGNED,
+            dataJson = buildJsonObject { put("request", signedDidRequest(verifier, did, "dc_api", kid)) }.toString(),
+            verifiedOrigin = "https://verifier.example",
+        ))
+        return online to dc
+    }
 
     private suspend fun signedDidRequest(
         key: JWKKey,

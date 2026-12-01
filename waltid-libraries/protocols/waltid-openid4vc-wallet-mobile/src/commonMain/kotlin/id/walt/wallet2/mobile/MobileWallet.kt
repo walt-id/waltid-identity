@@ -828,7 +828,12 @@ public class MobileWallet internal constructor(
         preference: CredentialStatusMaintenancePreference,
     ): CredentialStatusMaintenanceEnrollment? = lifecycle.use { statusMaintenance?.set(preference) }
 
-    /** Stops wallet-owned work and releases the encrypted database. Stored credentials can be reopened. */
+    /**
+     * Stops this instance's work and releases its database. Stored credentials can be reopened.
+     * Pending OpenID4VP and Digital Credentials previews belong to the wallet ID in this process.
+     * A reopened instance can use an unexpired handle. On dismissal, call [discardPresentationPreview]
+     * or [discardDigitalCredentialPreview] to release the request immediately.
+     */
     public suspend fun close(): Unit = lifecycle.close {
         stopWalletWork()
         closePersistence()

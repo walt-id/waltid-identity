@@ -119,6 +119,8 @@ Managed storage indexes these fields when saving a credential. Kotlin custom sto
 
 Cancel screen-owned observers on dismissal. Call `wallet.close()` when the wallet owner ends to release its database driver and SDK-owned HTTP clients. The caller owns any HTTP client it supplies. Stored credentials and resumable issuance sessions survive close.
 
+OpenID4VP and Digital Credentials preview handles belong to the wallet ID. A reopened instance in the same process can continue a pending review while its handle is valid. Discard the handle when the user dismisses the review. Deleting the wallet clears its previews, and a process restart requires a new preview.
+
 ## Credential status
 
 Status reads are local. Use `credentialReads()` for composed credential/status data or
