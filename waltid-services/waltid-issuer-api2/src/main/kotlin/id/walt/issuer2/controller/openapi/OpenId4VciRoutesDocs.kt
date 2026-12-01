@@ -197,9 +197,6 @@ object OpenId4VciRoutesDocs {
                     }
                 }
             }
-            HttpStatusCode.TooManyRequests to {
-                description = "PAR rate limit exceeded for this connection peer"
-            }
             HttpStatusCode.InternalServerError to {
                 description = "PAR processing failed"
                 body<OAuthError>()

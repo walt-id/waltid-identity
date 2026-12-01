@@ -22,9 +22,6 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.parseAndSortContentTypeHeader
-import id.walt.issuer2.web.plugins.Issuer2ParRateLimit
-import id.walt.issuer2.web.plugins.configureIssuer2ParRateLimiting
-import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createRouteScopedPlugin
 import io.ktor.server.auth.OAuthAccessTokenResponse
@@ -42,7 +39,6 @@ import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
-import io.ktor.server.routing.application
 import io.ktor.util.AttributeKey
 import io.ktor.util.toMap
 import kotlinx.serialization.json.JsonObject
@@ -113,9 +109,6 @@ class OpenId4VciController(
      */
     fun register(route: Route, surfaces: Set<Issuer2RouteSurface> = Issuer2RouteSurface.all) {
         require(surfaces.isNotEmpty()) { "At least one issuer route surface must be registered" }
-        if (Issuer2RouteSurface.AUTHORIZATION_CODE in surfaces) {
-            route.application.configureIssuer2ParRateLimiting()
-        }
         if (Issuer2RouteSurface.METADATA in surfaces) {
             route.get(
                 ".well-known/openid-credential-issuer/openid4vci",
@@ -180,22 +173,20 @@ class OpenId4VciController(
             }
 
             if (Issuer2RouteSurface.AUTHORIZATION_CODE in surfaces) {
-                rateLimit(Issuer2ParRateLimit) {
-                    post(Issuer2EndpointPaths.PAR, OpenId4VciRoutesDocs.pushedAuthorizationRequest()) {
-                        val requestId = requireNotNull(call.callId) { MISSING_CALL_ID_MESSAGE }
-                        val parameters = try {
-                            call.receiveParameters().toMap()
-                        } catch (_: ContentTransformationException) {
-                            emptyMap()
-                        }
-                        val response = protocolService.processPushedAuthorizationRequest(
-                            parameters = parameters,
-                            headers = call.request.headers.toMap(),
-                            requestId = requestId,
-                        )
-                        response.headers.forEach { (name, value) -> call.response.headers.append(name, value) }
-                        call.respond(HttpStatusCode.fromValue(response.status), response.payload)
+                post(Issuer2EndpointPaths.PAR, OpenId4VciRoutesDocs.pushedAuthorizationRequest()) {
+                    val requestId = requireNotNull(call.callId) { MISSING_CALL_ID_MESSAGE }
+                    val parameters = try {
+                        call.receiveParameters().toMap()
+                    } catch (_: ContentTransformationException) {
+                        emptyMap()
                     }
+                    val response = protocolService.processPushedAuthorizationRequest(
+                        parameters = parameters,
+                        headers = call.request.headers.toMap(),
+                        requestId = requestId,
+                    )
+                    response.headers.forEach { (name, value) -> call.response.headers.append(name, value) }
+                    call.respond(HttpStatusCode.fromValue(response.status), response.payload)
                 }
 
                 get(Issuer2EndpointPaths.AUTHORIZE, OpenId4VciRoutesDocs.authorize()) {
