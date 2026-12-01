@@ -14,6 +14,8 @@ import id.walt.ades.x509.X509Crl
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Instant
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 
 private val log = KotlinLogging.logger {}
 
@@ -76,6 +78,7 @@ class ValidationDataResolver(
     private val fetchOnline: Boolean = transport != null,
 ) {
     private val failedUrls = HashSet<String>()
+    private val crlSources = mutableMapOf<X509Crl, String>()
 
     fun isTrustAnchor(cert: X509Certificate): Boolean =
         trustAnchors.any { it == cert || (it.subject.matches(cert.subject) && it.publicKey.encoded.contentEquals(cert.publicKey.encoded)) }
@@ -127,29 +130,31 @@ class ValidationDataResolver(
         cert: X509Certificate,
         issuer: X509Certificate,
         time: Instant,
+        responderFreshness: Duration = 1.days,
         fresh: (RevocationStatus) -> Boolean = { true },
     ): RevocationStatus {
-        val local = localStatuses(cert, issuer)
+        val local = localStatuses(cert, issuer, responderFreshness)
         local.firstOrNull { it.revokedAtOrBefore(time) }?.let { return it }
         local.firstOrNull(fresh)?.let { return it }
         if (fetchOnline) {
-            fetchOcsp(cert, issuer)?.let { if (it !is RevocationStatus.Unknown) return it }
-            fetchCrl(cert, issuer)?.let { if (it !is RevocationStatus.Unknown) return it }
+            val acceptable: (RevocationStatus) -> Boolean = { it.revokedAtOrBefore(time) || fresh(it) }
+            fetchOcsp(cert, issuer, acceptable, responderFreshness)?.let { return it }
+            fetchCrl(cert, issuer, acceptable)?.let { return it }
         }
         return local.firstOrNull() ?: RevocationStatus.Unknown("no revocation data for ${cert.subject}")
     }
 
     /** All usable statuses from the pool, latest issued first. */
-    suspend fun localStatuses(cert: X509Certificate, issuer: X509Certificate): List<RevocationStatus> {
+    suspend fun localStatuses(cert: X509Certificate, issuer: X509Certificate, responderFreshness: Duration = 1.days): List<RevocationStatus> {
         val out = mutableListOf<RevocationStatus>()
-        for (ocsp in pool.ocsps) ocspStatus(ocsp, cert, issuer)?.let(out::add)
+        for (ocsp in pool.ocsps) ocspStatus(ocsp, cert, issuer, responderFreshness)?.let(out::add)
         for (crl in pool.crls) crlStatus(crl, cert, issuer)?.let(out::add)
         return out.sortedByDescending { it.issuedAt }
     }
 
     private fun RevocationStatus.revokedAtOrBefore(time: Instant) = this is RevocationStatus.Revoked && revocationTime <= time
 
-    suspend fun ocspStatus(ocsp: OcspResponse, cert: X509Certificate, issuer: X509Certificate): RevocationStatus? {
+    suspend fun ocspStatus(ocsp: OcspResponse, cert: X509Certificate, issuer: X509Certificate, responderFreshness: Duration = 1.days): RevocationStatus? {
         if (!ocsp.isSuccessful) return null
         val single = runCatching { ocsp.responseFor(cert, issuer) }.getOrNull() ?: return null
         val signer = ocsp.findSigner(pool.certificates + issuer) ?: return null.also { log.debug { "OCSP signer not found for ${cert.subject}" } }
@@ -160,12 +165,15 @@ class ValidationDataResolver(
             if (!signer.isValidAt(produced)) return null
             if (!signer.hasOcspNoCheck) {
                 // Check a delegated responder using issuer CRLs, without recursively trusting another OCSP responder.
+                fun usable(status: RevocationStatus) = status is RevocationStatus.Good &&
+                    status.issuedAt <= produced && status.issuedAt >= produced - responderFreshness &&
+                    status.nextUpdate?.let { it >= produced } == true
                 val statuses = pool.crls.mapNotNull { crlStatus(it, signer, issuer) }.toMutableList()
-                if (fetchOnline && statuses.none { it is RevocationStatus.Good && it.issuedAt <= produced && it.nextUpdate?.let { end -> end >= produced } == true }) {
-                    fetchCrl(signer, issuer)?.let(statuses::add)
+                if (fetchOnline && statuses.none(::usable)) {
+                    fetchCrl(signer, issuer) { it.revokedAtOrBefore(produced) || usable(it) }?.let(statuses::add)
                 }
                 if (statuses.any { it is RevocationStatus.Revoked && it.revocationTime <= produced } ||
-                    statuses.none { it is RevocationStatus.Good && it.issuedAt <= produced && it.nextUpdate?.let { end -> end >= produced } == true }) return null
+                    statuses.none(::usable)) return null
             }
         }
         signer.takeIf { it != issuer }?.let(pool::add)
@@ -177,35 +185,42 @@ class ValidationDataResolver(
     }
 
     suspend fun crlStatus(crl: X509Crl, cert: X509Certificate, issuer: X509Certificate): RevocationStatus? {
-        if (!crl.issuer.matches(cert.issuer) || crl.isDelta || !runCatching { crl.covers(cert) }.getOrDefault(false)) return null
+        if (!crl.issuer.matches(cert.issuer) || crl.isDelta || !runCatching { crl.covers(cert, crlSources[crl]) }.getOrDefault(false)) return null
         if (!crl.verifySignature(issuer)) return null
         val entry = crl.entryFor(cert)
         return if (entry != null && entry.reason != RevocationReason.REMOVE_FROM_CRL) {
             RevocationStatus.Revoked(crl, crl.thisUpdate, entry.revocationDate, entry.reason)
-        } else RevocationStatus.Good(crl, crl.thisUpdate, crl.nextUpdate)
+        } else {
+            // RFC 5280 3.3 permits removing expired certificates; absence alone cannot prove historical good status.
+            if (crl.thisUpdate > cert.notAfter &&
+                !runCatching { crl.expiredCertificatesRetainedSince?.let { it <= cert.notAfter } == true }.getOrDefault(false)) return null
+            RevocationStatus.Good(crl, crl.thisUpdate, crl.nextUpdate)
+        }
     }
 
-    suspend fun fetchOcsp(cert: X509Certificate, issuer: X509Certificate): RevocationStatus? {
+    suspend fun fetchOcsp(cert: X509Certificate, issuer: X509Certificate, fresh: (RevocationStatus) -> Boolean = { true },
+        responderFreshness: Duration = 1.days): RevocationStatus? {
         for (url in cert.ocspResponderUrls.filter { it.startsWith("http") }) {
             for (hash in listOf(AdesDigestAlgorithm.SHA1, AdesDigestAlgorithm.SHA256)) {
                 val request = OcspResponse.request(OcspCertId.of(cert, issuer, hash))
                 val bytes = fetch("$url#${hash.name}") { transport!!.post(url, "application/ocsp-request", request) } ?: continue
                 val response = runCatching { OcspResponse(bytes) }.getOrNull() ?: continue
-                val status = ocspStatus(response, cert, issuer) ?: continue
+                val status = ocspStatus(response, cert, issuer, responderFreshness) ?: continue
                 pool.add(response)
-                return status
+                if (fresh(status)) return status
             }
         }
         return null
     }
 
-    suspend fun fetchCrl(cert: X509Certificate, issuer: X509Certificate): RevocationStatus? {
+    suspend fun fetchCrl(cert: X509Certificate, issuer: X509Certificate, fresh: (RevocationStatus) -> Boolean = { true }): RevocationStatus? {
         for (url in cert.crlDistributionPoints.filter { it.startsWith("http") }) {
             val bytes = fetch(url) { transport!!.get(url) } ?: continue
             val crl = runCatching { X509Crl(bytes) }.getOrNull() ?: continue
+            crlSources[crl] = url
             val status = crlStatus(crl, cert, issuer) ?: continue
             pool.add(crl)
-            return status
+            if (fresh(status)) return status
         }
         return null
     }
