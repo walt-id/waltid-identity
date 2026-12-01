@@ -93,6 +93,11 @@ class ConfiguredRedisRepositoryTest {
     fun clear() = clearIssuer2TestEnvironment()
 
     @Test
+    fun authorizationCodesRedeemAcrossRedisBackedIssuerProcessesOnce() = runBlocking {
+        checkRedisIssuerReplicas(redisContainer.host, redisContainer.firstMappedPort)
+    }
+
+    @Test
     fun statusReservationsAreAtomicPermanentAndRecoverAcrossRepositoryInstances() = runTest {
         withStatusLedger { redis, storage, keys ->
             fun repository() = ConfiguredCredentialStatusConsumptionRepository(storage)
