@@ -148,8 +148,15 @@ class ProviderAuthorizationCodeLifetimeTest {
         val legacy = provider.authorize()
         records[legacy] = records.getValue(legacy).copy(issuedAt = null)
         provider.assertInvalidGrant(legacy)
-        val future = provider.authorize()
-        records[future] = records.getValue(future).copy(issuedAt = now + 1.seconds)
-        provider.assertInvalidGrant(future)
+    }
+
+    @Test
+    fun redemptionOnALaggingReplicaConsumesTheCode() = runTest {
+        val issuer = provider(AuthorizationCodeConfig(clock))
+        val behind = object : Clock { override fun now() = start - 1.seconds }
+        val replica = provider(AuthorizationCodeConfig(behind))
+        val code = issuer.authorize()
+        replica.assertInvalidGrant(code)
+        issuer.assertInvalidGrant(code)
     }
 }
