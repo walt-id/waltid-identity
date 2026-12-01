@@ -185,7 +185,7 @@ sealed class CredentialStatusEntry {
 
     final override fun equals(other: Any?): Boolean = other is CredentialStatusEntry && referenceId == other.referenceId && when (this) {
         is Token -> other is Token && check == other.check
-        is Mso -> other is Mso && check == other.check
+        is Mso -> other is Mso && protocol == other.protocol && check == other.check
         is Bitstring -> other is Bitstring && purpose == other.purpose && check == other.check
         is Legacy -> other is Legacy && purpose == other.purpose && check == other.check
         is Unsupported -> other is Unsupported && method == other.method
@@ -193,7 +193,7 @@ sealed class CredentialStatusEntry {
     }
     final override fun hashCode(): Int = 31 * referenceId.hashCode() + when (this) {
         is Token -> check.hashCode()
-        is Mso -> check.hashCode()
+        is Mso -> 31 * protocol.hashCode() + check.hashCode()
         is Bitstring -> 31 * purpose.hashCode() + check.hashCode()
         is Legacy -> 31 * purpose.hashCode() + check.hashCode()
         is Unsupported -> method.hashCode()
