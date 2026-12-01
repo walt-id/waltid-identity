@@ -1281,7 +1281,7 @@ object Wallet2RouteHandler {
                     pathParameter<String>("walletId")
                     body<ReceiveAuthorizedCredentialRequest> {
                         description = "Completes issuance for one credential configuration using the wallet holder key. " +
-                                "For a DPoP-bound code, set useDpop=true and use the same signing key as PAR."
+                                "Set useDpop=true for a bound code or when the issuer requires DPoP. For PAR binding, also enable it at authorization and keep the PAR signing key."
                         example("Receive with DPoP") { value = Wallet2RequestExamples.RECEIVE_AUTHORIZED_DPOP }
                     }
                 }
@@ -1324,7 +1324,7 @@ object Wallet2RouteHandler {
                     pathParameter<String>("walletId")
                     body<ReceiveAuthorizedCredentialsRequest> {
                         description = Wallet2RequestExamples.BATCH_DESCRIPTION +
-                                " For a DPoP-bound code, set useDpop=true and use the same signing key as PAR."
+                                " Set useDpop=true for a bound code or when the issuer requires DPoP. For PAR binding, also enable it at authorization and keep the PAR signing key."
                         example("Batch after authorization") { value = Wallet2RequestExamples.RECEIVE_AUTHORIZED_BATCH }
                         example("Batch receive with DPoP") { value = Wallet2RequestExamples.RECEIVE_AUTHORIZED_BATCH.copy(useDpop = true) }
                     }
