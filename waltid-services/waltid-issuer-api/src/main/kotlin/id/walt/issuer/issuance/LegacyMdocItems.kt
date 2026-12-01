@@ -31,17 +31,22 @@ internal fun MDocBuilder.addLegacyMdocItems(namespaces: Map<String, JsonObject>)
 private fun mdlElement(name: String, value: JsonElement): DataElement = when (name) {
     "birth_date" -> value.parseDate(name) { FullDateElement(LocalDate.parse(it)) }
     "issue_date", "expiry_date" -> value.parseDate(name) { date ->
-        if (date.contains('T', ignoreCase = true)) TDateElement(Instant.parse(date)) else FullDateElement(LocalDate.parse(date))
+        if (date.contains('T', ignoreCase = true)) parseMdlTDate(date) else FullDateElement(LocalDate.parse(date))
     }
     "portrait_capture_date" -> value.parseDate(name) { date ->
         val timestamp = if (date.contains('T', ignoreCase = true)) date else "${LocalDate.parse(date)}T00:00:00Z"
-        TDateElement(Instant.parse(timestamp))
+        parseMdlTDate(timestamp)
     }
     "driving_privileges" -> if (value is JsonArray) ListElement(value.map(::drivingPrivilegeElement)) else value.toDataElement()
     "portrait" -> (value as? JsonPrimitive)?.takeIf { it.isString }
         ?.let { runCatching { ByteStringElement(it.content.decodeFromBase64()) }.getOrNull() }
         ?: value.toDataElement()
     else -> value.toDataElement()
+}
+
+private fun parseMdlTDate(timestamp: String): TDateElement {
+    val parsed = Instant.parse(timestamp)
+    return TDateElement(Instant.fromEpochSeconds(parsed.epochSeconds))
 }
 
 private fun drivingPrivilegeElement(value: JsonElement): DataElement {

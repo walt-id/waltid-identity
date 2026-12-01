@@ -15,6 +15,7 @@ import id.walt.mdoc.doc.MDocBuilder
 import id.walt.mdoc.mso.DeviceKeyInfo
 import id.walt.mdoc.mso.ValidityInfo
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.cose.java.AlgorithmID
@@ -29,11 +30,11 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
+private const val MDL_NAMESPACE = "org.iso.18013.5.1"
+
 class LegacyMdocItemsTest {
     @Test
     fun `legacy mDL signs tagged dates in the ISO namespace`() {
-        Security.addProvider(BouncyCastleProvider())
-        val namespace = "org.iso.18013.5.1"
         val otherNamespace = "com.example"
         val claims = Json.parseToJsonElement(
             """
@@ -51,26 +52,8 @@ class LegacyMdocItemsTest {
             """.trimIndent()
         ).jsonObject
         val otherClaims = Json.parseToJsonElement("""{"issue_date": "2026-09-01"}""").jsonObject
-        val generator = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }
-        val issuerKey = generator.generateKeyPair()
-        val holderKey = generator.generateKeyPair()
-        val keyId = "issuer"
-        val cryptoProvider = SimpleCOSECryptoProvider(
-            listOf(COSECryptoProviderKeyInfo(keyId, AlgorithmID.ECDSA_256, issuerKey.public, issuerKey.private))
-        )
-        val now = Instant.parse("2026-09-01T12:00:00Z")
-        val signed = MDocBuilder("org.iso.18013.5.1.mDL")
-            .addLegacyMdocItems(mapOf(namespace to claims, otherNamespace to otherClaims))
-            .sign(
-                validityInfo = ValidityInfo(now, now, Instant.parse("2027-09-01T12:00:00Z")),
-                deviceKeyInfo = DeviceKeyInfo(DataElement.fromCBOR(OneKey(holderKey.public, null).AsCBOR().EncodeToBytes())),
-                cryptoProvider = cryptoProvider,
-                keyID = keyId,
-            )
-
-        val decoded = MDoc.fromCBOR(signed.toCBOR())
-        assertTrue(decoded.verifyIssuerSignedItems())
-        val items = decoded.getIssuerSignedItems(namespace).associate { it.elementIdentifier.value to it.elementValue }
+        val decoded = signAndDecodeMdl(mapOf(MDL_NAMESPACE to claims, otherNamespace to otherClaims))
+        val items = decoded.getIssuerSignedItems(MDL_NAMESPACE).associate { it.elementIdentifier.value to it.elementValue }
         assertEquals("1971-09-01", assertIs<FullDateElement>(items["birth_date"]).value.toString())
         assertEquals("2026-09-01", assertIs<FullDateElement>(items["issue_date"]).value.toString())
         assertEquals("2031-09-01T12:00:00Z", assertIs<TDateElement>(items["expiry_date"]).value.toString())
@@ -87,12 +70,55 @@ class LegacyMdocItemsTest {
     }
 
     @Test
+    fun `legacy mDL signs date-times at whole-second precision`() {
+        val claims = Json.parseToJsonElement(
+            """
+            {
+              "issue_date": "2026-09-01T12:00:00.123Z",
+              "expiry_date": "2026-09-01T12:00:00.123Z",
+              "portrait_capture_date": "2026-09-01T12:00:00.123Z"
+            }
+            """.trimIndent()
+        ).jsonObject
+        val decoded = signAndDecodeMdl(mapOf(MDL_NAMESPACE to claims))
+        val items = decoded.getIssuerSignedItems(MDL_NAMESPACE).associate { it.elementIdentifier.value to it.elementValue }
+        val expected = Instant.parse("2026-09-01T12:00:00Z")
+        for (field in claims.keys) {
+            assertEquals(expected, assertIs<TDateElement>(items[field], field).value, field)
+        }
+    }
+
+    private fun signAndDecodeMdl(namespaces: Map<String, JsonObject>): MDoc {
+        Security.addProvider(BouncyCastleProvider())
+        val generator = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }
+        val issuerKey = generator.generateKeyPair()
+        val holderKey = generator.generateKeyPair()
+        val keyId = "issuer"
+        val cryptoProvider = SimpleCOSECryptoProvider(
+            listOf(COSECryptoProviderKeyInfo(keyId, AlgorithmID.ECDSA_256, issuerKey.public, issuerKey.private))
+        )
+        val now = Instant.parse("2026-09-01T12:00:00Z")
+        val signed = MDocBuilder("org.iso.18013.5.1.mDL")
+            .addLegacyMdocItems(namespaces)
+            .sign(
+                validityInfo = ValidityInfo(now, now, Instant.parse("2027-09-01T12:00:00Z")),
+                deviceKeyInfo = DeviceKeyInfo(DataElement.fromCBOR(OneKey(holderKey.public, null).AsCBOR().EncodeToBytes())),
+                cryptoProvider = cryptoProvider,
+                keyID = keyId,
+            )
+
+        val decoded = MDoc.fromCBOR(signed.toCBOR())
+        assertTrue(decoded.verifyIssuerSignedItems())
+        return decoded
+    }
+
+    @Test
     fun `legacy mDL rejects invalid driving privilege dates`() {
         val claims = Json.parseToJsonElement(
             """{"driving_privileges": [{"vehicle_category_code": "B", "expiry_date": "2027-02-29"}]}"""
         ).jsonObject
         val failure = assertFailsWith<IllegalArgumentException> {
-            MDocBuilder("org.iso.18013.5.1.mDL").addLegacyMdocItems(mapOf("org.iso.18013.5.1" to claims))
+            MDocBuilder("org.iso.18013.5.1.mDL").addLegacyMdocItems(mapOf(MDL_NAMESPACE to claims))
         }
         assertEquals("driving_privileges.expiry_date must be an ISO date string", failure.message)
     }
