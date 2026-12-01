@@ -89,6 +89,8 @@ enum class WalletIssuanceErrorCode {
     CRYPTO,
     STORAGE,
     PROTOCOL,
+    /** The wallet provider refused attestation because the registered wallet unit was revoked. */
+    WALLET_UNIT_REVOKED,
 }
 
 @OptIn(ExperimentalSerializationApi::class)

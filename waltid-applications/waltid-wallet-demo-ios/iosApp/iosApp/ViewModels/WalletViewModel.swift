@@ -28,6 +28,8 @@ private struct WalletStatusBannerModel {
     var key: String { "\(kind):\(message):\(occurrenceId)" }
 }
 
+private struct SigningProtectionMismatch: Error {}
+
 private enum WalletStatusText {
     static let startingWallet = "Starting wallet..."
     static let walletReady = "Wallet ready"
@@ -45,8 +47,8 @@ private enum WalletStatusText {
     static let verifierNotified = "Verifier notified"
     static let presentationReviewCancelled = "Presentation review cancelled"
     static let presentationRejected = "Presentation rejected"
-    static let presentationFinishedWithoutVerifierConfirmation = "Presentation finished without verifier confirmation"
-    static let rejectionFinishedWithoutVerifierConfirmation = "Rejection finished without verifier confirmation"
+    static let verifierRejectedResponse = "The verifier did not accept the response."
+    static let presentationDeliveryUncertain = "Delivery could not be confirmed. Check the original verifier transaction before trying again."
     static let receiveFailed = "Receive failed"
     static let previewFailed = "Preview failed"
     static let presentFailed = "Present failed"
@@ -83,8 +85,16 @@ private enum WalletStatusText {
         "\(prefix): \(reason)"
     }
 
+    static func safeFailureMessage(_ error: Error) -> String {
+        if error is ReviewedOfferUnavailable { return "The offer is no longer available." }
+        if error is SigningProtectionMismatch {
+            return "The reopened wallet did not apply the selected signing protection."
+        }
+        return (error as? WalletError)?.localizedDescription ?? "The wallet operation could not be completed."
+    }
+
     static func failure(_ prefix: String, _ error: Error) -> String {
-        failure(prefix, error.localizedDescription)
+        failure(prefix, safeFailureMessage(error))
     }
 }
 
@@ -1385,9 +1395,14 @@ class WalletViewModel: ObservableObject {
             } catch is CancellationError {
                 return
             } catch {
-                if isCurrent(request) {
-                    setError(WalletStatusText.failure(WalletStatusText.receiveFailed, error), tab: .receive)
+                guard isCurrent(request) else { return }
+                if error is ReviewedOfferUnavailable || error as? WalletError == .issuanceOutcomeUncertain {
+                    issuanceSession = nil
+                    offerPreview = nil
+                    authorizationRequestURL = nil
+                    txCode = ""
                 }
+                setError(WalletStatusText.failure(WalletStatusText.receiveFailed, error), tab: .receive)
             }
         }
     }
@@ -1454,6 +1469,27 @@ class WalletViewModel: ObservableObject {
         }
     }
 
+    private func receiveFailure(_ failure: IssuanceFailure) -> IssuanceFailure {
+        guard failure.code == .walletUnitRevoked else { return failure }
+        let offered = offerPreview?.credentials ?? []
+        let credential: IssuanceCredentialPreview?
+        if let configurationID = failure.targetFailure?.target.configurationID {
+            credential = offered.first { $0.configurationID == configurationID }
+        } else {
+            let selected = offered.filter { (issuanceCopyCounts[$0.configurationID] ?? 1) > 0 }
+            credential = selected.count == 1 ? selected.first : nil
+        }
+        let name = credential?.display.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let opening: String
+        if let name, !name.isEmpty {
+            opening = String(localized: "This wallet can’t receive \(name).")
+        } else {
+            opening = String(localized: "This wallet can’t receive the credential.")
+        }
+        let recovery = String(localized: "Your wallet provider has deactivated this wallet on this device. Contact your wallet provider for help setting it up again.")
+        return IssuanceFailure(code: failure.code, message: "\(opening) \(recovery)", targetFailure: failure.targetFailure)
+    }
+
     private func completeIssuanceOutcome(
         _ rawOutcome: IssuanceOutcome,
         previousCredentials: [Credential],
@@ -1498,7 +1534,8 @@ class WalletViewModel: ObservableObject {
             receiveNavigationResetKey += 1
             setSuccess(WalletStatusText.credentialOfferDeclined, tab: .receive)
             return
-        case let .failed(_, error, storedIDs, pending):
+        case let .failed(_, failure, storedIDs, pending):
+            let error = receiveFailure(failure)
             deferredCredentials = (deferredCredentials + pending).reduce(into: []) { result, credential in
                 if let index = result.firstIndex(where: { $0.id == credential.id }) { result[index] = credential }
                 else { result.append(credential) }
@@ -1819,8 +1856,8 @@ class WalletViewModel: ObservableObject {
             catch {
                 guard !Task.isCancelled, presentationPreview?.previewHandle == preview.previewHandle,
                       selectedPresentationCredentialOptions == credentials, selectedPresentationDisclosureOptions == disclosures else { return }
-                claimReview = .failed(error.localizedDescription)
-                paymentReview = .blocked(error.localizedDescription)
+                claimReview = .failed(WalletStatusText.safeFailureMessage(error))
+                paymentReview = .blocked(WalletStatusText.safeFailureMessage(error))
             }
         }
     }
@@ -1836,11 +1873,7 @@ class WalletViewModel: ObservableObject {
                 let result = try await review.submit()
                 try Task.checkCancellation()
                 resetPresentationToEntry()
-                handlePresentationResult(
-                    result,
-                    successMessage: WalletStatusText.presentationSent,
-                    failureMessage: WalletStatusText.presentationFinishedWithoutVerifierConfirmation
-                )
+                handlePresentationResult(result, successMessage: WalletStatusText.presentationSent)
             } catch is CancellationError {
                 return
             } catch WalletError.presentationReviewChanged {
@@ -1892,8 +1925,7 @@ class WalletViewModel: ObservableObject {
                     result,
                     successMessage: isReportingError
                         ? WalletStatusText.verifierNotified
-                        : WalletStatusText.presentationRejected,
-                    failureMessage: WalletStatusText.rejectionFinishedWithoutVerifierConfirmation
+                        : WalletStatusText.presentationRejected
                 )
             } catch is CancellationError {
                 return
@@ -1952,16 +1984,15 @@ class WalletViewModel: ObservableObject {
         )
     }
 
-    private func handlePresentationResult(
-        _ result: PresentationResult,
-        successMessage: String,
-        failureMessage: String
-    ) {
+    private func handlePresentationResult(_ result: PresentationResult, successMessage: String) {
         clearPendingPresentationContinuation()
         switch result {
         case .transmitted(.failed):
             presentationCompleted = true
-            setError(failureMessage, tab: .present)
+            setError(WalletStatusText.verifierRejectedResponse, tab: .present)
+        case .deliveryUncertain:
+            presentationCompleted = true
+            setError(WalletStatusText.presentationDeliveryUncertain, tab: .present)
         case .prepared(.openURL(let url)):
             pendingPresentationSuccessMessage = successMessage
             pendingPresentationContinuationURL = url
@@ -2013,7 +2044,7 @@ class WalletViewModel: ObservableObject {
                 do {
                     try await identityDocumentRegistrationUpdate()
                 } catch {
-                    logE2E("Identity document registration failed: \(error.localizedDescription)")
+                    logE2E("Identity document registration failed")
                 }
             }
         }
@@ -2050,7 +2081,7 @@ class WalletViewModel: ObservableObject {
                 else { isLoading = false; statusMessage = "Set up your wallet" }
                 logE2E(isReady ? "Bootstrap: wallet ready" : "Bootstrap: awaiting key setup")
             } catch {
-                logE2E("Bootstrap: FAILED with error: \(error.localizedDescription)")
+                logE2E("Bootstrap failed")
                 setError(WalletStatusText.failure(WalletStatusText.bootstrapFailed, error))
             }
         }
@@ -2071,15 +2102,13 @@ class WalletViewModel: ObservableObject {
         }
         logE2E("Opening selected wallet identity")
         let result = try await walletClient.bootstrap(signingProtection: signingProtection)
-        logE2E("Bootstrap: success, DID: \(result.did)")
+        logE2E("Bootstrap succeeded")
 
         let appliedProtection = try WalletDemoSigningProtection(
             appliedPolicy: result.keyUseAuthorizationPolicy
         )
         guard requiredAppliedSigningProtection == nil || appliedProtection == requiredAppliedSigningProtection else {
-            throw WalletError.internalFailure(
-                "Reprovisioned wallet did not apply the selected signing protection"
-            )
+            throw SigningProtectionMismatch()
         }
 
         logE2E("Bootstrap: calling wallet.credentials()")
@@ -2245,7 +2274,6 @@ class WalletViewModel: ObservableObject {
         statusMessage = message
         statusExpanded = false
         statusHideTask?.cancel()
-        logE2E("STATUS \(message)")
     }
 
     private func setSuccess(_ message: String, tab: WalletTab? = nil) {
@@ -2256,7 +2284,6 @@ class WalletViewModel: ObservableObject {
         statusMessage = message
         statusExpanded = false
         statusOccurrenceId += 1
-        logE2E("STATUS \(message)")
         scheduleSuccessAutoHide()
     }
 
@@ -2285,7 +2312,6 @@ class WalletViewModel: ObservableObject {
         statusExpanded = false
         statusOccurrenceId += 1
         statusHideTask?.cancel()
-        logE2E("STATUS \(message)")
     }
 
     private func resetFlowStatusForIncomingURL() {
@@ -2294,7 +2320,6 @@ class WalletViewModel: ObservableObject {
         statusTab = nil
         statusMessage = isReady ? WalletStatusText.walletReady : WalletStatusText.startingWallet
         statusExpanded = false
-        logE2E("STATUS \(statusMessage)")
         if isReady && !isLoading {
             scheduleSuccessAutoHide()
         }

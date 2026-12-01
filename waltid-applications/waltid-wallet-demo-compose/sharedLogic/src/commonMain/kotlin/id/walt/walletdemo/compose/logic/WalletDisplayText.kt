@@ -56,6 +56,8 @@ internal object WalletDisplayText {
     const val PresentationRejected = "Presentation rejected"
     const val PresentationFinishedWithoutVerifierConfirmation = "Presentation finished without verifier confirmation"
     const val RejectionFinishedWithoutVerifierConfirmation = "Rejection finished without verifier confirmation"
+    const val VerifierRejectedResponse = "The verifier did not accept the response."
+    const val PresentationDeliveryUncertain = "Delivery could not be confirmed. Check the original verifier transaction before trying again."
     const val PresentationContinuationFailed = "Could not deliver the verifier response"
     const val ReceiveFailed = "Receive failed"
     const val PreviewFailed = "Preview failed"
@@ -83,10 +85,21 @@ internal object WalletDisplayText {
 
     fun receivedCredentials(count: Int): String = "Received $count credential(s)"
 
+    fun walletUnitRevoked(credentialName: String?): String =
+        "This wallet can’t receive ${credentialName ?: "the credential"}. " +
+            "Your wallet provider has deactivated this wallet on this device. " +
+            "Contact your wallet provider for help setting it up again."
+
     fun failure(prefix: String, reason: String): String = "$prefix: $reason"
 
     fun failure(prefix: String, error: Throwable): String =
-        failure(prefix, error.message ?: error::class.simpleName ?: UnexpectedError)
+        failure(prefix, safeFailureMessage(error))
+
+    fun safeFailureMessage(error: Throwable): String = when (error) {
+        is WalletDemoKeyOperationException -> error.message ?: UnexpectedError
+        is WalletDemoStatusReviewChanged -> "Review the updated information before sharing."
+        else -> platformWalletFailureMessage(error) ?: UnexpectedError
+    }
 
     fun biometricSigningUnavailable(
         availability: WalletDemoSigningProtectionAvailability,
@@ -127,3 +140,5 @@ private fun issuanceProgressSummary(saved: Int, pending: Int, failed: Int = 0, n
 
 internal fun WalletDemoIssuanceOutcome.Failed.messageWithProgress(): String =
     partialProgressSummary()?.let { "$message\n$it" } ?: message
+
+internal expect fun platformWalletFailureMessage(error: Throwable): String?

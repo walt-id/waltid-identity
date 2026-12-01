@@ -9,6 +9,7 @@ import id.walt.wallet2.mobile.issuance.IssuanceSession
 import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
 import id.walt.wallet2.mobile.issuance.IssuanceSessionId
 import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.WalletFailure
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.SHA256
 import id.walt.wallet2.mobile.identity.*
@@ -274,8 +275,21 @@ internal class SdkDemoWallet(
         )
     ).toDemoIssuanceSession()
 
+    private suspend inline fun <reified T : IssuanceSession> reviewedOffer(sessionId: String): T {
+        val session = try {
+            wallet.resumeIssuance(IssuanceSessionId(sessionId))
+        } catch (error: Exception) {
+            val failure = WalletFailure.classify(error)
+            if (failure != WalletFailure.issuanceOutcomeUncertain) throw error
+            throw ReviewedOfferUnavailable(WalletDemoIssuanceOutcome.Failed(
+                failure.userMessage, offerConsumed = true, kind = WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain,
+            ))
+        }
+        return session as? T ?: throw ReviewedOfferUnavailable()
+    }
+
     override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization =
-        (requireNotNull(wallet.resumeIssuance(IssuanceSessionId(sessionId))) as IssuanceSession.AuthorizationCode)
+        reviewedOffer<IssuanceSession.AuthorizationCode>(sessionId)
             .beginAuthorization(IssuanceClientRegistration("eudiw-abca", redirectUri), credentials.toIssuanceSelections())
             .let { pending -> WalletDemoIssuanceAuthorization(pending.id.value, pending.request.url) }
 
@@ -288,7 +302,7 @@ internal class SdkDemoWallet(
         transactionCode: String?,
         credentials: List<WalletDemoCredentialSelection>,
     ): WalletDemoIssuanceOutcome =
-        (requireNotNull(wallet.resumeIssuance(IssuanceSessionId(sessionId))) as IssuanceSession.PreAuthorized)
+        reviewedOffer<IssuanceSession.PreAuthorized>(sessionId)
             .let { offer ->
                 offer.accept(transactionCode, credentials.toIssuanceSelections(),
                     clientId = "eudiw-abca".takeIf { offer.clientIdentification == IssuanceClientIdentification.CLIENT_ID_REQUIRED })
@@ -347,8 +361,7 @@ internal class SdkDemoWallet(
         val statuses = WalletDemoCredentialStatuses(review.statuses.associate { it.reference.credentialId to it.toDemoStatus() })
         return review.claims.toDemoClaimReview().copy(retained = WalletDemoRetainedPresentation(statuses, review.payment?.toDemoPaymentConsent()) {
             try {
-                wallet.submitPresentation(review).toDemoOperationResult(WalletDisplayText.PresentationSent,
-                    WalletDisplayText.PresentationFinishedWithoutVerifierConfirmation)
+                wallet.submitPresentation(review).toDemoOperationResult(WalletDisplayText.PresentationSent)
             } catch (_: CredentialStatusReviewChangedException) {
                 throw WalletDemoStatusReviewChanged()
             } catch (_: PresentationReviewChangedException) {
@@ -365,10 +378,7 @@ internal class SdkDemoWallet(
     ): WalletDemoOperationResult =
         wallet.rejectPresentation(
             previewHandle = PresentationPreviewHandle(previewHandle.value),
-        ).toDemoOperationResult(
-            successMessage = WalletDisplayText.PresentationRejected,
-            failureMessage = WalletDisplayText.RejectionFinishedWithoutVerifierConfirmation,
-        )
+        ).toDemoOperationResult(WalletDisplayText.PresentationRejected)
 
     override suspend fun deleteCredential(credentialId: String): Boolean =
         wallet.deleteCredential(credentialId)
@@ -413,10 +423,7 @@ internal fun KeyUseAuthorizationPolicy.toDemoSigningProtection(): WalletDemoSign
     )
 }
 
-private fun PresentationResult.toDemoOperationResult(
-    successMessage: String,
-    failureMessage: String,
-): WalletDemoOperationResult =
+private fun PresentationResult.toDemoOperationResult(successMessage: String): WalletDemoOperationResult =
     when (this) {
         is PresentationResult.Prepared.OpenUrl -> WalletDemoOperationResult.Success(
             successMessage,
@@ -433,7 +440,8 @@ private fun PresentationResult.toDemoOperationResult(
             redirectUrl?.let(WalletDemoPresentationContinuation::Url),
         )
 
-        is PresentationResult.Transmitted.Failed -> WalletDemoOperationResult.Failure(failureMessage)
+        is PresentationResult.Transmitted.Failed -> WalletDemoOperationResult.Failure(WalletDisplayText.VerifierRejectedResponse)
+        PresentationResult.DeliveryUncertain -> WalletDemoOperationResult.Failure(WalletDisplayText.PresentationDeliveryUncertain)
     }
 
 internal fun DemoWalletConfig.toWalletProviderConfig(): id.walt.wallet2.mobile.issuance.WalletProviderConfig? =

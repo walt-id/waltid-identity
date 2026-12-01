@@ -13,8 +13,27 @@ import WalletSDK
     func stored(_ credentials: [Credential])
     func choose(_ preview: PresentationPreview) async -> PresentationSelection
     func confirm(_ claims: ReviewedPresentationClaims, _ warnings: [CredentialStatusRecord], _ payment: PaymentConsent?) async -> Bool
-    func deliver(_ result: PresentationResult)
+    func deliverPrepared(_ response: PresentationResult.Prepared)
+    func showVerifierOutcome(_ response: PresentationResult.Transmitted)
+    func showMessage(_ text: String)
+    func logEvent(_ name: String)
+    func checkOriginalVerifierTransaction()
     func reviewChanged()
+}
+
+private extension JourneyScreen {
+    func deliver(_ result: PresentationResult) {
+        // doc-snippet:start swift-presentation-recovery
+        switch result {
+        case .prepared(let response): deliverPrepared(response)
+        case .transmitted(let response): showVerifierOutcome(response)
+        case .deliveryUncertain:
+            showMessage("Delivery could not be confirmed. Check the original verifier transaction before trying again.")
+            logEvent("wallet.presentation.delivery_uncertain")
+            checkOriginalVerifierTransaction()
+        }
+        // doc-snippet:end swift-presentation-recovery
+    }
 }
 
 @MainActor private func walletJourney(offer: URL, request: URL, registrationFor: (String) throws -> IssuanceClientRegistration,
@@ -65,12 +84,15 @@ import WalletSDK
                     try await wallet.discardPresentationPreview(handle)
                 }
                 // doc-snippet:end swift-review-submit
-            } catch WalletError.credentialStatusReviewChanged, WalletError.presentationReviewChanged {
-                try? await wallet.discardPresentationPreview(handle)
-                ui.reviewChanged()
             } catch {
                 try? await Task { try await wallet.discardPresentationPreview(handle) }.value
-                throw error
+                guard let failure = error as? WalletError else { throw error }
+                switch failure {
+                case .credentialStatusReviewChanged, .presentationReviewChanged:
+                    ui.reviewChanged()
+                default:
+                    throw failure
+                }
             }
         }
     }

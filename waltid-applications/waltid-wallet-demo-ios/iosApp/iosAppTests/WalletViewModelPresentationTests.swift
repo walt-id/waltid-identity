@@ -306,6 +306,27 @@ final class WalletViewModelPresentationTests: XCTestCase {
     }
 
     @MainActor
+    func testUnconfirmedDeclineFinishesTheReviewWithoutSendingAgain() async throws {
+        let client = MockWalletClient(rejectionResult: .deliveryUncertain)
+        let viewModel = WalletViewModel(walletID: "uncertain-decline-\(UUID().uuidString)", walletClient: client)
+        viewModel.unlockForTests()
+        try await waitUntil { viewModel.isReady }
+        viewModel.presentationRequestUrl = "openid4vp://mock"
+        viewModel.previewPresentation()
+        try await waitUntil { viewModel.presentationPreview != nil }
+
+        viewModel.rejectPresentation()
+        try await waitUntil { viewModel.presentationCompleted }
+        XCTAssertEqual(viewModel.statusMessage(for: .present),
+            "Delivery could not be confirmed. Check the original verifier transaction before trying again.")
+        XCTAssertNil(viewModel.presentationPreview)
+        XCTAssertNil(viewModel.pendingPresentationContinuationURL)
+        viewModel.rejectPresentation()
+        let attempts = await client.rejectedPresentationPreviewHandles
+        XCTAssertEqual(attempts.count, 1)
+    }
+
+    @MainActor
     func testFormPostRejectionRemainsPendingAndSurfacesDeliveryFailure() async throws {
         let html = "<form method=\"post\" action=\"https://verifier.example/response\"></form>"
         let viewModel = WalletViewModel(

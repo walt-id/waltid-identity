@@ -692,8 +692,8 @@ class WalletDemoController(
                 replacementStarted = true
                 deleteWalletAndReconcileBackground()
                 val result = wallet.bootstrap(target)
-                check(result.signingProtection == target) {
-                    "Reprovisioned wallet did not apply the selected signing protection"
+                if (result.signingProtection != target) {
+                    throw WalletDemoKeyOperationException("Reprovisioned wallet did not apply the selected signing protection")
                 }
                 val credentials = wallet.listCredentials()
                 result to credentials
@@ -1192,6 +1192,8 @@ class WalletDemoController(
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
+            } catch (error: ReviewedOfferUnavailable) {
+                completeIssuanceOutcome(ready, request, error.outcome)
             } catch (error: Throwable) {
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     it.withFailedOperation(
@@ -1241,10 +1243,23 @@ class WalletDemoController(
     ) {
         currentCoroutineContext().ensureActive()
         if (!isCurrent(request)) return
-        val outcome = refreshContinuations(rawOutcome)
+        val refreshed = refreshContinuations(rawOutcome)
         currentCoroutineContext().ensureActive()
         if (!isCurrent(request)) return
-        val issuer = _state.value.offerPreview?.issuer
+        val reviewed = _state.value
+        val issuer = reviewed.offerPreview?.issuer
+        val outcome = if (refreshed is WalletDemoIssuanceOutcome.Failed &&
+            refreshed.kind == WalletDemoIssuanceFailureKind.WalletUnitRevoked
+        ) {
+            val offered = reviewed.offerPreview?.offeredCredentials.orEmpty()
+            val credential = if (refreshed.failedConfigurationId != null) {
+                offered.firstOrNull { it.configurationId == refreshed.failedConfigurationId }
+            } else {
+                offered.singleOrNull { (reviewed.issuanceCopyCounts[it.configurationId] ?: 1) > 0 }
+            }
+            val name = credential?.display?.name?.trim()?.takeIf(String::isNotEmpty)
+            refreshed.copy(message = WalletDisplayText.walletUnitRevoked(name))
+        } else refreshed
         val ids = when (outcome) {
             is WalletDemoIssuanceOutcome.Stored -> outcome.credentialIds
             is WalletDemoIssuanceOutcome.Deferred -> {

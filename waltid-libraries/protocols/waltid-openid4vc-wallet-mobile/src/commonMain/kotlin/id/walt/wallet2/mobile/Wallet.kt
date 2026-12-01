@@ -86,7 +86,7 @@ import id.walt.wallet2.mobile.presentation.PresentationReview
 import id.walt.wallet2.mobile.presentation.PresentationSelection
 import id.walt.wallet2.mobile.presentation.ReviewedPresentationClaims
 import id.walt.wallet2.mobile.presentation.TransactionDataProfile
-import id.walt.wallet2.mobile.presentation.toPresentationResult
+import id.walt.wallet2.mobile.presentation.deliverPresentation
 import id.walt.wallet2.mobile.presentation.toPresentationPreviewResult
 import id.walt.wallet2.mobile.presentation.toReviewedPresentationClaims
 import id.walt.wallet2.mobile.presentation.toTransactionDataTypeRegistry
@@ -134,7 +134,7 @@ public class Wallet internal constructor(
     walletId: String,
     private val keyStore: PolicyAwareWalletKeyStore,
     private val didStore: WalletDidStore,
-    private val credentialStore: WalletCredentialStore,
+    credentialStore: WalletCredentialStore,
     private val issuanceSessionStore: WalletIssuanceSessionStore? = null,
     private val runKeyUseAuthorizationPreflight: suspend (WalletKeyType, KeyUseAuthorizationPolicy) -> KeyUseAuthorizationSupport =
         { _, _ -> error("This Wallet does not support key-use authorization preflight") },
@@ -295,12 +295,12 @@ public class Wallet internal constructor(
      * @return Credential entries, including display JSON, ordered by the underlying credential store.
      */
     public suspend fun credentials(): List<WalletCredential> = lifecycle.use {
-        wallet.streamAllCredentials().map { it.toWalletCredential() }.toList()
+        localCredentialStore.listCredentials().map { it.toWalletCredential() }.toList()
     }
 
     /** Reads credentials with typed, local status metadata without rebuilding them for status updates. */
     public suspend fun credentialReads(): List<CredentialWithStatus> = lifecycle.use {
-        wallet.readCredentialsWithStatus().map { read ->
+        accessCredentialStore { wallet.readCredentialsWithStatus() }.map { read ->
             CredentialWithStatus(read.credential.toWalletCredential(), read.status, read.evaluatedAt)
         }
     }
@@ -317,12 +317,13 @@ public class Wallet internal constructor(
 
     /** Current local status; no issuer request is made by this operation. */
     public suspend fun credentialStatusSnapshot(): WalletCredentialStatusSnapshot = lifecycle.use {
-        wallet.credentialStatuses().snapshot()
+        accessCredentialStore { wallet.credentialStatuses().snapshot() }
     }
 
     /** Acknowledges only the notice version presented to the holder. */
     public suspend fun acknowledgeCredentialStatusNotice(credentialId: String, version: String): Unit = lifecycle.use {
-        wallet.credentialStatuses().acknowledgeNotice(WalletCredentialReference(0, credentialId), version)
+        val reference = WalletCredentialReference(0, credentialId)
+        accessCredentialStore { wallet.credentialStatuses().acknowledgeNotice(reference, version) }
     }
 
     /** Makes the local status stream reread encrypted snapshots written by another handle. */
@@ -391,7 +392,7 @@ public class Wallet internal constructor(
      * the credential, regardless of whether the platform registry could be updated afterwards.
      */
     public suspend fun deleteCredential(credentialId: String): Boolean = lifecycle.use {
-        val removed = credentialStore.removeCredential(credentialId)
+        val removed = localCredentialStore.removeCredential(credentialId)
         wallet.notifyCredentialStatusInventoryChanged()
         registration.afterMutation()
         return@use removed
@@ -585,8 +586,10 @@ public class Wallet internal constructor(
 
     /** Releases the exact reviewed selection after the host obtains confirmation. */
     public suspend fun submitPresentation(review: PresentationReview): PresentationResult = lifecycle.use {
-        WalletPresentationHandler.submitReviewedPresentation(wallet, review.retained,
-            transactionDataProfiles.toTransactionDataTypeRegistry(), scaAuthorizer, ::emitSessionEvent).toPresentationResult()
+        deliverPresentation {
+            WalletPresentationHandler.submitReviewedPresentation(wallet, review.retained,
+                transactionDataProfiles.toTransactionDataTypeRegistry(), scaAuthorizer, ::emitSessionEvent)
+        }
     }
 
     /** Same selection review for a retained Digital Credentials API request. */
@@ -616,15 +619,17 @@ public class Wallet internal constructor(
         errorCode: PresentationErrorCode? = null,
         errorDescription: String? = null,
     ): PresentationResult = lifecycle.use {
-        WalletPresentationHandler.rejectInstancePresentation(
-            wallet = wallet,
-            request = RejectPresentationRequest(
-                previewHandle = CorePresentationPreviewHandle(previewHandle.value),
-                errorCode = errorCode?.errorCode,
-                errorDescription = errorDescription,
-            ),
-            onEvent = ::emitSessionEvent,
-        ).toPresentationResult()
+        deliverPresentation {
+            WalletPresentationHandler.rejectInstancePresentation(
+                wallet = wallet,
+                request = RejectPresentationRequest(
+                    previewHandle = CorePresentationPreviewHandle(previewHandle.value),
+                    errorCode = errorCode?.errorCode,
+                    errorDescription = errorDescription,
+                ),
+                onEvent = ::emitSessionEvent,
+            )
+        }
     }
 
     /**
@@ -704,7 +709,7 @@ public class Wallet internal constructor(
         proximityCoordinator.shutdown()
         WalletPresentationHandler.closeInstancePreviews(wallet)
         keyStore.listKeys().toList().forEach { key -> keyStore.removeKey(key.keyId) }
-        credentialStore.listCredentials().toList().forEach { credential -> credentialStore.removeCredential(credential.id) }
+        localCredentialStore.listCredentials().toList().forEach { credential -> localCredentialStore.removeCredential(credential.id) }
         didStore.listDids().toList().forEach { did -> didStore.removeDid(did.did) }
         // Registry failures cannot prevent removal of the already cleared local database.
         registration.afterMutation()
@@ -725,11 +730,13 @@ public class Wallet internal constructor(
 
     private val issuanceSessionState = WalletIssuanceSessionState(walletId, issuanceSessionStore)
 
+    private val localCredentialStore = credentialStore.reportingAccessFailures()
+
     private val wallet = CoreWallet(
         id = walletId,
         keyStores = listOf(keyStore),
         didStore = didStore,
-        credentialStores = listOf(credentialStore),
+        credentialStores = listOf(localCredentialStore),
     ).attachReceiptTrust(receiptTrust).attachIssuanceSessionState(issuanceSessionState).also { created ->
         if (managedCredentialStatus) created.configureCredentialStatusService {
             WalletCredentialStatusService.managed(it, ::managedCredentialStatusTrustPolicy)

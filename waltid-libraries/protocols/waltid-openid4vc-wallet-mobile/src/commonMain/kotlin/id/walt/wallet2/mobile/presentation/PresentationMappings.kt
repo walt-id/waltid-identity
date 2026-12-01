@@ -17,6 +17,7 @@ import id.walt.wallet2.handlers.PreparedPresentationReview
 import id.walt.wallet2.handlers.PresentationCredentialOption as CorePresentationCredentialOption
 import id.walt.wallet2.handlers.PresentationCredentialRequirement as CorePresentationCredentialRequirement
 import id.walt.wallet2.mobile.credentials.WalletCredential
+import id.waltid.openid4vp.wallet.PresentationDeliveryUncertainException
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
@@ -54,6 +55,13 @@ internal fun CorePresentationCredentialOption.toPresentationCredentialOption(): 
 
 internal fun CorePresentationCredentialRequirement.toPresentationCredentialRequirement(): PresentationCredentialRequirement =
     PresentationCredentialRequirement(options = options)
+
+internal suspend fun deliverPresentation(send: suspend () -> WalletPresentResult): PresentationResult =
+    try {
+        send().toPresentationResult()
+    } catch (_: PresentationDeliveryUncertainException) {
+        PresentationResult.DeliveryUncertain
+    }
 
 internal fun WalletPresentResult.toPresentationResult(): PresentationResult =
     verifierResponse?.let { Json.encodeToString(JsonElement.serializer(), it) }.let { responseJson ->

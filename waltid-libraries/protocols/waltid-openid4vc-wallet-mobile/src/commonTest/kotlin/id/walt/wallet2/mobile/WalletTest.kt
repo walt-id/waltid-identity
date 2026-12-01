@@ -127,6 +127,7 @@ import id.walt.wallet2.mobile.presentation.PresentationResponseEncryption
 import id.walt.wallet2.mobile.presentation.PresentationTransactionData
 import id.walt.wallet2.mobile.presentation.TransactionDataProfile
 import id.walt.wallet2.mobile.presentation.VerifierMetadata
+import id.walt.wallet2.mobile.presentation.deliverPresentation
 import id.walt.wallet2.mobile.presentation.toPresentationResult
 import id.walt.wallet2.mobile.presentation.toPresentationRequestAuthentication
 import id.walt.wallet2.mobile.presentation.toTransactionDataTypeRegistry
@@ -140,6 +141,7 @@ import id.walt.x509.GenericX509CertificateProfileData
 import id.walt.x509.X509DistinguishedName
 import id.walt.x509.X509KeyUsage
 import id.waltid.openid4vp.wallet.UnsafePresentationErrorResponseException
+import id.waltid.openid4vp.wallet.PresentationDeliveryUncertainException
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
 import id.waltid.openid4vp.wallet.request.RequestObjectAuthentication
@@ -149,6 +151,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.ContentType
@@ -172,6 +175,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -183,12 +187,15 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.io.IOException
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.JsonObject
@@ -822,6 +829,15 @@ class WalletTest {
     }
 
     @Test
+    fun lostReceiptReturnsDeliveryUncertainWhileCancellationPropagates() = runTest {
+        val result = deliverPresentation { throw PresentationDeliveryUncertainException(IOException("lost receipt")) }
+        assertEquals(PresentationResult.DeliveryUncertain, result)
+
+        val cancellation = CancellationException("holder left the screen")
+        assertSame(cancellation, assertFailsWith<CancellationException> { deliverPresentation { throw cancellation } })
+    }
+
+    @Test
     fun presentationResultHonorsExplicitFailedTransmission() {
         val result = WalletPresentResult(
             transmissionSuccess = false,
@@ -845,6 +861,53 @@ class WalletTest {
         assertFailsWith<IllegalArgumentException> {
             WalletPresentResult(transmissionSuccess = true).toPresentationResult()
         }
+    }
+
+    @Test
+    fun localReadAndDeleteFailuresKeepTheirCauseAndLeaveTheInventoryAuthoritative() = runTest {
+        val records = InMemoryCredentialStore()
+        val (_, credential) = CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2)
+        records.addCredential(StoredCredential(id = "pid", credential = credential))
+        val diskError = IOException("private store diagnostic")
+        var readFailure: Exception? = diskError
+        var deletes = 0
+        val store = object : WalletCredentialStore by records {
+            override suspend fun listCredentials(): Flow<StoredCredential> = flow {
+                readFailure?.let { throw it }
+                emitAll(records.listCredentials())
+            }
+
+            override suspend fun removeCredential(id: String): Boolean {
+                deletes++
+                records.removeCredential(id)
+                throw diskError
+            }
+        }
+        val registry = RecordingMetadataRegistry()
+        val wallet = Wallet("local-failure", InMemoryPolicyAwareWalletKeyStore(), InMemoryDidStore(), store, credentialRegistry = registry)
+        val read = assertFailsWith<CredentialStoreAccessException> { wallet.credentials() }
+        assertSame(diskError, read.cause)
+        assertEquals(WalletFailure.storage, WalletFailure.classify(read))
+        assertFalse(read.message.orEmpty().contains("private store diagnostic"))
+        assertEquals(WalletFailure.storage, WalletFailure.classify(
+            assertFailsWith<CredentialStoreAccessException> { wallet.credentialReads() },
+        ))
+        val refresh = assertFailsWith<CredentialStoreAccessException> { wallet.refreshDigitalCredentialRegistration() }
+        assertSame(diskError, refresh.cause)
+        assertEquals(WalletFailure.storage, WalletFailure.classify(refresh))
+        assertTrue(registry.replacements.isEmpty())
+
+        val cancelled = CancellationException("cancelled read")
+        readFailure = cancelled
+        assertSame(cancelled, assertFailsWith<CancellationException> { wallet.credentials() })
+        readFailure = null
+        assertEquals(listOf("pid"), wallet.credentials().map { it.id })
+        val deletion = assertFailsWith<CredentialStoreAccessException> { wallet.deleteCredential("pid") }
+        assertSame(diskError, deletion.cause)
+        assertEquals(WalletFailure.storage, WalletFailure.classify(deletion))
+        assertTrue(wallet.credentials().isEmpty())
+        assertEquals(1, deletes)
+        wallet.close()
     }
 
     @Test
@@ -1385,7 +1448,7 @@ class WalletTest {
         assertEquals(listOf("pid-1"), credentialStore.removedCredentialIds)
         val reported = assertNotNull(wallet.digitalCredentialRegistration.value)
         assertFalse(reported.available)
-        assertEquals("Credential Manager rejected the registry", reported.reason)
+        assertEquals("The platform could not register the stored credentials.", reported.reason)
 
         // Retrying re-publishes current wallet state rather than requiring another wallet operation.
         val retried = wallet.refreshDigitalCredentialRegistration()
@@ -1437,7 +1500,56 @@ class WalletTest {
         assertEquals(1, registry.replaceCalls)
         val reported = assertNotNull(wallet.digitalCredentialRegistration.value)
         assertFalse(reported.available)
-        assertEquals("Credential Manager rejected the registry", reported.reason)
+        assertEquals("The platform could not register the stored credentials.", reported.reason)
+    }
+
+    @Test
+    fun startIssuanceClassifiesOfferAndMetadataReadsWithoutConsumingOrStoringAnything() = runTest {
+        val marker = "private-discovery-data"
+        val reference = URLBuilder(CROSS_DEVICE_CREDENTIAL_OFFER_URL).apply {
+            parameters.append("credential_offer_uri", "$MOCK_ISSUER/offer?code=$marker")
+        }.buildString()
+        val keys = InMemoryPolicyAwareWalletKeyStore().apply {
+            addCrypto2Key(CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
+                GenerateSoftwareKeyRequest(KeyId("discovery"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY))))
+        }
+        var mode = WalletFailure.network
+        var entered = CompletableDeferred<Unit>()
+        var reads = 0
+        val http = HttpClient(MockEngine { request ->
+            assertEquals(io.ktor.http.HttpMethod.Get, request.method)
+            reads++
+            when (mode) {
+                WalletFailure.network -> throw IOException(marker)
+                WalletFailure.timeout -> throw HttpRequestTimeoutException(request.url.toString(), 1L)
+                WalletFailure.remoteResponse -> respond(marker, HttpStatusCode.Forbidden)
+                WalletFailure.cancelled -> { entered.complete(Unit); awaitCancellation() }
+                else -> jsonResponse("""{"private":"$marker"}""")
+            }
+        }) { install(ContentNegotiation) { json() } }
+        val records = RecordingIssuanceSessionStore()
+        val credentials = InMemoryCredentialStore()
+        val wallet = Wallet("discovery", keys, InMemoryDidStore(), credentials, records, issuanceHttpClient = http)
+        for (offer in listOf(CredentialOfferInput.Uri(reference), CredentialOfferInput.InlineJson(preAuthorizedOfferJson()))) {
+            for (expected in listOf(WalletFailure.network, WalletFailure.timeout, WalletFailure.remoteResponse, WalletFailure.invalidInput)) {
+                mode = expected
+                val before = reads
+                val failure = assertFailsWith<Exception> { wallet.startIssuance(IssuanceRequest(offer)) }
+                assertEquals(expected, WalletFailure.classify(failure))
+                assertFalse(failure.message.orEmpty().contains(marker))
+                assertEquals(before + 1, reads)
+            }
+            mode = WalletFailure.cancelled
+            entered = CompletableDeferred()
+            val request = async { wallet.startIssuance(IssuanceRequest(offer)) }
+            entered.await()
+            request.cancelAndJoin()
+            assertTrue(request.isCancelled)
+        }
+        assertTrue(records.list().isEmpty())
+        assertTrue(credentials.listCredentialsAsList().isEmpty())
+        wallet.close()
+        http.close()
     }
 
     @Test

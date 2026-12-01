@@ -49,7 +49,7 @@ enum class WalletDemoContinuationStatus {
 fun WalletDemoDeferredCredential.credentialDisplay(preferredLocales: List<String> = platformPreferredLocales()): WalletDemoMetadataDisplay? =
     StoredCredentialMetadataParser.credentialDisplay(displayMetadataJson, preferredLocales)
 
-enum class WalletDemoIssuanceFailureKind { General, Storage, RemoteOutcomeUncertain, StorageOutcomeUncertain }
+enum class WalletDemoIssuanceFailureKind { General, Storage, RemoteOutcomeUncertain, StorageOutcomeUncertain, WalletUnitRevoked }
 
 data class WalletDemoIssuanceProblem(
     val message: String,
@@ -81,8 +81,15 @@ sealed interface WalletDemoIssuanceOutcome {
         val failedTargetCount: Int = 0,
         val notAttemptedTargetCount: Int = 0,
         val kind: WalletDemoIssuanceFailureKind = WalletDemoIssuanceFailureKind.General,
+        val failedConfigurationId: String? = null,
     ) : WalletDemoIssuanceOutcome
 }
+
+internal class ReviewedOfferUnavailable(
+    val outcome: WalletDemoIssuanceOutcome.Failed = WalletDemoIssuanceOutcome.Failed(
+        "The offer is no longer available.", offerConsumed = true,
+    ),
+) : Exception(outcome.message)
 
 fun WalletDemoIssuanceOutcome.Failed.problem() =
     WalletDemoIssuanceProblem(message, kind, failedTargetCount, notAttemptedTargetCount)

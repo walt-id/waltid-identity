@@ -202,7 +202,7 @@ internal class WalletDemoPresentationController(
                     WalletDemoClaimReview.Ready(prepared, groups)
                 }
             } catch (cause: CancellationException) { throw cause
-            } catch (cause: Exception) { WalletDemoClaimReview.Failed(cause.message ?: "Couldn't update the information to share.") }
+            } catch (cause: Exception) { WalletDemoClaimReview.Failed(WalletDisplayText.safeFailureMessage(cause)) }
             val review = try {
                 val retained = (information as? WalletDemoClaimReview.Ready)?.review?.retained
                 if (retained != null) retained.payment?.let { WalletDemoPaymentReview.Ready(it) } ?: WalletDemoPaymentReview.NotRequired
@@ -212,7 +212,7 @@ internal class WalletDemoPresentationController(
                         ?.let { WalletDemoPaymentReview.Ready(it) } ?: WalletDemoPaymentReview.NotRequired
                 else WalletDemoPaymentReview.NotRequired
             } catch (cause: CancellationException) { throw cause
-            } catch (cause: Exception) { WalletDemoPaymentReview.Blocked(cause.message ?: "Payment instructions are unavailable.") }
+            } catch (cause: Exception) { WalletDemoPaymentReview.Blocked(WalletDisplayText.safeFailureMessage(cause)) }
             currentCoroutineContext().ensureActive()
             state.update { latest ->
                 if (latest.presentationPreview?.previewHandle == preview.previewHandle &&

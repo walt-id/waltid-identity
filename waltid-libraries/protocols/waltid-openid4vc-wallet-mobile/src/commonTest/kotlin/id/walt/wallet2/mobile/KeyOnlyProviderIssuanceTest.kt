@@ -16,6 +16,10 @@ import id.walt.crypto2.keys.toPublicJwk
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.openid4vci.proofs.ProofType
+import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.handlers.CredentialIssuanceStage
+import id.walt.wallet2.handlers.WalletIssuanceErrorCode
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.mobile.issuance.CredentialOfferInput
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
@@ -36,6 +40,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -91,6 +96,61 @@ class KeyOnlyProviderIssuanceTest {
         assertTrue(trace.providerBodies.isEmpty(), trace.providerBodies.toString())
     }
 
+    @Test
+    fun `revoked wallet unit refuses the next protected offer before the credential request`() = runTest {
+        val holder = key("holder")
+        val trace = Trace()
+        val wallet = wallet(holder, trace, anonymous = true, keyAttestation = true)
+        suspend fun offer(json: String) = assertIs<IssuanceSession.PreAuthorized>(wallet.startIssuance(IssuanceRequest(
+            offer = CredentialOfferInput.InlineJson(json),
+            keyId = holder.id.value,
+        )))
+
+        val first = assertIs<WalletIssuanceOutcome.Stored>(offer(OFFER).accept(clientId = "wallet-client"))
+        val before = wallet.credentials()
+        assertEquals(first.credentialIds, before.map { it.id })
+        assertEquals(1, trace.credentialWrites)
+
+        trace.revokeAfterMints = 1
+        val second = offer(OFFER.replace("pre-code", "fresh-code"))
+        val refused = assertIs<WalletIssuanceOutcome.Failed>(second.accept(clientId = "wallet-client"))
+        assertEquals(listOf("units", "wua", "wua"), trace.providerOperations)
+        assertEquals(2, trace.tokenCalls)
+        assertEquals(1, trace.credentialCalls)
+        assertEquals(1, trace.credentialWrites)
+        assertEquals(before, wallet.credentials())
+        assertTrue(refused.storedCredentialIds.isEmpty())
+        assertFalse(refused.error.canRetryOffer)
+        assertFalse(refused.error.message.contains("private diagnostic"))
+        assertEquals(WalletIssuanceErrorCode.WALLET_UNIT_REVOKED, refused.error.code)
+        assertFalse(refused.error.message.contains("wu-1"))
+        assertFalse(refused.error.message.contains("provider-token"))
+        assertNull(wallet.resumeIssuance(second.id))
+    }
+
+    @Test
+    fun `revocation for a later target preserves the first stored credential in the receipt`() = runTest {
+        val holder = key("holder")
+        val trace = Trace().apply { revokeAfterMints = 1 }
+        val wallet = wallet(holder, trace, anonymous = true, keyAttestation = true)
+        val session = assertIs<IssuanceSession.PreAuthorized>(wallet.startIssuance(IssuanceRequest(
+            offer = CredentialOfferInput.InlineJson(OFFER.replace(
+                """["test-credential"]""", """["test-credential", "second-credential"]""",
+            )),
+            keyId = holder.id.value,
+        )))
+
+        val refused = assertIs<WalletIssuanceOutcome.Failed>(session.accept(clientId = "wallet-client"))
+        assertEquals(WalletIssuanceErrorCode.WALLET_UNIT_REVOKED, refused.error.code)
+        assertEquals("second-credential", refused.failure?.target?.credentialConfigurationId)
+        assertEquals(CredentialIssuanceStage.PROOF, refused.failure?.stage)
+        assertFalse(refused.error.canRetryOffer)
+        assertEquals(1, trace.credentialCalls)
+        assertEquals(1, trace.credentialWrites)
+        assertEquals(wallet.credentials().map { it.id }, refused.storedCredentialIds)
+        assertEquals(1, refused.storedCredentialIds.size)
+    }
+
     private suspend fun wallet(
         holder: id.walt.crypto2.keys.Key,
         trace: Trace,
@@ -107,11 +167,18 @@ class KeyOnlyProviderIssuanceTest {
         val attesterJwk = Json.parseToJsonElement(
             attester.capabilities.publicKeyExporter!!.exportPublicKey().toPublicJwk(attester.spec).data.toByteArray().decodeToString()
         )
+        val store = InMemoryCredentialStore()
+        val recordingStore = object : WalletCredentialStore by store {
+            override suspend fun addCredential(entry: StoredCredential) {
+                store.addCredential(entry)
+                trace.credentialWrites += 1
+            }
+        }
         return Wallet(
             walletId = "key-only",
             keyStore = keys,
             didStore = InMemoryDidStore(),
-            credentialStore = InMemoryCredentialStore(),
+            credentialStore = recordingStore,
             walletProviderConfig = WalletProviderConfig(
                 baseUrl = PROVIDER,
                 servicePath = "org.demo.wallet-provider",
@@ -149,6 +216,7 @@ class KeyOnlyProviderIssuanceTest {
                 }
                 url == "$ISSUER/nonce" -> HttpStatusCode.OK to """{"c_nonce":"issuer-nonce"}"""
                 url == "$ISSUER/credential" -> {
+                    trace.credentialCalls += 1
                     val proof = Json.parseToJsonElement(body).jsonObject.getValue("proofs")
                         .jsonObject.getValue(ProofType.JWT.value).jsonArray.single().jsonPrimitive.content
                     trace.proofs += proof
@@ -156,7 +224,14 @@ class KeyOnlyProviderIssuanceTest {
                 }
                 url.startsWith("$PROVIDER/v2/org.demo.wallet-provider/wallet-provider-api/") -> {
                     trace.providerBodies += body
-                    HttpStatusCode.OK to providerResponse(url, body, attester, attesterJwk, x5c)
+                    val operation = request.url.encodedPath.substringAfterLast('/')
+                    trace.providerOperations += operation
+                    val allowedMints = trace.revokeAfterMints
+                    if (operation == "wua" && allowedMints != null && trace.providerOperations.count { it == "wua" } > allowedMints) {
+                        HttpStatusCode.Conflict to "private diagnostic for wu-1 and provider-token"
+                    } else {
+                        HttpStatusCode.OK to providerResponse(url, body, attester, attesterJwk, x5c)
+                    }
                 }
                 else -> error("Unexpected request $url")
             }
@@ -213,10 +288,10 @@ class KeyOnlyProviderIssuanceTest {
         val proof = if (!keyAttestation) "" else """,
           "cryptographic_binding_methods_supported":["jwk"],
           "proof_types_supported":{"jwt":{"proof_signing_alg_values_supported":["ES256"],"key_attestations_required":{}}}"""
+        val configuration = """{"format":"jwt_vc_json","credential_definition":{"type":["VerifiableCredential","TestCredential"]}$proof}"""
         return """
             {"credential_issuer":"$ISSUER","credential_endpoint":"$ISSUER/credential","nonce_endpoint":"$ISSUER/nonce",
-             "credential_configurations_supported":{"test-credential":{"format":"jwt_vc_json",
-               "credential_definition":{"type":["VerifiableCredential","TestCredential"]}$proof}}}
+             "credential_configurations_supported":{"test-credential":$configuration,"second-credential":$configuration}}
         """.trimIndent()
     }
 
@@ -232,8 +307,12 @@ class KeyOnlyProviderIssuanceTest {
 
     private class Trace {
         val providerBodies = mutableListOf<String>()
+        val providerOperations = mutableListOf<String>()
         val proofs = mutableListOf<String>()
+        var revokeAfterMints: Int? = null
         var tokenCalls = 0
+        var credentialCalls = 0
+        var credentialWrites = 0
         var tokenAttestation: String? = null
     }
 

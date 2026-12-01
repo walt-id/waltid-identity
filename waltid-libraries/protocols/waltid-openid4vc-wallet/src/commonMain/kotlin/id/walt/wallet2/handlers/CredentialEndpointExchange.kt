@@ -26,6 +26,8 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.retry
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
@@ -33,6 +35,7 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
+import kotlinx.io.IOException
 
 internal data class CredentialEndpointExchange(
     val response: CredentialResponse,
@@ -98,6 +101,9 @@ internal suspend fun requestCredential(
     return CredentialEndpointExchange(response, prepared.responseDecryptionKey)
 }
 
+internal class CredentialDeliveryUncertainException(cause: Throwable) :
+    Exception("The credential response could not be confirmed.", cause)
+
 internal suspend fun HttpClient.requestCredentialResponse(
     endpoint: String,
     accessToken: String,
@@ -121,18 +127,24 @@ internal suspend fun HttpClient.requestCredentialResponse(
             )
         }
         onStage(CredentialIssuanceStage.REQUEST)
-        val response = postFollowingRedirects(endpoint) {
-            header(HttpHeaders.Authorization, "$scheme ${accessToken}")
-            proof?.let { header(DPOP_HEADER, it) }
-            contentType(prepared.contentType)
-            if (prepared.contentType.isApplicationJwt()) acceptCredentialResponse()
-            setBody(prepared.body)
+        val response = try {
+            postFollowingRedirects(endpoint) {
+                retry { noRetry() }
+                header(HttpHeaders.Authorization, "$scheme ${accessToken}")
+                proof?.let { header(DPOP_HEADER, it) }
+                contentType(prepared.contentType)
+                if (prepared.contentType.isApplicationJwt()) acceptCredentialResponse()
+                setBody(prepared.body)
+            }
+        } catch (error: HttpRequestTimeoutException) {
+            throw CredentialDeliveryUncertainException(error)
+        } catch (error: IOException) {
+            throw CredentialDeliveryUncertainException(error)
         }
         dpop?.nonce = response.headers[DPOP_NONCE_HEADER] ?: dpopNonce
         if (response.status.isSuccess()) {
             onStage(CredentialIssuanceStage.RESPONSE)
-            val credentialResponse = response.readCredentialResponse(prepared.responseDecryptionKey)
-            return credentialResponse.validateCredentialResponse(response.status.value, expectedTransactionId)
+            return response.readCredentialResponse(prepared.responseDecryptionKey, expectedTransactionId)
         }
 
         // Read the DPoP signals before the body: oauthErrorCode() consumes it.
@@ -173,10 +185,20 @@ internal suspend fun HttpClient.requestCredentialResponse(
     error("DPoP nonce retry exhausted for the credential endpoint")
 }
 
-internal suspend fun HttpResponse.readCredentialResponse(decryptionKey: Crypto2Key?): CredentialResponse {
-    if (decryptionKey == null) return body()
-    require(contentType().isApplicationJwt()) { "Encrypted credential response must use application/jwt" }
-    return endpointJson.decodeFromString(CredentialEncryption.decryptResponse(bodyAsText(), decryptionKey))
+internal suspend fun HttpResponse.readCredentialResponse(
+    decryptionKey: Crypto2Key?,
+    expectedTransactionId: String?,
+): CredentialResponse = try {
+    val receipt: CredentialResponse = if (decryptionKey == null) body() else {
+        require(contentType().isApplicationJwt()) { "Encrypted credential response must use application/jwt" }
+        endpointJson.decodeFromString(CredentialEncryption.decryptResponse(bodyAsText(), decryptionKey))
+    }
+    if (status.isSuccess()) receipt.validateCredentialResponse(status.value, expectedTransactionId) else receipt
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (error: Exception) {
+    if (status.isSuccess()) throw CredentialDeliveryUncertainException(error)
+    throw error
 }
 
 internal suspend fun requestProofNonce(
@@ -206,7 +228,7 @@ private suspend fun HttpClient.postFollowingRedirects(
     if (response.status.value in REDIRECT_STATUS_CODES) {
         val location = response.headers[HttpHeaders.Location]
         if (location != null) {
-            log.debug { "Following redirect to: $location" }
+            log.debug { "Following credential endpoint redirect" }
             check(isSameOrigin(url, location)) {
                 "Cross-origin redirect from $url to $location is not supported for wallet POST requests"
             }
