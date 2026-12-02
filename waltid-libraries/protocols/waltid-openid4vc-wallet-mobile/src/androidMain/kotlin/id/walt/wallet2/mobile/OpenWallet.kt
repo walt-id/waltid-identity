@@ -21,7 +21,16 @@ public data class AndroidWalletNfcConfiguration(
     public val serviceClass: Class<out AndroidMdocHostApduService>,
 )
 
-/** Opens persistent storage for [config], initializing it on first use. The caller owns the returned handle. */
+/**
+ * Opens persistent storage, initializing it on first use. Reopen with the same wallet ID, storage and key.
+ * The caller owns the handle and must finish active work before calling [Wallet.close].
+ * Opening can fail if storage is unavailable or the configured key cannot unlock the database.
+ *
+ * @param config Wallet identity, persistence and feature settings.
+ * @param context Android context used to resolve application storage.
+ * @param nfcConfiguration Manifest-declared HCE service for NFC engagement, when enabled.
+ * @param interactionContextProvider Returns the currently resumed activity at prompt time, or null if unavailable.
+ */
 public suspend fun Wallet.Companion.open(
     context: Context,
     config: WalletConfiguration = WalletConfiguration(),

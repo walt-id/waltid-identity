@@ -1,192 +1,55 @@
-<div align="center">
-<h1>walt.id OpenID4VC Wallet Swift Facade</h1>
- <span>by </span><a href="https://walt.id">walt.id</a>
- <p>Swift facade for the walt.id mobile wallet SDK.</p>
+# Swift WalletSDK
 
-<a href="https://walt.id/community">
-<img src="https://img.shields.io/badge/Join-The Community-blue.svg?style=flat" alt="Join community!" />
-</a>
-<a href="https://www.linkedin.com/company/walt-id/">
-<img src="https://img.shields.io/badge/-LinkedIn-0072b1?style=flat&logo=linkedin" alt="Follow walt_id" />
-</a>
+Use `import WalletSDK` in a native iOS app to receive and present credentials. The package wraps the Kotlin core in a Swift actor and exposes Swift models and async operations.
 
-  <h2>Status</h2>
-  <p align="center">
-    <img src="https://img.shields.io/badge/🟢%20Actively%20Maintained-success?style=for-the-badge&logo=check-circle" alt="Status: Actively Maintained" />
-    <br/>
-    <em>This project is being actively maintained by the development team at walt.id.<br />Regular updates, bug fixes, and new features are being added.</em>
-  </p>
-</div>
+## Add the SDK
 
-
-This package is the WAL-1065 iOS consumer boundary. It exposes Swift-native
-types and a `Wallet` actor while keeping Kotlin Multiplatform, SKIE, and
-generated bridge symbols behind the package implementation.
-
-## Source map
-
-Start with [Wallet](Sources/WalletSDK/Wallet.swift) and
-[WalletConfiguration](Sources/WalletSDK/WalletConfiguration.swift).
-The [Identity](Sources/WalletSDK/Identity), [Credentials](Sources/WalletSDK/Credentials),
-[Issuance](Sources/WalletSDK/Issuance) and [Presentation](Sources/WalletSDK/Presentation)
-directories follow the same journey as the native API. [Proximity](Sources/WalletSDK/Proximity)
-owns nearby sessions and reader trust. [DigitalCredentials](Sources/WalletSDK/DigitalCredentials)
-owns system registration and Annex C requests. [Persistence](Sources/WalletSDK/Persistence) contains database key ownership and the credential and DID store protocols. [Interop](Sources/WalletSDK/Interop)
-connects the actor to the shared core. All of these features use `import WalletSDK`.
-
-## Status
-
-- Minimum iOS version: 15.4
-- Runtime platform: iOS only
-- Public API style: `async`/`await`, `Sendable` values, typed `WalletError`
-- Documentation: DocC catalog in `Sources/WalletSDK/Documentation.docc`
-- Local binary dependency: `WalletCore.xcframework`
-- Current delivery mode: local package plus locally assembled XCFramework
-
-## Credential status
-
-Read `credentialStatusSnapshot()` or observe `credentialStatuses` without issuer networking.
-`refreshCredentialStatuses(ids:force:)` explicitly checks stored credentials; your app owns
-foreground/manual triggers and preferences. Cancel stream tasks with their UI owner and call
-`close()` to release the instance without deleting wallet data. See the
-[credential-status guide](Sources/WalletSDK/Documentation.docc/CheckingCredentialStatus.md) for semantics,
-reviewed sharing, persistence and lifecycle examples.
-
-## Choosing Swift package products
-
-| App configuration | Products and Xcode settings |
-| --- | --- |
-| One executable | Link `WalletSDK`. For optional signing-key recovery, add `WalletSDKKeychainRecoveryStatic`. For Enterprise KMS import, add `WalletSDKEnterpriseCustodyStatic`. |
-| App and credential-provider extension | Link `WalletSDKShared` in both targets and select it in their supporting packages. Choose **Embed & Sign** in the containing app and **Do Not Embed** in the extension. Add `@executable_path/../../Frameworks` to the extension’s **Runpath Search Paths**. Both targets can use `import WalletSDK`. |
-
-The existing dynamic adapter products are `WalletSDKKeychainRecovery` and `WalletSDKEnterpriseCustody`.
-Choose one linkage per adapter. Both linkages use the same unsuffixed module name and registration calls.
-
-From the Swift package directory, run the checker on the built app and its embedded extension.
-It follows their dependencies inside the app bundle and verifies that both reach the same framework
-in the app’s `Frameworks` directory. Only one inspected image may define the Swift package’s
-`WalletCore`. Xcode can name that framework `WalletSDK.framework` when another package product
-depends on it.
+Use macOS, Xcode and an iOS app targeting 15.4 or later. From the Identity root, assemble the local binary for the same checkout as the Swift package.
 
 ```sh
-python3 scripts/check-shared-runtime.py App.app App.app/Extensions/Provider.appex
-```
-
-For an app-hosted XCTest target that imports `WalletCore` directly, add
-`-Xfrontend -disable-autolink-framework -Xfrontend WalletCore` to **Other Swift Flags**.
-This makes the test use the host’s Kotlin runtime. The checker also inspects hosted test bundles in
-a build for testing.
-
-## Local Build
-
-Generate the KMP core XCFramework before building an iOS consumer:
-
-```bash
 ./gradlew :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:assembleWalletCoreReleaseXCFramework -PenableIosBuild=true
 ```
 
-The Swift package expects the local artifact at:
+In Xcode, add `waltid-libraries/protocols/waltid-wallet-sdk-ios` as a local package. SwiftPM finds `WalletCore.xcframework` in the sibling Kotlin module’s `build/XCFrameworks/release` directory.
 
-```text
-../waltid-openid4vc-wallet-mobile/build/XCFrameworks/release/WalletCore.xcframework
+### Choosing Swift package products
+
+Link `WalletSDK` in a single executable. For an app with an Identity Document Provider extension, link `WalletSDKShared` in both targets. [Choose products, embedding settings and optional adapters](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk#choose-swift-package-products).
+
+## Open a wallet
+
+This first read returns the locally stored credentials (an empty array for a new wallet).
+
+<!-- doc-snippet:start swift-open-wallet -->
+```swift
+import WalletSDK
+
+func storedCredentials() async throws -> [Credential] {
+    let wallet = try await Wallet()
+    let credentials: [Credential]
+    do {
+        credentials = try await wallet.credentials()
+    } catch {
+        try? await Task { try await wallet.close() }.value
+        throw error
+    }
+    try await Task { try await wallet.close() }.value
+    return credentials
+}
 ```
+<!-- doc-snippet:end swift-open-wallet -->
 
-Then build or test the Swift facade:
+For a signing session, keep the actor open. Default biometric signing requires a physical device with Secure Enclave and enrolled biometrics. Set `NSFaceIDUsageDescription` in the host app for Face ID. [Configure a wallet and initialize its signing identity](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk).
 
-```bash
-swift test --package-path waltid-libraries/protocols/waltid-wallet-sdk-ios -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
-```
+1. [Receive a credential](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials). Call `startIssuance`, show the offer and accept the selected grant. Inspect `IssuanceOutcome` for stored IDs and deferred work.
+2. [Present a credential](https://docs.walt.id/community-stack/mobile-wallet/present-credentials). Call `previewPresentation`, review the holder’s selection and pass the confirmed review to `submitPresentation`. Deliver any prepared response.
 
-Host Swift tests do not exercise the conditional WalletCore bridge. Run its package target on an
-explicit simulator from the Identity root:
+The [compiled Swift journey](Tests/WalletSDKTests/WalletJourney.swift) connects both flows, including browser callbacks, consent and cleanup. Browse the [hosted Swift API reference](https://ios-sdk.docs.walt.id/documentation/walletsdk/) or [generate DocC for this checkout](../../../docs/mobile-wallet-development.md#api-documentation-checks).
 
-```bash
-.github/scripts/mobile-ci/run-ios-wallet-sdk-tests.sh 'platform=iOS Simulator,id=<simulator-UDID>'
-```
+For the contracts in this checkout, see the [Wallet actor](Sources/WalletSDK/Wallet.swift), [issuance grants](Sources/WalletSDK/Issuance/IssuanceSession.swift) and [presentation results](Sources/WalletSDK/Presentation/PresentationResult.swift).
 
-The runner builds WalletCore from the selected checkout and separately compiles the same SDK sources
-with native flow/receipt fixtures under `build/bridge-fixtures`. These fixtures never enter the default
-framework or published API. The runner selects that test binary with `WALLET_SDK_BRIDGE_FIXTURES=1`,
-checks both framework headers, and requires the named review, approval, receipt, cancellation and
-error tests in JUnit results. Missing frameworks, undiscovered tests and unexpected skips fail the run.
-Source revision, binary hashes and results are recorded under `build/proximity-tests/swift-bridge.*`.
+## Contributing
 
-Generate and validate the Swift DocC archive:
+[Build, test and qualify the SDK](../../../docs/mobile-wallet-development.md). The [native iOS demo](../../../waltid-applications/waltid-wallet-demo-ios/README.md) shows the Swift API in an app.
 
-```bash
-waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/generate-docc.sh
-```
-
-The validation keeps owned public Swift symbols covered by DocC abstracts and
-parameter documentation. The mobile docs workflow also checks that persistence
-examples in README and DocC pages match the compiled Kotlin and Swift snippet
-tests:
-
-```bash
-python3 waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-mobile-wallet-doc-snippets.py
-```
-
-## Using the wallet
-
-Open `Wallet()` and initialize its signing identity. Pass an offer to `startIssuance` to preview it, then accept the selected grant. Register the client and redirect URI when beginning browser authorization. Use `WalletConfiguration.Issuance.receiptAuthorities` for host-provisioned credential issuer keys.
-
-A ready presentation preview supplies the choices for the holder. Show the wallet-issued review and submit it after confirmation. The host delivers a prepared redirect or form.
-
-- [Compiled Swift journey](Tests/WalletSDKTests/WalletJourney.swift)
-- [Receiving credentials](Sources/WalletSDK/Documentation.docc/IssuingCredentials.md)
-- [Presenting credentials](Sources/WalletSDK/Documentation.docc/PresentingCredentials.md)
-- [Nearby transports and reader trust](Sources/WalletSDK/Documentation.docc/ProximityPresentation.md)
-- [Signing identities and recovery](Sources/WalletSDK/Documentation.docc/IdentityRecovery.md)
-- [Persistence and custom stores](docs/persistence.md)
-
-## Native iOS Consumer
-
-The native iOS consumer proof lives in the existing demo app:
-
-```text
-waltid-applications/waltid-wallet-demo-ios
-```
-
-The native demo imports `WalletSDK` directly from SwiftUI. The Compose Multiplatform demo
-renders its main UI through the generated Kotlin `sharedUI` framework. Its iOS credential-provider
-integration uses the Swift facade, with `WalletSDKShared` linked by both the app and its
-Identity Document Provider extension.
-
-## Interop Boundary
-
-`WalletSDK` is the intended public iOS API. It exposes Swift-owned models,
-errors, and the `Wallet` actor so app code does not need to import or handle
-generated Kotlin, Objective-C, or SKIE symbols directly.
-
-`WalletCore` is the local binary implementation dependency behind that facade.
-It is assembled from `waltid-openid4vc-wallet-mobile` with SKIE enabled for the
-KMP features the facade consumes: cancellable Swift `async` calls for Kotlin
-`suspend` functions, Flow-to-`AsyncSequence` support for wallet events, and
-Swift-friendly enum/sealed wrappers at the bridge boundary.
-
-The facade is currently kept as a separate SwiftPM source target instead of
-bundling the hand-written Swift wrappers into `WalletCore`. That keeps the
-public SDK module small for DocC, symbol graph checks, and host-side SwiftPM
-tests. SKIE Swift code bundling remains a viable future packaging option if the
-release shape should become a single binary framework that includes both the
-KMP core and the Swift facade.
-
-## Publishing Follow-up
-
-This package currently uses a local binary target path for the spike. A customer
-preview or release should switch the binary target to a URL plus checksum after
-the team chooses the private artifact host and release CI workflow.
-
-## Join the community
-
-* Connect and get the latest updates: [Discord](https://discord.gg/AW8AgqJthZ) | [Newsletter](https://walt.id/newsletter) | [YouTube](https://www.youtube.com/channel/UCXfOzrv3PIvmur_CmwwmdLA) | [LinkedIn](https://www.linkedin.com/company/walt-id/)
-* Get help, request features and report bugs: [GitHub Issues](https://github.com/walt-id/waltid-identity/issues)
-* Find more indepth documentation on our [docs site](https://docs.walt.id)
-
-## License
-
-Licensed under the [Apache License, Version 2.0](https://github.com/walt-id/waltid-identity/blob/main/LICENSE)
-
-<div align="center">
-<img src="../../../assets/walt-banner.png" alt="walt.id banner" />
-</div>
+[Apache License 2.0](../../../LICENSE)
