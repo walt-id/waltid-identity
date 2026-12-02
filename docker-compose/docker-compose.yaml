@@ -12,10 +12,13 @@ services:
       - .env
     environment:
       - KEYCLOAK_CLIENT_SECRET
+      - ISSUER2_BASE_URL
     extra_hosts:
       - "$SERVICE_HOST:host-gateway"
     volumes:
       - ./issuer-api2/config:/waltid-issuer-api2/config
+      - ../waltid-services/waltid-issuer-api2/config/trust:/waltid-issuer-api2/config/trust:ro
+      - ../waltid-services/waltid-issuer-api2/config/crl:/waltid-issuer-api2/config/crl:ro
 
   verifier-api2:
     image: ${IMAGE_PREFIX}waltid/verifier-api2:${VERSION_TAG:-latest}

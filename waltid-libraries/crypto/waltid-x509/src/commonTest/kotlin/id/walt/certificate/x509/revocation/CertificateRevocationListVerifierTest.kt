@@ -34,6 +34,20 @@ class CertificateRevocationListVerifierTest {
     }
 
     @Test
+    fun distributionVerifiesTheCrlEvenWhenItContainsRevokedCertificates() = runTest {
+        val issuer = certificate("EC256_CA")
+        val verified = verifier.verifyForIssuer(der("EC256_REVOKED"), issuer, at)
+        assertEquals(ByteString(byteArrayOf(1)), verified.number)
+        assertEquals(Instant.parse("2026-09-07T20:00:00Z"), verified.thisUpdate)
+        assertEquals(Instant.parse("2026-09-08T04:00:00Z"), verified.nextUpdate)
+        val corrupted = CrlTestFixtures.der("EC256_REVOKED").also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+        assertEquals(CrlFailure.INVALID_SIGNATURE,
+            assertFailsWith<CrlValidationException> { verifier.verifyForIssuer(ByteString(corrupted), issuer, at) }.reason)
+        assertEquals(CrlFailure.STALE,
+            assertFailsWith<CrlValidationException> { verifier.verifyForIssuer(der("EC256_GOOD"), issuer, verified.nextUpdate) }.reason)
+    }
+
+    @Test
     fun freshnessAcceptsThisUpdateButRejectsFutureAndExpiredLists() = runTest {
         val leaf = certificate("EC256_LEAF")
         val issuer = certificate("EC256_CA")

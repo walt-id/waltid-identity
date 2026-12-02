@@ -49,6 +49,9 @@ spec:
               drop:
                 - ALL
           volumeMounts:
+            - name: issuer2-crls
+              mountPath: /waltid-issuer-api2/config/crl
+              readOnly: true
             - name: issuer2-web-config
               mountPath: "/waltid-issuer-api2/config/_features.conf"
               subPath: "_features.conf"
@@ -67,6 +70,9 @@ spec:
             periodSeconds: 5
             failureThreshold: 12
       volumes:
+        - name: issuer2-crls
+          configMap:
+            name: issuer2-crls
         - name: issuer2-web-config
           configMap:
             name: issuer2-web-config

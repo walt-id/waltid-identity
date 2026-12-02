@@ -1,0 +1,91 @@
+package id.walt.issuer2.crl
+
+import id.walt.issuer2.service.crl.CrlDistributionService
+import id.walt.issuer2.testsupport.clearIssuer2TestEnvironment
+import id.walt.issuer2.testsupport.installIssuer2WithConfigFiles
+import id.walt.issuer2.web.installCrlDistribution
+import io.ktor.client.call.body
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.math.BigInteger
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+
+class CrlDistributionTest {
+    @TempDir lateinit var directory: Path
+
+    @Test
+    fun issuerModuleServesTheConfiguredPointAtStartup() = testApplication {
+        val ca = TestCrlAuthority(directory, Clock.System.now() - 1.seconds)
+        val crl = ca.crl(BigInteger.ONE)
+        Files.write(ca.source, crl)
+        try {
+            installIssuer2WithConfigFiles(configureServiceConfig = { it.copy(crlDistribution = ca.config(withFile = true)) })
+            val response = client.get("/crl/test.crl")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertContentEquals(crl, response.body<ByteArray>())
+        } finally {
+            clearIssuer2TestEnvironment()
+        }
+    }
+
+    @Test
+    fun memoryRouteRevalidatesAndExpiresTheLastVerifiedCopy() = testApplication {
+        val ca = TestCrlAuthority(directory)
+        val config = ca.config(withFile = true, interval = 1)
+        val service = CrlDistributionService(config, clock = ca.clock)
+        application { installCrlDistribution(config, service) }
+        val path = "/crl/test.crl"
+        assertEquals(HttpStatusCode.NotFound, client.get("/crl/unknown.crl").status)
+        assertEquals(HttpStatusCode.ServiceUnavailable, client.get(path).status)
+
+        val first = ca.crl(BigInteger.ONE)
+        Files.write(ca.source, first)
+        // Let the application-owned job discover the mounted file.
+        withContext(Dispatchers.IO) {
+            withTimeout(10.seconds) {
+                while (client.get(path).status != HttpStatusCode.OK) delay(50)
+            }
+        }
+        val response = client.get(path)
+        assertContentEquals(first, response.body<ByteArray>())
+        assertEquals("application/pkix-crl", response.headers[HttpHeaders.ContentType])
+        assertEquals("public, no-cache, must-revalidate", response.headers[HttpHeaders.CacheControl])
+        val etag = assertNotNull(response.headers[HttpHeaders.ETag])
+        for (condition in listOf(etag, "*", "\"old\", W/$etag")) {
+            assertEquals(HttpStatusCode.NotModified, client.get(path) { header(HttpHeaders.IfNoneMatch, condition) }.status)
+        }
+
+        for (bad in listOf(
+            ca.crl(BigInteger.ZERO), ca.crl(BigInteger.ONE, revoked = true),
+            ca.crl(BigInteger.TWO, thisUpdate = ca.start - 1.seconds), first.copyOf(20),
+        )) {
+            Files.write(ca.source, bad)
+            service.refresh()
+            assertContentEquals(first, client.get(path).body<ByteArray>())
+        }
+        val revoked = ca.crl(BigInteger.TWO, revoked = true)
+        Files.write(ca.source, revoked)
+        service.refresh()
+        assertContentEquals(revoked, client.get(path) { header(HttpHeaders.IfNoneMatch, etag) }.body<ByteArray>())
+        Files.delete(ca.source)
+        service.refresh()
+        assertContentEquals(revoked, client.get(path).body<ByteArray>())
+        ca.now = ca.end
+        assertEquals(HttpStatusCode.ServiceUnavailable, client.get(path) { header(HttpHeaders.IfNoneMatch, "*") }.status)
+    }
+}

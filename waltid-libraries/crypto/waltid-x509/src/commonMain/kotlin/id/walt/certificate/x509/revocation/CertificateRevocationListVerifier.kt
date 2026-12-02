@@ -26,6 +26,9 @@ sealed interface CrlCertificateStatus {
     data class Indeterminate(val reason: CrlFailure) : CrlCertificateStatus
 }
 
+/** Metadata from a complete, authenticated CRL. The number is a nonnegative big-endian DER INTEGER. */
+data class VerifiedCrl(val number: ByteString, val thisUpdate: Instant, val nextUpdate: Instant)
+
 /** Stable failure categories without provider errors or untrusted certificate text. */
 enum class CrlFailure {
     INVALID_DER, UNSUPPORTED_PROFILE, STALE, ISSUER_MISMATCH, INVALID_ISSUER, INVALID_SIGNATURE, UNAVAILABLE,
@@ -45,40 +48,36 @@ enum class CrlFailure {
 class CertificateRevocationListVerifier(
     private val cryptoRuntime: CryptoRuntime = X509CertificateUtil.services.cryptoRuntime,
 ) {
+    companion object {
+        const val MAX_DER_BYTES = 2_097_152
+    }
+
+    /** Verifies a current CRL against its trusted CA, independently of any one certificate's status. */
+    suspend fun verifyForIssuer(
+        crlDer: ByteString,
+        issuer: X509Certificate,
+        at: Instant = Clock.System.now(),
+    ): VerifiedCrl {
+        val crl = authenticate(crlDer, issuer, at)
+        return VerifiedCrl(crl.number, crl.thisUpdate, crl.nextUpdate)
+    }
+
     suspend fun verify(
         crlDer: ByteString,
         certificate: X509Certificate,
         issuer: X509Certificate,
         at: Instant = Clock.System.now(),
     ): CrlCertificateStatus = try {
-        val crl = parseCompleteCrl(crlDer)
-        requireCrl(crl.thisUpdate <= at && at < crl.nextUpdate, CrlFailure.STALE)
-        requireCrl(
-            crl.issuer == issuer.data.subjectDnRaw && certificate.data.issuerDnRaw == issuer.data.subjectDnRaw,
-            CrlFailure.ISSUER_MISMATCH,
-        )
-        requireCrl(
-            issuer.data.extensionBasicConstraints?.cA == true &&
-                KeyUsage.cRLSign in (issuer.data.extensionKeyUsage?.keyPurposeIdList ?: emptySet()) &&
-                at >= issuer.data.validity.notBefore && at <= issuer.data.validity.notAfter,
-            CrlFailure.INVALID_ISSUER,
-        )
-        val issuerKeyId = issuer.data.extensionSubjectKeyIdentifier?.keyIdentifier
-        requireCrl(issuerKeyId != null && crl.authorityKeyIdentifier == issuerKeyId, CrlFailure.ISSUER_MISMATCH)
+        val crl = authenticate(crlDer, issuer, at)
+        requireCrl(certificate.data.issuerDnRaw == issuer.data.subjectDnRaw, CrlFailure.ISSUER_MISMATCH)
         certificate.data.extensionAuthorityKeyIdentifier?.keyIdentifier?.let {
-            requireCrl(it == issuerKeyId, CrlFailure.ISSUER_MISMATCH)
+            requireCrl(it == crl.authorityKeyIdentifier, CrlFailure.ISSUER_MISMATCH)
         }
         requireCrl(
             X509CertificateUtil.services.signatureValidator.validateCertificateSignature(
                 cryptoRuntime, issuer.data.subjectPublicKeyInfo, certificate,
             ),
             CrlFailure.INVALID_ISSUER,
-        )
-        val key = issuer.restoreSubjectPublicKey(cryptoRuntime)
-        val verifier = key.capabilities.verifier ?: throw CrlValidationException(CrlFailure.UNAVAILABLE)
-        requireCrl(
-            verifier.verify(crl.tbs.toByteArray(), crl.signature.toByteArray(), crl.algorithm),
-            CrlFailure.INVALID_SIGNATURE,
         )
         val serial = normaliseSerial(certificate.data.serialNumberRaw.toByteArray())
         crl.revoked[serial]?.let { CrlCertificateStatus.Revoked(it.time, it.reason) }
@@ -95,9 +94,34 @@ class CertificateRevocationListVerifier(
     } catch (_: Exception) {
         CrlCertificateStatus.Indeterminate(CrlFailure.UNAVAILABLE)
     }
+
+    private suspend fun authenticate(crlDer: ByteString, issuer: X509Certificate, at: Instant): ParsedCrl {
+        val crl = parseCompleteCrl(crlDer)
+        requireCrl(crl.thisUpdate <= at && at < crl.nextUpdate, CrlFailure.STALE)
+        requireCrl(
+            crl.issuer == issuer.data.subjectDnRaw,
+            CrlFailure.ISSUER_MISMATCH,
+        )
+        requireCrl(
+            issuer.data.extensionBasicConstraints?.cA == true &&
+                KeyUsage.cRLSign in (issuer.data.extensionKeyUsage?.keyPurposeIdList ?: emptySet()) &&
+                at >= issuer.data.validity.notBefore && at <= issuer.data.validity.notAfter,
+            CrlFailure.INVALID_ISSUER,
+        )
+        val issuerKeyId = issuer.data.extensionSubjectKeyIdentifier?.keyIdentifier
+        requireCrl(issuerKeyId != null && crl.authorityKeyIdentifier == issuerKeyId, CrlFailure.ISSUER_MISMATCH)
+        val key = issuer.restoreSubjectPublicKey(cryptoRuntime)
+        val verifier = key.capabilities.verifier ?: throw CrlValidationException(CrlFailure.UNAVAILABLE)
+        requireCrl(
+            verifier.verify(crl.tbs.toByteArray(), crl.signature.toByteArray(), crl.algorithm),
+            CrlFailure.INVALID_SIGNATURE,
+        )
+        return crl
+    }
 }
 
-internal class CrlValidationException(val reason: CrlFailure) : Exception(reason.name)
+/** A CRL failed a structural, trust or freshness check. */
+class CrlValidationException internal constructor(val reason: CrlFailure) : IllegalArgumentException(reason.name)
 
 internal fun requireCrl(condition: Boolean, reason: CrlFailure = CrlFailure.INVALID_DER) {
     if (!condition) throw CrlValidationException(reason)
