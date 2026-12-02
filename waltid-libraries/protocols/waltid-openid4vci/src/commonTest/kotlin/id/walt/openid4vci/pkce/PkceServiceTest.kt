@@ -118,7 +118,7 @@ class PkceServiceTest {
 
     @Test
     fun tokenRejectsMissingDuplicateAndInvalidVerifiers() = runTest {
-        assertEquals(OAuthErrorCodes.INVALID_REQUEST,
+        assertEquals(OAuthErrorCodes.INVALID_GRANT,
             assertIs<PkceVerificationResult.Failure>(service.verifyTokenRequest(emptyMap(), binding)).error.error)
         for (values in listOf(emptyList(), listOf(verifier, ""), listOf("", verifier), listOf("", ""))) {
             assertEquals(OAuthErrorCodes.INVALID_REQUEST,

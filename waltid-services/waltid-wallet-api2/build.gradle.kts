@@ -57,6 +57,8 @@ dependencies {
     implementation(project(":waltid-libraries:crypto:waltid-crypto2"))
     implementation(project(":waltid-libraries:crypto:waltid-crypto2-migration-v1"))
     implementation(project(":waltid-libraries:crypto:waltid-jose"))
+    // clientIdTrust.trustRegistry
+    implementation(project(":waltid-libraries:credentials:waltid-trust-decision"))
 
     /* -- Tests -- */
     testImplementation(identityLibs.bundles.waltid.ktortesting)
@@ -74,6 +76,12 @@ dependencies {
 
 application {
     mainClass.set("id.walt.wallet2.MainKt")
+}
+
+tasks.processTestResources {
+    from(layout.projectDirectory.file("../../docker-compose/wallet-api2/config/wallet2-persistence.conf")) {
+        rename { "compose-wallet2-persistence.conf" }
+    }
 }
 
 buildConfig {

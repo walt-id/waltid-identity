@@ -60,7 +60,7 @@ internal object WalletComposeE2EHelper {
     }
 
     /** Uses the normal setup UI; the operator approves each native signing prompt. */
-    fun launchAndCreateScaIdentity(context: Context, device: UiDevice) {
+    fun launchAndCreateScaIdentity(context: Context, device: UiDevice, timedApproval: Boolean = false) {
         fun choose(text: String) {
             val deadline = SystemClock.uptimeMillis() + UI_ELEMENT_TIMEOUT
             while (SystemClock.uptimeMillis() < deadline) {
@@ -79,20 +79,44 @@ internal object WalletComposeE2EHelper {
             fail("SCA setup choice '$text' did not become available")
         }
         launch(context, signingProtectionMode = "required")
-        println("SCA_OPERATOR: approve wallet biometric opt-in, then key setup and issuance prompts")
+        if (!timedApproval) println("SCA_OPERATOR: approve wallet biometric opt-in, then key setup and issuance prompts")
         unlock(device, initializeSigningIdentity = false)
+        if (timedApproval) continueWithPinOnly(device)
         assertNotNull("Operator-assisted setup did not reach signing-key configuration: ${foregroundWindowSnapshot(device)}",
             waitForResource(device, "wallet.keySetupEdit.Storage", 180_000L))
         clickByTag(device, "wallet.keySetupEdit.Storage")
         choose("Hardware required")
         clickByTag(device, "wallet.keySetupContinue")
         clickByTag(device, "wallet.keySetupEdit.Approval")
-        choose("Current biometrics only")
+        choose(if (timedApproval) "Biometrics with timed approval" else "Current biometrics only")
         clickByTag(device, "wallet.keySetupContinue")
         println("SCA_OPERATOR: approve native key setup prompts")
         clickByTag(device, "wallet.keySetupContinue")
         assertNotNull("App key setup failed: ${foregroundWindowSnapshot(device)}",
             waitForResource(device, "wallet.scanButton", 180_000L))
+    }
+
+    private fun continueWithPinOnly(device: UiDevice) {
+        val optIn = By.pkg("com.android.systemui").text("Enable biometric unlock")
+        val continueWithPin = By.pkg(walletPackage).res("wallet.biometricSetupContinue").enabled(true)
+        val deadline = SystemClock.uptimeMillis() + UI_ELEMENT_TIMEOUT
+        var dismissed = false
+        while (SystemClock.uptimeMillis() < deadline) {
+            try {
+                if (!dismissed && device.hasObject(optIn)) {
+                    dismissed = device.pressBack()
+                }
+                val choice = device.findObject(continueWithPin)
+                if (choice != null) {
+                    (choice.clickableAncestorOrSelf() ?: choice).click()
+                    return
+                }
+            } catch (_: StaleObjectException) {
+                // Cancelling the optional prompt replaces the setup nodes.
+            }
+            Thread.sleep(200)
+        }
+        fail("The optional biometric unlock setup did not offer PIN-only access")
     }
 
     fun receiveThroughApp(device: UiDevice, offerUrl: String) {
@@ -258,6 +282,15 @@ internal object WalletComposeE2EHelper {
         }
     }
 
+    fun tapStoredCard(device: UiDevice, id: String) {
+        val frame = requireNotNull(device.findObject(By.res(id))).visibleBounds
+        val lowerEdge = device.findObjects(By.res(Pattern.compile("wallet\\.credentialCard\\..*")))
+            .filter { it.resourceName != id }.map { it.visibleBounds }
+            .filter { it.top > frame.top && Rect.intersects(it, frame) }.minOfOrNull { it.top } ?: frame.bottom
+        assertTrue("The selected card needs an exposed band", lowerEdge > frame.top)
+        device.click(frame.centerX(), (frame.top + lowerEdge) / 2)
+    }
+
     fun clickByTag(device: UiDevice, tag: String) {
         val initialNode = waitForVisibleResource(device, tag, CLICK_VISIBLE_TIMEOUT)
             ?: findResourceAfterScrolling(device, tag)
@@ -270,10 +303,7 @@ internal object WalletComposeE2EHelper {
             try {
                 // The sheet can replace its accessibility nodes after the first lookup.
                 // Reacquire the visible, enabled hit target instead of retaining a stale node.
-                val node = findVisibleResource(device, tag)
-                val target = node?.let { it.clickableAncestorOrSelf() ?: it }
-                if (node?.isEnabled == true && target?.isEnabled == true && target.isVisibleOn(device)) {
-                    target.click()
+                if (clickVisibleResource(device, tag)) {
                     device.waitForIdle()
                     return
                 }
@@ -283,6 +313,14 @@ internal object WalletComposeE2EHelper {
             Thread.sleep(200)
         }
         fail("$tag did not become visible and enabled.\n${visibleUiSnapshot(device)}")
+    }
+
+    fun clickVisibleResource(device: UiDevice, tag: String): Boolean {
+        val node = findVisibleResource(device, tag)?.takeIf { it.isEnabled } ?: return false
+        val target = node.clickableAncestorOrSelf() ?: node
+        if (!target.isEnabled || !target.isVisibleOn(device)) return false
+        target.click()
+        return true
     }
 
     fun setTextByTag(device: UiDevice, tag: String, value: String) {
@@ -430,7 +468,7 @@ internal object WalletComposeE2EHelper {
         device.findObjects(By.pkg(walletPackage).text(Pattern.compile(texts.joinToString("|") { Pattern.quote(it) })))
             .firstOrNull { it.isVisibleOn(device) }
 
-    private fun findVisibleResource(device: UiDevice, tag: String): UiObject2? =
+    fun findVisibleResource(device: UiDevice, tag: String): UiObject2? =
         device.findObjects(By.pkg(walletPackage).res(tag)).firstOrNull { it.isVisibleOn(device) }
 
     fun findResourceAfterScrolling(device: UiDevice, tag: String): UiObject2? {
@@ -457,13 +495,22 @@ internal object WalletComposeE2EHelper {
         device: UiDevice,
         tag: String,
         timeoutMs: Long = UI_ELEMENT_TIMEOUT,
+        onPoll: () -> Unit = {},
+    ): UiObject2? = waitForAnyResourceAfterScrolling(device, listOf(tag), timeoutMs, onPoll)
+
+    fun waitForAnyResourceAfterScrolling(
+        device: UiDevice,
+        tags: List<String>,
+        timeoutMs: Long = UI_ELEMENT_TIMEOUT,
+        onPoll: () -> Unit = {},
     ): UiObject2? {
         val deadline = System.currentTimeMillis() + timeoutMs
         var towardBottom = true
         var stepsInDirection = 0
         while (System.currentTimeMillis() < deadline) {
             try {
-                findVisibleResource(device, tag)?.let { return it }
+                onPoll()
+                tags.firstNotNullOfOrNull { findVisibleResource(device, it) }?.let { return it }
                 if (towardBottom) device.scrollDown() else device.scrollUp()
                 stepsInDirection++
                 if (stepsInDirection == 6) {
@@ -477,6 +524,9 @@ internal object WalletComposeE2EHelper {
         }
         return null
     }
+
+    fun readClaimTextsAfterScrolling(device: UiDevice, path: String, onPoll: () -> Unit): List<String> =
+        waitForResourceAfterScrolling(device, claimTag(path), onPoll = onPoll)?.visibleTexts().orEmpty()
 
     fun assertResourceVisibleAfterScrolling(
         device: UiDevice,
@@ -547,7 +597,8 @@ internal object WalletComposeE2EHelper {
             try { node.visibleBounds.let { node to it } } catch (_: StaleObjectException) { null }
         }.filter { (_, bounds) -> bounds.width() > 0 && bounds.height() > 0 }
             .maxByOrNull { (_, bounds) -> bounds.width().toLong() * bounds.height() }?.first ?: return false
-        val bounds = viewport.visibleBounds
+        val viewportBounds = viewport.visibleBounds
+        val bounds = Rect(viewportBounds)
         viewport.unobscuredReviewBounds()?.let { if (!bounds.intersect(it)) return false }
         fun visibleContent() = findObjects(By.pkg(walletPackage).text(Pattern.compile(".*"))).mapNotNull { node ->
             try {
@@ -558,7 +609,15 @@ internal object WalletComposeE2EHelper {
         val before = visibleContent()
         // A fast swipe can fling past a short fact row between observations. Scroll a
         // bounded part of the viewport and settle before inspecting its new content.
-        viewport.setGestureMarginPercentage(0.2f)
+        // UiAutomator applies margins to the original node, including the area behind the footer.
+        val horizontalMargin = (bounds.width() * 0.2f).toInt()
+        val verticalMargin = (bounds.height() * 0.2f).toInt()
+        viewport.setGestureMargins(
+            bounds.left - viewportBounds.left + horizontalMargin,
+            bounds.top - viewportBounds.top + verticalMargin,
+            viewportBounds.right - bounds.right + horizontalMargin,
+            viewportBounds.bottom - bounds.bottom + verticalMargin,
+        )
         viewport.scroll(if (towardBottom) Direction.DOWN else Direction.UP, 0.4f, maxOf(200, bounds.height() / 2))
         waitForIdle()
         // UiObject2.scroll reports false on this Compose/API 37 host even before the end.

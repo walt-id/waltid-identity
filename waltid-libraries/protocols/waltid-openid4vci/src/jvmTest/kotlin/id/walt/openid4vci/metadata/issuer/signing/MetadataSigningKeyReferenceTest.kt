@@ -1,5 +1,6 @@
 package id.walt.openid4vci.metadata.issuer.signing
 
+import id.walt.certificate.x509.extension.KeyUsageExtension.KeyUsage
 import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.crypto2.keys.Key
 import id.walt.openid4vci.metadata.issuer.signing.MetadataSigningMethod
@@ -68,8 +69,8 @@ class MetadataSigningKeyReferenceTest {
     }
 
     @Test
-    fun `configured certificates sign with a reference without any key export`() = runTest {
-        val fixture = MetadataCertificateFixture()
+    fun `referenced Type A access certificate signs metadata without key export`() = runTest {
+        val fixture = MetadataCertificateFixture(leafUsage = KeyUsage.nonRepudiation)
         val original = fixture.crypto2SigningKey()
         val remote = object : Key by original {
             override val capabilities = original.capabilities.copy(
@@ -101,6 +102,23 @@ class MetadataSigningKeyReferenceTest {
         }
         assertEquals(1, resolutions)
         assertEquals(references, certificateResolutions)
+    }
+
+    @Test
+    fun `referenced key agreement only certificate fails signer initialization`() = runTest {
+        val fixture = MetadataCertificateFixture(leafUsage = KeyUsage.keyAgreement)
+        val key = fixture.crypto2SigningKey()
+        val leaf = fixture.config().certificateChainPem.first()
+        val signingConfig = config(MetadataSigningMethod.KeyReference("key", listOf("leaf")))
+
+        val error = assertFailsWith<IllegalArgumentException> {
+            MetadataJwtSigner.dedicatedSigner(
+                signingConfig,
+                MetadataSigningKeyReferenceResolver { ResolvedMetadataSigningKey(key) },
+                MetadataSigningCertificateReferenceResolver { leaf },
+            )
+        }
+        assertTrue(error.message.orEmpty().contains("leaf certificate Key Usage"), error.message)
     }
 
     @Test
