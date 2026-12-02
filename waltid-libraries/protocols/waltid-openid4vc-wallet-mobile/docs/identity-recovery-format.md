@@ -1,9 +1,9 @@
 # Identity recovery format
 
-The mobile SDK reads and writes two versions of the identity recovery record. Version 1 requires
-the original holder DID in the `did` field. Version 2 uses `"did": null` for a key-only identity and
-requires an exported secret. Use a new version for incompatible changes to the inputs or encodings.
-Review the derivation and protection model independently before release.
+This is an internal, versioned portability format for recovering a signing identity. It is not BIP-32, SLIP-0010,
+a mnemonic format, an EUDI backup format or a FIPS-approved key-generation scheme. Changing the
+following inputs or encodings requires a new version; this implementation accepts version 1 only. Independent review
+of the derivation and protection model is required before release.
 
 ## Envelope supplied by the provider
 
@@ -83,7 +83,7 @@ This seed is public test material and must never protect a real wallet:
 | Input/output | Value |
 | --- | --- |
 | Seed bytes | `00 01 02 ... 1e 1f` |
-| Domain | `wal-749-vector-1` |
+| Domain | UTF-8 test label from [the derivation test](../src/commonTest/kotlin/id/walt/wallet2/mobile/identity/LegacyRecoveryDerivationTest.kt) |
 | Index / accepted attempt | `0` / `0` |
 | JWK `d` | `uqDwic1tOTnxFp6amne7WMZU8-6SqRMQbn95fClcK3g` |
 | JWK `x` | `Wy87Jza-MAxBSOvUNi73uIaWmnTDrZ5wSTf_PqIaNYc` |

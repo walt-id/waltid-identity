@@ -61,9 +61,10 @@ public struct AuthorizationCodeOffer: Sendable {
     public let authorizationServer: String
 
     /// Accepts the offer and prepares a browser request and its durable callback reference.
+    /// Save its authorization ID with the wallet ID before launching the browser.
     /// - Parameters:
     ///   - registration: Client identifier and exact redirect registered at the selected server.
-    ///   - credentials: Credential configurations and holder bindings accepted by the holder.
+    ///   - credentials: Offered configurations and holder bindings accepted by the holder, or nil for the default selection.
     public func beginAuthorization(using registration: IssuanceClientRegistration,
                                    credentials: [IssuanceCredentialSelection]? = nil) async throws -> PendingIssuanceAuthorization {
         try await wallet.beginAuthorization(id, registration: registration, credentials: credentials)
@@ -85,8 +86,9 @@ public struct PreAuthorizedOffer: Sendable {
     /// Accepts the offer after the holder reviews the credentials and supplies any requested inputs.
     /// - Parameters:
     ///   - transactionCode: Holder-entered code for an offer with a transaction-code prompt.
-    ///   - credentials: Credential configurations and holder bindings accepted by the holder.
+    ///   - credentials: Offered configurations and holder bindings accepted by the holder, or nil for the default selection.
     ///   - clientID: Registered client identifier when identification is required.
+    /// - Returns: The issuance outcome, including stored IDs and deferred targets even on partial failure.
     public func accept(transactionCode: String? = nil, credentials: [IssuanceCredentialSelection]? = nil,
                        clientID: String? = nil) async throws -> IssuanceOutcome {
         try await wallet.accept(id, transactionCode: transactionCode, credentials: credentials, clientID: clientID)

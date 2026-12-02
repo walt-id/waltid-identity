@@ -29,7 +29,7 @@ commonMain.dependencies {
 ```
 
 Wallet applications normally integrate through the
-[Mobile Wallet SDK](../../protocols/waltid-openid4vc-wallet-mobile/README.md#in-person-proximity-presentation),
+[Mobile Wallet SDK](../../protocols/waltid-openid4vc-wallet-mobile/docs/proximity.md),
 which supplies stored credentials, protected keys, capabilities and the public
 `ProximitySession` API. Its guide includes exhaustive state handling, Reader CA
 configuration, credential selection and approval. Native iOS applications use
@@ -121,4 +121,4 @@ From the Identity repository root, run the focused engine suite with:
 
 - [mdoc data model and issuance](../waltid-mdoc-credentials2/README.md)
 - [Android and iOS transport adapters](../waltid-mdoc-proximity-mobile/README.md)
-- [Mobile Wallet SDK session and consent API](../../protocols/waltid-openid4vc-wallet-mobile/README.md#in-person-proximity-presentation)
+- [Mobile Wallet SDK session and consent API](../../protocols/waltid-openid4vc-wallet-mobile/docs/proximity.md)
