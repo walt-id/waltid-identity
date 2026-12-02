@@ -22,14 +22,26 @@ object MsoDataMapping {
         policy: MdocValidityPolicy = MdocValidityPolicy(),
         evaluate: suspend (String) -> JsonElement,
     ): ResolvedMsoValidity {
+        return resolve(msoData, signed, fallbackValidUntil, policy, signerNotAfter = null, evaluate)
+    }
+
+    suspend fun resolve(
+        msoData: MsoData?,
+        signed: Instant,
+        fallbackValidUntil: Instant?,
+        policy: MdocValidityPolicy,
+        signerNotAfter: Instant?,
+        evaluate: suspend (String) -> JsonElement,
+    ): ResolvedMsoValidity {
         msoData?.requireNonBlankFields()
         return MsoValidityResolver.resolve(
             signed = signed,
             validFrom = resolveInstant(msoData?.validFrom, "validFrom", evaluate, policy.roundTimestampFunctions, signed),
-            explicitValidUntil = resolveInstant(msoData?.validUntil, "validUntil", evaluate, policy.roundTimestampFunctions),
+            explicitValidUntil = resolveInstant(msoData?.validUntil, "validUntil", evaluate, policy.roundTimestampFunctions, signerNotAfter = signerNotAfter),
             expectedUpdate = resolveInstant(msoData?.expectedUpdate, "expectedUpdate", evaluate, policy.roundTimestampFunctions),
             fallbackValidUntil = fallbackValidUntil,
             requireExpectedUpdateWithinWindow = policy.requireExpectedUpdateWithinWindow,
+            signerNotAfter = signerNotAfter,
         )
     }
 
@@ -39,6 +51,7 @@ object MsoDataMapping {
         evaluate: suspend (String) -> JsonElement,
         roundTimestampFunctions: Boolean,
         signed: Instant? = null,
+        signerNotAfter: Instant? = null,
     ): Instant? {
         if (raw.isNullOrBlank()) return null
         val primitive = JsonPrimitive(raw)
@@ -53,6 +66,7 @@ object MsoDataMapping {
             throw IllegalArgumentException("Invalid msoData.$fieldName data function: ${e.message}", e)
         }
         val timestamp = parseInstant(resolved, fieldName)
+        if (signerNotAfter != null) requireMdocValidUntilWithinSignerValidity(timestamp, signerNotAfter)
         if (!roundTimestampFunctions || !isTemplate) return timestamp
         val function = MappingExpressionEvaluator.functionName(raw)
         if (function !in timestampFunctions) return timestamp

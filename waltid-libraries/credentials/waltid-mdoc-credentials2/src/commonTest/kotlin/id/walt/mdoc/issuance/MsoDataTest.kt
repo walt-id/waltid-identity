@@ -1,11 +1,15 @@
 package id.walt.mdoc.issuance
 
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 class MsoDataTest {
     private val json = Json { explicitNulls = true }
@@ -72,5 +76,22 @@ class MsoDataTest {
         val profile = MsoData(validUntil = "<timestamp-in:30d>")
         val merged = profile.merge(MsoData(expectedUpdate = "<timestamp-in:10d>"))
         assertEquals("<timestamp-in:30d>", merged.validUntil)
+    }
+
+    @Test
+    fun `an expiry beyond the signer boundary is rejected before rounding or truncation`() = runTest {
+        val signed = Instant.parse("2026-09-01T12:00:00Z")
+        val end = Instant.parse("2026-09-03T15:00:00Z")
+        val later = Instant.fromEpochSeconds(end.epochSeconds, 1)
+        val policy = MdocValidityPolicy(roundTimestampFunctions = true)
+        val expressionError = assertFailsWith<IllegalArgumentException> {
+            MsoDataMapping.resolve(MsoData(validUntil = "<timestamp-in:2d>"), signed, end, policy, end) {
+                JsonPrimitive(later.toString())
+            }
+        }
+        val fallbackError = assertFailsWith<IllegalArgumentException> {
+            MsoDataMapping.resolve(MsoData(), signed, later, policy, end) { error("No expression to evaluate") }
+        }
+        for (error in listOf(expressionError, fallbackError)) assertTrue("notAfter" in error.message.orEmpty())
     }
 }

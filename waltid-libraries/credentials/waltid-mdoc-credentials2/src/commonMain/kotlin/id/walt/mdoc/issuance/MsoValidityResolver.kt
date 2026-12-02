@@ -25,13 +25,29 @@ object MsoValidityResolver {
         expectedUpdate: Instant? = null,
         fallbackValidUntil: Instant? = null,
         requireExpectedUpdateWithinWindow: Boolean = false,
+    ): ResolvedMsoValidity = resolve(
+        signed, validFrom, explicitValidUntil, expectedUpdate, fallbackValidUntil, requireExpectedUpdateWithinWindow, null,
+    )
+
+    fun resolve(
+        signed: Instant,
+        validFrom: Instant?,
+        explicitValidUntil: Instant?,
+        expectedUpdate: Instant?,
+        fallbackValidUntil: Instant?,
+        requireExpectedUpdateWithinWindow: Boolean,
+        signerNotAfter: Instant?,
     ): ResolvedMsoValidity {
         val signedTDate = truncateMdocTDate(signed)
         val from = validFrom?.let(::truncateMdocTDate)
-        val (validUntil, validUntilSource) = when {
-            explicitValidUntil != null -> truncateMdocTDate(explicitValidUntil) to MsoValidUntilSource.EXPLICIT
-            fallbackValidUntil != null -> truncateMdocTDate(fallbackValidUntil) to MsoValidUntilSource.FALLBACK
-            else -> null to MsoValidUntilSource.DEFAULT
+        val validUntilSource = when {
+            explicitValidUntil != null -> MsoValidUntilSource.EXPLICIT
+            fallbackValidUntil != null -> MsoValidUntilSource.FALLBACK
+            else -> MsoValidUntilSource.DEFAULT
+        }
+        val validUntil = (explicitValidUntil ?: fallbackValidUntil)?.let {
+            requireMdocValidUntilWithinSignerValidity(it, signerNotAfter)
+            truncateMdocTDate(it)
         }
         val update = expectedUpdate?.let(::truncateMdocTDate)
         val windowStart = from ?: signedTDate

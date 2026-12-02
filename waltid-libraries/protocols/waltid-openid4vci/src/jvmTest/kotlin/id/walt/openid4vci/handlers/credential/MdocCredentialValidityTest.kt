@@ -86,14 +86,16 @@ class MdocCredentialValidityTest {
     }
 
     @Test
-    fun `accepts signed at the leaf certificate boundaries and rejects signing outside them`() = runTest {
+    fun `only issues during the leaf certificate window while an MSO can still be valid`() = runTest {
         val notBefore = "2026-09-08T12:00:00Z"
         val notAfter = "2026-09-09T05:00:00Z"
         val fixture = fixture(notBefore, notAfter)
         assertEquals(Instant.parse(notBefore), fixture.issue(notBefore).signed)
-        assertEquals(Instant.parse("2026-09-09T00:00:00Z"), fixture.issue(notAfter).signed)
 
         for (roundValidity in listOf(true, false)) {
+            val nearExpiry = fixture.issueCredential(now = "2026-09-09T04:59:59Z", roundValidityToTwelveHours = roundValidity)
+            assertEquals(Instant.parse(notAfter), nearExpiry.decodeMobileSecurityObject().validityInfo.validUntil)
+            assertFailsWith<IllegalArgumentException> { fixture.issueResult(now = notAfter, roundValidityToTwelveHours = roundValidity) }
             val tooEarly = assertFailsWith<IllegalArgumentException> {
                 fixture.issueResult(now = "2026-09-08T11:59:59Z", roundValidityToTwelveHours = roundValidity)
             }

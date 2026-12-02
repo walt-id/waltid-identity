@@ -253,7 +253,8 @@ class MdocCredentialHandler(
             roundTimestampFunctions = roundValidityToTwelveHours,
             requireExpectedUpdateWithinWindow = requireExpectedUpdateWithinWindow,
         )
-        val signingValidity = policy.signingValidity(issuedAt, certificates.first().data.validity)
+        val signerValidity = certificates.first().data.validity
+        val signingValidity = policy.signingValidity(issuedAt, signerValidity)
         val signedAt = signingValidity.signed
         val defaultValidUntil = signingValidity.validUntil
         val msoData = issuanceBatch.inputs.first().msoData
@@ -266,6 +267,7 @@ class MdocCredentialHandler(
                 signed = signedAt,
                 fallbackValidUntil = validUntil ?: defaultValidUntil,
                 policy = policy,
+                signerNotAfter = signerValidity.notAfter,
             ) { issuanceMappingEvaluator(InstantClock(issuedAt))(it) }
         } else {
             MsoValidityResolver.resolve(
@@ -274,6 +276,7 @@ class MdocCredentialHandler(
                 explicitValidUntil = validUntil,
                 expectedUpdate = expectedUpdate,
                 fallbackValidUntil = defaultValidUntil,
+                signerNotAfter = signerValidity.notAfter,
                 requireExpectedUpdateWithinWindow = requireExpectedUpdateWithinWindow,
             )
         }
