@@ -172,6 +172,7 @@ class DeferredAttestationStatusWebhookTest {
                     DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to session.expiresAt)), session.expiresAt,
                     pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
                     dpopBinding = DPoPBinding.Unbound,
+                    issuedAt = Clock.System.now(),
                 ))
             }
             val tokenParameters = Parameters.build {

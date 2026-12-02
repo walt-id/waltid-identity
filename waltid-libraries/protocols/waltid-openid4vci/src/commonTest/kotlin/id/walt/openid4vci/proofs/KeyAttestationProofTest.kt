@@ -1,7 +1,6 @@
 package id.walt.openid4vci.proofs
 
 
-import id.walt.cose.CoseCertificate
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toCoseKey
 import id.walt.crypto.utils.Base64Utils.base64UrlDecode
@@ -686,7 +685,7 @@ class KeyAttestationProofTest {
             val credential = MdocCredentialSigner.generateMdocCredential(
                 credentialData = buildJsonObject { put("example", buildJsonObject { put("name", "Alice") }) },
                 issuerKey = issuerKey, signatureAlgorithm = -7,
-                issuerCertificate = listOf(CoseCertificate(byteArrayOf(1, 2, 3))),
+                issuerCertificate = emptyList(),
                 docType = "example", verifiedBinding = binding,
             )
             val mso = coseCompliantCbor.decodeFromByteArray<IssuerSigned>(credential.base64UrlDecode()).decodeMobileSecurityObject()

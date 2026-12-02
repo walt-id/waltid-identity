@@ -16,6 +16,8 @@ interface AuthorizationCodeRecord {
     val grantedScopes: Set<String>
     val grantedAudience: Set<String>
     val session: Session
+    /** Absent on older records whose age cannot be verified. */
+    val issuedAt: Instant? get() = null
     val expiresAt: Instant
     /** Null identifies an older code whose original PKCE state is unknown and must be rejected. */
     val pkceBinding: PkceBinding?
@@ -34,4 +36,5 @@ data class DefaultAuthorizationCodeRecord(
     override val expiresAt: Instant,
     override val pkceBinding: PkceBinding? = null,
     override val dpopBinding: DPoPBinding? = null,
+    override val issuedAt: Instant? = null,
 ) : AuthorizationCodeRecord

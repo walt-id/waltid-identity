@@ -1,5 +1,6 @@
 package id.walt.openid4vci.handlers.granttypes.authorizationcode
 
+import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.clientauth.attestation.withClientAuthentication
 import id.walt.openid4vci.clientauth.attestation.clientAuthenticationClaims
 import id.walt.openid4vci.DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS
@@ -45,6 +46,7 @@ class AuthorizationCodeTokenEndpoint(
     private val refreshTokenIssuer: RefreshTokenIssuer,
     private val refreshTokenLifetimeSeconds: Long = DEFAULT_REFRESH_TOKEN_LIFETIME_SECONDS,
     private val pkceService: PkceService = PkceService(),
+    private val codeConfig: AuthorizationCodeConfig = AuthorizationCodeConfig(),
 ) : TokenEndpointHandler {
 
     override fun canHandleTokenEndpointRequest(request: AccessTokenRequest): Boolean =
@@ -85,6 +87,13 @@ class AuthorizationCodeTokenEndpoint(
             unresolvedRequest,
             OAuthError(OAuthErrorCodes.INVALID_GRANT, "Authorization code is invalid or has already been used"),
         )
+
+        if (!codeConfig.isWithinLifetime(record)) {
+            return AccessTokenResponseResult.Failure(
+                unresolvedRequest,
+                OAuthError(OAuthErrorCodes.INVALID_GRANT, "Authorization code has expired or its issuance time cannot be verified"),
+            )
+        }
 
         val resolvedRequest = unresolvedRequest.withSession(record.session.copy())
 

@@ -295,23 +295,21 @@ when (val result = tokenRequestResult) {
 
 ### Custom Repositories
 
-Implement your own storage backends:
+Persist the entire authorization-code record, including `issuedAt`, `expiresAt`, and the
+PKCE binding. Implement `AuthorizationCodeRepository.consume(code)` as an atomic removal that
+returns the record once. The token handler checks expiry even if the store still has the record.
+
+Authorization codes default to 300 seconds. To configure a custom lifetime per issuer,
+supply the lifetime in seconds when building the provider.
 
 ```kotlin
-class DatabaseAuthorizationCodeRepository : AuthorizationCodeRepository {
-    override suspend fun store(code: String, session: Session, expiresAt: Instant) {
-        // Store in database
-    }
-    
-    override suspend fun retrieve(code: String): Session? {
-        // Retrieve from database
-    }
-    
-    override suspend fun remove(code: String) {
-        // Remove from database
-    }
-}
+authorizationCodeConfig = AuthorizationCodeConfig { currentIssuer.authorizationCodeLifetimeSeconds }
 ```
+
+The provider accepts 1 to 600 seconds. HAIP and FAPI 2.0 deployments must use 60 seconds or less.
+The provider requires fresh authorization for stored codes missing
+`issuedAt`. An outstanding code expires at the earlier of its stored expiry and its
+issuance time plus the currently configured lifetime.
 
 ### Custom Token Issuer
 

@@ -84,6 +84,7 @@ class ConfiguredAuthorizationCodeRepositoryTest {
     private fun testRecord() = DefaultAuthorizationCodeRecord(
         pkceBinding = PkceBinding.NotUsed,
         dpopBinding = DPoPBinding.Unbound,
+        issuedAt = kotlin.time.Clock.System.now(),
         code = "auth-code-${Clock.System.now().toEpochMilliseconds()}",
         clientId = "wallet-client",
         redirectUri = "https://wallet.example/callback",

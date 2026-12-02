@@ -591,11 +591,8 @@ class DefaultOAuth2Provider(
 
             val result = try {
                 handler.handleTokenEndpointRequest(request, options)
-            } catch (error: InvalidTokenCredentialAuthorization) {
-                return AccessTokenResponseResult.Failure(
-                    error.request,
-                    OAuthError(OAuthErrorCodes.INVALID_REQUEST, error.message)
-                )
+            } catch (failure: InvalidTokenCredentialAuthorization) {
+                return AccessTokenResponseResult.Failure(failure.request, failure.error)
             }
             return when (result) {
                 is AccessTokenResponseResult.Success -> result.copy(
