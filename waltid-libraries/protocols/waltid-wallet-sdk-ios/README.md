@@ -1,4 +1,22 @@
-# Swift WalletSDK
+<div align="center">
+<h1>walt.id OpenID4VC Wallet Swift Facade</h1>
+ <span>by </span><a href="https://walt.id">walt.id</a>
+ <p>Swift facade for the walt.id mobile wallet SDK.</p>
+
+<a href="https://walt.id/community">
+<img src="https://img.shields.io/badge/Join-The Community-blue.svg?style=flat" alt="Join community!" />
+</a>
+<a href="https://www.linkedin.com/company/walt-id/">
+<img src="https://img.shields.io/badge/-LinkedIn-0072b1?style=flat&logo=linkedin" alt="Follow walt_id" />
+</a>
+
+  <h2>Status</h2>
+  <p align="center">
+    <img src="https://img.shields.io/badge/🟢%20Actively%20Maintained-success?style=for-the-badge&logo=check-circle" alt="Status: Actively Maintained" />
+    <br/>
+    <em>This project is being actively maintained by the development team at walt.id.<br />Regular updates, bug fixes, and new features are being added.</em>
+  </p>
+</div>
 
 Use `import WalletSDK` in a native iOS app to receive and present credentials. The package wraps the Kotlin core in a Swift actor and exposes Swift models and async operations.
 
