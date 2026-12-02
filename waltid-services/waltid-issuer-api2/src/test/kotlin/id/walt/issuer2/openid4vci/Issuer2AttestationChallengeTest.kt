@@ -98,9 +98,9 @@ class Issuer2AttestationChallengeTest {
         val verifier = id.walt.issuer2.controller.openapi.OpenId4VciRoutesDocs.PKCE_VERIFIER_EXAMPLE
         val cases = listOf(
             listOf(verifier) to null,
-            null to "invalid_request",
+            null to "invalid_grant",
             listOf(verifier, "") to "invalid_request",
-            listOf("") to "invalid_request",
+            listOf("") to "invalid_grant",
             listOf("", "") to "invalid_request",
             listOf("x".repeat(43)) to "invalid_grant",
             listOf("é".repeat(43)) to "invalid_grant",
