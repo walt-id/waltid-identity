@@ -13,7 +13,9 @@ const offer = "openid-credential-offer://?credential_offer_uri=https%3A%2F%2Fiss
 
 test("desktop offers a QR for native wallets and the existing walt.id web handoff", () => {
   assert.equal(walletLaunchHref("d-you", desktop, "verify", vp, web), undefined);
-  assert.equal(new URL(walletLaunchHref("walt-id", desktop, "verify", vp, web)!).searchParams.get("link"), vp);
+  const webLink = new URL(walletLaunchHref("walt-id", desktop, "issue", offer, web, 3)!);
+  assert.equal(webLink.searchParams.get("link"), offer);
+  assert.equal(webLink.searchParams.get("copies"), "3");
   assert.equal(isMobileWalletDevice({ ...desktop, maxTouchPoints: 5 }), true);
   assert.equal(isMobileWalletDevice({ userAgent: "Windows NT", maxTouchPoints: 5 }), false);
 });
