@@ -38,8 +38,6 @@ dependencies {
     implementation(identityLibs.ktor.serialization.kotlinx.json)
     implementation(identityLibs.kotlinx.coroutines.core)
     implementation(identityLibs.kotlinx.datetime)
-    implementation(identityLibs.jsonpathkt)
-    implementation(identityLibs.jaywayjsonpath)
 
     implementation(identityLibs.hoplite.core)
     implementation(identityLibs.hoplite.hocon)
