@@ -77,6 +77,24 @@ public struct IssuanceFailure: Equatable, Sendable {
 }
 
 /// Immediate, deferred, cancelled, or failed result of one issuance transition.
+///
+/// Inspect every target, including progress returned with a failure.
+///
+/// ```swift
+/// switch result {
+/// case let .stored(_, ids):
+///     showStoredCredentials(ids)
+/// case let .deferred(_, storedIDs, pending):
+///     showStoredCredentials(storedIDs)
+///     showDeferredCredentials(pending)
+/// case let .failed(_, failure, storedIDs, pending):
+///     showStoredCredentials(storedIDs)
+///     showDeferredCredentials(pending)
+///     showIssuanceError(failure)
+/// case .cancelled:
+///     dismissIssuance()
+/// }
+/// ```
 public enum IssuanceOutcome: Equatable, Sendable {
     /// All returned credentials were stored successfully.
     case stored(sessionID: String, credentialIDs: [String])
