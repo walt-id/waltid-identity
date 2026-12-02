@@ -27,8 +27,8 @@ export default defineEventHandler(async (event) => {
 
   const portalSameDevice = prepared.portalSameDevice === true;
   delete prepared.portalSameDevice;
-  const bindReturn = portalSameDevice && wallet.materialId &&
-    (prepared.flow_type === "cross_device" || prepared.flow_type === "same_device")
+  const walletReturn = portalSameDevice && wallet.id !== "walt-id" &&
+    prepared.flow_type === "cross_device"
     ? prepareWalletReturn(event, prepared)
     : undefined;
   const forwarded = wallet.materialId
@@ -44,12 +44,12 @@ export default defineEventHandler(async (event) => {
       data: redactVerifierSecrets(result.body),
     });
   }
-  if (bindReturn) {
+  if (walletReturn) {
     const id = isRecord(result.body) && (result.body.sessionId ?? result.body.id);
-    if (typeof id !== "string" || !id) {
-      throw createError({ statusCode: 502, statusMessage: "Verifier did not return a session ID" });
+    if (id !== walletReturn.sessionId) {
+      throw createError({ statusCode: 502, statusMessage: "Verifier returned an unexpected session ID" });
     }
-    bindReturn(id);
+    walletReturn.setBinding();
   }
   return redactVerifierSecrets(result.body);
 });

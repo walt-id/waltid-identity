@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -17,12 +18,17 @@ test("Portal2 verification proxy", { timeout: 30_000 }, async (t) => {
   const clientId = "x509_san_dns:verifier.example";
   let upstreamStatus = 200;
   let verificationStatus = "SUCCESSFUL";
+  const sessions = new Map();
+  let resultLookups = 0;
   const upstream = createServer(async (req, res) => {
-    if (req.method === "GET" && req.url === "/verification-session/synthetic-payment/info") {
+    const id = req.url.match(/^\/verification-session\/([^/]+)\/info$/)?.[1];
+    if (req.method === "GET" && id) {
+      resultLookups += 1;
+      const setup = sessions.get(id);
       const valid = verificationStatus !== "SUCCESSFUL" || req.headers["x-response-code"] === "wallet-code";
-      res.writeHead(valid ? 200 : 400, { "content-type": "application/json" });
+      res.writeHead(!setup ? 404 : valid ? 200 : 400, { "content-type": "application/json" });
       res.end(JSON.stringify({
-        id: "synthetic-payment", setup: { flow_type: "same_device" }, status: verificationStatus,
+        id, setup, status: verificationStatus,
         presented_credentials: { pid: ["synthetic PID"] },
       }));
       return;
@@ -30,10 +36,13 @@ test("Portal2 verification proxy", { timeout: 30_000 }, async (t) => {
     let body = "";
     for await (const chunk of req) body += chunk;
     captured.push(body);
+    const setup = JSON.parse(body);
+    const sessionId = setup.core_flow?.sessionId ?? "synthetic-payment";
+    sessions.set(sessionId, setup);
     res.writeHead(upstreamStatus, { "content-type": "application/json" });
     res.end(JSON.stringify({
-      sessionId: "synthetic-payment",
-      key: JSON.parse(body).core_flow?.key,
+      sessionId,
+      key: setup.core_flow?.key,
     }));
   });
   await new Promise(resolve => upstream.listen(0, "127.0.0.1", resolve));
@@ -81,11 +90,11 @@ test("Portal2 verification proxy", { timeout: 30_000 }, async (t) => {
     });
   }
 
-  function post(body) {
+  function post(body, headers = {}) {
     return requestPortal({
       path: "/api/verification-session/create",
       method: "POST",
-      headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) },
+      headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body), ...headers },
     }, body);
   }
 
@@ -110,36 +119,84 @@ test("Portal2 verification proxy", { timeout: 30_000 }, async (t) => {
     assert.doesNotMatch(page.body, /verifierKeyJwk|key-canary/);
   });
 
-  await t.test("binds mobile redirects to the initiating browser and checks the verifier result", async () => {
+  await t.test("binds mobile redirects to the initiating transaction and checks the verifier result", async () => {
+    const origin = "https://portal.example";
+    const httpsHeaders = { host: "portal.example", "x-forwarded-proto": "https", origin };
     const body = JSON.stringify({
       walletId: "eudi-reference-wallet", portalSameDevice: true,
       flow_type: "cross_device", core_flow: { dcql_query: { credentials: [] } },
     });
-    const created = await post(body);
+
+    const rejected = await post(body, { ...httpsHeaders, origin: "https://another.example" });
+    assert.equal(rejected.status, 403);
+    const created = await post(body, httpsHeaders);
     assert.equal(created.status, 200);
     const forwarded = JSON.parse(captured.at(-1));
+    const sessionId = JSON.parse(created.body).sessionId;
     assert.equal(forwarded.flow_type, "same_device");
+    assert.equal(forwarded.core_flow.sessionId, sessionId);
     assert.equal(forwarded.core_flow.signed_request, true);
     assert.equal(forwarded.portalSameDevice, undefined);
+
     const callback = new URL(forwarded.redirects.success_redirect_uri);
-    assert.equal(callback.hostname, "localhost");
+    assert.equal(callback.origin, origin);
     assert.equal(forwarded.redirects.error_redirect_uri, callback.href);
-    assert.match(callback.pathname, /^\/wallet-return\/[a-f0-9-]{36}$/);
-    const path = callback.pathname.replace("/wallet-return/", "/api/verification-session/return/");
+    assert.match(callback.pathname, /^\/wallet-return\/[a-f0-9]{64}$/);
+    const state = callback.pathname.split("/").at(-1);
+    const pathFor = state => "/api/verification-session/return/" + state;
     const cookie = created.headers["set-cookie"][0];
-    assert.ok(cookie.includes("Path=" + path));
-    assert.match(cookie, /HttpOnly/);
-    const complete = headers => requestPortal({ path, method: "POST", headers });
-    assert.equal((await complete({ "x-response-code": "wallet-code" })).status, 400);
-    const headers = { cookie: cookie.split(";")[0] };
+    assert.match(cookie, /^__Host-portal2-verification-/);
+    for (const flag of ["Path=/", "HttpOnly", "Secure", "SameSite=Strict"]) assert.ok(cookie.includes(flag));
+
+    const complete = (headers, path = pathFor(state)) => requestPortal({
+      path, method: "POST", headers: { ...httpsHeaders, ...headers },
+    });
+    const [cookiePair] = cookie.split(";");
+    const code = { "x-response-code": "wallet-code" };
+    assert.equal((await complete(code)).status, 400);
+    assert.equal((await complete({ ...code, cookie: cookiePair.replace(sessionId, "replacement-session") })).status, 400);
+    assert.equal((await complete({ ...code, cookie: cookiePair, origin: "https://another.example" })).status, 403);
+    assert.equal(resultLookups, 0);
+
+    // A value and hash made by a different caller cannot replace the redirect persisted by Verifier2.
+    const [name, value] = cookiePair.split("=");
+    const checkBinding = async (binding, upstreamCalled) => {
+      const alternateState = createHash("sha256").update(binding).digest("hex");
+      const before = resultLookups;
+      const response = await complete({
+        ...code, cookie: name.replace(state, alternateState) + "=" + binding,
+      }, pathFor(alternateState));
+      assert.equal(response.status, 400);
+      assert.equal(resultLookups - before, Number(upstreamCalled));
+    };
+    await checkBinding(value.replace(/\.[^.]+$/, "." + "b".repeat(43)), true);
+    await checkBinding(value.replace(/\.\d+\./, "." + (Date.now() - 1000) + "."), false);
+
+    const headers = { cookie: cookiePair };
     assert.equal((await complete(headers)).status, 400);
     assert.equal((await complete({ ...headers, "x-response-code": "wrong" })).status, 400);
-    const success = await complete({ ...headers, "x-response-code": "wallet-code" });
-    assert.equal(success.headers["cache-control"], "no-store");
-    assert.deepEqual(JSON.parse(success.body), { status: "SUCCESSFUL", credentials: { pid: ["synthetic PID"] } });
     verificationStatus = "FAILED";
     const failed = await complete(headers);
     assert.deepEqual(JSON.parse(failed.body), { status: "FAILED" });
+    verificationStatus = "SUCCESSFUL";
+    const success = await complete({ ...headers, ...code });
+    assert.equal(success.headers["cache-control"], "no-store");
+    assert.match(success.headers["set-cookie"][0], /Max-Age=0/);
+    assert.deepEqual(JSON.parse(success.body), { status: "SUCCESSFUL", credentials: { pid: ["synthetic PID"] } });
+  });
+
+  await t.test("keeps explicit Advanced redirects and Digital Credentials API payloads", async () => {
+    const redirects = { success_redirect_uri: "https://caller.example/return" };
+    for (const flow_type of ["same_device", "dc_api_openid4vp"]) {
+      const result = await post(JSON.stringify({
+        walletId: "eudi-reference-wallet", portalSameDevice: true, flow_type, redirects,
+      }));
+      assert.equal(result.status, 200);
+      assert.equal(result.headers["set-cookie"], undefined);
+      const forwarded = JSON.parse(captured.at(-1));
+      assert.equal(forwarded.flow_type, flow_type);
+      assert.deepEqual(forwarded.redirects, redirects);
+    }
   });
 
   await t.test("injects server-held material for signed sessions and redacts upstream responses", async () => {
