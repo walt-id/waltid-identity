@@ -260,6 +260,7 @@ class Issuer2MetadataEndpointTest {
         val unsignedMetadata = client.get(metadataPath) {
             header(HttpHeaders.Accept, ContentType.Application.Json.toString())
         }.body<JsonObject>()
+        assertFalse("issuer_info" in unsignedMetadata)
         val signingKey = KeyManager
             .resolveSerializedKey(ConfigManager.getConfig<Issuer2ServiceConfig>().ciTokenKey)
             .getPublicKey()
@@ -303,15 +304,24 @@ class Issuer2MetadataEndpointTest {
     @Test
     fun certificateMetadataPreservesPayloadNegotiationAndTokenSigning() = testApplication {
         val fixture = MetadataCertificateFixture(leafUsage = KeyUsage.nonRepudiation)
-        installIssuer2WithConfigFiles(signedMetadata = fixture.config())
+        val registrar = JWKKey.generate(KeyType.secp256r1)
+        val certificate = registrar.signJws(
+            """{"sub":"example-issuer"}""".encodeToByteArray(), mapOf("typ" to JsonPrimitive("rc-wrp+jwt")),
+        )
+        val metadataFile = temporaryDirectory.resolve("credential-issuer-metadata.conf")
+        Files.writeString(metadataFile, Files.readString(issuer2ConfigDir().resolve("credential-issuer-metadata.conf")) +
+                "\nissuerRegistrationCertificate = \"$certificate\"\n")
+        installIssuer2WithConfigFiles(signedMetadata = fixture.config(), metadataConfigFile = metadataFile)
         val client = apiClient()
         val path = "/.well-known/openid-credential-issuer/openid4vci"
         val unsignedResponse = client.get(path) { header(HttpHeaders.Accept, "application/json") }
         assertEquals(ContentType.Application.Json, unsignedResponse.contentType()?.withoutParameters())
         assertTrue(HttpHeaders.Accept in unsignedResponse.headers.getSplitValues(HttpHeaders.Vary).orEmpty())
         val unsigned = unsignedResponse.body<JsonObject>()
+        assertEquals(Json.parseToJsonElement("""[{"format":"registration_cert","data":"$certificate"}]"""), unsigned["issuer_info"])
         val tokenKey = KeyManager.resolveSerializedKey(ConfigManager.getConfig<Issuer2ServiceConfig>().ciTokenKey).getPublicKey()
         val oauthJwt = client.assertSignedAuthorizationServerMetadata()
+        assertFalse("issuer_info" in oauthJwt.decodeJws().payload)
         assertTrue(MetadataCertificateFixture.verifies(oauthJwt, fixture.leaf))
         assertTrue(tokenKey.verifyJws(oauthJwt).isFailure)
         assertNull(oauthJwt.decodeJws().header["jwk"])
@@ -889,8 +899,9 @@ class Issuer2MetadataEndpointTest {
         signedMetadata: MetadataSigningMethod? = null,
         metadataSigningKeyResolver: MetadataSigningKeyReferenceResolver? = null,
         metadataSigningCertificateResolver: MetadataSigningCertificateReferenceResolver? = null,
+        metadataConfigFile: Path? = null,
     ) {
-        loadIssuer2ConfigFiles(signedMetadata)
+        loadIssuer2ConfigFiles(signedMetadata, metadataConfigFile)
         application {
             install(ServerContentNegotiation) {
                 json(json)

@@ -76,6 +76,7 @@ class MetadataService @JvmOverloads constructor(
             ?.takeIf { it.isNotEmpty() }
 
     private val credentialConfigurations = typeMetadata.credentialConfigurations
+    private val registrationMetadata = metadataConfig.registrationMetadata
 
     init {
         validateKeyAttestationConfiguration(
@@ -98,7 +99,7 @@ class MetadataService @JvmOverloads constructor(
                 batchCredentialIssuance = batchCredentialIssuance,
                 display = issuerDisplay,
                 notificationEndpointPath = "/${Issuer2EndpointPaths.NOTIFICATION}",
-            )
+            ).copy(customParameters = registrationMetadata)
         }
 
     suspend fun getSignedCredentialIssuerMetadata(): String {
