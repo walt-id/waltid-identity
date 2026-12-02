@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="T extends string | boolean">
 defineProps<{
   label: string;
+  disabled?: boolean;
   options: readonly { label: string; value: T; disabled?: boolean }[];
 }>();
 const selected = defineModel<T>({ required: true });
@@ -8,7 +9,7 @@ const name = useId();
 </script>
 
 <template>
-  <fieldset>
+  <fieldset :disabled="disabled">
     <legend class="form-label">{{ label }}</legend>
     <div class="inline-flex rounded-lg border border-[--color-border-strong] bg-white p-1">
       <label v-for="option in options" :key="option.label">

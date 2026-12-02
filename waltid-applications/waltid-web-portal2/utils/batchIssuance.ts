@@ -1,13 +1,5 @@
 import type { WalletId } from "./walletCatalog.ts";
 
-export interface BatchReview {
-  walletId: WalletId;
-  configurationId: string;
-  limit: number;
-  copies?: number;
-  preAuthorized: boolean;
-}
-
 export function supportedBatchSize(
   walletId: WalletId,
   configuration: { doctype?: string; vct?: string; proof_types_supported?: unknown } | undefined,
@@ -20,14 +12,4 @@ export function supportedBatchSize(
   if (walletId === "d-you" && configuration?.doctype !== "eu.europa.ec.eudi.pid.1" &&
       configuration?.vct !== "urn:eudi:pid:de:1") return 0;
   return issuerLimit;
-}
-
-export function batchReceiveBody(offerUrl: string, configurationId: string, copies: number) {
-  return {
-    offerUrl,
-    credentials: [{
-      credentialConfigurationId: configurationId,
-      holderBindings: Array.from({ length: copies }, (_, index) => ({ keyId: `{holderKeyId${index + 1}}` })),
-    }],
-  };
 }

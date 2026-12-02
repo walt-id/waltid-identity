@@ -62,7 +62,7 @@ This portal enables users to:
 
 Chrome 155 and later support issuance from a secure context (HTTPS or localhost). Use a compatible Android wallet on the same device or scan Chrome’s cross-device QR code with an Android device. The browser hands the offer to the wallet, which completes issuance with the issuer. [Chrome issuance guide](https://developer.chrome.com/blog/digital-credentials-api-issuance)
 
-In Simple view, the walt.id Android wallet supports batch selection during review and deferred collection after issuer approval. The EUDI Reference Wallet receives issuance offers by QR / deep link and uses DC API for presentation. [EUDI wallet DC API protocols](https://github.com/eu-digital-identity-wallet/eudi-lib-android-wallet-core/blob/main/DIGITAL_CREDENTIAL_API.md#supported-protocols)
+In Simple view, selecting Digital Credentials API fixes **Quantity** at **Single** and **Collection** at **Instant**. Returning to QR / deep link restores the previous issuance choices. The EUDI Reference Wallet receives issuance offers by QR / deep link and uses DC API for presentation. [EUDI wallet DC API protocols](https://github.com/eu-digital-identity-wallet/eudi-lib-android-wallet-core/blob/main/DIGITAL_CREDENTIAL_API.md#supported-protocols)
 
 ### Credential Verification Flow
 
@@ -122,11 +122,11 @@ Hosted portal2 reads the same six names from the `portal2-enterprise-secret` Kub
 
 ### Batch and deferred issuance in Simple view
 
-Select a credential card and choose **Issue**. **Quantity** defaults to **Single**. Choose **Batch** when the issuer advertises a batch size greater than one and the credential and wallet support holder-bound copies. The offer contains one credential configuration. The wallet requests a copy for each distinct holder key in a single Credential Request.
+Select a credential card and choose **Issue**. **Quantity** defaults to **Single**. For QR / deep link delivery, choose **Batch** when the issuer advertises a batch size greater than one and the credential and wallet support holder-bound copies. The offer contains one credential configuration. The wallet requests a copy for each distinct holder key in a single Credential Request.
 
-For the walt.id Wallet, choose a suggested count, open the web wallet and confirm or adjust it during review. When scanning a QR code or using Digital Credentials API, choose the count in the wallet if it offers that choice. The pre-authorized Digital Credentials API result also includes a Wallet API2 receive request with a placeholder for each holder key. EUDI Reference Wallet and d-you apply their own key policies. The portal offers d-you batches for the mdoc PID and German SD-JWT PID when advertised. The Enterprise demo provisioning script configures batch support on both issuers.
+For the walt.id Wallet, choose a suggested count, open the web wallet and confirm or adjust it during review. When scanning a QR code, choose the count in the wallet if it offers that choice. EUDI Reference Wallet and d-you apply their own key policies. The portal offers d-you batches for the mdoc PID and German SD-JWT PID when advertised. The Enterprise demo provisioning script configures batch support on both issuers.
 
-**Collection** defaults to **Deferred** for a supported wallet when the issuer advertises a deferred endpoint. Otherwise it defaults to **Instant**. Choose **Instant** to issue immediately. For **Deferred**, keep the portal result open, claim the offer in the wallet, then select **Approve issuance**. The wallet can collect after its polling interval. Either timing works with a single credential or a batch.
+For QR / deep link delivery, **Collection** defaults to **Deferred** for a supported wallet when the issuer advertises a deferred endpoint. Otherwise it defaults to **Instant**. Choose **Instant** to issue immediately. For **Deferred**, keep the portal result open, claim the offer in the wallet, then select **Approve issuance**. The wallet can collect after its polling interval. Either timing works with a single credential or a batch.
 
 ### Development
 

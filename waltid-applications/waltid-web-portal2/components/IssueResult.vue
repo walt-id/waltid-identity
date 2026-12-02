@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { useIssuerSession } from "~/composables/useIssuerSession";
-import { batchReceiveBody } from "~/utils/batchIssuance";
 
 const props = defineProps<{
   session: ReturnType<typeof useIssuerSession>;
@@ -21,7 +20,7 @@ const walletUrl = config.public.walletUrl as string;
         "
         :value="result.credentialOffer"
         :wallet-url="walletUrl"
-        :copies="result.batch?.copies"
+        :copies="result.suggestedCopies"
       />
 
       <div
@@ -41,19 +40,6 @@ const walletUrl = config.public.walletUrl as string;
           failure is shown below and does not replace issuer SSE status.
         </p>
       </div>
-
-      <section v-if="result.flowType === 'dc_api' && result.batch" class="grid grid-cols-1 gap-2 text-sm">
-        <h3 class="font-semibold">Collect a batch</h3>
-        <p v-if="result.batch.walletId === 'walt-id'">Choose the number of copies when reviewing this credential in the wallet. Each copy needs a different holder key.</p>
-        <p v-else>The wallet requests copies according to its key policy. This issuer accepts up to {{ result.batch.limit }} per credential request.</p>
-        <JsonViewer
-          v-if="result.batch.preAuthorized && result.batch.walletId === 'walt-id'"
-          label="Wallet API2 batch request"
-          :value="batchReceiveBody(result.credentialOffer, result.batch.configurationId, 2)"
-        >
-          <p class="mb-2">To request two copies with Wallet API2, replace each key placeholder with a distinct wallet key and POST this body to <code class="[overflow-wrap:anywhere]">/wallet/{walletId}/credentials/receive</code>.</p>
-        </JsonViewer>
-      </section>
 
       <section v-if="result.approval" class="grid justify-items-start gap-2 text-sm">
         <h3 class="font-semibold">Deferred issuance</h3>

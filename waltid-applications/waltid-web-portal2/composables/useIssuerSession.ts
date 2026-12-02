@@ -6,7 +6,6 @@ import {
   parseCredentialOfferFromUrl,
 } from "~/utils/dcApiIssuance";
 
-import type { BatchReview } from "~/utils/batchIssuance";
 import type { WalletId } from "~/utils/walletCatalog";
 
 export interface IssuerSessionResult {
@@ -15,7 +14,7 @@ export interface IssuerSessionResult {
   credentialOffer: string;
   txCodeValue?: string;
   flowType: "qr" | "dc_api";
-  batch?: BatchReview;
+  suggestedCopies?: number;
   approval?: {
     token: string;
     walletId: WalletId;
@@ -46,19 +45,19 @@ export function useIssuerSession(issuerBase: string) {
   let requestNumber = 0;
   watch(walletId, clear, { flush: "sync" });
 
-  function createOffer(payload: unknown, batch?: BatchReview) {
-    return startOffer(payload, "qr", false, batch);
+  function createOffer(payload: unknown, suggestedCopies?: number) {
+    return startOffer(payload, "qr", false, suggestedCopies);
   }
 
-  function createDcApiOffer(payload: unknown, mediationRequired = false, batch?: BatchReview) {
-    return startOffer(payload, "dc_api", mediationRequired, batch);
+  function createDcApiOffer(payload: unknown, mediationRequired = false) {
+    return startOffer(payload, "dc_api", mediationRequired);
   }
 
   async function startOffer(
     payload: unknown,
     flowType: IssuerSessionResult["flowType"],
     mediationRequired: boolean,
-    batch?: BatchReview,
+    suggestedCopies?: number,
   ) {
     const request = ++requestNumber;
     const requestWallet = walletId.value;
@@ -83,7 +82,7 @@ export function useIssuerSession(issuerBase: string) {
       result.value = {
         ...receipt,
         flowType,
-        batch,
+        suggestedCopies,
         approval: data.approvalToken
           ? { token: data.approvalToken, walletId: requestWallet, status: "pending" }
           : undefined,
