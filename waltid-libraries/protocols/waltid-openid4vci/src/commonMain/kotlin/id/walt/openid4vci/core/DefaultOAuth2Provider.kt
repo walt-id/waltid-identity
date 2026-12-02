@@ -24,6 +24,7 @@ import id.walt.openid4vci.clientauth.ClientAuthenticationServiceResolution
 import id.walt.openid4vci.clientauth.isAnonymousPreAuthorizedCodeTokenRequest
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.openid4vci.dpop.DPoPReplayCacheFullException
 import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.dpop.DPoPProofVerificationRequest
@@ -319,7 +320,7 @@ class DefaultOAuth2Provider(
         }
 
         val proof = verifyOptionalDPoPProof(headers, parEndpointUri).getOrElse {
-            return invalidDPoPAuthorizationRequest(it.message ?: "Invalid DPoP proof")
+            return AuthorizationRequestResult.Failure(dpopVerificationError(it, OAuthErrorCodes.INVALID_REQUEST))
         }
         if (proof != null && thumbprint != null && proof.jwkThumbprint != thumbprint) {
             return invalidDPoPAuthorizationRequest("dpop_jkt does not match the DPoP proof key")
@@ -392,7 +393,7 @@ class DefaultOAuth2Provider(
 
     override fun writePushedAuthorizationError(error: OAuthError): PushedAuthorizationResponseHttp =
         PushedAuthorizationResponseHttp(
-            status = oauthJsonErrorStatus(error),
+            status = error.httpStatus ?: oauthJsonErrorStatus(error),
             payload = oauthErrorPayload(error),
             headers = error.responseHeaders + OpenId4VciResponseHeaders.NO_STORE_WITH_PRAGMA,
         )
@@ -479,13 +480,20 @@ class DefaultOAuth2Provider(
         tokenEndpointUri: String?,
     ): AccessTokenRequestResult {
         val proof = verifyOptionalDPoPProof(headers, tokenEndpointUri).getOrElse {
-            return invalidDPoPTokenRequest(it.message ?: "Invalid DPoP proof")
+            return AccessTokenRequestResult.Failure(dpopVerificationError(it, OAuthErrorCodes.INVALID_DPOP_PROOF))
         }
         if (proof != null) {
             return AccessTokenRequestResult.Success(result.request.withDpopJwkThumbprint(proof.jwkThumbprint))
         }
         return if (config.requireDpop()) invalidDPoPTokenRequest("DPoP proof is required") else result
     }
+
+    private fun dpopVerificationError(cause: Throwable, invalidProofCode: String): OAuthError =
+        if (cause is DPoPReplayCacheFullException) {
+            OAuthError(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE, cause.message, httpStatus = 503)
+        } else {
+            OAuthError(invalidProofCode, cause.message ?: "Invalid DPoP proof")
+        }
 
     private suspend fun verifyOptionalDPoPProof(
         headers: Map<String, List<String>>,
@@ -615,7 +623,7 @@ class DefaultOAuth2Provider(
 
     override fun writeAccessTokenError(error: OAuthError): AccessTokenResponseHttp =
         AccessTokenResponseHttp(
-            status = if (error.error == OAuthErrorCodes.TEMPORARILY_UNAVAILABLE) 400 else oauthJsonErrorStatus(error),
+            status = error.httpStatus ?: if (error.error == OAuthErrorCodes.TEMPORARILY_UNAVAILABLE) 400 else oauthJsonErrorStatus(error),
             headers = error.responseHeaders + OpenId4VciResponseHeaders.NO_STORE_WITH_PRAGMA,
             payload = buildMap {
                 put("error", JsonPrimitive(error.error))

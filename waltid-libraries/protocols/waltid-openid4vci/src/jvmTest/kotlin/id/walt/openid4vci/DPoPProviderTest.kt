@@ -7,6 +7,8 @@ import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.PushedAuthorizationConfig
 import id.walt.openid4vci.core.TOKEN_TYPE_DPOP
 import id.walt.openid4vci.core.buildOAuth2Provider
+import id.walt.openid4vci.dpop.DPoPProofVerifier
+import id.walt.openid4vci.dpop.DPoPReplayCacheFullException
 import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.dpop.DefaultDPoPProofVerifier
@@ -262,9 +264,11 @@ class DPoPProviderTest {
         val now = Clock.System.now()
         config.authorizationCodeRepository.save(DefaultAuthorizationCodeRecord(
             code = "legacy", clientId = CLIENT_ID, redirectUri = REDIRECT_URI, grantedScopes = emptySet(),
-            grantedAudience = emptySet(), session = session, expiresAt = now + 1.minutes, pkceBinding = PkceBinding.NotUsed,
+            grantedAudience = emptySet(), session = session, issuedAt = now, expiresAt = now + 1.minutes, pkceBinding = PkceBinding.NotUsed,
         ))
-        assertTokenError(OAuthErrorCodes.INVALID_GRANT, provider.exchange(authorizationCodeForm("legacy")))
+        val response = provider.exchange(authorizationCodeForm("legacy"))
+        assertTokenError(OAuthErrorCodes.INVALID_GRANT, response)
+        assertEquals(JsonPrimitive("Restart authorization for this code"), response.payload["error_description"])
 
         val oldAuthorization = assertIs<AuthorizationRequestResult.Success>(
             provider.createAuthorizationRequest(authorizationForm),
@@ -279,6 +283,26 @@ class DPoPProviderTest {
                 "request_uri" to listOf("urn:ietf:params:oauth:request_uri:legacy"),
             )),
         ).error.error)
+    }
+
+    @Test
+    fun `full replay cache returns a retryable error for PAR and token requests`() = runTest {
+        val provider = buildOAuth2Provider(createTestConfig(
+            dpopProofVerifier = DPoPProofVerifier { throw DPoPReplayCacheFullException() },
+        ).copy(pushedAuthorizationConfig = PushedAuthorizationConfig(InMemoryPARRepository())))
+        val par = assertIs<AuthorizationRequestResult.Failure>(
+            provider.createPushedAuthorizationRequest(authorizationForm, proofHeader("proof"), PAR_ENDPOINT_URI),
+        )
+        val pushedError = provider.writePushedAuthorizationError(par.error)
+        assertEquals(503, pushedError.status)
+        assertEquals(JsonPrimitive(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE), pushedError.payload["error"])
+
+        val request = assertIs<AuthorizationRequestResult.Success>(provider.createAuthorizationRequest(authorizationForm))
+        val form = authorizationCodeForm(provider.issueCode(request.request))
+        val tokenError = provider.exchange(form, "proof")
+        assertEquals(503, tokenError.status)
+        assertEquals(JsonPrimitive(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE), tokenError.payload["error"])
+        assertEquals(200, provider.exchange(form).status)
     }
 
     private val authorizationForm = mapOf(

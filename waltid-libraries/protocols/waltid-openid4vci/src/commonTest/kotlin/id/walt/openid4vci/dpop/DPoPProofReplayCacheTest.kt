@@ -11,7 +11,7 @@ class DPoPProofReplayCacheTest {
         val cache = DPoPProofReplayCache(capacity = 1)
         cache.record("key", "first", now = 10, expiresAt = 12)
 
-        val capacityError = assertFailsWith<IllegalArgumentException> {
+        val capacityError = assertFailsWith<DPoPReplayCacheFullException> {
             cache.record("key", "second", now = 12, expiresAt = 14)
         }
         assertEquals("DPoP proof replay cache is full", capacityError.message)

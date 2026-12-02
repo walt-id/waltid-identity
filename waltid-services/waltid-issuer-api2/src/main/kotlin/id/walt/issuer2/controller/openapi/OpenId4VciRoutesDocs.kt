@@ -197,6 +197,10 @@ object OpenId4VciRoutesDocs {
                     }
                 }
             }
+            HttpStatusCode.ServiceUnavailable to {
+                description = "DPoP replay protection is temporarily at capacity. Retry later with a fresh proof."
+                body<OAuthError>()
+            }
             HttpStatusCode.InternalServerError to {
                 description = "PAR processing failed"
                 body<OAuthError>()
@@ -265,6 +269,10 @@ object OpenId4VciRoutesDocs {
             }
             HttpStatusCode.Unauthorized to {
                 description = "Client authentication failed"
+                body<OAuthError>()
+            }
+            HttpStatusCode.ServiceUnavailable to {
+                description = "DPoP replay protection is temporarily at capacity. Retry later with a fresh proof."
                 body<OAuthError>()
             }
             HttpStatusCode.InternalServerError to {
