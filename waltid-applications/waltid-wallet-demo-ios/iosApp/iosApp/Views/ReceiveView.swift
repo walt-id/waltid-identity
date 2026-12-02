@@ -81,7 +81,7 @@ struct ReceiveView: View {
         WalletReviewScaffold {
             WalletTabStatusBanner(viewModel: viewModel, tab: .receive)
             IssuanceResultContent(receipt: viewModel.issuanceReceipt, summaries: viewModel.receivedCredentials,
-                pending: pendingCredentials,
+                credentialRevision: viewModel.credentialRevision, pending: pendingCredentials,
                 busy: viewModel.isLoading, missingSavedCount: viewModel.missingReceivedCredentialIDs.count,
                 loadCredential: viewModel.credential(id:), onResume: viewModel.resumeDeferredCredential)
                 .accessibilityElement(children: .contain)
