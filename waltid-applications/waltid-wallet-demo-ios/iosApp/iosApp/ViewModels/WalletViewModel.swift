@@ -268,11 +268,12 @@ class WalletViewModel: ObservableObject {
         return [targets.target] + targets.notAttempted
     }
     var awaitingSigning: Bool { signingReview != nil }
-    private var preserveIssuanceDeliveries = false
+    private enum IssuancePhase { case reviewingOffer, awaitingBrowserReturn, submitted }
+    private var issuancePhase = IssuancePhase.reviewingOffer
     private var issuanceSession: IssuanceSession? {
         didSet {
             signingReview = nil
-            preserveIssuanceDeliveries = false
+            issuancePhase = .reviewingOffer
         }
     }
     private var pendingPresentationSuccessMessage: String?
@@ -1176,7 +1177,7 @@ class WalletViewModel: ObservableObject {
         default: return
         }
         if externalFlow?.url == url { return }
-        guard canAcceptExternalRequest && !proximityPresentation.active else {
+        guard !awaitingSigning && canAcceptExternalRequest && !proximityPresentation.active else {
             incomingLinkNotice = "Finish the current operation before opening another link."
             return
         }
@@ -1367,7 +1368,7 @@ class WalletViewModel: ObservableObject {
                 guard isCurrent(request) else { return }
                 switch session.offer.grant {
                 case .preAuthorizedCode:
-                    preserveIssuanceDeliveries = true
+                    issuancePhase = .submitted
                     try await completeIssuanceOutcome(
                         try await walletClient.continuePreAuthorizedIssuance(
                             sessionID: session.id,
@@ -1381,6 +1382,7 @@ class WalletViewModel: ObservableObject {
                     let authorization = try await walletClient.beginAuthorizationIssuance(sessionID: session.id, credentials: selections)
                     try Task.checkCancellation()
                     guard isCurrent(request) else { return }
+                    issuancePhase = .awaitingBrowserReturn
                     authorizationRequestURL = authorization.url
                     setSuccess(WalletStatusText.reviewCredentialOffer, tab: .receive)
                 }
@@ -1451,9 +1453,7 @@ class WalletViewModel: ObservableObject {
             }
             return
         }
-        guard let session = issuanceSession,
-              let preview = offerPreview,
-              preview.grant == .authorizationCode else { return }
+        guard let session = issuanceSession, issuancePhase == .awaitingBrowserReturn else { return }
         let request = ReceiveRequest(
             offerURL: offerUrl.trimmingCharacters(in: .whitespacesAndNewlines),
             navigationResetKey: receiveNavigationResetKey
@@ -1462,7 +1462,7 @@ class WalletViewModel: ObservableObject {
         setLoading(WalletStatusText.receivingCredential, tab: .receive, committing: true)
         receiveTask = Task {
             do {
-                preserveIssuanceDeliveries = true
+                issuancePhase = .submitted
                 try await completeIssuanceOutcome(
                     try await walletClient.continueAuthorizationIssuance(
                         sessionID: session.id,
@@ -1532,11 +1532,12 @@ class WalletViewModel: ObservableObject {
             return
         case let .failed(_, error, storedIDs, pending):
             if error.signingApprovalRequired && error.targetFailure == nil {
+                signingReview = previousReview?.withContinuations(latest, signingReview: previousReview)
                 setError(WalletStatusText.failure(WalletStatusText.receiveFailed, error.message), tab: .receive)
                 return
             }
             let terminal = !error.canRetryOffer && !error.signingApprovalRequired
-            preserveIssuanceDeliveries = error.signingApprovalRequired || !pending.isEmpty
+            if !error.signingApprovalRequired && pending.isEmpty { issuancePhase = .reviewingOffer }
             deferredCredentials = (deferredCredentials + pending).reduce(into: []) { result, credential in
                 if let index = result.firstIndex(where: { $0.id == credential.id }) { result[index] = credential }
                 else { result.append(credential) }
@@ -1722,6 +1723,7 @@ class WalletViewModel: ObservableObject {
                 guard isCurrent(request) else { return }
                 credentials = refreshed
                 deferredCredentials = pending
+                signingReview = signingReview?.withContinuations(pending, signingReview: signingReview)
                 if let receipt = issuanceReceipt {
                     issuanceReceipt = IssuanceReceipt(issuer: receipt.issuer,
                         pendingIDs: receipt.pendingIDs.intersection(pending.map(\.id)), problem: receipt.problem)
@@ -2060,7 +2062,7 @@ class WalletViewModel: ObservableObject {
     private func cancelIssuanceIfPresent() {
         guard let sessionID = issuanceSession?.id else { return }
         // A submitted grant may have created deliveries before its result reaches the review.
-        let preserveDeliveries = preserveIssuanceDeliveries
+        let preserveDeliveries = issuancePhase == .submitted
         issuanceSession = nil
         authorizationRequestURL = nil
         Task {

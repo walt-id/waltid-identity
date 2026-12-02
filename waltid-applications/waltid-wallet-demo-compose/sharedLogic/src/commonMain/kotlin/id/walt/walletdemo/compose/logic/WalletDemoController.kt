@@ -79,7 +79,8 @@ class WalletDemoController(
     private var loadingCancellationJob: Job? = null
     private val loadingGeneration = MutableStateFlow(0L)
     private var receiveJob: Job? = null
-    private data class ActiveIssuance(val session: WalletDemoIssuanceSession, val submitted: Boolean = false)
+    private enum class IssuancePhase { ReviewingOffer, AwaitingBrowserReturn, Submitted }
+    private data class ActiveIssuance(val session: WalletDemoIssuanceSession, val phase: IssuancePhase = IssuancePhase.ReviewingOffer)
     private val issuanceSession = MutableStateFlow<ActiveIssuance?>(null)
     private var pendingAuthorizationCallback: String? = null
     private var presentationJob: Job? = null
@@ -1001,7 +1002,7 @@ class WalletDemoController(
         }
         val current = _state.value
         if (current.externalFlow?.url == url) return
-        if (!current.canAcceptExternalRequest || !canOpenExternalRequest()) {
+        if (current.offerPreview?.awaitingSigning == true || !current.canAcceptExternalRequest || !canOpenExternalRequest()) {
             _state.update { it.copy(incomingLinkNotice = "Finish the current operation before opening another link.") }
             return
         }
@@ -1185,11 +1186,12 @@ class WalletDemoController(
                 val selections = preview.credentialSelections(current.issuanceCopyCounts, WalletDemoHolderBinding(ready.keyId, ready.did))
                 when (session.grant) {
                     WalletDemoIssuanceGrant.PreAuthorizedCode -> {
-                        if (!issuanceSession.compareAndSet(active, active.copy(submitted = true))) return@launch
+                        if (!issuanceSession.compareAndSet(active, active.copy(phase = IssuancePhase.Submitted))) return@launch
                         completeIssuanceOutcome(ready, request, wallet.continuePreAuthorizedIssuance(session.id, txCode, selections))
                     }
                     WalletDemoIssuanceGrant.AuthorizationCode -> {
                         val authorization = wallet.beginAuthorizationIssuance(session.id, selections)
+                        if (!issuanceSession.compareAndSet(active, active.copy(phase = IssuancePhase.AwaitingBrowserReturn))) return@launch
                         updateIfCurrent(request, WalletOperationState.Receiving) {
                             it.copy(authorizationRequestUrl = authorization.url, operation = WalletOperationState.OfferPreview)
                         }
@@ -1339,10 +1341,10 @@ class WalletDemoController(
                 return
             }
             is WalletDemoIssuanceOutcome.Failed -> {
-                val signingReview = outcome.signingReviewAfter(previousReview)
+                val signingReview = outcome.signingReviewAfter(previousReview, latest)
                 if (outcome.offerConsumed) issuanceSession.compareAndSet(active, null)
                 else if (signingReview == null && outcome.deferredCredentials.isEmpty()) {
-                    issuanceSession.compareAndSet(active, active.copy(submitted = false))
+                    issuanceSession.compareAndSet(active, active.copy(phase = IssuancePhase.ReviewingOffer))
                 }
                 val progress = signingReview ?: outcome
                 updateIfCurrent(request, WalletOperationState.Receiving) {
@@ -1570,7 +1572,9 @@ class WalletDemoController(
                 val credentials = wallet.listCredentials()
                 currentCoroutineContext().ensureActive()
                 updateIfCurrent(request, WalletOperationState.Receiving) {
+                    val preview = it.offerPreview
                     val refreshed = it.copy(session = ready.copy(credentials = credentials), deferredCredentials = pending,
+                        offerPreview = preview?.copy(signingReview = preview.signingReview?.withPendingDeliveries(pending)),
                         issuanceReceipt = it.issuanceReceipt?.let { receipt -> receipt.copy(
                             pendingIds = receipt.pendingIds.intersect(pending.map { item -> item.id }.toSet()), detailsError = null) },
                         operation = WalletOperationState.Succeeded("Receiving status updated", WalletDemoTab.Receive))
@@ -1590,7 +1594,9 @@ class WalletDemoController(
     private fun continueAuthorization(callbackUri: String) {
         if (!_state.value.canAcceptExternalRequest) return
         if (issuanceSession.value == null) {
-            wallet.pendingAuthorizationIssuance()?.let { issuanceSession.compareAndSet(null, ActiveIssuance(it)) }
+            wallet.pendingAuthorizationIssuance()?.let {
+                issuanceSession.compareAndSet(null, ActiveIssuance(it, IssuancePhase.AwaitingBrowserReturn))
+            }
         }
         val active = issuanceSession.value
         if (active == null) {
@@ -1601,6 +1607,7 @@ class WalletDemoController(
             }
             return
         }
+        if (active.phase != IssuancePhase.AwaitingBrowserReturn) return
         val current = _state.value
         val ready = current.session as? WalletSessionState.Ready
         if (ready == null) {
@@ -1623,7 +1630,7 @@ class WalletDemoController(
         }
         receiveJob = scope.launch(dispatcher) {
             try {
-                if (!issuanceSession.compareAndSet(active, active.copy(submitted = true))) return@launch
+                if (!issuanceSession.compareAndSet(active, active.copy(phase = IssuancePhase.Submitted))) return@launch
                 completeIssuanceOutcome(
                     ready,
                     request,
@@ -2079,7 +2086,7 @@ class WalletDemoController(
         val active = issuanceSession.getAndUpdate { null } ?: return
         // A submitted grant may have created deliveries before its result reaches the review.
         scope.launch(dispatcher) {
-            runCatching { if (active.submitted) wallet.declineSigning(active.session.id) else wallet.cancelIssuance(active.session.id) }
+            runCatching { if (active.phase == IssuancePhase.Submitted) wallet.declineSigning(active.session.id) else wallet.cancelIssuance(active.session.id) }
         }
     }
 

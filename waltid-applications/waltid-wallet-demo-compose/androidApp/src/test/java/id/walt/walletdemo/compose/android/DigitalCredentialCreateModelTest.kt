@@ -89,8 +89,10 @@ class DigitalCredentialCreateModelTest {
 
     @Test fun browserReturnUsesTheSameBatchAndIgnoresUnrelatedOrDuplicateCallbacks() = runTest(dispatcher) {
         val client = Client(WalletDemoIssuanceGrant.AuthorizationCode)
+        val earlier = WalletDemoDeferredCredential("earlier", "pid", 5)
+        client.pending = listOf(earlier)
         client.outcome = WalletDemoIssuanceOutcome.Failed(
-            "Signing was dismissed", storedCredentialIds = listOf("first"),
+            "Signing was dismissed", storedCredentialIds = listOf("first"), deferredCredentials = listOf(earlier),
             signingApprovalRequired = true, remainingSigningTargets = listOf("mdl"),
         )
         val model = model(client)
@@ -117,11 +119,14 @@ class DigitalCredentialCreateModelTest {
         assertEquals(listOf("first"), review.preview.signingReview?.storedCredentialIds)
         assertTrue(review.errorMessage.orEmpty().contains("Saved credentials: 1"))
         assertEquals(0, client.signingApprovals)
+        assertEquals(listOf(earlier), review.preview.signingReview?.deferredCredentials)
+        client.pending = emptyList()
         client.outcome = WalletDemoIssuanceOutcome.Failed("Could not read session", signingApprovalRequired = true)
         model.accept(null, emptyMap()); runCurrent()
         val stillReviewing = assertIs<WalletDemoOfferCreateUiState.Review>(model.state)
         assertEquals(listOf("mdl"), stillReviewing.preview.signingReview?.remainingSigningTargets)
         assertEquals(listOf("first"), stillReviewing.preview.signingReview?.storedCredentialIds)
+        assertEquals(emptyList(), stillReviewing.preview.signingReview?.deferredCredentials)
         client.outcome = WalletDemoIssuanceOutcome.Stored(listOf("first", "second"))
         model.accept(null, emptyMap()); runCurrent()
         assertEquals(1, client.callbacks)

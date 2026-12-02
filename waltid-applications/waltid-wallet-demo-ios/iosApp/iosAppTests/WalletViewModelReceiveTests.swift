@@ -513,6 +513,56 @@ final class WalletViewModelReceiveTests: XCTestCase {
         }
     }
 
+    func testRepeatedBrowserReturnLeavesSigningForExplicitApproval() async throws {
+        let (model, client) = try await offerBeforeSigning(withProgress: false, grant: .authorizationCode)
+        let callback = try XCTUnwrap(URL(string: "openid://callback?code=code-1&state=state-1"))
+        model.handleDeepLink(callback)
+        XCTAssertFalse(model.isLoading)
+        model.acceptOffer()
+        try await waitUntil { model.authorizationRequestURL != nil }
+        model.authorizationRequestOpened()
+        model.handleDeepLink(callback)
+        try await waitUntil { model.awaitingSigning && !model.isLoading }
+        model.handleDeepLink(callback)
+        try await waitUntil { !model.isLoading }
+        let callbacks = await client.issuanceContinuationCalls
+        XCTAssertEqual(callbacks, 1)
+        XCTAssertTrue(model.awaitingSigning)
+        model.acceptOffer()
+        try await waitUntil { model.receiveCompleted && !model.isLoading }
+        let approvals = await client.signingApprovals
+        XCTAssertEqual(approvals, 1)
+    }
+
+    func testCollectedDeliveryStaysRemovedWhenSigningExpiresDuringAStatusReadFailure() async throws {
+        for refreshOnly in [false, true] {
+            let (model, client) = try await signingReview(withProgress: true)
+            let saved = try XCTUnwrap(model.lastReceivedCredentialIDs.first)
+            let targets = model.signingTargets
+            let copies = model.issuanceCopyCounts
+            XCTAssertEqual(model.deferredCredentials.map(\.id), ["pending"])
+            await client.setPendingRead { [] }
+            if refreshOnly {
+                model.refreshIssuanceStatus()
+            } else {
+                await client.failNextSigningApproval(.init(code: .storage, message: "Could not read session", signingApprovalRequired: true))
+                model.acceptOffer()
+            }
+            try await waitUntil { !model.isLoading }
+            XCTAssertTrue(model.deferredCredentials.isEmpty)
+            XCTAssertEqual(model.signingTargets, targets)
+            XCTAssertEqual(model.issuanceCopyCounts, copies)
+            await client.setPendingRead { throw WalletError.invalidInput("Status unavailable") }
+            await client.failNextSigningApproval(.init(code: .invalidSession, message: "Session expired"))
+            model.acceptOffer()
+            try await waitUntil { model.issuanceReceipt != nil && !model.isLoading }
+            XCTAssertEqual(model.issuanceReceipt?.problem?.code, .invalidSession)
+            XCTAssertEqual(model.lastReceivedCredentialIDs, [saved])
+            XCTAssertEqual(model.issuanceReceipt?.pendingIDs, [])
+            XCTAssertTrue(model.deferredCredentials.isEmpty)
+        }
+    }
+
     func testExpiredSigningRetainsEarlierSavedAndDeferredCredentials() async throws {
         let (model, client) = try await signingReview(withProgress: true)
         let saved = try XCTUnwrap(model.lastReceivedCredentialIDs.first)
@@ -533,6 +583,16 @@ final class WalletViewModelReceiveTests: XCTestCase {
             sessionID: sessionID, error: .init(code: .storage, message: "Storage temporarily unavailable"),
             storedCredentialIDs: [], deferredCredentials: []
         )
+        let original = model.externalFlow
+        for link in ["openid-credential-offer://different", "openid4vp://verifier"] {
+            model.handleDeepLink(try XCTUnwrap(URL(string: link)))
+            XCTAssertEqual(model.externalFlow, original)
+            XCTAssertNotNil(model.incomingLinkNotice)
+            XCTAssertTrue(model.acceptOfferEnabled)
+            let declines = await client.signingDeclineSessionIDs
+            XCTAssertTrue(declines.isEmpty)
+            model.incomingLinkNotice = nil
+        }
         for reply: Result<IssuanceOutcome, WalletError> in [
             .success(storageFailure), .failure(.invalidInput("Could not open wallet"))
         ] {
@@ -556,6 +616,10 @@ final class WalletViewModelReceiveTests: XCTestCase {
         let ordinaryCancelledIDs = await client.cancelledIssuanceSessionIDs
         XCTAssertEqual(declinedIDs, Array(repeating: sessionID, count: 3))
         XCTAssertTrue(ordinaryCancelledIDs.isEmpty)
+
+        let presentation = try XCTUnwrap(URL(string: "openid4vp://verifier"))
+        model.handleDeepLink(presentation)
+        XCTAssertEqual(model.externalFlow, .pending(presentation, .presentation))
     }
 
     func testRejectedTransactionCodeCanBeCorrectedOnTheSameOffer() async throws {
@@ -1033,14 +1097,14 @@ final class WalletViewModelReceiveTests: XCTestCase {
         )
     }
 
-    private func offerBeforeSigning(withProgress: Bool) async throws -> (WalletViewModel, TransactionCodeWalletClient) {
+    private func offerBeforeSigning(withProgress: Bool, grant: IssuanceGrant = .preAuthorizedCode) async throws -> (WalletViewModel, TransactionCodeWalletClient) {
         let target = IssuanceCredentialTarget(configurationID: "ExampleCredential")
         let failure = IssuanceFailure(
             code: .crypto, message: "Signing was dismissed",
             targetFailure: .init(target: target, stage: .proof, notAttempted: []),
             signingApprovalRequired: true
         )
-        let client = TransactionCodeWalletClient(transactionCode: nil, firstAcceptanceFailure: failure, failWithProgress: withProgress)
+        let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: grant, firstAcceptanceFailure: failure, failWithProgress: withProgress)
         let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         model.unlockForTests()
         try await waitUntil { model.isReady }

@@ -88,10 +88,11 @@ sealed interface WalletDemoIssuanceOutcome {
 /** A failed read before approval can leave the existing review in place without new target details. */
 fun WalletDemoIssuanceOutcome.Failed.signingReviewAfter(
     previous: WalletDemoIssuanceOutcome.Failed?,
+    latest: List<WalletDemoDeferredCredential>?,
 ): WalletDemoIssuanceOutcome.Failed? = when {
     !signingApprovalRequired -> null
     remainingSigningTargets.isNotEmpty() -> this
-    else -> previous?.copy(message = message)
+    else -> previous?.withPendingDeliveries(latest)?.copy(message = message)
 }
 
 fun WalletDemoIssuanceOutcome.signingDeclineError(): String? = when (this) {
@@ -105,6 +106,13 @@ fun WalletDemoIssuanceOutcome.Failed.problem() =
 
 internal fun WalletDemoIssuanceOutcome.Failed?.collectedDeliveryIds(latest: List<WalletDemoDeferredCredential>?): Set<String> =
     if (this == null || latest == null) emptySet() else deferredCredentials.map { it.id }.toSet() - latest.map { it.id }.toSet()
+
+internal fun WalletDemoIssuanceOutcome.Failed.withPendingDeliveries(
+    latest: List<WalletDemoDeferredCredential>?,
+): WalletDemoIssuanceOutcome.Failed {
+    val collected = collectedDeliveryIds(latest)
+    return if (collected.isEmpty()) this else copy(deferredCredentials = deferredCredentials.filterNot { it.id in collected })
+}
 
 fun WalletDemoIssuanceOutcome.withContinuations(
     latest: List<WalletDemoDeferredCredential>?,

@@ -183,7 +183,7 @@ internal class DigitalCredentialCreateModel(
         if (previous == null && outcome is WalletDemoIssuanceOutcome.Failed && !outcome.offerConsumed &&
             (outcome.signingApprovalRequired || (session?.grant == WalletDemoIssuanceGrant.PreAuthorizedCode &&
                 outcome.storedCredentialIds.isEmpty() && outcome.deferredCredentials.isEmpty()))) {
-            val review = outcome.signingReviewAfter(signingReview)
+            val review = outcome.signingReviewAfter(signingReview, latest)
             preserveContinuations = review != null
             val preview = requireNotNull(session).preview.copy(signingReview = review)
             state = WalletDemoOfferCreateUiState.Review(preview, errorMessage = (review ?: outcome).messageWithProgress())
