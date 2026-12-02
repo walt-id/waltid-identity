@@ -46,7 +46,11 @@ public sealed class IssuanceSession private constructor(
     public class AuthorizationCode internal constructor(
         snapshot: WalletIssuanceOfferReview, private val wallet: Wallet,
     ) : IssuanceSession(snapshot) {
-        /** Accept the selected credentials and prepare a browser request for this app registration. */
+        /**
+         * Prepares a browser request for [registration] at [authorizationServer].
+         * Omit [credentials] to use the wallet's default selection, or choose offered configurations and holder keys.
+         * Save the returned authorization ID with the wallet ID before launching the browser.
+         */
         public suspend fun beginAuthorization(
             registration: IssuanceClientRegistration,
             credentials: List<IssuanceCredentialSelection>? = null,
@@ -64,7 +68,12 @@ public sealed class IssuanceSession private constructor(
         /** Input requested by the issuer, when a separate transaction code is required. */
         public val transactionCode: WalletIssuanceTransactionCode? get() = offer.transactionCode
 
-        /** Accepts this offer. Supply [clientId] when the issuer requires an identified wallet. */
+        /**
+         * Redeems the reviewed offer. Supply the holder's [transactionCode] when the offer requests one
+         * and [clientId] when [clientIdentification] requires an identified client.
+         * Omit [credentials] for the default selection. Inspect the outcome even on failure:
+         * earlier targets may already be stored or awaiting deferred collection.
+         */
         public suspend fun accept(
             transactionCode: String? = null,
             credentials: List<IssuanceCredentialSelection>? = null,
