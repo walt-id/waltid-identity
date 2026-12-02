@@ -114,10 +114,29 @@ jobs:
     outputs:
       enterprise-api-digest: ${{ steps.jib.outputs.enterprise-api-digest }}
     steps:
-      - uses: actions/checkout@v6
+      - name: Check out the candidate's image matrices
+        uses: actions/checkout@v6
         with:
           ref: ${{ fromJSON(needs.source.outputs.checkout-refs).identity }}
+          sparse-checkout: .github/workflows/data
           persist-credentials: false
+      - name: Check out the staging image matrices for this workflow revision
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: release-catalog
+          sparse-checkout: .github/workflows/data
+          persist-credentials: false
+      - name: Select candidate images still published by staging
+        run: |
+          set -euo pipefail
+          catalog=release-catalog/.github/workflows/data
+          active_images="$(jq -cs '[.[][] | .image]' "$catalog/api-docker-matrix.json" "$catalog/docker-matrix.json")"
+          for matrix in api-docker-matrix.json docker-matrix.json; do
+            jq --argjson active "$active_images" \
+              'map(select(.image as $name | $active | index($name) != null))' \
+              ".github/workflows/data/$matrix" > "$RUNNER_TEMP/$matrix"
+          done
       - name: Login to Docker Hub
         uses: docker/login-action@v4
         with:
@@ -138,7 +157,7 @@ jobs:
             --signer-workflow walt-id/waltid-identity/.github/workflows/api-docker.yml
             --source-digest "$IDENTITY_SHA" --deny-self-hosted-runners)
           jib_inputs_type='https://github.com/walt-id/waltid-identity/blob/main/.github/workflows/api-docker.yml#jib-build-inputs-v1'
-          matrix="$(jq -er '.[] | [.image, .commandPath] | @tsv' .github/workflows/data/api-docker-matrix.json)"
+          matrix="$(jq -er '.[] | [.image, .commandPath] | @tsv' "$RUNNER_TEMP/api-docker-matrix.json")"
           : > "$RUNNER_TEMP/jib-digests"
           while IFS=$'\t' read -r image command_path; do
             reference="docker.io/waltid/${image}"
@@ -169,8 +188,8 @@ jobs:
           images="$(
             {
               jq -r '.[].image' \
-                .github/workflows/data/docker-matrix.json \
-                .github/workflows/data/api-docker-matrix.json
+                "$RUNNER_TEMP/docker-matrix.json" \
+                "$RUNNER_TEMP/api-docker-matrix.json"
               echo waltid-sdk-docs
             } | sort -u
           )"
