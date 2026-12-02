@@ -23,6 +23,7 @@ dependencies {
 
     // Testing
     implementation(kotlin("test"))
+    testImplementation(kotlin("test"))
     implementation(identityLibs.kotlinx.coroutines.service.test)
     implementation(identityLibs.ktor.client.java)
     implementation(identityLibs.ktor.client.content.negotiation)

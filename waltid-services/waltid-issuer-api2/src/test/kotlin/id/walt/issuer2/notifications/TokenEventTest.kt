@@ -69,19 +69,29 @@ class TokenEventTest {
                 "code_challenge_method" to listOf("S256"),
             ))
         ).request
-        val code = assertIs<id.walt.openid4vci.responses.authorization.AuthorizationResponseResult.Success>(
-            provider.createAuthorizationResponse(request, DefaultSession(subject = session.sessionId))
-        ).response.code
-        val (response, events) = service.processTokenAndCaptureEvents(mapOf(
-            "grant_type" to listOf("authorization_code"), "client_id" to listOf("wallet-client"),
-            "redirect_uri" to listOf("https://wallet.example/callback"), "code" to listOf(code),
-            "code_verifier" to listOf("x".repeat(43)),
-        ), "pkce-correlated-failure")
-        assertEquals(400, response.status)
-        val event = events.single()
-        assertEquals(IssuanceSessionEvent.TOKEN_REQUEST_AUTHORIZATION_CODE_FAILED.value, event.event)
-        assertEquals(session.sessionId, event.target)
-        assertEquals(OAuthErrorCodes.INVALID_GRANT, event.error)
+        val verifierCases = mapOf(
+            "pkce-omitted-verifier" to emptyMap(),
+            "pkce-incorrect-verifier" to mapOf("code_verifier" to listOf("x".repeat(43))),
+        )
+        for ((requestId, verifierParameters) in verifierCases) {
+            val code = assertIs<id.walt.openid4vci.responses.authorization.AuthorizationResponseResult.Success>(
+                provider.createAuthorizationResponse(request, DefaultSession(subject = session.sessionId))
+            ).response.code
+            val parameters = mapOf(
+                "grant_type" to listOf("authorization_code"),
+                "client_id" to listOf("wallet-client"),
+                "redirect_uri" to listOf("https://wallet.example/callback"),
+                "code" to listOf(code),
+            ) + verifierParameters
+            val (response, events) = service.processTokenAndCaptureEvents(parameters, requestId)
+            assertEquals(400, response.status, requestId)
+            val responseError = response.payload["error"]?.jsonPrimitive?.content
+            assertEquals(OAuthErrorCodes.INVALID_GRANT, responseError, requestId)
+            val event = events.single()
+            assertEquals(IssuanceSessionEvent.TOKEN_REQUEST_AUTHORIZATION_CODE_FAILED.value, event.event, requestId)
+            assertEquals(session.sessionId, event.target, requestId)
+            assertEquals(responseError, event.error, requestId)
+        }
     }
 
     @Test
