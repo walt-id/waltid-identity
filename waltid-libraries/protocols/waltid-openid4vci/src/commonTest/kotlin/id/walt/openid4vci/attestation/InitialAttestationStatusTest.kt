@@ -192,7 +192,7 @@ class InitialAttestationStatusTest {
             val wia = VerifiedClientAttestation(
                 "wallet", holders.first().exportPublicJwkObject(),
                 VerifiedAttestationLifetime(time.epochSeconds, time.epochSeconds + 3600, clockSkewSeconds = 60),
-                captureAttestationStatus(buildJsonObject { put("status", reference(0)) }, signer.exportPublicJwkObject(), AttestationStatusPolicy(true), time),
+                captureAttestationStatus(buildJsonObject { put("status", reference(0)) }, signer.exportPublicJwkObject(), AttestationStatusPolicy(true), time, AttestationStatusClaim.CLIENT_ATTESTATION),
             )
             return AuthenticatedCredentialRequest(DefaultCredentialRequest(
                 client = DefaultClient("wallet", emptyList(), emptySet(), emptySet()),
