@@ -3,11 +3,13 @@ package id.waltid.openid4vci.wallet.metadata
 import io.ktor.client.*
 import io.ktor.client.engine.mock.*
 import io.ktor.client.plugins.HttpRequestRetry
+import io.ktor.client.plugins.ResponseException
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
 import kotlin.test.*
 
@@ -465,10 +467,34 @@ class IssuerMetadataResolverTest {
             IssuerMetadataResolver(client).resolveCredentialIssuerMetadata(issuerUrl)
         }
 
-        assertContains(failure.message ?: "", metadataUrl, message = "Attempted URL must appear in error")
+        assertFalse(failure.message.orEmpty().contains(metadataUrl))
         assertContains(failure.message ?: "", "parse error", message = "Failure kind must be surfaced")
-        assertContains(failure.message ?: "", "batch_size", message = "Underlying validation message must reach the caller")
+        assertContains(failure.cause?.message.orEmpty(), "batch_size")
         assertNotNull(failure.cause, "First underlying failure must be chained as cause")
+    }
+
+    @Test
+    fun mixedDiscoveryFailuresKeepTheFirstSubstantiveCauseAndTheOtherAttempt() = runTest {
+        for (primaryStatus in listOf(HttpStatusCode.NotFound, HttpStatusCode.Forbidden)) {
+            var reads = 0
+            val network = IOException("private transport diagnostic")
+            val client = createMockClient {
+                if (++reads == 1) respond("private body", primaryStatus) else throw network
+            }
+            val error = assertFailsWith<Exception> {
+                IssuerMetadataResolver(client).resolveAuthorizationServerMetadata("https://issuer.example/private-tenant")
+            }
+            if (primaryStatus == HttpStatusCode.NotFound) {
+                assertEquals(network.message, assertIs<IOException>(assertIs<IOException>(error).cause).message)
+                assertEquals(primaryStatus, assertIs<ResponseException>(error.suppressedExceptions.single()).response.status)
+            } else {
+                assertEquals(primaryStatus, assertIs<ResponseException>(error).response.status)
+                assertEquals(network.message, assertIs<IOException>(error.suppressedExceptions.single().cause).message)
+            }
+            assertFalse(error.message.orEmpty().contains("private"))
+            assertEquals(2, reads)
+            client.close()
+        }
     }
 
     @Test
@@ -501,7 +527,7 @@ class IssuerMetadataResolverTest {
 
         val message = failure.message ?: ""
         assertContains(message, "network error", message = "Failure kind must be surfaced")
-        assertContains(message, "connect refused: target down", message = "Transport error message must reach the caller")
+        assertFalse(message.contains("connect refused: target down"))
         assertNotNull(failure.cause, "Network error must be chained as cause")
         assertTrue(
             failure.cause!!.message?.contains("connect refused") == true,

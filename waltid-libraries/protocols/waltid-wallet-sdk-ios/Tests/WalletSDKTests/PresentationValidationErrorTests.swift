@@ -1,21 +1,31 @@
 import XCTest
 @testable import WalletSDK
+#if canImport(WalletCore) && os(iOS)
+import class WalletCore.PresentationResultTransmittedSucceeded
+#endif
 #if os(iOS)
 import WalletSDKKeychainRecovery
 #endif
 
 final class PresentationValidationErrorTests: XCTestCase {
-    func testLocalizedDescriptionIncludesProtocolAndResponseSafetyFailures() {
+    func testLocalizedDescriptionExcludesProtocolDiagnostics() {
         let error = WalletError.presentationValidation(
             code: .invalidRequest,
             message: "Authorization Request nonce is required",
             responseSafetyFailure: "Unbound response destination"
         )
         XCTAssertEqual(error.localizedDescription,
-            "invalid_request: Authorization Request nonce is required. Error response was not sent: Unbound response destination")
+            "The request is invalid and the wallet cannot safely report it to the verifier.")
     }
 
 #if canImport(WalletCore) && os(iOS)
+    func testAcceptedPresentationKeepsItsReceiptWhenTheOptionalRedirectIsInvalid() throws {
+        WalletCoreRuntime.initializeIfNeeded()
+        let response = #"{"redirect_uri":"https://["}"#
+        let confirmed = PresentationResultTransmittedSucceeded(verifierResponseJson: response, redirectUrl: "https://[")
+        XCTAssertEqual(try confirmed.toSwiftPresentationResult(), .transmitted(.succeeded(verifierResponseJSON: response)))
+    }
+
     func testInvalidPlatformConfigurationIsRecoverableBeforeStorage() async throws {
         let provider = try KeychainIdentityRecovery(namespace: "validation")
         let base = WalletConfiguration(persistence: .init(databaseKeySource: .provided(UnusedDatabaseKeyProvider())))
@@ -109,8 +119,8 @@ final class PresentationValidationErrorTests: XCTestCase {
             XCTAssertEqual(message, "Authorization Request nonce is required")
             XCTAssertEqual(responseSafetyFailure,
                 "Authorization Request redirect_uri is required; an error response cannot be sent safely")
-            XCTAssertTrue(error.localizedDescription.contains(message))
-            XCTAssertTrue(error.localizedDescription.contains(responseSafetyFailure))
+            XCTAssertFalse(error.localizedDescription.contains(message))
+            XCTAssertFalse(error.localizedDescription.contains(responseSafetyFailure))
         }
         try await wallet.deleteLocalData()
     }

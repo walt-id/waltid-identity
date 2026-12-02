@@ -11,6 +11,7 @@ import id.waltid.openid4vci.wallet.dpop.DPOP_NONCE_ATTEMPTS
 import id.waltid.openid4vci.wallet.dpop.DPOP_NONCE_HEADER
 import id.waltid.openid4vci.wallet.dpop.USE_DPOP_NONCE
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.retry
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -24,18 +25,20 @@ import kotlinx.coroutines.CancellationException
 internal class DeferredCredentialResponse(
     private val response: HttpResponse,
     private val decryptionKey: Key?,
+    private val transactionId: String,
     val dpopNonce: String?,
     val oauthError: String?,
 ) {
     val status: HttpStatusCode get() = response.status
 
     suspend fun readCredential(legacyPending: Boolean = false): CredentialResponse =
-        response.readCredentialResponse(decryptionKey.takeIf { status.isSuccess() && !legacyPending })
+        response.readCredentialResponse(decryptionKey.takeIf { status.isSuccess() && !legacyPending }, transactionId)
 }
 
 internal suspend fun HttpClient.pollDeferredCredential(
     request: DeferredRequest,
     prepared: PreparedCredentialRequest,
+    beforeFirstPost: suspend () -> Unit,
 ): DeferredCredentialResponse {
     var nonce = request.dpopNonce
     repeat(DPOP_NONCE_ATTEMPTS) { attempt ->
@@ -54,8 +57,10 @@ internal suspend fun HttpClient.pollDeferredCredential(
         } catch (error: Exception) {
             throw IssuanceStageException(WalletIssuanceErrorCode.CRYPTO, error)
         }
+        if (attempt == 0) beforeFirstPost()
         val response = try {
             post(request.endpoint) {
+                retry { noRetry() }
                 header(HttpHeaders.Authorization, "${authorizationScheme(request.tokenType)} ${request.accessToken}")
                 proof?.let { header(DPOP_HEADER, it) }
                 if (prepared.contentType.isApplicationJwt()) acceptCredentialResponse()
@@ -78,7 +83,7 @@ internal suspend fun HttpClient.pollDeferredCredential(
             nonce = suppliedNonce
             return@repeat
         }
-        return DeferredCredentialResponse(response, prepared.responseDecryptionKey, suppliedNonce ?: nonce, oauthError)
+        return DeferredCredentialResponse(response, prepared.responseDecryptionKey, request.transactionId, suppliedNonce ?: nonce, oauthError)
     }
     error("DPoP nonce retry exhausted")
 }

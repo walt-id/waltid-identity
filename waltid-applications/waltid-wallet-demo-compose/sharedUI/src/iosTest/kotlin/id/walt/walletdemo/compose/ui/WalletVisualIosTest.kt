@@ -59,6 +59,7 @@ class WalletVisualIosTest {
 
     @Test fun walletOpening() = scenario { walletOpening() }
     @Test fun walletOpeningFailure() = scenario { walletOpening(failure = true) }
+    @Test fun walletProviderSetup() = scenario { walletProviderSetup() }
     @Test fun pinStorageUnavailable() = scenario { pinStorageUnavailable() }
     @Test fun resetConfirmation() = scenario { settingsRoot("reset_confirmation") }
 

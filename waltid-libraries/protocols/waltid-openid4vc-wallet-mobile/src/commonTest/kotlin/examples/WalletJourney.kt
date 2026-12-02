@@ -11,12 +11,12 @@ import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
 // doc-snippet:end kotlin-resume-imports
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.wallet2.consent.PreparedPaymentConsent
-import id.walt.wallet2.handlers.PresentationReviewChangedException
 import id.walt.wallet2.handlers.WalletIssuanceOfferPreview
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceTransactionCode
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletConfiguration
+import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.mobile.WalletEvent
 import id.walt.wallet2.mobile.credentials.WalletCredential
 import id.walt.wallet2.mobile.identity.SigningIdentityOperationResult
@@ -27,11 +27,11 @@ import id.walt.wallet2.mobile.presentation.PresentationPreviewResult
 import id.walt.wallet2.mobile.presentation.PresentationResult
 import id.walt.wallet2.mobile.presentation.PresentationSelection
 import id.walt.wallet2.mobile.presentation.ReviewedPresentationClaims
-import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.wallet2.status.WalletCredentialStatus
 import id.walt.wallet2.mobile.migration.MigrationImportReview
 import id.walt.wallet2.mobile.migration.MigrationItem
 import id.walt.wallet2.mobile.migration.MigrationRestore
+import kotlinx.coroutines.CancellationException
 import kotlinx.io.Sink
 import kotlinx.io.Source
 import kotlinx.coroutines.NonCancellable
@@ -40,7 +40,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// The app implements these UI decisions and delivers each Prepared or Transmitted result.
+// The app implements these UI decisions for the holder.
 private interface Screen {
     fun progress(event: WalletEvent)
     fun setup(result: SigningIdentityOperationResult)
@@ -52,8 +52,26 @@ private interface Screen {
     fun stored(credentials: List<WalletCredential>)
     suspend fun choose(preview: PresentationPreview): PresentationSelection
     suspend fun confirm(claims: ReviewedPresentationClaims, statuses: List<WalletCredentialStatus>, payment: PreparedPaymentConsent?): Boolean
-    fun deliver(result: PresentationResult)
+    fun deliverPrepared(response: PresentationResult.Prepared)
+    fun showVerifierOutcome(response: PresentationResult.Transmitted)
+    fun showMessage(text: String)
+    fun logEvent(name: String)
+    fun checkOriginalVerifierTransaction()
     fun reviewChanged()
+}
+
+private fun Screen.deliver(result: PresentationResult) {
+    // doc-snippet:start kotlin-presentation-recovery
+    when (result) {
+        is PresentationResult.Prepared -> deliverPrepared(result)
+        is PresentationResult.Transmitted -> showVerifierOutcome(result)
+        PresentationResult.DeliveryUncertain -> {
+            showMessage("Delivery could not be confirmed. Check the original verifier transaction before trying again.")
+            logEvent("wallet.presentation.delivery_uncertain")
+            checkOriginalVerifierTransaction()
+        }
+    }
+    // doc-snippet:end kotlin-presentation-recovery
 }
 
 private suspend fun walletJourney(openWallet: suspend (WalletConfiguration) -> Wallet, offer: String, request: String,
@@ -103,7 +121,11 @@ private suspend fun walletJourney(openWallet: suspend (WalletConfiguration) -> W
                 } catch (failure: Exception) {
                     // A failed submission can already have consumed the handle.
                     withContext(NonCancellable) { runCatching { wallet.discardPresentationPreview(handle) } }
-                    if (failure is CredentialStatusReviewChangedException || failure is PresentationReviewChangedException) ui.reviewChanged() else throw failure
+                    if (failure is CancellationException) throw failure
+                    when (WalletFailure.classify(failure)) {
+                        WalletFailure.credentialStatusReviewChanged, WalletFailure.presentationReviewChanged -> ui.reviewChanged()
+                        else -> throw failure
+                    }
                 }
             }
         }

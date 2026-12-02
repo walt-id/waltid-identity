@@ -35,7 +35,11 @@ internal suspend fun WalletIssuanceOfferRequest.resolveSessionOffer(
     val offer = when {
         credentialIssuer != null -> null
         offerJson != null -> {
-            val inline = offerJsonFormat.decodeFromJsonElement<CredentialOffer>(offerJson)
+            val inline = try {
+                offerJsonFormat.decodeFromJsonElement<CredentialOffer>(offerJson)
+            } catch (e: IllegalArgumentException) {
+                throw IllegalArgumentException("Failed to parse inline credential offer", e)
+            }
             CredentialOfferResolver(httpClient).resolveCredentialOffer(inline, null)
         }
         else -> {

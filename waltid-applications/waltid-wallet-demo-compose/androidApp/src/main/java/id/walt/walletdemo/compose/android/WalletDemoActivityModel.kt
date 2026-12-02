@@ -14,6 +14,7 @@ import id.walt.walletdemo.compose.logic.createAndroidDemoPinStore
 import id.walt.walletdemo.compose.logic.createAndroidDemoReaderTrustSettingsStore
 import id.walt.walletdemo.compose.logic.createAndroidDemoSharingSettingsStore
 import id.walt.walletdemo.compose.logic.createAndroidDemoWallet
+import id.walt.walletdemo.compose.logic.createAndroidDemoWalletProviderPreferences
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -55,6 +56,7 @@ internal class WalletDemoActivityModel(
         clearStatusNotification = { AndroidCredentialStatusNotifications.clear(applicationContext) },
         canOpenExternalRequest = { !proximityController.state.value.active },
         scope = viewModelScope,
+        walletProviderPreferences = createAndroidDemoWalletProviderPreferences(applicationContext, config),
     )
 
     init {

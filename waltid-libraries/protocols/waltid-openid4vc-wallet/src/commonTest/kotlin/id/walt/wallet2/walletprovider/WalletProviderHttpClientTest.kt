@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WalletProviderHttpClientTest {
@@ -114,16 +115,55 @@ class WalletProviderHttpClientTest {
     }
 
     @Test
-    fun `reports the provider status when activation fails`() = runTest {
-        val provider = provider(
-            HttpClient(MockEngine) { engine { addHandler { respond("missing", HttpStatusCode.NotFound) } } },
-            softwareKey("provider"),
-        )
-        val failure = assertFailsWith<IllegalStateException> {
-            provider.getAttestationJwt(publicKey("holder-1"), "wallet-client")
+    fun `only mint and refresh conflicts identify a revoked unit`() = runTest {
+        val holder = publicKey("holder")
+        val replacement = publicKey("replacement")
+        val paths = mutableListOf<String>()
+        var status = HttpStatusCode.Conflict
+        val provider = provider(HttpClient(MockEngine) {
+            expectSuccess = true
+            engine { addHandler { request ->
+                paths += request.url.encodedPath
+                if (status == HttpStatusCode.OK) {
+                    respond("""{"unit_id":"private-unit-id","wia":"fixture-wia"}""")
+                } else {
+                    respond("private-unit-id private provider diagnostic", status)
+                }
+            } }
+        }, softwareKey("provider"))
+
+        val activation = assertFailsWith<WalletProviderResponseException> {
+            provider.getAttestationJwt(holder, "wallet-client")
         }
-        assertTrue(failure.message!!.contains("HTTP 404"))
-        assertTrue(failure.message!!.contains("missing"))
+        assertEquals(HttpStatusCode.Conflict, activation.status)
+        assertEquals(WalletProviderResponseException.Rejection.Other, activation.rejection)
+
+        status = HttpStatusCode.OK
+        assertEquals("fixture-wia", provider.getAttestationJwt(holder, "wallet-client"))
+        status = HttpStatusCode.Conflict
+        val mint = assertFailsWith<WalletProviderResponseException> {
+            provider.getAttestationJwt(holder, "wallet-client")
+        }
+        val refresh = assertFailsWith<WalletProviderResponseException> {
+            provider.getAttestationJwt(replacement, "wallet-client")
+        }
+        for (error in listOf(mint, refresh)) {
+            assertEquals(HttpStatusCode.Conflict, error.status)
+            assertEquals(WalletProviderResponseException.Rejection.UnitRevoked, error.rejection)
+            assertFalse(error.message.orEmpty().contains("private"))
+        }
+
+        for (denied in listOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden)) {
+            status = denied
+            val error = assertFailsWith<WalletProviderResponseException> {
+                provider.getAttestationJwt(holder, "wallet-client")
+            }
+            assertEquals(denied, error.status)
+            assertEquals(WalletProviderResponseException.Rejection.AccessDenied, error.rejection)
+        }
+        val root = "/v2/org.demo.wallet-provider/wallet-provider-api/units"
+        assertEquals(listOf(root, root, "$root/private-unit-id/wua", "$root/private-unit-id/refresh",
+            "$root/private-unit-id/wua", "$root/private-unit-id/wua"), paths)
     }
 
     private suspend fun softwareKey(id: String): Key = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
@@ -134,6 +174,19 @@ class WalletProviderHttpClientTest {
         val key = softwareKey(id)
         return requireNotNull(key.capabilities.publicKeyExporter).exportPublicKey().toPublicJwk(key.spec)
     }
+
+    @Test
+    fun `reports the provider status without exposing the response body when activation fails`() = runTest {
+        val provider = provider(
+            HttpClient(MockEngine) { engine { addHandler { respond("missing", HttpStatusCode.NotFound) } } },
+            softwareKey("provider"),
+        )
+        val failure = assertFailsWith<IllegalStateException> {
+            provider.getAttestationJwt(publicKey("holder-1"), "wallet-client")
+        }
+        assertEquals("Wallet provider returned HTTP 404", failure.message)
+    }
+
 
     private fun request(key: EncodedKey.Jwk, nonce: String) = KeyAttestationRequest(
         credentialIssuer = "https://issuer.example",

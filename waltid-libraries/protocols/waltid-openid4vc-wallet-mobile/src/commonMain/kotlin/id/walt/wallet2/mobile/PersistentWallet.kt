@@ -87,6 +87,7 @@ internal fun openPersistentWallet(
         attestationConfig = config.issuance.attestation,
         keyAttestationProviderResolver = config.issuance.keyAttestationProviderResolver,
         walletProviderConfig = config.issuance.walletProvider,
+        walletProviderSource = config.issuance.walletProviderSource,
         preferredLocales = config.preferredLocales,
         receiptTrust = config.issuance.receiptTrust,
         transactionDataProfiles = config.presentation.transactionDataProfiles,

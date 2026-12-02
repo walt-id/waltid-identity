@@ -52,6 +52,9 @@ suspend fun openAndroidDemoWallet(
     config: DemoWalletConfig = DemoWalletConfig(),
     interactionContextProvider: () -> FragmentActivity? = { null },
 ): AndroidDemoWallet {
+    val providerPreferences = createAndroidDemoWalletProviderPreferences(context, config)
+    val pinStore = createAndroidDemoPinStore(context, config.walletId)
+    val legacy = providerPreferences.load() == null && pinStore.hasPin()
     val transactionDataProfiles = config.resolveDemoTransactionDataProfiles()
     return AndroidDemoWallet(
         wallet = Wallet.open(
@@ -77,8 +80,10 @@ suspend fun openAndroidDemoWallet(
                 ),
                 issuance = IssuanceConfiguration(
                     migrationProfiles = config.migrationProfiles(),
-                    attestation = config.toWalletAttestationConfig(),
-                    walletProvider = config.toWalletProviderConfig(),
+                    attestation = if (legacy) config.toWalletAttestationConfig() else null,
+                    walletProviderSource = {
+                        config.toWalletProviderConnection(providerPreferences, providerPreferences.loadForIssuance(pinStore::hasPin))
+                    },
                     keyAttestationProviderResolver = DemoKeyAttestationProviders(),
                 ),
                 presentation = PresentationConfiguration(

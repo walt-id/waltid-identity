@@ -3,6 +3,7 @@ package id.walt.wallet2.mobile.migration
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.accessCredentialStore
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.IssuanceSession
 import id.walt.wallet2.issuance.CredentialReceiptTrust
@@ -284,8 +285,9 @@ internal class WalletMigration(
     }
 
     suspend fun deleteCredential(id: String): Boolean = mutex.withLock {
-        val record = credentials.getCredential(id) ?: return@withLock false
-        val ref = inventory.describe(record).reference ?: return@withLock credentials.removeCredential(id)
+        val record = accessCredentialStore { credentials.getCredential(id) } ?: return@withLock false
+        val ref = inventory.describe(record).reference
+            ?: return@withLock accessCredentialStore { credentials.removeCredential(id) }
         val event = buildJsonObject {
             put("transactionIdentifier", Uuid.random().toString())
             put("time", Clock.System.now().toString())
@@ -297,7 +299,7 @@ internal class WalletMigration(
                 put("credentialIssuerName", ref.issuerName)
             }
         }
-        storage.deleteWithHistory(record, event)
+        accessCredentialStore { storage.deleteWithHistory(record, event) }
     }
 
     suspend fun historyPage(afterId: String?, limit: Int): List<JsonObject> {

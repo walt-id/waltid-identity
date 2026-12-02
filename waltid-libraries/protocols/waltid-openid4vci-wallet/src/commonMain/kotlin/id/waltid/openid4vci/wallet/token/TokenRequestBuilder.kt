@@ -186,9 +186,8 @@ class TokenRequestBuilder private constructor(
         require(code.isNotBlank()) { "Authorization code cannot be blank" }
 
         log.info { "Exchanging authorization code for access token" }
-        log.trace { "Token endpoint: $tokenEndpoint" }
         log.trace { "Code verifier present: ${codeVerifier != null}" }
-        log.trace { "Additional headers: ${additionalHeaders.keys}" }
+        log.trace { "Additional headers: ${additionalHeaders.size}" }
         log.trace { "Client attestation: ${attestationHeaders != null || attestationHeadersFactory != null}" }
 
         val parameters = Parameters.build {
@@ -292,10 +291,9 @@ class TokenRequestBuilder private constructor(
         }
 
         log.info { "Exchanging pre-authorized code for access token" }
-        log.trace { "Token endpoint: $tokenEndpoint" }
         log.trace { "Transaction code (PIN) present: ${txCode != null}" }
-        log.trace { "Additional parameters: ${additionalParameters.keys}" }
-        log.trace { "Additional headers: ${additionalHeaders.keys}" }
+        log.trace { "Additional parameters: ${additionalParameters.size}" }
+        log.trace { "Additional headers: ${additionalHeaders.size}" }
         log.trace { "Client attestation: ${attestationHeaders != null || attestationHeadersFactory != null}" }
         log.trace { "Client assertion: ${clientAssertionFactory != null}" }
         log.trace { "Anonymous pre-authorized request: $anonymous" }
@@ -400,9 +398,8 @@ class TokenRequestBuilder private constructor(
         }
 
         log.info { "Refreshing access token" }
-        log.trace { "Token endpoint: $tokenEndpoint" }
-        log.trace { "Additional parameters: ${additionalParameters.keys}" }
-        log.trace { "Additional headers: ${additionalHeaders.keys}" }
+        log.trace { "Additional parameters: ${additionalParameters.size}" }
+        log.trace { "Additional headers: ${additionalHeaders.size}" }
         log.trace { "Client attestation: ${attestationHeaders != null || attestationHeadersFactory != null}" }
         log.trace { "Anonymous refresh request: $anonymous" }
 
@@ -497,14 +494,7 @@ class TokenRequestBuilder private constructor(
                 )
             }
 
-            return response.decodeTokenResponse().also { tokenResponse ->
-                log.info {
-                    "Successfully obtained access token - " +
-                            "Type: ${tokenResponse.token_type}, " +
-                            "Expires in: ${tokenResponse.expires_in ?: "not specified"} seconds, " +
-                            "Refresh token: ${if (tokenResponse.refresh_token != null) "provided" else "none"}"
-                }
-            }
+            return response.decodeTokenResponse().also { log.info { "Token exchange succeeded" } }
         }
         error("Token request retry exhausted")
     }

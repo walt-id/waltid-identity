@@ -52,3 +52,16 @@ public data class WalletProviderConfig(
     /** Identifies the selected attestation composition without exposing service credentials. */
     override fun toString(): String = "WalletProviderConfig(composition=$composition)"
 }
+
+/**
+ * A provider selected for this wallet, with authorization resolved before each request.
+ *
+ * @property config Service endpoint and attestation composition for the selected provider.
+ * @property bearerToken Supplies the current bearer token for a provider request, or null when absent.
+ */
+public class WalletProviderConnection(
+    public val config: WalletProviderConfig,
+    public val bearerToken: suspend () -> String? = { config.bearerToken },
+) {
+    init { requireServiceEndpoint(config.baseUrl, config.servicePath, config.hostHeader) }
+}

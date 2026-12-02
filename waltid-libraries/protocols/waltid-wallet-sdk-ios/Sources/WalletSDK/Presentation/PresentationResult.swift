@@ -28,4 +28,6 @@ public enum PresentationResult: Equatable, Sendable {
     /// The verifier returned a response after protocol transmission.
     case transmitted(Transmitted)
 
+    /// The verifier may have received the response. Check the original transaction before sending again.
+    case deliveryUncertain
 }

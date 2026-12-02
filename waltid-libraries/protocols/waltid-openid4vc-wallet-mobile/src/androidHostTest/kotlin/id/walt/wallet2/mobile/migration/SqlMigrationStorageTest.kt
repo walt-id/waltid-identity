@@ -5,6 +5,8 @@ import id.walt.credentials.CredentialParser
 import id.walt.credentials.examples.SdJwtExamples
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.mobile.CredentialStoreAccessException
+import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import kotlinx.coroutines.CancellationException
@@ -15,9 +17,28 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SqlMigrationStorageTest {
+    @Test
+    fun migrationDeletionReportsAdapterFailuresAsStorageErrors() = runTest {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        try {
+            val failure = IllegalStateException("adapter unavailable")
+            val credentials = object : WalletCredentialStore by InMemoryCredentialStore() {
+                override suspend fun getCredential(id: String): StoredCredential? = throw failure
+            }
+            val storage = SqlMigrationStorage(WalletPersistenceDatabase(driver).walletPersistenceQueries, credentials)
+            val migration = WalletMigration(storage, credentials, emptyList(), null)
+            val reported = assertFailsWith<CredentialStoreAccessException> { migration.deleteCredential("pid") }
+            assertSame(failure, reported.cause)
+            assertEquals(WalletFailure.storage, WalletFailure.classify(reported))
+        } finally {
+            driver.close()
+        }
+    }
+
     @Test
     fun interruptedOverrideDeletionPreservesAReplacementWithDifferentDisclosures() = runTest {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)

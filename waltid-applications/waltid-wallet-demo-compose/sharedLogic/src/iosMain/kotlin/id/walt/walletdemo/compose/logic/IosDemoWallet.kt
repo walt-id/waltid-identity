@@ -30,6 +30,7 @@ fun createIosDemoWallet(
     crossProcessAccess: WalletAppGroupAccess,
     nfcHostPlatformAdapter: NfcHostPlatformAdapter,
     onDigitalCredentialRegistryChanged: suspend () -> Unit,
+    providerPreferences: WalletDemoProviderPreferences,
 ): MobileDemoWallet {
 
     val defaults = platform.Foundation.NSUserDefaults.standardUserDefaults
@@ -38,6 +39,8 @@ fun createIosDemoWallet(
         readAuthorization = { defaults.stringForKey(key) },
         writeAuthorization = { value -> if (value == null) defaults.removeObjectForKey(key) else defaults.setObject(value, key) },
     ) {
+        val pinStore = createIosDemoPinStore(config.walletId)
+        val legacy = providerPreferences.load() == null && pinStore.hasPin()
         val transactionDataProfiles = config.resolveDemoTransactionDataProfiles()
         SdkDemoWallet(
             Wallet.open(
@@ -58,8 +61,10 @@ fun createIosDemoWallet(
                     ),
                     issuance = IssuanceConfiguration(
                         migrationProfiles = config.migrationProfiles(),
-                        attestation = config.toWalletAttestationConfig(),
-                        walletProvider = config.toWalletProviderConfig(),
+                        attestation = if (legacy) config.toWalletAttestationConfig() else null,
+                        walletProviderSource = {
+                            config.toWalletProviderConnection(providerPreferences, providerPreferences.loadForIssuance(pinStore::hasPin))
+                        },
                         keyAttestationProviderResolver = DemoKeyAttestationProviders(),
                     ),
                     presentation = PresentationConfiguration(

@@ -36,3 +36,10 @@ the current Swift facade remains correct.
   which requests fresh authentication and bounds the signing lifetime. Ordinary
   ten-second signing and persisted key policy are unchanged. The isolated physical
   test host exercises the iOS provider through the production payment pipeline.
+- 2026-12-01: The new `MobileWalletFactory.create` overload accepts a source of
+  `WalletProviderConnection` so Compose onboarding can discover signing keys
+  before the user chooses a provider. The iOS Compose host uses that overload
+  from shared Kotlin and supplies the current session from Keychain. Native
+  Swift callers choose the provider at wallet creation through
+  `WalletConfiguration.walletProvider`. The deferred choice is specific to the
+  Compose setup flow, so the Swift facade keeps its existing configuration API.

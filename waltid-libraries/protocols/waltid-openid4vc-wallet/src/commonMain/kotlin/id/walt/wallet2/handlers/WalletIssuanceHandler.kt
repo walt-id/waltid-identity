@@ -771,8 +771,8 @@ object WalletIssuanceHandler {
         providerClientId: String? = clientId,
     ): Proofs {
         val requirements = configuration.proofTypesSupported?.get("jwt")?.keyAttestationsRequired
-        val provider = if (requirements != null) requireNotNull(wallet.keyAttestationProviderFor(issuer)) {
-            "No key-attestation provider is configured for this credential issuer"
+        val provider = if (requirements != null) {
+            wallet.keyAttestationProviderFor(issuer) ?: throw WalletProviderRequiredException()
         } else null
         val algorithms = requireNotNull(supportedJwtProofAlgorithms(configuration.proofTypesSupported, provider != null)) {
             "Credential configuration does not support JWT proofs"

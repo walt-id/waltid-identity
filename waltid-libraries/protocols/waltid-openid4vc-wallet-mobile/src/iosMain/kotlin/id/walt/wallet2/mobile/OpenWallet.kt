@@ -8,7 +8,15 @@ import id.walt.wallet2.mobile.digitalcredentials.RegistryProjection
 import id.walt.wallet2.mobile.persistence.WalletPersistence
 import id.walt.wallet2.persistence.keys.IosPlatformKeyProvider
 
-/** Opens persistent storage for [config], initializing it on first use. The caller owns the returned handle. */
+/**
+ * Opens persistent storage, initializing it on first use. Reopen with the same wallet ID, storage and key.
+ * The caller owns the handle and must finish active work before calling [Wallet.close].
+ * Opening can fail if storage is unavailable or the configured key cannot unlock the database.
+ *
+ * @param config Wallet identity, persistence and feature settings. Cross-process access uses the App Group
+ * and Keychain group in the digital credential configuration.
+ * @param nfcHostPlatformAdapter Optional host integration for NFC engagement.
+ */
 public suspend fun Wallet.Companion.open(
     config: WalletConfiguration = WalletConfiguration(),
     nfcHostPlatformAdapter: NfcHostPlatformAdapter? = null,

@@ -85,8 +85,10 @@ fun WalletIssuanceOutcome.toDemoIssuanceOutcome(): WalletDemoIssuanceOutcome =
             deferredCredentials = deferredCredentials.map { it.toDemoDeferredCredential() },
             failedTargetCount = if (failure == null) 0 else 1,
             notAttemptedTargetCount = failure?.notAttempted?.size ?: 0,
+            failedConfigurationId = failure?.target?.credentialConfigurationId,
             offerConsumed = !error.canRetryOffer,
             kind = when (error.code) {
+                WalletIssuanceErrorCode.WALLET_UNIT_REVOKED -> WalletDemoIssuanceFailureKind.WalletUnitRevoked
                 WalletIssuanceErrorCode.STORAGE -> WalletDemoIssuanceFailureKind.Storage
                 WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN -> WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain
                 WalletIssuanceErrorCode.STORAGE_OUTCOME_UNCERTAIN -> WalletDemoIssuanceFailureKind.StorageOutcomeUncertain

@@ -36,6 +36,62 @@ private val presentationPreviewHandle = WalletDemoPresentationPreviewHandle("pre
 class WalletDemoControllerTest {
 
     @Test
+    fun walletProviderChoiceSurvivesInterruptedSetupAndIsReadyForColdOffers() = runTest {
+        val preset = WalletDemoProviderDescriptor("Demo Wallet Provider", "https://provider.example", "org.demo.wallet-provider")
+        val pin = InMemoryDemoPinStore()
+        var stored: String? = null
+        val preferences = WalletDemoProviderPreferences(preset, { stored }, { stored = it })
+        val option = WalletDemoKeySetupOption("create", WalletDemoKeyChoice("new", "No backup", ""),
+            WalletDemoKeyChoice("native", "Native", ""), WalletDemoKeyChoice("approval", "Approval", ""))
+        val base = FakeDemoWallet().apply { identitySetupValue = WalletDemoIdentitySetup.Choose(listOf(option)) }
+        val chosen = WalletDemoProviderChoice.Preset(preset.id)
+        val wallet = object : DemoWallet by base {
+            override suspend fun chooseIdentity(choiceId: String) {
+                assertEquals(chosen, preferences.loadForIssuance(pin::hasPin))
+                base.identitySetupValue = null
+            }
+        }
+        fun controller() = WalletDemoController(wallet, pin, walletProviderPreferences = preferences,
+            scope = backgroundScope, dispatcher = StandardTestDispatcher(testScheduler), initialForeground = false)
+        val first = controller()
+        first.updatePin("1234")
+        first.updatePinConfirmation("1234")
+        runCurrent()
+        assertIs<WalletSessionState.IdentitySetup>(first.state.value.session)
+        assertEquals(WalletDemoProviderChoice.Pending, preferences.load())
+        kotlin.test.assertFailsWith<IllegalStateException> { preferences.loadForIssuance(pin::hasPin) }
+        first.handleApplicationBackgrounded()
+
+        val resumed = controller()
+        val offer = "openid-credential-offer://example"
+        resumed.handleDeepLink(offer)
+        resumed.updatePin("1234")
+        runCurrent()
+        assertIs<WalletSessionState.IdentitySetup>(resumed.state.value.session)
+        resumed.prepareExternalFlow()
+        runCurrent()
+        assertEquals(0, base.startIssuanceCalls)
+        assertEquals(preset, resumed.state.value.walletProviderSetup?.preset)
+        resumed.chooseIdentity("create", WalletDemoProviderDraft(chosen))
+        runCurrent()
+        assertIs<WalletSessionState.Ready>(resumed.state.value.session)
+        resumed.handleApplicationBackgrounded()
+
+        val reopened = controller()
+        reopened.handleDeepLink(offer)
+        reopened.updatePin("1234")
+        runCurrent()
+        reopened.prepareExternalFlow()
+        runCurrent()
+        assertEquals(offer, base.resolvedOfferUrl)
+        assertEquals(preset, reopened.state.value.walletProvider)
+        assertNull(reopened.state.value.walletProviderSetup)
+        reopened.resetWallet()
+        runCurrent()
+        assertNull(stored)
+    }
+
+    @Test
     fun anInterruptedPauseIsRestoredBeforeAnyAutomaticRefresh() = runTest {
         val finishRecovery = CompletableDeferred<Unit>()
         val finishManual = CompletableDeferred<Unit>()
@@ -1727,7 +1783,7 @@ class WalletDemoControllerTest {
 
         val firstBanner = checkNotNull(controller.state.value.statusBanner())
         assertEquals(WalletStatusKind.Error, firstBanner.kind)
-        assertTrue(firstBanner.message.contains("issuer unavailable"))
+        assertFalse(firstBanner.message.contains("issuer unavailable"))
         assertTrue(controller.state.value.isStatusVisible)
         controller.dismissStatus()
         assertFalse(controller.state.value.isStatusVisible)
@@ -1864,7 +1920,7 @@ class WalletDemoControllerTest {
         assertTrue(pinStore.hasPin())
         val setup = controller.state.value.auth as WalletAuthState.Setup
         assertEquals(
-            WalletDisplayText.failure(WalletDisplayText.ResetWalletFailed, "PIN verifier could not be cleared"),
+            WalletDisplayText.failure(WalletDisplayText.ResetWalletFailed, WalletDisplayText.UnexpectedError),
             setup.error,
         )
         assertTrue(controller.state.value.session is WalletSessionState.NotBootstrapped)
@@ -1908,7 +1964,7 @@ class WalletDemoControllerTest {
         assertTrue(controller.state.value.session is WalletSessionState.Failed)
         assertEquals(
             WalletOperationState.Failed(
-                WalletDisplayText.failure(WalletDisplayText.ResetWalletFailed, "HTTP 500"),
+                WalletDisplayText.failure(WalletDisplayText.ResetWalletFailed, WalletDisplayText.UnexpectedError),
                 WalletDemoTab.Credentials,
             ),
             controller.state.value.operation,
@@ -2136,6 +2192,33 @@ class WalletDemoControllerTest {
         assertEquals(listOf("cred-1"), controller.state.value.lastReceivedCredentialIds)
         assertNull(controller.state.value.offerPreview)
         assertFalse(controller.state.value.acceptOfferEnabled)
+    }
+
+    @Test
+    fun unreadableOfferCanBeCheckedAgainButUnavailableOfferClosesTheReview() = runTest {
+        for (grant in WalletDemoIssuanceGrant.entries) {
+            val wallet = FakeDemoWallet(issuanceGrant = grant)
+            val controller = unlockedControllerWith(wallet, this)
+            controller.updateOfferUrl("openid-credential-offer://issuer.example")
+            controller.previewOffer()
+            runCurrent()
+
+            wallet.offerLookupError = IllegalStateException("private store diagnostic")
+            controller.acceptOffer()
+            runCurrent()
+            assertTrue(controller.state.value.acceptOfferEnabled)
+            assertFalse(controller.state.value.statusText.contains("private store diagnostic"))
+
+            wallet.offerLookupError = ReviewedOfferUnavailable()
+            controller.acceptOffer()
+            runCurrent()
+            assertFalse(controller.state.value.acceptOfferEnabled)
+            assertNull(controller.state.value.offerPreview)
+            assertNull(controller.state.value.authorizationRequestUrl)
+            controller.acceptOffer()
+            runCurrent()
+            assertEquals(2, wallet.receivedIssuanceSelections.size)
+        }
     }
 
     @Test
@@ -4538,8 +4621,11 @@ private class FakeDemoWallet(
         )
     }
 
+    var offerLookupError: Exception? = null
+
     override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization {
         receivedIssuanceSelections += credentials
+        offerLookupError?.let { throw it }
         return WalletDemoIssuanceAuthorization("browser-authorization", "openid://authorization")
     }
 
@@ -4550,6 +4636,7 @@ private class FakeDemoWallet(
     ): WalletDemoIssuanceOutcome {
         receiveCalls += 1
         receivedIssuanceSelections += credentials
+        offerLookupError?.let { throw it }
         receivedTxCodes += transactionCode
         if (ignoreReceiveCancellation) {
             withContext(NonCancellable) { receiveGate?.await() }

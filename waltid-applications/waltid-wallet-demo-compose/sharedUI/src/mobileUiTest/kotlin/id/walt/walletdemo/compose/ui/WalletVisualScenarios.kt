@@ -103,6 +103,8 @@ import id.walt.walletdemo.compose.logic.WalletSessionState
 import id.walt.walletdemo.compose.logic.WalletDemoTab
 import id.walt.walletdemo.compose.logic.WalletOperationState
 import id.walt.walletdemo.compose.logic.WalletDemoPaymentFieldPlacement
+import id.walt.walletdemo.compose.logic.WalletDemoProviderSetup
+import id.walt.walletdemo.compose.logic.WalletDemoProviderDescriptor
 
 /** Content and readiness are shared; the platform adapter owns the renderer and baseline path. */
 @OptIn(ExperimentalTestApi::class)
@@ -409,6 +411,31 @@ internal class WalletVisualScenarios(
         capture(if (failure) "wallet.opening.failure" else "wallet.opening.loading")
     }
 
+    fun walletProviderSetup() = with(test) {
+        val preset = WalletDemoProviderDescriptor("Demo Wallet Provider", "https://provider.example", "org.demo.wallet-provider")
+        content {
+            id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen(WalletVisualFixtures.keySetup, null,
+                { _, _ -> }, {}, {}, {}, providerSetup = WalletDemoProviderSetup(preset))
+        }
+        onNodeWithTag("wallet.keySetupEdit.Provider").performScrollToContent(this).assertTextContains("No Wallet Provider")
+        capture("onboarding.wallet_provider.summary")
+        onNodeWithTag("wallet.keySetupEdit.Provider").performClick()
+        onNodeWithText("Choose a Wallet Provider").assertIsDisplayed()
+        onNodeWithTag("wallet.provider.none").assertIsDisplayed()
+        onNodeWithTag("wallet.provider.continue").assertIsDisplayed().assertIsEnabled()
+        onNodeWithTag("wallet.provider.configured").assertIsDisplayed().performClick()
+        onNodeWithTag("wallet.provider.session").assertIsDisplayed()
+        onNodeWithTag("wallet.provider.continue").assertIsEnabled()
+        capture("onboarding.wallet_provider")
+        onNodeWithTag("wallet.provider.add").performClick()
+        onNodeWithTag("wallet.provider.name").assertIsDisplayed()
+        onNodeWithTag("wallet.provider.origin").assertIsDisplayed()
+        onNodeWithTag("wallet.provider.service").assertIsDisplayed()
+        onNodeWithTag("wallet.provider.session").assertIsDisplayed()
+        onNodeWithTag("wallet.provider.saveCustom").assertIsNotEnabled()
+        capture("onboarding.wallet_provider.custom")
+    }
+
     fun pinStorageUnavailable() = with(test) {
         val controller = id.walt.walletdemo.compose.logic.WalletDemoController(WalletUiTestWallet(),
             id.walt.walletdemo.compose.logic.InMemoryDemoPinStore())
@@ -547,7 +574,7 @@ internal class WalletVisualScenarios(
         val approval = setup.options.first().approval
         content {
             id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen(if (unavailable) setup.copy(options = setup.options.filter { it.approval.id != approval.id }, preferredApproval = approval) else setup, null,
-                onChoose = {}, onResume = {}, onCancel = {}, onRefresh = {},
+                onChoose = { _, _ -> }, onResume = {}, onCancel = {}, onRefresh = {},
                 biometricAvailability = if (unavailable) DemoBiometricAvailability.Unavailable else DemoBiometricAvailability.Available,
                 biometricKind = id.walt.walletdemo.compose.logic.DemoBiometricKind.FaceId, onImport = {})
         }

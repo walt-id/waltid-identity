@@ -11,7 +11,8 @@ import IdentityDocumentServices
 public actor Wallet {
     /// Configuration used to create this wallet.
     public let configuration: WalletConfiguration
-    /// Creates a wallet with the provided configuration.
+    /// Opens the configured storage and initializes it on first use. Reopen with the same wallet ID, stores and database key.
+    /// The caller owns the actor. Finish active operations before calling ``close()``.
     ///
     /// - Parameter configuration: Wallet identity, default key type, and
     ///   optional attestation settings used by the underlying wallet core.
@@ -157,7 +158,8 @@ public actor Wallet {
     /// Starts a typed pre-authorized or authorization-code issuance session.
     ///
     /// - Parameter request: Credential offer and optional holder-binding configuration.
-    /// - Returns: A validated session with a typed offer preview.
+    /// - Returns: A retained offer and its selected grant. Discovery can contact the issuer and authorization server.
+    ///   Starting the session does not redeem the grant.
     /// - Throws: ``WalletError`` when offer resolution, metadata validation, or key selection fails.
     public func startIssuance(_ request: IssuanceRequest) async throws -> IssuanceSession {
         guard !request.offer.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -194,7 +196,8 @@ public actor Wallet {
         try await bridge.listDeferredIssuance()
     }
 
-    /// Polls a deferred credential operation without exposing its access material.
+    /// Resumes an issuer poll or pending local save without exposing its access material.
+    /// An early poll returns the remaining wait without contacting the issuer. A pending local save retries only storage.
     ///
     /// - Parameter id: Deferred reference from an issuance outcome or the retained listing.
     /// - Returns: A stored, still-deferred, or failed outcome.
@@ -240,6 +243,8 @@ public actor Wallet {
 
     /// Deletes wallet-local state and managed persistence material.
     ///
+    /// Once erasure starts, the actor remains closed even if cleanup fails. Retry on that actor.
+    /// A successful erase is idempotent. Coordinate shared storage with any extension before erasing.
     /// - Throws: ``WalletError`` when local wallet material cannot be deleted.
     ///   A busy wallet throws ``WalletError/storageInUse(_:)`` before deletion begins. Close overlapping handles or finish active work and retry.
     public func deleteLocalData() async throws {
@@ -256,7 +261,8 @@ public actor Wallet {
     }
 
     /// Prepares the effective claims for this selection without signing or sending credentials.
-    /// Recompute after a selection change and submit the returned review after holder confirmation.
+    /// Starting a new review for this preview supersedes its previous review. Display the returned claims,
+    /// status advisories and payment details before asking the holder to confirm.
     /// - Parameters:
     ///   - previewHandle: Handle identifying the retained, wallet-bound presentation request.
     ///   - selection: The credentials and disclosures captured for this review.
@@ -272,7 +278,10 @@ public actor Wallet {
     }
 
     /// Submits only the selection and advisories captured before the holder confirmed.
-    /// - Parameter review: Wallet-issued review that the holder just confirmed.
+    /// - Parameter review: Latest review issued by this actor that the holder just confirmed.
+    /// - Returns: A prepared response for host delivery or the result of transmission. Success consumes the preview.
+    /// - Throws: ``WalletError/invalidInput(_:)`` for a review from another actor. If the review or its
+    ///   selected status advisories changed, obtain a fresh review and ask the holder again.
     public func submitPresentation(_ review: PresentationReview) async throws -> PresentationResult {
         guard review.owner === self else { throw WalletError.invalidInput("Review belongs to another wallet") }
         return try await review.submit()
@@ -280,6 +289,29 @@ public actor Wallet {
 
     /// Rejects a reviewed presentation request and consumes its preview handle.
     ///
+    ///
+    /// The host delivers prepared denials in the same way as credential responses:
+    ///
+    /// ```swift
+    /// let result = try await wallet.rejectPresentation(
+    ///     previewHandle: previewHandle
+    /// )
+    ///
+    /// switch result {
+    /// case .transmitted(.succeeded(_, let redirectURL)):
+    ///     if let redirectURL {
+    ///         await openVerifierRedirect(redirectURL)
+    ///     } else {
+    ///         showRejectionComplete()
+    ///     }
+    /// case .prepared(.openURL(let url)):
+    ///     await openVerifierRedirect(url)
+    /// case .prepared(.submitForm(let html)):
+    ///     await renderAndSubmitFormPost(html)
+    /// case .transmitted(.failed):
+    ///     showRejectionFailure()
+    /// }
+    /// ```
     /// - Parameters:
     ///   - previewHandle: Handle returned by ``previewPresentation(request:)``.
     ///   - error: Optional authorization error code. Omit it to use the error detected during an invalid

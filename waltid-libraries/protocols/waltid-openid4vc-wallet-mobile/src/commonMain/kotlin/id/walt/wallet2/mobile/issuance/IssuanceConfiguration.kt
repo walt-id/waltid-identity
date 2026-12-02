@@ -24,14 +24,17 @@ public data class IssuanceConfiguration(
     public val keyAttestationProviderResolver: KeyAttestationProviderResolver? = null,
     /** Issuer-provisioned legal identities, receipt keys and portability permissions. */
     public val migrationProfiles: List<id.walt.wallet2.mobile.migration.MigrationCredentialProfile> = emptyList(),
+    /** Resolves the onboarding selection when issuance first needs it. */
+    public val walletProviderSource: (() -> WalletProviderConnection?)? = null,
 ) {
     init {
+        require(walletProvider == null || walletProviderSource == null) { "Choose one Wallet Provider source" }
         attestation?.let { requireServiceEndpoint(it.baseUrl, it.attesterPath, it.hostHeader) }
         walletProvider?.let { requireServiceEndpoint(it.baseUrl, it.servicePath, it.hostHeader) }
     }
 }
 
-private fun requireServiceEndpoint(baseUrl: String, path: String, hostHeader: String) {
+internal fun requireServiceEndpoint(baseUrl: String, path: String, hostHeader: String) {
     requireHttpEndpoint(baseUrl, "Attestation service")
     require(baseUrl.none(Char::isWhitespace)) { "Attestation service URL cannot contain whitespace" }
     require(runCatching { Url(baseUrl).port in 1..65535 }.getOrDefault(false)) { "Invalid attestation service URL or port" }

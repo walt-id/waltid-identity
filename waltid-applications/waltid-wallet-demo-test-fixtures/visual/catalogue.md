@@ -150,6 +150,30 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 | --- | --- | --- |
 | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/nearby.ready.nfc.png" alt="Nearby sharing — hold near reader, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/nearby.ready.nfc.png" alt="Nearby sharing — hold near reader, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-ready-nfc.native-ios27_0-phone-en-light.png" alt="Nearby sharing — hold near reader, Native iOS" width="240"> |
 
+## onboarding-wallet_provider-summary
+
+**Onboarding — wallet setup summary**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.wallet_provider.summary.png" alt="Onboarding — wallet setup summary, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.wallet_provider.summary.png" alt="Onboarding — wallet setup summary, Compose iOS" width="240"> | No reference |
+
+## onboarding-wallet_provider
+
+**Onboarding — choose a Wallet Provider**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.wallet_provider.png" alt="Onboarding — choose a Wallet Provider, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.wallet_provider.png" alt="Onboarding — choose a Wallet Provider, Compose iOS" width="240"> | No reference |
+
+## onboarding-wallet_provider-custom
+
+**Onboarding — add a Wallet Provider**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.wallet_provider.custom.png" alt="Onboarding — add a Wallet Provider, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.wallet_provider.custom.png" alt="Onboarding — add a Wallet Provider, Compose iOS" width="240"> | No reference |
+
 ## onboarding-pin-setup
 
 **Onboarding — choose a PIN**

@@ -14,20 +14,21 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 
 internal class IssuanceProviders(
-    walletProviderConfig: WalletProviderConfig?,
+    connection: WalletProviderConnection?,
     attestationConfig: WalletAttestationConfig?,
     attestationProvider: WalletAttestationProvider?,
     providedHttpClient: HttpClient?,
 ) {
-    private val ownedProviderHttpClient = if (providedHttpClient == null && (walletProviderConfig != null || attestationConfig != null)) {
-        HttpClient { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
+    private val ownedProviderHttpClient = if (providedHttpClient == null && (connection != null || attestationConfig != null)) {
+        HttpClient { followRedirects = false; install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
     } else null
 
-    val walletProviderClient: WalletProviderHttpClient? = walletProviderConfig?.let { config ->
+    val walletProviderClient: WalletProviderHttpClient? = connection?.let {
+        val config = it.config
         WalletProviderHttpClient(
             baseUrl = config.baseUrl,
             servicePath = config.servicePath,
-            bearerToken = config.bearerToken,
+            bearerToken = connection.bearerToken,
             hostHeader = config.hostHeader,
             composition = config.composition.wireValue,
             httpClient = providedHttpClient ?: requireNotNull(ownedProviderHttpClient),
@@ -40,7 +41,7 @@ internal class IssuanceProviders(
         )
     }
 
-    val walletProviderComposition = walletProviderConfig?.composition
+    val walletProviderComposition = connection?.config?.composition
 
     val attestationAssembler: ClientAttestationAssembler? = when {
         walletProviderClient != null && walletProviderComposition != WalletProviderConfig.Composition.Key ->

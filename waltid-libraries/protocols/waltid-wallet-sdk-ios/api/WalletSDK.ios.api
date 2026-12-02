@@ -546,6 +546,7 @@ public enum IssuanceErrorCode : Equatable, Sendable {
     case crypto
     case storage
     case `protocol`
+    case walletUnitRevoked
 }
 public struct IssuanceFailure : Equatable, Sendable {
     public let code: WalletSDK.IssuanceErrorCode
@@ -973,6 +974,7 @@ public enum PresentationResult : Equatable, Sendable {
     }
     case prepared(WalletSDK.PresentationResult.Prepared)
     case transmitted(WalletSDK.PresentationResult.Transmitted)
+    case deliveryUncertain
 }
 final public class PresentationReview : Sendable {
     public let claims: WalletSDK.ReviewedPresentationClaims
@@ -1951,6 +1953,11 @@ public enum WalletError : Error, Equatable, Sendable {
     case keyUseAuthorization(WalletSDK.WalletKeyUseAuthorizationFailure)
     case paymentConsent(WalletSDK.PaymentConsentFailure, message: String)
     case cancelled
+    case timeout
+    case network
+    case remoteResponse
+    case crypto
+    case issuanceOutcomeUncertain
     case internalFailure(String)
 }
 extension WalletError : LocalizedError {

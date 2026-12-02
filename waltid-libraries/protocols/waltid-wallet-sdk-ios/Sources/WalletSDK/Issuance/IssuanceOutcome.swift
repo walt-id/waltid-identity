@@ -11,7 +11,7 @@ public enum IssuanceErrorCode: Equatable, Sendable {
     /// Required application input is missing or invalid.
     case invalidInput
 
-    /// The authorization server returned an OAuth authorization error.
+    /// Issuance authorization was refused by the authorization server or the wallet provider.
     case authorizationFailed
 
     /// Issuer or authorization server metadata is invalid or unsupported.
@@ -39,6 +39,9 @@ public enum IssuanceErrorCode: Equatable, Sendable {
 
     /// A protocol response was structurally invalid or inconsistent.
     case `protocol`
+
+    /// The wallet provider refused attestation because the registered wallet unit was revoked.
+    case walletUnitRevoked
 }
 
 /// Sanitized error returned by a typed issuance transition.
@@ -71,6 +74,24 @@ public struct IssuanceFailure: Equatable, Sendable {
 }
 
 /// Immediate, deferred, cancelled, or failed result of one issuance transition.
+///
+/// Inspect every target, including progress returned with a failure.
+///
+/// ```swift
+/// switch result {
+/// case let .stored(_, ids):
+///     showStoredCredentials(ids)
+/// case let .deferred(_, storedIDs, pending):
+///     showStoredCredentials(storedIDs)
+///     showDeferredCredentials(pending)
+/// case let .failed(_, failure, storedIDs, pending):
+///     showStoredCredentials(storedIDs)
+///     showDeferredCredentials(pending)
+///     showIssuanceError(failure)
+/// case .cancelled:
+///     dismissIssuance()
+/// }
+/// ```
 public enum IssuanceOutcome: Equatable, Sendable {
     /// All returned credentials were stored successfully.
     case stored(sessionID: String, credentialIDs: [String])
