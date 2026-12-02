@@ -375,9 +375,25 @@ object OIDC : AuthenticationMethod("oidc") {
                 var clientId: String? = null
                 var validatedPostLogout: String? = null
 
-                if (token != null) {
+                val session = token?.let {
                     try {
-                        val session = KtorAuthnzManager.tokenHandler.resolveTokenToSession(token)
+                        KtorAuthnzManager.tokenHandler.resolveTokenToSession(it)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // No live session behind the token: nothing to terminate locally.
+                        log.debug { "OIDC logout: Could not resolve session: ${e.message}" }
+                        null
+                    }
+                }
+
+                if (session == null) {
+                    // No token, or no session for it - just clear the cookie if present
+                    SessionTokenCookieHandler.run { call.deleteCookie() }
+                } else {
+                    // The IdP hint is optional: failing to work it out (e.g. discovery unreachable) must not skip
+                    // terminating the local session.
+                    try {
                         val oidcSessionData = session.getSessionData<OidcSessionAuthenticatedData>(this@OIDC)
 
                         // Get id_token for logout hint
@@ -402,20 +418,31 @@ object OIDC : AuthenticationMethod("oidc") {
                                 }
                                 ?: data.postLogoutRedirectUri
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        log.debug { "OIDC logout: Could not determine IdP end_session_endpoint: ${e.message}" }
+                    }
 
-                        // Terminate local session
+                    // Terminate local session. If that fails (e.g. the token handler cannot record the logout), the
+                    // token may still be valid: report a retryable error and keep the cookie, rather than "logged_out".
+                    try {
                         session.run {
                             call.logoutAndDeleteCookie()
                         }
-                        log.trace { "OIDC: Local session terminated" }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        log.debug { "OIDC logout: Could not resolve session: ${e.message}" }
-                        // Still delete the cookie even if session resolution fails
-                        SessionTokenCookieHandler.run { call.deleteCookie() }
+                        log.warn { "OIDC logout: Local session could not be terminated (${e::class.simpleName})" }
+                        call.respond(
+                            HttpStatusCode.ServiceUnavailable, mapOf(
+                                "status" to "logout_failed",
+                                "message" to "Local session could not be terminated and is still valid. Try again."
+                            )
+                        )
+                        return@get
                     }
-                } else {
-                    // No token - just clear cookie if present
-                    SessionTokenCookieHandler.run { call.deleteCookie() }
+                    log.trace { "OIDC: Local session terminated" }
                 }
 
                 // Build response
