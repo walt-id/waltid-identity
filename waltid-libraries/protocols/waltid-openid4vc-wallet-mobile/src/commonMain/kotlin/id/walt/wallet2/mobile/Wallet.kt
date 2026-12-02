@@ -246,7 +246,10 @@ public class Wallet internal constructor(
     /**
      * Resolves an offer and starts a bound OpenID4VCI 1.0 issuance session.
      *
-     * Accept the returned grant after showing its credential and issuer preview.
+     * Offer resolution may contact the issuer and authorization server. No grant is redeemed at this step.
+     * Resolution, invalid metadata or unavailable keys can prevent a session from being created.
+     * @param request Offer and holder-binding settings used for discovery.
+     * @return The retained offer with its selected grant. Show it to the holder before acceptance.
      */
     public suspend fun startIssuance(request: IssuanceRequest): IssuanceSession = lifecycle.use {
         IssuanceSession.from(issuanceSessions.startOffer(issuanceKeys.offerRequest(request), preferredLocales), this)
@@ -292,7 +295,10 @@ public class Wallet internal constructor(
         localSessions.listIssuanceContinuations()
     }
 
-    /** Polls a typed deferred credential result returned by a previous issuance continuation. */
+    /**
+     * Resumes retained issuance work. An early poll returns the remaining wait without contacting the issuer.
+     * A pending local save retries storage of already received credentials without repeating the issuer request.
+     */
     public suspend fun resumeDeferredIssuance(
         id: DeferredIssuanceId,
     ): WalletIssuanceOutcome = lifecycle.use {
@@ -381,13 +387,16 @@ public class Wallet internal constructor(
      * iOS adapter receives only mdoc identifiers and document types, without processing claims or
      * artwork. Custom adapters continue to receive full records. Android
      * retains compound and embedded media fields for presence matching without registering their
-     * values; those fields cannot satisfy an exact-value constraint in the platform matcher.
+     * values. Those fields cannot satisfy an exact-value constraint in the platform matcher. Scalar values
+     * retain their type and full matching value. Android limits picker display text to 128 characters.
      *
      * This is the retry entry point: it is safe to call at any time, and calling it again after a
      * failure re-publishes the current wallet state. It reports an adapter failure through the
      * returned result and [digitalCredentialRegistration], and only propagates an exception if
      * reading the wallet's own credentials failed, or the caller was cancelled. Refreshes on this
-     * wallet serialize snapshot creation and publication; a queued retry reads the current store.
+     * wallet serialize snapshot creation and publication. On Android a submitted platform write holds
+     * its place across process-local adapters until the provider callback finishes, even after cancellation.
+     * A missing callback blocks subsequent writes in that process. Local credential reads remain available.
      */
     public suspend fun refreshDigitalCredentialRegistration(): CredentialRegistrationResult = lifecycle.use {
         registration.refresh()
@@ -578,7 +587,14 @@ public class Wallet internal constructor(
         result.toPresentationPreviewResult(preferredLocales, transactionDataProfiles)
     }
 
-    /** Captures the disclosures, selected status advisories and payment the host must show before submission. */
+    /**
+     * Captures effective claims, status advisories and payment details without signing or sending a response.
+     * Starting a new review for the preview supersedes its previous review.
+     * @param previewHandle Ready preview created by this open wallet.
+     * @param selection Credentials and disclosure choices from that preview. Omitted disclosures use request-matched defaults.
+     * @param did Holder DID, or null to use the wallet default.
+     * @return The review to display and pass to [submitPresentation] after confirmation.
+     */
     public suspend fun reviewPresentation(
         previewHandle: PresentationPreviewHandle,
         selection: PresentationSelection,
@@ -589,7 +605,13 @@ public class Wallet internal constructor(
                 selection.coreDisclosures(), did = did), paymentConsentPolicy))
     }
 
-    /** Releases the exact reviewed selection after the host obtains confirmation. */
+    /**
+     * Signs and submits the latest confirmed review from this wallet. A successful submission consumes the preview.
+     * @param review Wallet-issued review that the holder just confirmed.
+     * @return A prepared response for host delivery or the outcome of transmitting it to the verifier.
+     * @throws id.walt.wallet2.handlers.PresentationReviewChangedException if the retained review was superseded or its inputs changed.
+     * @throws id.walt.wallet2.status.CredentialStatusReviewChangedException if a selected status advisory changed.
+     */
     public suspend fun submitPresentation(review: PresentationReview): PresentationResult = lifecycle.use {
         WalletPresentationHandler.submitReviewedPresentation(wallet, review.retained,
             transactionDataProfiles.toTransactionDataTypeRegistry(), scaAuthorizer, ::emitSessionEvent).toPresentationResult()

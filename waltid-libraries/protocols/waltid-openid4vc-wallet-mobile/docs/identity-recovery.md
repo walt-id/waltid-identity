@@ -292,4 +292,4 @@ the original key.
 
 Cancellation and failed authentication return no signature. Known native failures map to the wallet's
 authorization failure categories and retain native diagnostics. Unexpected faults remain distinguishable.
-The WAL-749 implementation does not claim WAL-1207's separate Signum-only authorization architecture.
+iOS uses the native authorization path described above alongside Signum.
