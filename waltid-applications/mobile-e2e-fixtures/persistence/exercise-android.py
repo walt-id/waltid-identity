@@ -62,6 +62,8 @@ def operation(name, expected):
     raise RuntimeError(f"No completion from {name}: {started}")
 
 command("shell", "input", "keyevent", "KEYCODE_HOME")
+if f"package:{package}" in command("shell", "pm", "list", "packages", package).splitlines():
+    command("uninstall", package)
 subprocess.run(["java", "-cp", args.bundletool_classpath.read_text().strip(),
                 "com.android.tools.build.bundletool.BundleToolMain", "install-apks",
                 "--apks=" + str(args.apks.resolve()), "--device-id=" + args.device], check=True)

@@ -10,6 +10,8 @@ The [qualification receipt](qualification.json) records the release inputs, down
 
 The Android `wallet-mobile` job runs both optimized Maven consumers. With a disposable emulator selected by `ANDROID_SERIAL`, the Android SDK in `ANDROID_HOME`, and the fixture Python in `MIGRATION_PYTHON`, run `bash .github/scripts/mobile-ci/run-android-wallet-persistence.sh "$OUT"` to reproduce it. CI uploads the dependency downloads, per-ABI inspection and issue/restart/present results as `android-wallet-persistence`.
 
+The Android fixture generates a temporary signing key for each APK set and deletes it after packaging. Each journey starts with a fresh install of the synthetic app (`id.walt.persistence.consumer`) on the selected emulator. It keeps that installation and its wallet data through all process restarts in the journey.
+
 The Swift bridge job runs the same journey for both Swift packages. For each package it also builds a device archive with `--with-adapters` and checks that the app, extension, Keychain recovery and Enterprise custody share one runtime. It compares all four archived Swift interfaces with the same baseline and uploads `swift-wallet-persistence`.
 
 Supply the Gradle distribution named by the repository wrapper, a file containing bundletool's Java classpath and the Android SDK aapt2 executable. A classpath file can contain just the absolute path to the matching bundletool-all JAR. The Apple probes require Xcode, XcodeGen, XcodeBuildMCP and a booted arm64 simulator. The release probes use empty, independent consumer caches and a single staging repository.

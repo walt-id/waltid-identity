@@ -2,10 +2,10 @@
 """Resolve a downstream Maven consumer into an empty Gradle home, build R8 release and inspect all splits."""
 import argparse
 import json
-import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
@@ -37,7 +37,13 @@ downloads = [str(p.relative_to(cache)) for p in cache.rglob("*") if p.is_file()]
 aab = next((source / "build/outputs/bundle/release").glob("*.aab"))
 bundletool = ["java", "-cp", args.bundletool_classpath.read_text().strip(), "com.android.tools.build.bundletool.BundleToolMain"]
 apks = out / "delivered.apks"
-run([*bundletool, "build-apks", f"--bundle={aab}", f"--output={apks}", f"--aapt2={args.aapt2.resolve()}"], "bundletool.log")
+with tempfile.TemporaryDirectory(prefix="wallet-persistence-signing-") as signing:
+    keystore = Path(signing) / "fixture.p12"
+    run(["keytool", "-genkeypair", "-noprompt", "-storetype", "PKCS12", "-keystore", str(keystore),
+         "-alias", "fixture", "-keyalg", "RSA", "-keysize", "2048", "-validity", "1",
+         "-dname", "CN=Wallet Persistence Fixture", "-storepass", "android", "-keypass", "android"], "test-signing.log")
+    run([*bundletool, "build-apks", f"--bundle={aab}", f"--output={apks}", f"--aapt2={args.aapt2.resolve()}",
+         f"--ks={keystore}", "--ks-key-alias=fixture", "--ks-pass=pass:android", "--key-pass=pass:android"], "bundletool.log")
 run([*bundletool, "get-size", "total", f"--apks={apks}", "--dimensions=ABI"], "download-by-abi.csv")
 inspect = here.parents[2] / ".github/scripts/mobile-ci/inspect-wallet-persistence.py"
 run([sys.executable, str(inspect), args.mode, "android", "--graph", str(out / "resolution.log"), "--cache", str(home),
