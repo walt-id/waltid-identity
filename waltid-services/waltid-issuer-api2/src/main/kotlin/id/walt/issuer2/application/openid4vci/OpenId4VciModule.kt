@@ -1,5 +1,6 @@
 package id.walt.issuer2.application.openid4vci
 
+import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.attestation.*
 import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetcherId
@@ -181,6 +182,7 @@ data class OpenId4VciModule(
                     attestationStatusResolver = statusResolver,
                     authorizationServerIssuer = config.openId4VciBaseUrl(),
                     pkceServiceConfig = pkceServiceConfig,
+                    authorizationCodeConfig = AuthorizationCodeConfig { config.authorizationCodeLifetimeSeconds },
                     authorizationRequestValidator = DefaultAuthorizationRequestValidator(),
                     authorizationEndpointHandlers = AuthorizationEndpointHandlers(),
                     tokenEndpointHandlers = TokenEndpointHandlers(),

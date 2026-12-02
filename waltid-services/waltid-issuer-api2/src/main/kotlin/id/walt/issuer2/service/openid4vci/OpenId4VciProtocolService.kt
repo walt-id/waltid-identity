@@ -25,6 +25,7 @@ import id.walt.issuer2.domain.CredentialStatusIssuanceOperation
 import id.walt.issuer2.repository.CredentialStatusConsumptionRepository
 import id.walt.issuer2.repository.CredentialStatusCapacityException
 import id.walt.issuer2.repository.CredentialStatusOperationException
+import id.walt.issuer2.models.DEFAULT_ISSUANCE_SESSION_LIFETIME
 import id.walt.issuer2.notifications.IssuanceNotificationService
 import id.walt.issuer2.notifications.IssuanceSessionEvent
 import id.walt.issuer2.service.CredentialProfileService
@@ -119,7 +120,6 @@ import kotlinx.serialization.json.put
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.minutes
 
 private val logger = KotlinLogging.logger {}
 
@@ -133,8 +133,6 @@ private fun NotificationEvent.toIssuanceSessionEvent(): IssuanceSessionEvent = w
     NotificationEvent.CREDENTIAL_FAILURE -> IssuanceSessionEvent.WALLET_CREDENTIAL_FAILURE
     NotificationEvent.CREDENTIAL_DELETED -> IssuanceSessionEvent.WALLET_CREDENTIAL_DELETED
 }
-
-private val AUTHORIZATION_CODE_SESSION_LIFETIME = 5.minutes
 
 internal suspend fun restoreSessionIssuerCrypto2Key(
     issuanceRequest: IssuanceRequest,
@@ -720,10 +718,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
 
             is AccessTokenResponseResult.Success -> {
                 val failureEvent = tokenRequestFailureEvent(result.request.grantTypes)
-                val sessionId = result.request.session?.subject?.takeIf { it.isNotBlank() }
-                if (sessionId == null) {
-                    val error = OAuthError(OAuthErrorCodes.SERVER_ERROR, "Token request has no issuance session")
-                    val response = oauth2Provider.writeAccessTokenError(result.request, error)
+                suspend fun sessionFailure(error: OAuthError): AccessTokenResponseHttp {
                     notificationService.notify(
                         requestId = requestId,
                         session = null,
@@ -731,28 +726,21 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                         error = error.error,
                         errorDescription = error.description,
                     )
-                    return response
+                    return oauth2Provider.writeAccessTokenError(result.request, error)
                 }
 
+                val sessionId = result.request.session?.subject?.takeIf { it.isNotBlank() }
+                    ?: return sessionFailure(OAuthError(OAuthErrorCodes.SERVER_ERROR, "Token request has no issuance session"))
                 val session = try {
                     sessionService.getSessionOrNull(sessionId)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     logger.warn(e) { "Could not load issuance session $sessionId for token success" }
-                    null
+                    return sessionFailure(OAuthError(OAuthErrorCodes.SERVER_ERROR, "Issuance session is unavailable"))
                 }
                 if (session == null) {
-                    val error = OAuthError(OAuthErrorCodes.SERVER_ERROR, "Issuance session is unavailable")
-                    val response = oauth2Provider.writeAccessTokenError(result.request, error)
-                    notificationService.notify(
-                        requestId = requestId,
-                        session = null,
-                        event = failureEvent,
-                        error = error.error,
-                        errorDescription = error.description,
-                    )
-                    return response
+                    return sessionFailure(InvalidTokenCredentialAuthorization.inactiveSessionError)
                 }
 
                 val event = tokenRequestEvent(result.request.grantTypes, succeeded = true)
@@ -811,7 +799,11 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         val sessionId = requireNotNull(accessTokenRequest.session?.subject?.takeIf(String::isNotBlank)) {
             "Token request has no issuance session"
         }
-        val session = sessionService.getSession(sessionId)
+        val session = sessionService.getSessionOrNull(sessionId)
+            ?: throw InvalidTokenCredentialAuthorization.expiredSession(accessTokenRequest)
+        if (GrantType.AuthorizationCode.value in accessTokenRequest.grantTypes && session.expiresAt <= Clock.System.now()) {
+            throw InvalidTokenCredentialAuthorization.expiredSession(accessTokenRequest)
+        }
         if (session.isClosed && !(session.deferredStatus == DeferredStatus.DENIED && refreshGrant != null)) {
             throw InvalidTokenCredentialAuthorization(
                 accessTokenRequest,
@@ -1907,7 +1899,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                 authenticationMethod = AuthenticationMethod.AUTHORIZED,
                 issuanceRequests = profiles.map(::createIssuanceRequest),
                 authorizationRequest = authorizationRequest.toDefaultAuthorizationRequest(),
-                expiresAt = Clock.System.now() + AUTHORIZATION_CODE_SESSION_LIFETIME,
+                expiresAt = Clock.System.now() + DEFAULT_ISSUANCE_SESSION_LIFETIME,
                 notifications = notifications,
             )
         )

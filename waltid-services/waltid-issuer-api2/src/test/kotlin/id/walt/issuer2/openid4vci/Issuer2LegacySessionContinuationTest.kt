@@ -76,10 +76,10 @@ class Issuer2LegacySessionContinuationTest {
             suspend fun exchange(): String = if (authMethod == AuthenticationMethod.PRE_AUTHORIZED) {
                 wallet.exchangePreAuthorizedCode(resolved, null).access_token
             } else {
-                // Resume at the persisted authorization-code boundary. The record and claims
-                // have the unchanged pre-batch shape, so this does not require a new login.
+                // Use a freshly authorized code to continue the pre-batch issuance session.
                 val code = java.util.UUID.randomUUID().toString()
                 authorizationCodes.save(DefaultAuthorizationCodeRecord(
+                    issuedAt = kotlin.time.Clock.System.now(),
                     pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
                     code = code, clientId = "issuer2-wallet-test", redirectUri = "https://wallet.example/callback",
                     grantedScopes = setOf(baseline.credentialConfigurationId), grantedAudience = emptySet(),

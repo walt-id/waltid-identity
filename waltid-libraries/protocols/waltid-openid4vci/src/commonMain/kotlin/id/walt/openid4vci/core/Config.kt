@@ -85,6 +85,7 @@ data class OAuth2ProviderConfig(
     val attestationStatusResolver: AttestationStatusResolver? = null,
 
     val notificationRequestValidator: NotificationRequestValidator = DefaultNotificationRequestValidator(),
+    val authorizationCodeConfig: AuthorizationCodeConfig = AuthorizationCodeConfig(),
 )
 
 data class PushedAuthorizationConfig(
