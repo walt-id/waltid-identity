@@ -33,7 +33,11 @@ internal class TestCrlAuthority(directory: Path, val start: Instant = Instant.pa
     private fun signer() = JcaContentSignerBuilder("SHA256withECDSA").build(key.private)
 
     init {
-        val ca = JcaX509v3CertificateBuilder(issuer, BigInteger.ONE, Date.from((start - 1.days).toJavaInstant()),
+        writeCertificate(BigInteger.ONE)
+    }
+
+    fun writeCertificate(serial: BigInteger) {
+        val ca = JcaX509v3CertificateBuilder(issuer, serial, Date.from((start - 1.days).toJavaInstant()),
             Date.from((end + 1.days).toJavaInstant()), issuer, key.public)
             .addExtension(Extension.basicConstraints, true, BasicConstraints(0))
             .addExtension(Extension.keyUsage, true, KeyUsage(KeyUsage.keyCertSign or KeyUsage.cRLSign))

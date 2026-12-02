@@ -48,6 +48,28 @@ class CertificateRevocationListVerifierTest {
     }
 
     @Test
+    fun storedVersionSurvivesRenewalAndRequiresTheOriginalCrlSigningAuthority() = runTest {
+        val crl = der("EC256_GOOD")
+        val version = verifier.verifyForIssuer(crl, certificate("EC256_CA"), at)
+        // This renewal uses the same key and subject and starts when the CRL expires.
+        val renewed = certificate("ISSUER_NOT_YET_VALID")
+        assertEquals(version, verifier.authenticateVersionForIssuer(crl, renewed))
+        assertEquals(CrlFailure.STALE, assertFailsWith<CrlValidationException> {
+            verifier.verifyForIssuer(crl, renewed, version.nextUpdate)
+        }.reason)
+        assertEquals(CrlFailure.ISSUER_MISMATCH, assertFailsWith<CrlValidationException> {
+            verifier.authenticateVersionForIssuer(crl, certificate("EC384_CA"))
+        }.reason)
+        assertEquals(CrlFailure.INVALID_ISSUER, assertFailsWith<CrlValidationException> {
+            verifier.authenticateVersionForIssuer(crl, certificate("ISSUER_NO_CRL_SIGN"))
+        }.reason)
+        val corrupted = crl.toByteArray().apply { this[lastIndex] = (last().toInt() xor 1).toByte() }
+        assertEquals(CrlFailure.INVALID_SIGNATURE, assertFailsWith<CrlValidationException> {
+            verifier.authenticateVersionForIssuer(ByteString(corrupted), renewed)
+        }.reason)
+    }
+
+    @Test
     fun freshnessAcceptsThisUpdateButRejectsFutureAndExpiredLists() = runTest {
         val leaf = certificate("EC256_LEAF")
         val issuer = certificate("EC256_CA")

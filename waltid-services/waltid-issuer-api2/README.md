@@ -680,9 +680,12 @@ Unknown names return `404`. A configured name without a current verified CRL ret
 | Redis | Enable `persistence`, set `type = "redis"` and configure one node. Give one publisher per Redis deployment the DER file. Omit `sourceFile` on readers and give every instance the same route name and public CA PEM. |
 | Redis Cluster | Set `type = "redis-cluster"` and list the cluster nodes in `persistence.conf`. Use the same publisher and reader configuration as Redis, with a publisher for each independent cluster. |
 
-Both Redis modes store the signed DER and its version in one persistent record.
-An identical file is safe to retry. New files need a higher signed CRL number and a
-`thisUpdate` at least as recent as the accepted one. Enable Redis durability so a
+Both Redis modes keep one persistent record per route and issuing CA. A replacement
+CA can publish CRL number 1 at the same route. Renewing the CA certificate with the
+same subject and public key preserves its sequence. An identical file is safe to
+retry. Each new CRL from that CA needs a higher signed number and a `thisUpdate`
+at least as recent as the accepted one. Use distinct CRL URLs when wallets need to
+check credentials from both CAs during a rollover. Enable Redis durability so a
 restarting replica can recover the last published record.
 
 ### Local issuer through ngrok

@@ -2,6 +2,9 @@ package id.walt.issuer2.service.crl
 
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.revocation.CertificateRevocationListVerifier
+import id.walt.certificate.x509.revocation.CrlFailure
+import id.walt.certificate.x509.revocation.CrlValidationException
+import id.walt.certificate.x509.revocation.VerifiedCrl
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.PersistenceConfiguration
 import id.walt.issuer2.config.CrlDistributionConfig
@@ -26,6 +29,10 @@ import kotlin.time.Instant
 
 @Serializable
 private data class CrlRecord(val number: String, val thisUpdate: Instant, val der: String) {
+    constructor(version: VerifiedCrl, der: String) : this(
+        BigInteger(1, version.number.toByteArray()).toString(), version.thisUpdate, der,
+    )
+
     fun requireSuccessorOf(previous: CrlRecord?) {
         if (previous == null || this == previous) return
         require(number.toBigInteger() > previous.number.toBigInteger() && thisUpdate >= previous.thisUpdate) {
@@ -61,6 +68,12 @@ internal class CrlDistributionService(
 
     private class Point(val config: CrlDistributionPoint) {
         val issuer by lazy { X509CertificateUtil.parseCertificatePem(Files.readString(Path.of(config.trustedCaCertificateFile))) }
+        val storageKey by lazy {
+            val digest = MessageDigest.getInstance("SHA-256")
+            digest.update(issuer.data.subjectDnRaw.toByteArray())
+            val authority = digest.digest(issuer.data.subjectPublicKeyInfo.encodedDer.toByteArray()).toHexString()
+            "${config.name}:$authority"
+        }
         @Volatile var current: Copy? = null
     }
 
@@ -88,12 +101,12 @@ internal class CrlDistributionService(
                     val bytes = Files.newInputStream(Path.of(file)).use { it.readNBytes(CertificateRevocationListVerifier.MAX_DER_BYTES + 1) }
                     val copy = verifiedCopy(bytes, point)
                     copy.record.requireSuccessorOf(point.current?.record)
-                    if (distributed) publish(name, copy.record) else point.current = copy
+                    if (distributed) publish(point, copy.record) else point.current = copy
                 }
             }
             // A publisher can recover the last published record even when its mounted file is unavailable.
             if (distributed) attempt(name) {
-                val record = storage.value[name] ?: return@attempt
+                val record = storage.value[point.storageKey] ?: storage.value[name] ?: return@attempt
                 val copy = verifiedCopy(Base64.getDecoder().decode(record.der), point)
                 require(copy.record == record) { "Stored version differs from the signed CRL" }
                 record.requireSuccessorOf(point.current?.record)
@@ -104,20 +117,31 @@ internal class CrlDistributionService(
 
     private suspend fun verifiedCopy(bytes: ByteArray, point: Point): Copy {
         val verified = verifier.verifyForIssuer(ByteString(bytes), point.issuer, clock.now())
-        val record = CrlRecord(
-            BigInteger(1, verified.number.toByteArray()).toString(), verified.thisUpdate, Base64.getEncoder().encodeToString(bytes),
-        )
+        val record = CrlRecord(verified, Base64.getEncoder().encodeToString(bytes))
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
         return Copy(record, verified.nextUpdate, ServedCrl(bytes, "\"$digest\""))
     }
 
-    private fun publish(name: String, record: CrlRecord) {
+    private suspend fun publish(point: Point, record: CrlRecord) {
         val store = storage.value
+        val key = point.storageKey
         do {
-            val previous = store[name]
-            record.requireSuccessorOf(previous)
+            val previous = store[key]
+            record.requireSuccessorOf(previous ?: previousRouteRecord(point))
             if (previous == record) return
-        } while (!store.compareAndSet(name, previous, record))
+        } while (!store.compareAndSet(key, previous, record))
+    }
+
+    /** A route-only record from an earlier publisher can supply this authority's starting version. */
+    private suspend fun previousRouteRecord(point: Point): CrlRecord? {
+        val previous = storage.value[point.config.name] ?: return null
+        val bytes = ByteString(Base64.getDecoder().decode(previous.der))
+        return try {
+            CrlRecord(verifier.authenticateVersionForIssuer(bytes, point.issuer), previous.der)
+        } catch (e: CrlValidationException) {
+            if (e.reason != CrlFailure.ISSUER_MISMATCH && e.reason != CrlFailure.INVALID_SIGNATURE) throw e
+            null
+        }
     }
 
     private inline fun attempt(name: String, action: () -> Unit) {

@@ -1,5 +1,6 @@
 package id.walt.issuer2.crl
 
+import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.PersistenceConfiguration
 import id.walt.commons.persistence.PersistenceNode
 import id.walt.issuer2.service.crl.CrlDistributionService
@@ -11,6 +12,8 @@ import io.ktor.server.testing.TestApplication
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -19,8 +22,10 @@ import org.testcontainers.containers.wait.strategy.Wait
 import java.math.BigInteger
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Base64
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 @Tag("redis")
@@ -72,9 +77,13 @@ class RedisCrlDistributionTest {
         val persistence = PersistenceConfiguration(type, listOf(PersistenceNode(redis.host, redis.getMappedPort(port))))
         val ca = TestCrlAuthority(directory)
         val path = "/crl/test.crl"
-        suspend fun instance(publisher: Boolean, check: suspend (TestApplication, CrlDistributionService) -> Unit) {
-            val config = ca.config(withFile = publisher, interval = 3600)
-            val service = CrlDistributionService(config, persistence, ca.clock)
+        suspend fun instance(
+            publisher: Boolean,
+            authority: TestCrlAuthority = ca,
+            check: suspend (TestApplication, CrlDistributionService) -> Unit,
+        ) {
+            val config = authority.config(withFile = publisher, interval = 3600)
+            val service = CrlDistributionService(config, persistence, authority.clock)
             val app = TestApplication { application { installCrlDistribution(config, service) } }
             try {
                 app.start()
@@ -89,6 +98,20 @@ class RedisCrlDistributionTest {
         val next = ca.crl(firstNumber + BigInteger.ONE, revoked = true)
         instance(false) { replica, reader ->
             assertEquals(HttpStatusCode.ServiceUnavailable, replica.client.get(path).status)
+            // An earlier publisher stored the last signed CRL under the route name alone.
+            ConfiguredPersistence<String>("issuer2_crl", Duration.INFINITE, { it }, { it }, persistence).use { store ->
+                store["test.crl"] = buildJsonObject {
+                    put("number", firstNumber.toString())
+                    put("thisUpdate", ca.start.toString())
+                    put("der", Base64.getEncoder().encodeToString(first))
+                }.toString()
+            }
+            reader.refresh()
+            assertContentEquals(first, replica.client.get(path).body<ByteArray>())
+            Files.write(ca.source, ca.crl(BigInteger.ONE))
+            instance(true) { publisher, _ ->
+                assertContentEquals(first, publisher.client.get(path).body<ByteArray>())
+            }
             Files.write(ca.source, first)
             instance(true) { publisher, writer ->
                 assertContentEquals(first, publisher.client.get(path).body<ByteArray>())
@@ -106,6 +129,22 @@ class RedisCrlDistributionTest {
             reader.refresh()
             assertContentEquals(next, replica.client.get(path).body<ByteArray>())
             Files.delete(ca.source)
+            val replacementCa = TestCrlAuthority(Files.createDirectory(directory.resolve("replacement")))
+            val replacement = replacementCa.crl(BigInteger.ONE)
+            instance(false, replacementCa) { newReplica, newReader ->
+                assertEquals(HttpStatusCode.ServiceUnavailable, newReplica.client.get(path).status)
+                Files.write(replacementCa.source, replacement)
+                instance(true, replacementCa) { newPublisher, _ ->
+                    val response = newPublisher.client.get(path)
+                    assertEquals(HttpStatusCode.OK, response.status)
+                    assertContentEquals(replacement, response.body<ByteArray>())
+                }
+                newReader.refresh()
+                assertContentEquals(replacement, newReplica.client.get(path).body<ByteArray>())
+                reader.refresh()
+                assertContentEquals(next, replica.client.get(path).body<ByteArray>())
+            }
+            ca.writeCertificate(BigInteger.TWO)
             instance(false) { restarted, recovered ->
                 assertContentEquals(next, restarted.client.get(path).body<ByteArray>())
                 redis.stop()

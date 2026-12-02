@@ -57,10 +57,13 @@ class CertificateRevocationListVerifier(
         crlDer: ByteString,
         issuer: X509Certificate,
         at: Instant = Clock.System.now(),
-    ): VerifiedCrl {
-        val crl = authenticate(crlDer, issuer, at)
-        return VerifiedCrl(crl.number, crl.thisUpdate, crl.nextUpdate)
-    }
+    ): VerifiedCrl = authenticate(crlDer, issuer, at).version()
+
+    /** Authenticates historical version metadata for rollback checks. Use [verifyForIssuer] to establish freshness. */
+    suspend fun authenticateVersionForIssuer(crlDer: ByteString, issuer: X509Certificate): VerifiedCrl =
+        authenticate(crlDer, issuer, at = null).version()
+
+    private fun ParsedCrl.version() = VerifiedCrl(number, thisUpdate, nextUpdate)
 
     suspend fun verify(
         crlDer: ByteString,
@@ -95,9 +98,11 @@ class CertificateRevocationListVerifier(
         CrlCertificateStatus.Indeterminate(CrlFailure.UNAVAILABLE)
     }
 
-    private suspend fun authenticate(crlDer: ByteString, issuer: X509Certificate, at: Instant): ParsedCrl {
+    private suspend fun authenticate(crlDer: ByteString, issuer: X509Certificate, at: Instant?): ParsedCrl {
         val crl = parseCompleteCrl(crlDer)
-        requireCrl(crl.thisUpdate <= at && at < crl.nextUpdate, CrlFailure.STALE)
+        if (at != null) {
+            requireCrl(crl.thisUpdate <= at && at < crl.nextUpdate, CrlFailure.STALE)
+        }
         requireCrl(
             crl.issuer == issuer.data.subjectDnRaw,
             CrlFailure.ISSUER_MISMATCH,
@@ -105,7 +110,7 @@ class CertificateRevocationListVerifier(
         requireCrl(
             issuer.data.extensionBasicConstraints?.cA == true &&
                 KeyUsage.cRLSign in (issuer.data.extensionKeyUsage?.keyPurposeIdList ?: emptySet()) &&
-                at >= issuer.data.validity.notBefore && at <= issuer.data.validity.notAfter,
+                (at == null || at in issuer.data.validity.notBefore..issuer.data.validity.notAfter),
             CrlFailure.INVALID_ISSUER,
         )
         val issuerKeyId = issuer.data.extensionSubjectKeyIdentifier?.keyIdentifier
