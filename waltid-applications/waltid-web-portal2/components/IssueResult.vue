@@ -29,7 +29,7 @@ const walletUrl = config.public.walletUrl as string;
       >
         <p class="font-semibold">Digital Credentials API issuance</p>
         <p class="mt-1">
-          Session <code>{{ result.sessionId }}</code> was started
+          Session <code class="break-all">{{ result.sessionId }}</code> was started
           via the browser Digital Credentials API
           (<code>openid4vci-v1</code>).
         </p>
