@@ -23,7 +23,7 @@ class NfcFieldLossResumeTest {
         assertStatus(NfcStatusWord.SUCCESS, router.process(READER_NDEF_SELECT))
         assertTrue(router.resumableAfterFieldLoss)
 
-        assertTrue(router.resetAfterFieldLoss())
+        assertTrue(router.tryResetAfterFieldLoss())
 
         assertStatus(NfcStatusWord.SUCCESS, router.process(READER_NDEF_SELECT))
         assertStatus(NfcStatusWord.SUCCESS, router.process(selectFile(CAPABILITY_CONTAINER_FILE_ID)))
@@ -35,7 +35,7 @@ class NfcFieldLossResumeTest {
         router.process(READER_NDEF_SELECT)
         router.process(selectFile(NDEF_FILE_ID))
 
-        assertTrue(router.resetAfterFieldLoss())
+        assertTrue(router.tryResetAfterFieldLoss())
 
         assertStatus(NfcStatusWord.CONDITIONS_NOT_SATISFIED, router.process(readBinary(0, 2)))
     }
@@ -49,7 +49,7 @@ class NfcFieldLossResumeTest {
         assertStatus(NfcStatusWord.SUCCESS, router.process(readBinary(0, handoverSelect.size + 2)))
 
         assertFalse(router.resumableAfterFieldLoss)
-        assertFalse(router.resetAfterFieldLoss())
+        assertFalse(router.tryResetAfterFieldLoss())
     }
 
     @Test
@@ -68,7 +68,7 @@ class NfcFieldLossResumeTest {
         assertStatus(NfcStatusWord.SUCCESS, router.process(updateBinary(0, withNlen(handoverMessage("Hr")))))
 
         assertFalse(router.resumableAfterFieldLoss)
-        assertFalse(router.resetAfterFieldLoss())
+        assertFalse(router.tryResetAfterFieldLoss())
     }
 
     @Test
@@ -85,7 +85,7 @@ class NfcFieldLossResumeTest {
         )
 
         assertFalse(router.resumableAfterFieldLoss)
-        assertFalse(router.resetAfterFieldLoss())
+        assertFalse(router.tryResetAfterFieldLoss())
     }
 
     @Test
@@ -96,7 +96,7 @@ class NfcFieldLossResumeTest {
         router.deactivate()
 
         assertFalse(router.resumableAfterFieldLoss)
-        assertFalse(router.resetAfterFieldLoss())
+        assertFalse(router.tryResetAfterFieldLoss())
         assertStatus(NfcStatusWord.CONDITIONS_NOT_SATISFIED, router.process(READER_NDEF_SELECT))
     }
 
@@ -110,7 +110,7 @@ class NfcFieldLossResumeTest {
         )
 
         assertFalse(router.resumableAfterFieldLoss)
-        assertFalse(router.resetAfterFieldLoss())
+        assertFalse(router.tryResetAfterFieldLoss())
     }
 
     private fun staticRouter(handoverSelect: ByteArray = handoverMessage("Hs")) = NfcHostApduRouter(

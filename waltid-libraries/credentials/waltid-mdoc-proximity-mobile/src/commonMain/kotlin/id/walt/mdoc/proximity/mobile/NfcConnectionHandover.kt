@@ -386,7 +386,10 @@ internal class NfcEngagementApduProcessor(
     }
 
     /** Processes one APDU. Protocol errors become status words; cancellation still propagates. */
-    public suspend fun process(encodedCommand: ByteArray): ByteArray {
+    public suspend fun process(
+        encodedCommand: ByteArray,
+        beforeHandover: suspend () -> Unit = {},
+    ): ByteArray {
         val command = try {
             NfcCommandApdu.decode(encodedCommand)
         } catch (_: IllegalArgumentException) {
@@ -398,8 +401,8 @@ internal class NfcEngagementApduProcessor(
         return try {
             when (command.instruction.toInt()) {
                 SELECT_INSTRUCTION -> select(command)
-                READ_BINARY_INSTRUCTION -> readBinary(command)
-                UPDATE_BINARY_INSTRUCTION -> updateBinary(command)
+                READ_BINARY_INSTRUCTION -> readBinary(command, beforeHandover)
+                UPDATE_BINARY_INSTRUCTION -> updateBinary(command, beforeHandover)
                 else -> response(NfcStatusWord.INSTRUCTION_NOT_SUPPORTED)
             }
         } catch (cancelled: CancellationException) {
@@ -463,7 +466,7 @@ internal class NfcEngagementApduProcessor(
         }
     }
 
-    private suspend fun readBinary(command: NfcCommandApdu): ByteArray {
+    private suspend fun readBinary(command: NfcCommandApdu, beforeHandover: suspend () -> Unit): ByteArray {
         val file = selectedFile ?: return response(NfcStatusWord.CONDITIONS_NOT_SATISFIED)
         if (command.data.size != 0) return response(NfcStatusWord.INCORRECT_PARAMETERS)
         val requested = command.expectedResponseDataLength ?: return response(NfcStatusWord.WRONG_LENGTH)
@@ -477,12 +480,13 @@ internal class NfcEngagementApduProcessor(
         ) {
             staticHandoverReported = true
             handoverStarted = true
+            beforeHandover()
             onHandover(NfcConnectionHandover.Static(configuration.handoverSelect))
         }
         return NfcResponseApdu(ByteString(bytes), NfcStatusWord.SUCCESS).encode()
     }
 
-    private suspend fun updateBinary(command: NfcCommandApdu): ByteArray {
+    private suspend fun updateBinary(command: NfcCommandApdu, beforeHandover: suspend () -> Unit): ByteArray {
         if (configuration !is NfcEngagementConfiguration.Negotiated || selectedFile != SelectedFile.NDEF) {
             return response(NfcStatusWord.CONDITIONS_NOT_SATISFIED)
         }
@@ -499,12 +503,12 @@ internal class NfcEngagementApduProcessor(
                 val complete = writeBuffer ?: return response(NfcStatusWord.CONDITIONS_NOT_SATISFIED)
                 if (complete.size != length) return response(NfcStatusWord.WRONG_LENGTH)
                 writeBuffer = null
-                return completeWrite(complete.toByteArray())
+                return completeWrite(complete.toByteArray(), beforeHandover)
             }
             if (data.size > 2 && writeBuffer == null) {
                 val declared = unsignedShort(data, 0)
                 if (declared != data.size - 2) return response(NfcStatusWord.WRONG_LENGTH)
-                return completeWrite(data.copyOfRange(2, data.size))
+                return completeWrite(data.copyOfRange(2, data.size), beforeHandover)
             }
             return response(NfcStatusWord.WRONG_DATA)
         }
@@ -515,7 +519,7 @@ internal class NfcEngagementApduProcessor(
         return response(NfcStatusWord.SUCCESS)
     }
 
-    private suspend fun completeWrite(encodedNdef: ByteArray): ByteArray {
+    private suspend fun completeWrite(encodedNdef: ByteArray, beforeHandover: suspend () -> Unit): ByteArray {
         val message = NdefMessage.decode(encodedNdef, limits)
         val response = when (negotiatedPhase) {
             NegotiatedPhase.EXPECT_SERVICE_SELECT -> {
@@ -529,6 +533,7 @@ internal class NfcEngagementApduProcessor(
             NegotiatedPhase.EXPECT_HANDOVER_REQUEST -> {
                 NfcHandoverCodec.validateRequest(encodedNdef, limits)
                 handoverStarted = true
+                beforeHandover()
                 val exactRequest = ByteString(encodedNdef)
                 val negotiated = configuration as? NfcEngagementConfiguration.Negotiated
                     ?: error("Negotiated handover configuration is required")

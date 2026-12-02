@@ -17,9 +17,8 @@ internal enum class NfcHostApplication { ENGAGEMENT, RETRIEVAL, NFC_V2 }
 /**
  * Routes APDUs to the walt-owned common state machines.
  *
- * [process] suspends only when a final ENVELOPE needs the holder protocol engine to produce a
- * response. Android and iOS adapters therefore use one asynchronous response path without owning
- * protocol state.
+ * The platform adapters own response delivery. This router retains application selection and
+ * serializes APDU processing, including handover callbacks and exchanges with the holder engine.
  */
 public class NfcHostApduRouter internal constructor(
     private val engagement: NfcEngagementApduProcessor?,
@@ -51,7 +50,12 @@ public class NfcHostApduRouter internal constructor(
      * Calls are serialized. A command received after deactivation is rejected with
      * `CONDITIONS_NOT_SATISFIED` and cannot revive the session.
      */
-    public suspend fun process(encodedCommand: ByteArray): ByteString = processMutex.withLock {
+    public suspend fun process(encodedCommand: ByteArray): ByteString = process(encodedCommand) {}
+
+    internal suspend fun process(
+        encodedCommand: ByteArray,
+        beforeHandover: suspend () -> Unit,
+    ): ByteString = processMutex.withLock {
         if (isDeactivated()) {
             return@withLock status(NfcStatusWord.CONDITIONS_NOT_SATISFIED)
         }
@@ -67,7 +71,8 @@ public class NfcHostApduRouter internal constructor(
         if (isDeactivated()) return@withLock status(NfcStatusWord.CONDITIONS_NOT_SATISFIED)
         val response = when (application) {
             NfcHostApplication.ENGAGEMENT -> ByteString(
-                requireNotNull(engagement) { "NFC engagement application is unavailable" }.process(encodedCommand)
+                requireNotNull(engagement) { "NFC engagement application is unavailable" }
+                    .process(encodedCommand, beforeHandover)
             )
             NfcHostApplication.RETRIEVAL -> when (
                 val result = requireNotNull(retrieval) { "NFC retrieval application is unavailable" }
@@ -110,15 +115,19 @@ public class NfcHostApduRouter internal constructor(
             selectedApplication.let { it == null || it == NfcHostApplication.ENGAGEMENT }
 
     /**
-     * Clears the per-field state after a field loss, so the next field starts again from
-     * application selection. Returns false, changing nothing, when the session can no longer
-     * resume; the caller must then [deactivate] it.
+     * Clears idle per-field state before the next framework command arrives. Returns false if
+     * processing is in flight or the session can no longer resume.
      */
-    internal suspend fun resetAfterFieldLoss(): Boolean = processMutex.withLock {
-        if (isDeactivated() || !resumableAfterFieldLoss) return@withLock false
-        selectedApplication = null
-        engagement?.deactivate()
-        true
+    internal fun tryResetAfterFieldLoss(): Boolean {
+        if (!processMutex.tryLock()) return false
+        return try {
+            if (!resumableAfterFieldLoss) return false
+            selectedApplication = null
+            engagement?.deactivate()
+            true
+        } finally {
+            processMutex.unlock()
+        }
     }
 
     /** Invalidates all in-flight callbacks and requires fresh application selection. */
