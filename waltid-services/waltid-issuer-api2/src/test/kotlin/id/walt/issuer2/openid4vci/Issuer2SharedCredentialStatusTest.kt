@@ -389,6 +389,7 @@ class Issuer2SharedCredentialStatusTest {
             val code = UUID.randomUUID().toString()
             fixture.authorizationCodes.save(DefaultAuthorizationCodeRecord(
                 pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+                dpopBinding = DPoPBinding.Unbound,
                 code = code, clientId = "issuer2-wallet-test", redirectUri = "https://wallet.example/callback",
                 grantedScopes = setOf(scenario.credentialConfigurationId), grantedAudience = emptySet(),
                 session = DefaultSession(subject = sessionId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to saved.expiresAt)),
