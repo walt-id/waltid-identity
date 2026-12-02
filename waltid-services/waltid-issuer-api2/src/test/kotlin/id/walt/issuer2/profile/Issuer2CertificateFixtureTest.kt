@@ -1,5 +1,6 @@
 package id.walt.issuer2.profile
 
+import id.walt.certificate.x509.extension.CrlDistributionPointsExtension.Companion.extensionCrlDistributionPoints
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
 import id.walt.certificate.x509.profile.IsoDocumentSignerX509CertificateProfile
@@ -21,6 +22,7 @@ import java.security.KeyFactory
 import java.security.Signature
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.security.cert.X509CRL
 import java.security.interfaces.ECPrivateKey
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECPrivateKeySpec
@@ -141,8 +143,8 @@ class Issuer2CertificateFixtureTest {
         registerIssuer2ConfigDecoders()
 
         val repoRoot = repositoryRoot()
-        val runnerResources = repoRoot.resolve("waltid-services/waltid-openid4vp-conformance-runners/src/test/resources")
-        val profilesConfig = loadProfiles(repoRoot.resolve("waltid-services/waltid-issuer-api2/config/issuer2-profiles.conf"))
+        val serviceModule = repoRoot.resolve("waltid-services/waltid-issuer-api2")
+        val profilesConfig = loadProfiles(serviceModule.resolve("config/issuer2-profiles.conf"))
         val mdocChain = profilesConfig.defaultMdocIssuerX5chain
         val signerPem = mdocChain.single()
         val documentSigner = X509CertificateUtil.parseCertificatePem(signerPem)
@@ -155,26 +157,28 @@ class Issuer2CertificateFixtureTest {
             "defaultMdocIssuerX5chain must explicitly include noncritical Basic Constraints",
         )
 
-        val root = readCertificate(Files.readString(runnerResources.resolve("certs/issuer2-haip-root-ca.pem")))
-        val demoMdlRoot = readCertificate(Files.readString(runnerResources.resolve("certs/issuer2-demo-mdl-root-ca.pem")))
-
-        for (iaca in listOf(root, demoMdlRoot)) {
-            assertTrue(iaca.subjectX500Principal.name.contains("C=AT"))
-            assertEquals(0, iaca.basicConstraints)
-            assertTrue(assertNotNull(iaca.keyUsage)[5], "IACA must allow certificate signing")
-            assertTrue(assertNotNull(iaca.keyUsage)[6], "IACA must allow CRL signing")
+        val config = ConfigManager.ConfigData("issuer-service", Issuer2ServiceConfig::class)
+        System.setProperty("config.file.${config.id}", serviceModule.resolve("config/issuer-service.conf").toString())
+        val service = ConfigManager.loadConfig(config, emptyArray()).getOrThrow() as Issuer2ServiceConfig
+        val point = assertNotNull(service.crlDistribution).points.single { it.name == "oss-issuer2-test-iaca.crl" }
+        val root = readCertificate(Files.readString(serviceModule.resolve(point.trustedCaCertificateFile)))
+        val crl = Files.newInputStream(serviceModule.resolve(assertNotNull(point.sourceFile))).use {
+            CertificateFactory.getInstance("X.509").generateCRL(it) as X509CRL
         }
-
-        assertEquals(
-            Files.readString(runnerResources.resolve("certs/issuer2-haip-leaf.pem")).trim(),
-            profilesConfig.defaultHaipIssuerX5chain.single().trim(),
-            "The conformance runner leaf must match issuer2's HAIP SD-JWT leaf",
-        )
+        crl.verify(root.publicKey)
+        assertEquals(root.subjectX500Principal, crl.issuerX500Principal)
+        assertTrue(crl.nextUpdate.after(crl.thisUpdate))
+        assertFalse(crl.isRevoked(readCertificate(signerPem)))
+        assertFalse(crl.isRevoked(readCertificate(profilesConfig.defaultHaipMdocIssuerX5chain.single())))
+        assertTrue(root.subjectX500Principal.name.contains("C=AT"))
+        assertEquals(0, root.basicConstraints)
+        assertTrue(assertNotNull(root.keyUsage)[5], "IACA must allow certificate signing")
+        assertTrue(assertNotNull(root.keyUsage)[6], "IACA must allow CRL signing")
 
         assertLeaf(
             signerPem,
             "defaultMdocIssuerX5chain",
-            demoMdlRoot,
+            root,
             expectedX = DEFAULT_KEY_X,
             expectedY = DEFAULT_KEY_Y,
             mdoc = true,
@@ -204,14 +208,11 @@ class Issuer2CertificateFixtureTest {
             mdoc = false,
         )
 
-        val mdlProfileId = Issuer2CredentialScenarios.ISO_MDL_PROFILE_ID
-        for (file in listOf(
-            repoRoot.resolve("docker-compose/issuer-api2/config/issuer2-profiles.conf"),
-            runnerResources.resolve("issuer2/issuer2-profiles-ci.conf"),
-        )) {
-            val config = loadProfiles(file)
-            assertEquals(mdocChain, config.defaultMdocIssuerX5chain, "$file default mdoc chain")
-            assertEquals(mdocChain, config.profiles.getValue(mdlProfileId).x5Chain, "$file mDL profile")
+        val compose = loadProfiles(repoRoot.resolve("docker-compose/issuer-api2/config/issuer2-profiles.conf"))
+        assertEquals(mdocChain, compose.defaultMdocIssuerX5chain, "Compose default mdoc chain")
+        for (id in listOf(Issuer2CredentialScenarios.ISO_MDL_PROFILE_ID, "eudiPidMdoc")) {
+            assertEquals(mdocChain, profilesConfig.profiles.getValue(id).x5Chain, "Bundled $id signer")
+            assertEquals(mdocChain, compose.profiles.getValue(id).x5Chain, "Compose $id signer")
         }
     }
 
@@ -251,6 +252,11 @@ class Issuer2CertificateFixtureTest {
 
         val extendedKeyUsage = leaf.extendedKeyUsage.orEmpty()
         if (mdoc) {
+            val signer = X509CertificateUtil.parseCertificatePem(pem)
+            assertEquals(false, signer.data.extensionBasicConstraints?.critical)
+            val point = assertNotNull(signer.data.extensionCrlDistributionPoints).distributionPoints.single()
+            assertEquals("https://issuer2.demo.walt.id/crl/oss-issuer2-test-iaca.crl",
+                assertNotNull(point.distributionPointFullName).single().value)
             assertTrue(MDOC_DOCUMENT_SIGNER_EKU in extendedKeyUsage, "$label must contain the mdoc DS EKU")
             assertTrue(leaf.criticalExtensionOIDs.contains(EXTENDED_KEY_USAGE_OID), "$label EKU must be critical")
         } else {

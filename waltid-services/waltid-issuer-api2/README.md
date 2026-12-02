@@ -59,7 +59,7 @@ From the `waltid-identity` root:
 By default the service listens on `0.0.0.0:7005`.
 
 For proximity testing with the bundled `isoMdl` profile, add the following certificate to the reader's issuer trust store.
-[Demo mDL IACA certificate (PEM)](../waltid-openid4vp-conformance-runners/src/test/resources/certs/issuer2-demo-mdl-root-ca.pem)
+[Demo mDL IACA certificate (PEM)](config/trust/oss-issuer2-test-iaca.pem)
 
 ## Configuration
 
@@ -70,7 +70,7 @@ Configuration files live in `config/`:
 | `_features.conf` | Enables optional service features |
 | `dev-mode.conf` | Development-mode settings, including DID Web HTTP resolver support |
 | `web.conf` | Host and port configuration |
-| `issuer-service.conf` | Base URL and issuer token signing key |
+| `issuer-service.conf` | Base URL, issuer token signing key and optional CRL distribution |
 | `credential-issuer-metadata.conf` | OpenID4VCI issuer and authorization server metadata |
 | `issuer2-profiles.conf` | Credential profiles exposed by the management API |
 | `persistence.conf` | In-memory or Redis-backed repository configuration |
@@ -80,6 +80,14 @@ The bundled `isoMdl` profile supplies `age_in_years = 38` for UTC validity start
 August 25, 2026 through August 24, 2027. Update the sample age in the profile or offer
 when issuing outside that range. When the profile and offer omit `msoData.validFrom`,
 validity starts at the MSO signing timestamp.
+
+An omitted `msoData.validUntil` uses the earlier of the document signer certificate's
+`notAfter` and the normal one-year expiry, calculated from the 12-hour UTC signing window.
+The `x5chain` leaf embedded in the issued credential supplies that limit. An explicit
+profile or offer expiry can equal the limit. Issuance rejects a later expiry, including
+one supplied by a timestamp function. The final window must end after `validFrom`.
+When the configured policy requires `expectedUpdate` inside the window, the shortened
+end applies to that check too.
 
 Set `KEYCLOAK_CLIENT_SECRET` to the Keycloak client secret when using
 external OAuth authentication. The service and Docker Compose configuration files
@@ -633,6 +641,116 @@ Run the Redis suite on its own with `./gradlew :waltid-services:waltid-issuer-ap
 
 The standard `test` task runs without Docker. For a Docker-free `check` or `build`, pass
 `-PskipIssuer2RedisTests=true`.
+
+## Publishing a document signer CRL
+
+The standard and HAIP demo mDL signers and the bundled PID mdoc signer name
+`https://issuer2.demo.walt.id/crl/oss-issuer2-test-iaca.crl` in their signed certificates.
+Issuer2 serves the CA's signed DER file at that path. Operators using their CA's own
+distribution service can omit `crlDistribution` and put that service's URL in their
+document signer certificates.
+
+```hocon
+crlDistribution {
+  refreshIntervalSeconds = 30
+  points = [{
+    name = "oss-issuer2-test-iaca.crl"
+    trustedCaCertificateFile = "config/trust/oss-issuer2-test-iaca.pem"
+    sourceFile = "config/crl/oss-issuer2-test-iaca.crl"
+  }]
+}
+```
+
+Paths are relative to the issuer's working directory. Every instance verifies the CA
+signature, issuer, CRL number and validity at startup and every 30 seconds by default.
+Restart the instances when replacing the trusted CA PEM.
+`GET /crl/{name}` returns the verified DER with `Content-Type: application/pkix-crl`
+and an ETag. Clients can send `If-None-Match` to revalidate and receive `304`.
+Unknown names return `404`. A configured name without a current verified CRL returns
+`503`. A file or Redis outage leaves the cached copy available until `nextUpdate`.
+
+| Deployment | Delivering an update |
+| --- | --- |
+| Standalone, memory | Give each replica the public CA PEM and the same DER file. Write the new file to a sibling temporary path, then rename it over `sourceFile`. |
+| Docker Compose | The `issuer-api2` service mounts the Community module's `config/trust` and `config/crl` directories read-only. Replace the DER atomically in the host directory. |
+| Kubernetes, memory | The demo Deployment mounts the `issuer2-crls` ConfigMap as a directory. Update its binary data and allow for kubelet projection and the issuer refresh interval. The image contains the public CA PEM. |
+| Redis | Enable `persistence`, set `type = "redis"` and configure one node. Give one publisher per Redis deployment the DER file. Omit `sourceFile` on readers and give every instance the same route name and public CA PEM. |
+| Redis Cluster | Set `type = "redis-cluster"` and list the cluster nodes in `persistence.conf`. Use the same publisher and reader configuration as Redis, with a publisher for each independent cluster. |
+
+Both Redis modes store the signed DER and its version in one persistent record.
+An identical file is safe to retry. New files need a higher signed CRL number and a
+`thisUpdate` at least as recent as the accepted one. Enable Redis durability so a
+restarting replica can recover the last published record.
+
+### Local issuer through ngrok
+
+Start a tunnel with `ngrok http 7005`. Set `ISSUER2_BASE_URL` to its public HTTPS URL
+before starting Issuer2 or the Compose service. Wallets follow that URL for issuance.
+They follow the URL embedded in the signer certificate for revocation. With the bundled
+certificates, a local wallet and a remote wallet both fetch the CRL from the demo host.
+The local copy is also available at `http://localhost:7005/crl/oss-issuer2-test-iaca.crl`.
+
+To test CRL retrieval through the tunnel itself, reserve a stable ngrok domain and
+start it with `ngrok http 7005 --url https://YOUR-DOMAIN.ngrok.app`. Issue local test
+signer certificates with that exact HTTPS host and CRL path, configure their matching
+keys and chains in the local profiles, and give the test wallet or suite the local CA
+PEM. Set the local distribution point to that CA and its signed DER. Changing
+`ISSUER2_BASE_URL` affects generated offers and metadata. The signed CRL URL changes
+when the CA reissues the leaf.
+
+### First publication and renewal
+
+1. The CA operator keeps the private IACA key, issuance database and next CRL number
+   offline. Issue a complete signed DER CRL with an authority key identifier, CRL
+   number, `thisUpdate` and `nextUpdate`. Include outstanding revocations, publish
+   on every revocation and renew ahead of `nextUpdate`.
+
+   From the offline OpenSSL CA directory, with its issuance database and CRL number
+   configured, generate the next complete CRL and export the public DER.
+
+   ```sh
+   openssl ca -config openssl.cnf -gencrl -out next-crl.pem
+   openssl crl -in next-crl.pem -CAfile ca.pem -verify -noout -crlnumber -lastupdate -nextupdate
+   openssl crl -in next-crl.pem -outform DER -out oss-issuer2-test-iaca.crl
+   ```
+
+2. Deploy the CRL route with the previous signing profiles still active, or stage the
+   CRL on the demo ingress before switching the issuer. For the Kubernetes demo,
+   provision the signed file before starting pods that mount it. From the module
+   directory, the release owner can create or update the ConfigMap with the current
+   CA-approved artifact.
+
+   ```sh
+   kubectl -n identity-main create configmap issuer2-crls \
+     --from-file=oss-issuer2-test-iaca.crl=config/crl/oss-issuer2-test-iaca.crl \
+     --dry-run=client -o yaml | kubectl apply -f -
+   ```
+
+   For a two-stage issuer deployment, mount the currently deployed signing profiles
+   at `/waltid-issuer-api2/config/issuer2-profiles.conf` for the first stage.
+   The release owner can switch to the new profiles after the public check.
+
+3. Extract the first certificate from a test mdoc's `issuerAuth.x5chain` into
+   `issued-leaf.pem`. From the wallet or conformance network, inspect its distribution
+   point and fetch the exact URI it prints. For the bundled demo, run these checks
+   from the module directory.
+
+   ```sh
+   openssl x509 -in issued-leaf.pem -noout -ext crlDistributionPoints
+   curl --fail --show-error --dump-header crl.headers \
+     https://issuer2.demo.walt.id/crl/oss-issuer2-test-iaca.crl -o served.crl
+   openssl crl -inform DER -in served.crl -CAfile config/trust/oss-issuer2-test-iaca.pem \
+     -verify -noout -crlnumber -lastupdate -nextupdate
+   cmp served.crl config/crl/oss-issuer2-test-iaca.crl
+   openssl crl -inform DER -in served.crl -out served-crl.pem
+   openssl verify -crl_check -CRLfile served-crl.pem \
+     -CAfile config/trust/oss-issuer2-test-iaca.pem issued-leaf.pem
+   ```
+
+4. Confirm the expected CRL number, current dates, MIME type and signature. Distribute
+   the public IACA to verifiers and activate the replacement signing profiles. Keep
+   prior trust anchors available for credentials issued under them. Repeat the public
+   endpoint checks on each renewal.
 
 ## Building and Testing
 

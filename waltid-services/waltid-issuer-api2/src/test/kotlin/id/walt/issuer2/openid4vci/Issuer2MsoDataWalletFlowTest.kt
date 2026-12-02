@@ -1,5 +1,7 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.commons.config.ConfigManager
 import id.walt.credentials.issuance.CredentialDataMergeUtils.mdocNamespaceMapping
 import id.walt.credentials.issuance.InstantClock
 import id.walt.credentials.issuance.IssuanceClock
@@ -16,6 +18,7 @@ import id.walt.issuer2.models.MultiCredentialOfferCreateRequest
 import id.walt.issuer2.models.CredentialOfferCreateResponse
 import id.walt.issuer2.models.CredentialOfferRuntimeOverrides
 import id.walt.issuer2.testsupport.Issuer2AuthorizationRequestMode
+import id.walt.issuer2.testsupport.Issuer2CredentialScenario
 import id.walt.issuer2.testsupport.Issuer2CredentialScenarios
 import id.walt.issuer2.testsupport.Issuer2TxCodeMode
 import id.walt.issuer2.testsupport.Issuer2WalletFlowDriver
@@ -72,6 +75,7 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.withContext
+import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.cbor.CborArray
@@ -116,6 +120,7 @@ class Issuer2MsoDataWalletFlowTest {
 
     @Test
     fun issuedMdocUsesDefaultValidityWhenMsoDataIsOmitted() = testApplication {
+        pinMdlIssuanceClock(SAMPLE_ISSUANCE)
         val validity = issueIsoMdl(configureProfiles = { config ->
             val id = Issuer2CredentialScenarios.ISO_MDL_PROFILE_ID
             config.copy(profiles = config.profiles + (id to config.profiles.getValue(id).copy(msoData = null)))
@@ -126,10 +131,62 @@ class Issuer2MsoDataWalletFlowTest {
         assertNull(validity.expectedUpdate)
     }
 
+    @Test
+    fun bundledPidIssuesThroughTheDocumentSignerExpiry() = testApplication {
+        val scenario = Issuer2CredentialScenarios.configured.single { it.profileId == "eudiPidMdoc" }
+        installIssuer2WithConfigFiles()
+        val profile = ConfigManager.getConfig<Issuer2ProfilesConfig>().profiles.getValue(scenario.profileId)
+        val leaf = X509CertificateUtil.parseCertificatePem(assertNotNull(profile.x5Chain).first())
+        val end = leaf.data.validity.notAfter
+        pinMdlIssuanceClock(end - 7.days)
+        val client = apiClient()
+        for (mso in listOf(null, MsoData(validUntil = end.toString()))) {
+            val payload = client.issueMdocCredential(mso?.let { CredentialOfferRuntimeOverrides(msoData = it) }, scenario)
+            val issued = decodeIssuerSigned(payload)
+            assertEquals(leaf.encodedDer, ByteString(assertNotNull(issued.issuerAuth.unprotected.x5chain).first().rawBytes))
+            assertEquals(end, issued.decodeMobileSecurityObject().validityInfo.validUntil)
+        }
+    }
+
+    @Test
+    fun rejectsLateProfileExpressionAndOfferOverrideAtIssuance() = testApplication {
+        val scenario = Issuer2CredentialScenarios.configured.single { it.profileId == "eudiPidMdoc" }
+        installIssuer2WithConfigFiles(configureProfilesConfig = { config ->
+            val profile = config.profiles.getValue(scenario.profileId)
+            val lateProfile = profile.copy(msoData = MsoData(validUntil = "<timestamp-in:30d>"))
+            config.copy(profiles = config.profiles + (scenario.profileId to lateProfile))
+        })
+        val profile = ConfigManager.getConfig<Issuer2ProfilesConfig>().profiles.getValue(scenario.profileId)
+        val end = X509CertificateUtil.parseCertificatePem(assertNotNull(profile.x5Chain).first()).data.validity.notAfter
+        pinMdlIssuanceClock(end - 7.days)
+        val client = apiClient()
+        val wallet = Issuer2WalletFlowDriver(client)
+        for (expiry in listOf(null, Instant.fromEpochSeconds(end.epochSeconds, 1).toString())) {
+            val offer = client.createWalletFlowCredentialOffer(
+                scenario, AuthenticationMethod.PRE_AUTHORIZED,
+                txCodeMode = Issuer2TxCodeMode.NONE,
+                runtimeOverrides = expiry?.let { CredentialOfferRuntimeOverrides(msoData = MsoData(validUntil = it)) },
+            )
+            val resolved = wallet.resolve(offer)
+            val token = wallet.exchangePreAuthorizedCode(resolved, txCode = null)
+            val proofs = wallet.buildJwtProofs(resolved.issuerMetadata, scenario.credentialConfigurationId, includeDidInProof = false)
+            val response = client.post(resolved.issuerMetadata.credentialEndpoint) {
+                bearerAuth(token.access_token)
+                contentType(ContentType.Application.Json)
+                setBody(credentialRequest(scenario.credentialConfigurationId, proofs))
+            }
+            val error = response.body<JsonObject>()
+            assertEquals(HttpStatusCode.InternalServerError, response.status, error.toString())
+            assertEquals(JsonPrimitive("server_error"), error["error"])
+            assertNull(error["credentials"])
+        }
+    }
+
     @OptIn(ExperimentalSerializationApi::class)
     @Test
     fun issuedMdocRoundsRuntimeMsoDataFunctions() = testApplication {
-        val now = Clock.System.now()
+        val now = SAMPLE_ISSUANCE
+        pinMdlIssuanceClock(now)
         val payload = issueIsoMdlCredential(
             CredentialOfferRuntimeOverrides(
                 msoData = MsoData(
@@ -159,8 +216,9 @@ class Issuer2MsoDataWalletFlowTest {
 
     @Test
     fun issuedMdocUsesStaticRuntimeMsoData() = testApplication {
-        val validFrom = Clock.System.now().plus(1.days)
-        val validUntil = validFrom.plus(365.days * 5)
+        pinMdlIssuanceClock(SAMPLE_ISSUANCE)
+        val validFrom = SAMPLE_ISSUANCE + 1.days
+        val validUntil = validFrom + 240.days
         val expectedUpdate = validFrom.plus(180.days)
         val validity = issueIsoMdl(
             CredentialOfferRuntimeOverrides(
@@ -787,9 +845,9 @@ class Issuer2MsoDataWalletFlowTest {
 
     @Test
     fun msoTimestampsRoundIndependentlyOfCredentialDataFunctions() = testApplication {
-        val claimTime = Instant.parse("2026-11-27T14:00:00Z")
-        val recordedSigned = Instant.parse("2026-11-27T12:00:00Z")
-        val explicitStart = Instant.parse("2026-11-27T13:00:00Z")
+        val claimTime = SAMPLE_ISSUANCE
+        val recordedSigned = Instant.parse("2026-12-27T12:00:00Z")
+        val explicitStart = Instant.parse("2026-12-27T13:00:00Z")
         val expectedUpdate = recordedSigned + 1.days
         pinMdlIssuanceClock(claimTime)
         installIssuer2WithConfigFiles(configureProfilesConfig = { config ->
@@ -802,7 +860,7 @@ class Issuer2MsoDataWalletFlowTest {
         val client = apiClient()
         val mapping = buildJsonObject {
             putJsonObject(ISO_MDL_NAMESPACE) {
-                put("birth_date", "<date-before:13242d>")
+                put("birth_date", "<date-before:13272d>")
             }
         }
         val data = buildJsonObject {
@@ -814,7 +872,7 @@ class Issuer2MsoDataWalletFlowTest {
             Triple(MsoData(validFrom = explicitStart.toString(), expectedUpdateCleared = true), explicitStart, null),
         )
         for ((override, expectedStart, expectedHint) in variants) {
-            val payload = client.issueIsoMdlCredential(
+            val payload = client.issueMdocCredential(
                 CredentialOfferRuntimeOverrides(credentialData = data, mapping = mapping, msoData = override),
             )
             val validity = mdocValidityInfo(payload)
@@ -827,7 +885,8 @@ class Issuer2MsoDataWalletFlowTest {
 
     @Test
     fun issuedMdocRoundsConfiguredProfileMsoData() = testApplication {
-        val now = Clock.System.now()
+        val now = SAMPLE_ISSUANCE
+        pinMdlIssuanceClock(now)
         val validity = issueIsoMdl()
         assertTrue(validity.validFrom - now in (-2.days..2.days))
         assertEquals(validity.signed, validity.validFrom)
@@ -840,6 +899,7 @@ class Issuer2MsoDataWalletFlowTest {
 
     @Test
     fun offerJsonNullExpectedUpdateClearsProfileValue() = testApplication {
+        pinMdlIssuanceClock(SAMPLE_ISSUANCE)
         val validity = issueIsoMdl(
             runtimeOverrides = CredentialOfferRuntimeOverrides(
                 msoData = MsoData(expectedUpdateCleared = true),
@@ -927,11 +987,13 @@ class Issuer2MsoDataWalletFlowTest {
         configureProfiles: (Issuer2ProfilesConfig) -> Issuer2ProfilesConfig = { it },
     ): JsonObject {
         installIssuer2WithConfigFiles(configureProfilesConfig = configureProfiles)
-        return apiClient().issueIsoMdlCredential(runtimeOverrides)
+        return apiClient().issueMdocCredential(runtimeOverrides)
     }
 
-    private suspend fun HttpClient.issueIsoMdlCredential(runtimeOverrides: CredentialOfferRuntimeOverrides?): JsonObject {
-        val scenario = Issuer2CredentialScenarios.isoMdl
+    private suspend fun HttpClient.issueMdocCredential(
+        runtimeOverrides: CredentialOfferRuntimeOverrides?,
+        scenario: Issuer2CredentialScenario = Issuer2CredentialScenarios.isoMdl,
+    ): JsonObject {
         val client = this
         val walletFlow = Issuer2WalletFlowDriver(client)
 
@@ -953,7 +1015,7 @@ class Issuer2MsoDataWalletFlowTest {
             accessToken = tokenResponse.access_token,
             includeDidInProof = false,
         )
-        assertIsoMdlCredentialPayload(credentialPayload)
+        if (scenario == Issuer2CredentialScenarios.isoMdl) assertIsoMdlCredentialPayload(credentialPayload)
         assertSessionStatus(client, createdOffer.offerId, "SUCCESSFUL")
         return credentialPayload
     }
@@ -983,6 +1045,7 @@ class Issuer2MsoDataWalletFlowTest {
 
     private companion object {
         const val ISO_MDL_NAMESPACE = "org.iso.18013.5.1"
+        val SAMPLE_ISSUANCE = Instant.parse("2026-12-27T14:00:00Z")
         val AGE_VALID_FROM = Instant.parse("2027-08-25T00:00:00Z")
         val PROFILE_MSO_DATA = MsoData(
             validFrom = "<timestamp>",
