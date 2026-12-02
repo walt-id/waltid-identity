@@ -167,7 +167,11 @@ class Issuer2CertificateFixtureTest {
         }
         crl.verify(root.publicKey)
         assertEquals(root.subjectX500Principal, crl.issuerX500Principal)
-        assertTrue(crl.nextUpdate.after(crl.thisUpdate))
+        assertEquals(
+            Duration.ofDays(90),
+            Duration.between(crl.thisUpdate.toInstant(), crl.nextUpdate.toInstant()),
+            "The bundled demo CRL must cover the full 90-day renewal interval",
+        )
         assertFalse(crl.isRevoked(readCertificate(signerPem)))
         assertFalse(crl.isRevoked(readCertificate(profilesConfig.defaultHaipMdocIssuerX5chain.single())))
         assertTrue(root.subjectX500Principal.name.contains("C=AT"))

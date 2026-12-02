@@ -704,15 +704,18 @@ when the CA reissues the leaf.
 ### First publication and renewal
 
 1. The CA operator keeps the private IACA key, issuance database and next CRL number
-   offline. Issue a complete signed DER CRL with an authority key identifier, CRL
-   number, `thisUpdate` and `nextUpdate`. Include outstanding revocations, publish
-   on every revocation and renew ahead of `nextUpdate`.
+   offline. Include all outstanding revocations in the signed DER CRL, along with an
+   authority key identifier, CRL number, `thisUpdate` and `nextUpdate`.
+   For the demo IACA, set `nextUpdate` 90 days after `thisUpdate` and publish the
+   next complete CRL before that deadline. If a certificate is revoked, issue and
+   publish an updated CRL within 48 hours.
+   [ISO/IEC 18013-5:2021, Annex B.2](https://law.resource.org/pub/us/cfr/ibr/inc/iec/iec.18013-5.2021.pdf#page=93)
 
    From the offline OpenSSL CA directory, with its issuance database and CRL number
    configured, generate the next complete CRL and export the public DER.
 
    ```sh
-   openssl ca -config openssl.cnf -gencrl -out next-crl.pem
+   openssl ca -config openssl.cnf -gencrl -crldays 90 -out next-crl.pem
    openssl crl -in next-crl.pem -CAfile ca.pem -verify -noout -crlnumber -lastupdate -nextupdate
    openssl crl -in next-crl.pem -outform DER -out oss-issuer2-test-iaca.crl
    ```
