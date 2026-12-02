@@ -16,6 +16,7 @@ const ENTERPRISE_OFFER_KEYS = [
   "txCode",
   "txCodeValue",
   "sessionId",
+  "deferred",
   "runtimeOverrides",
 ] as const;
 

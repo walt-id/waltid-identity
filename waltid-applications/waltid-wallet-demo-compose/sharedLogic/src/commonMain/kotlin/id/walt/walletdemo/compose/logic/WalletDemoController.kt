@@ -49,6 +49,7 @@ class WalletDemoController(
     private val statusNow: () -> Instant = { Clock.System.now() },
     private val reconcileBackgroundStatusSchedule: (suspend (String?) -> Unit)? = null,
     initialForeground: Boolean = true,
+    private val batchSuggestion: WalletBatchSuggestion? = null,
     private val clearStatusNotification: () -> Unit = {},
 ) {
     private val backgroundStatusMutex = Mutex()
@@ -1117,7 +1118,10 @@ class WalletDemoController(
                 val installed = updateIfCurrent(request, WalletOperationState.ResolvingOffer) {
                     it.copy(
                         offerPreview = session.preview,
-                        issuanceCopyCounts = initialIssuanceCopyCounts(session.preview),
+                        issuanceCopyCounts = initialIssuanceCopyCounts(
+                            session.preview,
+                            batchSuggestion?.takeIf { hint -> hint.offerUrl == offerUrl }?.copies ?: 1,
+                        ),
                         operation = WalletOperationState.OfferPreview,
                     )
                 }
