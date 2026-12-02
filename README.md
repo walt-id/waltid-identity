@@ -19,8 +19,8 @@
 
 <br>
 <p align="center">
-  <a href="mailto:contact@walt.id?subject=walt.id%20Community%20Stack">
-    <img src="assets/btn-soft-mail.svg" alt="Built something with walt.id or need support? Email us at contact@walt.id" width="604">
+  <a href="mailto:contact@walt.id?subject=My%20project%20with%20walt.id">
+    <img src="assets/btn-soft-mail-project.svg" alt="Built something with walt.id? We'd love to hear about it: contact@walt.id" width="576">
   </a>
 </p>
 
@@ -123,7 +123,7 @@ Some popular libraries you may want to look at are:
 - **Core Wallet** ([GitHub](https://github.com/walt-id/waltid-identity/tree/main/waltid-libraries/protocols/waltid-openid4vc-wallet)) - implementation of the Core Wallet library supporting both OpenID4VCI 1.0 and OpenID4VP 1.0.
 
 ## Get in touch
-**Built something with walt.id or need support?** Email us at [contact@walt.id](mailto:contact@walt.id?subject=My%20project%20with%20walt.id).
+**Built something with walt.id?** We'd love to hear about it: [contact@walt.id](mailto:contact@walt.id?subject=My%20project%20with%20walt.id).
 - Questions, feature requests and bugs: [GitHub Issues](https://github.com/walt-id/waltid-identity/issues)
 - Docs and guides: [docs.walt.id](https://docs.walt.id)
 - Updates:  [Newsletter](https://walt.id/newsletter) | [YouTube](https://www.youtube.com/channel/UCXfOzrv3PIvmur_CmwwmdLA) | [LinkedIn](https://www.linkedin.com/company/walt-id/)
