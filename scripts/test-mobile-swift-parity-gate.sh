@@ -71,9 +71,11 @@ write_changes "$changes" \
   "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/commonMain/kotlin/id/walt/wallet2/mobile/Wallet.kt"
 expect_pass "private/source-only mobile change" "$changes"
 
-write_changes "$changes" \
-  "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/api/waltid-openid4vc-wallet-mobile.klib.api"
-expect_fail "ABI change without Swift evidence" "$changes"
+for module in mobile mobile-core mobile-keys persistence-mobile; do
+  name="waltid-openid4vc-wallet-$module"
+  write_changes "$changes" "waltid-libraries/protocols/$name/api/$name.klib.api"
+  expect_fail "$module ABI change without Swift evidence" "$changes"
+done
 
 write_changes "$changes" \
   "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/api/waltid-openid4vc-wallet-mobile.klib.api" \

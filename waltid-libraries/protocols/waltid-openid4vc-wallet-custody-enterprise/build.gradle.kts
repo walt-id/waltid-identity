@@ -17,7 +17,7 @@ kotlin {
     abiValidation { binariesSource.set(org.jetbrains.kotlin.gradle.dsl.abi.BinariesSource.MAIN_COMPILATION) }
     sourceSets {
         commonMain.dependencies {
-            api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile"))
+            api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys"))
             api(identityLibs.ktor.client.core)
         }
         commonTest.dependencies {

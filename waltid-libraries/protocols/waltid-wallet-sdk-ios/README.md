@@ -19,9 +19,7 @@
 </div>
 
 
-This package is the WAL-1065 iOS consumer boundary. It exposes Swift-native
-types and a `Wallet` actor while keeping Kotlin Multiplatform, SKIE, and
-generated bridge symbols behind the package implementation.
+The standard Swift package exposes a `Wallet` actor and Swift-native types over the encrypted mobile wallet. Apps supplying their own protected store can select the [core Swift package](../waltid-wallet-sdk-ios-core) to use the same API without resolving SQLCipher.
 
 ## Source map
 

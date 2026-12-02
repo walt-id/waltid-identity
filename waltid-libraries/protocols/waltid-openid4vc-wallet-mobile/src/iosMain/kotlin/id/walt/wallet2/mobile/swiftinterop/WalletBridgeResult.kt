@@ -8,6 +8,8 @@ import id.walt.wallet2.handlers.PresentationReviewChangedException
 import id.walt.wallet2.handlers.PreviewSessionException
 import id.walt.wallet2.mobile.presentation.PresentationErrorCode
 import id.walt.wallet2.mobile.presentation.toPresentationErrorCode
+import id.walt.wallet2.mobile.persistence.HostWalletStorageException
+import id.walt.wallet2.mobile.persistence.HostWalletStorageFailure
 import id.walt.wallet2.mobile.WalletStorageInUseException
 import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
@@ -70,6 +72,7 @@ public data class WalletBridgePresentationValidationFailure(
  * @property category Coarse failure category.
  * @property message Human-readable failure message.
  * @property causeClass Kotlin exception class name when available.
+ * @property hostStorageFailure Typed failure from the application-owned store, when present.
  * @property authorizationFailure Stable key-use authorization failure when authorization is the category.
  * @property paymentConsentFailure Stable payment failure when paymentConsent is the category.
  * @property presentationValidationFailure Protocol error and separate response-safety reason.
@@ -79,6 +82,7 @@ public class WalletBridgeError internal constructor(
     public val category: WalletBridgeErrorCategory,
     public val message: String,
     public val causeClass: String? = null,
+    public val hostStorageFailure: HostWalletStorageFailure? = null,
     public val authorizationFailure: KeyUseAuthorizationFailure? = null,
     public val paymentConsentFailure: PaymentConsentFailure? = null,
     public val presentationValidationFailure: WalletBridgePresentationValidationFailure? = null,
@@ -108,6 +112,9 @@ public class WalletBridgeError internal constructor(
                 throwable is CancellationException -> WalletBridgeErrorCategory.cancelled
                 throwable is IllegalArgumentException -> WalletBridgeErrorCategory.invalidInput
                 throwable is PreviewSessionException -> WalletBridgeErrorCategory.invalidInput
+                throwable is HostWalletStorageException ->
+                    if (throwable.reason == HostWalletStorageFailure.IN_USE)
+                        WalletBridgeErrorCategory.storageInUse else WalletBridgeErrorCategory.storage
                 throwable is WalletStorageInUseException -> WalletBridgeErrorCategory.storageInUse
                 throwable is WalletPersistenceException -> WalletBridgeErrorCategory.storage
                 else -> WalletBridgeErrorCategory.internalFailure
@@ -117,6 +124,7 @@ public class WalletBridgeError internal constructor(
                 category = category,
                 message = throwable.message ?: throwable::class.simpleName ?: "Unknown wallet error",
                 causeClass = throwable::class.simpleName,
+                hostStorageFailure = (throwable as? HostWalletStorageException)?.reason,
                 authorizationFailure = authorizationFailure,
                 paymentConsentFailure = paymentFailure,
                 presentationValidationFailure = presentationFailure?.let {

@@ -17,7 +17,7 @@ Comprehensive collection of multiplatform libraries for digital identity, creden
 
 ## Overview
 
-This directory contains all the core libraries that power the walt.id identity ecosystem. These libraries are organized by domain and provide multiplatform support (JVM, JavaScript, and iOS) for building digital identity applications, credential management systems, cryptographic operations, and authentication services.
+This directory contains all the core libraries that power the walt.id identity ecosystem. These libraries are organized by domain and provide multiplatform support (JVM, Android, JavaScript, and iOS) for building digital identity applications, credential management systems, cryptographic operations, and authentication services.
 
 ## Library Categories
 
@@ -34,8 +34,10 @@ Libraries for implementing authentication and authorization systems:
 Libraries for cryptographic operations and key management:
 
 - **[🟢 waltid-crypto](./crypto/waltid-crypto)**: Multiplatform cryptographic library with support for multiple algorithms and KMS backends
+- **[🔨 waltid-crypto2](./crypto/waltid-crypto2)** — Multiplatform key and signature types used by the wallet and its signing providers.
 - **[🟢 waltid-cose](./crypto/waltid-cose)**: CBOR Object Signing and Encryption (COSE) implementation
 - **[🟢 waltid-x509](./crypto/waltid-x509)**: X.509 certificate handling and validation
+- **[🔨 waltid-crypto2-signum](./crypto/waltid-crypto2-signum)** — Mobile managed-key provider for Android Keystore and iOS Keychain or Secure Enclave.
 - **[🟡 waltid-crypto-aws](./crypto/waltid-crypto-aws)**: AWS Key Management Service (KMS) integration
 - **[🟡 waltid-crypto-azure](./crypto/waltid-crypto-azure)**: Azure Key Vault integration for key management and cryptographic operations
 - **[🟡 waltid-crypto-oci](./crypto/waltid-crypto-oci)**: Oracle Cloud Infrastructure (OCI) KMS integration
@@ -48,6 +50,11 @@ Libraries for working with digital credentials across multiple formats:
 - **[🟢 waltid-w3c-credentials](./credentials/waltid-w3c-credentials)**: W3C Verifiable Credentials implementation (v1.1 and v2.0)
 - **[🟠 waltid-mdoc-credentials](./credentials/waltid-mdoc-credentials)**: ISO/IEC 18013-5:2021 mdoc implementation
 - **[🟢 waltid-mdoc-credentials2](./credentials/waltid-mdoc-credentials2)**: Modern mdoc credentials implementation
+- **[🟢 waltid-mdoc-proximity](./credentials/waltid-mdoc-proximity)** — Shared mdoc holder session for in-person presentation.
+- **[🟢 waltid-mdoc-proximity-mobile](./credentials/waltid-mdoc-proximity-mobile)** — Android and iOS transports for mdoc proximity presentation.
+- **[🟢 waltid-mdoc-reader-trust](./credentials/waltid-mdoc-reader-trust)** — Evaluates the trust of an authenticated mdoc reader.
+- **[🟢 waltid-credential-status](./credentials/waltid-credential-status)** — Resolves and verifies status-list evidence for credentials.
+- **[🟢 waltid-status-list](./credentials/waltid-status-list)** — Kotlin codecs for IETF Token Status Lists.
 - **[🟢 waltid-dcql](./credentials/waltid-dcql)**: Digital Credentials Query Language (DCQL) for OpenID4VP 1.0
 - **[🟠 waltid-dif-definitions-parser](./credentials/waltid-dif-definitions-parser)**: DIF Presentation Definition parser
 - **[🟠 waltid-verification-policies](./credentials/waltid-verification-policies)**: Legacy verification policy system for draft implementations
@@ -73,9 +80,16 @@ Libraries implementing identity and credential protocols:
 - **[🟢 waltid-openid4vp-verifier-openapi](./protocols/waltid-openid4vp-verifier-openapi)**: OpenAPI schema generation for OpenID4VP verifier endpoints
 - **[🟢 waltid-18013-7-verifier](./protocols/waltid-18013-7-verifier)**: ISO/IEC 18013-7 Annex C (DC API / Apple Wallet) verifier support
 - **[🟢 waltid-openid4vc-wallet](./protocols/waltid-openid4vc-wallet)**: Wallet SDK for OpenID4VCI 1.0 issuance and OpenID4VP 1.0 presentation
-- **[🟢 waltid-openid4vc-wallet-mobile](./protocols/waltid-openid4vc-wallet-mobile)**: Android/iOS wallet SDK facade
-- **[🟢 waltid-wallet-sdk-ios](./protocols/waltid-wallet-sdk-ios)**: Swift API for native iOS wallets
-- **[🟢 waltid-openid4vc-wallet-persistence-mobile](./protocols/waltid-openid4vc-wallet-persistence-mobile)**: SQLDelight and SQLCipher-backed storage for mobile wallets
+- **[🟢 waltid-openid4vc-wallet-mobile](./protocols/waltid-openid4vc-wallet-mobile)** — Standard Kotlin wallet SDK with a SQLCipher-encrypted database.
+- **[🟢 waltid-openid4vc-wallet-mobile-core](./protocols/waltid-openid4vc-wallet-mobile-core)** — Kotlin wallet SDK for apps that supply durable storage.
+- **[🟢 waltid-openid4vc-wallet-mobile-keys](./protocols/waltid-openid4vc-wallet-mobile-keys)** — Platform signing keys and shared recovery and custody interfaces for both distributions.
+- **[🟢 waltid-openid4vc-wallet-persistence-mobile](./protocols/waltid-openid4vc-wallet-persistence-mobile)** — SQLDelight schema, migrations and SQLCipher drivers for the standard wallet.
+- **[🟢 waltid-wallet-sdk-ios](./protocols/waltid-wallet-sdk-ios)** — Native Swift wallet API for the standard encrypted database.
+- **[🟢 waltid-wallet-sdk-ios-core](./protocols/waltid-wallet-sdk-ios-core)** — The same Swift wallet API with an independent, SQLCipher-free package for host storage.
+- **[🟢 waltid-openid4vc-wallet-recovery-blockstore](./protocols/waltid-openid4vc-wallet-recovery-blockstore)** — Optional Android identity recovery through Google Play services Block Store.
+- **[🟢 waltid-openid4vc-wallet-recovery-keychain](./protocols/waltid-openid4vc-wallet-recovery-keychain)** — Optional iOS identity recovery through synchronizable Keychain records.
+- **[🟢 waltid-openid4vc-wallet-custody-enterprise](./protocols/waltid-openid4vc-wallet-custody-enterprise)** — Optional adapter that copies an eligible identity key to an Enterprise KMS.
+- **[waltid-mobile-test-utils](./protocols/waltid-mobile-test-utils)** — Shared fixture clients and annotations for Android wallet tests.
 - **[🟢 waltid-openid4vc-wallet-persistence-server](./protocols/waltid-openid4vc-wallet-persistence-server)**: Exposed-based server persistence (SQLite, PostgreSQL)
 - **[🟢 waltid-openid4vc-wallet-server](./protocols/waltid-openid4vc-wallet-server)**: Ktor HTTP route handlers for the Wallet SDK
 
@@ -106,7 +120,8 @@ Standalone libraries providing core functionality:
 
 Each library has its own README with detailed documentation. For quick reference:
 
-- **Building a wallet?** Start with [waltid-openid4vc-wallet](./protocols/waltid-openid4vc-wallet) for the new Wallet SDK supporting OpenID4VCI 1.0 and OpenID4VP 1.0
+- **Building a mobile wallet?** Choose the standard or host-managed distribution for Kotlin or Swift in the [mobile wallet catalog](./protocols/README.md#mobile-wallet-libraries).
+- **Integrating the shared wallet protocols?** Use [waltid-openid4vc-wallet](./protocols/waltid-openid4vc-wallet) for OpenID4VCI 1.0 issuance and OpenID4VP 1.0 presentation.
 - **Working with credentials?** See [waltid-digital-credentials](./credentials/waltid-digital-credentials) for the unified abstraction
 - **Need cryptography?** Check [waltid-crypto](./crypto/waltid-crypto) for key management and operations
 - **Building authentication?** See [waltid-ktor-authnz](./auth/waltid-ktor-authnz) for flexible auth systems
@@ -117,6 +132,7 @@ Each library has its own README with detailed documentation. For quick reference
 Most libraries in this directory support multiple platforms:
 
 - **JVM**: Full support for Kotlin/Java applications
+- **Android** — Enable Android wallet modules with the `enableAndroidBuild=true` Gradle property.
 - **JavaScript**: Browser and Node.js support
 - **iOS**: Native iOS support (enabled via `enableIosBuild=true` Gradle property)
 

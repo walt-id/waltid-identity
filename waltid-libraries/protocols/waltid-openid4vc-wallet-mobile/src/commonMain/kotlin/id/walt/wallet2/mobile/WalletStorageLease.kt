@@ -28,6 +28,12 @@ internal class WalletStorageLease(
         Unit
     }
 
+    suspend fun cancelErase(reopen: Boolean) = mutex.withLock {
+        erasing = false
+        if (!reopen) owners.remove(this)
+        Unit
+    }
+
     suspend fun finishErase() = mutex.withLock {
         owners.remove(this)
         erasing = false

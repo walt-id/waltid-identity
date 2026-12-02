@@ -7,6 +7,10 @@ let physicalFixtures = ProcessInfo.processInfo.environment["WALLET_SDK_PHYSICAL_
 let bridgeFixtures = ProcessInfo.processInfo.environment["WALLET_SDK_BRIDGE_FIXTURES"] == "1"
 precondition(!(physicalFixtures && bridgeFixtures), "Select only one isolated test fixture framework")
 
+let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+let compiledWallet = FileManager.default.fileExists(atPath: directory.appendingPathComponent("WalletCore.xcframework").path)
+    ? "WalletCore.xcframework" : "../waltid-openid4vc-wallet-mobile/build/XCFrameworks/release/WalletCore.xcframework"
+
 let package = Package(
     name: "WalletSDK",
     platforms: [.iOS("15.4")],
@@ -29,14 +33,15 @@ let package = Package(
                 ? "../waltid-openid4vc-wallet-mobile/build/physical-fixtures/XCFrameworks/release/WalletCore.xcframework"
                 : bridgeFixtures
                 ? "../waltid-openid4vc-wallet-mobile/build/bridge-fixtures/XCFrameworks/release/WalletCore.xcframework"
-                : "../waltid-openid4vc-wallet-mobile/build/XCFrameworks/release/WalletCore.xcframework"
+                : compiledWallet
         ),
         .target(
             name: "WalletSDK",
             dependencies: [
                 .target(name: "WalletCore", condition: .when(platforms: [.iOS])),
                 .product(name: "SQLCipher", package: "SQLCipher.swift", condition: .when(platforms: [.iOS])),
-            ]
+            ],
+            resources: [.copy("Notices/SQLCipher.txt")]
         ),
         .target(name: "WalletSDKShared", dependencies: ["WalletSDK"]),
         .target(name: "WalletSDKKeychainRecovery", dependencies: ["WalletSDK"]),

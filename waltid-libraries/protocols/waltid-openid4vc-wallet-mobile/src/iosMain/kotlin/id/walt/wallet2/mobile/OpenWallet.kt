@@ -4,11 +4,9 @@ import id.walt.mdoc.proximity.mobile.IosBleProximityTransportFactory
 import id.walt.mdoc.proximity.mobile.IosWifiAwareProximityTransportFactory
 import id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter
 import id.walt.wallet2.mobile.digitalcredentials.IosIdentityDocumentRegistry
-import id.walt.wallet2.mobile.digitalcredentials.WalletAppGroupAccess
 import id.walt.wallet2.mobile.digitalcredentials.RegistryProjection
-import id.walt.wallet2.persistence.encryption.IosDatabaseEncryptionKeyProvider
+import id.walt.wallet2.mobile.persistence.WalletPersistence
 import id.walt.wallet2.persistence.keys.IosPlatformKeyProvider
-import id.walt.wallet2.persistence.stores.DriverFactory
 
 /** Opens persistent storage for [config], initializing it on first use. The caller owns the returned handle. */
 public suspend fun Wallet.Companion.open(
@@ -16,33 +14,24 @@ public suspend fun Wallet.Companion.open(
     nfcHostPlatformAdapter: NfcHostPlatformAdapter? = null,
 ): Wallet {
     val sharedAccess = config.digitalCredentials.crossProcessAccess
-    val driverFactory = DriverFactory().apply {
-        sharedAccess?.let { useAppGroup(it.appGroupIdentifier) }
-    }
     val registry = config.digitalCredentials.resolveRegistry {
         IosIdentityDocumentRegistry(
             appGroupIdentifier = sharedAccess?.appGroupIdentifier,
             walletId = config.walletId,
         )
     }
-    return openEncryptedSqlDelightWallet(
-        config = config,
-        databaseLocation = "${sharedAccess?.appGroupIdentifier.orEmpty()}/wallet_${config.walletId}.db",
+    val platform = WalletPlatformServices(
+        // Signing keys use the first keychain-access-groups entitlement in each participating target.
+        keys = IosPlatformKeyProvider(),
         keyNamespace = "${sharedAccess?.keychainAccessGroup.orEmpty()}/${config.walletId}",
         registry = registry,
-        registrationProjection = if (registry is IosIdentityDocumentRegistry) {
-            RegistryProjection.MdocIdentity
-        } else RegistryProjection.Full,
-        managedDatabaseKeyProvider = IosDatabaseEncryptionKeyProvider(sharedAccess?.keychainAccessGroup),
-        // Signum's IosKeychainProvider does not expose kSecAttrAccessGroup, so signing keys land
-        // in the app's default access group — the first `keychain-access-groups` entitlement entry.
-        // Cross-process sharing is configured there, not here; see WalletAppGroupAccess.
-        platformKeyProvider = IosPlatformKeyProvider(),
-        proximityTransportFactory = IosBleProximityTransportFactory(),
-        proximityNfcHostPlatformAdapter = nfcHostPlatformAdapter,
-        proximityWifiAwareTransportFactory = IosWifiAwareProximityTransportFactory(),
-        openEncryptedDriver = driverFactory::createEncryptedDriver,
-        deleteDatabase = driverFactory::deleteDatabase,
-        maintenanceLocation = { driverFactory.existingLocation() },
+        projection = if (registry is IosIdentityDocumentRegistry) RegistryProjection.MdocIdentity else RegistryProjection.Full,
+        ble = IosBleProximityTransportFactory(),
+        nfc = nfcHostPlatformAdapter,
+        wifi = IosWifiAwareProximityTransportFactory(),
     )
+    return when (val persistence = config.persistence) {
+        is WalletPersistence.HostManaged -> openHostWallet(config, persistence.store, platform)
+        is WalletPersistence.BuiltIn -> openBuiltInWallet(config, platform, sharedAccess)
+    }
 }

@@ -245,6 +245,19 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
         _ = try Self.successAnyValue(try await bridge.close(), operation: "close wallet")
     }
 
+    func credentialsPage(afterID: String?, limit: Int32) async throws -> [Credential] {
+        let result = try await bridge.credentialsPage(afterId: afterID, limit: limit)
+        let values: [WalletCore.WalletCredential] = try Self.successValue(result, as: [WalletCore.WalletCredential].self, operation: "read credential page")
+        return try values.map { try $0.toSwiftCredential() }
+    }
+
+    func transactionHistoryPage(afterID: String?, limit: Int32) async throws -> [Data] {
+        guard let migration = bridge.migration else { throw WalletError.internalFailure("Transaction history is unavailable") }
+        let result = try await migration.historyPage(afterId: afterID, limit: limit)
+        let events: [String] = try Self.successValue(result, as: [String].self, operation: "read history page")
+        return events.map { Data($0.utf8) }
+    }
+
     func credentials() async throws -> [Credential] {
         let result = try await bridge.credentialReads()
         let value = try Self.successAnyValue(result, operation: "list credentials")

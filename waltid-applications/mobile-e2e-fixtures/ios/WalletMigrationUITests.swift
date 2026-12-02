@@ -79,10 +79,10 @@ final class WalletMigrationUITests: XCTestCase {
         ui.launch(environment: environment)
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         try tap("wallet.settingsMigration")
+        let pending = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pending issuer requests")).firstMatch
+        XCTAssertTrue(pending.wait(for: \.isHittable, toEqual: true, timeout: 15))
         XCTAssertTrue(element("wallet.migrationExport").exists)
         XCTAssertTrue(element("wallet.migrationImport").exists)
-        let pending = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Pending issuer requests")).firstMatch
-        XCTAssertTrue(pending.waitForExistence(timeout: 15))
         pending.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Visit issuer")).firstMatch.waitForExistence(timeout: 10))
     }

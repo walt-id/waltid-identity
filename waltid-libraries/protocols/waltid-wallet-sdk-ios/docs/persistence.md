@@ -1,6 +1,8 @@
 # Local persistence
 
-`WalletConfiguration()` uses managed persistence by default. The SDK opens an encrypted SQLDelight database through SQLCipher and manages the per-wallet database key internally in iOS Keychain. Apps using the normal Swift facade do not pass database key material.
+The standard SDK’s `WalletConfiguration()` uses managed persistence by default. The SDK opens an encrypted SQLDelight database through SQLCipher and manages the per-wallet database key internally in iOS Keychain. Apps using the normal Swift facade do not pass database key material.
+
+For a fully app-owned store, install the independent `waltid-wallet-sdk-ios-core` package and pass `.hostManaged(store)` in `WalletConfiguration`. Open a connection to the same protected store in each participating process. `WalletError.hostStorage` distinguishes locked, unavailable and corrupt storage. Wait for other open handles to close when erasure throws `WalletError.storageInUse`.
 
 The managed key is device-local. It protects local wallet data at rest, but it is not a cross-device recovery mechanism. Apps that need enterprise/KMS ownership or recoverable database-key material can provide an app-owned key provider:
 
@@ -101,7 +103,7 @@ let wallet = try await Wallet(
 ```
 <!-- doc-snippet:end swift-combined-persistence -->
 
-Store the complete `StoredCredential` on every write, including the SDK-provided `holderKeyBindingJSON`. Return the binding verbatim on reads and listings so the wallet can verify the signing key after reopening. An older row with no binding may require reissuance before a holder-bound credential can be presented. Status observations for a custom Swift credential store last for the wallet session. Use the managed credential store for durable status snapshots.
+Store the complete `StoredCredential` on every write, including the SDK-provided `holderKeyBindingJSON`. Return the binding verbatim on reads and listings so the wallet can verify the signing key after reopening. An older row with no binding may require reissuance before a holder-bound credential can be presented. A `WalletCredentialStore` override keeps status observations for the current session. The built-in credential store with either database key source and `.hostManaged(store)` both retain eligible observations across launches.
 
 Call `try await wallet.deleteLocalData()` on an opened wallet to erase its managed signing keys, database files, sidecars and database key. The active credential and DID stores receive the corresponding removal requests. Close other wallets using the same storage and coordinate app and extension processes before erasure.
 Swift class and actor stores retain their identity across wallet opens. Close other wallets using custom Swift value-type stores before erasure, because the wallet cannot identify storage shared behind those values. Hosts coordinating separate store objects that access the same backing service must also coordinate erasure.

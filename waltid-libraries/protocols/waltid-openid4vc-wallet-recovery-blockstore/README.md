@@ -1,4 +1,8 @@
-# Android Block Store recovery
+<div align="center">
+  <h1>Android Block Store recovery</h1>
+  <p>by <a href="https://walt.id">walt.id</a></p>
+  <p>Optional signing identity recovery for the mobile wallet on Android.</p>
+</div>
 
 Optional integration for the mobile wallet identity lifecycle. The base SDK does not depend on or register this provider.
 

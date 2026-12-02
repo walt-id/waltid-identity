@@ -137,7 +137,7 @@ fi
 
 for changed_file in "${changed_files[@]}"; do
   case "$changed_file" in
-    waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/api/*|\
+    waltid-libraries/protocols/waltid-openid4vc-wallet-mobile*/api/*|\
     waltid-libraries/protocols/waltid-openid4vc-wallet-persistence-mobile/api/*)
       mobile_abi_changed=true
       ;;

@@ -7,6 +7,7 @@ import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
 plugins {
     id("waltid.mobile.library")
+    id("waltid.publish.maven")
     id("waltid.mobile.sdk.documentation")
 }
 

@@ -19,6 +19,9 @@ public enum WalletError: Error, Equatable, Sendable {
     /// Local wallet storage failed.
     case storage(String)
 
+    /// The application-owned backend could not read or commit wallet records.
+    case hostStorage(HostWalletStorageError)
+
     /// Retry when active operations finish or overlapping wallets have closed.
     case storageInUse(String)
 
@@ -70,6 +73,13 @@ extension WalletError: LocalizedError {
             return message
         case .presentationValidation(let code, let message, let responseSafetyFailure):
             return "\(code.errorCode): \(message). Error response was not sent: \(responseSafetyFailure)"
+        case .hostStorage(let reason):
+            switch reason {
+            case .locked: return "Unlock protected storage and reopen the wallet."
+            case .unavailable: return "The wallet store is unavailable."
+            case .corrupt: return "The stored wallet data failed its integrity check."
+            case .inUse: return "Another connection is using the wallet."
+            }
         case .paymentConsent(_, let message):
             return message
         case .keyUseAuthorization(let failure):

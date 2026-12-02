@@ -71,6 +71,28 @@ Modern implementation of mdoc credentials with improved API and structure. This 
 
 **Use when:** You're building new mdoc applications and want to use the latest mdoc library implementation.
 
+### Mobile presentation and credential status
+
+#### **[🟢 waltid-mdoc-proximity](./waltid-mdoc-proximity)**
+
+Shared mdoc holder session for in-person presentation.
+
+#### **[🟢 waltid-mdoc-proximity-mobile](./waltid-mdoc-proximity-mobile)**
+
+Android and iOS transports for mdoc proximity presentation.
+
+#### **[🟢 waltid-mdoc-reader-trust](./waltid-mdoc-reader-trust)**
+
+Evaluates the trust of an authenticated mdoc reader.
+
+#### **[🟢 waltid-credential-status](./waltid-credential-status)**
+
+Resolves and verifies status-list evidence for credentials.
+
+#### **[🟢 waltid-status-list](./waltid-status-list)**
+
+Kotlin codecs for IETF Token Status Lists.
+
 ### Query and Matching Libraries
 
 These libraries enable querying and matching credentials against specifications:

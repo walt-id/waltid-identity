@@ -379,6 +379,23 @@ public enum DisplayLocales {
     public static func lookupTags(_ locale: String) -> [String]
     public static func select<T>(_ items: [T], preferredLocales: [String], localeOf: (T) -> String?) -> T?
 }
+public protocol HostWalletConnection : Sendable {
+    func read(_ keys: [WalletSDK.WalletRecordKey]) async throws -> [WalletSDK.WalletRecord]
+    func page(collection: String, afterID: String?, limit: Int) async throws -> [WalletSDK.WalletRecord]
+    func commit(conditions: [WalletSDK.WalletRecordCondition], changes: [WalletSDK.WalletRecordChange]) async throws -> Bool
+    func reserveErasure() async throws
+    func erase() async throws
+    func close() async throws
+}
+public enum HostWalletStorageError : Error, Equatable, Sendable {
+    case locked
+    case unavailable
+    case corrupt
+    case inUse
+}
+public protocol HostWalletStore : Sendable {
+    func open(walletID: String) async throws -> any WalletSDK.HostWalletConnection
+}
 final public class IOSNfcHostBridge : @unchecked Sendable {
     public var isPresenting: Bool { get }
     public func present() async
@@ -1835,6 +1852,8 @@ public actor Wallet {
     public func listDeferredIssuance() async throws -> [WalletSDK.DeferredCredential]
     public func resumeDeferredIssuance(_ id: WalletSDK.DeferredIssuanceID) async throws -> WalletSDK.IssuanceOutcome
     public func credentials() async throws -> [WalletSDK.Credential]
+    public func credentialsPage(afterID: String? = nil, limit: Int = 64) async throws -> [WalletSDK.Credential]
+    public func transactionHistoryPage(afterTransactionID: String? = nil, limit: Int = 64) async throws -> [Data]
     public func deleteCredential(id: String) async throws -> Bool
     public func deleteLocalData() async throws
     public func previewPresentation(request: URL) async throws -> WalletSDK.PresentationPreviewResult
@@ -1924,6 +1943,7 @@ public enum WalletError : Error, Equatable, Sendable {
     case invalidInput(String)
     case presentationValidation(code: WalletSDK.PresentationErrorCode, message: String, responseSafetyFailure: String)
     case storage(String)
+    case hostStorage(WalletSDK.HostWalletStorageError)
     case storageInUse(String)
     case keyUseAuthorization(WalletSDK.WalletKeyUseAuthorizationFailure)
     case paymentConsent(WalletSDK.PaymentConsentFailure, message: String)
@@ -2033,11 +2053,13 @@ public struct WalletPaymentCredentialIssuer : Equatable, Sendable {
     public let algorithm: String
     public init(issuer: String, publicJWKJSON: String, algorithm: String = "ES256")
 }
-public struct WalletPersistence : Sendable {
-    public var databaseKeySource: WalletSDK.DatabaseKeySource
-    public var credentialStore: (any WalletSDK.WalletCredentialStore)?
-    public var didStore: (any WalletSDK.WalletDidStore)?
+public enum WalletPersistence : Sendable {
+    case builtIn(databaseKeySource: WalletSDK.DatabaseKeySource, credentialStore: (any WalletSDK.WalletCredentialStore)?, didStore: (any WalletSDK.WalletDidStore)?)
+    case hostManaged(any WalletSDK.HostWalletStore)
     public init(databaseKeySource: WalletSDK.DatabaseKeySource = .managed, credentialStore: (any WalletSDK.WalletCredentialStore)? = nil, didStore: (any WalletSDK.WalletDidStore)? = nil)
+    public var databaseKeySource: WalletSDK.DatabaseKeySource? { get }
+    public var credentialStore: (any WalletSDK.WalletCredentialStore)? { get }
+    public var didStore: (any WalletSDK.WalletDidStore)? { get }
 }
 public struct WalletProviderConfiguration : Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public enum Composition : Equatable, Sendable {
@@ -2053,6 +2075,35 @@ public struct WalletProviderConfiguration : Equatable, Sendable, CustomStringCon
     public var hostHeader: String
     public var composition: WalletSDK.WalletProviderConfiguration.Composition
     public init(baseURL: String, servicePath: String, bearerToken: String = "", hostHeader: String = "", composition: WalletSDK.WalletProviderConfiguration.Composition = .walletInstanceAndKey)
+}
+public struct WalletRecord : Sendable {
+    public let key: WalletSDK.WalletRecordKey
+    public let value: WalletSDK.WalletRecordValue
+    public init(key: WalletSDK.WalletRecordKey, value: WalletSDK.WalletRecordValue)
+}
+public struct WalletRecordChange : Sendable {
+    public let key: WalletSDK.WalletRecordKey
+    public let value: WalletSDK.WalletRecordValue?
+    public init(key: WalletSDK.WalletRecordKey, value: WalletSDK.WalletRecordValue?)
+}
+public struct WalletRecordCondition : Sendable {
+    public let key: WalletSDK.WalletRecordKey
+    public let version: String?
+    public init(key: WalletSDK.WalletRecordKey, version: String?)
+}
+public struct WalletRecordKey : Sendable, Hashable {
+    public let collection: String
+    public let id: String
+    public init(collection: String, id: String)
+    public static func == (lhs: WalletSDK.WalletRecordKey, rhs: WalletSDK.WalletRecordKey) -> Bool
+    public func hash(into hasher: inout Hasher)
+}
+public struct WalletRecordValue : Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    public let version: String
+    public let payload: String
+    public init(version: String, payload: String)
+    public var description: String { get }
+    public var debugDescription: String { get }
 }
 public enum WalletRecoveryAvailability : Sendable {
     case available(protection: WalletSDK.WalletRecoveryProtection, scope: WalletSDK.WalletRecoveryScope)

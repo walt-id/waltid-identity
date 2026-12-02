@@ -18,15 +18,18 @@ def platform_suites(platform):
     suites = {"waltid-libraries/credentials/waltid-mdoc-proximity": [], X509_MODULE: []}
     mobile = "waltid-libraries/credentials/waltid-mdoc-proximity-mobile"
     compose = "waltid-applications/waltid-wallet-demo-compose"
+    wallet = "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile"
     if platform == "android-host":
         suites[mobile] = [f"id.walt.mdoc.proximity.mobile.{name}" for name in (
             "AndroidCentralGattCallbackTest", "AndroidPeripheralGattCallbackTest",
             "AndroidMdocHostApduServiceTest", "AndroidNfcSessionRegistryTest", "AndroidWifiAwareCallbackTest")]
-        suites["waltid-libraries/protocols/waltid-openid4vc-wallet-mobile"] = [
-            "id.walt.wallet2.mobile.IndependentNfcReaderTest"]
+        suites[wallet] = ["id.walt.wallet2.mobile.IndependentNfcReaderTest"]
+        suites[f"{wallet}-core"] = ["id.walt.wallet2.mobile.CoreWalletOpenTest"]
+        suites[f"{wallet}-keys"] = ["id.walt.wallet2.persistence.keys.SignumWalletKeyMappingTest"]
         suites[f"{compose}/sharedUI"] = [f"id.walt.walletdemo.compose.ui.{name}" for name in (
             "PreparedProximitySharingAndroidTest", "WalletDemoProximityAndroidTest")]
     elif platform == "ios-simulator":
+        suites[f"{wallet}-keys"] = ["id.walt.wallet2.persistence.keys.IosKeyUseAuthorizationTest"]
         suites[mobile] = [f"id.walt.mdoc.proximity.mobile.{name}" for name in (
             "IosCentralGattCallbackTest", "IosPeripheralGattCallbackTest")]
         suites[f"{compose}/sharedUI"] = ["id.walt.walletdemo.compose.ui.WalletDemoProximityIosTest"]

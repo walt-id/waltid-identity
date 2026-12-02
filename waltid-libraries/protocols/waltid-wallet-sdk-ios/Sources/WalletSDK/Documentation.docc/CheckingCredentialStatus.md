@@ -72,22 +72,24 @@ Apply bounded retry spacing when a due time remains in the past. Avoid refreshin
 or system sharing sheets. A failed check retains useful previous observations rather than hiding
 the credential.
 
-Managed encrypted persistence stores minimal last-known metadata, never signed lists or history.
+The built-in credential store with either database key source and a fully host-managed wallet
+store both retain minimal last-known metadata. Neither keeps signed lists or status history.
 Matching signed credentials, references and managed trust configuration can retain unexpired
 freshness across reopen. Other observations are historical. Responses with `no-store` stay in the
-active session. With a Swift custom credential store, status observations last for the active wallet session. Use managed credential storage when the app needs durable status snapshots. Advanced signer/reference authorization and stable policy identities are
+active session. A `WalletCredentialStore` override keeps observations for the active wallet
+session. Advanced signer/reference authorization and stable policy identities are
 configured in the shared core; the Swift facade does not expose arbitrary policy callbacks.
 
 
 ### Maintain status from an app-owned background task
 
-From an authorized foreground wallet, enable maintenance with
+With the SDK-managed key and built-in credential store, enable maintenance from an authorized foreground wallet with
 ``Wallet/setCredentialStatusMaintenance(_:)`` and retain its opaque binding in app-private state.
 At background delivery, call ``Wallet/refreshDueStatusesForExistingWallet(binding:crossProcessAccess:maxItems:budget:)``
 with the binding and the original App Group and Keychain access group, if configured. The operation
 checks due records in existing managed storage and reports a flag when it commits a new retainable
 adverse change, including when its budget expires after a commit. The app owns consent, scheduling and mapping
-expiration to cancellation. Custom stores remain eligible for foreground refresh.
+expiration to cancellation.
 
 Use ``Wallet/reconcileCredentialStatusMaintenance(automaticChecks:resumePaused:)`` to reconcile the
 app's automatic-check preference. Only an explicit re-enable resumes a paused opt-in. Pause or
@@ -95,5 +97,10 @@ retire the grant before cancelling the OS request. On unlock, reload the local o
 requesting another check. Show ``CredentialStatusSnapshot/pendingNotices`` on Home and acknowledge
 the displayed version with ``Wallet/acknowledgeCredentialStatusNotice(credentialID:version:)``.
 A generic alert can link to Home. Check that its binding is still current before posting it.
+
+With a host-managed wallet store, app-provided database key, or credential-store override,
+enrollment returns `nil`. If a host-owned task can reopen the same wallet without user interaction,
+it can call ``Wallet/refreshCredentialStatuses(ids:force:)`` for a nonempty batch. The host enforces
+its own per-wallet opt-in and cancels work on opt-out, erasure, or task expiration.
 Restricted observations can appear in a foreground session. A cold pass can leave a pending
 notice only when it can retain the observation.

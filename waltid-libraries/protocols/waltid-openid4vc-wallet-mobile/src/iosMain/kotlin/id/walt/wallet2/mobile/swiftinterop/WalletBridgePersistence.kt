@@ -12,6 +12,7 @@ import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.data.WalletDidStore
 import id.walt.wallet2.mobile.WalletStoreAdapter
 import id.walt.wallet2.mobile.WalletStoreOwner
+import id.walt.wallet2.mobile.persistence.HostWalletStore
 import id.walt.wallet2.mobile.persistence.DatabaseKeySource
 import id.walt.wallet2.mobile.persistence.WalletPersistence
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
@@ -27,6 +28,7 @@ import kotlinx.serialization.json.jsonObject
  * Persistence configuration exposed to the Swift wallet bridge.
  *
  * @property databaseKeyProvider Supplies the encrypted database key. The platform manages it when absent.
+ * @property hostStore Complete wallet storage selected in place of the built-in database and its overrides.
  * @property credentialStore Optional credential-store override exposed by the Swift facade.
  * @property didStore Optional DID-store override exposed by the Swift facade.
  */
@@ -34,7 +36,12 @@ public data class WalletBridgePersistence(
     public val databaseKeyProvider: WalletBridgeDatabaseEncryptionKeyProvider? = null,
     public val credentialStore: WalletBridgeCredentialStore? = null,
     public val didStore: WalletBridgeDidStore? = null,
-)
+    public val hostStore: HostWalletStore? = null,
+) {
+    init {
+        require(hostStore == null || databaseKeyProvider == null && credentialStore == null && didStore == null)
+    }
+}
 
 /**
  * Database key material returned by a Swift-owned database key provider.
@@ -157,7 +164,7 @@ public interface WalletBridgeDidStore {
     public suspend fun removeDid(did: String): Boolean
 }
 
-internal fun WalletBridgePersistence.toWalletPersistence(): WalletPersistence = WalletPersistence(
+internal fun WalletBridgePersistence.toWalletPersistence(): WalletPersistence = hostStore?.let(WalletPersistence::hostManaged) ?: WalletPersistence(
     databaseKeySource = databaseKeyProvider?.let { DatabaseKeySource.Provided(BridgeDatabaseEncryptionKeyProvider(it)) }
         ?: DatabaseKeySource.Managed,
     credentialStore = credentialStore?.let(::BridgeCredentialStore),
@@ -265,3 +272,15 @@ private fun WalletDidEntry.toBridgeStoredDid() = WalletBridgeStoredDid(
     did = did,
     documentJson = Json.encodeToString(JsonObject.serializer(), document),
 )
+
+/** Transfers a native host callback failure through NSError with its actionable wallet meaning. */
+public object WalletBridgeHostStorageErrors {
+    /** Marks the operation as cancelled without reporting an unavailable store. */
+    @Throws(kotlinx.coroutines.CancellationException::class)
+    public fun cancel(): Nothing = throw kotlinx.coroutines.CancellationException("Host storage operation cancelled")
+
+    /** Raises the typed Kotlin exception recognized by the wallet bridge. */
+    @Throws(id.walt.wallet2.mobile.persistence.HostWalletStorageException::class)
+    public fun raise(reason: id.walt.wallet2.mobile.persistence.HostWalletStorageFailure): Nothing =
+        throw id.walt.wallet2.mobile.persistence.HostWalletStorageException(reason)
+}

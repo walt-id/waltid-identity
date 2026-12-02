@@ -1,4 +1,8 @@
-# Credential status
+<div align="center">
+  <h1>Credential status</h1>
+  <p>by <a href="https://walt.id">walt.id</a></p>
+  <p>Credential status evidence for wallets and verifiers.</p>
+</div>
 
 Shared, authenticated credential-status evaluation for wallet observations and verifier policies.
 `waltid-verification-policies2` re-exports the existing status helper packages from this module;

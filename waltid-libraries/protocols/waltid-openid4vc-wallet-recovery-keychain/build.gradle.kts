@@ -17,7 +17,7 @@ kotlin {
             implementation(identityLibs.kotlinx.coroutines.test)
         }
         commonMain.dependencies {
-            api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile"))
+            api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys"))
             implementation(identityLibs.kotlinx.coroutines.core)
         }
     }

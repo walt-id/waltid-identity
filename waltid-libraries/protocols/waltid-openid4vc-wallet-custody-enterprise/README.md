@@ -1,4 +1,8 @@
-# Enterprise identity key custody
+<div align="center">
+  <h1>Enterprise identity key custody</h1>
+  <p>by <a href="https://walt.id">walt.id</a></p>
+  <p>Copy an eligible wallet signing key to an Enterprise KMS.</p>
+</div>
 
 Optional Kotlin Multiplatform adapter for an existing Enterprise KMS. The base mobile SDK does not depend on it.
 

@@ -22,13 +22,13 @@
 
 This library provides Android/iOS persistence implementations for the wallet store interfaces defined in [waltid-openid4vc-wallet](../waltid-openid4vc-wallet). It uses SQLDelight for credential and DID storage, SQLCipher-capable platform drivers for encrypted wallet databases, and managed or software signing-key descriptors.
 
-Use this library when you need persistent wallet storage inside a mobile wallet application.
+The [standard mobile SDK](../waltid-openid4vc-wallet-mobile) includes this adapter. An app with its own transactional store can install [mobile core](../waltid-openid4vc-wallet-mobile-core).
 
 ## Features
 
 - **SQLDelight** — Kotlin Multiplatform database layer for Android and iOS
 - **Encrypted local databases** — SQLCipher-backed Android and iOS drivers
-- **Platform key stores** — Android KeyStore and iOS Keychain / Secure Enclave integration for managed keys
+- **Signing-key descriptors** — Stored references reopen managed keys through the [mobile key providers](../waltid-openid4vc-wallet-mobile-keys).
 - **Credential persistence** — SQL-backed credential storage with metadata
 - **DID persistence** — SQL-backed DID document storage
 - **Shared schema** — Common mobile schema across supported platforms

@@ -400,7 +400,7 @@ provided, the Enterprise Gradle task defaults to `platform=iOS Simulator,name=iP
 
 ## Encrypted wallet migration
 
-The [wallet migration fixture](../waltid-applications/mobile-e2e-fixtures/migration/README.md) provides the controlled issuer, verifier, three credential profiles, Android wallet journey and Kotlin/Swift file handoff. The wallet-mobile device lane exercises SQLCipher persistence and checks issuer request order across a wallet restart.
+The [wallet migration fixture](../waltid-applications/mobile-e2e-fixtures/migration/README.md) provides the controlled issuer, verifier, three credential profiles, Android wallet journey and Kotlin/Swift file handoff. The wallet-mobile device lane exercises both the SQLCipher adapter and a disk-backed host store. It checks issuer request order and consent across wallet restarts and interrupts authorization, deferred delivery and local credential saving. The [persistence release fixture](../waltid-applications/mobile-e2e-fixtures/persistence/README.md) builds the two distributions as real consumers and documents upgrade and packaging checks.
 
 ## API documentation checks
 
@@ -409,8 +409,11 @@ reference docs. Dokka is configured to fail on warnings and undocumented public
 API for these modules:
 
 ```bash
-./gradlew :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:dokkaGeneratePublicationHtml -PenableAndroidBuild=true -PenableIosBuild=true
-./gradlew :waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile:dokkaGeneratePublicationHtml -PenableAndroidBuild=true -PenableIosBuild=true
+./gradlew -PenableAndroidBuild=true -PenableIosBuild=true \
+  :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:dokkaGeneratePublicationHtml \
+  :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-core:dokkaGeneratePublicationHtml \
+  :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys:dokkaGeneratePublicationHtml \
+  :waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile:dokkaGeneratePublicationHtml
 ```
 
 The native iOS Swift facade uses DocC. Generate and validate the Swift archive
@@ -439,7 +442,7 @@ Android/KMP source API intentional before it reaches generated docs or Swift.
 
 The modules that configure Kotlin `abiValidation` own committed ABI baselines in
 `api/`. This includes mdoc proximity, crypto2 and its provider/interop modules,
-JOSE, wallet-mobile, persistence-mobile, recovery and enterprise custody. Gradle's
+JOSE, the standard and core mobile wallets, mobile key providers, mobile persistence, recovery and enterprise custody. Gradle's
 unqualified `checkKotlinAbi` task selects every configured module, so new ABI-enabled
 modules join the contract checks without adding another task to the workflow.
 
@@ -477,7 +480,9 @@ The macOS SDK job also builds the release `WalletSDK` Swift package for iOS and 
 waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-ios-public-api.sh
 ```
 
-If the Kotlin wallet or persistence ABI baselines change, reviewers also need evidence that the Swift
+The two released Swift consumers also compare the device module from their app archive with this same baseline. The bridge job uses the shared Swift source with each product's own manifest and framework.
+
+If a Kotlin wallet, key-provider or persistence ABI baseline changes, reviewers also need evidence that the Swift
 facade was considered. This can be a Swift source/test/docs update, or an entry
 in `waltid-libraries/protocols/waltid-wallet-sdk-ios/SwiftParityDecisions.md`
 explaining why the KMP capability is intentionally not mirrored in Swift.
