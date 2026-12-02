@@ -1,4 +1,8 @@
-# Status lists
+<div align="center">
+  <h1>Status lists</h1>
+  <p>by <a href="https://walt.id">walt.id</a></p>
+  <p>Kotlin codecs for IETF Token Status Lists.</p>
+</div>
 
 `TokenStatusListCodec` encodes and decodes IETF Token Status Lists. The common
 `IetfStatusListToken.fromJwt(header, payload, expectedUri)` API checks decoded JWT

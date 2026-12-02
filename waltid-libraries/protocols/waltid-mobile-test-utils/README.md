@@ -1,4 +1,8 @@
-# Mobile Test Utilities
+<div align="center">
+  <h1>Mobile Test Utilities</h1>
+  <p>by <a href="https://walt.id">walt.id</a></p>
+  <p>Backend fixtures and test annotations for Android wallet tests.</p>
+</div>
 
 Shared Kotlin test infrastructure for Android mobile wallet tests, paired with
 the Swift `TestHelpers` backend fixtures used by iOS XCTest targets.

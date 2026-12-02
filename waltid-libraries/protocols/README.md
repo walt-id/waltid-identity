@@ -104,25 +104,47 @@ SQL-backed persistence for the Wallet Server. Provides Exposed ORM-based impleme
 
 **Use when:** You need persistent storage for wallet data (keys, credentials, DIDs) that survives application restarts.
 
-#### Mobile Wallet Libraries
+### Mobile Wallet Libraries
 
-### [🟢 waltid-openid4vc-wallet-mobile](./waltid-openid4vc-wallet-mobile)
+#### [🟢 waltid-openid4vc-wallet-mobile](./waltid-openid4vc-wallet-mobile)
 
-Kotlin Multiplatform SDK for the walt.id mobile wallet. The standard SDK includes encrypted storage. Choose the [core distribution](./waltid-openid4vc-wallet-mobile-core) to supply storage without SQLCipher. Both distributions use the [mobile key providers](./waltid-openid4vc-wallet-mobile-keys). See the [Compose wallet demo](../../waltid-applications/waltid-wallet-demo-compose) for Android and iOS integration.
+Choose the standard Kotlin SDK for a built-in encrypted wallet. It can manage the database key or call a provider supplied by the app. [Compose wallet demo](../../waltid-applications/waltid-wallet-demo-compose)
 
-**Use when:** Building Kotlin Multiplatform Compose wallets and native Android Wallets.
+#### [🟢 waltid-openid4vc-wallet-mobile-core](./waltid-openid4vc-wallet-mobile-core)
 
-### [🟢 waltid-wallet-sdk-ios](./waltid-wallet-sdk-ios)
+Choose core when the app supplies a protected transactional store. It exposes the same Kotlin wallet operations and resolves without SQLCipher.
 
-Swift facade for the walt.id mobile wallet. The [core Swift package](./waltid-wallet-sdk-ios-core) exposes the same wallet operations with app-provided storage. See the [native iOS wallet demo](../../waltid-applications/waltid-wallet-demo-ios) for SwiftUI integration.
+#### [🟢 waltid-openid4vc-wallet-mobile-keys](./waltid-openid4vc-wallet-mobile-keys)
 
-**Use when:** Building native iOS Wallets.
+Both SDKs use these platform signing-key providers and identity contracts. Recovery and custody adapters depend on this module directly.
 
-### [🟢 waltid-openid4vc-wallet-persistence-mobile](./waltid-openid4vc-wallet-persistence-mobile)
+#### [🟢 waltid-openid4vc-wallet-persistence-mobile](./waltid-openid4vc-wallet-persistence-mobile)
 
-SQLDelight-based persistence for the Wallet SDK, with SQLCipher-encrypted SQLite storage on Android and iOS.
+The standard SDK uses its SQLDelight schema, migrations and SQLCipher drivers to store wallet records and signing-key references.
 
-**Use when:** You need persistent storage for wallet data (keys, credentials, DIDs) that survives application restarts on mobile.
+#### [🟢 waltid-wallet-sdk-ios](./waltid-wallet-sdk-ios)
+
+The standard Swift package wraps the encrypted wallet behind a Swift actor and async methods. [Native iOS demo](../../waltid-applications/waltid-wallet-demo-ios)
+
+#### [🟢 waltid-wallet-sdk-ios-core](./waltid-wallet-sdk-ios-core)
+
+Choose this independent Swift package to use the same public wallet API with app-provided storage.
+
+#### [🟢 waltid-openid4vc-wallet-recovery-blockstore](./waltid-openid4vc-wallet-recovery-blockstore)
+
+Register this provider to recover eligible signing identities using Android Block Store.
+
+#### [🟢 waltid-openid4vc-wallet-recovery-keychain](./waltid-openid4vc-wallet-recovery-keychain)
+
+Register this provider to recover eligible signing identities using synchronizable iOS Keychain records.
+
+#### [🟢 waltid-openid4vc-wallet-custody-enterprise](./waltid-openid4vc-wallet-custody-enterprise)
+
+Use this optional adapter to copy an eligible local signing key to an existing Enterprise KMS.
+
+#### [waltid-mobile-test-utils](./waltid-mobile-test-utils)
+
+Android device tests use these backend clients and test annotations. Add it to the test source set.
 
 ### Helper Libraries:
 
@@ -155,7 +177,7 @@ ISO/IEC 18013-7 Annex C (DC API / Apple Wallet) verifier support. Provides HPKE 
 - **Draft Implementations**: Use [waltid-openid4vc](./waltid-openid4vc) for OID4VCI Draft 11/13 and OID4VP Draft 14/20
 - **OpenID4VP 1.0**: Use the `waltid-openid4vp-`* libraries for the final OpenID4VP 1.0 specification
 - **OpenID4VCI 1.0**: Use [waltid-openid4vci](./waltid-openid4vci) for issuer-side and [waltid-openid4vci-wallet](./waltid-openid4vci-wallet) for wallet-side
-- **Wallet SDKs**: Use [waltid-openid4vc-wallet-mobile](./waltid-openid4vc-wallet-mobile) for Android and Kotlin Multiplatform mobile wallets, [WalletSDK](./waltid-wallet-sdk-ios) for native Swift apps, or [waltid-openid4vc-wallet-server](./waltid-openid4vc-wallet-server) for custodial REST API wallets.
+- **Wallet SDKs** — Choose a standard or host-managed distribution from the [mobile wallet libraries](#mobile-wallet-libraries), or use [waltid-openid4vc-wallet-server](./waltid-openid4vc-wallet-server) for a custodial REST API.
 
 ## Join the community
 

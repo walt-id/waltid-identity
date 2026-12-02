@@ -20,7 +20,7 @@
 
 ## Overview
 
-Android and iOS apps use this Kotlin API to open a wallet, receive credentials and share them with a verifier. The SDK delegates protocol behavior to [waltid-openid4vc-wallet](../waltid-openid4vc-wallet/README.md) and persistence to [waltid-openid4vc-wallet-persistence-mobile](../waltid-openid4vc-wallet-persistence-mobile/README.md).
+Android and iOS apps use this Kotlin API to open a wallet, receive credentials and share them with a verifier. The standard SDK includes the [SQLCipher persistence adapter](../waltid-openid4vc-wallet-persistence-mobile). Apps with their own durable store can select [mobile core](../waltid-openid4vc-wallet-mobile-core) to omit SQLCipher. Both distributions use the same [wallet protocols](../waltid-openid4vc-wallet) and [platform signing-key providers](../waltid-openid4vc-wallet-mobile-keys).
 
 Native iOS apps should consume the Swift [WalletSDK](../waltid-wallet-sdk-ios/README.md) package, which wraps this KMP module behind Swift-owned types, `async`/`await`, and DocC documentation.
 
