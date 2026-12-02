@@ -1,48 +1,6 @@
 # In-person proximity presentation
 
-Proximity presentation is a distinct session API rather than an OpenID4VP URL
-flow. Query capabilities without creating ephemeral keys or radio resources,
-then create one single-use session and render its authoritative state:
-
-<!-- doc-snippet:start kotlin-proximity-session -->
-```kotlin
-val configuration = ProximityConfiguration()
-val capabilities = wallet.proximityPresentationCapabilities(configuration)
-showUnavailableMethods(capabilities)
-val session = wallet.startProximityPresentation(configuration)
-
-try {
-    session.state.collect { state ->
-        when (state) {
-            is ProximityState.CheckingPrerequisites -> showUnavailableMethods(state.capabilities)
-            is ProximityState.EngagementReady -> showEngagements(state.engagements)
-            is ProximityState.ReviewRequired -> showProximityReview(state.review)
-            is ProximityState.PreparationRequired -> showPreparationReview(state.plan, state.reason)
-            is ProximityState.AuthorizingHolderKey -> showHolderAuthorization(state.authorization)
-            is ProximityState.Completed -> showCompletion(state.exchanges, state.declined)
-            is ProximityState.NoData -> showNoData(state.exchange, state.unsatisfiedRequest)
-            is ProximityState.Failed -> showProximityError(state.error)
-            ProximityState.Cancelled -> showCancelled()
-            is ProximityState.Preparing,
-            is ProximityState.Connecting,
-            is ProximityState.AwaitingRequest,
-            is ProximityState.SendingResponse,
-            is ProximityState.AwaitingNextRequest,
-            is ProximityState.Terminating -> showProximityProgress(state)
-        }
-    }
-} finally {
-    withContext(NonCancellable) { session.close() }
-}
-```
-<!-- doc-snippet:end kotlin-proximity-session -->
-
-The `show*` functions are application UI callbacks. Collect in a screen-owned
-coroutine and cancel it on leaving the screen; the `finally` block releases the
-session even during cancellation. Import `NonCancellable` and `withContext` from
-`kotlinx.coroutines`. Handle the capability snapshot before starting; remediations
-and protected-key authorization remain explicit host actions. A `StateFlow` does
-not complete automatically on a terminal state.
+For the shared workflow, including permission handling, review and cancellation, see [Integrate a nearby session in Kotlin or Swift](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#integrate-the-session). The details below cover Kotlin configuration, transport selection and reader trust.
 
 ### Approving before connection
 
@@ -61,21 +19,7 @@ old connection. `Rejected` gives a display-safe error and requires another revie
 or reader connection. Plans are recent, in-memory requests that expire after ten
 minutes; they are not authorizations or persistent reader templates.
 
-An approval handler can return the new session (or no session after rejection):
-
-<!-- doc-snippet:start kotlin-proximity-preparation -->
-```kotlin
-return when (val result = plan.approve(submission)) {
-    is ProximityPreparationResult.Prepared -> wallet.startProximityPresentation(
-        configuration.copy(approval = ProximityApproval.Prepared(result.sharing))
-    )
-    is ProximityPreparationResult.Rejected -> {
-        showProximityError(result.error)
-        null
-    }
-}
-```
-<!-- doc-snippet:end kotlin-proximity-preparation -->
+[Start a new session after approval](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#prepare-a-share-before-reconnecting).
 
 A prepared approval lasts 60 seconds (monotonic time) and is claimed once, before
 prerequisites or radios start. It is bound to one wallet, the exact authenticated

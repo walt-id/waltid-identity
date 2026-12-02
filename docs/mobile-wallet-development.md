@@ -517,7 +517,7 @@ Open the Kotlin module's `build/dokka/html/index.html` in a browser. Open the Sw
 The [mobile SDK documentation workflow](../.github/workflows/mobile-sdk-docs.yml) assembles both hosted references. Its [container and deployment configuration](mobile-sdk-api/) serves Dokka at `sdk.docs.walt.id/wallet-mobile/` and DocC at `ios-sdk.docs.walt.id/documentation/walletsdk/`.
 
 
-The snippet checker compares marked examples with the Kotlin and Swift source used by the consumer tests. It checks the README and proximity examples locally. Pass the companion mobile-wallet guide directory to check the published receipt, presentation and storage examples against the same sources. The Docs workflow pins the Identity revision those guides describe.
+The snippet checker compares marked examples with the Kotlin and Swift source used by the consumer tests. It checks the README examples locally. Pass the companion mobile-wallet guide directory to check the published receipt, presentation, proximity and storage examples against the same sources. The Docs workflow pins the Identity revision those guides describe.
 
 ```bash
 python3 waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-mobile-wallet-doc-snippets.py

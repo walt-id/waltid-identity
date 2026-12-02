@@ -17,9 +17,11 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 PROTOCOLS = REPO_ROOT / "waltid-libraries/protocols"
 KOTLIN_SDK = PROTOCOLS / "waltid-openid4vc-wallet-mobile"
 SWIFT_SDK = PROTOCOLS / "waltid-wallet-sdk-ios"
-KOTLIN_PERSISTENCE = PROTOCOLS / "waltid-openid4vc-wallet-mobile/src/commonTest/kotlin/id/walt/wallet2/mobile/WalletPersistenceSnippetsTest.kt"
+KOTLIN_PERSISTENCE = KOTLIN_SDK / "src/commonTest/kotlin/id/walt/wallet2/mobile/WalletPersistenceSnippetsTest.kt"
 SWIFT_PERSISTENCE = SWIFT_SDK / "Tests/WalletSDKTests/WalletPersistenceSnippetsTests.swift"
-KOTLIN_JOURNEY = PROTOCOLS / "waltid-openid4vc-wallet-mobile/src/commonTest/kotlin/examples/WalletJourney.kt"
+KOTLIN_PROXIMITY = KOTLIN_SDK / "src/commonTest/kotlin/id/walt/wallet2/mobile/ProximitySnippets.kt"
+SWIFT_PROXIMITY = SWIFT_SDK / "Tests/WalletSDKTests/ProximityDocumentationSnippets.swift"
+KOTLIN_JOURNEY = KOTLIN_SDK / "src/commonTest/kotlin/examples/WalletJourney.kt"
 SWIFT_JOURNEY = SWIFT_SDK / "Tests/WalletSDKTests/WalletJourney.swift"
 
 
@@ -42,34 +44,10 @@ SNIPPETS = (
     Snippet("swift-resume-authorization", SWIFT_JOURNEY, (), "3.receive-credentials.md"),
     Snippet("kotlin-review-submit", KOTLIN_JOURNEY, (), "4.present-credentials.md"),
     Snippet("swift-review-submit", SWIFT_JOURNEY, (), "4.present-credentials.md"),
-    Snippet(
-        "kotlin-proximity-session",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/commonTest/kotlin/id/walt/wallet2/mobile/ProximitySnippets.kt",
-        (
-            REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/docs/proximity.md",
-        ),
-    ),
-    Snippet(
-        "kotlin-proximity-preparation",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/commonTest/kotlin/id/walt/wallet2/mobile/ProximitySnippets.kt",
-        (
-            REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/docs/proximity.md",
-        ),
-    ),
-    Snippet(
-        "swift-proximity-session",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Tests/WalletSDKTests/ProximityDocumentationSnippets.swift",
-        (
-            REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Sources/WalletSDK/Documentation.docc/ProximityPresentation.md",
-        ),
-    ),
-    Snippet(
-        "swift-proximity-preparation",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Tests/WalletSDKTests/ProximityDocumentationSnippets.swift",
-        (
-            REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Sources/WalletSDK/Documentation.docc/ProximityPresentation.md",
-        ),
-    ),
+    Snippet("kotlin-proximity-session", KOTLIN_PROXIMITY, (), "5.proximity-sharing.md"),
+    Snippet("swift-proximity-session", SWIFT_PROXIMITY, (), "5.proximity-sharing.md"),
+    Snippet("kotlin-proximity-preparation", KOTLIN_PROXIMITY, (), "5.proximity-sharing.md"),
+    Snippet("swift-proximity-preparation", SWIFT_PROXIMITY, (), "5.proximity-sharing.md"),
     Snippet("kotlin-default-persistence", KOTLIN_PERSISTENCE, (), "7.keys-and-storage.md"),
     Snippet("kotlin-provided-database-key", KOTLIN_PERSISTENCE, (), "7.keys-and-storage.md"),
     Snippet("swift-provided-database-key", SWIFT_PERSISTENCE, (), "7.keys-and-storage.md"),

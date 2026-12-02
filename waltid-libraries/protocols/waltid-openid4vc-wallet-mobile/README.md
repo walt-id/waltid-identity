@@ -43,7 +43,7 @@ The [compiled Kotlin journey](src/commonTest/kotlin/examples/WalletJourney.kt) c
 
 For the contracts in this checkout, see the platform open functions ([Android](src/androidMain/kotlin/id/walt/wallet2/mobile/OpenWallet.kt) and [iOS](src/iosMain/kotlin/id/walt/wallet2/mobile/OpenWallet.kt)), [issuance grants](src/commonMain/kotlin/id/walt/wallet2/mobile/issuance/IssuanceSession.kt) and [Wallet presentation methods](src/commonMain/kotlin/id/walt/wallet2/mobile/Wallet.kt).
 
-For an in-person mdoc exchange, see the [proximity session examples](docs/proximity.md).
+For an in-person mdoc exchange, see the [paired proximity examples](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#integrate-the-session) and [Kotlin transport configuration](docs/proximity.md).
 
 ## Contributing
 
