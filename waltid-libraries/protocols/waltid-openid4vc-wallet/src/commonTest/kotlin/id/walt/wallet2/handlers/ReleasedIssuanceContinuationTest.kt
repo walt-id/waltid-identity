@@ -34,6 +34,8 @@ class ReleasedIssuanceContinuationTest {
         val copied = failed.copy(storedCredentialIds = listOf("saved"))
         assertEquals(failed.deferredCredentials, copied.deferredCredentials)
         assertEquals(failed.failure, copied.failure)
+        val refused = assertNotNull(failed.failure).copy(reason = CredentialIssuanceFailureReason.ISSUER_NOT_TRUSTED)
+        assertEquals(refused.reason, refused.copy(stage = CredentialIssuanceStage.RESPONSE).reason)
         assertFailsWith<IllegalArgumentException> {
             strict.decodeFromString<WalletDeferredCredential>("""{"id":"handle","credentialConfigurationId":null,"intervalSeconds":2}""")
         }
