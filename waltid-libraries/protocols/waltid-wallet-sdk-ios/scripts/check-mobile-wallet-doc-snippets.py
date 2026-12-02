@@ -18,6 +18,7 @@ PROTOCOLS = REPO_ROOT / "waltid-libraries/protocols"
 SWIFT_SDK = PROTOCOLS / "waltid-wallet-sdk-ios"
 DOCC = SWIFT_SDK / "Sources/WalletSDK/Documentation.docc"
 KOTLIN_JOURNEY = PROTOCOLS / "waltid-openid4vc-wallet-mobile/src/commonTest/kotlin/examples/WalletJourney.kt"
+KOTLIN_PERSISTENCE = PROTOCOLS / "waltid-openid4vc-wallet-mobile/src/androidDeviceTest/kotlin/examples/WalletPersistence.kt"
 SWIFT_JOURNEY = SWIFT_SDK / "Tests/WalletSDKTests/WalletJourney.swift"
 
 
@@ -30,8 +31,10 @@ class Snippet:
 
 
 SNIPPETS = (
-    Snippet("kotlin-wallet-persistence", PROTOCOLS / "waltid-openid4vc-wallet-mobile/src/androidDeviceTest/kotlin/examples/WalletPersistence.kt", (), "10.integrate-the-sdk.md"),
+    Snippet("kotlin-wallet-persistence", KOTLIN_PERSISTENCE, (), "10.integrate-the-sdk.md"),
     Snippet("swift-wallet-persistence", SWIFT_JOURNEY, (), "10.integrate-the-sdk.md"),
+    Snippet("kotlin-credential-override", KOTLIN_PERSISTENCE, (), "7.keys-and-storage.md"),
+    Snippet("swift-credential-override", SWIFT_JOURNEY, (), "7.keys-and-storage.md"),
     Snippet("kotlin-wallet-migration", KOTLIN_JOURNEY, (), "8.backup-and-recovery.md"),
     Snippet("swift-wallet-migration", SWIFT_JOURNEY, (), "8.backup-and-recovery.md"),
     Snippet("kotlin-receive-imports", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),

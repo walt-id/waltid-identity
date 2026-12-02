@@ -1,8 +1,5 @@
 import CoreNFC
 import Foundation
-import class Foundation.Bundle
-import class Foundation.ProcessInfo
-import struct Foundation.URL
 import IdentityDocumentServices
 import Security
 import WalletCore

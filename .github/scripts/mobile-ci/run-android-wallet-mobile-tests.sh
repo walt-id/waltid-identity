@@ -11,6 +11,7 @@ if [[ "${1:-}" != "--with-migration-issuer" ]]; then
     fixture_python="$RUNNER_TEMP/migration-issuer/bin/python"
     "$fixture_python" -m pip install --disable-pip-version-check cryptography pillow
   fi
+  export MIGRATION_PYTHON="$fixture_python"
   exec "$fixture_python" "$identity_dir/waltid-applications/mobile-e2e-fixtures/migration/with-issuer.py" -- "$0" --with-migration-issuer
 fi
 
@@ -57,3 +58,7 @@ python3 "$script_dir/verify_test_results.py" \
 python3 "$script_dir/verify_test_results.py" \
   --require-class id.walt.walletdemo.compose.android.WalletMigrationUiTest \
   --reports "$identity_dir/waltid-applications/waltid-wallet-demo-compose/androidApp/build/outputs/androidTest-results/**/*.xml"
+
+if [[ -n "${RUNNER_TEMP:-}" ]]; then
+  bash "$script_dir/run-android-wallet-persistence.sh" "$RUNNER_TEMP/wallet-persistence"
+fi

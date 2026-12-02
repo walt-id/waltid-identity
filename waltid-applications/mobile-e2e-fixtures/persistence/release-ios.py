@@ -11,7 +11,7 @@ here = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("mode", choices=["host", "builtin"])
 parser.add_argument("--output", type=Path, required=True)
-parser.add_argument("--simulator", required=True)
+parser.add_argument("--simulator", help="Also build the release simulator app for this UDID")
 parser.add_argument("--system-xcode", action="store_true", help="Use Xcode directly on hosted runners")
 parser.add_argument("--with-adapters", action="store_true", help="Also link and validate the optional recovery and custody products")
 args = parser.parse_args()
@@ -97,16 +97,8 @@ dd = out / "derived"
 archive = out / "Consumer.xcarchive"
 run(["xcodebuild", *shared, *isolated, "-disableAutomaticPackageResolution", "-destination", "generic/platform=iOS",
      "-derivedDataPath", str(dd), "-archivePath", str(archive), "archive", "CODE_SIGNING_ALLOWED=NO"], "archive.log")
-simargs = {"projectPath": str(project), "scheme": "PersistenceConsumer", "simulatorId": args.simulator,
-           "configuration": "Release", "derivedDataPath": str(out / "sim-derived"),
-           "extraArgs": [*isolated, "-disableAutomaticPackageResolution", "ONLY_ACTIVE_ARCH=YES"]}
-if args.system_xcode:
-    run(["xcodebuild", *shared, *simargs["extraArgs"], "-destination", f"platform=iOS Simulator,id={args.simulator}",
-         "-derivedDataPath", simargs["derivedDataPath"], "build"], "simulator-build.log")
-else:
-    run(["xcodebuildmcp", "simulator", "build", "--json", json.dumps(simargs), "--output", "json"], "simulator-build.log")
-if not (out / "sim-derived/Build/Products/Release-iphonesimulator/PersistenceConsumer.app/PersistenceConsumer").is_file():
-    raise RuntimeError("Simulator executable missing. Inspect simulator-build.log")
+products = dd / "Build/Intermediates.noindex/ArchiveIntermediates/PersistenceConsumer/BuildProductsPath/Release-iphoneos"
+run([str(stage.with_name("check-ios-public-api.sh")), "--products", str(products)], "public-api.log")
 app = archive / "Products/Applications/PersistenceConsumer.app"
 run([sys.executable, str(stage.with_name("check-shared-runtime.py")), str(app), str(app / "PlugIns/PersistenceAction.appex")],
     "shared-runtime.log")
@@ -115,3 +107,15 @@ inspect = here.parents[2] / ".github/scripts/mobile-ci/inspect-wallet-persistenc
 run([sys.executable, str(inspect), args.mode, "ios", "--framework", str(package / "WalletCore.xcframework"),
      "--archive", str(archive), "--resolved", str(resolved_file), "--packages", str(out / "packages"),
      "--resolution-log", str(out / "resolution.log"), "--link-maps", *map(str, maps)], "inspection.json", "inspection.log")
+
+if args.simulator:
+    simargs = {"projectPath": str(project), "scheme": "PersistenceConsumer", "simulatorId": args.simulator,
+               "configuration": "Release", "derivedDataPath": str(out / "sim-derived"),
+               "extraArgs": [*isolated, "-disableAutomaticPackageResolution", "ONLY_ACTIVE_ARCH=YES"]}
+    if args.system_xcode:
+        run(["xcodebuild", *shared, *simargs["extraArgs"], "-destination", f"platform=iOS Simulator,id={args.simulator}",
+             "-derivedDataPath", simargs["derivedDataPath"], "build"], "simulator-build.log")
+    else:
+        run(["xcodebuildmcp", "simulator", "build", "--json", json.dumps(simargs), "--output", "json"], "simulator-build.log")
+    if not (out / "sim-derived/Build/Products/Release-iphonesimulator/PersistenceConsumer.app/PersistenceConsumer").is_file():
+        raise RuntimeError("Simulator executable missing. Inspect simulator-build.log")

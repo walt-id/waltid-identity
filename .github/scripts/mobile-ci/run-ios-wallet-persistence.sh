@@ -20,4 +20,5 @@ for mode in host builtin; do
   "$python" "$qa/release-ios.py" "$mode" --system-xcode --output "$output/$mode" --simulator "$simulator"
   "$python" "$qa/../migration/with-issuer.py" --loopback --port 18760 -- \
     "$python" "$qa/exercise-ios.py" "$mode" --system-xcode --release "$output/$mode" --simulator "$simulator"
+  "$python" "$qa/release-ios.py" "$mode" --with-adapters --output "$output/$mode-adapters"
 done

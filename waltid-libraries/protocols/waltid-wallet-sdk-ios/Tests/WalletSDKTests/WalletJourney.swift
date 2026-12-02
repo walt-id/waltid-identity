@@ -12,6 +12,19 @@ func openWithHostStore(_ store: any HostWalletStore) async throws -> Wallet {
 }
 // doc-snippet:end swift-wallet-persistence
 
+// doc-snippet:start swift-credential-override
+func openWithCredentialOverride(
+    keyProvider: any DatabaseEncryptionKeyProvider,
+    credentialStore: any WalletCredentialStore
+) async throws -> Wallet {
+    let config = WalletConfiguration(
+        walletID: "consumer-wallet",
+        persistence: .init(databaseKeySource: .provided(keyProvider), credentialStore: credentialStore)
+    )
+    return try await Wallet(configuration: config)
+}
+// doc-snippet:end swift-credential-override
+
 // Implement these callbacks in the app. Render on the main actor and freeze each consent selection.
 @MainActor private protocol JourneyScreen {
     func progress(_ event: WalletEvent)

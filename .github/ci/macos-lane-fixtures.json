@@ -55,6 +55,26 @@
       "lanes": ["compose", "enterprise", "ios-simulator", "native", "sdk-docs", "visual-compose", "visual-native"]
     },
     {
+      "name": "moved iOS key provider reaches every standard wallet consumer",
+      "files": ["waltid-libraries/protocols/waltid-openid4vc-wallet-mobile-keys/src/iosMain/kotlin/id/walt/wallet2/persistence/keys/IosPlatformKeyProvider.kt"],
+      "lanes": ["compose", "enterprise", "ios-simulator", "native", "sdk-docs", "visual-compose", "visual-native"]
+    },
+    {
+      "name": "core ABI selects the host product and API checks",
+      "files": ["waltid-libraries/protocols/waltid-openid4vc-wallet-mobile-core/api/waltid-openid4vc-wallet-mobile-core.klib.api"],
+      "lanes": ["ios-simulator", "native", "sdk-docs"]
+    },
+    {
+      "name": "independent Swift package selects its consumer and API checks",
+      "files": ["waltid-libraries/protocols/waltid-wallet-sdk-ios-core/Package.swift"],
+      "lanes": ["native", "sdk-docs"]
+    },
+    {
+      "name": "built-in Android adapter keeps Android visual coverage",
+      "files": ["waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/builtin/androidMain/kotlin/id/walt/wallet2/mobile/credentials/AndroidCredentialStatusMaintenance.kt"],
+      "lanes": ["compose", "enterprise", "ios-simulator", "native", "sdk-docs", "visual-android"]
+    },
+    {
       "name": "shared OpenID4VP wallet change selects native integration tests",
       "files": [
         "waltid-libraries/protocols/waltid-openid4vp-wallet/src/commonMain/kotlin/id/waltid/openid4vp/wallet/request/AuthorizationRequestResolver.kt"

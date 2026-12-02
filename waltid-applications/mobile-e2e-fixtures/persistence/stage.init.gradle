@@ -26,6 +26,8 @@ gradle.beforeProject { p ->
                 }
                 new File(staging).mkdirs()
                 new File(staging, 'staging-tasks.txt').text = tasks.sort().join('\n') + '\n'
+                new File(staging, 'gradle-executable.txt').text = new File(p.gradle.gradleHomeDir, 'bin/gradle').absolutePath
+                new File(staging, 'wallet-version.txt').text = p.version.toString()
             }
         }
     }

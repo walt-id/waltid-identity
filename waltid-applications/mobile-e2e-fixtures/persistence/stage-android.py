@@ -8,12 +8,15 @@ here = Path(__file__).resolve().parent
 root = here.parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("repository", type=Path)
+parser.add_argument("--offline", action="store_true", help="Use an already populated producer cache")
 args = parser.parse_args()
 repository = args.repository.resolve()
 repository.mkdir(parents=True, exist_ok=True)
-base = [str(root / "gradlew"), "--offline", "--no-configuration-cache", "--max-workers=3", "--console=plain",
+base = [str(root / "gradlew"), "--no-configuration-cache", "--max-workers=3", "--console=plain",
         "-I", str(here / "stage.init.gradle"), "-PenableAndroidBuild=true", "-PenableIosBuild=false",
         f"-PwalletStagingRepository={repository}"]
+if args.offline:
+    base.append("--offline")
 tasks = set()
 for suffix in ("", "-core"):
     module = "waltid-openid4vc-wallet-mobile" + suffix

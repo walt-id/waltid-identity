@@ -66,6 +66,11 @@ jobs:
           ".github/actions/gradle-setup-action/*",
           ".github/actions/set-properties/*",
           ".github/scripts/mobile-ci/*android*",
+          ".github/scripts/mobile-ci/inspect-wallet-persistence.py",
+          "waltid-applications/mobile-e2e-fixtures/migration/*",
+          "waltid-applications/mobile-e2e-fixtures/persistence/android/*",
+          "waltid-applications/mobile-e2e-fixtures/persistence/*-android.py",
+          "waltid-applications/mobile-e2e-fixtures/persistence/stage.init.gradle",
           "scripts/qualify-wallet-recovery.py",
           "scripts/tests/test_qualify_wallet_recovery.py",
           "*/src/recoveryTest/*",
@@ -90,7 +95,7 @@ jobs:
           "waltid-applications/waltid-wallet-demo-test-fixtures/key-attestation/sources.gradle.kts",
           "waltid-libraries/*/build.gradle.kts",
           "waltid-libraries/*/*/build.gradle.kts",
-          "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/*",
+          "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile*/*",
           "waltid-libraries/protocols/waltid-openid4vc-wallet-persistence-mobile/*",
           "waltid-libraries/web/waltid-web-data-fetching/*"
         ]

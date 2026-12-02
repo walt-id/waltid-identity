@@ -239,6 +239,19 @@ jobs:
           disable-animations: true
           script: ${{ steps.android-device-phase.outputs.script }}
 
+      - name: Upload wallet persistence release receipts
+        if: ${{ always() && matrix.phase == 'wallet-mobile' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-wallet-persistence
+          path: |
+            ${{ runner.temp }}/wallet-persistence/*/inspection.json
+            ${{ runner.temp }}/wallet-persistence/*/journey.json
+            ${{ runner.temp }}/wallet-persistence/*/downloaded-files.json
+            ${{ runner.temp }}/wallet-persistence/*/download-by-abi.csv
+            ${{ runner.temp }}/wallet-persistence/*/*.log
+          retention-days: 7
+
       - name: Publish Android device test report
         if: always() && steps.android-device-phase.outputs.report_paths != ''
         uses: mikepenz/action-junit-report@v6

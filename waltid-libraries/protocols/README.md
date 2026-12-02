@@ -108,13 +108,13 @@ SQL-backed persistence for the Wallet Server. Provides Exposed ORM-based impleme
 
 ### [🟢 waltid-openid4vc-wallet-mobile](./waltid-openid4vc-wallet-mobile)
 
-Kotlin Multiplatform SDK for the walt.id mobile wallet. See the [Compose wallet demo](../../waltid-applications/waltid-wallet-demo-compose) for Android and iOS integration.
+Kotlin Multiplatform SDK for the walt.id mobile wallet. The standard SDK includes encrypted storage. Choose the [core distribution](./waltid-openid4vc-wallet-mobile-core) to supply storage without SQLCipher. Both distributions use the [mobile key providers](./waltid-openid4vc-wallet-mobile-keys). See the [Compose wallet demo](../../waltid-applications/waltid-wallet-demo-compose) for Android and iOS integration.
 
 **Use when:** Building Kotlin Multiplatform Compose wallets and native Android Wallets.
 
 ### [🟢 waltid-wallet-sdk-ios](./waltid-wallet-sdk-ios)
 
-Swift facade for the walt.id mobile wallet. See the [native iOS wallet demo](../../waltid-applications/waltid-wallet-demo-ios) for SwiftUI integration.
+Swift facade for the walt.id mobile wallet. The [core Swift package](./waltid-wallet-sdk-ios-core) exposes the same wallet operations with app-provided storage. See the [native iOS wallet demo](../../waltid-applications/waltid-wallet-demo-ios) for SwiftUI integration.
 
 **Use when:** Building native iOS Wallets.
 

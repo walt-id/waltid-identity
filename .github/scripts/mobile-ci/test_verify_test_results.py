@@ -181,6 +181,15 @@ class PlatformEvidenceTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("sharedLogic: No JUnit reports", result.stderr)
 
+    def test_a_missing_mobile_product_suite_fails_its_platform(self):
+        for platform, module in [("android-host", "mobile-core"), ("android-host", "mobile-keys"),
+                                 ("ios-simulator", "mobile-keys")]:
+            with self.subTest(platform=platform, module=module):
+                path = f"waltid-libraries/protocols/waltid-openid4vc-wallet-{module}"
+                result = self.run_guard(platform, "", missing_module=path)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"{path}: No JUnit reports", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
