@@ -1,10 +1,16 @@
 package id.walt.mdoc.issuance
 
 import id.walt.credentials.mapping.JsonCredentialMapping
+import id.walt.credentials.mapping.MappingExpressionEvaluator
+import id.walt.credentials.mapping.isVcOnlyTimestampFunction
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Instant
+
+class UnsupportedMdocMappingFunctionException(name: String) :
+    IllegalArgumentException("Unsupported mdoc mapping function '$name'. Use <timestamp> or <timestamp-in:1d>.")
 
 /** Resolves mdoc namespace mappings before JSON-to-CBOR conversion. */
 object MdocDataMapping {
@@ -39,6 +45,20 @@ object MdocDataMapping {
         else JsonObject(mappedData + (MdlAge.NAMESPACE to finalNamespace))
     }
 
+    internal fun requireSupportedTemplate(value: String?) {
+        if (value == null || !JsonCredentialMapping.isTemplate(value)) return
+        val name = MappingExpressionEvaluator.functionName(value)
+        if (isVcOnlyTimestampFunction(name)) throw UnsupportedMdocMappingFunctionException(name)
+    }
+
+    private fun validateTemplates(value: JsonElement) {
+        when (value) {
+            is JsonObject -> value.values.forEach(::validateTemplates)
+            is JsonArray -> value.forEach(::validateTemplates)
+            is JsonPrimitive -> if (value.isString) requireSupportedTemplate(value.content)
+        }
+    }
+
     /** Validate namespace mapping configuration before the credential data is populated. */
     fun validateNamespaceMappingShape(mapping: JsonObject) {
         mapping.forEach { (key, value) ->
@@ -48,6 +68,7 @@ object MdocDataMapping {
             require(value is JsonObject) {
                 "mapping.$key must be a JSON object of element mappings"
             }
+            validateTemplates(value)
         }
     }
 
@@ -78,7 +99,10 @@ object MdocDataMapping {
             evaluateTemplatesInArrays = true,
             objectReplacesNonObject = true,
             emptyObjectSetsKey = true,
-            evaluate = evaluate,
+            evaluate = { expression ->
+                requireSupportedTemplate(expression)
+                evaluate(expression)
+            },
         )
         val result = credentialData.toMutableMap()
         mapping.forEach { (key, value) -> merge.mergeInto(result, key, value) }

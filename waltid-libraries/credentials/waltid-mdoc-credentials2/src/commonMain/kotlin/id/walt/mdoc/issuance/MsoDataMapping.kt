@@ -15,7 +15,7 @@ import kotlin.time.Instant
 object MsoDataMapping {
     private val timestampFunctions = setOf(
         "timestamp", "timestamp-seconds", "timestamp-in", "timestamp-in-seconds",
-        "timestamp-before", "timestamp-before-seconds", "timestamp-ebsi", "timestamp-ebsi-in",
+        "timestamp-before", "timestamp-before-seconds",
     )
 
     /** Check the bounds known before redemption. External data functions are evaluated only at issuance. */
@@ -25,6 +25,7 @@ object MsoDataMapping {
         earliestSigningClock: Clock,
         policy: MdocValidityPolicy,
     ) {
+        msoData?.requireSupportedTemplates()
         val issuedAt = earliestSigningClock.now()
         val signed = policy.signingValidity(issuedAt, signerValidity).signed
         val evaluate = MappingExpressionEvaluator(mappingDataFunctions(earliestSigningClock))::evaluate
@@ -42,6 +43,12 @@ object MsoDataMapping {
         val latestEnd = truncateMdocTDate(fixedEnd ?: signerValidity.notAfter)
         requirePositiveMdocValidity(earliestStart, latestEnd)
         requireMdocValidUntilAfterIssuance(latestEnd, issuedAt)
+    }
+
+    private fun MsoData.requireSupportedTemplates() {
+        MdocDataMapping.requireSupportedTemplate(validFrom)
+        MdocDataMapping.requireSupportedTemplate(validUntil)
+        MdocDataMapping.requireSupportedTemplate(expectedUpdate)
     }
 
     private fun isOfferTimestamp(raw: String): Boolean =
@@ -67,6 +74,7 @@ object MsoDataMapping {
         evaluate: suspend (String) -> JsonElement,
     ): ResolvedMsoValidity {
         msoData?.requireNonBlankFields()
+        msoData?.requireSupportedTemplates()
         return MsoValidityResolver.resolve(
             signed = signed,
             validFrom = resolveInstant(msoData?.validFrom, "validFrom", evaluate, policy.roundTimestampFunctions, signed),

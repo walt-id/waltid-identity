@@ -28,6 +28,7 @@ import id.walt.openid4vci.responses.credential.CredentialResponseResult
 import id.walt.sdjwt.SDMap
 import id.walt.credentials.issuance.IssuanceClock
 import id.walt.mdoc.issuance.MdocDataMapping
+import id.walt.mdoc.issuance.UnsupportedMdocMappingFunctionException
 import id.walt.mdoc.issuance.MdocValidityWindowException
 import id.walt.mdoc.issuance.MdlBirthYear
 import id.walt.credentials.issuance.issuanceMappingEvaluator
@@ -307,6 +308,8 @@ class MdocCredentialHandler(
             }
             issue(issuerCertificateChain, docType, issuedAt, validity, instance)
         }
+    } catch (e: UnsupportedMdocMappingFunctionException) {
+        CredentialResponseResult.Failure(CredentialError(CredentialErrorCodes.CREDENTIAL_REQUEST_DENIED, e.message))
     } catch (e: MdocValidityWindowException) {
         CredentialResponseResult.Failure(CredentialError(CredentialErrorCodes.CREDENTIAL_REQUEST_DENIED, e.message))
     }

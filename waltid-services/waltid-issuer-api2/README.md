@@ -79,7 +79,8 @@ Configuration files live in `config/`:
 The bundled `isoMdl` profile supplies `age_in_years = 38` for UTC validity start dates from
 August 25, 2026 through August 24, 2027. Update the sample age in the profile or offer
 when issuing outside that range. When the profile and offer omit `msoData.validFrom`,
-validity starts at the MSO signing timestamp.
+validity starts at the MSO signing timestamp. For relative mdoc timestamps, use
+`<timestamp>` for the current time or `<timestamp-in:30d>` for 30 days later.
 
 An omitted `msoData.validUntil` uses the earlier of the document signer certificate's
 `notAfter` and the normal one-year expiry, calculated from the 12-hour UTC signing window.

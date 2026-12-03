@@ -115,6 +115,21 @@ class MdocCredentialValidityTest {
     }
 
     @Test
+    fun `denies stored mdoc requests with VC-only timestamp functions`() = runTest {
+        val fixture = fixture()
+        val namespaceMapping = buildJsonObject {
+            putJsonObject("org.example") { put("issued", "<timestamp-ebsi>") }
+        }
+        for (result in listOf(
+            fixture.issueResult(msoData = MsoData(validUntil = "<timestamp-ebsi-in:1d>")),
+            fixture.issueResult(dataMapping = namespaceMapping),
+        )) {
+            val failure = assertIs<CredentialResponseResult.Failure>(result)
+            assertEquals(CredentialErrorCodes.CREDENTIAL_REQUEST_DENIED, failure.error.error)
+        }
+    }
+
+    @Test
     fun `rounded batches cap default expiry at the signer expiry`() = runTest {
         val fixture = fixture(notAfter = "2027-11-25T18:32:16Z")
         val validity = fixture.issue("2026-12-02T03:14:15Z", credentialCount = 2)
@@ -478,6 +493,7 @@ class MdocCredentialValidityTest {
             validFrom: Instant? = null,
             validUntil: Instant? = null,
             credentialCount: Int = 1,
+            msoData: MsoData? = null,
             roundValidityToTwelveHours: Boolean = true,
         ): CredentialResponseResult {
             val configuration = CredentialConfiguration(CredentialFormat.MSO_MDOC, doctype = "org.example.mdoc")
@@ -492,7 +508,7 @@ class MdocCredentialValidityTest {
                 issuerId = "https://issuer.example",
                 issuanceBatch = CredentialIssuanceBatch(
                     inputs = List(credentialCount) {
-                        CredentialIssuanceInput(credentialData = credentialData)
+                        CredentialIssuanceInput(credentialData = credentialData, msoData = msoData)
                     },
                     bindings = holders.take(credentialCount).map { holder ->
                         VerifiedJwtProof("", "ES256", buildJsonObject {}, buildJsonObject {}, holder, null, null, null).binding()

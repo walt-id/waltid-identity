@@ -687,6 +687,36 @@ class Issuer2MsoDataWalletFlowTest {
     }
 
     @Test
+    fun offerRejectsVcOnlyTimestampsInMdocValidityAndNamespaceMappings() = testApplication {
+        pinIssuanceClock(SAMPLE_ISSUANCE)
+        installIssuer2WithConfigFiles()
+        val client = apiClient()
+        val nestedMapping = buildJsonObject {
+            putJsonObject(ISO_MDL_NAMESPACE) {
+                put("driving_privileges", JsonArray(listOf(buildJsonObject { put("issue_date", "<timestamp-ebsi>") })))
+            }
+        }
+        for (overrides in listOf(
+            CredentialOfferRuntimeOverrides(msoData = MsoData(validUntil = "<timestamp-ebsi-in:1d>")),
+            CredentialOfferRuntimeOverrides(msoData = MsoData(expectedUpdate = "<timestamp-ebsi>")),
+            CredentialOfferRuntimeOverrides(mapping = nestedMapping),
+        )) {
+            val response = client.post("/issuer2/credential-offers") {
+                contentType(ContentType.Application.Json)
+                setBody(CredentialOfferCreateRequest(
+                    profileId = Issuer2CredentialScenarios.isoMdl.profileId,
+                    authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                    runtimeOverrides = overrides,
+                ))
+            }
+            val body = response.bodyAsText()
+            assertEquals(HttpStatusCode.BadRequest, response.status, body)
+            assertTrue("Unsupported mdoc mapping function" in body, body)
+        }
+        assertTrue(client.listSessions().isEmpty())
+    }
+
+    @Test
     fun offerRejectsMsoValidityFieldsInMapping() = testApplication {
         installIssuer2WithConfigFiles()
         val client = apiClient()

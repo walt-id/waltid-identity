@@ -8,11 +8,17 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
 
+private const val EBSI_TIMESTAMP = "timestamp-ebsi"
+private const val EBSI_TIMESTAMP_IN = "timestamp-ebsi-in"
+
+fun isVcOnlyTimestampFunction(name: String): Boolean =
+    name == EBSI_TIMESTAMP || name == EBSI_TIMESTAMP_IN
+
 /** Built-in expression functions shared by credential formats. */
 fun mappingDataFunctions(clock: Clock): Map<String, suspend (FunctionCall) -> JsonElement> =
     mapOf(
-        "timestamp-ebsi" to { JsonPrimitive(clock.now().toWholeSecondString()) },
-        "timestamp-ebsi-in" to { JsonPrimitive((clock.now() + Duration.parse(it.args!!)).toWholeSecondString()) },
+        EBSI_TIMESTAMP to { JsonPrimitive(clock.now().toWholeSecondString()) },
+        EBSI_TIMESTAMP_IN to { JsonPrimitive((clock.now() + Duration.parse(it.args!!)).toWholeSecondString()) },
 
         "timestamp" to { JsonPrimitive(clock.now().toString()) },
 
