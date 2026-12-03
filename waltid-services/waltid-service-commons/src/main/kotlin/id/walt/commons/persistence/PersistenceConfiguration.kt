@@ -14,12 +14,13 @@ data class PersistenceNode(
 )
 
 @Serializable
+@OptIn(ExperimentalVersionOverloading::class)
 data class PersistenceConfiguration(
     val type: String = "memory", // memory, redis, redis-cluster
     val nodes: List<PersistenceNode>? = null,
     val user: String? = null,
     val password: String? = null,
-    val tls: Boolean? = null,
+    @IntroducedAt("1.4.0") val tls: Boolean? = null,
 ) {
     internal fun openRedisClient(): UnifiedJedis {
         require(!nodes.isNullOrEmpty()) { "Redis persistence requires at least one node" }

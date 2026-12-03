@@ -51,7 +51,7 @@ class RedisExpiringCounter(private val jedis: UnifiedJedis) {
             nodes: List<PersistenceNode>,
             user: String?,
             password: String?,
-            tls: Boolean = false,
+            tls: Boolean? = null,
         ): RedisExpiringCounter? {
             if (nodes.isEmpty()) return null
             return fromConfiguration(PersistenceConfiguration(type, nodes, user, password, tls))

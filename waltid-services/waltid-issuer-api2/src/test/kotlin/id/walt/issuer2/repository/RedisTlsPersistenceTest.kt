@@ -3,6 +3,7 @@ package id.walt.issuer2.repository
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.PersistenceConfiguration
 import id.walt.commons.persistence.PersistenceNode
+import id.walt.commons.persistence.RedisExpiringCounter
 import id.walt.issuer2.testsupport.MetadataCertificateFixture
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -57,6 +58,8 @@ class RedisTlsPersistenceTest {
                 it["test"] = type
                 assertEquals(type, it["test"])
             }
+            val counter = requireNotNull(RedisExpiringCounter.fromRedisNodes(type, config.nodes.orEmpty(), null, PASSWORD))
+            assertEquals(1L, counter.incrementAndExpire("rate-limit-$type", 60))
         }
     }
 
