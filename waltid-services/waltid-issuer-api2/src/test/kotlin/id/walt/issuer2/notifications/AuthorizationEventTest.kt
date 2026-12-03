@@ -31,6 +31,8 @@ import id.walt.openid4vci.repository.preauthorized.InMemoryPreAuthorizedCodeRepo
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseHttp
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -436,6 +438,64 @@ class AuthorizationEventTest {
         assertEquals("id_token is missing in the callback request", event.errorDescription)
     }
 
+    @Test
+    fun `overlapping approval and denial complete only once`() = runTest {
+        val idToken = JWKKey.generate(KeyType.secp256r1).signJws(
+            buildJsonObject { put("sub", "jane@walt.id") }.toString().encodeToByteArray(),
+        )
+
+        for (denialWins in listOf(true, false)) {
+            val pending = session("overlapping-callbacks", externalState = STATE)
+            val snapshotLoaded = CompletableDeferred<Unit>()
+            val resumeFirstCallback = CompletableDeferred<Unit>()
+            val repository = InMemorySessionRepository(listOf(pending))
+            val codes = InMemoryAuthorizationCodeRepository()
+            val savedCodes = mutableListOf<AuthorizationCodeRecord>()
+            val service = protocolService(
+                sessionRepository = object : IssuanceSessionRepository by repository {
+                    override suspend fun list(): List<IssuanceSession> {
+                        val snapshot = repository.list()
+                        if (snapshotLoaded.complete(Unit)) resumeFirstCallback.await()
+                        return snapshot
+                    }
+                },
+                authorizationCodeRepository = object : AuthorizationCodeRepository by codes {
+                    override suspend fun save(record: AuthorizationCodeRecord) {
+                        codes.save(record)
+                        savedCodes += record
+                    }
+                },
+            )
+            val first = async {
+                service.processExternalAuthorizationCallback(
+                    STATE, idToken.takeIf { denialWins }, "first-callback", accessDenied = !denialWins,
+                )
+            }
+            snapshotLoaded.await()
+            val winner = try {
+                service.processExternalAuthorizationCallback(
+                    STATE, idToken.takeUnless { denialWins }, "second-callback", accessDenied = denialWins,
+                )
+            } finally {
+                resumeFirstCallback.complete(Unit)
+            }
+            val loser = first.await()
+
+            assertEquals(302, winner.status)
+            assertEquals("wallet-state", winner.parameters["state"])
+            assertEquals(400, loser.status)
+            assertNull(loser.redirectUri)
+            assertEquals(if (denialWins) 0 else 1, savedCodes.size)
+            if (denialWins) {
+                assertEquals(OAuthErrorCodes.ACCESS_DENIED, winner.parameters["error"])
+                assertNull(winner.parameters["code"])
+            } else {
+                assertNotNull(winner.parameters["code"])
+                assertNull(winner.parameters["error"])
+            }
+        }
+    }
+
     private fun session(
         sessionId: String,
         externalState: String? = null,
@@ -564,6 +624,7 @@ class AuthorizationEventTest {
         authorizationCodeRepository: AuthorizationCodeRepository = InMemoryAuthorizationCodeRepository(),
         oauth2ProviderDecorator: (OAuth2Provider) -> OAuth2Provider = { it },
         requirePar: Boolean = false,
+        sessionRepository: IssuanceSessionRepository = InMemorySessionRepository(sessions.toList()),
     ): OpenId4VciProtocolService {
         val serviceConfig = Issuer2ServiceConfig(baseUrl = "http://localhost", enforcePushedAuthorizationRequests = requirePar)
         val metadataConfig = Issuer2MetadataConfig()
@@ -571,7 +632,7 @@ class AuthorizationEventTest {
             profilesConfig = Issuer2ProfilesConfig(),
             metadataConfig = metadataConfig,
         )
-        val sessionService = IssuanceSessionService(InMemorySessionRepository(sessions.toList()))
+        val sessionService = IssuanceSessionService(sessionRepository)
         val typeMetadata = IssuerTypeMetadataCatalogue(
             serviceConfig, metadataConfig, InMemoryPersistence("types", Duration.INFINITE),
         ).also(catalogues::add)
