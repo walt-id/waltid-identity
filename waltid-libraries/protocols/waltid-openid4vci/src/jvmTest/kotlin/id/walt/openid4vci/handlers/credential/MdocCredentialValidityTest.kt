@@ -91,7 +91,8 @@ class MdocCredentialValidityTest {
         val notAfter = "2026-09-09T05:00:00Z"
         val fixture = fixture(notBefore, notAfter)
         assertEquals(Instant.parse(notBefore), fixture.issue(notBefore).signed)
-        assertEquals(Instant.parse("2026-09-09T00:00:00Z"), fixture.issue(notAfter).signed)
+        val atSignerExpiry = fixture.issue(notAfter, validUntil = Instant.parse(notAfter))
+        assertEquals(Instant.parse("2026-09-09T00:00:00Z"), atSignerExpiry.signed)
 
         for (roundValidity in listOf(true, false)) {
             val tooEarly = assertFailsWith<IllegalArgumentException> {
@@ -106,13 +107,37 @@ class MdocCredentialValidityTest {
     }
 
     @Test
-    fun `default validUntil uses the injected clock when rounding is disabled`() = runTest {
+    fun `rounded batches use the last half-day boundary before signer expiry`() = runTest {
+        val fixture = fixture(notAfter = "2027-11-25T18:32:16Z")
+        val validity = fixture.issue("2026-12-02T03:14:15Z", credentialCount = 2)
+
+        assertEquals(Instant.parse("2027-11-25T12:00:00Z"), validity.validUntil)
+    }
+
+    @Test
+    fun `unrounded default validUntil uses the injected clock and respects signer expiry`() = runTest {
+        val fixture = fixture(notAfter = "2028-01-01T10:32:16Z")
         val frozen = Instant.parse("2026-09-08T19:18:10Z")
-        val validity = fixture().issueCredential(
+        val validity = fixture.issueCredential(
             now = frozen.toString(),
             roundValidityToTwelveHours = false,
         ).decodeMobileSecurityObject().validityInfo
         assertEquals(frozen.plus(365.days), validity.validUntil)
+
+        val nearExpiry = fixture.issueCredential(
+            now = "2027-12-01T10:15:00Z",
+            roundValidityToTwelveHours = false,
+        ).decodeMobileSecurityObject().validityInfo
+        assertEquals(fixture.certificate.data.validity.notAfter, nearExpiry.validUntil)
+    }
+
+    @Test
+    fun `rounding rejects default expiry when the final half-day boundary is reached`() = runTest {
+        val fixture = fixture(notAfter = "2027-12-01T05:30:00Z")
+        val failure = assertFailsWith<IllegalArgumentException> {
+            fixture.issueResult(now = "2027-12-01T00:00:00Z")
+        }
+        assertEquals("msoData.validUntil must be after validFrom", failure.message)
     }
 
     @Test
