@@ -1,5 +1,11 @@
 # Unreleased
 
+### Azure HSM signing keys (WAL-1895)
+
+- Fix `EC-HSM` and `RSA-HSM` public-key parsing in the Azure SDK and REST adapters. The SDK keeps signing with the vault version matching the stored public key after rotation.
+- SDK key IDs should use the bare key name. Legacy `keys/<name>` records are also accepted again; 1.3.0 requires the bare name. REST key IDs remain vault URLs.
+- Preserve crypto exception causes while limiting normal Issuer2 failure logs to the request ID and failure class. Credential error responses keep their generic `server_error` description.
+
 ### Issuer 2 and Wallet 2 API responses
 
 - Issuer 2 profile and session responses now report the issuer signing key as `{"type":"redacted"}`. The generated OpenAPI profile examples use the same value.
