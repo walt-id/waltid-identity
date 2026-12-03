@@ -7,7 +7,6 @@ import id.walt.credentials.CredentialParser
 import id.walt.credentials.examples.MdocsExamples
 import id.walt.policies2.vc.policies.VicalPolicy
 import id.walt.credentials.CredentialDetectorTypes
-import id.walt.credentials.CredentialParser
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.SdJwtCredential
 import id.walt.credentials.signatures.SdJwtCredentialSignature
@@ -31,7 +30,6 @@ import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.X509TrustPolicy
 import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
 import id.walt.policies2.vc.policies.StatusPolicy
-import id.walt.policies2.vc.policies.VicalPolicy
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import id.walt.vical.CertificateInfo
 import id.walt.vical.Vical
