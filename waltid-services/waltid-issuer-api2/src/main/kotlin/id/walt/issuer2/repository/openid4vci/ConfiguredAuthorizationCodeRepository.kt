@@ -37,5 +37,6 @@ private fun AuthorizationCodeRecord.toDefaultRecord() = DefaultAuthorizationCode
     grantedAudience = grantedAudience,
     session = session,
     expiresAt = expiresAt,
+    issuedAt = issuedAt,
     pkceBinding = pkceBinding,
 )
