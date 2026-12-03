@@ -37,7 +37,13 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: |
+            17
+            21
+      - name: Expose installed JDKs to Gradle
+        run: |
+          # The browser build configures the Java 17 plugtest module as well as Java 21 projects.
+          printf '\norg.gradle.java.installations.paths=%s,%s\n' "$JAVA_HOME_17_X64" "$JAVA_HOME_21_X64" >> gradle.properties
       - uses: gradle/actions/setup-gradle@v5
       - uses: actions/setup-python@v6
         with:
