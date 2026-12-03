@@ -14,7 +14,7 @@ object PemUtil {
 
     fun normalizePem(pem: String): String {
         val match = requireNotNull(CERTIFICATE_CHAIN_PEM_REGEX.find(pem)) {
-            "Invalid PEM delimiters"
+            "Invalid PEM: '$pem'"
         }
         return normalizePem(match)
     }
@@ -23,7 +23,7 @@ object PemUtil {
         val beginType = match.groupValues[1].trim()
         val base64Payload = match.groupValues[2].replace("\\s".toRegex(), "")
         val endType = match.groupValues[3].trim()
-        require(beginType == endType) { "Mismatched PEM delimiters" }
+        require(beginType == endType) { "Begin type '$beginType' does not match end type '$endType' in PEM: '${match.value}'" }
         return base64ToPem(base64Payload, beginType)
     }
 

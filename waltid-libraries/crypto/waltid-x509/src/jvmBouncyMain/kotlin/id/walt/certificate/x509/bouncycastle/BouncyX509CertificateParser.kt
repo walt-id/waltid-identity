@@ -7,14 +7,20 @@ import org.bouncycastle.cert.X509CertificateHolder
 import org.bouncycastle.openssl.PEMParser
 import java.io.StringReader
 
-class BouncyX509CertificateParser : X509CertificateParser {
+
+ class BouncyX509CertificateParser : X509CertificateParser {
 
     override fun parseCertificatePem(pem: String): X509Certificate {
-        val cert = try {
-            PEMParser(StringReader(pem)).use { it.readObject() }
-        } catch (_: Exception) {
-            throw IllegalArgumentException("Invalid PEM certificate")
+        val result = runCatching {
+            StringReader(pem).use { reader ->
+                val parser = PEMParser(reader)
+                parser.readObject()
+            }
         }
+        if (result.isFailure) {
+            throw IllegalArgumentException("Failed to parse PEM: '${pem}'", result.exceptionOrNull())
+        }
+        val cert = result.getOrThrow()
         require(cert is X509CertificateHolder) { "Not a certificate in PEM" }
         return BouncyX509Certificate(cert)
     }

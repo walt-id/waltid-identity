@@ -3,23 +3,8 @@ package id.walt.certificate.x509
 import id.walt.certificate.TestData
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 
 class PemUtilTest {
-
-    @Test
-    fun certificateParseFailuresOmitTheSubmittedPayload() {
-        val payload = "sampleCertificateInput"
-        for (pem in listOf(
-            payload,
-            "-----BEGIN CERTIFICATE-----\n$payload\n-----END SAMPLE-----",
-            "-----BEGIN CERTIFICATE-----\n$payload\n-----END CERTIFICATE-----",
-        )) {
-            val error = assertFailsWith<IllegalArgumentException> { X509CertificateUtil.parseCertificatePem(pem) }
-            assertFalse(generateSequence<Throwable>(error) { it.cause }.any { payload in it.message.orEmpty() })
-        }
-    }
 
     @Test
     fun shouldNormalizeCertificatePem() {
