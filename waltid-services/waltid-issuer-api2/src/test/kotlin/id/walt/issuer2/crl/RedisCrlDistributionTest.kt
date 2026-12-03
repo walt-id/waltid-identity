@@ -24,7 +24,6 @@ import org.testcontainers.containers.wait.strategy.Wait
 import java.math.BigInteger
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.Base64
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.time.Duration
@@ -100,20 +99,6 @@ class RedisCrlDistributionTest {
         val next = ca.crl(firstNumber + BigInteger.ONE, revoked = true)
         instance(false) { replica, reader ->
             assertEquals(HttpStatusCode.ServiceUnavailable, replica.client.get(path).status)
-            // An earlier publisher stored the last signed CRL under the route name alone.
-            ConfiguredPersistence<String>("issuer2_crl", Duration.INFINITE, { it }, { it }, persistence).use { store ->
-                store["test.crl"] = buildJsonObject {
-                    put("number", firstNumber.toString())
-                    put("thisUpdate", ca.start.toString())
-                    put("der", Base64.getEncoder().encodeToString(first))
-                }.toString()
-            }
-            reader.refresh()
-            assertContentEquals(first, replica.client.get(path).body<ByteArray>())
-            Files.write(ca.source, ca.crl(BigInteger.ONE))
-            instance(true) { publisher, _ ->
-                assertContentEquals(first, publisher.client.get(path).body<ByteArray>())
-            }
             Files.write(ca.source, first)
             instance(true) { publisher, writer ->
                 assertContentEquals(first, publisher.client.get(path).body<ByteArray>())

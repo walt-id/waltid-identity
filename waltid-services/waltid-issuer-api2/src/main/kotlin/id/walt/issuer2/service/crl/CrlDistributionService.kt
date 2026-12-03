@@ -2,7 +2,6 @@ package id.walt.issuer2.service.crl
 
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.revocation.CertificateRevocationListVerifier
-import id.walt.certificate.x509.revocation.CrlFailure
 import id.walt.certificate.x509.revocation.CrlValidationException
 import id.walt.certificate.x509.revocation.VerifiedCrl
 import id.walt.commons.persistence.ConfiguredPersistence
@@ -116,7 +115,7 @@ internal class CrlDistributionService(
             }
             // A publisher can recover the last published record even when its mounted file is unavailable.
             if (distributed) attempt(name) {
-                val stored = storage.value[point.storageKey] ?: storage.value[name] ?: return@attempt
+                val stored = storage.value[point.storageKey] ?: return@attempt
                 val record = Json.decodeFromString<CrlRecord>(stored)
                 val copy = verifiedCopy(Base64.getDecoder().decode(record.der), point)
                 require(copy.record == record) { "Stored version differs from the signed CRL" }
@@ -140,8 +139,7 @@ internal class CrlDistributionService(
         do {
             val previous = store[key]
             if (previous == replacement) return
-            val signedPrevious = previous?.let { authenticatedRecord(it, point) } ?: previousRouteRecord(point)
-            record.requireSuccessorOf(signedPrevious)
+            record.requireSuccessorOf(previous?.let { authenticatedRecord(it, point) })
             // Compare the exact stored bytes, including any older publisher's JSON formatting.
         } while (!store.compareAndSet(key, previous, replacement))
     }
@@ -150,17 +148,6 @@ internal class CrlDistributionService(
         val der = Json.decodeFromString<CrlRecord>(stored).der
         val bytes = ByteString(Base64.getDecoder().decode(der))
         return CrlRecord(verifier.authenticateVersionForIssuer(bytes, point.issuer), der)
-    }
-
-    /** A route-only record from an earlier publisher can supply this authority's starting version. */
-    private suspend fun previousRouteRecord(point: Point): CrlRecord? {
-        val previous = storage.value[point.config.name] ?: return null
-        return try {
-            authenticatedRecord(previous, point)
-        } catch (e: CrlValidationException) {
-            if (e.reason != CrlFailure.ISSUER_MISMATCH && e.reason != CrlFailure.INVALID_SIGNATURE) throw e
-            null
-        }
     }
 
     private inline fun attempt(name: String, action: () -> Unit) {

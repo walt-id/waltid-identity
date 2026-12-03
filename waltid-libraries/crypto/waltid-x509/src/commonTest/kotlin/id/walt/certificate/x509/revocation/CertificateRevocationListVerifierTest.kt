@@ -34,17 +34,17 @@ class CertificateRevocationListVerifierTest {
     }
 
     @Test
-    fun distributionVerifiesTheCrlEvenWhenItContainsRevokedCertificates() = runTest {
+    fun mdocPublicationChecksTheSignedVersionSignatureAndExpiry() = runTest {
         val issuer = certificate("EC256_CA")
-        val verified = verifier.verifyForIssuer(der("EC256_REVOKED"), issuer, at)
+        val verified = verifier.verifyMdocForIssuer(der("EC256_GOOD"), issuer, at)
         assertEquals(ByteString(byteArrayOf(1)), verified.number)
         assertEquals(Instant.parse("2026-09-07T20:00:00Z"), verified.thisUpdate)
         assertEquals(Instant.parse("2026-09-08T04:00:00Z"), verified.nextUpdate)
-        val corrupted = CrlTestFixtures.der("EC256_REVOKED").also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+        val corrupted = CrlTestFixtures.der("EC256_GOOD").also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
         assertEquals(CrlFailure.INVALID_SIGNATURE,
-            assertFailsWith<CrlValidationException> { verifier.verifyForIssuer(ByteString(corrupted), issuer, at) }.reason)
+            assertFailsWith<CrlValidationException> { verifier.verifyMdocForIssuer(ByteString(corrupted), issuer, at) }.reason)
         assertEquals(CrlFailure.STALE,
-            assertFailsWith<CrlValidationException> { verifier.verifyForIssuer(der("EC256_GOOD"), issuer, verified.nextUpdate) }.reason)
+            assertFailsWith<CrlValidationException> { verifier.verifyMdocForIssuer(der("EC256_GOOD"), issuer, verified.nextUpdate) }.reason)
     }
 
     @Test
@@ -65,12 +65,12 @@ class CertificateRevocationListVerifierTest {
     @Test
     fun storedVersionSurvivesRenewalAndRequiresTheOriginalCrlSigningAuthority() = runTest {
         val crl = der("EC256_GOOD")
-        val version = verifier.verifyForIssuer(crl, certificate("EC256_CA"), at)
+        val version = verifier.verifyMdocForIssuer(crl, certificate("EC256_CA"), at)
         // This renewal uses the same key and subject and starts when the CRL expires.
         val renewed = certificate("ISSUER_NOT_YET_VALID")
         assertEquals(version, verifier.authenticateVersionForIssuer(crl, renewed))
         assertEquals(CrlFailure.STALE, assertFailsWith<CrlValidationException> {
-            verifier.verifyForIssuer(crl, renewed, version.nextUpdate)
+            verifier.verifyMdocForIssuer(crl, renewed, version.nextUpdate)
         }.reason)
         assertEquals(CrlFailure.ISSUER_MISMATCH, assertFailsWith<CrlValidationException> {
             verifier.authenticateVersionForIssuer(crl, certificate("EC384_CA"))

@@ -52,18 +52,11 @@ class CertificateRevocationListVerifier(
         const val MAX_DER_BYTES = 2_097_152
     }
 
-    /** Verifies a current CRL against its trusted CA, independently of any one certificate's status. */
-    suspend fun verifyForIssuer(
-        crlDer: ByteString,
-        issuer: X509Certificate,
-        at: Instant = Clock.System.now(),
-    ): VerifiedCrl = authenticate(crlDer, issuer, at).version()
-
     /** Verifies a current IACA CRL with the signature and extension rules of ISO/IEC 18013-5 Table B.9. */
     suspend fun verifyMdocForIssuer(crlDer: ByteString, issuer: X509Certificate, at: Instant): VerifiedCrl =
         authenticate(crlDer, issuer, at, mdocProfile = true).version()
 
-    /** Authenticates historical version metadata for rollback checks. Use [verifyForIssuer] to establish freshness. */
+    /** Authenticates historical version metadata for rollback checks. Use [verifyMdocForIssuer] to establish freshness. */
     suspend fun authenticateVersionForIssuer(crlDer: ByteString, issuer: X509Certificate): VerifiedCrl =
         authenticate(crlDer, issuer, at = null).version()
 
