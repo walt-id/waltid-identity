@@ -44,7 +44,8 @@ fun WalletDemoOfferCreateScreen(
     onRefresh: () -> Unit = {},
 ) {
     val preview = (state as? WalletDemoOfferCreateUiState.Review)?.preview
-    val choices = draft ?: remember(preview) { WalletDemoOfferDraft() }
+    val reviewedOffer = preview?.copy(signingReview = null)
+    val choices = draft ?: remember(reviewedOffer) { WalletDemoOfferDraft() }
     val txCode = choices.transactionCode
     val copies = choices.copies
     val dismissEnabled = when (state) {
@@ -73,14 +74,14 @@ fun WalletDemoOfferCreateScreen(
                 val offer = state.preview
                 val requirement = offer.transactionCode
                 val enabled = !state.submitting
-                val acceptEnabled = enabled && (requirement == null || requirement.accepts(txCode)) &&
-                    offer.offeredCredentials.any { (copies[it.configurationId] ?: 1) > 0 }
+                val acceptEnabled = enabled && (offer.awaitingSigning || ((requirement == null || requirement.accepts(txCode)) &&
+                    offer.offeredCredentials.any { (copies[it.configurationId] ?: 1) > 0 }))
                 val accept = {
                     if (acceptEnabled) onAccept(
                         txCode.trim().ifBlank { null }?.takeIf { requirement != null }, copies,
                     )
                 }
-                WalletReviewNavigationHost(requestKey = offer.hashCode().toString(), offer = offer,
+                WalletReviewNavigationHost(requestKey = reviewedOffer.hashCode().toString(), offer = offer,
                     enabled = enabled, onClose = onDismiss.takeIf { enabled }, header = {
                         WalletScreenHeader(state.title) {
                             WalletHeaderButton(onClick = onDismiss, enabled = enabled) { WalletIcon(WalletSymbol.Decline, "Close request") }
@@ -90,12 +91,11 @@ fun WalletDemoOfferCreateScreen(
                         fillViewport = false,
                         feedback = state.errorMessage?.let { message -> { Text(message, color = MaterialTheme.colorScheme.error) } },
                         actions = {
-                            OfferReviewActions(offer.requiresIssuerAuthentication, acceptEnabled, enabled, accept, onDecline)
+                            OfferReviewActions(offer.requiresIssuerAuthentication, acceptEnabled, enabled, accept, onDecline, offer.awaitingSigning)
                         },
                     ) {
                         OfferReviewSection(
                             preview = offer,
-                            acceptEnabled = acceptEnabled,
                             reviewEnabled = enabled,
                             txCode = txCode,
                             onTxCodeChange = { choices.transactionCode = requirement?.normalizeInput(it) ?: it },
@@ -105,9 +105,6 @@ fun WalletDemoOfferCreateScreen(
                                     choices.copies = copies + (id to count.coerceIn(0, (offer.batchSize ?: 1).coerceAtLeast(1)))
                                 }
                             },
-                            onAccept = accept,
-                            onDecline = onDecline,
-                            showActions = false,
                         )
                     }
                 }
