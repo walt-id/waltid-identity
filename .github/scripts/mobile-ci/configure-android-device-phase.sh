@@ -30,7 +30,8 @@ case "$phase" in
     ;;
   compose-demo)
     # Provider, Enterprise and controlled issuer journeys require their dedicated environments.
-    script="ANDROID_TEST_NOT_CLASS=id.walt.walletdemo.compose.android.CredentialStatusBackendE2ETest ANDROID_TEST_NOT_ANNOTATION=id.walt.mobile.test.DigitalCredentialProviderTest,id.walt.mobile.test.EnterpriseMobileTest ./waltid-identity/.github/scripts/mobile-ci/run-android-compose-demo-tests.sh"
+    fixture_tests="id.walt.walletdemo.compose.android.CredentialStatusBackendE2ETest,id.walt.walletdemo.compose.android.WalletProviderJourneyTest"
+    script="ANDROID_TEST_NOT_CLASS=$fixture_tests ANDROID_TEST_NOT_ANNOTATION=id.walt.mobile.test.DigitalCredentialProviderTest,id.walt.mobile.test.EnterpriseMobileTest ./waltid-identity/.github/scripts/mobile-ci/run-android-compose-demo-tests.sh"
     emulator_options="-no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim"
     report_paths="waltid-identity/waltid-applications/waltid-wallet-demo-compose/*/build/outputs/androidTest-results/**/*.xml"
     artifact_paths=$'waltid-identity/waltid-applications/waltid-wallet-demo-compose/*/build/reports/androidTests/**\nwaltid-identity/waltid-applications/waltid-wallet-demo-compose/*/build/outputs/androidTest-results/**'
