@@ -94,7 +94,7 @@ credential chain (including managed identity):
 
 ```shell
 AZURE_HSM_KEY_VAULT_URL=https://your-premium-vault.vault.azure.net \
-  gradle :waltid-libraries:crypto:waltid-crypto-azure:test --tests '*AzureHsmKeyIntegrationTest'
+  gradle :waltid-libraries:crypto:waltid-crypto-azure:test --tests '*AzureHsmKeyIntegrationTest' --rerun
 ```
 
 Run the command from `waltid-unified-build`. Without that dedicated variable the live test is
