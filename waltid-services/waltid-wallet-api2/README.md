@@ -438,16 +438,19 @@ WALLET_B=$(curl -s -X POST http://localhost:7005/wallet \
 
 ### Authentication (when `auth` feature is enabled)
 
+Registration requires a valid email address and a non-blank password of at least 8 characters.
+Invalid registration input returns `400 Bad Request` before an account is created.
+
 ```bash
 # Register
 curl -s -X POST http://localhost:7005/auth/register \
   -H "Content-Type: application/json" \
-  -d '{"email":"alice@example.com","password":"hunter2"}'
+  -d '{"email":"alice@example.com","password":"hunter2!"}'
 
 # Login
 TOKEN=$(curl -s -X POST http://localhost:7005/auth/emailpass \
   -H "Content-Type: application/json" \
-  -d '{"email":"alice@example.com","password":"hunter2"}' \
+  -d '{"email":"alice@example.com","password":"hunter2!"}' \
   | python3 -c "import sys,json; print(json.load(sys.stdin)['token'])")
 
 # All wallet routes require the token when auth is enabled

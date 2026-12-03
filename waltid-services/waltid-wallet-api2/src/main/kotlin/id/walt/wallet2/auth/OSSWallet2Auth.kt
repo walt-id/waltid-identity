@@ -39,12 +39,30 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import id.walt.crypto2.keys.Key as Crypto2Key
 
 private val authLog = KotlinLogging.logger {}
+
+private const val MIN_REGISTRATION_PASSWORD_LENGTH = 8
+private val registrationEmailPattern = run {
+    val atom = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+"
+    val label = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    Regex("$atom(?:\\.$atom)*@$label(?:\\.$label)+")
+}
+
+private fun validateRegistration(request: RegisterRequest) {
+    require(
+        request.email.length <= 254 && request.email.substringBefore('@').length <= 64 &&
+                registrationEmailPattern.matches(request.email)
+    ) { "A valid email address is required" }
+    require(request.password.length >= MIN_REGISTRATION_PASSWORD_LENGTH && request.password.isNotBlank()) {
+        "Password must contain at least $MIN_REGISTRATION_PASSWORD_LENGTH characters and must not be blank"
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Auth route models
@@ -196,6 +214,7 @@ fun Route.registerWallet2AuthRoutes(tokenExpiry: Duration = 24.hours, walletReso
             request {
                 body<RegisterRequest> {
                     required = true
+                    description = "A valid email address and a non-blank password of at least 8 characters are required."
                     example("Email and password") {
                         value = RegisterRequest("alice@example.com", "correct-horse-battery-staple")
                     }
@@ -206,6 +225,10 @@ fun Route.registerWallet2AuthRoutes(tokenExpiry: Duration = 24.hours, walletReso
                     description = "Account registered"
                     body<RegisterResponse>()
                 }
+                HttpStatusCode.BadRequest to {
+                    description = "Malformed email address or password shorter than 8 characters or blank"
+                    body<JsonObject>()
+                }
                 HttpStatusCode.Conflict to {
                     description = "An account with this email already exists"
                     body<String> { mediaTypes = listOf(ContentType.Text.Plain) }
@@ -213,6 +236,7 @@ fun Route.registerWallet2AuthRoutes(tokenExpiry: Duration = 24.hours, walletReso
             }
         }) {
             val req = call.receive<RegisterRequest>()
+            validateRegistration(req)
             val accountId = accountStore.register(EmailIdentifier(req.email), req.password)
                 ?: return@post call.respond(HttpStatusCode.Conflict, "Account '${req.email}' already exists")
 
