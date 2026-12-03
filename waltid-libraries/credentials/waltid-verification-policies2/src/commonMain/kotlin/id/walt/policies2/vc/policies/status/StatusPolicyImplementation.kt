@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalSerializationApi::class, ExperimentalUnsignedTypes::class)
+
 package id.walt.policies2.vc.policies.status
 
 import id.walt.credentials.formats.DigitalCredential
@@ -28,6 +30,9 @@ import id.walt.webdatafetching.ssrf.installPrivateNetworkGuard
 import io.ktor.client.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.cbor.CborMap
+import kotlinx.serialization.cbor.CborString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
@@ -213,8 +218,13 @@ object StatusPolicyImplementation {
         signerAuthorizer: StatusListSignerAuthorizer?,
     ): Boolean {
         if (credential is MdocsCredential) {
-            val status = credential.documentMso.status ?: return false
-            val mechanisms = Json.encodeToJsonElement(status).jsonObject.keys
+            val mso = credential.document.issuerSigned.decodeMobileSecurityObjectCbor()
+            val declared = mso[CborString("status")] ?: return false
+            require(declared is CborMap) { "MSO status must be a CBOR map" }
+            val mechanisms = declared.keys.map { key ->
+                require(key is CborString) { "MSO status mechanism must be a text label" }
+                key.value
+            }.toSet()
             require(mechanisms.isNotEmpty() && mechanisms.all { it == "status_list" || it == "identifier_list" }) {
                 "Unsupported credential status mechanisms: ${mechanisms - setOf("status_list", "identifier_list")}"
             }
