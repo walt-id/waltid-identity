@@ -680,7 +680,7 @@ class WalletIssuanceSessionService(
         } catch (error: CancellationException) {
             withContext(NonCancellable) { restoreOffer(active) }
             throw error
-        } catch (error: HolderDidRequired) {
+        } catch (error: InvalidIssuanceHolder) {
             return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT, error.message)
         } catch (_: IllegalArgumentException) {
             return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT)
@@ -1471,8 +1471,9 @@ class WalletIssuanceSessionService(
 
     private suspend fun acceptSelections(active: ActiveSession, credentials: List<WalletCredentialSelection>?) {
         if (optInHolderDids) active.selections?.let { accepted ->
-            require(credentials == null || credentials == accepted.map { it.selection }) {
-                "Cannot change holder selections after acceptance; start a new issuance session"
+            if (credentials == null) return
+            if (credentials.size != accepted.size || accepted.indices.any { !accepted[it].acceptsRetry(credentials[it]) }) {
+                throw InvalidIssuanceHolder("Holder selection changed. Omit selections to reuse the accepted bindings or start a new offer.")
             }
             return
         }
@@ -1480,6 +1481,28 @@ class WalletIssuanceSessionService(
         active.selections = wallet.resolveCredentialSelections(credentials,
             active.resolved.offeredCredentials.map { it.credentialConfigurationId },
             active.resolved.issuerMetadata.metadata, active.keyMaterial, did)
+    }
+
+    // Older sessions saved the proof reference instead of the caller's DID. Compare against
+    // the retained proof without replacing it or consulting the current automatic selection.
+    private suspend fun ResolvedWalletCredentialSelection.acceptsRetry(requested: WalletCredentialSelection): Boolean {
+        if (selection == requested) return true
+        if (selection.credentialConfigurationId != requested.credentialConfigurationId ||
+            selection.credentialIdentifier != requested.credentialIdentifier ||
+            bindings.size != requested.holderBindings.size
+        ) return false
+        return bindings.indices.all { i ->
+            val original = selection.holderBindings[i]
+            val retry = requested.holderBindings[i]
+            val proof = bindings[i]
+            when {
+                original == retry -> true
+                original.keyId != retry.keyId || original.did != proof.did -> false
+                retry.did == null -> true
+                proof.did == null -> wallet.matchingDidMethod(retry.did, proof.material) != null
+                else -> retry.did == proof.did.substringBefore('#')
+            }
+        }
     }
 
     @Serializable

@@ -473,42 +473,32 @@ public class MobileWallet internal constructor(
             return operation({ session, previous ->
                 if (requested == null) previous else requested.map { selection ->
                     require(session.offer.credentials.any { it.configurationId == selection.credentialConfigurationId }) { "Credential configuration was not offered" }
-                    val previousSelection = previous?.singleOrNull {
-                        it.credentialConfigurationId == selection.credentialConfigurationId && it.credentialIdentifier == selection.credentialIdentifier
-                    }
                     val holders = selection.holders
                     val count = when (holders) {
                         is MobileWalletCredentialHolders.Existing -> holders.bindings.size
                         is MobileWalletCredentialHolders.NewKeys -> holders.count
                     }
                     require(count in 1..(session.batchSize ?: 1)) { "Requested copies exceed the issuer's batch limit" }
-                    if (previous != null) {
-                        require(previousSelection != null && previousSelection.holderBindings.size == count) {
-                            "Cannot change holder selections after acceptance; start a new issuance session"
-                        }
-                        if (holders is MobileWalletCredentialHolders.Existing) require(
-                            previousSelection.holderBindings == holders.bindings.map { CredentialHolderBinding(it.keyId, it.did) }
-                        ) { "Cannot change holder selections after acceptance; start a new issuance session" }
-                        previousSelection
-                    } else {
-                        val bindings = when (holders) {
-                            is MobileWalletCredentialHolders.Existing -> holders.bindings
-                            is MobileWalletCredentialHolders.NewKeys -> {
-                                val active = signingIdentityManager?.state()
-                                val identity = (active as? SigningIdentityState.Active)?.identity
-                                check(active == null || identity != null) { "The wallet requires an active signing identity" }
-                                createIssuanceHolderKeys(holders.count,
-                                    keyUseAuthorizationPolicy = identity?.authorization,
-                                ).also { generated += it }
+                    val bindings = when (holders) {
+                        is MobileWalletCredentialHolders.Existing -> holders.bindings
+                        is MobileWalletCredentialHolders.NewKeys -> {
+                            if (previous != null) {
+                                return@map requireNotNull(previous.singleOrNull {
+                                    it.credentialConfigurationId == selection.credentialConfigurationId &&
+                                        it.credentialIdentifier == selection.credentialIdentifier && it.holderBindings.size == holders.count
+                                }) { "Cannot change holder selections after acceptance; start a new issuance session" }
                             }
+                            val active = signingIdentityManager?.state()
+                            val identity = (active as? SigningIdentityState.Active)?.identity
+                            check(active == null || identity != null) { "The wallet requires an active signing identity" }
+                            createIssuanceHolderKeys(holders.count, keyUseAuthorizationPolicy = identity?.authorization)
+                                .also { generated += it }
                         }
-                        WalletCredentialSelection(
-                            selection.credentialConfigurationId, selection.credentialIdentifier,
-                            bindings.map { CredentialHolderBinding(it.keyId, it.did) },
-                        )
                     }
-                }.also {
-                    require(previous == null || it.size == previous.size) { "Cannot change holder selections after acceptance; start a new issuance session" }
+                    WalletCredentialSelection(
+                        selection.credentialConfigurationId, selection.credentialIdentifier,
+                        bindings.map { CredentialHolderBinding(it.keyId, it.did) },
+                    )
                 }
             }, { accepted = true })
         } catch (cause: Throwable) {

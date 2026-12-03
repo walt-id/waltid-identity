@@ -238,9 +238,7 @@ internal suspend fun Wallet.prepareIssuedCredentials(
     }
 }
 
-internal class HolderDidRequired : IllegalArgumentException() {
-    override val message: String = "The issuer requires a supported DID bound to the selected holder key. Select a matching holder DID or a different credential."
-}
+internal class InvalidIssuanceHolder(message: String) : IllegalArgumentException(message)
 
 /** Choose a DID only when its verification method belongs to the selected key. */
 private suspend fun Wallet.resolveProofDid(did: String?, material: WalletKeyStoreEntry, configuration: CredentialConfiguration): String? {
@@ -251,7 +249,9 @@ private suspend fun Wallet.resolveProofDid(did: String?, material: WalletKeyStor
     val method = did?.removePrefix("did:")?.substringBefore(':')
     val permitsDid = method != null && methods.any { it is CryptographicBindingMethod.Did && it.method == method }
     if (did != null && permitsDid) matchingDidMethod(did, material)?.let { return it }
-    if (!permitsJwk) throw HolderDidRequired()
+    if (!permitsJwk) throw InvalidIssuanceHolder(
+        "The issuer requires a supported DID bound to the selected holder key. Select a matching holder DID or a different credential."
+    )
     return null
 }
 

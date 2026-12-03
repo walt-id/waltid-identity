@@ -14,8 +14,7 @@ import id.walt.wallet2.consent.*
 import id.waltid.openid4vp.wallet.DcApiRequestProtocol
 import id.waltid.openid4vp.wallet.presentation.ScaPresentationAuthorizer
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.Mutex
+import id.waltid.openid4vp.wallet.PresentationKeys
 import kotlin.time.TimeSource
 import id.waltid.openid4vp.wallet.CredentialPresentationKey
 import id.waltid.openid4vp.wallet.CredentialPresentationKeyResolver
@@ -513,15 +512,12 @@ object WalletPresentationHandler {
 
         onEvent(WalletSessionEvent.presentation_request_parsed)
 
-        val result = presentWithKeyMaterial(
+        val result = wallet.presentWithKeyMaterial(
             keyMaterial = keyMaterial,
-            holders = wallet.presentationKeys(keyMaterial, request.did),
+            requestedDid = request.did,
             presentationRequestUrl = request.requestUrl,
             selectCredentialsForQuery = { query ->
                 log.trace { "Selecting credentials for DCQL query: ${query.credentials.map { it.id }}" }
-                // Timed and counted: the presentation flow is believed to run this selection more than
-                // once per presentation (see submitPresentation and buildVpToken), and each pass reads,
-                // parses and DCQL-matches the wallet's credentials again.
                 val selectionStart = TimeSource.Monotonic.markNow()
                 selectPresentableFromStores(wallet, query)
                     .also { matched ->
@@ -628,9 +624,10 @@ object WalletPresentationHandler {
 
         val isolatedCredentialsById = request.credentials.mapIndexed { idx, stored -> idx.toString() to stored }.toMap()
 
-        val result = presentWithKeyMaterial(
+        val result = wallet.presentWithKeyMaterial(
             keyMaterial = keyMaterial,
-            holders = wallet.presentationKeys(keyMaterial, request.did, isolated = isolatedCredentialsById),
+            requestedDid = request.did,
+            isolated = isolatedCredentialsById,
             presentationRequestUrl = request.requestUrl,
             selectCredentialsForQuery = { query ->
                 val candidates = isolatedCredentialsById.mapNotNull { (id, stored) -> stored.toDcqlCandidate(id, query) }
@@ -1246,10 +1243,9 @@ object WalletPresentationHandler {
                     holderDid = request.did ?: wallet.defaultDid())
             }
 
-            val result = presentWithKeyMaterial(
+            val result = wallet.presentWithKeyMaterial(
                 keyMaterial = keyMaterial,
-                holders = wallet.presentationKeys(keyMaterial, request.did, resolvedAuthorizationRequest.authorizationRequest,
-                    selected.matches, scaAuthorizer),
+                requestedDid = request.did,
                 presentationRequestUrl = preview.requestUrl,
                 resolvedAuthorizationRequest = resolvedAuthorizationRequest,
                 selectCredentialsForQuery = {
@@ -1326,33 +1322,10 @@ object WalletPresentationHandler {
         return result.emitPresentationOutcome(onEvent)
     }
 
-    /**
-     * Wrap a selection lambda so one presentation selects at most once per query.
-     *
-     * The presentation flow asks for the selection repeatedly - resolving the request, checking DCQL
-     * fulfilment and building the vp_token each ask again - which measured **7.6 selection passes per
-     * presentation at ~8ms each**, roughly 15ms of a 51ms presentation. Every pass reads the credential
-     * stores, parses each credential and re-runs DCQL matching, and it was 8ms even for a wallet holding a
-     * single credential, so the waste grows with wallet size.
-     *
-     * Caching is sound rather than merely convenient: the wallet cannot change during one presentation, so
-     * the same query must yield the same match. The cache lives exactly as long as the call.
-     */
-    private fun memoizedSelection(
-        select: suspend (DcqlQuery) -> Map<String, List<DcqlMatcher.DcqlMatchResult>>,
-    ): suspend (DcqlQuery) -> Map<String, List<DcqlMatcher.DcqlMatchResult>> {
-        val selected = mutableMapOf<DcqlQuery, Map<String, List<DcqlMatcher.DcqlMatchResult>>>()
-        val selectionMutex = Mutex()
-        return { query ->
-            selectionMutex.withLock {
-                selected[query] ?: select(query).also { selected[query] = it }
-            }
-        }
-    }
-
-    private suspend fun presentWithKeyMaterial(
+    private suspend fun Wallet.presentWithKeyMaterial(
         keyMaterial: WalletKeyStoreEntry,
-        holders: PresentationKeys,
+        requestedDid: String?,
+        isolated: Map<String, StoredCredential> = emptyMap(),
         presentationRequestUrl: Url,
         selectCredentialsForQuery: suspend (DcqlQuery) -> Map<String, List<DcqlMatcher.DcqlMatchResult>>,
         runPolicies: Boolean?,
@@ -1365,50 +1338,27 @@ object WalletPresentationHandler {
         unsignedRequestObjectPolicy: AuthorizationRequestResolver.UnsignedRequestObjectPolicy =
             AuthorizationRequestResolver.UnsignedRequestObjectPolicy.ALLOW_UNSIGNED,
         scaAuthorizer: WalletScaPresentationAuthorizer? = null,
-    ): Result<WalletPresentResult> = memoizedSelection(selectCredentialsForQuery).let { selectOnce ->
-        keyMaterial.crypto2Key?.let { crypto2Key ->
-            WalletPresentFunctionality2.walletPresentHandling(
-                holderKey = crypto2Key,
-                holderDid = holders.did,
-                presentationRequestUrl = presentationRequestUrl,
-                selectCredentialsForQuery = selectOnce,
-                holderPoliciesToRun = holderPoliciesToRun,
-                runPolicies = runPolicies,
-                transactionDataTypeRegistry = transactionDataTypeRegistry,
-                resolvedAuthorizationRequest = resolvedAuthorizationRequest,
-                clientIdTrustConfiguration = clientIdTrustConfiguration,
-                beforeCredentialsUsed = beforeCredentialsUsed,
-                expectedRequestObjectAudience = expectedRequestObjectAudience,
-                unsignedRequestObjectPolicy = unsignedRequestObjectPolicy,
-                scaAuthorizer = scaAuthorizer?.let { authorizer ->
-                    authorizer.forKey(crypto2Key)
-                },
-                credentialHolderKeyResolver = holders.credentials,
-            )
-        } ?: WalletPresentFunctionality2.walletPresentHandling(
-            holderKey = requireNotNull(keyMaterial.legacyKey) {
-                "Key '${keyMaterial.keyId}' has no usable signing representation"
-            },
-            holderDid = holders.did,
-            presentationRequestUrl = presentationRequestUrl,
-            selectCredentialsForQuery = selectOnce,
-            holderPoliciesToRun = holderPoliciesToRun,
-            runPolicies = runPolicies,
-            transactionDataTypeRegistry = transactionDataTypeRegistry,
-            resolvedAuthorizationRequest = resolvedAuthorizationRequest,
-            holderCrypto2Key = null,
-            clientIdTrustConfiguration = clientIdTrustConfiguration,
-            beforeCredentialsUsed = beforeCredentialsUsed,
-            expectedRequestObjectAudience = expectedRequestObjectAudience,
-            unsignedRequestObjectPolicy = unsignedRequestObjectPolicy,
-            credentialHolderKeyResolver = holders.credentials,
-            scaAuthorizer = null,
-        )
-    }
+    ): Result<WalletPresentResult> = WalletPresentFunctionality2.walletPresentHandlingWithKey(
+        holderKey = keyMaterial.legacyKey,
+        holderCrypto2Key = keyMaterial.crypto2Key,
+        resolveHolders = { request, matches ->
+            presentationKeys(keyMaterial, requestedDid, request, matches, scaAuthorizer, isolated)
+        },
+        presentationRequestUrl = presentationRequestUrl,
+        selectCredentialsForQuery = selectCredentialsForQuery,
+        holderPoliciesToRun = holderPoliciesToRun,
+        runPolicies = runPolicies,
+        transactionDataTypeRegistry = transactionDataTypeRegistry,
+        legacyFallbackCallback = null,
+        resolvedAuthorizationRequest = resolvedAuthorizationRequest,
+        clientIdTrustConfiguration = clientIdTrustConfiguration,
+        beforeCredentialsUsed = beforeCredentialsUsed,
+        expectedRequestObjectAudience = expectedRequestObjectAudience,
+        unsignedRequestObjectPolicy = unsignedRequestObjectPolicy,
+        scaAuthorizer = keyMaterial.crypto2Key?.let { scaAuthorizer?.forKey(it) },
+    )
 
     private class InvalidHolderSelection(cause: IllegalArgumentException) : IllegalArgumentException(cause.message, cause)
-
-    private class PresentationKeys(val did: String?, val credentials: CredentialPresentationKeyResolver)
 
     private suspend fun Wallet.reviewHolders(
         request: AuthorizationRequest, keyId: String?, did: String?,
@@ -1428,8 +1378,8 @@ object WalletPresentationHandler {
     private suspend fun Wallet.presentationKeys(
         defaultKey: WalletKeyStoreEntry,
         requestedDid: String?,
-        request: AuthorizationRequest? = null,
-        matches: Map<String, List<DcqlMatcher.DcqlMatchResult>> = emptyMap(),
+        request: AuthorizationRequest,
+        matches: Map<String, List<DcqlMatcher.DcqlMatchResult>>,
         scaAuthorizer: WalletScaPresentationAuthorizer? = null,
         isolated: Map<String, StoredCredential> = emptyMap(),
     ): PresentationKeys {
@@ -1463,7 +1413,7 @@ object WalletPresentationHandler {
 
         // Check every required DID before the first signature. Use those same keys for submission.
         try {
-            val did = if (request?.responseType == OpenID4VPResponseType.VP_TOKEN_ID_TOKEN) {
+            val did = if (request.responseType == OpenID4VPResponseType.VP_TOKEN_ID_TOKEN) {
                 SelfIssuedIdTokenBuilder.subjectDid(request, requestedDid ?: defaultDid(), preferThumbprint = true)?.let {
                     require(matchingDidMethod(it, defaultKey) != null) { "Select a holder DID matching the ID token signing key" }
                     it.substringBefore('#')
