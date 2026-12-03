@@ -52,15 +52,17 @@ journey() {
 journey setup
 adb shell am force-stop id.walt.wallet.compose.test
 journey receive
+adb shell am force-stop id.walt.wallet.compose.test
+journey create
 ```
 
-Setup selects a custom provider. Receive opens a cold issuance link and then the production
-Credential Manager create activity with a controlled framework request. The wallet must
-contain both credentials. To include the system picker, enable the wallet in Android's
-credential provider settings and add `-e systemPicker true` to the instrumentation arguments
+Setup selects a custom provider, verifies rejection of an expired session and replaces it in Settings.
+Receive opens a cold issuance link. Create opens the production
+Credential Manager activity in a fresh process with a controlled framework request. The wallet must
+contain both credentials. To include the system picker, add `-e systemPicker true` to the instrumentation arguments
 on an emulator with compatible Google Play services. Run `journey none` separately on an
 empty test wallet. It must reject the requiring issuer, leave storage empty, then save an
-ordinary credential. Each phase skips the other two methods. Check the instrumentation
+ordinary credential. Each phase skips the other methods. Check the instrumentation
 result, including skips. Add `-e capture true` to save selected screens to the app's external
 files directory. Review images before sharing.
 

@@ -112,6 +112,8 @@ The Android and iOS Compose demos and native Swift demo offer **Wallet Provider*
 
 A provider must implement the [Wallet Units API](https://docs.walt.id/enterprise-stack/services/wallet-provider-service/wallet-units). The demos request combined wallet-instance and key attestations (`wia_ka`). The SDK also supports `wia` and `ka` individually. The provider assigns the unit ID on activation. Its client keeps the binding in memory. Opening another wallet handle can activate another unit, including through Android Credential Manager.
 
+Existing wallets without a saved choice retain their previous configuration, including any direct attester override. On new or reset demo wallets, the explicit choice supersedes those legacy overrides. Choosing **No Wallet Provider** keeps the dedicated test key routes available.
+
 An authorization server advertising client attestation can trigger a wallet-instance request. An issuer requiring proof-key attestation triggers the separate key route. The [exact ITB and EUDI test routes](../waltid-applications/waltid-wallet-demo-test-fixtures/key-attestation/README.md) take priority for that key. Missing required attestation or rejected authentication stops issuance. A key-only provider can still work with anonymous pre-authorized access if the issuer allows it.
 
 ### Fixed provider

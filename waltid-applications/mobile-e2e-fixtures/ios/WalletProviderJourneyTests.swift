@@ -72,7 +72,8 @@ final class WalletProviderJourneyTests: XCTestCase {
         capture("provider-settings")
         enter("fixture-session")
         ui.tapButton(identifier: "wallet.provider.saveSession", fallbackLabel: "Save session")
-        XCTAssertTrue(app.staticTexts["Session settings updated."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "Session settings updated.")).firstMatch.waitForExistence(timeout: 10))
 
         try coldOffer()
         XCTAssertTrue(app.buttons["issuance-done"].waitForExistence(timeout: 30))

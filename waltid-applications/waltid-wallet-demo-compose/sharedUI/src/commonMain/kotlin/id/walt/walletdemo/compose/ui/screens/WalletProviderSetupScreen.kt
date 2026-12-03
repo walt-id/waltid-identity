@@ -60,7 +60,7 @@ internal fun WalletProviderSetupScreen(
     var addingProvider by rememberSaveable { mutableStateOf(false) }
     var token by remember(choice) { mutableStateOf(if (choice == initial.choice) initial.bearerToken else "") }
     val preset = setup.preset
-    val available = choice !is WalletDemoProviderChoice.Preset || (choice as WalletDemoProviderChoice.Preset).id == preset?.id
+    val available = (choice as? WalletDemoProviderChoice.Preset)?.let { it.id == preset?.id } ?: true
     if (addingProvider) {
         SystemBackHandler(enabled = true) { addingProvider = false }
         CustomWalletProviderForm(initial, error, saving, ::confirm) { addingProvider = false }
@@ -127,9 +127,9 @@ private fun CustomWalletProviderForm(
     onBack: () -> Unit,
 ) {
     val previous = (initial.choice as? WalletDemoProviderChoice.Custom)?.provider
-    var name by rememberSaveable { mutableStateOf(previous?.displayName.orEmpty()) }
-    var origin by rememberSaveable { mutableStateOf(previous?.baseUrl.orEmpty()) }
-    var servicePath by rememberSaveable { mutableStateOf(previous?.servicePath.orEmpty()) }
+    var name by remember { mutableStateOf(previous?.displayName.orEmpty()) }
+    var origin by remember { mutableStateOf(previous?.baseUrl.orEmpty()) }
+    var servicePath by remember { mutableStateOf(previous?.servicePath.orEmpty()) }
     var token by remember { mutableStateOf("") }
     var validationError by remember { mutableStateOf<String?>(null) }
     WalletAccessScaffold(
@@ -141,10 +141,10 @@ private fun CustomWalletProviderForm(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("wallet.provider.name"),
                     label = { Text(stringResource(Res.string.wallet_provider_name)) }, singleLine = true)
-                OutlinedTextField(origin, { origin = it }, Modifier.fillMaxWidth().testTag("wallet.provider.origin"),
+                OutlinedTextField(origin, { origin = it; token = "" }, Modifier.fillMaxWidth().testTag("wallet.provider.origin"),
                     label = { Text(stringResource(Res.string.wallet_provider_origin)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                OutlinedTextField(servicePath, { servicePath = it }, Modifier.fillMaxWidth().testTag("wallet.provider.service"),
+                OutlinedTextField(servicePath, { servicePath = it; token = "" }, Modifier.fillMaxWidth().testTag("wallet.provider.service"),
                     label = { Text(stringResource(Res.string.wallet_provider_service)) },
                     placeholder = { Text("organization.tenant.service") }, singleLine = true)
                 WalletProviderSessionField(token, { token = it }, enabled = true)

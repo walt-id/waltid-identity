@@ -55,6 +55,11 @@ struct WalletProviderPicker: View {
 
     private var custom: DemoWalletProvider? { DemoWalletProvider(name: name, origin: origin, service: service) }
 
+    private var selection: DemoProviderChoice? {
+        if editing { return custom.map(DemoProviderChoice.custom) }
+        return draft.choice == .none || store.provider(for: draft.choice) != nil ? draft.choice : nil
+    }
+
     var body: some View {
         Form {
             if editing {
@@ -80,7 +85,7 @@ struct WalletProviderPicker: View {
                 Section {
                     option(.none, id: "wallet.provider.none")
                     if let preset = store.preset { option(.preset(preset.id), id: "wallet.provider.configured") }
-                    if case .custom = draft.choice { option(draft.choice, id: "wallet.provider.custom") }
+                    if let custom { option(.custom(custom), id: "wallet.provider.custom") }
                     Button("Add a Wallet Provider") {
                         if case .custom(let provider) = draft.choice {
                             name = provider.name
@@ -92,20 +97,21 @@ struct WalletProviderPicker: View {
                     }.accessibilityIdentifier("wallet.provider.add")
                 }
             }
-            if editing || draft.choice != .none { ProviderSessionField(token: $draft.token) }
+            if editing || selection?.id != nil { ProviderSessionField(token: $draft.token) }
             if failed { Text("Could not save the Wallet Provider. Check the settings and try again.").foregroundStyle(.red) }
             Button("Done") {
                 do {
-                    let choice = editing ? custom.map(DemoProviderChoice.custom) : draft.choice
-                    guard let choice else { return }
+                    guard let choice = selection else { return }
                     try confirm(ProviderDraft(choice: choice, token: draft.token))
                     dismiss()
                 } catch { failed = true }
             }
-            .disabled(!DemoWalletProvider.validSession(draft.token) || (editing ? custom == nil : draft.choice != .none && store.provider(for: draft.choice) == nil))
+            .disabled(selection == nil || !DemoWalletProvider.validSession(draft.token))
             .accessibilityIdentifier(editing ? "wallet.provider.saveCustom" : "wallet.provider.continue")
             if editing { Button("Back") { editing = false; draft.token = "" } }
         }
+        .onChange(of: origin) { _ in draft.token = "" }
+        .onChange(of: service) { _ in draft.token = "" }
         .navigationTitle(editing ? "Add a Wallet Provider" : "Choose a Wallet Provider")
         .navigationBarTitleDisplayMode(.inline)
     }
