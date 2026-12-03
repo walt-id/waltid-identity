@@ -152,7 +152,7 @@ class RedisCrlDistributionTest {
                 reader.refresh()
                 assertContentEquals(next, replica.client.get(path).body<ByteArray>())
             }
-            ca.writeCertificate(BigInteger.TWO)
+            ca.issueCertificate(BigInteger.TWO)
             instance(false) { restarted, recovered ->
                 assertContentEquals(next, restarted.client.get(path).body<ByteArray>())
                 redis.stop()

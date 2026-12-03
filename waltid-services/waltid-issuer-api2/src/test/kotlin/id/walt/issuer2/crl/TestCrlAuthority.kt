@@ -14,7 +14,6 @@ import org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import java.math.BigInteger
-import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.Date
@@ -28,7 +27,6 @@ internal class TestCrlAuthority(directory: Path, val start: Instant = Instant.pa
     @Volatile var now = start
     val clock = object : Clock { override fun now() = now }
     val source: Path = directory.resolve("test.crl")
-    private val anchor = directory.resolve("ca.pem")
     private val issuer = X500Name("CN=Distribution Test CA")
     private val key = MetadataCertificateFixture.generateKey()
     val redisRecordKey = "test.crl:" + MessageDigest.getInstance("SHA-256")
@@ -36,22 +34,25 @@ internal class TestCrlAuthority(directory: Path, val start: Instant = Instant.pa
     private val extensions = JcaX509ExtensionUtils()
     private fun signer() = JcaContentSignerBuilder("SHA256withECDSA").build(key.private)
 
+    private lateinit var certificatePem: String
+
     init {
-        writeCertificate(BigInteger.ONE)
+        issueCertificate(BigInteger.ONE)
     }
 
-    fun writeCertificate(serial: BigInteger) {
+    fun issueCertificate(serial: BigInteger) {
         val ca = JcaX509v3CertificateBuilder(issuer, serial, Date.from((start - 1.days).toJavaInstant()),
             Date.from((end + 1.days).toJavaInstant()), issuer, key.public)
             .addExtension(Extension.basicConstraints, true, BasicConstraints(0))
             .addExtension(Extension.keyUsage, true, KeyUsage(KeyUsage.keyCertSign or KeyUsage.cRLSign))
             .addExtension(Extension.subjectKeyIdentifier, false, extensions.createSubjectKeyIdentifier(key.public))
             .build(signer())
-        Files.writeString(anchor, MetadataCertificateFixture.pem("CERTIFICATE", ca.encoded))
+        certificatePem = MetadataCertificateFixture.pem("CERTIFICATE", ca.encoded)
     }
 
     fun config(withFile: Boolean, interval: Long = 30) = CrlDistributionConfig(
-        listOf(CrlDistributionPoint("test.crl", anchor.toString(), source.toString().takeIf { withFile })), interval,
+        listOf(CrlDistributionPoint("test.crl", trustedCaCertificatePem = certificatePem, sourceFile = source.toString().takeIf { withFile })),
+        interval,
     )
 
     fun crl(number: BigInteger, revoked: Boolean = false, thisUpdate: Instant = start, reason: Int = CRLReason.unspecified): ByteArray =

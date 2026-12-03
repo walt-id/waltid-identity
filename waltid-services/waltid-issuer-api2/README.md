@@ -666,23 +666,11 @@ distribution service can omit `crlDistribution` and put that service's URL in th
 document signer certificates.
 
 Standalone, Compose and Kubernetes use the CA PEM and signed CRL embedded in their service configs.
-For a deployment that renews its CRL from a mounted file, use the following configuration.
-
-```hocon
-crlDistribution {
-  refreshIntervalSeconds = 30
-  points = [{
-    name = "oss-issuer2-test-iaca.crl"
-    trustedCaCertificateFile = "config/trust/oss-issuer2-test-iaca.pem"
-    sourceFile = "config/crl/oss-issuer2-test-iaca.crl"
-  }]
-}
-```
-
-Paths are relative to the issuer's working directory. To embed the public CA certificate,
-set `trustedCaCertificatePem` to a multiline PEM string. To embed the signed CRL,
-set `sourceDerBase64` to its DER bytes encoded as a single standard Base64 string.
-Choose one certificate input and one CRL source per publisher. Redis readers omit both CRL sources.
+Each point requires the public CA certificate as a multiline PEM string in `trustedCaCertificatePem`.
+The [standalone service configuration](config/issuer-service.conf) embeds the signed DER bytes in `sourceDerBase64`.
+For live renewal, replace that field with `sourceFile = "config/crl/oss-issuer2-test-iaca.crl"`
+and mount the signed CRL at that path relative to the issuer's working directory.
+Redis readers omit both CRL sources.
 
 Every instance verifies the CA signature, issuer, CRL number and validity at startup
 and every 30 seconds by default.

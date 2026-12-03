@@ -178,17 +178,7 @@ class Issuer2MsoDataWalletFlowTest {
             MsoData(validFrom = fixedEnd, validUntil = fixedEnd) to "must be after validFrom",
             MsoData(validUntil = (now - 1.seconds).toString()) to "must be after the issuance time",
         )) {
-            val response = client.post("/issuer2/credential-offers") {
-                contentType(ContentType.Application.Json)
-                setBody(CredentialOfferCreateRequest(
-                    profileId = scenario.profileId,
-                    authMethod = AuthenticationMethod.PRE_AUTHORIZED,
-                    runtimeOverrides = CredentialOfferRuntimeOverrides(msoData = msoData),
-                ))
-            }
-            val body = response.bodyAsText()
-            assertEquals(HttpStatusCode.BadRequest, response.status, body)
-            assertTrue(body.contains(expectedMessage), body)
+            client.assertOfferRejected(scenario.profileId, CredentialOfferRuntimeOverrides(msoData = msoData), expectedMessage)
         }
         assertTrue(client.listSessions().isEmpty())
     }
@@ -209,17 +199,7 @@ class Issuer2MsoDataWalletFlowTest {
             listOf(sample) to "contains an invalid certificate",
             (chain + sample) to "contains an invalid certificate",
         )) {
-            val response = client.post("/issuer2/credential-offers") {
-                contentType(ContentType.Application.Json)
-                setBody(CredentialOfferCreateRequest(
-                    profileId = scenario.profileId,
-                    authMethod = AuthenticationMethod.PRE_AUTHORIZED,
-                    runtimeOverrides = CredentialOfferRuntimeOverrides(x5Chain = override),
-                ))
-            }
-            val body = response.bodyAsText()
-            assertEquals(HttpStatusCode.BadRequest, response.status, body)
-            assertTrue(message in body)
+            val body = client.assertOfferRejected(scenario.profileId, CredentialOfferRuntimeOverrides(x5Chain = override), message)
             assertFalse(sample in body)
         }
         assertTrue(client.listSessions().isEmpty())
@@ -482,23 +462,15 @@ class Issuer2MsoDataWalletFlowTest {
             config.copy(profiles = config.profiles + (id to updatedProfile))
         })
         val client = apiClient()
-        val response = client.post("/issuer2/credential-offers") {
-            contentType(ContentType.Application.Json)
-            setBody(
-                CredentialOfferCreateRequest(
-                    profileId = Issuer2CredentialScenarios.ISO_MDL_PROFILE_ID,
-                    authMethod = AuthenticationMethod.PRE_AUTHORIZED,
-                    runtimeOverrides = CredentialOfferRuntimeOverrides(
-                        credentialData = buildJsonObject {
-                            putJsonObject(ISO_MDL_NAMESPACE) { put("age_in_years", 38) }
-                        },
-                    ),
-                ),
-            )
-        }
-        val body = response.bodyAsText()
-        assertEquals(HttpStatusCode.BadRequest, response.status, body)
-        assertTrue(body.contains("credentialData.$ISO_MDL_NAMESPACE.age_in_years must be 39"), body)
+        client.assertOfferRejected(
+            profileId = Issuer2CredentialScenarios.ISO_MDL_PROFILE_ID,
+            overrides = CredentialOfferRuntimeOverrides(
+                credentialData = buildJsonObject {
+                    putJsonObject(ISO_MDL_NAMESPACE) { put("age_in_years", 38) }
+                },
+            ),
+            expectedMessage = "credentialData.$ISO_MDL_NAMESPACE.age_in_years must be 39",
+        )
         assertTrue(client.listSessions().isEmpty())
     }
 
@@ -690,24 +662,16 @@ class Issuer2MsoDataWalletFlowTest {
     fun offerRejectsMsoValidityFieldsInMapping() = testApplication {
         installIssuer2WithConfigFiles()
         val client = apiClient()
-        val response = client.post("/issuer2/credential-offers") {
-            contentType(ContentType.Application.Json)
-            setBody(
-                CredentialOfferCreateRequest(
-                    profileId = Issuer2CredentialScenarios.isoMdl.profileId,
-                    authMethod = AuthenticationMethod.PRE_AUTHORIZED,
-                    runtimeOverrides = CredentialOfferRuntimeOverrides(
-                        mapping = buildJsonObject {
-                            put("validFrom", JsonPrimitive("<timestamp-before:30d>"))
-                            put("validUntil", JsonPrimitive("<timestamp-in:10d>"))
-                        },
-                    ),
-                ),
-            )
-        }
-        val body = response.bodyAsText()
-        assertEquals(HttpStatusCode.BadRequest, response.status, body)
-        assertTrue(body.contains("msoData.validFrom"), body)
+        client.assertOfferRejected(
+            profileId = Issuer2CredentialScenarios.isoMdl.profileId,
+            overrides = CredentialOfferRuntimeOverrides(
+                mapping = buildJsonObject {
+                    put("validFrom", JsonPrimitive("<timestamp-before:30d>"))
+                    put("validUntil", JsonPrimitive("<timestamp-in:10d>"))
+                },
+            ),
+            expectedMessage = "msoData.validFrom",
+        )
         assertTrue(client.listSessions().isEmpty())
     }
 
@@ -799,25 +763,19 @@ class Issuer2MsoDataWalletFlowTest {
             putJsonObject(ISO_MDL_NAMESPACE) { put("age_birth_year", 1990) }
         }
         for (mapping in listOf(null, mappedBirthYear)) {
-            val conflictingYear = client.post("/issuer2/credential-offers") {
-                contentType(ContentType.Application.Json)
-                setBody(CredentialOfferCreateRequest(
-                    profileId = id,
-                    authMethod = AuthenticationMethod.PRE_AUTHORIZED,
-                    runtimeOverrides = CredentialOfferRuntimeOverrides(
-                        credentialData = buildJsonObject {
-                            putJsonObject(ISO_MDL_NAMESPACE) {
-                                put("birth_date", "1990-08-26")
-                                put("age_birth_year", 1988)
-                            }
-                        },
-                        mapping = mapping,
-                    ),
-                ))
-            }
-            val error = conflictingYear.bodyAsText()
-            assertEquals(HttpStatusCode.BadRequest, conflictingYear.status, error)
-            assertTrue(error.contains("credentialData.$ISO_MDL_NAMESPACE.age_birth_year must be 1990"), error)
+            client.assertOfferRejected(
+                profileId = id,
+                overrides = CredentialOfferRuntimeOverrides(
+                    credentialData = buildJsonObject {
+                        putJsonObject(ISO_MDL_NAMESPACE) {
+                            put("birth_date", "1990-08-26")
+                            put("age_birth_year", 1988)
+                        }
+                    },
+                    mapping = mapping,
+                ),
+                expectedMessage = "credentialData.$ISO_MDL_NAMESPACE.age_birth_year must be 1990",
+            )
             assertTrue(client.listSessions().isEmpty())
             assertEquals(0, savedCodes)
         }
@@ -1176,6 +1134,25 @@ class Issuer2MsoDataWalletFlowTest {
     ): JsonObject {
         installIssuer2WithConfigFiles(configureProfilesConfig = configureProfiles)
         return apiClient().issueMdocCredential(runtimeOverrides)
+    }
+
+    private suspend fun HttpClient.assertOfferRejected(
+        profileId: String,
+        overrides: CredentialOfferRuntimeOverrides,
+        expectedMessage: String,
+    ): String {
+        val response = post("/issuer2/credential-offers") {
+            contentType(ContentType.Application.Json)
+            setBody(CredentialOfferCreateRequest(
+                profileId = profileId,
+                authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                runtimeOverrides = overrides,
+            ))
+        }
+        val body = response.bodyAsText()
+        assertEquals(HttpStatusCode.BadRequest, response.status, body)
+        assertTrue(expectedMessage in body, body)
+        return body
     }
 
     private suspend fun HttpClient.issueMdocCredential(

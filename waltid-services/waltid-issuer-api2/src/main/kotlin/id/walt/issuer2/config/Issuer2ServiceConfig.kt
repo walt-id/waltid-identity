@@ -40,28 +40,6 @@ data class Issuer2ServiceConfig(
     /** Public distribution points for complete, CA-signed certificate revocation lists. */
     val crlDistribution: CrlDistributionConfig? = null,
 ) : WaltConfig() {
-    /** Retains the full JVM constructors from before CRL distribution and configurable code lifetimes. */
-    @JvmOverloads
-    constructor(
-        baseUrl: String,
-        ciTokenKey: String,
-        credentialEncryptionKey: String?,
-        enforcePushedAuthorizationRequests: Boolean,
-        clientAuthenticationConfig: ClientAuthenticationConfig?,
-        ciTokenStoredKey: String?,
-        batchCredentialIssuance: BatchCredentialIssuance?,
-        keyAttestationConfig: KeyAttestationConfig?,
-        signedMetadata: SignedMetadataConfig?,
-        deferredIssuance: id.walt.openid4vci.deferred.DeferredIssuanceConfig,
-        requirePkce: Boolean,
-        attestationTrustResolver: TrustDecisionResolverConfig?,
-        authorizationCodeLifetimeSeconds: Long = AuthorizationCodeConfig.DEFAULT_LIFETIME_SECONDS,
-    ) : this(
-        baseUrl, ciTokenKey, credentialEncryptionKey, enforcePushedAuthorizationRequests, clientAuthenticationConfig,
-        ciTokenStoredKey, batchCredentialIssuance, keyAttestationConfig, signedMetadata, deferredIssuance,
-        requirePkce, attestationTrustResolver, authorizationCodeLifetimeSeconds, crlDistribution = null,
-    )
-
     /** Preserves the full JVM constructor from before metadata signing configuration. */
     constructor(
         baseUrl: String,

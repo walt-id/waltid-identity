@@ -63,10 +63,7 @@ internal class CrlDistributionService(
     }
 
     private class Point(val config: CrlDistributionPoint) {
-        val issuer by lazy {
-            val pem = config.trustedCaCertificatePem ?: Files.readString(Path.of(requireNotNull(config.trustedCaCertificateFile)))
-            X509CertificateUtil.parseCertificatePem(pem)
-        }
+        val issuer by lazy { X509CertificateUtil.parseCertificatePem(config.trustedCaCertificatePem) }
 
         fun sourceBytes(): ByteArray? {
             val maxBytes = CertificateRevocationListVerifier.MAX_DER_BYTES

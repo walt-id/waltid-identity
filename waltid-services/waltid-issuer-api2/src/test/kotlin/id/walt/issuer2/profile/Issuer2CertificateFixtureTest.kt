@@ -162,7 +162,7 @@ class Issuer2CertificateFixtureTest {
         System.setProperty("config.file.${config.id}", serviceModule.resolve("config/issuer-service.conf").toString())
         val service = ConfigManager.loadConfig(config, emptyArray()).getOrThrow() as Issuer2ServiceConfig
         val point = assertNotNull(service.crlDistribution).points.single { it.name == "oss-issuer2-test-iaca.crl" }
-        val root = readCertificate(assertNotNull(point.trustedCaCertificatePem))
+        val root = readCertificate(point.trustedCaCertificatePem)
         assertEquals(root, readCertificate(Files.readString(serviceModule.resolve("config/trust/oss-issuer2-test-iaca.pem"))))
         val sdJwtRoot = readCertificate(Files.readString(repoRoot.resolve(
             "waltid-services/waltid-openid4vp-conformance-runners/src/test/resources/certs/issuer2-haip-root-ca.pem",
@@ -176,7 +176,7 @@ class Issuer2CertificateFixtureTest {
         System.setProperty("config.file.${config.id}", composeConfig.toString())
         val composeService = ConfigManager.loadConfig(config, arrayOf("--baseUrl=http://localhost:7005")).getOrThrow() as Issuer2ServiceConfig
         val composePoint = assertNotNull(composeService.crlDistribution).points.single { it.name == point.name }
-        assertEquals(root, readCertificate(assertNotNull(composePoint.trustedCaCertificatePem)))
+        assertEquals(root, readCertificate(composePoint.trustedCaCertificatePem))
         assertContentEquals(crl.encoded, Base64.getDecoder().decode(assertNotNull(composePoint.sourceDerBase64)))
         crl.verify(root.publicKey)
         assertEquals(root.subjectX500Principal, crl.issuerX500Principal)
