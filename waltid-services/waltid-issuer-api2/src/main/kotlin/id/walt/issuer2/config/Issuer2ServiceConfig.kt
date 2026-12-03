@@ -1,5 +1,6 @@
 package id.walt.issuer2.config
 
+import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.metadata.issuer.signing.SignedMetadataConfig
 
 import id.walt.openid4vci.proofs.attestation.KeyAttestationConfig
@@ -32,6 +33,7 @@ data class Issuer2ServiceConfig(
     val requirePkce: Boolean = false,
     /** Required when client or key attestation uses the `x509-trust-registry` verification method. */
     val attestationTrustResolver: TrustDecisionResolverConfig? = null,
+    val authorizationCodeLifetimeSeconds: Long = AuthorizationCodeConfig.DEFAULT_LIFETIME_SECONDS,
 ) : WaltConfig() {
     /** Preserves the full JVM constructor from before metadata signing configuration. */
     constructor(
@@ -66,6 +68,7 @@ data class Issuer2ServiceConfig(
     )
 
     init {
+        AuthorizationCodeConfig.requireValidLifetime(authorizationCodeLifetimeSeconds)
         credentialEncryptionKey?.let(CredentialEncryptionKeyConfig::validate)
     }
 
