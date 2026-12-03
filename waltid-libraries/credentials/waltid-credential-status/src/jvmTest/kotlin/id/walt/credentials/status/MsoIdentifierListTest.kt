@@ -77,6 +77,9 @@ class MsoIdentifierListTest {
         val identifier = CredentialStatusEntry.Mso("reference", Check.NotChecked, StatusProtocol.ISO_MSO_IDENTIFIER_LIST)
         val bits = CredentialStatusEntry.Mso("reference", Check.NotChecked)
         assertFalse(identifier.matches(bits))
+        assertFalse(identifier == bits)
+        assertEquals(2, setOf(identifier, bits).size)
+        assertEquals(identifier, Json.decodeFromString<CredentialStatusEntry>(Json.encodeToString<CredentialStatusEntry>(identifier)))
         assertFails { Json.decodeFromString<CredentialStatusEntry>(
             """{"type":"mso","referenceId":"reference","protocol":"TOKEN_STATUS_LIST","check":{"type":"not_checked"}}"""
         ) }
@@ -117,7 +120,7 @@ class MsoIdentifierListTest {
                     assertEquals(StatusMeaning.REVOKED, restored.entries.single().meaning)
                     assertEquals(StatusProtocol.ISO_MSO_IDENTIFIER_LIST, restored.entries.single().protocol)
                     assertEquals(StatusMeaning.REVOKED, restored.entries.single().historical(issuer.at).meaning)
-                    body = issuer.identifierList(uri, listOf(byteArrayOf(3)))
+                    body = issuer.identifierList(uri, listOf(byteArrayOf(3), byteArrayOf(4), byteArrayOf(5)))
                     assertEquals(StatusMeaning.CLEAR, resolver.resolve(credential, force = true).metadata.entries.single().meaning)
                     assertTrue(validator.validate(reference, IETFStatusPolicyAttribute(value = 0u), credential).isSuccess)
 

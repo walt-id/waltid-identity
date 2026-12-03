@@ -61,8 +61,6 @@ class MsoIdentifierListValidator(
             ?: fail(CheckFailure.Reason.INVALID_LIST)
         if ((protected[CborInteger(16)] as? CborString)?.value?.lowercase() != "application/identifierlist+cwt")
             fail(CheckFailure.Reason.UNSUPPORTED_PROOF)
-        if ((protected[CborInteger(1)] as? CborInteger)?.longOrNull !in setOf(-7L, -35L, -36L, -8L))
-            fail(CheckFailure.Reason.UNSUPPORTED_PROOF)
         val evaluatedAt = at ?: Clock.System.now()
         val verified = authenticateStatusList(signatureVerifier, content, credential, entry, signerAuthorizer, evaluatedAt, profile)
         val payload = verified.payload as? ByteArray ?: fail(CheckFailure.Reason.INVALID_LIST)
@@ -78,7 +76,8 @@ class MsoIdentifierListValidator(
             if (identifier !is CborByteString || info !is CborMap || info.keys.any { it !is CborString && it !is CborInteger })
                 fail(CheckFailure.Reason.INVALID_LIST)
         }
-        val listed = identifiers.keys.any { (it as CborByteString).toByteArray().contentEquals(entry.identifier.toByteArray()) }
+        val identifier = entry.identifier.toByteArray()
+        val listed = identifiers.keys.any { (it as CborByteString).toByteArray().contentEquals(identifier) }
         EvaluatedCredentialStatus(if (listed) 1u else 0u, certificateDeadline(verified.signer.certificateChain, evaluatedAt))
     }
 }
