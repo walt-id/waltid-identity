@@ -35,6 +35,8 @@ object OpenId4VciRoutesDocs {
     fun credentialIssuerMetadata(): RouteConfig.() -> Unit = {
         tags = listOf(OPENID4VCI_TAG)
         summary = "Get Credential Issuer metadata"
+        description = "Set issuerRegistrationCertificate in credential-issuer-metadata.conf to publish the registrar-issued " +
+                "JWT in a top-level issuer_info entry with format registration_cert in both JSON and signed metadata."
         request {
             headerParameter<String>("Accept") {
                 required = false
