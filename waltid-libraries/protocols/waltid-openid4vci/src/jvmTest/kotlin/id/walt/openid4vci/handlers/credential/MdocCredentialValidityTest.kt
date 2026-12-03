@@ -115,13 +115,35 @@ class MdocCredentialValidityTest {
     }
 
     @Test
-    fun `default validUntil uses the injected clock when rounding is disabled`() = runTest {
+    fun `rounded batches cap default expiry at the signer expiry`() = runTest {
+        val fixture = fixture(notAfter = "2027-11-25T18:32:16Z")
+        val validity = fixture.issue("2026-12-02T03:14:15Z", credentialCount = 2)
+
+        assertEquals(fixture.certificate.data.validity.notAfter, validity.validUntil)
+    }
+
+    @Test
+    fun `unrounded default validUntil uses the injected clock and respects signer expiry`() = runTest {
+        val fixture = fixture(notAfter = "2028-01-01T10:32:16Z")
         val frozen = Instant.parse("2026-09-08T19:18:10Z")
-        val validity = fixture().issueCredential(
+        val validity = fixture.issueCredential(
             now = frozen.toString(),
             roundValidityToTwelveHours = false,
         ).decodeMobileSecurityObject().validityInfo
         assertEquals(frozen.plus(365.days), validity.validUntil)
+
+        val nearExpiry = fixture.issueCredential(
+            now = "2027-12-01T10:15:00Z",
+            roundValidityToTwelveHours = false,
+        ).decodeMobileSecurityObject().validityInfo
+        assertEquals(fixture.certificate.data.validity.notAfter, nearExpiry.validUntil)
+    }
+
+    @Test
+    fun `rounded issuance remains valid during the final half-day window`() = runTest {
+        val fixture = fixture(notAfter = "2027-12-01T05:30:00Z")
+        val validity = fixture.issue("2027-12-01T00:00:00Z")
+        assertEquals(fixture.certificate.data.validity.notAfter, validity.validUntil)
     }
 
     @Test

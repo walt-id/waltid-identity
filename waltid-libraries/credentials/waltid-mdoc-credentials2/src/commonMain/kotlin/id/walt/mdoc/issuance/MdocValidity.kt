@@ -26,7 +26,7 @@ data class MdocValidityPolicy(
         )
     }
 
-    /** Establishes the recorded signing time and fallback validity from the actual issuance time. */
+    /** Establishes the recorded signing time and certificate-bounded fallback validity. */
     fun signingValidity(issuedAt: Instant, certificateValidity: X509Certificate.Validity): ValidityInfo {
         if (issuedAt < certificateValidity.notBefore) {
             throw MdocValidityWindowException("Document signer certificate is not yet valid at issuance")

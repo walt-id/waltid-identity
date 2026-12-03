@@ -845,6 +845,7 @@ The bundled `eudiPidMdoc` profile uses the demo document signer, as it does in D
 When configuring your own PID mdoc issuer, supply the matching key and ISO document-signer chain
 trusted by your relying parties in the profile's `issuerKey` and `x5Chain`.
 Omit `issuerDid` for these certificate-based profiles.
+The default MSO expiry is capped at the document signer certificate's exact `notAfter`.
 
 The following shipped EUDI-related catalog entries include commented attestation examples:
 
