@@ -81,10 +81,9 @@ class ProviderPushedAuthorizationFlowTest {
         config.pushedAuthorizationEndpointHandlers.append(object : PushedAuthorizationEndpointHandler {
             override suspend fun handlePushedAuthorizationEndpointRequest(
                 authorizationRequest: AuthorizationRequest,
-                clientAuthentication: Map<String, String>,
             ): PushedAuthorizationResponseResult {
                 pushed += assertIs<CustomAuthorizationRequest>(authorizationRequest.originalRequest())
-                return parHandler.handlePushedAuthorizationEndpointRequest(authorizationRequest, clientAuthentication)
+                return parHandler.handlePushedAuthorizationEndpointRequest(authorizationRequest)
             }
         })
         config.tokenEndpointHandlers.appendForGrant(
@@ -245,6 +244,10 @@ class ProviderPushedAuthorizationFlowTest {
         val storage = InMemoryPARRepository()
         val repository = object : PARRepository {
             override suspend fun save(record: PARRecord) {
+                assertEquals(mapOf(
+                    "client_id" to "auth-param-client",
+                    "client_authentication_method" to ClientAuthenticationMethods.CLIENT_SECRET_POST,
+                ), record.clientMetadata)
                 val encoded = Json.encodeToString(record as DefaultPARRecord)
                 storage.save(Json.decodeFromString<DefaultPARRecord>(encoded))
             }
@@ -585,7 +588,8 @@ class ProviderPushedAuthorizationFlowTest {
 
     @Test
     fun `provider ignores client authentication parameters when PAR client authentication is disabled`() = runTest {
-        val provider = buildParProvider()
+        val repository = InMemoryPARRepository()
+        val provider = buildParProvider(repository)
 
         val result = assertIs<AuthorizationRequestResult.Success>(
             provider.createPushedAuthorizationRequest(
@@ -597,6 +601,9 @@ class ProviderPushedAuthorizationFlowTest {
         )
 
         assertEquals(null, result.request.authenticatedClient)
+        val pushed = assertIs<PushedAuthorizationResponseResult.Success>(provider.createPushedAuthorizationResponse(result.request))
+        val id = assertNotNull(PushedAuthorizationResponse.extractRequestId(pushed.response.requestUri))
+        assertTrue(assertNotNull(repository.consume(id, Clock.System.now())).clientMetadata.isEmpty())
     }
 
     @Test

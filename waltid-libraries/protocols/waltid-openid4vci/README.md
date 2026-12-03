@@ -176,7 +176,9 @@ files still use Booleans. The default reference lifetime is 90 seconds and the p
 the request. Custom `OAuth2Provider` implementations must update their override to accept
 `parEndpointUri: String?`. Callers can omit the headers and URI for proof-free requests.
 When verifying a DPoP proof, use the trusted public PAR endpoint URI as the expected target.
-`createPushedAuthorizationResponse()` stores the typed request and returns a `request_uri`.
+`createPushedAuthorizationResponse(validatedRequest)` stores the request and returns a `request_uri`.
+Custom PAR handlers receive the validated request and read the verified client identity from
+`authorizationRequest.authenticatedClient`. This is null when the client was unauthenticated.
 `createAuthorizationRequest()` enforces PAR policy, checks client binding, consumes the
 reference, and revalidates the stored parameters. Extra browser authorization parameters
 are ignored.

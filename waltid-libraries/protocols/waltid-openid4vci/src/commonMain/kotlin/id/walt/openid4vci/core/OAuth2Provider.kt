@@ -87,7 +87,6 @@ interface OAuth2Provider {
 
     suspend fun createPushedAuthorizationResponse(
         authorizationRequest: AuthorizationRequest,
-        clientAuthentication: Map<String, String> = emptyMap(),
     ): PushedAuthorizationResponseResult
 
     fun writePushedAuthorizationError(error: OAuthError): PushedAuthorizationResponseHttp

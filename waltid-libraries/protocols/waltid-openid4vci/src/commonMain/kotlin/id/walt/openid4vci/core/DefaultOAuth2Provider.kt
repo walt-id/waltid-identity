@@ -345,7 +345,6 @@ class DefaultOAuth2Provider(
 
     override suspend fun createPushedAuthorizationResponse(
         authorizationRequest: AuthorizationRequest,
-        clientAuthentication: Map<String, String>,
     ): PushedAuthorizationResponseResult {
         validatePkce(authorizationRequest)?.let { return PushedAuthorizationResponseResult.Failure(it) }
         if (authorizationRequest.dpopBinding == null) {
@@ -365,14 +364,7 @@ class DefaultOAuth2Provider(
         val failures = mutableListOf<PushedAuthorizationResponseResult.Failure>()
 
         for (handler in config.pushedAuthorizationEndpointHandlers) {
-            when (
-                val result = handler.handlePushedAuthorizationEndpointRequest(
-                    authorizationRequest = authorizationRequest,
-                    clientAuthentication = clientAuthentication.ifEmpty {
-                        authorizationRequest.authenticatedClient?.toMetadataMap().orEmpty()
-                    },
-                )
-            ) {
+            when (val result = handler.handlePushedAuthorizationEndpointRequest(authorizationRequest)) {
                 is PushedAuthorizationResponseResult.Success -> return result
                 is PushedAuthorizationResponseResult.Failure -> failures += result
             }
@@ -1511,12 +1503,6 @@ class DefaultOAuth2Provider(
             ClientIdParameterResolution.Success(this)
         }
     }
-
-    private fun AuthenticatedClient.toMetadataMap(): Map<String, String> =
-        mapOf(
-            "client_id" to id,
-            "client_authentication_method" to authenticationMethod,
-        )
 
     private sealed class AuthorizationParameterResolution {
         data class Direct(val parameters: Map<String, List<String>>) : AuthorizationParameterResolution()
