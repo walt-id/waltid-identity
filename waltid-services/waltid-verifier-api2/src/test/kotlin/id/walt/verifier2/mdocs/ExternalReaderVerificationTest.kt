@@ -219,25 +219,27 @@ class ExternalReaderVerificationTest {
                 val identifier = byteArrayOf(1, 2, 3)
                 val status = Status(identifierList = Status.IdentifierListInfo(identifier,
                     UniformResourceIdentifier(list.uri), issuer.ca.encodedDer.toByteArray()))
-                val request = fixture(status = status).copy(core = GeneralFlowConfig(policies =
-                    Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(
-                        CredentialSignaturePolicy(), StatusPolicy(IETFStatusPolicyAttribute(value = 0u)),
-                    )))))
-                val http = createClient { install(ClientContentNegotiation) { json() } }
-                for (revoked in listOf(false, true)) {
-                    list.body = issuer.identifierList(list.uri, if (revoked) listOf(identifier) else emptyList())
-                    val response = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(request) }
-                    assertEquals(HttpStatusCode.OK, response.status)
-                    val session = response.body<Verification2Session>()
-                    assertEquals(if (revoked) VerificationSessionStatus.FAILED else VerificationSessionStatus.SUCCESSFUL,
-                        session.status, session.failure.toString())
-                    assertNotNull(session.presentedCredentials)
-                    val results = assertNotNull(session.policyResults).vcPolicies
-                    assertTrue(results.single { it.policy is CredentialSignaturePolicy }.success)
-                    assertEquals(!revoked, results.single { it.policy is StatusPolicy }.success)
-                    assertEquals(session.status, http.get("/verification-session/${session.id}/info").body<Verification2Session>().status)
+                val explicitPolicies = Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(
+                    CredentialSignaturePolicy(), StatusPolicy(IETFStatusPolicyAttribute(value = 0u)),
+                )))
+                for (policies in listOf(explicitPolicies, Verification2Session.DefinedVerificationPolicies())) {
+                    val request = fixture(status = status).copy(core = GeneralFlowConfig(policies = policies))
+                    val http = createClient { install(ClientContentNegotiation) { json() } }
+                    for (revoked in listOf(false, true)) {
+                        list.body = issuer.identifierList(list.uri, if (revoked) listOf(identifier) else emptyList())
+                        val response = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(request) }
+                        assertEquals(HttpStatusCode.OK, response.status)
+                        val session = response.body<Verification2Session>()
+                        assertEquals(if (revoked) VerificationSessionStatus.FAILED else VerificationSessionStatus.SUCCESSFUL,
+                            session.status, session.failure.toString())
+                        assertNotNull(session.presentedCredentials)
+                        val results = assertNotNull(session.policyResults).vcPolicies
+                        assertTrue(results.single { it.policy is CredentialSignaturePolicy }.success)
+                        assertEquals(!revoked, results.single { it.policy is StatusPolicy }.success)
+                        assertEquals(session.status, http.get("/verification-session/${session.id}/info").body<Verification2Session>().status)
+                    }
                 }
-                assertEquals(2, list.requests.get())
+                assertEquals(4, list.requests.get())
             }
         } finally {
             if (explicit) PrivateNetworkGuardSettings.allowLoopback = previous
