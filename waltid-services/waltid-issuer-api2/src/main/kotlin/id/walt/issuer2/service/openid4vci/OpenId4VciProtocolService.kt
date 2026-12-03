@@ -545,12 +545,13 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             return oauth2Provider.writeAuthorizationError(authorizationRequest, authorizationError)
         }
 
+        if (!sessionService.consumeExternalAuthorizationState(session)) {
+            return oauth2Provider.writeAuthorizationError(
+                OAuthError(OAuthErrorCodes.INVALID_REQUEST, "External authorization session changed"),
+            )
+        }
+
         if (accessDenied) {
-            if (!sessionService.consumeExternalAuthorizationState(session)) {
-                return oauth2Provider.writeAuthorizationError(
-                    OAuthError(OAuthErrorCodes.INVALID_REQUEST, "External authorization session changed"),
-                )
-            }
             val authorizationError = OAuthError(OAuthErrorCodes.ACCESS_DENIED)
             notificationService.notify(
                 requestId = requestId,
@@ -634,6 +635,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
 
         return createAuthorizationResponse(
             issuanceSession = updatedSession,
+            pendingExternalSession = session,
             authorizationRequest = authorizationRequest,
             claims = idTokenClaims,
             requestId = requestId,
@@ -1817,6 +1819,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
 
     private suspend fun createAuthorizationResponse(
         issuanceSession: IssuanceSession,
+        pendingExternalSession: IssuanceSession,
         authorizationRequest: AuthorizationRequest,
         claims: JsonObject?,
         requestId: String,
@@ -1824,35 +1827,27 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         val requestWithIssuer = authorizationRequest.withIssuer(metadataService.issuerBaseUrl())
         val oauthSession = DefaultSession(subject = issuanceSession.sessionId)
 
-        val authorizationResponse = try {
-            when (val result = oauth2Provider.createAuthorizationResponse(requestWithIssuer, oauthSession)) {
-                is AuthorizationResponseResult.Success -> result.response
-                is AuthorizationResponseResult.Failure -> {
-                    notificationService.notify(
-                        requestId = requestId,
-                        session = issuanceSession,
-                        event = IssuanceSessionEvent.AUTHORIZATION_REQUEST_FAILED,
-                        error = result.error.error,
-                        errorDescription = result.error.description,
-                    )
-                    return oauth2Provider.writeAuthorizationError(
-                        requestWithIssuer,
-                        result.error,
-                    )
-                }
-            }
+        val authorizationResult = try {
+            oauth2Provider.createAuthorizationResponse(requestWithIssuer, oauthSession)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val authorizationError = e.toAuthorizationError()
-            notificationService.notify(
-                requestId = requestId,
-                session = issuanceSession,
-                event = IssuanceSessionEvent.AUTHORIZATION_REQUEST_FAILED,
-                error = authorizationError.error,
-                errorDescription = authorizationError.description,
-            )
-            return oauth2Provider.writeAuthorizationError(requestWithIssuer, authorizationError)
+            AuthorizationResponseResult.Failure(e.toAuthorizationError())
+        }
+
+        val authorizationResponse = when (authorizationResult) {
+            is AuthorizationResponseResult.Success -> authorizationResult.response
+            is AuthorizationResponseResult.Failure -> {
+                sessionService.restoreExternalAuthorizationState(pendingExternalSession)
+                notificationService.notify(
+                    requestId = requestId,
+                    session = issuanceSession,
+                    event = IssuanceSessionEvent.AUTHORIZATION_REQUEST_FAILED,
+                    error = authorizationResult.error.error,
+                    errorDescription = authorizationResult.error.description,
+                )
+                return oauth2Provider.writeAuthorizationError(requestWithIssuer, authorizationResult.error)
+            }
         }
 
         val updatedSession = issuanceSession.copy(

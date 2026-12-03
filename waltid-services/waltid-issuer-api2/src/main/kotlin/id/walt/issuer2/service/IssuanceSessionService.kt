@@ -256,6 +256,10 @@ class IssuanceSessionService(
     internal suspend fun consumeExternalAuthorizationState(session: IssuanceSession): Boolean =
         repository.compareAndSet(session, session.copy(externalAuthorizationState = null))
 
+    internal suspend fun restoreExternalAuthorizationState(session: IssuanceSession) {
+        repository.compareAndSet(session.copy(externalAuthorizationState = null), session)
+    }
+
     suspend fun updateStatus(
         sessionId: String,
         status: IssuanceSessionStatus,
