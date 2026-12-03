@@ -30,6 +30,7 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.time.Duration
 import java.time.Instant
 import java.util.Base64
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -161,13 +162,19 @@ class Issuer2CertificateFixtureTest {
         System.setProperty("config.file.${config.id}", serviceModule.resolve("config/issuer-service.conf").toString())
         val service = ConfigManager.loadConfig(config, emptyArray()).getOrThrow() as Issuer2ServiceConfig
         val point = assertNotNull(service.crlDistribution).points.single { it.name == "oss-issuer2-test-iaca.crl" }
-        val root = readCertificate(Files.readString(serviceModule.resolve(point.trustedCaCertificateFile)))
+        val root = readCertificate(Files.readString(serviceModule.resolve(assertNotNull(point.trustedCaCertificateFile))))
         val sdJwtRoot = readCertificate(Files.readString(repoRoot.resolve(
             "waltid-services/waltid-openid4vp-conformance-runners/src/test/resources/certs/issuer2-haip-root-ca.pem",
         )))
         val crl = Files.newInputStream(serviceModule.resolve(assertNotNull(point.sourceFile))).use {
             CertificateFactory.getInstance("X.509").generateCRL(it) as X509CRL
         }
+        val composeConfig = repoRoot.resolve("docker-compose/issuer-api2/config/issuer-service.conf")
+        System.setProperty("config.file.${config.id}", composeConfig.toString())
+        val composeService = ConfigManager.loadConfig(config, arrayOf("--baseUrl=http://localhost:7005")).getOrThrow() as Issuer2ServiceConfig
+        val composePoint = assertNotNull(composeService.crlDistribution).points.single { it.name == point.name }
+        assertEquals(root, readCertificate(assertNotNull(composePoint.trustedCaCertificatePem)))
+        assertContentEquals(crl.encoded, Base64.getDecoder().decode(assertNotNull(composePoint.sourceDerBase64)))
         crl.verify(root.publicKey)
         assertEquals(root.subjectX500Principal, crl.issuerX500Principal)
         assertEquals(

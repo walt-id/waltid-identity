@@ -684,8 +684,13 @@ crlDistribution {
 }
 ```
 
-Paths are relative to the issuer's working directory. Every instance verifies the CA
-signature, issuer, CRL number and validity at startup and every 30 seconds by default.
+Paths are relative to the issuer's working directory. To embed the public CA certificate,
+set `trustedCaCertificatePem` to a multiline PEM string. To embed the signed CRL,
+set `sourceDerBase64` to its DER bytes encoded as a single standard Base64 string.
+Choose one certificate input and one CRL source per publisher. Redis readers omit both CRL sources.
+
+Every instance verifies the CA signature, issuer, CRL number and validity at startup
+and every 30 seconds by default.
 Restart the instances when replacing the trusted CA PEM.
 `GET /crl/{name}` returns the uncompressed, verified DER with `Content-Type: application/pkix-crl`
 and a strong ETag for those bytes. Clients can send `If-None-Match` to revalidate and receive `304`.
@@ -695,9 +700,9 @@ Unknown names return `404`. A configured name without a current verified CRL ret
 | Deployment | Delivering an update |
 | --- | --- |
 | Standalone, memory | Give each replica the public CA PEM and the same DER file. Write the new file to a sibling temporary path, then rename it over `sourceFile`. |
-| Docker Compose | The `issuer-api2` service mounts the Community module's `config/trust` and `config/crl` directories read-only. Replace the DER atomically in the host directory. |
+| Docker Compose | The demo embeds both values in `issuer-api2/config/issuer-service.conf`. Replace `sourceDerBase64` with the renewed signed CRL and run `docker compose restart issuer-api2`. |
 | Kubernetes, memory | The demo Deployment mounts the `issuer2-crls` ConfigMap as a directory. Update its binary data and allow for kubelet projection and the issuer refresh interval. The image contains the public CA PEM. |
-| Redis | Enable `persistence`, set `type = "redis"` and configure one node. Give one publisher per Redis deployment the DER file. Omit `sourceFile` on readers and give every instance the same route name and public CA PEM. |
+| Redis | Enable `persistence`, set `type = "redis"` and configure one node. Configure the signed CRL on one publisher per Redis deployment. Give every instance the same route name and public CA PEM. |
 | Redis Cluster | Set `type = "redis-cluster"` and list the cluster nodes in `persistence.conf`. Use the same publisher and reader configuration as Redis, with a publisher for each independent cluster. |
 
 Both Redis modes keep one persistent record per route and issuing CA. A replacement
@@ -731,6 +736,10 @@ signer certificates fetch the CRL from the demo HTTPS URL embedded in those cert
    openssl crl -in next-crl.pem -CAfile ca.pem -verify -noout -crlnumber -lastupdate -nextupdate
    openssl crl -in next-crl.pem -outform DER -out oss-issuer2-test-iaca.crl
    ```
+
+   When renewing the bundled demo, update the standalone `config/crl/oss-issuer2-test-iaca.crl`
+   and set Compose's `sourceDerBase64` to the output of
+   `openssl base64 -A -in oss-issuer2-test-iaca.crl` from the same signed file.
 
 2. Deploy the CRL route with the previous signing profiles still active, or stage the
    CRL on the demo ingress before switching the issuer. For the Kubernetes demo,

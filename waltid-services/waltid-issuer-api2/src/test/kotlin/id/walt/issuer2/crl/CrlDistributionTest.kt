@@ -1,5 +1,6 @@
 package id.walt.issuer2.crl
 
+import id.walt.issuer2.config.CrlDistributionPoint
 import id.walt.issuer2.service.crl.CrlDistributionService
 import id.walt.issuer2.testsupport.clearIssuer2TestEnvironment
 import id.walt.issuer2.testsupport.installIssuer2WithConfigFiles
@@ -12,6 +13,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.bouncycastle.asn1.x509.CRLReason
@@ -21,8 +23,10 @@ import java.math.BigInteger
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.util.Base64
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Clock
@@ -32,13 +36,19 @@ class CrlDistributionTest {
     @TempDir lateinit var directory: Path
 
     @Test
-    fun issuerModuleServesTheSameSignedBytesAndStrongEtagForEveryEncoding() = testApplication {
+    fun issuerModuleServesInlineSignedBytesAndStrongEtagForEveryEncoding() = testApplication {
         val ca = TestCrlAuthority(directory, Clock.System.now() - 1.seconds)
         val crl = ca.crl(BigInteger.ONE, revoked = true)
-        Files.write(ca.source, crl)
+        val config = ca.config(withFile = false)
+        val filePoint = config.points.single()
+        val point = CrlDistributionPoint(
+            name = filePoint.name,
+            trustedCaCertificatePem = Files.readString(Path.of(assertNotNull(filePoint.trustedCaCertificateFile))),
+            sourceDerBase64 = Base64.getEncoder().encodeToString(crl),
+        )
         val etag = "\"${MessageDigest.getInstance("SHA-256").digest(crl).toHexString()}\""
         try {
-            installIssuer2WithConfigFiles(configureServiceConfig = { it.copy(crlDistribution = ca.config(withFile = true)) })
+            installIssuer2WithConfigFiles(configureServiceConfig = { it.copy(crlDistribution = config.copy(points = listOf(point))) })
             for (encoding in listOf("identity", "gzip", "deflate")) {
                 val response = client.get("/crl/test.crl") { header(HttpHeaders.AcceptEncoding, encoding) }
                 assertEquals(HttpStatusCode.OK, response.status)
@@ -58,6 +68,29 @@ class CrlDistributionTest {
     }
 
     @Test
+    fun invalidInlineCrlIsNeverServed() = runTest {
+        val ca = TestCrlAuthority(directory)
+        val signed = ca.crl(BigInteger.ONE)
+        signed[signed.lastIndex] = (signed.last().toInt() xor 1).toByte()
+        val config = ca.config(withFile = false)
+        val point = config.points.single()
+        for (invalid in listOf("invalid base64!", Base64.getEncoder().encodeToString(signed))) {
+            CrlDistributionService(config.copy(points = listOf(point.copy(sourceDerBase64 = invalid))), clock = ca.clock).use { service ->
+                service.refresh()
+                assertNull(service.current(point.name))
+            }
+        }
+    }
+
+    @Test
+    fun rejectsAmbiguousCertificateAndCrlSources() {
+        val point = CrlDistributionPoint("test.crl", trustedCaCertificateFile = "ca.pem", sourceFile = "test.crl")
+        assertFailsWith<IllegalArgumentException> { point.copy(trustedCaCertificatePem = "another CA") }
+        assertFailsWith<IllegalArgumentException> { point.copy(sourceDerBase64 = "another CRL") }
+        assertFailsWith<IllegalArgumentException> { point.copy(trustedCaCertificateFile = null) }
+    }
+
+    @Test
     fun memoryRouteRevalidatesAndExpiresTheLastVerifiedCopy() = testApplication {
         val ca = TestCrlAuthority(directory)
         val config = ca.config(withFile = true, interval = 1)
@@ -68,7 +101,7 @@ class CrlDistributionTest {
         assertEquals(HttpStatusCode.ServiceUnavailable, client.get(path).status)
 
         val first = ca.crl(BigInteger.ONE)
-        val caFile = Path.of(config.points.single().trustedCaCertificateFile)
+        val caFile = Path.of(assertNotNull(config.points.single().trustedCaCertificateFile))
         val caPem = Files.readString(caFile)
         Files.writeString(caFile, "incomplete-mounted-ca-fixture")
         Files.write(ca.source, first)

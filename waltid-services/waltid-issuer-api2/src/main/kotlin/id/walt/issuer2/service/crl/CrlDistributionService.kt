@@ -58,11 +58,28 @@ internal class CrlDistributionService(
     private val refreshLock = Mutex()
 
     init {
-        require(distributed || config.points.all { it.sourceFile != null }) { "Memory CRL distribution requires a sourceFile for each point" }
+        require(distributed || config.points.all { it.sourceFile != null || it.sourceDerBase64 != null }) {
+            "Memory CRL distribution requires sourceFile or sourceDerBase64 for each point"
+        }
     }
 
     private class Point(val config: CrlDistributionPoint) {
-        val issuer by lazy { X509CertificateUtil.parseCertificatePem(Files.readString(Path.of(config.trustedCaCertificateFile))) }
+        val issuer by lazy {
+            val pem = config.trustedCaCertificatePem ?: Files.readString(Path.of(requireNotNull(config.trustedCaCertificateFile)))
+            X509CertificateUtil.parseCertificatePem(pem)
+        }
+
+        fun sourceBytes(): ByteArray? {
+            val maxBytes = CertificateRevocationListVerifier.MAX_DER_BYTES
+            config.sourceDerBase64?.let { encoded ->
+                require(encoded.length <= (maxBytes + 2) / 3 * 4) { "Inline CRL exceeds the size limit" }
+                return Base64.getDecoder().decode(encoded)
+            }
+            return config.sourceFile?.let { file ->
+                Files.newInputStream(Path.of(file)).use { it.readNBytes(maxBytes + 1) }
+            }
+        }
+
         val storageKey by lazy {
             val digest = MessageDigest.getInstance("SHA-256")
             digest.update(issuer.data.subjectDnRaw.toByteArray())
@@ -91,13 +108,11 @@ internal class CrlDistributionService(
 
     private suspend fun refreshPoints() {
         for ((name, point) in points) {
-            point.config.sourceFile?.let { file ->
-                attempt(name) {
-                    val bytes = Files.newInputStream(Path.of(file)).use { it.readNBytes(CertificateRevocationListVerifier.MAX_DER_BYTES + 1) }
-                    val copy = verifiedCopy(bytes, point)
-                    copy.record.requireSuccessorOf(point.current?.record)
-                    if (distributed) publish(point, copy.record) else point.current = copy
-                }
+            attempt(name) {
+                val bytes = point.sourceBytes() ?: return@attempt
+                val copy = verifiedCopy(bytes, point)
+                copy.record.requireSuccessorOf(point.current?.record)
+                if (distributed) publish(point, copy.record) else point.current = copy
             }
             // A publisher can recover the last published record even when its mounted file is unavailable.
             if (distributed) attempt(name) {
