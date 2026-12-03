@@ -162,6 +162,9 @@ class Issuer2CertificateFixtureTest {
         val service = ConfigManager.loadConfig(config, emptyArray()).getOrThrow() as Issuer2ServiceConfig
         val point = assertNotNull(service.crlDistribution).points.single { it.name == "oss-issuer2-test-iaca.crl" }
         val root = readCertificate(Files.readString(serviceModule.resolve(point.trustedCaCertificateFile)))
+        val sdJwtRoot = readCertificate(Files.readString(repoRoot.resolve(
+            "waltid-services/waltid-openid4vp-conformance-runners/src/test/resources/certs/issuer2-haip-root-ca.pem",
+        )))
         val crl = Files.newInputStream(serviceModule.resolve(assertNotNull(point.sourceFile))).use {
             CertificateFactory.getInstance("X.509").generateCRL(it) as X509CRL
         }
@@ -190,7 +193,7 @@ class Issuer2CertificateFixtureTest {
         assertLeaf(
             profilesConfig.defaultIssuerX5chain.single(),
             "defaultIssuerX5chain",
-            root,
+            sdJwtRoot,
             expectedX = DEFAULT_KEY_X,
             expectedY = DEFAULT_KEY_Y,
             mdoc = false,
@@ -206,13 +209,14 @@ class Issuer2CertificateFixtureTest {
         assertLeaf(
             profilesConfig.defaultHaipIssuerX5chain.single(),
             "defaultHaipIssuerX5chain",
-            root,
+            sdJwtRoot,
             expectedX = HAIP_KEY_X,
             expectedY = HAIP_KEY_Y,
             mdoc = false,
         )
 
         val compose = loadProfiles(repoRoot.resolve("docker-compose/issuer-api2/config/issuer2-profiles.conf"))
+        assertEquals(profilesConfig.defaultIssuerX5chain, compose.defaultIssuerX5chain, "Compose default SD-JWT chain")
         assertEquals(mdocChain, compose.defaultMdocIssuerX5chain, "Compose default mdoc chain")
         for (id in listOf(Issuer2CredentialScenarios.ISO_MDL_PROFILE_ID, "eudiPidMdoc")) {
             assertEquals(mdocChain, profilesConfig.profiles.getValue(id).x5Chain, "Bundled $id signer")
