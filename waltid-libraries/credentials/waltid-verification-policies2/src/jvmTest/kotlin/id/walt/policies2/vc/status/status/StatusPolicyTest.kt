@@ -1,5 +1,9 @@
+@file:OptIn(ExperimentalSerializationApi::class, ExperimentalUnsignedTypes::class)
+
 package id.walt.policies2.vc.status.status
 
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.cbor.CborMap
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.status.MsoStatusTestIssuer
 import id.walt.credentials.status.StatusListTestServer
@@ -140,6 +144,12 @@ class StatusPolicyTest {
             assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("type"))
             val explicit = StatusPolicy(IETFStatusPolicyAttribute(value = 0u)).verify(credential)
             assertTrue(explicit.isSuccess, explicit.exceptionOrNull()?.message)
+            val unknown = issuer.credential(status, extraStatusMembers = mapOf("future_mechanism" to CborMap(emptyMap())))
+            val unknownResult = StatusPolicy().verify(unknown)
+            assertTrue(unknownResult.isFailure)
+            assertTrue(unknownResult.exceptionOrNull()?.message.orEmpty().contains("future_mechanism"))
+            val explicitUnknown = StatusPolicy(IETFStatusPolicyAttribute(value = 0u)).verify(unknown)
+            assertTrue(explicitUnknown.isSuccess, explicitUnknown.exceptionOrNull()?.message)
         }
     }
 
