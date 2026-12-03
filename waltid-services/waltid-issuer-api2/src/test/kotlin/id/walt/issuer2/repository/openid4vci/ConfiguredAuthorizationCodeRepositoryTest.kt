@@ -59,6 +59,7 @@ class ConfiguredAuthorizationCodeRepositoryTest {
     }
 
     private fun testRecord() = DefaultAuthorizationCodeRecord(
+        issuedAt = kotlin.time.Clock.System.now(),
         pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
         code = "auth-code-${Clock.System.now().toEpochMilliseconds()}",
         clientId = "wallet-client",
