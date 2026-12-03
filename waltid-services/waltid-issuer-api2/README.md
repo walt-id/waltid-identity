@@ -398,8 +398,9 @@ checkpoints are omitted from session responses and notifications.
 
 Immediate issuance checkpoints temporarily contain complete signed credentials before wallet
 response encryption. Treat the session store and its backups as credential data. Restrict access
-to issuer2 and authorized operators, encrypt Redis storage and backups, and use TLS for
-remote Redis traffic. Verify that backups and restores respect the retention policy for credential data.
+to issuer2 and authorized operators, encrypt Redis storage and backups, and use an encrypted
+network or TLS tunnel for remote Redis traffic. The standard Redis connector uses a plain
+connection. Verify that backups and restores respect the retention policy for credential data.
 Immediate checkpoints are cleared on successful finalization or expire with the issuance session.
 The separate records of spent status entries must survive session expiry.
 
@@ -645,14 +646,6 @@ To use Redis-backed repositories, enable `persistence` in [`_features.conf`](con
 type = "redis"
 nodes = [{ host = "127.0.0.1", port = 6379 }]
 ```
-
-For a direct remote connection, use the Redis TLS port and set `tls = true` in
-`persistence.conf`. Standalone and cluster clients verify the server certificate
-against the JVM trust store and match its hostname. Cluster nodes must advertise
-names covered by their certificates. For a private CA, configure the JVM trust
-store with `javax.net.ssl.trustStore`. TLS defaults to enabled when `user` or
-`password` is set. Set `tls = false` for a connection to a local TLS tunnel
-that handles encryption. Anonymous loopback Redis works with the example above.
 
 The issuer2 `check` and `build` tasks run the Redis repository tests in a separate test JVM.
 Start Docker before running them. Testcontainers starts and stops Redis 7 for the suite.

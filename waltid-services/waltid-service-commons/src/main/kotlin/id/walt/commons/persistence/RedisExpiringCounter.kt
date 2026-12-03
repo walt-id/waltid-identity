@@ -1,5 +1,8 @@
 package id.walt.commons.persistence
 
+import redis.clients.jedis.HostAndPort
+import redis.clients.jedis.JedisCluster
+import redis.clients.jedis.JedisPooled
 import redis.clients.jedis.UnifiedJedis
 
 class RedisExpiringCounter(private val jedis: UnifiedJedis) {
@@ -42,19 +45,48 @@ class RedisExpiringCounter(private val jedis: UnifiedJedis) {
                 return null
             }
 
-            return RedisExpiringCounter(config.openRedisClient())
+            val nodes = requireNotNull(config.nodes) {
+                "Redis expiring counter requires at least one Redis node"
+            }.map { HostAndPort(it.host, it.port) }.toSet().toMutableSet()
+
+            if (config.type == "redis") {
+                require(nodes.size == 1) { "Non-cluster Redis expiring counter requires exactly one Redis node" }
+            }
+
+            val jedis: UnifiedJedis = when (config.type) {
+                "redis" -> JedisPooled(nodes.first().host, nodes.first().port, config.user, config.password)
+                else -> JedisCluster(nodes, config.user, config.password)
+            }
+
+            return RedisExpiringCounter(jedis)
         }
 
-        @JvmOverloads
         fun fromRedisNodes(
             type: String,
             nodes: List<PersistenceNode>,
             user: String?,
             password: String?,
-            tls: Boolean? = null,
         ): RedisExpiringCounter? {
-            if (nodes.isEmpty()) return null
-            return fromConfiguration(PersistenceConfiguration(type, nodes, user, password, tls))
+            if (type != "redis" && type != "redis-cluster") {
+                return null
+            }
+
+            if (nodes.isEmpty()) {
+                return null
+            }
+
+            val hostAndPorts = nodes.map { HostAndPort(it.host, it.port) }.toSet().toMutableSet()
+
+            if (type == "redis") {
+                require(hostAndPorts.size == 1) { "Non-cluster Redis expiring counter requires exactly one Redis node" }
+            }
+
+            val jedis: UnifiedJedis = when (type) {
+                "redis" -> JedisPooled(hostAndPorts.first().host, hostAndPorts.first().port, user, password)
+                else -> JedisCluster(hostAndPorts, user, password)
+            }
+
+            return RedisExpiringCounter(jedis)
         }
     }
 }
