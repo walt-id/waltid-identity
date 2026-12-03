@@ -8,6 +8,8 @@ import kotlin.coroutines.cancellation.CancellationException
 interface AuthorizationCodeRepository {
     @Throws(DuplicateCodeException::class, CancellationException::class)
     suspend fun save(record: AuthorizationCodeRecord)
+
+    /** Atomically removes and returns the code at most once. An expired or unknown code may return null. */
     suspend fun consume(code: String): AuthorizationCodeRecord?
 }
 

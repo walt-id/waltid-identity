@@ -18,14 +18,18 @@ import id.walt.crypto2.keys.KeySpec
 import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.mdoc.issuance.MdlAge
 import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.mdoc.objects.document.Document
+import id.walt.mdoc.objects.document.IssuerSigned
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 import kotlinx.serialization.ExperimentalSerializationApi
 
@@ -56,7 +60,40 @@ class IssuerAuthenticationMsoSignedTimeTest {
         assertTrue(error.message!!.contains("notAfter"))
     }
 
+    @Test
+    fun `direct issuance enforces leaf validity using the recorded whole-second timestamp`() = runTest {
+        for (time in listOf(notBefore, Instant.parse("2026-09-20T00:00:00.999Z"))) {
+            val issued = issueAt(time)
+            assertEquals(Instant.fromEpochSeconds(time.epochSeconds), issued.decodeMobileSecurityObject().validityInfo.signed)
+        }
+        for ((time, boundary) in listOf(
+            Instant.parse("2026-09-09T23:59:59.999Z") to "notBefore",
+            Instant.parse("2026-09-20T00:00:01Z") to "notAfter",
+        )) {
+            val error = assertFailsWith<IllegalArgumentException> { issueAt(time) }
+            assertTrue(error.message.orEmpty().contains(boundary))
+        }
+    }
+
+    @Test
+    fun `direct ISO mDL issuance requires a document signer certificate`() = runTest {
+        val error = assertFailsWith<IllegalArgumentException> { issueAt(notBefore, includeCertificate = false) }
+        assertEquals("Cannot issue ISO mDL: a document signer certificate is required", error.message)
+    }
+
     private suspend fun verifyAt(signedAt: Instant) {
+        val issued = issueAt(signedAt, forVerification = true)
+        verifyIssuerAuthentication(
+            document = Document(docType = MdlAge.DOC_TYPE, issuerSigned = issued),
+            validateCertificateConstraints = false,
+        )
+    }
+
+    private suspend fun issueAt(
+        signedAt: Instant,
+        forVerification: Boolean = false,
+        includeCertificate: Boolean = true,
+    ): IssuerSigned {
         val issuerKey = runtime.generateSoftwareKey(
             GenerateSoftwareKeyRequest(
                 id = KeyId("issuer-auth-$signedAt"),
@@ -72,29 +109,35 @@ class IssuerAuthenticationMsoSignedTimeTest {
             )
         )
         val holderCoseKey = (holderKey.capabilities.publicKeyExporter!!.exportPublicKey() as EncodedKey.Jwk).toCoseKey()
-        val certificate = X509CertificateUtil.createSelfSignedCertificate(
+        suspend fun certificate(from: Instant, to: Instant) = X509CertificateUtil.createSelfSignedCertificate(
             issuerKey,
             SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER),
         ) {
             subjectDn = "CN=issuer-auth"
-            validity = X509Certificate.Validity(notBefore, notAfter)
-        }
+            validity = X509Certificate.Validity(from, to)
+        }.let { CoseCertificate(it.encodedDer.toByteArray()) }
+
+        val leaf = certificate(notBefore, notAfter)
+        // Use the same signing key and replace the unprotected chain to test the verifier independently.
+        val issuingLeaf = if (forVerification) certificate(notBefore - 1.days, notAfter + 1.days) else leaf
         val issued = MdocIssuer.issueUniversal(
             issuerKey = issuerKey,
             signatureAlgorithm = Cose.Algorithm.ES256,
-            issuerCertificate = listOf(CoseCertificate(certificate.encodedDer.toByteArray())),
+            issuerCertificate = if (includeCertificate) listOf(issuingLeaf) else emptyList(),
             holderKey = holderCoseKey,
-            docType = "org.example.mdoc",
+            docType = MdlAge.DOC_TYPE,
             data = MdocIssuer.MdocUniversalIssuanceData(
-                mapOf("org.example" to JsonObject(mapOf("given_name" to JsonPrimitive("Jane"))))
+                mapOf(MdlAge.NAMESPACE to JsonObject(mapOf("given_name" to JsonPrimitive("Jane"))))
             ),
             signedAt = signedAt,
             validFrom = signedAt,
-            validUntil = signedAt.plus(kotlin.time.Duration.parse("365d")),
+            validUntil = signedAt + 365.days,
         )
-        verifyIssuerAuthentication(
-            document = Document(docType = "org.example.mdoc", issuerSigned = issued),
-            validateCertificateConstraints = false,
+        if (!forVerification) return issued
+        val issuerAuth = issued.issuerAuth
+        return IssuerSigned.fromIssuerSignedLists(
+            namespaces = requireNotNull(issued.namespaces),
+            issuerAuth = issuerAuth.copy(unprotected = issuerAuth.unprotected.copy(x5chain = listOf(leaf))),
         )
     }
 }

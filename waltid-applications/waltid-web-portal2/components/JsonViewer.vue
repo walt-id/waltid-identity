@@ -23,6 +23,7 @@ const formatted = computed(() => {
   <div class="rounded-lg border border-[--color-border]">
     <button
       type="button"
+      :aria-expanded="open"
       class="w-full flex items-center justify-between px-3 py-2 text-left"
       @click="open = !open"
     >

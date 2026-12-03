@@ -2271,6 +2271,29 @@ class WalletDemoControllerTest {
     }
 
     @Test
+    fun webBatchSuggestionPreselectsOnlyItsOfferWithinTheWalletBudget() = runTest {
+        val offer = "openid-credential-offer://batch"
+        val suggestion = incomingWalletBatchSuggestion("https://wallet.example/?link=openid-credential-offer%3A%2F%2Fbatch&copies=3")
+        assertEquals(WalletBatchSuggestion(offer, 3), suggestion)
+        val preview = offerPreview().copy(batchSize = 4, holderKeyBudget = 2)
+        val wallet = FakeDemoWallet(offerResolution = preview)
+        val controller = WalletDemoController(
+            wallet = wallet, pinStore = InMemoryDemoPinStore(), skipPin = true,
+            scope = backgroundScope, dispatcher = StandardTestDispatcher(testScheduler), batchSuggestion = suggestion,
+        )
+        runCurrent()
+        for ((url, expectedCount) in listOf(offer to 2, "openid-credential-offer://other" to 1)) {
+            controller.updateOfferUrl(url)
+            controller.previewOffer()
+            runCurrent()
+            assertEquals(expectedCount, controller.state.value.issuanceCopyCounts["ExampleCredential"])
+            assertTrue(wallet.receivedIssuanceSelections.isEmpty())
+            controller.startNewReceiveFlow()
+            runCurrent()
+        }
+    }
+
+    @Test
     fun sharedHolderBudgetLimitsTheWholeOfferReview() = runTest {
         val example = offerPreview().offeredCredentials.single()
         val offered = offerPreview().copy(
