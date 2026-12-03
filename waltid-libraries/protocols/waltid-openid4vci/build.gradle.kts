@@ -57,6 +57,7 @@ kotlin {
             implementation(identityLibs.ktor.client.mock)
         }
         jvmMain.dependencies {
+            implementation(identityLibs.nimbus.jose.jwt)
             implementation(identityLibs.ktor.client.java)
         }
         jvmTest.dependencies {
