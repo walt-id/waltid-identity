@@ -3,6 +3,9 @@ package id.walt.verifier2.handlers.vpresponse
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.extension.SubjectAlternativeNameExtension.Companion.extensionSan
+import id.walt.credentials.CredentialParser
+import id.walt.credentials.examples.MdocsExamples
+import id.walt.policies2.vc.policies.VicalPolicy
 import id.walt.credentials.CredentialDetectorTypes
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.formats.DigitalCredential
@@ -230,6 +233,48 @@ class Verifier2SessionCredentialPolicyValidationTest {
             assertTrue(results.vcPolicies.single { it.policy is CredentialSignaturePolicy }.success)
             assertFalse(results.vcPolicies.single { it.policy === status }.success)
             assertEquals(1, requests.get())
+        } finally {
+            server.stop(0)
+            if (explicit) PrivateNetworkGuardSettings.allowLoopback = previous
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
+        }
+    }
+
+    @Test
+    fun vicalApplicabilityPrecedesSharedFetchAndEligiblePoliciesShareOneSnapshot() = runTest {
+        val requests = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/vical") { exchange ->
+                requests.incrementAndGet()
+                exchange.sendResponseHeaders(200, 1)
+                exchange.responseBody.use { it.write(byteArrayOf(0)) }
+            }
+            start()
+        }
+        val previous = PrivateNetworkGuardSettings.allowLoopback
+        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+        try {
+            PrivateNetworkGuardSettings.allowLoopback = true
+            val policy = VicalPolicy(vicalUrl = "http://127.0.0.1:${server.address.port}/vical")
+            val (_, sdJwt) = x5cSdJwtUnderRoot()
+            val inapplicable = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+                policies = Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(policy))),
+                validatedCredentials = mapOf("pid" to listOf(sdJwt)),
+            )
+            assertEquals("VICAL policy can currently only be applied to mdocs", inapplicable.vcPolicies.single().error)
+            assertEquals(0, requests.get())
+
+            val mdoc = CredentialParser.parseOnly(MdocsExamples.mdocsExampleBase64Url)
+            val eligible = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+                policies = Verification2Session.DefinedVerificationPolicies(
+                    vc_policies = VCPolicyList(listOf(policy)),
+                    specific_vc_policies = mapOf("pid" to VCPolicyList(listOf(policy.copy(enableDocumentTypeValidation = true)))),
+                ),
+                validatedCredentials = mapOf("pid" to listOf(mdoc)),
+            )
+            assertFalse(eligible.vcPolicies.single().success)
+            assertFalse(eligible.specificVcPolicies.getValue("pid").single().success)
+            assertEquals(1, requests.get(), "eligible policies must share the fetched snapshot")
         } finally {
             server.stop(0)
             if (explicit) PrivateNetworkGuardSettings.allowLoopback = previous
