@@ -18,6 +18,14 @@ x509 {
         subject = "C=US,CN=Example DS"
         crlDistributionPointUri = "https://iaca.example.com/crl"
     }
+    ca("sd-jwt-ca") {
+        subject = "C=AT,CN=Example SD-JWT CA"
+        pathLength = 0
+    }
+    leaf("sd-jwt-signer") {
+        issuer = "sd-jwt-ca"
+        subject = "C=AT,CN=Example SD-JWT Issuer"
+    }
     iaca("issuance-iaca") {
         subject = "C=AT,CN=Example Issuance IACA"
         issuerAlternativeNameUri = "https://iaca.example.com"
@@ -32,7 +40,7 @@ x509 {
 tasks.processResources {
     dependsOn(tasks.generateX509Certificates)
     from(x509.outputDirectory) {
-        include("*/certificate.pem", "onboarding-*/private.jwk.json", "issuance-signer/private.jwk.json")
+        include("*/certificate.pem", "onboarding-*/private.jwk.json", "issuance-signer/private.jwk.json", "sd-jwt-signer/private.jwk.json")
         into("issuer-examples")
     }
 }

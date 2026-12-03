@@ -14,6 +14,8 @@ import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.toKotlinInstant
 
 class CertificateExamplesTest {
@@ -38,11 +40,20 @@ class CertificateExamplesTest {
     }
 
     @Test
-    fun issuanceDidAndMdocUseTheCertifiedPublicKey() {
+    fun mdocUsesTheDocumentSigner() {
         val request = MdocDocs.mdlBaseIssuanceExample
         val leaf = certificate(requireNotNull(request.x5Chain).single())
-        leaf.verify(certificate(IssuanceExamples.ROOT_CA_CERT).publicKey)
+        leaf.verify(certificate(MdocDocs.exampleRoot).publicKey)
+        assertTrue("1.0.18013.5.1.2" in leaf.extendedKeyUsage)
         assertEquals(leaf.publicKey, ECKey.parse(request.issuerKey.getValue("jwk").toString()).toECPublicKey())
+    }
+
+    @Test
+    fun sdJwtDidUsesTheCertifiedKeyWithoutTheMdocRestriction() {
+        val leaf = certificate(IssuanceExamples.ISSUER_CERT)
+        leaf.verify(certificate(IssuanceExamples.ROOT_CA_CERT).publicKey)
+        assertTrue(leaf.keyUsage[0])
+        assertNull(leaf.extendedKeyUsage)
         val encoded = IssuanceExamples.ISSUER_DID.removePrefix("did:jwk:")
         val didKey = ECKey.parse(Base64.getUrlDecoder().decode(encoded).decodeToString())
         assertFalse(didKey.isPrivate)

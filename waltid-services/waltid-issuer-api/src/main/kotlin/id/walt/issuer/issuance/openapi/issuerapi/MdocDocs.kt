@@ -1,6 +1,7 @@
 package id.walt.issuer.issuance.openapi.issuerapi
 
 import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.issuer.ExampleCertificate
 import id.walt.issuer.issuance.IssuanceRequest
 import io.github.smiley4.ktoropenapi.config.RequestConfig
 import io.github.smiley4.ktoropenapi.config.RouteConfig
@@ -11,9 +12,15 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlin.io.encoding.Base64
 
 object MdocDocs {
+    private val signer = ExampleCertificate("issuance-signer")
+    internal val exampleRoot = ExampleCertificate("issuance-iaca").pem
+
+
     fun getMdocsDocs(): RouteConfig.() -> Unit = {
         summary = "Signs a credential based on the ISO/IEC 18013-5 mDoc format and starts an OIDC credential exchange flow."
-        description = "This endpoint issues an mDoc, and returns an issuance URL"
+        description = "This endpoint issues an mDoc and returns an issuance URL. " +
+            "For the example credentials, use this demonstration root in the verifier’s trusted_root_cas field.\n\n" +
+            "```pem\n${exampleRoot.trim()}\n```"
 
         request(requestConfig())
     }
@@ -65,7 +72,7 @@ object MdocDocs {
     val mdlBaseIssuanceExample = Json.decodeFromString<IssuanceRequest>(
         """
         {
-            "issuerKey": ${IssuanceExamples.ISSUER_KEY},
+            "issuerKey": ${signer.key},
             "credentialConfigurationId": "$MDL_VC_CONFIG_ID",
             "mdocData": {
                 "$ISO_IEC_MDL_NAMESPACE_ID": {
@@ -95,7 +102,7 @@ object MdocDocs {
                     "un_distinguishing_sign": "A"
                 }
             },
-            "x5Chain": ${Json.encodeToString(listOf(IssuanceExamples.ISSUER_CERT))},
+            "x5Chain": ${Json.encodeToString(listOf(signer.pem))},
             "mapping": {
                 "id": "<uuid>",
                 "issuanceDate": "<timestamp>",

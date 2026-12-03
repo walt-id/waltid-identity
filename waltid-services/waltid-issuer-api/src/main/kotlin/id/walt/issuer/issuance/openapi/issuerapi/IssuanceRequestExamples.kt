@@ -23,7 +23,7 @@ object IssuanceExamples {
             value = Json.decodeFromString<T>(content)
         }
 
-    private val signer = ExampleCertificate("issuance-signer")
+    private val signer = ExampleCertificate("sd-jwt-signer")
     val ISSUER_KEY = signer.key
     val ISSUER_JWK_KEY = runBlocking {
         JWKKey.importJWK(ISSUER_KEY.getValue("jwk").toString()).getOrThrow()
@@ -32,7 +32,7 @@ object IssuanceExamples {
         DidJwkRegistrar().registerByKey(ISSUER_JWK_KEY, DidJwkCreateOptions(KeyType.secp256r1)).did
     }
     val ISSUER_CERT = signer.pem
-    val ROOT_CA_CERT = ExampleCertificate("issuance-iaca").pem
+    val ROOT_CA_CERT = ExampleCertificate("sd-jwt-ca").pem
 
     val openBadgeCredentialData = """
         {
