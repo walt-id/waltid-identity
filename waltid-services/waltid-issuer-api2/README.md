@@ -672,6 +672,9 @@ Issuer2 serves the CA's signed DER file at that path. Operators using their CA's
 distribution service can omit `crlDistribution` and put that service's URL in their
 document signer certificates.
 
+The bundled standalone and Compose configs embed the CA PEM and signed CRL directly.
+For a deployment that renews its CRL from a mounted file, use the following configuration.
+
 ```hocon
 crlDistribution {
   refreshIntervalSeconds = 30
@@ -698,9 +701,9 @@ Unknown names return `404`. A configured name without a current verified CRL ret
 
 | Deployment | Delivering an update |
 | --- | --- |
-| Standalone, memory | Give each replica the public CA PEM and the same DER file. Write the new file to a sibling temporary path, then rename it over `sourceFile`. |
+| Standalone, memory | Update the inline `sourceDerBase64` in `config/issuer-service.conf` and restart Issuer2. With the file configuration above, atomically replace `sourceFile` for live renewal. |
 | Docker Compose | The demo embeds both values in `issuer-api2/config/issuer-service.conf`. Replace `sourceDerBase64` with the renewed signed CRL and run `docker compose restart issuer-api2`. |
-| Kubernetes, memory | The demo Deployment mounts the `issuer2-crls` ConfigMap as a directory. Update its binary data and allow for kubelet projection and the issuer refresh interval. The image contains the public CA PEM. |
+| Kubernetes, memory | The demo Deployment mounts `config/crl-source.conf` to select the DER file from the `issuer2-crls` ConfigMap. Update its binary data and allow for kubelet projection and the issuer refresh interval. The CA PEM comes from the inline service config. |
 | Redis | Enable `persistence`, set `type = "redis"` and configure one node. Configure the signed CRL on one publisher per Redis deployment. Give every instance the same route name and public CA PEM. |
 | Redis Cluster | Set `type = "redis-cluster"` and list the cluster nodes in `persistence.conf`. Use the same publisher and reader configuration as Redis, with a publisher for each independent cluster. |
 
@@ -736,8 +739,8 @@ signer certificates fetch the CRL from the demo HTTPS URL embedded in those cert
    openssl crl -in next-crl.pem -outform DER -out oss-issuer2-test-iaca.crl
    ```
 
-   When renewing the bundled demo, update the standalone `config/crl/oss-issuer2-test-iaca.crl`
-   and set Compose's `sourceDerBase64` to the output of
+   When renewing the bundled demo, update `config/crl/oss-issuer2-test-iaca.crl`
+   and set `sourceDerBase64` in both standalone and Compose configs to the output of
    `openssl base64 -A -in oss-issuer2-test-iaca.crl` from the same signed file.
 
 2. Deploy the CRL route with the previous signing profiles still active, or stage the

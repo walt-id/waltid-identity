@@ -7,6 +7,9 @@ data:
     enabledFeatures = [
         entra
     ]
+  crl-source.conf: |
+    sourceDerBase64 = null
+    sourceFile = "config/crl/oss-issuer2-test-iaca.crl"
   web.conf: |
     webHost = "0.0.0.0"
     webPort = 3000
@@ -49,6 +52,10 @@ spec:
               drop:
                 - ALL
           volumeMounts:
+            - name: issuer2-web-config
+              mountPath: "/waltid-issuer-api2/config/crl-source.conf"
+              subPath: "crl-source.conf"
+              readOnly: true
             - name: issuer2-crls
               mountPath: /waltid-issuer-api2/config/crl
               readOnly: true

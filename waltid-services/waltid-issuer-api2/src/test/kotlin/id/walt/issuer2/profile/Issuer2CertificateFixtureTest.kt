@@ -162,11 +162,14 @@ class Issuer2CertificateFixtureTest {
         System.setProperty("config.file.${config.id}", serviceModule.resolve("config/issuer-service.conf").toString())
         val service = ConfigManager.loadConfig(config, emptyArray()).getOrThrow() as Issuer2ServiceConfig
         val point = assertNotNull(service.crlDistribution).points.single { it.name == "oss-issuer2-test-iaca.crl" }
-        val root = readCertificate(Files.readString(serviceModule.resolve(assertNotNull(point.trustedCaCertificateFile))))
+        val root = readCertificate(assertNotNull(point.trustedCaCertificatePem))
+        assertEquals(root, readCertificate(Files.readString(serviceModule.resolve("config/trust/oss-issuer2-test-iaca.pem"))))
         val sdJwtRoot = readCertificate(Files.readString(repoRoot.resolve(
             "waltid-services/waltid-openid4vp-conformance-runners/src/test/resources/certs/issuer2-haip-root-ca.pem",
         )))
-        val crl = Files.newInputStream(serviceModule.resolve(assertNotNull(point.sourceFile))).use {
+        val der = Base64.getDecoder().decode(assertNotNull(point.sourceDerBase64))
+        assertContentEquals(Files.readAllBytes(serviceModule.resolve("config/crl/oss-issuer2-test-iaca.crl")), der)
+        val crl = der.inputStream().use {
             CertificateFactory.getInstance("X.509").generateCRL(it) as X509CRL
         }
         val composeConfig = repoRoot.resolve("docker-compose/issuer-api2/config/issuer-service.conf")
