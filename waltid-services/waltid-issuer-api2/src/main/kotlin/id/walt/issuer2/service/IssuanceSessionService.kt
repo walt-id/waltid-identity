@@ -253,11 +253,14 @@ class IssuanceSessionService(
     suspend fun findByExternalAuthorizationState(state: String): IssuanceSession? =
         repository.list().firstOrNull { it.externalAuthorizationState == state }
 
+    internal suspend fun startExternalLogin(session: IssuanceSession, state: String): Boolean =
+        repository.compareAndSet(session, session.copy(externalAuthorizationState = state, externalLoginStarted = true))
+
     internal suspend fun consumeExternalAuthorizationState(session: IssuanceSession): Boolean =
-        repository.compareAndSet(session, session.copy(externalAuthorizationState = null))
+        repository.compareAndSet(session, session.copy(externalAuthorizationState = null, externalLoginStarted = true))
 
     internal suspend fun restoreExternalAuthorizationState(session: IssuanceSession) {
-        repository.compareAndSet(session.copy(externalAuthorizationState = null), session)
+        repository.compareAndSet(session.copy(externalAuthorizationState = null, externalLoginStarted = true), session)
     }
 
     suspend fun updateStatus(

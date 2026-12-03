@@ -372,6 +372,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                     issuanceSession.copy(
                         authorizationRequest = authorizationRequest.toDefaultAuthorizationRequest(),
                         externalAuthorizationState = null,
+                        externalLoginStarted = false,
                     )
                 )
             }
@@ -421,7 +422,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
     ) {
         val session = try {
             val session = resolveExternalLoginSession(requireNotNull(authorizationRequestEnvelope))
-            require(session.externalAuthorizationState == null) { "Login reference has already been used" }
+            require(!session.externalLoginStarted && session.externalAuthorizationState == null) { "Login reference has already been used" }
             session
         } catch (e: CancellationException) {
             throw e
@@ -446,11 +447,9 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                 ?.let { parseQueryParameters(it)["state"]?.singleOrNull() }
                 ?: throw IllegalArgumentException("Missing state in external authorization request")
 
-            sessionService.saveSession(
-                session.copy(
-                    externalAuthorizationState = externalState,
-                )
-            )
+            require(sessionService.startExternalLogin(session, externalState)) {
+                "Login reference has already been used or the session has changed"
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -631,6 +630,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             issuanceRequests = issuanceRequests,
             authorizationClaims = idTokenClaims,
             externalAuthorizationState = null,
+            externalLoginStarted = true,
         )
 
         return createAuthorizationResponse(

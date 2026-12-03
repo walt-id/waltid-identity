@@ -79,6 +79,8 @@ data class IssuanceSession(
     internal val issuanceClaimId: String? = null,
     /** Private checkpoints for immediate issuance with preallocated credential status. */
     val credentialStatusIssuance: CredentialStatusIssuanceState? = null,
+    /** Whether the stored authorization request has already started external login. */
+    internal val externalLoginStarted: Boolean = externalAuthorizationState != null || authorizationClaims != null,
 ) {
     /** All items in a session must respect the same persistent processing fence. */
     val requiresCredentialStatusLease: Boolean
