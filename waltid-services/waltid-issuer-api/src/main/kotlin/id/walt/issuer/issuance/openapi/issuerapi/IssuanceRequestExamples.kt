@@ -2,6 +2,9 @@ package id.walt.issuer.issuance.openapi.issuerapi
 
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.did.dids.registrar.dids.DidJwkCreateOptions
+import id.walt.did.dids.registrar.local.jwk.DidJwkRegistrar
+import id.walt.issuer.ExampleCertificate
 import id.walt.issuer.issuance.IssuanceRequest
 import id.walt.issuer.issuance.IssuerOnboardingResponse
 import id.walt.issuer.issuance.OnboardingRequest
@@ -20,32 +23,17 @@ object IssuanceExamples {
             value = Json.decodeFromString<T>(content)
         }
 
+    private val signer = ExampleCertificate("issuance-signer")
+    val ISSUER_KEY = signer.key
     val ISSUER_JWK_KEY = runBlocking {
-        JWKKey.importJWK(
-            """
-            {
-                "kty": "EC",
-                "d": "KJ4k3Vcl5Sj9Mfq4rrNXBm2MoPoY3_Ak_PIR_EgsFhQ",
-                "crv": "P-256",
-                "x": "G0RINBiF-oQUD3d5DGnegQuXenI29JDaMGoMvioKRBM",
-                "y": "ed3eFGs2pEtrp7vAZ7BLcbrUtpKkYWAT2JPUQK4lN4E"
-            }
-        """.trimIndent()
-        ).getOrThrow()
+        JWKKey.importJWK(ISSUER_KEY.getValue("jwk").toString()).getOrThrow()
     }
+    val ISSUER_DID = runBlocking {
+        DidJwkRegistrar().registerByKey(ISSUER_JWK_KEY, DidJwkCreateOptions(KeyType.secp256r1)).did
+    }
+    val ISSUER_CERT = signer.pem
+    val ROOT_CA_CERT = ExampleCertificate("issuance-iaca").pem
 
-    val ISSUER_DID =
-        "did:jwk:eyJrdHkiOiJFQyIsImNydiI6IlAtMjU2IiwieCI6IkcwUklOQmlGLW9RVUQzZDVER25lZ1F1WGVuSTI5SkRhTUdvTXZpb0tSQk0iLCJ5IjoiZWQzZUZHczJwRXRycDd2QVo3QkxjYnJVdHBLa1lXQVQySlBVUUs0bE40RSJ9"
-
-    val ISSUER_CERT = "-----BEGIN CERTIFICATE-----\n" +
-            "MIICETCCAbegAwIBAgIUMJAkGLbeyDnDaACHF2MwwUs/j1kwCgYIKoZIzj0EAwIwJDEVMBMGA1UEAwwMV2FsdCBJRCBSb290MQswCQYDVQQGEwJBVDAeFw0yNjA4MTAxMjUyNDdaFw0yNzExMTAxMjUyNDdaMCYxFzAVBgNVBAMMDldhbHQgSUQgbURMIERTMQswCQYDVQQGEwJBVDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABBtESDQYhfqEFA93eQxp3oELl3pyNvSQ2jBqDL4qCkQTed3eFGs2pEtrp7vAZ7BLcbrUtpKkYWAT2JPUQK4lN4GjgcQwgcEwHQYDVR0OBBYEFLm7A+B7z8CQmFznE976TVpzBwXaMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUBAf8ECzAJBgcogYxdBQECMCoGA1UdEgQjMCGBDm9mZmljZUB3YWx0Lmlkhg9odHRwczovL3dhbHQuaWQwLAYDVR0fBCUwIzAhoB+gHYYbaHR0cHM6Ly9jcmwud2FsdC5pZC9jcmwuZGVyMB8GA1UdIwQYMBaAFLm7A+B7z8CQmFznE976TVpzBwXaMAoGCCqGSM49BAMCA0gAMEUCIQD44E8Mukk3WwFeHbB6RZZPy85lVEyNqFZs6aNLq2kq4QIgXrURrzy1iLEYmsnna6YYhRrvGaYEjk1GqCn2w+skfmw=\n" +
-            "-----END CERTIFICATE-----"
-
-    val ROOT_CA_CERT = "-----BEGIN CERTIFICATE-----\n" +
-            "MIIB3jCCAYSgAwIBAgIULu5VAXkCuF+V/BRXZhLfwUSsiqwwCgYIKoZIzj0EAwIwJDEVMBMGA1UEAwwMV2FsdCBJRCBSb290MQswCQYDVQQGEwJBVDAeFw0yNjA4MTAxMjUyNDdaFw00NjA4MDUxMjUyNDdaMCQxFTATBgNVBAMMDFdhbHQgSUQgUm9vdDELMAkGA1UEBhMCQVQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQbREg0GIX6hBQPd3kMad6BC5d6cjb0kNowagy+KgpEE3nd3hRrNqRLa6e7wGewS3G61LaSpGFgE9iT1ECuJTeBo4GTMIGQMBIGA1UdEwEB/wQIMAYBAf8CAQAwDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBS5uwPge8/AkJhc5xPe+k1acwcF2jAqBgNVHRIEIzAhgQ5vZmZpY2VAd2FsdC5pZIYPaHR0cHM6Ly93YWx0LmlkMB8GA1UdIwQYMBaAFLm7A+B7z8CQmFznE976TVpzBwXaMAoGCCqGSM49BAMCA0gAMEUCIEpLzmKtA1bv/80hXVEJ3eIiS14KNHCfiXkUQxMKjNnuAiEA7JTFpHHYXi2zPTNovOXNP7mov8llZkgbKZwbkEn4fkc=\n" +
-            "-----END CERTIFICATE-----"
-
-    // language=json
     val openBadgeCredentialData = """
         {
             "@context": [
@@ -1177,10 +1165,7 @@ object IssuanceExamples {
     // language=json
     val sdJwtVCData = """
         {
-            "issuerKey": { 
-                "type": "jwk",
-                "jwk": ${Json.parseToJsonElement(ISSUER_JWK_KEY.jwk!!)}
-            },
+            "issuerKey": $ISSUER_KEY,
             "credentialConfigurationId": "identity_credential_vc+sd-jwt",
             "credentialData": $sdjwt_vc_identity_credential,
             "mdocData": null,
@@ -1208,10 +1193,7 @@ object IssuanceExamples {
 
     val sdJwtVCDataWithIssuerDid = """
         {
-            "issuerKey": { 
-                "type": "jwk",
-                "jwk": ${Json.parseToJsonElement(ISSUER_JWK_KEY.jwk!!)}
-            },
+            "issuerKey": $ISSUER_KEY,
             "credentialConfigurationId": "identity_credential_vc+sd-jwt",
             "credentialData": $sdjwt_vc_identity_credential,
             "mdocData": null,
@@ -1238,10 +1220,7 @@ object IssuanceExamples {
 
     val sdJwtVCDataWithSDSub = """
         {
-            "issuerKey": { 
-                "type": "jwk",
-                "jwk": ${Json.parseToJsonElement(ISSUER_JWK_KEY.jwk!!)}
-            },
+            "issuerKey": $ISSUER_KEY,
             "credentialConfigurationId": "identity_credential_vc+sd-jwt",
             "credentialData": $sdjwt_vc_identity_credential,
             "mdocData": null,

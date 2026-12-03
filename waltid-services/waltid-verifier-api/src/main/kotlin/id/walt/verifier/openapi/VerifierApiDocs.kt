@@ -76,7 +76,9 @@ object VerifierApiDocs {
             body<JsonObject> {
                 required = true
                 description =
-                    "Presentation definition, describing the presentation requirement for this verification session. ID of the presentation definition is automatically assigned randomly."
+                    "Presentation definition, describing the presentation requirement for this verification session. ID of the presentation definition is automatically assigned randomly. " +
+                        "The mDL examples use a build-generated demonstration root. If the issuer was built separately, " +
+                        "replace trusted_root_cas with the corresponding public root from its SD-JWT issuance example."
                 //example("Verifiable ID example", verifiableIdPresentationDefinitionExample)
                 example("Minimal example", VerifierApiExamples.minimal)
                 example("Example with VP policies", VerifierApiExamples.vpPolicies)

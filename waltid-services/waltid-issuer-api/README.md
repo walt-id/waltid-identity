@@ -177,3 +177,14 @@ Licensed under the [Apache License, Version 2.0](https://github.com/walt-id/walt
 <div align="center">
 <img src="../../assets/walt-banner.png" alt="walt.id banner" />
 </div>
+
+## X.509 examples
+
+The `waltid.x509` Gradle plugin generates synthetic onboarding and issuance chains when the
+issuer resources are built. Swagger and the integration tests use the matching keys and
+certificates. All example keys are public demonstration material.
+
+The verifier build copies only the public issuance root for its mDL examples. Build the two
+services together to share that root. For independently built deployments, supply the root
+from the issuer build in the verification request. A clean build can change keys. Rebuild and
+redeploy to refresh examples when the plugin renews certificates within 30 days of expiry.

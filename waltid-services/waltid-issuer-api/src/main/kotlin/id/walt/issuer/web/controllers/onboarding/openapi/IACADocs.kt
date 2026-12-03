@@ -1,12 +1,28 @@
 package id.walt.issuer.web.controllers.onboarding.openapi
 
-import id.walt.issuer.services.onboarding.models.IACAOnboardingRequest
-import id.walt.issuer.services.onboarding.models.IACAOnboardingResponse
+import id.walt.certificate.x509.extension.IssuerAlternativeNameExtension.Companion.extensionIssuerAltName
+import id.walt.issuer.ExampleCertificate
+import id.walt.issuer.services.onboarding.models.*
 import io.github.smiley4.ktoropenapi.config.RequestConfig
 import io.github.smiley4.ktoropenapi.config.ResponsesConfig
 import kotlinx.serialization.json.Json
 
 object IACADocs {
+    private val issuer = ExampleCertificate("onboarding-iaca")
+    internal val response = IACAOnboardingResponse(
+        iacaKey = issuer.key,
+        certificatePEM = issuer.pem,
+        certificateData = IACACertificateData(
+            country = issuer.country,
+            commonName = issuer.commonName,
+            notBefore = issuer.data.validity.notBefore,
+            notAfter = issuer.data.validity.notAfter,
+            issuerAlternativeNameConf = IssuerAlternativeNameConfiguration(
+                uri = requireNotNull(issuer.data.extensionIssuerAltName).alternativeNames.single().value,
+            ),
+        ),
+        certificateValidationResult = emptyList(),
+    )
 
     fun requestConfig(): RequestConfig.() -> Unit = {
         body<IACAOnboardingRequest> {
@@ -47,8 +63,8 @@ object IACADocs {
                             "issuerAlternativeNameConf": {
                                 "uri": "https://ca.bund.de"
                             },
-                            "notBefore": "2026-01-01T00:00:00Z",
-                            "notAfter": "2041-01-01T00:00:00Z"
+                            "notBefore": "${issuer.data.validity.notBefore}",
+                            "notAfter": "${issuer.data.validity.notAfter}"
                         }
                     }
                 """.trimIndent()
@@ -70,8 +86,8 @@ object IACADocs {
                             },
                             "stateOrProvinceName": "Αττική",
                             "organizationName": "Υπουργείο Μεταφορών",
-                            "notBefore": "2026-01-01T00:00:00Z",
-                            "notAfter": "2040-05-01T00:00:00Z",
+                            "notBefore": "${issuer.data.validity.notBefore}",
+                            "notAfter": "${issuer.data.validity.notAfter}",
                             "crlDistributionPointUri": "https://crl.gov.gr/iaca.crl"
                         }
                     }
@@ -286,34 +302,7 @@ object IACADocs {
                 example(
                     name = "Required data fields & local secp256r1 JWK signing key"
                 ) {
-                    value = Json.decodeFromString<IACAOnboardingResponse>(
-                        """
-                        {
-                          "iacaKey": {
-                            "type": "jwk",
-                            "jwk": {
-                              "kty": "EC",
-                              "d": "u-UvsghdzpSXv5HmG5ngvm4Dv8yyRYw9fKA6mdp1KWs",
-                              "crv": "P-256",
-                              "kid": "R_E_QZ-Ea6etoAdWfUHSjjexRYz447ffnnfIO9kxn_Y",
-                              "x": "n_b1GmZTSEhioK3z8MGqcb7nxXqyjFaLR-OfKOnspwU",
-                              "y": "nGRVvuHTtEAZ1HjgdLaLZnYxrkiRV_e4V2Wz0qVWa-M"
-                            }
-                          },
-                          "certificatePEM": "-----BEGIN CERTIFICATE-----\nMIIBtTCCAVqgAwIBAgIUNlgkpoam39UxORhMNRkwuFzD9pQwCgYIKoZIzj0EAwIwJDELMAkGA1UEBhMCVVMxFTATBgNVBAMMDEV4YW1wbGUgSUFDQTAeFw0yNTA1MjgxMjIzMDFaFw00MDA1MjQxMjIzMDFaMCQxCzAJBgNVBAYTAlVTMRUwEwYDVQQDDAxFeGFtcGxlIElBQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASf9vUaZlNISGKgrfPwwapxvufFerKMVotH458o6eynBZxkVb7h07RAGdR44HS2i2Z2Ma5IkVf3uFdls9KlVmvjo2owaDAdBgNVHQ4EFgQUjCMRsfolTeK5Ds6MqOWj5Nx01BQwEgYDVR0TAQH/BAgwBgEB/wIBADAjBgNVHRIEHDAahhhodHRwczovL2lhY2EuZXhhbXBsZS5jb20wDgYDVR0PAQH/BAQDAgEGMAoGCCqGSM49BAMCA0kAMEYCIQCnUfp3OyxcaPCT34SQ4dTNyNN0qgxKWpWIDeUXkrs7HwIhALFYrMrINeAats4ZWRxZMK6bykb9dcOwkmBCv96MoZVi\n-----END CERTIFICATE-----\n",
-                          "certificateData": {
-                            "country": "US",
-                            "commonName": "Example IACA",
-                            "notBefore": "2025-05-28T12:23:01Z",
-                            "notAfter": "2040-05-24T12:23:01Z",
-                            "issuerAlternativeNameConf": {
-                              "uri": "https://iaca.example.com"
-                            }
-                          },
-                          "certificateValidationResult": []
-                        }
-                    """.trimIndent()
-                    )
+                    value = response
                 }
             }
         }

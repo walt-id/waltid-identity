@@ -2,10 +2,46 @@ import io.ktor.plugin.features.*
 
 plugins {
     id("waltid.ktorbackend")
+    id("waltid.x509")
     id("waltid.ktordocker")
 }
 
 group = "id.walt"
+
+x509 {
+    iaca("onboarding-iaca") {
+        subject = "C=US,CN=Example IACA"
+        issuerAlternativeNameUri = "https://iaca.example.com"
+    }
+    documentSigner("onboarding-signer") {
+        issuer = "onboarding-iaca"
+        subject = "C=US,CN=Example DS"
+        crlDistributionPointUri = "https://iaca.example.com/crl"
+    }
+    iaca("issuance-iaca") {
+        subject = "C=AT,CN=Example Issuance IACA"
+        issuerAlternativeNameUri = "https://iaca.example.com"
+    }
+    documentSigner("issuance-signer") {
+        issuer = "issuance-iaca"
+        subject = "C=AT,CN=Example Issuance Document Signer"
+        crlDistributionPointUri = "https://iaca.example.com/crl"
+    }
+}
+
+tasks.processResources {
+    dependsOn(tasks.generateX509Certificates)
+    from(x509.outputDirectory) {
+        include("*/certificate.pem", "onboarding-*/private.jwk.json", "issuance-signer/private.jwk.json")
+        into("issuer-examples")
+    }
+}
+
+// The verifier documents the same mDL chain and only needs its public trust anchor.
+val exampleIaca = configurations.consumable("exampleIaca")
+artifacts.add(exampleIaca.name, x509.outputDirectory.file("issuance-iaca/certificate.pem")) {
+    builtBy(tasks.generateX509Certificates)
+}
 
 dependencies {
     api(project(":waltid-services:waltid-service-commons"))
