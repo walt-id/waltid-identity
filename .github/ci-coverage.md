@@ -63,16 +63,16 @@ maintainers enforce the completion policy during review.
 | `android-device-tests` | Android-relevant paths, or `ci:android` / `ci:mobile` | Selected instrumented device phases | Host-side Android compilation in `gradle-build` |
 | `ios-simulator` | Kotlin `common*` / `ios*` sources, library Gradle files, wallet-mobile, shared build-logic/CI | Kotlin iOS compile + `iosSimulatorArm64Test` | Swift package, XCFramework, native/Compose demos, DocC |
 | `native` + `compose` + `bridge` (independent WalletCore consumer jobs) | Native demo / Compose demo / `waltid-wallet-demo-shared-ios` / wallet-mobile / wallet-sdk-ios / `Package.swift` / shared build-logic | One shared release WalletCore XCFramework assemble, then each selected demo with its document-provider checks; Swift bridge tests whenever either demo is selected | Kotlin simulator tests, Enterprise iOS, ABI/DocC |
-| `enterprise` | wallet-mobile / persistence-mobile / wallet-sdk-ios / shared build-logic | Enterprise iOS mobile integration against Identity | Community Identity-only compilation |
+| `enterprise` | Mobile demos, shared iOS fixtures, wallet-mobile, persistence-mobile, wallet-sdk-ios or shared build logic | Enterprise iOS integration, including Wallet Provider issuance in both demos | Community Identity-only compilation |
 | `sdk-docs` | Mobile SDK modules, DocC/Dokka workflow, or `ci:sdk-docs` | Linux Dokka + snippets; macOS `checkKotlinAbi` with iOS targets, iOS-enabled Dokka, and Swift DocC | Demo Xcode tests |
 | `crypto2-platform-tests` | crypto2/jose/cose paths, or `ci:crypto2` | Windows + macOS x64 + macOS arm64/iOS crypto2 tests | Unrelated library changes |
 | `macos-predicate-tests` | Code changes (skipped for docs/asset-only PRs and pushes) | Fixture coverage of the A3 path predicates and conformance eligibility, summary, and gate behavior | Runtime job success |
 
-The ordinary Android `compose-demo` and both iOS demo jobs exclude journeys that require
-local services. Run the [credential status journeys](../waltid-applications/mobile-e2e-fixtures/status/README.md)
-and [Wallet Provider journeys](../waltid-applications/mobile-e2e-fixtures/README.md#wallet-provider)
-separately with their fixtures and an isolated test wallet. The ordinary jobs still reject
-unexpected skips.
+The Enterprise Android and iOS jobs run the [Wallet Provider journeys](../waltid-applications/mobile-e2e-fixtures/README.md#wallet-provider)
+against the coordinated provider and issuer. Android requires each cold entry point to pass.
+Both iOS reports must include the shared journey. The ordinary demo jobs exclude these
+tests and the separate [credential status journeys](../waltid-applications/mobile-e2e-fixtures/status/README.md).
+Unexpected skips still fail the jobs.
 
 Main and release keep a cacheless Gradle rebuild (`clean cleanAllTests --rerun-tasks --no-daemon`).
 PR Gradle runs `build allTests` with the setup-gradle daemon and cached outputs.
