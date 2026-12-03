@@ -1,8 +1,10 @@
-# Identity recovery format 1
+# Identity recovery formats
 
 This is an internal, versioned portability format for WAL-749. It is not BIP-32, SLIP-0010,
 a mnemonic format, an EUDI backup format or a FIPS-approved key-generation scheme. Changing the
-following inputs or encodings requires a new version; this implementation accepts version 1 only. Independent review
+following inputs or encodings requires a new version. Readers accept both versions. Version 1 keeps
+the exact DID and original encoding. Version 2 represents a key-only identity with an exported key
+and a required JSON null `did`. Older SDKs can read only version 1. Independent review
 of the derivation and protection model is required before release.
 
 ## Envelope supplied by the provider
@@ -14,7 +16,7 @@ wrap these exact bytes in a reviewed authenticated envelope whose key is recover
 of the original device. Neither a wallet database key nor a local non-exportable hardware key is
 implicitly an envelope key.
 
-The record is serialized with defaults included and unknown fields rejected on read:
+The following version 1 record illustrates the legacy derivation fields. Both versions include defaults and reject unknown fields.
 
 ```json
 {
@@ -22,7 +24,7 @@ The record is serialized with defaults included and unknown fields rejected on r
   "version": 1,
   "identityId": "<random UUID assigned at creation>",
   "keyId": "<original logical wallet key ID>",
-  "did": "<exact original did:jwk or did:key URI>",
+  "did": "<original did:jwk or did:key URI>",
   "publicJwk": "<original public JWK JSON string>",
   "constraints": {
     "storage": "NativeStorage",
@@ -38,7 +40,7 @@ The record is serialized with defaults included and unknown fields rejected on r
 }
 ```
 
-New recoverable identities and backups of existing exportable keys use ordinary crypto2 P-256 generation and the exported private-JWK form:
+New recoverable identities and backups of existing exportable keys use ordinary crypto2 P-256 generation. Both versions support the following exported private JWK. For a key-only backup, set `version` to `2` and `did` to JSON null in the envelope above.
 
 ```json
 {"type":"exported","jwk":"<validated P-256 private JWK JSON string>"}
@@ -46,7 +48,7 @@ New recoverable identities and backups of existing exportable keys use ordinary 
 
 There are no credential rows, issuer tokens, database-encryption keys, old device attestations or
 native aliases in this record. Native aliases are newly allocated at the destination. The logical
-key ID and exact DID remain unchanged. The expected public JWK supplies the public-key commitment;
+key ID and any associated DID remain unchanged. The expected public JWK supplies the public-key commitment;
 comparison uses the decoded key, not string ordering or a replacement DID serialization.
 
 Only general-purpose identities can submit or restore this format through the service. A record
@@ -58,7 +60,7 @@ host policies prohibit the operation independently of the record's cryptographic
 
 ## Legacy derivation reader
 
-The example above is the retained legacy form. New creation never generates a seed/domain/index record. Existing derived records remain readable and pending submissions retry their original bytes at the same record ID.
+Only version 1 accepts the legacy derived form. New creation never generates a seed/domain/index record. Existing derived records remain readable and pending submissions retry their original bytes at the same record ID.
 
 For existing `derived` records:
 
@@ -99,7 +101,8 @@ is a test label, not the production derivation domain.
 
 Before offering or executing restoration, the SDK bounds and decodes the record, checks its format
 and version, matches `identityId` to the selected provider record ID, validates the P-256 private/public
-pair, rejects private JWK members in public metadata and resolves the exact DID to the expected key.
+pair, rejects private JWK members in public metadata and checks the key even when `did` is null.
+A version 1 DID must resolve to the expected key. A missing `did` field is invalid in both versions.
 Identity IDs are 1–128 characters, logical key IDs 1–256 and DID strings 1–2048. Provider adapters impose
 their own record-ID namespace rules. Unsupported fields/versions and malformed input are rejected.
 

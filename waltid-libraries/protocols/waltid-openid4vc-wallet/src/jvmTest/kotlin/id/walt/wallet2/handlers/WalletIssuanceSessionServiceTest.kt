@@ -43,6 +43,8 @@ import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletKeyStoreEntry
 import id.walt.wallet2.data.resolveKeyMaterial
 import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.data.OptInHolderDidStore
+import id.walt.wallet2.data.WalletDidStore
 import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.data.WalletSessionEvent
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
@@ -818,8 +820,7 @@ class WalletIssuanceSessionServiceTest {
                 }
                 CREDENTIAL_ENDPOINT -> {
                     credentialCalls += 1
-                    val body = Json.parseToJsonElement(request.bodyText()).jsonObject
-                    val proof = body["proofs"]!!.jsonObject[ProofType.JWT.value]!!.jsonArray.single().jsonPrimitive.content
+                    val proof = request.proofJwt()
                     val proofHeader = jwtPart(proof, 0)
                     val proofPayload = jwtPart(proof, 1)
                     assertEquals("endpoint-nonce", proofPayload["nonce"]?.jsonPrimitive?.content)
@@ -883,8 +884,7 @@ class WalletIssuanceSessionServiceTest {
                 )
                 CREDENTIAL_ENDPOINT -> {
                     credentialCalls += 1
-                    val body = Json.parseToJsonElement(request.bodyText()).jsonObject
-                    val proof = body["proofs"]!!.jsonObject[ProofType.JWT.value]!!.jsonArray.single().jsonPrimitive.content
+                    val proof = request.proofJwt()
                     val proofPayload = jwtPart(proof, 1)
                     assertEquals(null, proofPayload["nonce"])
                     assertEquals(ISSUER, proofPayload["aud"]?.jsonPrimitive?.content)
@@ -915,8 +915,7 @@ class WalletIssuanceSessionServiceTest {
                 TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access-token","token_type":"Bearer"}""")
                 CREDENTIAL_ENDPOINT -> {
                     credentialCalls += 1
-                    val body = Json.parseToJsonElement(request.bodyText()).jsonObject
-                    val proof = body["proofs"]!!.jsonObject[ProofType.JWT.value]!!.jsonArray.single().jsonPrimitive.content
+                    val proof = request.proofJwt()
                     val proofPayload = jwtPart(proof, 1)
                     assertEquals(null, proofPayload["iss"])
                     jsonResponse(
@@ -945,8 +944,7 @@ class WalletIssuanceSessionServiceTest {
                 TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access-token","token_type":"Bearer"}""")
                 CREDENTIAL_ENDPOINT -> {
                     credentialCalls += 1
-                    val body = Json.parseToJsonElement(request.bodyText()).jsonObject
-                    val proof = body["proofs"]!!.jsonObject[ProofType.JWT.value]!!.jsonArray.single().jsonPrimitive.content
+                    val proof = request.proofJwt()
                     val proofPayload = jwtPart(proof, 1)
                     assertEquals("wallet-client", proofPayload["iss"]?.jsonPrimitive?.content)
                     jsonResponse(
@@ -1548,7 +1546,14 @@ class WalletIssuanceSessionServiceTest {
     }
 
     @Test
-    fun proofPrefersHolderDidBoundToSelectedKey() = runTest {
+    fun proofChoosesAnAdvertisedBindingUsingTheWalletPreference() = runTest {
+        checkProofBinding(preferDirect = false, methods = listOf("jwk", "did:jwk"), expectDid = true)
+        checkProofBinding(preferDirect = true, methods = listOf("did:jwk", "jwk"), expectDid = false)
+        checkProofBinding(preferDirect = true, methods = listOf("cose_key", "did:jwk"), expectDid = false)
+        checkProofBinding(preferDirect = true, methods = listOf("did:jwk"), expectDid = true)
+    }
+
+    private suspend fun checkProofBinding(preferDirect: Boolean, methods: List<String>, expectDid: Boolean) {
         val key = JWKKey.generate(KeyType.secp256r1)
         val holderDid = "did:jwk:holder"
         val holderDidKeyId = "$holderDid#0"
@@ -1562,34 +1567,39 @@ class WalletIssuanceSessionServiceTest {
         }
         val client = client { request ->
             when (request.url.toString()) {
-                ISSUER_METADATA -> jsonResponse(
-                    issuerMetadata(proofRequired = true)
-                        .replace(
-                            "\"cryptographic_binding_methods_supported\":[\"jwk\"]",
-                            "\"cryptographic_binding_methods_supported\":[\"jwk\",\"did:jwk\"]",
-                        )
-                )
+                ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, bindingMethods = methods))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
                 TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"endpoint-nonce"}""")
                 CREDENTIAL_ENDPOINT -> {
-                    val body = Json.parseToJsonElement(request.bodyText()).jsonObject
-                    val proof = body["proofs"]!!.jsonObject[ProofType.JWT.value]!!.jsonArray.single().jsonPrimitive.content
-                    val proofHeader = jwtPart(proof, 0)
-                    assertEquals(holderDidKeyId, proofHeader["kid"]?.jsonPrimitive?.content)
-                    assertEquals(null, proofHeader["jwk"])
+                    val proofHeader = jwtPart(request.proofJwt(), 0)
+                    if (expectDid) {
+                        assertEquals(holderDidKeyId, proofHeader["kid"]?.jsonPrimitive?.content)
+                        assertEquals(null, proofHeader["jwk"])
+                    } else {
+                        assertEquals(null, proofHeader["kid"])
+                        assertEquals(Json.parseToJsonElement(key.getPublicKey().exportJWK()), proofHeader["jwk"])
+                    }
                     jsonResponse("""{"transaction_id":"transaction-1","interval":5}""", HttpStatusCode.Accepted)
                 }
                 else -> respondError(HttpStatusCode.NotFound)
             }
         }
-        val service = WalletIssuanceSessionService(
-            wallet = Wallet("test", staticKey = key, didStore = didStore),
-            httpClient = client,
+        val records = RecordingSessionStore()
+        fun service(store: WalletDidStore) = WalletIssuanceSessionService(
+            wallet = Wallet("test", staticKey = key, didStore = store), sessionStore = records, httpClient = client,
         )
 
-        val session = service.start(preAuthorizedRequest().copy(did = holderDid))
-        assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(session.id))
+        val store = if (preferDirect) OptInHolderDidStore(didStore) else didStore
+        val session = service(store).start(preAuthorizedRequest().copy(did = holderDid))
+        assertIs<WalletIssuanceOutcome.Deferred>(service(store).continuePreAuthorized(session.id))
+
+        if (preferDirect && expectDid) {
+            // The old mobile writer, like the server, persisted an automatic DID in request.did.
+            val legacy = service(didStore).start(preAuthorizedRequest())
+            val failure = assertIs<WalletIssuanceOutcome.Failed>(service(store).continuePreAuthorized(legacy.id))
+            assertContains(failure.error.message, "requires a supported DID")
+        }
     }
 
     @Test
@@ -1607,20 +1617,12 @@ class WalletIssuanceSessionServiceTest {
         }
         val client = client { request ->
             when (request.url.toString()) {
-                ISSUER_METADATA -> jsonResponse(
-                    issuerMetadata(proofRequired = true)
-                        .replace(
-                            "\"cryptographic_binding_methods_supported\":[\"jwk\"]",
-                            "\"cryptographic_binding_methods_supported\":[\"jwk\",\"did:jwk\"]",
-                        )
-                )
+                ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, bindingMethods = listOf("jwk", "did:jwk")))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
                 TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"endpoint-nonce"}""")
                 CREDENTIAL_ENDPOINT -> {
-                    val body = Json.parseToJsonElement(request.bodyText()).jsonObject
-                    val proof = body["proofs"]!!.jsonObject[ProofType.JWT.value]!!.jsonArray.single().jsonPrimitive.content
-                    val proofHeader = jwtPart(proof, 0)
+                    val proofHeader = jwtPart(request.proofJwt(), 0)
                     assertEquals(null, proofHeader["kid"])
                     assertEquals(
                         Json.parseToJsonElement(selectedKey.getPublicKey().exportJWK()).jsonObject,
@@ -2209,8 +2211,7 @@ class WalletIssuanceSessionServiceTest {
                 TOKEN_ENDPOINT -> jsonResponse("""{"access_token":"access-token","token_type":"Bearer"}""")
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"endpoint-nonce"}""")
                 CREDENTIAL_ENDPOINT -> {
-                    val body = Json.parseToJsonElement(request.bodyText()).jsonObject
-                    val proof = body["proofs"]!!.jsonObject[ProofType.JWT.value]!!.jsonArray.single().jsonPrimitive.content
+                    val proof = request.proofJwt()
                     assertEquals("EdDSA", jwtPart(proof, 0)["alg"]?.jsonPrimitive?.content)
                     jsonResponse("""{"transaction_id":"transaction-1","interval":7}""", HttpStatusCode.Accepted)
                 }
@@ -2799,6 +2800,12 @@ class WalletIssuanceSessionServiceTest {
         headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
     )
 
+    @Test fun resumedSigningKeepsTheAcceptedDidAfterAutomaticSelectionIsDisabled() = runTest {
+        val attempt = dismissSigning(automaticDid = true)
+        assertIs<WalletIssuanceOutcome.Stored>(attempt.open().retrySigning(attempt.id))
+        assertEquals(1, attempt.requests)
+    }
+
     @Test fun approvingSigningResumesOnlyTheRemainingAcceptedTarget() = runTest {
         val keys = InMemoryKeyStore()
         val attempt = dismissSigning(targets = listOf("first", "second"), keys = keys, firstHolderKeyId = "completed")
@@ -3005,6 +3012,7 @@ class WalletIssuanceSessionServiceTest {
         keyId: String = "holder",
         dismissals: Int = 1,
         firstHolderKeyId: String? = null,
+        automaticDid: Boolean = false,
         beforeResponse: suspend () -> Unit = {},
     ): SigningAttempt {
         val attempt = SigningAttempt(records)
@@ -3023,7 +3031,8 @@ class WalletIssuanceSessionServiceTest {
             })
         })
         DidService.minimalInit()
-        val did = Crypto2DidService.registerByKey("key", holder).did
+        val registration = Crypto2DidService.registerByKey("key", holder)
+        val did = registration.did
         val issuerKey = JWKKey.generate(KeyType.secp256r1)
         val issued = issuedCredentialBody(signedTestCredential(issuerKey, did))
         val firstDid = firstHolderKeyId?.let {
@@ -3034,7 +3043,8 @@ class WalletIssuanceSessionServiceTest {
         val firstIssued = firstDid?.let { issuedCredentialBody(signedTestCredential(issuerKey, it)) } ?: issued
         val http = client { request ->
             when (request.url.toString()) {
-                ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, nonceEndpoint = first == FirstResponse.RejectNonce, configurationIds = targets))
+                ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = true, nonceEndpoint = first == FirstResponse.RejectNonce,
+                    configurationIds = targets, bindingMethods = listOf(if (automaticDid) "did:key" else "jwk")))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = browser))
                 TOKEN_ENDPOINT -> {
                     check(++attempt.exchanges == 1) { "Single-use grant was redeemed twice" }
@@ -3043,6 +3053,7 @@ class WalletIssuanceSessionServiceTest {
                 NONCE_ENDPOINT -> jsonResponse("""{"c_nonce":"nonce-${++attempt.nonces}"}""")
                 CREDENTIAL_ENDPOINT -> {
                     attempt.requests++
+                    if (automaticDid) assertEquals(did, jwtPart(request.proofJwt(), 0)["kid"]?.jsonPrimitive?.content?.substringBefore('#'))
                     beforeResponse()
                     when (if (attempt.requests == 1) first else FirstResponse.Store) {
                         FirstResponse.Store -> jsonResponse(if (attempt.requests == 1) firstIssued else issued)
@@ -3054,10 +3065,16 @@ class WalletIssuanceSessionServiceTest {
                 else -> error("Unexpected issuance request")
             }
         }
-        attempt.open = { WalletIssuanceSessionService(Wallet("signing-recovery", keyStores = listOf(keys),
-            credentialStores = listOf(attempt.credentials)), sessionStore = records, httpClient = http, now = { attempt.now }) }
-        val wallet = attempt.open()
-        val session = wallet.start((if (browser) authRequest() else preAuthorizedRequest(targets)).copy(keyId = keyId, did = did))
+        fun open(store: WalletDidStore?) = WalletIssuanceSessionService(
+            Wallet("signing-recovery", keyStores = listOf(keys), credentialStores = listOf(attempt.credentials), didStore = store),
+            sessionStore = records, httpClient = http, now = { attempt.now })
+        val dids = if (automaticDid) InMemoryDidStore().also {
+            it.addDid(WalletDidEntry(did, registration.didDocument.toJsonObject()))
+        } else null
+        attempt.open = { open(dids?.let { OptInHolderDidStore(it) }) }
+        val wallet = open(dids?.let { OptInHolderDidStore(it) { did } })
+        val request = if (browser) authRequest() else preAuthorizedRequest(targets)
+        val session = wallet.start(request.copy(keyId = keyId, did = did.takeUnless { automaticDid }))
         val authorization = if (browser) wallet.beginAuthorization(session.id) else null
         attempt.advance(secondsBeforeExchange)
         val outcome = if (authorization != null) {
@@ -3136,6 +3153,7 @@ class WalletIssuanceSessionServiceTest {
         nonceEndpoint: Boolean = true,
         configurationIds: List<String> = listOf("test-credential"),
         proofAlgorithms: List<String> = listOf("ES256"),
+        bindingMethods: List<String> = listOf("jwk"),
     ): String {
         val proofAlgorithmsJson = proofAlgorithms.joinToString(",") { "\"$it\"" }
         val configurations = configurationIds.joinToString(",") { id ->
@@ -3143,7 +3161,7 @@ class WalletIssuanceSessionServiceTest {
             "$id":{
               "format":"jwt_vc_json",
               "credential_definition":{"type":["VerifiableCredential","TestCredential"]}
-              ${if (proofRequired) ",\"cryptographic_binding_methods_supported\":[\"jwk\"],\"proof_types_supported\":{\"jwt\":{\"proof_signing_alg_values_supported\":[$proofAlgorithmsJson]}}" else ""}
+              ${if (proofRequired) ",\"cryptographic_binding_methods_supported\":${Json.encodeToString(bindingMethods)},\"proof_types_supported\":{\"jwt\":{\"proof_signing_alg_values_supported\":[$proofAlgorithmsJson]}}" else ""}
             }
             """.trimIndent()
         }
@@ -3220,6 +3238,11 @@ class WalletIssuanceSessionServiceTest {
           ${if (anonymousPreAuthorized) ",\"pre-authorized_grant_anonymous_access_supported\":true" else ""}
         }
     """.trimIndent()
+
+    private fun HttpRequestData.proofJwt(): String {
+        val proofs = Json.parseToJsonElement(bodyText()).jsonObject.getValue("proofs").jsonObject
+        return proofs.getValue(ProofType.JWT.value).jsonArray.single().jsonPrimitive.content
+    }
 
     private fun HttpRequestData.bodyText(): String =
         (body as OutgoingContent.ByteArrayContent).bytes().decodeToString()

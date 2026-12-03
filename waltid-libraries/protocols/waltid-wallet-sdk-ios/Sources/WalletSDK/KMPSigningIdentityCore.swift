@@ -104,7 +104,7 @@ struct KMPSigningIdentityCore: SigningIdentityCore, @unchecked Sendable {
     func restorationOptions(_ candidate: SigningIdentityRecoveryCandidate) async throws -> [SigningIdentityRestorationOption] {
         try value(await bridge.signingIdentityRestorationOptions(candidate: handle(candidate.handle, as: WalletCore.SigningIdentityRecoveryCandidate.self)),
                   as: [WalletCore.SigningIdentityRestorationOption].self).map {
-            .init(did: $0.did, storage: Self.storage($0.storage), authorization: toSwiftAuthorizationPolicy($0.authorization), handle: KMPSigningIdentityHandle($0))
+            .init(keyID: $0.keyId, did: $0.did, storage: Self.storage($0.storage), authorization: toSwiftAuthorizationPolicy($0.authorization), handle: KMPSigningIdentityHandle($0))
         }
     }
     func restore(_ option: SigningIdentityRestorationOption) async throws -> SigningIdentityOperationResult {
@@ -243,7 +243,8 @@ extension SigningIdentityConfiguration {
                                                 policy: policy, platform: platform,
                                                 alternativeAuthorizations: alternativeAuthorizations.map { $0.toKMPNativeAuthorization() },
                                                 recoveryConfirmation: recoveryConfirmation == .localAcceptance ? .localAcceptance : .providerConfirmation,
-                                                localRecoveryMaterial: localRecoveryMaterial == .retain ? .retain : .discardAfterConfirmation)
+                                                localRecoveryMaterial: localRecoveryMaterial == .retain ? .retain : .discardAfterConfirmation,
+                                                enableHolderDid: enableHolderDid)
     }
 }
 

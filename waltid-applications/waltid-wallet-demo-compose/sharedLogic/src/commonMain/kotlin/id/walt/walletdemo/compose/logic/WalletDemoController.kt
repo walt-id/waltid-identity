@@ -1194,7 +1194,7 @@ class WalletDemoController(
                 val session = wallet.startIssuance(
                     offerUrl = offerUrl,
                     redirectUri = issuanceRedirectUri,
-                    did = (current.session as? WalletSessionState.Ready)?.did,
+                    did = null,
                 )
                 startedSession = session
                 currentCoroutineContext().ensureActive()
@@ -1262,7 +1262,7 @@ class WalletDemoController(
                     completeIssuanceOutcome(ready, request, wallet.approveSigning(session.id), preview.signingReview)
                     return@launch
                 }
-                val selections = preview.credentialSelections(current.issuanceCopyCounts, WalletDemoHolderBinding(ready.keyId, ready.did))
+                val selections = preview.credentialSelections(current.issuanceCopyCounts, WalletDemoHolderBinding(ready.keyId))
                 when (session.grant) {
                     WalletDemoIssuanceGrant.PreAuthorizedCode -> {
                         if (!issuanceSession.compareAndSet(active, active.copy(phase = IssuancePhase.Submitted))) return@launch
@@ -1909,12 +1909,11 @@ class WalletDemoController(
         ) }
         if (!current.presentationCredentialSelectionComplete()) return
         paymentConsentJob = scope.launch(dispatcher) {
-            val did = (current.session as? WalletSessionState.Ready)?.did
             // Claim review and payment preparation share the SDK preview lease; never race them.
             val information = try {
                 if (!wallet.supportsClaimReview) WalletDemoClaimReview.Legacy else {
                     val prepared = wallet.reviewPresentation(preview.previewHandle, current.selectedPresentationCredentialOptions.toList(),
-                        current.selectedPresentationDisclosureOptions.toList(), did)
+                        current.selectedPresentationDisclosureOptions.toList(), did = null)
                     val groups = withContext(Dispatchers.Default) {
                         prepared.toEffectiveSharingInformation(preview.credentialOptions, current.selectedPresentationDisclosureOptions)
                     }
@@ -1925,7 +1924,7 @@ class WalletDemoController(
             val review = try {
                 if (preview.requiresPaymentConsent && information.canConfirm)
                     wallet.preparePaymentConsent(preview.previewHandle, current.selectedPresentationCredentialOptions.toList(),
-                        current.selectedPresentationDisclosureOptions.toList(), did)
+                        current.selectedPresentationDisclosureOptions.toList(), did = null)
                         ?.let { WalletDemoPaymentReview.Ready(it) } ?: WalletDemoPaymentReview.NotRequired
                 else WalletDemoPaymentReview.NotRequired
             } catch (cause: CancellationException) { throw cause
@@ -1984,7 +1983,7 @@ class WalletDemoController(
                     previewHandle,
                     selectedCredentialOptions,
                     selectedDisclosureOptions,
-                    did = ready.did,
+                    did = null,
                     paymentConsentRevision = current.paymentReview.consent?.revision,
                     reviewedStatus = reviewed.credentialStatusRevisions,
                     statusReviewEpoch = submission.statusReviewEpoch,

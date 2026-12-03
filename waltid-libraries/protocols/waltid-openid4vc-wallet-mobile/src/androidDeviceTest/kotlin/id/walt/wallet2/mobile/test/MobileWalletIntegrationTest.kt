@@ -122,14 +122,13 @@ class MobileWalletIntegrationTest {
         get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
-    fun bootstrapCreatesKeyAndDid() = runBlocking {
+    fun bootstrapCreatesKeyWithoutDid() = runBlocking {
         val client = MobileWalletFactory(context).create(
             MobileWalletConfig(defaultKeyUseAuthorizationPolicy = KeyUseAuthorizationPolicy.None)
         )
         val result = client.signingIdentity.initialize().activeIdentity()
-        assertNotNull(result.keyId, "bootstrap should create a key")
-        assertNotNull(result.did, "bootstrap should create a DID")
-        assertTrue(result.did.startsWith("did:"), "DID should start with 'did:'")
+        assertTrue(result.keyId.isNotBlank())
+        assertNull(result.did)
     }
 
     @Test

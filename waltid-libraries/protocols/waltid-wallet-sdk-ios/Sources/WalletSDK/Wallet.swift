@@ -150,14 +150,14 @@ public actor Wallet {
     /// - Parameters:
     ///   - count: Number of holder keys to create.
     ///   - keyType: Cryptographic key type supported by the issuer.
-    ///   - didMethod: DID method for the associated holder DIDs.
+    ///   - didMethod: Pass a method such as "key" to create holder DIDs. The default creates keys only.
     ///   - policy: Key authorization policy; omission uses the wallet configuration.
     /// - Returns: Bindings suitable for explicit credential selections.
     /// - Throws: ``WalletError`` if creation fails; the core cleans up a partially created batch.
     public func createIssuanceHolderKeys(
         count: Int,
         keyType: WalletKeyType = .secp256r1,
-        didMethod: String = "key",
+        didMethod: String? = nil,
         policy: WalletKeyUseAuthorizationPolicy? = nil
     ) async throws -> [IssuanceHolderBinding] {
         try await bridge.createIssuanceHolderKeys(count: count, keyType: keyType, didMethod: didMethod,
@@ -338,7 +338,7 @@ public actor Wallet {
     /// - Parameters:
     ///   - request: OpenID4VP authorization request URL received by the app.
     ///   - did: Optional wallet DID to use for presentation. When omitted,
-    ///     wallet core selects an available DID.
+    ///     the wallet only selects the active identity’s DID when holder DIDs are enabled.
     ///   - runPolicies: Optional policy execution override for presentation.
     /// - Returns: Presentation outcome, including verifier redirect and raw
     ///   verifier response details when available.

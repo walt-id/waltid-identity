@@ -272,7 +272,7 @@ class KeySetupNavigationAndroidTest {
         }
         onNodeWithText("Key storage").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Unknown").performScrollToContent(this).assertIsDisplayed()
-        onAllNodesWithText("Changing signing protection creates a new wallet key and DID.").assertCountEquals(0)
+        onAllNodesWithText("Changing signing protection creates a new wallet key.").assertCountEquals(0)
         runOnUiThread {
             state.value = state.value.copy(identityDetails = WalletDemoIdentityDetailsState.Unsupported)
         }

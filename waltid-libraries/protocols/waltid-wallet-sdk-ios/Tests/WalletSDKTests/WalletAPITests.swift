@@ -111,6 +111,7 @@ final class WalletAPITests: XCTestCase {
         XCTAssertTrue(configuration.persistence.databaseKey.isManaged)
         XCTAssertNil(configuration.persistence.credentialStore)
         XCTAssertNil(configuration.persistence.didStore)
+        XCTAssertFalse(configuration.signingIdentity.enableHolderDid)
         XCTAssertNil(configuration.attestation)
         XCTAssertNil(configuration.keyAttestationProvider)
         XCTAssertTrue(configuration.transactionDataProfiles.isEmpty)
@@ -1443,10 +1444,10 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
     var createdHolderKeyCounts: [Int] = []
     var deferredCredentialsResult: [DeferredCredential] = []
 
-    func createIssuanceHolderKeys(count: Int, keyType: WalletKeyType, didMethod: String, policy: WalletKeyUseAuthorizationPolicy) async throws -> [IssuanceHolderBinding] {
+    func createIssuanceHolderKeys(count: Int, keyType: WalletKeyType, didMethod: String?, policy: WalletKeyUseAuthorizationPolicy) async throws -> [IssuanceHolderBinding] {
         if let error { throw error }
         createdHolderKeyCounts.append(count)
-        return (0..<count).map { IssuanceHolderBinding(keyID: "holder-\($0)", did: "did:key:holder-\($0)") }
+        return (0..<count).map { IssuanceHolderBinding(keyID: "holder-\($0)") }
     }
 
     func listDeferredIssuance() async throws -> [DeferredCredential] {

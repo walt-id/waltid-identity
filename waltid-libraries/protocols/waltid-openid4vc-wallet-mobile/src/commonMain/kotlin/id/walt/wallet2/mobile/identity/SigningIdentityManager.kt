@@ -111,7 +111,7 @@ public class SigningIdentityManager internal constructor(
         }
     }
 
-    /** Creates P-256 and did:jwk. No provider is selected and no backup is made by default. */
+    /** Creates a P-256 key and, when enabled, its did:jwk. No provider is selected and no backup is made by default. */
     public suspend fun create(option: SigningIdentityCreationOption): SigningIdentityOperationResult = updateIdentity {
         if (option.owner !== owner) return@updateIdentity failed(SigningIdentityFailure.StaleOption)
         val valid = try { valid(option) }
@@ -139,19 +139,17 @@ public class SigningIdentityManager internal constructor(
         journal.reserve(preparing)
         try {
             val key = createKey(preparing, material)
-            MobileDidSupport.ensureInitialized()
-            val registered = didService.registerByKey("jwk", key, DidJwkCreateOptions())
+            val registered = if (configuration.enableHolderDid) {
+                MobileDidSupport.ensureInitialized()
+                didService.registerByKey("jwk", key, DidJwkCreateOptions())
+            } else null
             val publicJwk = publicJwk(key)
-            val recovery = material?.let { RecoveryRecord(
-                identityId = id, keyId = keyId, did = registered.did, publicJwk = publicJwk,
-                secret = RecoverySecret.Exported(it.data.toByteArray().decodeToString()),
-                constraints = recoveryConstraints(preparing),
-            ) }
-            val identity = describe(preparing, registered.did, publicJwk, key)
+            val identity = describe(preparing, registered?.did, publicJwk, key)
+            val recovery = material?.let { recoveryRecord(preparing, identity, it) }
             proveOriginalKey(key, publicJwk)
             val prepared = preparing.prepared(identity, recovery)
             journal.write(prepared)
-            dids.addDid(WalletDidEntry(registered.did, registered.didDocument.toJsonObject()))
+            registered?.let { dids.addDid(WalletDidEntry(it.did, it.didDocument.toJsonObject())) }
             finish(prepared)
         } catch (cause: Throwable) {
             // Once backup submission can have happened, retain the journal for idempotent retry.
@@ -260,9 +258,7 @@ public class SigningIdentityManager internal constructor(
             val key = keys.getCrypto2Key(identity.keyId) ?: return null
             val exported = key.capabilities.privateKeyExporter?.exportPrivateKey() as? EncodedKey.Jwk
                 ?: return null
-            RecoveryRecord(identityId = identity.id, keyId = identity.keyId, did = identity.did,
-                publicJwk = identity.publicJwk, secret = RecoverySecret.Exported(exported.data.toByteArray().decodeToString()),
-                constraints = recoveryConstraints(record))
+            recoveryRecord(record, identity, exported)
                 .also {
                     val bytes = it.encode()
                     try { decodeRecovery(bytes, identity.id) } finally { bytes.fill(0) }
@@ -360,7 +356,7 @@ public class SigningIdentityManager internal constructor(
             val record = decodeRecovery(bytes, candidate.reference.recordId)
             authorizations.flatMap { authorization -> supportedStorage(importing = true, authorization)
                 .filter { record.constraints.permits(it, authorization) }.map { storage ->
-                SigningIdentityRestorationOption(owner, record.did, storage, authorization, candidate.reference, fingerprint(bytes))
+                SigningIdentityRestorationOption(owner, record.keyId, record.did, storage, authorization, candidate.reference, fingerprint(bytes))
             } }
         } catch (cause: CancellationException) { throw cause }
         catch (_: Exception) { emptyList() }
@@ -401,7 +397,7 @@ public class SigningIdentityManager internal constructor(
                     recovery = SigningIdentityRecoveryState.Recovered(option.reference))
                 val prepared = preparing.prepared(identity)
                 journal.write(prepared)
-                dids.addDid(WalletDidEntry(recovery.did, didService.resolve(recovery.did).getOrThrow()))
+                recovery.did?.let { dids.addDid(WalletDidEntry(it, didService.resolve(it).getOrThrow())) }
                 activate(prepared)
             } catch (cause: Throwable) {
                 cleanup(journal.read() ?: preparing, imported = true, cause)
@@ -501,7 +497,7 @@ public class SigningIdentityManager internal constructor(
         }
     }
 
-    private suspend fun describe(record: IdentityRecord, did: String, publicJwk: String, key: Key): SigningIdentity {
+    private suspend fun describe(record: IdentityRecord, did: String?, publicJwk: String, key: Key): SigningIdentity {
         val stored = (key as StorableKey).storedKey
         val facts = facts(stored).let { observed ->
             if (stored is StoredKey.Software && record.phase == IdentityPhase.Preparing) observed.copy(origin =
@@ -525,9 +521,12 @@ public class SigningIdentityManager internal constructor(
 
     private suspend fun liveKey(record: IdentityRecord): Key? = try {
         keys.getCrypto2Key(record.keyId)?.takeIf { key ->
-            val expected = record.identity?.publicJwk ?: return@takeIf false
+            val identity = record.identity ?: return@takeIf false
+            val expected = identity.publicJwk
+            requirePublicJwk(expected)
             val publicKey = key.capabilities.publicKeyExporter?.exportPublicKey() ?: return@takeIf false
-            publicKey.toSpkiDer(key.spec) == EncodedKey.Jwk(BinaryData(expected.encodeToByteArray()), false).toSpkiDer(identitySpec)
+            publicKey.toSpkiDer(key.spec) == EncodedKey.Jwk(BinaryData(expected.encodeToByteArray()), false).toSpkiDer(identitySpec) &&
+                (identity.did == null || matchesDid(identity.did, expected))
         }
     } catch (cause: CancellationException) { throw cause }
     catch (_: Exception) { null }
@@ -566,6 +565,13 @@ public class SigningIdentityManager internal constructor(
         } finally { expected.fill(0) }
     }
 
+    private fun recoveryRecord(record: IdentityRecord, identity: SigningIdentity, key: EncodedKey.Jwk) = RecoveryRecord(
+        version = if (identity.did == null) 2 else 1,
+        identityId = identity.id, keyId = identity.keyId, did = identity.did, publicJwk = identity.publicJwk,
+        secret = RecoverySecret.Exported(key.data.toByteArray().decodeToString()),
+        constraints = recoveryConstraints(record),
+    )
+
     private fun recoveryConstraints(record: IdentityRecord) = RecoveryConstraints(
         record.storage, record.requirements.authorizationPolicy, requiredConfirmation(record))
 
@@ -587,8 +593,9 @@ public class SigningIdentityManager internal constructor(
         }
         if (record.phase != IdentityPhase.Active) return SigningIdentityState.Pending(record.id, record.pendingReason)
         return try {
-            if (liveKey(record) == null) SigningIdentityState.Unavailable(record.id, SigningIdentityFailure.KeyUnavailable)
-            else SigningIdentityState.Active(requireNotNull(record.identity))
+            val identity = requireNotNull(record.identity)
+            if (journal.isActive(identity) && liveKey(record) != null) SigningIdentityState.Active(identity)
+            else SigningIdentityState.Unavailable(record.id, SigningIdentityFailure.KeyUnavailable)
         } catch (cause: CancellationException) { throw cause }
         catch (_: Exception) { SigningIdentityState.Unavailable(record.id, SigningIdentityFailure.KeyUnavailable) }
     }
@@ -602,16 +609,15 @@ public class SigningIdentityManager internal constructor(
         require(record.identityId == recordId) { "Recovery record identifier mismatch" }
         requirePublicJwk(record.publicJwk)
         software.restore(softwareDescriptor(record.keyId, record.privateKey()))
-        require(matchesDid(record.did, record.publicJwk)) { "Recovery DID does not identify the original public key" }
+        require(record.did == null || matchesDid(record.did, record.publicJwk)) { "Recovery DID does not identify the original public key" }
         return record
     }
 
-    private suspend fun matchesDid(did: String, publicJwk: String, spec: id.walt.crypto2.keys.KeySpec = identitySpec): Boolean {
+    private suspend fun matchesDid(did: String, publicJwk: String): Boolean {
         if (!did.startsWith("did:jwk:") && !did.startsWith("did:key:")) return false
-        requirePublicJwk(publicJwk)
         if (did.startsWith("did:jwk:")) requirePublicJwk(recoveryBase64.decode(did.removePrefix("did:jwk:")).decodeToString())
         MobileDidSupport.ensureInitialized()
-        val expected = EncodedKey.Jwk(BinaryData(publicJwk.encodeToByteArray()), false).toSpkiDer(spec)
+        val expected = EncodedKey.Jwk(BinaryData(publicJwk.encodeToByteArray()), false).toSpkiDer(identitySpec)
         return didService.resolveToKeys(did).getOrThrow().any { key ->
             key.capabilities.publicKeyExporter?.exportPublicKey()?.toSpkiDer(key.spec) == expected
         }
@@ -640,7 +646,7 @@ public class SigningIdentityManager internal constructor(
         try {
             if (!keys.removeKey(record.keyId) && record.storage != SigningIdentityKeyStorage.EncryptedDatabase)
                 native.deleteUncommittedKey(WalletKeyCreationRequest(KeyId(record.keyId), record.requirements, prompt, record.nativeAlias), imported)
-            if (record.previous == null) record.identity?.let { dids.removeDid(it.did) }
+            if (record.previous == null) record.identity?.did?.let { dids.removeDid(it) }
             journal.rollback(record)
         } catch (cleanupFailure: Throwable) {
             if (cause != null) cause.addSuppressed(cleanupFailure) else throw cleanupFailure

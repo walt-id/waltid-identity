@@ -214,7 +214,7 @@ public class WalletSdkBridge private constructor(
     public suspend fun createIssuanceHolderKeys(
         count: Int,
         keyType: MobileWalletKeyType? = null,
-        didMethod: String = "key",
+        didMethod: String? = null,
         keyUseAuthorizationPolicy: WalletBridgeKeyUseAuthorizationPolicy? = null,
     ): WalletBridgeResult<List<MobileWalletHolderBinding>> = walletBridgeCall {
         operations.createIssuanceHolderKeys(count, keyType, didMethod, keyUseAuthorizationPolicy?.toCorePolicy())
@@ -510,7 +510,7 @@ internal interface WalletSdkBridgeOperations {
     ): KeyUseAuthorizationSupport
 
     suspend fun createIssuanceHolderKeys(
-        count: Int, keyType: MobileWalletKeyType?, didMethod: String, policy: KeyUseAuthorizationPolicy?,
+        count: Int, keyType: MobileWalletKeyType?, didMethod: String?, policy: KeyUseAuthorizationPolicy?,
     ): List<MobileWalletHolderBinding>
 
     suspend fun startIssuance(request: MobileWalletIssuanceRequest): WalletIssuanceBatchSession
@@ -657,7 +657,7 @@ internal class MobileWalletSdkBridgeOperations(
     ): KeyUseAuthorizationSupport = wallet.keyUseAuthorizationPreflight(keyType, policy)
 
     override suspend fun createIssuanceHolderKeys(
-        count: Int, keyType: MobileWalletKeyType?, didMethod: String, policy: KeyUseAuthorizationPolicy?,
+        count: Int, keyType: MobileWalletKeyType?, didMethod: String?, policy: KeyUseAuthorizationPolicy?,
     ): List<MobileWalletHolderBinding> = wallet.createIssuanceHolderKeys(count, keyType, didMethod, policy)
 
     override suspend fun startIssuance(request: MobileWalletIssuanceRequest): WalletIssuanceBatchSession =
