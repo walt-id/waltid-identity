@@ -672,7 +672,7 @@ Issuer2 serves the CA's signed DER file at that path. Operators using their CA's
 distribution service can omit `crlDistribution` and put that service's URL in their
 document signer certificates.
 
-The bundled standalone and Compose configs embed the CA PEM and signed CRL directly.
+Standalone, Compose and Kubernetes use the CA PEM and signed CRL embedded in their service configs.
 For a deployment that renews its CRL from a mounted file, use the following configuration.
 
 ```hocon
@@ -703,7 +703,7 @@ Unknown names return `404`. A configured name without a current verified CRL ret
 | --- | --- |
 | Standalone, memory | Update the inline `sourceDerBase64` in `config/issuer-service.conf` and restart Issuer2. With the file configuration above, atomically replace `sourceFile` for live renewal. |
 | Docker Compose | The demo embeds both values in `issuer-api2/config/issuer-service.conf`. Replace `sourceDerBase64` with the renewed signed CRL and run `docker compose restart issuer-api2`. |
-| Kubernetes, memory | The demo Deployment mounts `config/crl-source.conf` to select the DER file from the `issuer2-crls` ConfigMap. Update its binary data and allow for kubelet projection and the issuer refresh interval. The CA PEM comes from the inline service config. |
+| Kubernetes, memory | After updating the inline CRL, build and publish a new Issuer2 image. Roll out its new tag or digest so each pod starts with the renewed CRL. |
 | Redis | Enable `persistence`, set `type = "redis"` and configure one node. Configure the signed CRL on one publisher per Redis deployment. Give every instance the same route name and public CA PEM. |
 | Redis Cluster | Set `type = "redis-cluster"` and list the cluster nodes in `persistence.conf`. Use the same publisher and reader configuration as Redis, with a publisher for each independent cluster. |
 
@@ -744,16 +744,8 @@ signer certificates fetch the CRL from the demo HTTPS URL embedded in those cert
    `openssl base64 -A -in oss-issuer2-test-iaca.crl` from the same signed file.
 
 2. Deploy the CRL route with the previous signing profiles still active, or stage the
-   CRL on the demo ingress before switching the issuer. For the Kubernetes demo,
-   provision the signed file before starting pods that mount it. From the module
-   directory, the release owner can create or update the ConfigMap with the current
-   CA-approved artifact.
-
-   ```sh
-   kubectl -n identity-main create configmap issuer2-crls \
-     --from-file=oss-issuer2-test-iaca.crl=config/crl/oss-issuer2-test-iaca.crl \
-     --dry-run=client -o yaml | kubectl apply -f -
-   ```
+   CRL on the demo ingress before switching the issuer. For Kubernetes, roll out the image containing
+   the renewed `config/issuer-service.conf` and check that all replicas have updated.
 
    For a two-stage issuer deployment, mount the currently deployed signing profiles
    at `/waltid-issuer-api2/config/issuer2-profiles.conf` for the first stage.
