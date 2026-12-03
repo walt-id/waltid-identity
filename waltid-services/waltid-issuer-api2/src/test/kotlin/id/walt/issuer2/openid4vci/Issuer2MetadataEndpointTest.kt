@@ -260,6 +260,7 @@ class Issuer2MetadataEndpointTest {
         val unsignedMetadata = client.get(metadataPath) {
             header(HttpHeaders.Accept, ContentType.Application.Json.toString())
         }.body<JsonObject>()
+        assertFalse("issuer_info" in unsignedMetadata)
         val signingKey = KeyManager
             .resolveSerializedKey(ConfigManager.getConfig<Issuer2ServiceConfig>().ciTokenKey)
             .getPublicKey()
@@ -301,17 +302,49 @@ class Issuer2MetadataEndpointTest {
     }
 
     @Test
+    fun rejectsInvalidRegistrationThroughConfigLoader() {
+        val file = temporaryDirectory.resolve("credential-issuer-metadata.conf")
+        Files.writeString(file, """issuerRegistrationCertificate = "invalid" """)
+        val id = "credential-issuer-metadata"
+        System.setProperty("config.file.$id", file.toString())
+        registerIssuer2ConfigDecoders()
+        val result = ConfigManager.loadConfig(ConfigManager.ConfigData(id, Issuer2MetadataConfig::class), emptyArray())
+        val error = assertNotNull(result.exceptionOrNull())
+        assertTrue(error.stackTraceToString().contains("issuerRegistrationCertificate"))
+    }
+
+    @Test
     fun certificateMetadataPreservesPayloadNegotiationAndTokenSigning() = testApplication {
-        val fixture = MetadataCertificateFixture(leafUsage = KeyUsage.nonRepudiation)
-        installIssuer2WithConfigFiles(signedMetadata = fixture.config())
+        val fixture = MetadataCertificateFixture(leafUsage = KeyUsage.nonRepudiation, leafSubject = "CN=Metadata,2.5.4.97=DE-123")
+        val registrar = MetadataCertificateFixture(leafSubject = "CN=Test registrar")
+        val chain = Json.encodeToString(registrar.chain.map { Base64.getEncoder().encodeToString(it.encoded) })
+        val header = """{"alg":"ES256","typ":"rc-wrp+jwt","x5c":$chain}"""
+        val claims = """{"sub":"DE-123","name":"Metadata","entitlements":["https://uri.etsi.org/19475/Entitlement/Non_Q_EAA_Provider"],
+            "provides_attestations":[{"format":"mso_mdoc","meta":{"doctype_value":"org.iso.18013.5.1.mDL"}}]}"""
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val input = listOf(header, claims).joinToString(".") { encoder.encodeToString(it.encodeToByteArray()) }
+        val signature = java.security.Signature.getInstance("SHA256withECDSAinP1363Format").run {
+            initSign(registrar.keyPair.private)
+            update(input.encodeToByteArray())
+            sign()
+        }
+        val certificate = "$input.${encoder.encodeToString(signature)}"
+        val metadataFile = temporaryDirectory.resolve("credential-issuer-metadata.conf")
+        Files.writeString(metadataFile, Files.readString(issuer2ConfigDir().resolve("credential-issuer-metadata.conf")) +
+                "\nissuerRegistrationCertificate = \"$certificate\"\n")
+        installIssuer2WithConfigFiles(signedMetadata = fixture.config(), metadataConfigFile = metadataFile)
         val client = apiClient()
         val path = "/.well-known/openid-credential-issuer/openid4vci"
         val unsignedResponse = client.get(path) { header(HttpHeaders.Accept, "application/json") }
         assertEquals(ContentType.Application.Json, unsignedResponse.contentType()?.withoutParameters())
         assertTrue(HttpHeaders.Accept in unsignedResponse.headers.getSplitValues(HttpHeaders.Vary).orEmpty())
         val unsigned = unsignedResponse.body<JsonObject>()
+        assertEquals(Json.parseToJsonElement("""[{"format":"registration_cert","data":"$certificate"}]"""), unsigned["issuer_info"])
+        val published = unsigned.getValue("issuer_info").jsonArray.single().jsonObject.getValue("data").jsonPrimitive.content
+        assertTrue(MetadataCertificateFixture.verifies(published, registrar.leaf))
         val tokenKey = KeyManager.resolveSerializedKey(ConfigManager.getConfig<Issuer2ServiceConfig>().ciTokenKey).getPublicKey()
         val oauthJwt = client.assertSignedAuthorizationServerMetadata()
+        assertFalse("issuer_info" in oauthJwt.decodeJws().payload)
         assertTrue(MetadataCertificateFixture.verifies(oauthJwt, fixture.leaf))
         assertTrue(tokenKey.verifyJws(oauthJwt).isFailure)
         assertNull(oauthJwt.decodeJws().header["jwk"])
@@ -351,7 +384,7 @@ class Issuer2MetadataEndpointTest {
         assertEquals(unsigned, preferredJson.body<JsonObject>())
 
         val wallet = Issuer2WalletFlowDriver(client)
-        val offer = client.createCredentialOffer(Issuer2RequestExamples.PROFILE_PRE_AUTHORIZED_OFFER_BY_REFERENCE)
+        val offer = client.createCredentialOffer(Issuer2RequestExamples.PROFILE_PRE_AUTHORIZED_OFFER_BY_REFERENCE.copy(profileId = "isoMdl"))
         val resolved = wallet.resolve(offer)
         assertEquals(ISSUER_BASE_URL, resolved.offer.credentialIssuer)
         val token = wallet.exchangePreAuthorizedCode(resolved, txCode = null).access_token
@@ -889,8 +922,9 @@ class Issuer2MetadataEndpointTest {
         signedMetadata: MetadataSigningMethod? = null,
         metadataSigningKeyResolver: MetadataSigningKeyReferenceResolver? = null,
         metadataSigningCertificateResolver: MetadataSigningCertificateReferenceResolver? = null,
+        metadataConfigFile: Path? = null,
     ) {
-        loadIssuer2ConfigFiles(signedMetadata)
+        loadIssuer2ConfigFiles(signedMetadata, metadataConfigFile)
         application {
             install(ServerContentNegotiation) {
                 json(json)
