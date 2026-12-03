@@ -68,6 +68,7 @@ class WalletProviderJourneyTest {
     @Test
     fun coldOfferUsesSavedProvider() {
         assumeTrue(phase == "receive")
+        WalletComposeE2EHelper.enableLoopbackFixtures()
         offer(39207)
         WalletComposeE2EHelper.unlock(device, initializeSigningIdentity = false)
         clickAccept()
@@ -82,6 +83,7 @@ class WalletProviderJourneyTest {
     @Test
     fun coldCredentialManagerUsesSavedProvider() {
         assumeTrue(phase == "create")
+        WalletComposeE2EHelper.enableLoopbackFixtures()
         val offer = URI("http://127.0.0.1:39207/offer-body").toURL().readText()
         val envelope = """{"requests":[{"protocol":"openid4vci-v1","data":$offer}]}"""
         if (InstrumentationRegistry.getArguments().getString("systemPicker") == "true") {
