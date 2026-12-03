@@ -105,12 +105,14 @@ private fun registerDefaultGrantTypeHandlers(
     if (includeAuthorizationCodeDefaultHandlers) {
         val authorizationCodeAuthorizationEndpointHandler = AuthorizationCodeAuthorizationEndpoint(
             codeRepository = config.authorizationCodeRepository,
+            codeConfig = config.authorizationCodeConfig,
             pkceService = pkceService,
         )
         config.authorizationEndpointHandlers.append(authorizationCodeAuthorizationEndpointHandler)
 
         val authorizationCodeTokenEndpointHandler = AuthorizationCodeTokenEndpoint(
             codeRepository = config.authorizationCodeRepository,
+            codeConfig = config.authorizationCodeConfig,
             pkceService = pkceService,
             accessTokenIssuer = config.accessTokenIssuer,
             refreshTokenRepository = config.refreshTokenRepository,

@@ -13,6 +13,12 @@ test("France Identité stays verification-only", () => {
   assert.equal(getWallet("france-identite").issuance, false);
   assert.equal(getWallet("eudi-reference-wallet").issuance, true);
   assert.equal(getWallet("d-you").issuance, true);
+  assert.equal(getWallet("d-you").deferredIssuance, false);
+});
+
+test("Simple view offers DC API creation only for a wallet with an issuance provider", () => {
+  assert.deepEqual(getWallet("walt-id").dcApi, { issuance: true, presentation: true });
+  assert.deepEqual(getWallet("eudi-reference-wallet").dcApi, { issuance: false, presentation: true });
 });
 
 test("community offers drop wallet selection and issuer configuration secrets", () => {
@@ -38,6 +44,7 @@ test("enterprise offers keep the offer contract and select the wallet issuer pro
     walletId: "d-you",
     profileId: "pid-mdoc",
     authMethod: "PRE_AUTHORIZED",
+    deferred: true,
     clientAuthenticationConfig: { supportedMethods: [] },
     runtimeOverrides: { credentialData: { given_name: "Ada" } },
   });
@@ -47,7 +54,9 @@ test("enterprise offers keep the offer contract and select the wallet issuer pro
     enterpriseOfferUrl("waltid.portal-wallets.d-you", "pid-mdoc"),
   );
   assert.equal(forward.authorization, undefined);
+  assert.equal(forward.body.deferred, true);
   assert.deepEqual(forward.body, enterpriseOfferBody({
+    deferred: true,
     authMethod: "PRE_AUTHORIZED",
     runtimeOverrides: { credentialData: { given_name: "Ada" } },
   }));
