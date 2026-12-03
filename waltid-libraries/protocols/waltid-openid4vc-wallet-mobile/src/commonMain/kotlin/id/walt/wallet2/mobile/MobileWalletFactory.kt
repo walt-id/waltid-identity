@@ -234,12 +234,7 @@ internal fun createSqlDelightMobileWallet(
     val keyStore = SqlDelightKeyStore(keyProvider, queries, config.walletId)
     val credentialStore = config.persistence.credentialStore ?: SqlDelightCredentialStore(queries)
     val managedStatus = config.persistence.databaseKey == MobileWalletDatabaseKey.Managed && config.persistence.credentialStore == null
-    val didStore = config.persistence.didStore?.let { delegate ->
-        object : WalletDidStore by delegate {
-            override suspend fun getDefaultDid(): String? =
-                queries.selectActiveIdentity(config.walletId).executeAsOneOrNull()?.did
-        }
-    } ?: SqlDelightDidStore(queries, config.walletId)
+    val didStore = config.persistence.didStore ?: SqlDelightDidStore(queries, config.walletId)
     val issuanceSessionStore = SqlDelightIssuanceSessionStore(queries)
     return MobileWallet(
         scaAuthorizer = NativeScaPresentationAuthorizer(keyProvider),
@@ -252,6 +247,9 @@ internal fun createSqlDelightMobileWallet(
         },
         keyStore = keyStore,
         didStore = didStore,
+        automaticHolderDid = if (config.signingIdentity.enableHolderDid) {
+            { queries.selectActiveIdentity(config.walletId).executeAsOneOrNull()?.did }
+        } else null,
         credentialStore = credentialStore,
         managedCredentialStatus = managedStatus,
         statusMaintenance = StatusMaintenanceEnrollmentStore(config.walletId, queries) {

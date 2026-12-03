@@ -49,7 +49,7 @@ internal class MobileDigitalCredentialCreateClient(
             offer = MobileWalletCredentialOffer.InlineJson(input.request.offerJson),
             redirectUri = DigitalCredentialCreateAuthHandoff.REDIRECT_URI,
         )).toDemoIssuanceSession()
-        return DigitalCredentialCreateClient.Offer(input.request.protocol, session, WalletDemoHolderBinding(identity.keyId, identity.did))
+        return DigitalCredentialCreateClient.Offer(input.request.protocol, session, WalletDemoHolderBinding(identity.keyId))
     }
 
     override suspend fun approveSigning(id: String) = wallet().retryIssuanceSigning(id).toDemoIssuanceOutcome()

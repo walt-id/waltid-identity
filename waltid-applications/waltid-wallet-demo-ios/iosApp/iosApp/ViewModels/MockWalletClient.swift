@@ -145,7 +145,7 @@ actor MockWalletClient: WalletClient {
         bootstrapCalls += 1
         return WalletDemoBootstrapResult(
             keyID: "mock-key-1",
-            did: "did:key:mock",
+            did: nil,
             publicJWK: #"{"kty":"OKP","crv":"Ed25519","x":"test"}"#,
             keyUseAuthorizationPolicy: signingProtection.authorizationPolicy
         )

@@ -24,7 +24,7 @@ struct SettingsView: View {
                     identifier: "settings-credential-status") {
                     destination = .credentialStatus
                 }
-                SettingsDestinationRow("Technical details", systemImage: "doc.text", summary: String(localized: "DID, key ID, and public key"),
+                SettingsDestinationRow("Technical details", systemImage: "doc.text", summary: String(localized: "Key ID and public key"),
                     identifier: "wallet.settingsTechnicalDetails") {
                     destination = .technicalDetails
                 }
@@ -85,7 +85,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier(WalletAccessibilityID.signingProtectionConfirm)
             Button("Cancel", role: .cancel, action: viewModel.cancelSigningProtectionChange)
         } message: {
-            Text("This creates a new key and DID, and removes all credentials. Credentials must be issued again.")
+            Text("This creates a new key and removes all credentials. Credentials must be issued again.")
         }
     }
 
@@ -97,7 +97,7 @@ struct SettingsView: View {
                 Spacer()
                 Text(viewModel.appliedSigningProtection?.title ?? "Unavailable")
             }
-            Text("Changing signing protection creates a new wallet key and DID.")
+            Text("Changing signing protection creates a new wallet key.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
 

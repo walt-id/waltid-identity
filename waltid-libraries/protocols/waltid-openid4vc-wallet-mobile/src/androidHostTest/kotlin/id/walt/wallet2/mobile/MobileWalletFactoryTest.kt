@@ -79,6 +79,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MobileWalletFactoryTest {
@@ -135,7 +136,8 @@ class MobileWalletFactoryTest {
         database().use { database ->
             val provider = FakePlatformManagedKeyProvider()
             val config = MobileWalletConfig()
-            val original = wallet(config, database, provider)
+            val didService = RecordingDidService()
+            val original = wallet(config, database, provider, didService)
             val identity = assertIs<SigningIdentityOperationResult.Active>(original.signingIdentity.initialize()).identity
             SqlDelightCredentialStore(database.queries).addCredential(StoredCredential(
                 id = "saved-pid",
@@ -291,13 +293,15 @@ class MobileWalletFactoryTest {
     fun `identity initialization persists one matched P256 DID and signs after restart`() = runTest {
         database().use { database ->
             val provider = FakePlatformManagedKeyProvider()
-            val config = MobileWalletConfig()
-            val original = wallet(config, database, provider)
+            val config = MobileWalletConfig(signingIdentity = SigningIdentityConfiguration(enableHolderDid = true))
+            val didService = RecordingDidService()
+            val original = wallet(config, database, provider, didService)
             val identity = assertIs<SigningIdentityOperationResult.Active>(original.signingIdentity.initialize()).identity
             assertEquals(KeyUseAuthorizationPolicy.BiometricCurrentSet, identity.authorization)
-            assertTrue(identity.did.startsWith("did:jwk:"))
+            assertTrue(assertNotNull(identity.did).startsWith("did:jwk:"))
+            assertEquals(listOf("jwk"), didService.registeredMethods)
             assertStoredDidContainsPublicMaterialOnly(database, identity.did)
-            val reopened = wallet(config, database, provider)
+            val reopened = wallet(MobileWalletConfig(), database, provider)
             assertEquals(identity, assertIs<SigningIdentityOperationResult.Active>(reopened.signingIdentity.initialize()).identity)
             assertEquals(1, provider.generateCount)
             val key = assertNotNull(SqlDelightKeyStore(provider, database.queries).getCrypto2Key(identity.keyId))
@@ -310,12 +314,14 @@ class MobileWalletFactoryTest {
     }
 
     @Test
-    fun `identity creation uses the configured DID service`() = runTest {
+    fun `default initialization never registers or stores a DID`() = runTest {
         database().use { database ->
             val didService = RecordingDidService()
             val result = wallet(MobileWalletConfig(), database, FakePlatformManagedKeyProvider(), didService).signingIdentity.initialize()
-            assertIs<SigningIdentityOperationResult.Active>(result)
-            assertEquals(listOf("jwk"), didService.registeredMethods)
+            assertNull(assertIs<SigningIdentityOperationResult.Active>(result).identity.did)
+            assertTrue(didService.registeredMethods.isEmpty())
+            assertTrue(database.queries.selectAllDids().executeAsList().isEmpty())
+            assertNull(database.queries.selectActiveIdentity("default").executeAsOne().did)
         }
     }
 

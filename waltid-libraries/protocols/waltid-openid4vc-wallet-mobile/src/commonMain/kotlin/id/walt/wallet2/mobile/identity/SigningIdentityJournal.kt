@@ -10,6 +10,11 @@ internal class SigningIdentityJournal(private val walletId: String, private val 
         recordJson.decodeFromString<IdentityRecord>(row.payload).also { require(it.phase.name == row.phase) { "Journal phase mismatch" } }
     }
 
+    fun isActive(identity: SigningIdentity): Boolean {
+        val row = queries.selectActiveIdentity(walletId).executeAsOneOrNull() ?: return false
+        return row.identity_id == identity.id && row.key_id == identity.keyId && row.did == identity.did
+    }
+
     fun write(record: IdentityRecord) {
         record.validate()
         queries.putIdentityRecord(walletId, record.phase.name, recordJson.encodeToString(record))

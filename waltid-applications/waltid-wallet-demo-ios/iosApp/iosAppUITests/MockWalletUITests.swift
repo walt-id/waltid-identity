@@ -1329,7 +1329,7 @@ final class MockWalletUITests: XCTestCase {
 
 @MainActor
 final class WalletIdentitySetupUITests: XCTestCase {
-    func testBackupResetRestoreAndRestartKeepTheOriginalDid() {
+    func testBackupResetRestoreAndRestartKeepTheOriginalKey() {
         continueAfterFailure = false
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
@@ -1350,9 +1350,10 @@ final class WalletIdentitySetupUITests: XCTestCase {
         next.tap()
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         app.buttons["wallet.settingsTechnicalDetails"].tap()
-        let did = app.staticTexts["wallet.settingsDid"].label
+        let keyID = app.staticTexts["wallet.settingsKeyId"].label
+        XCTAssertFalse(app.staticTexts["wallet.settingsDid"].exists)
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(did.hasPrefix("did:jwk:"))
+        XCTAssertFalse(keyID.isEmpty)
         app.buttons["wallet.settingsSigningKey"].tap()
         XCTAssertTrue(app.staticTexts["Saved on this device. Delivery to another device is not confirmed."].waitForExistence(timeout: 10))
         capture("backup-receipt", app: app)
@@ -1369,7 +1370,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         ui.launch(environment: environment, initializeSigningIdentity: false)
         XCTAssertTrue(next.waitForExistence(timeout: 30))
         ui.tapButton(identifier: "wallet.keySetupEdit.recovery", fallbackLabel: "Recovery")
-        let restore = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", SHA256.hash(data: Data(did.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined())).firstMatch
+        let restore = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", SHA256.hash(data: Data(keyID.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined())).firstMatch
         for _ in 0..<20 {
             if restore.exists && restore.frame.minY < next.frame.minY - 120 && restore.frame.maxY > 240 { break }
             app.swipeUp()
@@ -1397,14 +1398,16 @@ final class WalletIdentitySetupUITests: XCTestCase {
         next.tap()
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         app.buttons["wallet.settingsTechnicalDetails"].tap()
-        XCTAssertEqual(app.staticTexts["wallet.settingsDid"].label, did)
+        XCTAssertEqual(app.staticTexts["wallet.settingsKeyId"].label, keyID)
+        XCTAssertFalse(app.staticTexts["wallet.settingsDid"].exists)
         app.navigationBars.buttons.firstMatch.tap()
         capture("restored-key", app: app)
         app.terminate()
         ui.launch(environment: environment)
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         app.buttons["wallet.settingsTechnicalDetails"].tap()
-        XCTAssertEqual(app.staticTexts["wallet.settingsDid"].label, did)
+        XCTAssertEqual(app.staticTexts["wallet.settingsKeyId"].label, keyID)
+        XCTAssertFalse(app.staticTexts["wallet.settingsDid"].exists)
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["wallet.settingsSigningKey"].tap()
         app.buttons["Delete key backup"].tap()
@@ -1474,10 +1477,9 @@ final class WalletIdentitySetupUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         capture("settings-root", app: app)
         ui.tapButton(identifier: "wallet.settingsTechnicalDetails", fallbackLabel: "Technical details")
-        let did = app.staticTexts["wallet.settingsDid"]
-        XCTAssertTrue(did.waitForExistence(timeout: 10))
-        XCTAssertTrue(did.label.hasPrefix("did:jwk:"))
-        ui.tapButton(identifier: "wallet.settingsDidCopy", fallbackLabel: "Copy wallet DID")
+        XCTAssertTrue(app.staticTexts["wallet.settingsKeyId"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["wallet.settingsDidCopy"].exists)
+        ui.tapButton(identifier: "wallet.settingsKeyIdCopy", fallbackLabel: "Copy key ID")
         XCTAssertTrue(app.staticTexts["Copied"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.staticTexts["wallet.settingsPublicJwk"].exists)
         capture("technical-copy", app: app)

@@ -55,7 +55,7 @@ let wallet = try await Wallet(
 > `WalletSDK`. Native iOS consumers should import this Swift package and work
 > with Swift-owned types.
 
-### Bootstrap DID State
+### Initialize the signing identity
 
 Call ``SigningIdentityManager/initialize()`` before issuance or presentation
 flows that need wallet key material.
@@ -65,8 +65,24 @@ guard case .active(let identity) = try await wallet.signingIdentity.initialize()
     // Show pending setup or an unavailable identity before continuing.
     return
 }
-print(identity.did)
+print(identity.keyID)
 ```
+
+By default, initialization creates a P-256 key without a holder DID. SD-JWT VC and mdoc can
+use the key directly. The wallet prefers direct binding when offered and reports a DID-only offer
+that has no matching holder DID. To create a `did:jwk` for a new identity and allow automatic
+selection, pass `signingIdentity: .init(enableHolderDid: true)` to `WalletConfiguration`.
+Opening or restoring preserves the original optional DID. Use `keyID` as the stable key reference.
+
+An offer awaiting acceptance uses the current automatic selection setting. If an older SDK
+saved an offer without distinguishing a default from an explicit DID, select the DID again
+when needed. Accepted bindings survive retries. For W3C credentials with different holder
+DIDs, enable automatic selection and omit the single DID override. The wallet checks each
+registered subject DID against the credential’s bound key.
+
+Additional keys also default to no DID. For a DID-bound batch, call
+`try await wallet.createIssuanceHolderKeys(count: 2, didMethod: "key")` and use the returned
+bindings with `.existing(bindings)`.
 
 Use ``Wallet/keyUseAuthorizationPreflight(keyType:policy:)`` to check a
 protected request before creating a key. `biometricCurrentSet` is immutable per
