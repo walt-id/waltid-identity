@@ -470,6 +470,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         authServerState: String?,
         idToken: String?,
         requestId: String,
+        accessDenied: Boolean = false,
     ): AuthorizationResponseHttp {
         val resolvedAuthServerState = authServerState?.takeIf { it.isNotBlank() } ?: run {
             val authorizationError = OAuthError(
@@ -540,6 +541,22 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                 event = IssuanceSessionEvent.AUTHORIZATION_REQUEST_FAILED,
                 error = authorizationError.error,
                 errorDescription = authorizationError.description,
+            )
+            return oauth2Provider.writeAuthorizationError(authorizationRequest, authorizationError)
+        }
+
+        if (accessDenied) {
+            if (!sessionService.consumeExternalAuthorizationState(session)) {
+                return oauth2Provider.writeAuthorizationError(
+                    OAuthError(OAuthErrorCodes.INVALID_REQUEST, "External authorization session changed"),
+                )
+            }
+            val authorizationError = OAuthError(OAuthErrorCodes.ACCESS_DENIED)
+            notificationService.notify(
+                requestId = requestId,
+                session = session,
+                event = IssuanceSessionEvent.AUTHORIZATION_REQUEST_FAILED,
+                error = authorizationError.error,
             )
             return oauth2Provider.writeAuthorizationError(authorizationRequest, authorizationError)
         }
