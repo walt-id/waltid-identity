@@ -19,9 +19,11 @@ import org.junit.jupiter.api.io.TempDir
 import java.math.BigInteger
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.MessageDigest
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
@@ -29,15 +31,26 @@ class CrlDistributionTest {
     @TempDir lateinit var directory: Path
 
     @Test
-    fun issuerModuleServesTheConfiguredPointAtStartup() = testApplication {
+    fun issuerModuleServesTheSameSignedBytesAndStrongEtagForEveryEncoding() = testApplication {
         val ca = TestCrlAuthority(directory, Clock.System.now() - 1.seconds)
-        val crl = ca.crl(BigInteger.ONE)
+        val crl = ca.crl(BigInteger.ONE, revoked = true)
         Files.write(ca.source, crl)
+        val etag = "\"${MessageDigest.getInstance("SHA-256").digest(crl).toHexString()}\""
         try {
             installIssuer2WithConfigFiles(configureServiceConfig = { it.copy(crlDistribution = ca.config(withFile = true)) })
-            val response = client.get("/crl/test.crl")
-            assertEquals(HttpStatusCode.OK, response.status)
-            assertContentEquals(crl, response.body<ByteArray>())
+            for (encoding in listOf("identity", "gzip", "deflate")) {
+                val response = client.get("/crl/test.crl") { header(HttpHeaders.AcceptEncoding, encoding) }
+                assertEquals(HttpStatusCode.OK, response.status)
+                assertNull(response.headers[HttpHeaders.ContentEncoding])
+                assertContentEquals(crl, response.body<ByteArray>())
+                assertEquals(etag, response.headers[HttpHeaders.ETag])
+            }
+            val cached = client.get("/crl/test.crl") {
+                header(HttpHeaders.AcceptEncoding, "gzip")
+                header(HttpHeaders.IfNoneMatch, etag)
+            }
+            assertEquals(HttpStatusCode.NotModified, cached.status)
+            assertEquals(etag, cached.headers[HttpHeaders.ETag])
         } finally {
             clearIssuer2TestEnvironment()
         }
@@ -64,7 +77,7 @@ class CrlDistributionTest {
         val response = client.get(path)
         assertContentEquals(first, response.body<ByteArray>())
         assertEquals("application/pkix-crl", response.headers[HttpHeaders.ContentType])
-        assertEquals("public, no-cache, must-revalidate", response.headers[HttpHeaders.CacheControl])
+        assertEquals("public, no-cache, must-revalidate, no-transform", response.headers[HttpHeaders.CacheControl])
         val etag = assertNotNull(response.headers[HttpHeaders.ETag])
         for (condition in listOf(etag, "*", "\"old\", W/$etag")) {
             assertEquals(HttpStatusCode.NotModified, client.get(path) { header(HttpHeaders.IfNoneMatch, condition) }.status)

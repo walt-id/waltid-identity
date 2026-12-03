@@ -42,6 +42,7 @@ import id.walt.issuer2.utils.JsonObjectPathMapper
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.mso.ValidityInfo
 import id.walt.mdoc.issuance.MsoData
+import id.walt.mdoc.issuance.roundMdocTimestampDownToTwelveHours
 import id.waltid.openid4vci.wallet.oauth.ClientConfiguration
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.offers.IssuerStateMode
@@ -103,6 +104,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -141,12 +143,44 @@ class Issuer2MsoDataWalletFlowTest {
         val end = leaf.data.validity.notAfter
         pinMdlIssuanceClock(end - 7.days)
         val client = apiClient()
-        for (mso in listOf(null, MsoData(validUntil = end.toString()))) {
+        val lastSecond = end - 1.seconds
+        for (mso in listOf(null, MsoData(validUntil = end.toString()), MsoData(validFrom = lastSecond.toString()))) {
             val payload = client.issueMdocCredential(mso?.let { CredentialOfferRuntimeOverrides(msoData = it) }, scenario)
             val issued = decodeIssuerSigned(payload)
             assertEquals(leaf.encodedDer, ByteString(assertNotNull(issued.issuerAuth.unprotected.x5chain).first().rawBytes))
-            assertEquals(end, issued.decodeMobileSecurityObject().validityInfo.validUntil)
+            val validity = issued.decodeMobileSecurityObject().validityInfo
+            assertEquals(end, validity.validUntil)
+            if (mso?.validFrom != null) assertEquals(lastSecond, validity.validFrom)
         }
+    }
+
+    @Test
+    fun offerRejectsKnownEmptyMdocWindowsBeforeSavingASession() = testApplication {
+        val scenario = Issuer2CredentialScenarios.configured.single { it.profileId == "eudiPidMdoc" }
+        installIssuer2WithConfigFiles()
+        val profile = ConfigManager.getConfig<Issuer2ProfilesConfig>().profiles.getValue(scenario.profileId)
+        val end = X509CertificateUtil.parseCertificatePem(assertNotNull(profile.x5Chain).first()).data.validity.notAfter
+        pinMdlIssuanceClock(end - 7.days)
+        val client = apiClient()
+        val fixedEnd = (end - 1.days).toString()
+        for (msoData in listOf(
+            MsoData(validFrom = end.toString()),
+            MsoData(validFrom = (end + 1.seconds).toString()),
+            MsoData(validFrom = fixedEnd, validUntil = fixedEnd),
+        )) {
+            val response = client.post("/issuer2/credential-offers") {
+                contentType(ContentType.Application.Json)
+                setBody(CredentialOfferCreateRequest(
+                    profileId = scenario.profileId,
+                    authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                    runtimeOverrides = CredentialOfferRuntimeOverrides(msoData = msoData),
+                ))
+            }
+            val body = response.bodyAsText()
+            assertEquals(HttpStatusCode.BadRequest, response.status, body)
+            assertTrue(body.contains("msoData.validUntil must be after validFrom"), body)
+        }
+        assertTrue(client.listSessions().isEmpty())
     }
 
     @Test
@@ -195,7 +229,7 @@ class Issuer2MsoDataWalletFlowTest {
     }
 
     @Test
-    fun credentialEndpointDeniesExpiryThatExceedsSignerValidityAtRedemption() = testApplication {
+    fun credentialEndpointDeniesMdocWindowsThatBecomeInvalidAtRedemption() = testApplication {
         val scenario = Issuer2CredentialScenarios.configured.single { it.profileId == "eudiPidMdoc" }
         installIssuer2WithConfigFiles()
         val profile = ConfigManager.getConfig<Issuer2ProfilesConfig>().profiles.getValue(scenario.profileId)
@@ -208,23 +242,32 @@ class Issuer2MsoDataWalletFlowTest {
         }
         val client = apiClient()
         val wallet = Issuer2WalletFlowDriver(client)
-        val offer = client.createWalletFlowCredentialOffer(
-            scenario, AuthenticationMethod.PRE_AUTHORIZED, txCodeMode = Issuer2TxCodeMode.NONE,
-            runtimeOverrides = CredentialOfferRuntimeOverrides(msoData = MsoData(validUntil = "<timestamp-in:30d>")),
+        // A generated validFrom is recorded at a 12-hour boundary. An explicit expiry is checked before rounding.
+        val firstInvalidStart = roundMdocTimestampDownToTwelveHours(end - 1.seconds) + 12.hours
+        val offers = listOf(
+            MsoData(validUntil = "<timestamp-in:30d>") to (end - 30.days),
+            MsoData(validFrom = "<timestamp-in:30d>") to (firstInvalidStart - 30.days - 1.seconds),
         )
-        val resolved = wallet.resolve(offer)
-        val token = wallet.exchangePreAuthorizedCode(resolved, txCode = null)
-        val proofs = wallet.buildJwtProofs(resolved.issuerMetadata, scenario.credentialConfigurationId, includeDidInProof = false)
-        now += 1.seconds
-        val response = client.post(resolved.issuerMetadata.credentialEndpoint) {
-            bearerAuth(token.access_token)
-            contentType(ContentType.Application.Json)
-            setBody(credentialRequest(scenario.credentialConfigurationId, proofs))
+        for ((msoData, offerTime) in offers) {
+            now = offerTime
+            val offer = client.createWalletFlowCredentialOffer(
+                scenario, AuthenticationMethod.PRE_AUTHORIZED, txCodeMode = Issuer2TxCodeMode.NONE,
+                runtimeOverrides = CredentialOfferRuntimeOverrides(msoData = msoData),
+            )
+            val resolved = wallet.resolve(offer)
+            val token = wallet.exchangePreAuthorizedCode(resolved, txCode = null)
+            val proofs = wallet.buildJwtProofs(resolved.issuerMetadata, scenario.credentialConfigurationId, includeDidInProof = false)
+            now += 1.seconds
+            val response = client.post(resolved.issuerMetadata.credentialEndpoint) {
+                bearerAuth(token.access_token)
+                contentType(ContentType.Application.Json)
+                setBody(credentialRequest(scenario.credentialConfigurationId, proofs))
+            }
+            val error = response.body<JsonObject>()
+            assertEquals(HttpStatusCode.BadRequest, response.status, error.toString())
+            assertEquals(JsonPrimitive("credential_request_denied"), error["error"])
+            assertNull(error["credentials"])
         }
-        val error = response.body<JsonObject>()
-        assertEquals(HttpStatusCode.BadRequest, response.status, error.toString())
-        assertEquals(JsonPrimitive("credential_request_denied"), error["error"])
-        assertNull(error["credentials"])
     }
 
     @OptIn(ExperimentalSerializationApi::class)

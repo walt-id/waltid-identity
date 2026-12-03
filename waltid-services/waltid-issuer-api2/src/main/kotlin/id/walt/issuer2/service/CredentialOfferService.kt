@@ -10,6 +10,7 @@ import id.walt.issuer2.service.openid4vci.IssuerTypeMetadataCatalogue
 import id.walt.sdjwt.metadata.type.validateIssuanceInput
 
 import id.walt.issuer2.config.Issuer2ServiceConfig
+import id.walt.issuer2.config.issuer2MdocValidityPolicy
 import id.walt.issuer2.models.CredentialOfferCreateRequest
 import id.walt.issuer2.models.CredentialOfferCreateResponse
 import id.walt.issuer2.models.MultiCredentialOfferCreateRequest
@@ -137,12 +138,12 @@ class CredentialOfferService(
             if (configuration.format == CredentialFormat.MSO_MDOC) {
                 try {
                     issuance.mapping?.let(::validateNamespaceMappingShape)
-                    val validUntil = issuance.msoData?.validUntil
-                    val signerPem = issuance.x5Chain?.firstOrNull()
-                    if (validUntil != null && signerPem != null) {
+                    issuance.x5Chain?.firstOrNull()?.let { signerPem ->
                         val signerValidity = X509CertificateUtil.parseCertificatePem(signerPem).data.validity
                         val earliestSigning = maxOf(currentIssuanceClock().now(), signerValidity.notBefore)
-                        MsoDataMapping.validateOfferValidUntil(validUntil, signerValidity.notAfter, InstantClock(earliestSigning))
+                        MsoDataMapping.validateOfferValidity(
+                            issuance.msoData, signerValidity, InstantClock(earliestSigning), issuer2MdocValidityPolicy,
+                        )
                     }
                 } catch (e: IllegalArgumentException) {
                     throw BadRequestException(e.message ?: "Invalid mdoc offer configuration", e)

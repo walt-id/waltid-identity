@@ -1,5 +1,6 @@
 package id.walt.mdoc.issuance
 
+import id.walt.certificate.x509.X509Certificate
 import id.walt.credentials.mapping.JsonCredentialMapping
 import id.walt.credentials.mapping.MappingExpressionEvaluator
 import id.walt.credentials.mapping.mappingDataFunctions
@@ -17,17 +18,31 @@ object MsoDataMapping {
         "timestamp-before", "timestamp-before-seconds", "timestamp-ebsi", "timestamp-ebsi-in",
     )
 
-    /** Check literals and clock-based expiries at the earliest possible signing time. Other templates need issuance data. */
-    suspend fun validateOfferValidUntil(validUntil: String, signerNotAfter: Instant, earliestSigningClock: Clock) {
-        val isTemplate = JsonCredentialMapping.isTemplate(validUntil)
-        if (isTemplate && MappingExpressionEvaluator.functionName(validUntil) !in timestampFunctions) return
-        resolveInstant(
-            validUntil, "validUntil",
-            evaluate = { MappingExpressionEvaluator(mappingDataFunctions(earliestSigningClock)).evaluate(it) },
-            roundTimestampFunctions = false,
-            signerNotAfter = signerNotAfter,
+    /** Check the bounds known before redemption. External data functions are evaluated only at issuance. */
+    suspend fun validateOfferValidity(
+        msoData: MsoData?,
+        signerValidity: X509Certificate.Validity,
+        earliestSigningClock: Clock,
+        policy: MdocValidityPolicy,
+    ) {
+        val signed = policy.signingValidity(earliestSigningClock.now(), signerValidity).signed
+        val evaluate = MappingExpressionEvaluator(mappingDataFunctions(earliestSigningClock))::evaluate
+        val from = resolveInstant(
+            msoData?.validFrom?.takeIf(::isOfferTimestamp), "validFrom", evaluate, policy.roundTimestampFunctions, signed,
         )
+        val rawEnd = msoData?.validUntil
+        val end = resolveInstant(
+            rawEnd?.takeIf(::isOfferTimestamp), "validUntil", evaluate, roundTimestampFunctions = false,
+            signerNotAfter = signerValidity.notAfter,
+        )
+        // A relative or default expiry may move later at redemption. Only a literal sets a tighter upper bound.
+        val fixedEnd = if (rawEnd != null && !JsonCredentialMapping.isTemplate(rawEnd)) end else null
+        val earliestStart = maxOf(signed, truncateMdocTDate(from ?: signed))
+        requirePositiveMdocValidity(earliestStart, truncateMdocTDate(fixedEnd ?: signerValidity.notAfter))
     }
+
+    private fun isOfferTimestamp(raw: String): Boolean =
+        !JsonCredentialMapping.isTemplate(raw) || MappingExpressionEvaluator.functionName(raw) in timestampFunctions
 
     suspend fun resolve(
         msoData: MsoData?,

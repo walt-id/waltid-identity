@@ -36,7 +36,9 @@ data class MdocValidityPolicy(
             ValidityInfo(signed, signed, boundedMdocValidUntil(null, issuedAt + 365.days, certificateValidity.notAfter))
         }
         requireMdocSignedWithinCertificateValidity(validity.signed, certificateValidity)
-        require(validity.validUntil > issuedAt) { "Document signer certificate has no remaining validity for a new MSO" }
+        if (validity.validUntil <= issuedAt) {
+            throw MdocValidityWindowException("Document signer certificate has no remaining validity for a new MSO")
+        }
         return validity
     }
 }
@@ -58,12 +60,18 @@ fun roundedMdocValidity(
     )
 }
 
-class MdocExpiryExceedsSignerValidityException : IllegalArgumentException(
-    "msoData.validUntil must be on or before the document signer certificate notAfter"
-)
+class MdocValidityWindowException internal constructor(message: String) : IllegalArgumentException(message)
 
 internal fun requireMdocValidUntilWithinSignerValidity(expiry: Instant, signerNotAfter: Instant?) {
-    if (signerNotAfter != null && expiry > signerNotAfter) throw MdocExpiryExceedsSignerValidityException()
+    if (signerNotAfter != null && expiry > signerNotAfter) {
+        throw MdocValidityWindowException("msoData.validUntil must be on or before the document signer certificate notAfter")
+    }
+}
+
+internal fun requirePositiveMdocValidity(validFrom: Instant, validUntil: Instant) {
+    if (validUntil <= validFrom) {
+        throw MdocValidityWindowException("msoData.validUntil must be after validFrom (start $validFrom, end $validUntil)")
+    }
 }
 
 private fun boundedMdocValidUntil(explicit: Instant?, fallback: Instant, signerNotAfter: Instant?): Instant {

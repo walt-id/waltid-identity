@@ -8,6 +8,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.parseHeaderValue
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopping
+import io.ktor.server.http.content.suppressCompression
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
@@ -36,12 +37,13 @@ internal fun Application.installCrlDistribution(
     routing {
         for (point in config.points) {
             get("/crl/${point.name}") {
+                call.suppressCompression()
                 val copy = service.current(point.name)
                 if (copy == null) {
                     call.response.header(HttpHeaders.CacheControl, "no-store")
                     return@get call.respond(HttpStatusCode.ServiceUnavailable)
                 }
-                call.response.header(HttpHeaders.CacheControl, "public, no-cache, must-revalidate")
+                call.response.header(HttpHeaders.CacheControl, "public, no-cache, must-revalidate, no-transform")
                 call.response.header(HttpHeaders.ETag, copy.etag)
                 val matches = call.request.headers.getAll(HttpHeaders.IfNoneMatch).orEmpty().any { header ->
                     header.trim() == "*" || parseHeaderValue(header).any { it.value.removePrefix("W/") == copy.etag }

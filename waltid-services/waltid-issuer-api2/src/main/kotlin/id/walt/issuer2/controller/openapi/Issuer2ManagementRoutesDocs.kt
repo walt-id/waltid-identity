@@ -123,7 +123,9 @@ object Issuer2ManagementRoutesDocs {
               Null `expectedUpdate` clears the profile value; null `validFrom` or `validUntil` inherits it.
             - For literal dates and built-in timestamp functions, offer creation returns HTTP 400 if
               `msoData.validUntil` would exceed the selected document signer certificate's expiry
-              even at the earliest possible signing time. Equality is allowed.
+              even at the earliest possible signing time. The expiry can equal the certificate's expiry.
+              The earliest possible `validFrom` must be strictly before the latest allowed expiry,
+              including when `validUntil` is omitted.
             - Data functions use the wallet's claim time. Validity must satisfy `signed <= validFrom < validUntil`
               using the timestamps recorded in the MSO. `expectedUpdate` is optional;
               this issuer does not require it to fall within that window.

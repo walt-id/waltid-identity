@@ -338,8 +338,8 @@ object OpenId4VciRoutesDocs {
             Request `authorization_details` during authorization or token exchange to obtain dataset
             identifiers, then send a separate request using `credential_identifier` for each dataset.
 
-            If the resolved mdoc expiry exceeds the document signer certificate's expiry at issuance,
-            the endpoint returns HTTP 400 with `credential_request_denied`.
+            If the resolved mdoc validity window is empty or extends past the document signer
+            certificate's expiry at issuance, the endpoint returns HTTP 400 with `credential_request_denied`.
         """.trimIndent()
         request {
             headerParameter<String>("Authorization") {

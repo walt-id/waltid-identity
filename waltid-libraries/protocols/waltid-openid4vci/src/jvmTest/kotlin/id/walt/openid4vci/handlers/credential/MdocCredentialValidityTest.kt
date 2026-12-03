@@ -96,7 +96,9 @@ class MdocCredentialValidityTest {
         for (roundValidity in listOf(true, false)) {
             val nearExpiry = fixture.issueCredential(now = "2026-09-09T04:59:59Z", roundValidityToTwelveHours = roundValidity)
             assertEquals(Instant.parse(notAfter), nearExpiry.decodeMobileSecurityObject().validityInfo.validUntil)
-            assertFailsWith<IllegalArgumentException> { fixture.issueResult(now = notAfter, roundValidityToTwelveHours = roundValidity) }
+            val atExpiry = fixture.issueResult(now = notAfter, roundValidityToTwelveHours = roundValidity)
+            val denial = assertIs<CredentialResponseResult.Failure>(atExpiry)
+            assertEquals(CredentialErrorCodes.CREDENTIAL_REQUEST_DENIED, denial.error.error)
             val tooEarly = assertFailsWith<IllegalArgumentException> {
                 fixture.issueResult(now = "2026-09-08T11:59:59Z", roundValidityToTwelveHours = roundValidity)
             }

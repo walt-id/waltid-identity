@@ -1,5 +1,6 @@
 package id.walt.mdoc.issuance
 
+import id.walt.certificate.x509.X509Certificate
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -80,17 +81,23 @@ class MsoDataTest {
     }
 
     @Test
-    fun `offer checks whole-second timestamps and defers external data functions`() = runTest {
+    fun `offer checks known time bounds and defers external data functions`() = runTest {
         val now = Instant.parse("2026-09-01T12:00:00Z")
         val clock = object : Clock {
             override fun now() = now
         }
         val end = Instant.parse("2026-09-02T12:00:00Z")
-        for (expiry in listOf(end.epochSeconds.toString(), "<timestamp-ebsi-in:1d>", "<webhook:https://example.invalid/expiry>")) {
-            MsoDataMapping.validateOfferValidUntil(expiry, end, clock)
+        val signer = X509Certificate.Validity(now, end)
+        val policy = MdocValidityPolicy(roundTimestampFunctions = true)
+        val external = "<webhook:https://example.invalid/validity>"
+        for (expiry in listOf(end.epochSeconds.toString(), "<timestamp-ebsi-in:1d>", external)) {
+            MsoDataMapping.validateOfferValidity(MsoData(validFrom = external, validUntil = expiry), signer, clock, policy)
         }
-        assertFailsWith<MdocExpiryExceedsSignerValidityException> {
-            MsoDataMapping.validateOfferValidUntil("<timestamp-ebsi-in:2d>", end, clock)
+        // A wallet redeeming at 11:00 the following day can receive a credential valid from midnight to noon.
+        val laterWindow = MsoData(validFrom = "2026-09-02T00:00:00Z", validUntil = "<timestamp-in:1h>")
+        MsoDataMapping.validateOfferValidity(laterWindow, signer, clock, policy)
+        assertFailsWith<MdocValidityWindowException> {
+            MsoDataMapping.validateOfferValidity(MsoData(validUntil = "<timestamp-ebsi-in:2d>"), signer, clock, policy)
         }
     }
 

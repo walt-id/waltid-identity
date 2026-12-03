@@ -30,7 +30,7 @@ Use this service for new issuer integrations that need OpenID4VCI 1.0 support. T
 
 Apply the [shared deployment controls](../README.md#production-deployment) and complete these issuer-specific steps:
 
-- **Separate management from credential exchange.** Keep `/issuer2/*` on a private ingress behind an authenticated backend or gateway. Authorize offer creation and deferred issuance operations separately from profile reads, session inspection, and event streams. On the wallet-facing HTTPS ingress, allow only the metadata and OpenID4VCI routes and methods needed for your flows. Keep their protocol checks intact. Set `baseUrl` in [`issuer-service.conf`](config/issuer-service.conf) to the wallet-reachable HTTPS URL.
+- **Separate management from credential exchange.** Keep `/issuer2/*` on a private ingress behind an authenticated backend or gateway. Authorize offer creation and deferred issuance operations separately from profile reads, session inspection, and event streams. Limit the wallet-facing HTTPS ingress to the metadata and OpenID4VCI routes and methods your flows need, plus unauthenticated `GET` on each configured `/crl/{name}` path when Issuer2 hosts CRLs. Keep the protocol checks on credential exchange intact. Set `baseUrl` in [`issuer-service.conf`](config/issuer-service.conf) to the wallet-reachable HTTPS URL.
 - **Control what gets issued.** Replace demo profiles, metadata, and sample claims. Use trusted sources for credential claims and check recipient eligibility before creating offers. Allow only approved profiles and runtime overrides, especially for claims and signing keys. For authorization code flows, replace the test identity provider and [require PKCE](#issuer2-pkce-requirement). For pre-authorized flows, deliver short-lived offers securely and send any transaction code through a separate channel.
 - **Replace and protect keys.** Provision your own credential signing keys and any keys or certificates used for token signing, credential encryption, and signed metadata. Store secrets outside source control, limit access, and plan rotation. Use a managed key backend where supported and required by your deployment.
 - **Plan for session continuity.** Sessions and grant state are in memory by default. For flows that must survive a restart or span replicas, enable Redis as described in [Persistence](#persistence) and protect access to it. Use the same securely provisioned token signing key and compatible configuration across replicas. Test in-flight issuance and SSE or webhook delivery across your actual routing and restart behavior.
@@ -86,10 +86,11 @@ An omitted `msoData.validUntil` uses the earlier of the document signer certific
 The `x5chain` leaf embedded in the issued credential supplies that limit. An explicit
 profile or offer expiry can equal the limit. For literal dates and built-in timestamp
 functions, `POST /issuer2/credential-offers` returns HTTP 400 if the expiry would
-already exceed the limit at the earliest possible signing time. Issuer2 checks the
-resolved expiry again at signing. If it exceeds the limit then,
-`POST /openid4vci/credential` returns HTTP 400 with `credential_request_denied`.
-The final window must end after `validFrom`.
+already exceed the limit at the earliest possible signing time. It also rejects an
+offer if the earliest possible `validFrom` is at or after the latest permitted expiry.
+For example, setting `validFrom` to `notAfter` leaves no valid window even when
+`validUntil` is omitted. If the resolved window is empty or exceeds the signer limit
+at issuance, `POST /openid4vci/credential` returns HTTP 400 with `credential_request_denied`.
 When the configured policy requires `expectedUpdate` inside the window, the shortened
 end applies to that check too.
 
@@ -671,8 +672,8 @@ crlDistribution {
 Paths are relative to the issuer's working directory. Every instance verifies the CA
 signature, issuer, CRL number and validity at startup and every 30 seconds by default.
 Restart the instances when replacing the trusted CA PEM.
-`GET /crl/{name}` returns the verified DER with `Content-Type: application/pkix-crl`
-and an ETag. Clients can send `If-None-Match` to revalidate and receive `304`.
+`GET /crl/{name}` returns the uncompressed, verified DER with `Content-Type: application/pkix-crl`
+and a strong ETag for those bytes. Clients can send `If-None-Match` to revalidate and receive `304`.
 Unknown names return `404`. A configured name without a current verified CRL returns
 `503`. A file or Redis outage leaves the cached copy available until `nextUpdate`.
 
