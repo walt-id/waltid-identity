@@ -33,6 +33,7 @@ import id.walt.openid4vci.offers.CredentialOfferValueMode
 import id.walt.openid4vci.offers.IssuerStateMode
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeIssueRequest
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeIssuer
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import java.util.UUID
@@ -136,15 +137,21 @@ class CredentialOfferService(
         for ((_, issuance, _) in resolvedCredentials) {
             val configuration = typeMetadata.credentialConfigurations[issuance.credentialConfigurationId] ?: continue
             if (configuration.format == CredentialFormat.MSO_MDOC) {
+                val chain = issuance.x5Chain
+                if (chain.isNullOrEmpty()) throw BadRequestException("mdoc x5Chain must contain a document signer certificate")
+                val signerValidity = try {
+                    chain.map { X509CertificateUtil.parseCertificatePem(it) }.first().data.validity
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    throw BadRequestException("mdoc x5Chain contains an invalid certificate")
+                }
                 try {
                     issuance.mapping?.let(::validateNamespaceMappingShape)
-                    issuance.x5Chain?.firstOrNull()?.let { signerPem ->
-                        val signerValidity = X509CertificateUtil.parseCertificatePem(signerPem).data.validity
-                        val earliestSigning = maxOf(currentIssuanceClock().now(), signerValidity.notBefore)
-                        MsoDataMapping.validateOfferValidity(
-                            issuance.msoData, signerValidity, InstantClock(earliestSigning), issuer2MdocValidityPolicy,
-                        )
-                    }
+                    val earliestSigning = maxOf(currentIssuanceClock().now(), signerValidity.notBefore)
+                    MsoDataMapping.validateOfferValidity(
+                        issuance.msoData, signerValidity, InstantClock(earliestSigning), issuer2MdocValidityPolicy,
+                    )
                 } catch (e: IllegalArgumentException) {
                     throw BadRequestException(e.message ?: "Invalid mdoc offer configuration", e)
                 }

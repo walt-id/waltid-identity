@@ -269,6 +269,7 @@ class MdocCredentialHandler(
                 fallbackValidUntil = validUntil ?: defaultValidUntil,
                 policy = policy,
                 signerNotAfter = signerValidity.notAfter,
+                issuedAt = issuedAt,
             ) { issuanceMappingEvaluator(InstantClock(issuedAt))(it) }
         } else {
             MsoValidityResolver.resolve(
@@ -278,6 +279,7 @@ class MdocCredentialHandler(
                 expectedUpdate = expectedUpdate,
                 fallbackValidUntil = defaultValidUntil,
                 signerNotAfter = signerValidity.notAfter,
+                issuedAt = issuedAt,
                 requireExpectedUpdateWithinWindow = requireExpectedUpdateWithinWindow,
             )
         }

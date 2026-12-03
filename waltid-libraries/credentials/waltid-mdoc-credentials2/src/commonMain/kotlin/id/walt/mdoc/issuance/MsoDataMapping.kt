@@ -25,7 +25,8 @@ object MsoDataMapping {
         earliestSigningClock: Clock,
         policy: MdocValidityPolicy,
     ) {
-        val signed = policy.signingValidity(earliestSigningClock.now(), signerValidity).signed
+        val issuedAt = earliestSigningClock.now()
+        val signed = policy.signingValidity(issuedAt, signerValidity).signed
         val evaluate = MappingExpressionEvaluator(mappingDataFunctions(earliestSigningClock))::evaluate
         val from = resolveInstant(
             msoData?.validFrom?.takeIf(::isOfferTimestamp), "validFrom", evaluate, policy.roundTimestampFunctions, signed,
@@ -38,7 +39,9 @@ object MsoDataMapping {
         // A relative or default expiry may move later at redemption. Only a literal sets a tighter upper bound.
         val fixedEnd = if (rawEnd != null && !JsonCredentialMapping.isTemplate(rawEnd)) end else null
         val earliestStart = maxOf(signed, truncateMdocTDate(from ?: signed))
-        requirePositiveMdocValidity(earliestStart, truncateMdocTDate(fixedEnd ?: signerValidity.notAfter))
+        val latestEnd = truncateMdocTDate(fixedEnd ?: signerValidity.notAfter)
+        requirePositiveMdocValidity(earliestStart, latestEnd)
+        requireMdocValidUntilAfterIssuance(latestEnd, issuedAt)
     }
 
     private fun isOfferTimestamp(raw: String): Boolean =
@@ -51,7 +54,7 @@ object MsoDataMapping {
         policy: MdocValidityPolicy = MdocValidityPolicy(),
         evaluate: suspend (String) -> JsonElement,
     ): ResolvedMsoValidity {
-        return resolve(msoData, signed, fallbackValidUntil, policy, signerNotAfter = null, evaluate)
+        return resolve(msoData, signed, fallbackValidUntil, policy, signerNotAfter = null, evaluate = evaluate)
     }
 
     suspend fun resolve(
@@ -60,6 +63,7 @@ object MsoDataMapping {
         fallbackValidUntil: Instant?,
         policy: MdocValidityPolicy,
         signerNotAfter: Instant?,
+        issuedAt: Instant = signed,
         evaluate: suspend (String) -> JsonElement,
     ): ResolvedMsoValidity {
         msoData?.requireNonBlankFields()
@@ -71,6 +75,7 @@ object MsoDataMapping {
             fallbackValidUntil = fallbackValidUntil,
             requireExpectedUpdateWithinWindow = policy.requireExpectedUpdateWithinWindow,
             signerNotAfter = signerNotAfter,
+            issuedAt = issuedAt,
         )
     }
 

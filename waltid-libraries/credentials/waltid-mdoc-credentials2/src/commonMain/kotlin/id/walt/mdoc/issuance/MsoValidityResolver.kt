@@ -37,6 +37,7 @@ object MsoValidityResolver {
         fallbackValidUntil: Instant?,
         requireExpectedUpdateWithinWindow: Boolean,
         signerNotAfter: Instant?,
+        issuedAt: Instant = signed,
     ): ResolvedMsoValidity {
         val signedTDate = truncateMdocTDate(signed)
         val from = validFrom?.let(::truncateMdocTDate)
@@ -52,7 +53,10 @@ object MsoValidityResolver {
         val update = expectedUpdate?.let(::truncateMdocTDate)
         val windowStart = from ?: signedTDate
 
-        if (validUntil != null) requirePositiveMdocValidity(windowStart, validUntil)
+        if (validUntil != null) {
+            requirePositiveMdocValidity(windowStart, validUntil)
+            requireMdocValidUntilAfterIssuance(validUntil, issuedAt)
+        }
         if (from != null && from < signedTDate) {
             throw IllegalArgumentException("msoData.validFrom cannot be before the MSO signed time")
         }

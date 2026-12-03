@@ -28,6 +28,9 @@ data class MdocValidityPolicy(
 
     /** Establishes the recorded signing time and fallback validity from the actual issuance time. */
     fun signingValidity(issuedAt: Instant, certificateValidity: X509Certificate.Validity): ValidityInfo {
+        if (truncateMdocTDate(certificateValidity.notAfter) <= issuedAt) {
+            throw MdocValidityWindowException("Document signer certificate has no remaining validity for a new MSO")
+        }
         requireMdocSignedWithinCertificateValidity(issuedAt, certificateValidity)
         val validity = if (roundTimestampFunctions) {
             roundedMdocValidity(issuedAt, certificateValidity, validFrom = null, validUntil = null)
@@ -36,9 +39,6 @@ data class MdocValidityPolicy(
             ValidityInfo(signed, signed, boundedMdocValidUntil(null, issuedAt + 365.days, certificateValidity.notAfter))
         }
         requireMdocSignedWithinCertificateValidity(validity.signed, certificateValidity)
-        if (validity.validUntil <= issuedAt) {
-            throw MdocValidityWindowException("Document signer certificate has no remaining validity for a new MSO")
-        }
         return validity
     }
 }
@@ -61,6 +61,13 @@ fun roundedMdocValidity(
 }
 
 class MdocValidityWindowException internal constructor(message: String) : IllegalArgumentException(message)
+
+/** An MSO needs a remaining validity window at the actual, unrounded time of issuance. */
+internal fun requireMdocValidUntilAfterIssuance(validUntil: Instant, issuedAt: Instant) {
+    if (validUntil <= issuedAt) {
+        throw MdocValidityWindowException("msoData.validUntil must be after the issuance time")
+    }
+}
 
 internal fun requireMdocValidUntilWithinSignerValidity(expiry: Instant, signerNotAfter: Instant?) {
     if (signerNotAfter != null && expiry > signerNotAfter) {

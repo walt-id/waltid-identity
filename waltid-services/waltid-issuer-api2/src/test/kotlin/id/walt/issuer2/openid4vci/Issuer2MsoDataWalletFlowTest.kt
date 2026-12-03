@@ -97,6 +97,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -160,13 +161,15 @@ class Issuer2MsoDataWalletFlowTest {
         installIssuer2WithConfigFiles()
         val profile = ConfigManager.getConfig<Issuer2ProfilesConfig>().profiles.getValue(scenario.profileId)
         val end = X509CertificateUtil.parseCertificatePem(assertNotNull(profile.x5Chain).first()).data.validity.notAfter
-        pinMdlIssuanceClock(end - 7.days)
+        val now = roundMdocTimestampDownToTwelveHours(end - 7.days) + 6.hours
+        pinMdlIssuanceClock(now)
         val client = apiClient()
         val fixedEnd = (end - 1.days).toString()
-        for (msoData in listOf(
-            MsoData(validFrom = end.toString()),
-            MsoData(validFrom = (end + 1.seconds).toString()),
-            MsoData(validFrom = fixedEnd, validUntil = fixedEnd),
+        for ((msoData, expectedMessage) in listOf(
+            MsoData(validFrom = end.toString()) to "must be after validFrom",
+            MsoData(validFrom = (end + 1.seconds).toString()) to "must be after validFrom",
+            MsoData(validFrom = fixedEnd, validUntil = fixedEnd) to "must be after validFrom",
+            MsoData(validUntil = (now - 1.seconds).toString()) to "must be after the issuance time",
         )) {
             val response = client.post("/issuer2/credential-offers") {
                 contentType(ContentType.Application.Json)
@@ -178,7 +181,39 @@ class Issuer2MsoDataWalletFlowTest {
             }
             val body = response.bodyAsText()
             assertEquals(HttpStatusCode.BadRequest, response.status, body)
-            assertTrue(body.contains("msoData.validUntil must be after validFrom"), body)
+            assertTrue(body.contains(expectedMessage), body)
+        }
+        assertTrue(client.listSessions().isEmpty())
+    }
+
+    @Test
+    fun offerRequiresAParseableMdocChainBeforeSavingASession() = testApplication {
+        val scenario = Issuer2CredentialScenarios.configured.single { it.profileId == "eudiPidMdoc" }
+        installIssuer2WithConfigFiles(configureProfilesConfig = { config ->
+            val profile = config.profiles.getValue(scenario.profileId).copy(x5Chain = null)
+            config.copy(profiles = config.profiles + (scenario.profileId to profile))
+        })
+        val chain = ConfigManager.getConfig<Issuer2ProfilesConfig>().defaultMdocIssuerX5chain
+        val sample = "incomplete-certificate-fixture"
+        val client = apiClient()
+        for ((override, message) in listOf(
+            null to "must contain a document signer certificate",
+            emptyList<String>() to "must contain a document signer certificate",
+            listOf(sample) to "contains an invalid certificate",
+            (chain + sample) to "contains an invalid certificate",
+        )) {
+            val response = client.post("/issuer2/credential-offers") {
+                contentType(ContentType.Application.Json)
+                setBody(CredentialOfferCreateRequest(
+                    profileId = scenario.profileId,
+                    authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                    runtimeOverrides = CredentialOfferRuntimeOverrides(x5Chain = override),
+                ))
+            }
+            val body = response.bodyAsText()
+            assertEquals(HttpStatusCode.BadRequest, response.status, body)
+            assertTrue(message in body)
+            assertFalse(sample in body)
         }
         assertTrue(client.listSessions().isEmpty())
     }
@@ -244,9 +279,14 @@ class Issuer2MsoDataWalletFlowTest {
         val wallet = Issuer2WalletFlowDriver(client)
         // A generated validFrom is recorded at a 12-hour boundary. An explicit expiry is checked before rounding.
         val firstInvalidStart = roundMdocTimestampDownToTwelveHours(end - 1.seconds) + 12.hours
+        val midWindow = roundMdocTimestampDownToTwelveHours(end - 7.days) + 6.hours
+        val nextBoundary = midWindow + 6.hours
         val offers = listOf(
             MsoData(validUntil = "<timestamp-in:30d>") to (end - 30.days),
             MsoData(validFrom = "<timestamp-in:30d>") to (firstInvalidStart - 30.days - 1.seconds),
+            MsoData(validUntil = (midWindow + 1.seconds).toString()) to midWindow,
+            MsoData(validFrom = midWindow.toString(), validUntil = (nextBoundary - 1.seconds).toString()) to (nextBoundary - 2.seconds),
+            MsoData() to (end - 1.seconds),
         )
         for ((msoData, offerTime) in offers) {
             now = offerTime
@@ -257,7 +297,7 @@ class Issuer2MsoDataWalletFlowTest {
             val resolved = wallet.resolve(offer)
             val token = wallet.exchangePreAuthorizedCode(resolved, txCode = null)
             val proofs = wallet.buildJwtProofs(resolved.issuerMetadata, scenario.credentialConfigurationId, includeDidInProof = false)
-            now += 1.seconds
+            now += 2.seconds
             val response = client.post(resolved.issuerMetadata.credentialEndpoint) {
                 bearerAuth(token.access_token)
                 contentType(ContentType.Application.Json)

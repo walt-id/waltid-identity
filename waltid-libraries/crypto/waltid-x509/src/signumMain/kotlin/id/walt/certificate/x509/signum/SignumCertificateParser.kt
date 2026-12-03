@@ -9,14 +9,10 @@ import at.asitplus.signum.indispensable.pki.X509Certificate as SignumCertificate
 class SignumCertificateParser : X509CertificateParser {
 
     override fun parseCertificatePem(pem: String): X509Certificate {
-        val result = SignumCertificate.decodeFromPem(pem)
-        if (result.isFailure) {
-            throw IllegalArgumentException(
-                "Failed to parse certificate pem '${pem}'",
-                result.exceptionOrNull()
-            )
+        val certificate = SignumCertificate.decodeFromPem(pem).getOrElse {
+            throw IllegalArgumentException("Invalid PEM certificate")
         }
-        return createSignumX509Certificate(result.getOrThrow())
+        return createSignumX509Certificate(certificate)
     }
 
     override fun parseCertificateDerEncoded(derEncoded: ByteString): X509Certificate = try {
