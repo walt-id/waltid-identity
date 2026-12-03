@@ -179,7 +179,7 @@ config.walletProviderSource = {
 let wallet = try await Wallet(configuration: config)
 ```
 
-Use thread-safe storage for Swift callbacks. For repeatable local issuance with a distinct requiring issuer, see the [mobile fixture](../waltid-applications/mobile-e2e-fixtures/README.md#wallet-provider).
+Use thread-safe storage for Swift callbacks. For issuance against an Enterprise Wallet Provider and a separate issuer that requires both attestations, see the [mobile CI journeys](../waltid-applications/mobile-e2e-fixtures/README.md#wallet-provider).
 
 ## iOS physical-device and Digital Credentials setup
 

@@ -82,12 +82,7 @@ class DigitalCredentialIssuanceE2ETest {
         val backend = EnterpriseMobileFixtureClient(requireNotNull(fixtureUrl))
         val scenario = backend.scenarios().first { it.id == "enterprise-mdl-authorized" }
         val offer = backend.createOffer(scenario, EnterpriseMobilePlatform.ANDROID)
-        val uri = Uri.parse(offer.offerUrl)
-        val offerJson = uri.getQueryParameter("credential_offer") ?: withTimeout(30_000) {
-            HttpClient { expectSuccess = true }.use { client ->
-                client.get(requireNotNull(uri.getQueryParameter("credential_offer_uri"))).bodyAsText()
-            }
-        }
+        val offerJson = resolveEnterpriseOffer(offer.offerUrl)
         assertTrue(
             "Fixture must exercise the authorization-code grant",
             Json.parseToJsonElement(offerJson).jsonObject.getValue("grants").jsonObject.containsKey("authorization_code"),
@@ -477,3 +472,12 @@ private const val CREDENTIAL_SELECTOR_PACKAGE = "com.google.android.gms"
 
 /** Short: the confirmation step is optional, so its absence must not cost a full timeout. */
 private const val CONFIRM_STEP_TIMEOUT = 5_000L
+
+internal suspend fun resolveEnterpriseOffer(offerUrl: String): String {
+    val uri = Uri.parse(offerUrl)
+    return uri.getQueryParameter("credential_offer") ?: withTimeout(30_000) {
+        HttpClient { expectSuccess = true }.use { client ->
+            client.get(requireNotNull(uri.getQueryParameter("credential_offer_uri"))).bodyAsText()
+        }
+    }
+}
