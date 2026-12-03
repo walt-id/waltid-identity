@@ -79,6 +79,12 @@ data class VicalPolicy(
     override suspend fun verify(
         credential: DigitalCredential,
         context: PolicyExecutionContext
+    ): Result<JsonElement> = verifyWithVicalSource(credential) { resolveVicalBytes() }
+
+    /** Shares one evaluation's VICAL snapshot, resolving it only after credential applicability checks. */
+    suspend fun verifyWithVicalSource(
+        credential: DigitalCredential,
+        source: suspend () -> ByteArray,
     ): Result<JsonElement> {
         log.debug { "Verifying credential with VICAL policy" }
         try {
@@ -94,7 +100,7 @@ data class VicalPolicy(
                 X509CertificateUtil.parseCertificateDerEncoded(ByteString(it.base64Der.decodeFromBase64()))
             }
 
-            val vicalBytes: ByteArray = resolveVicalBytes()
+            val vicalBytes = source()
             val anchors = loadTrustAnchorsFromVicalBytes(vicalBytes, credential.docType)
             val validationResult = X509CertificateUtil.validateCertificateChain(chain, anchors)
             return if (validationResult.valid) {
@@ -113,9 +119,12 @@ data class VicalPolicy(
     }
 
     /** Supplies the same document-type-filtered IACA trust to MSO status verification. */
-    suspend fun authorizeStatusListSigner(request: StatusListSignerAuthorizationRequest): Boolean {
+    suspend fun authorizeStatusListSigner(
+        request: StatusListSignerAuthorizationRequest,
+        source: suspend () -> ByteArray = { resolveVicalBytes() },
+    ): Boolean {
         val credential = request.referencedCredential as? MdocsCredential ?: return false
-        val anchors = loadTrustAnchorsFromVicalBytes(resolveVicalBytes(), credential.docType) ?: return false
+        val anchors = loadTrustAnchorsFromVicalBytes(source(), credential.docType) ?: return false
         return msoStatusListSignerAuthorizer(anchors).authorize(request)
     }
 
