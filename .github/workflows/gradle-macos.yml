@@ -213,6 +213,10 @@ jobs:
         uses: ./waltid-identity/.github/actions/ios-build-setup
         with:
           gradle-properties-path: waltid-identity/gradle.properties
+      - name: Test shared WalletCore archive checker
+        if: ${{ matrix.demo == 'native' }}
+        working-directory: waltid-identity
+        run: python3 -m unittest discover -s .github/scripts/mobile-ci -p test_shared_runtime.py
       - name: Build all app test targets and verify the document provider
         env:
           DEMO: ${{ matrix.demo }}

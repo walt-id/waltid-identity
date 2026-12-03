@@ -46,7 +46,7 @@ onMounted(() => {
 });
 
 watch(
-  () => wallet.value.dcApi,
+  () => wallet.value.dcApi.presentation,
   (allowed) => {
     if (!allowed) deliveryMethod.value = "qr";
   },
@@ -338,7 +338,7 @@ async function submit() {
         </div>
       </details>
 
-      <section v-if="wallet.dcApi">
+      <section v-if="wallet.dcApi.presentation">
         <label class="form-label">Delivery method</label>
         <div
           class="inline-flex rounded-lg border border-[--color-border-strong] bg-white p-1"

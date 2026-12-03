@@ -293,6 +293,28 @@ class Verifier2VPDirectPostHandlerParseTest {
         assertEquals(Verification2Session.VerificationSessionStatus.FAILED, session.status)
     }
 
+    @Test
+    fun walletErrorsPublishTheAccountingIdOfEachAcceptedAttempt() = runTest {
+        val session = directPostSession("expected-state").copy(reattemptable = true)
+        val publishedIds = mutableListOf<String>()
+        val accountingIds = listOf("first-attempt", "second-attempt")
+
+        for (accountingId in accountingIds) {
+            handleDirectPost(
+                verificationSession = session,
+                responseData = ErrorResponseDirectPost("access_denied", null, "expected-state"),
+                presentationId = accountingId,
+                updateSessionCallback = { current, event, update ->
+                    current.update()
+                    assertEquals(SessionEvent.wallet_error_response_received, event)
+                    publishedIds += assertNotNull(current.presentationId)
+                },
+                failSessionCallback = { _, _, _ -> error("Unexpected processing failure") },
+            )
+        }
+        assertEquals(accountingIds, publishedIds)
+    }
+
     private fun directPostSession(
         expectedState: String,
         redirects: Verification2Session.VerificationSessionRedirects? = null,

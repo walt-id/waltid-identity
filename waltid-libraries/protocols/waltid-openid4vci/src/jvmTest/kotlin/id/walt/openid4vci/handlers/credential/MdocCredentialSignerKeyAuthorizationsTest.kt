@@ -1,6 +1,5 @@
 package id.walt.openid4vci.handlers.credential
 
-import id.walt.cose.CoseCertificate
 import id.walt.cose.coseCompliantCbor
 import id.walt.crypto.utils.Base64Utils.base64UrlDecode
 import id.walt.crypto2.CryptoRuntime
@@ -83,7 +82,7 @@ class MdocCredentialSignerKeyAuthorizationsTest {
             },
             issuerKey = generateP256Key("mdoc-issuer"),
             signatureAlgorithm = ES256,
-            issuerCertificate = listOf(CoseCertificate(byteArrayOf(1, 2, 3))),
+            issuerCertificate = emptyList(),
             docType = SCA_DOC_TYPE,
             verifiedBinding = verifiedProof().binding(),
             authorizedTransactionDataTypes = authorizedTransactionDataTypes,

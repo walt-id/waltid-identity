@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -247,6 +248,109 @@ class WebhookDeliveryQueueTest {
             scope.cancel()
         }
         assertEquals(4, delivered.get())
+    }
+
+    @Test
+    fun `worker uses free delivery slots while a slow receiver is still in flight`() = runTest {
+        val started = Channel<String>(Channel.UNLIMITED)
+        val releaseSecond = CompletableDeferred<Unit>()
+        val slowStopped = CompletableDeferred<Unit>()
+        val store = FileWebhookDeliveryStore(temporaryDirectory())
+        val transport = object : WebhookTransport {
+            override suspend fun deliver(
+                delivery: WebhookDelivery,
+                attempt: Int,
+                timestampEpochSeconds: Long,
+            ): WebhookAttemptResult {
+                started.send(delivery.event)
+                when (delivery.event) {
+                    "slow" -> try {
+                        awaitCancellation()
+                    } finally {
+                        slowStopped.complete(Unit)
+                    }
+                    "second" -> releaseSecond.await()
+                }
+                return WebhookAttemptResult(statusCode = 200)
+            }
+        }
+        val queue = WebhookDeliveryQueue(
+            store = store,
+            transport = transport,
+            clock = { 1_000L },
+            maxConcurrentDeliveries = 2,
+            scope = backgroundScope,
+        )
+        val slow = queue.enqueue(update("slow"), webhook())
+        queue.start()
+        try {
+            testScheduler.runCurrent()
+            assertEquals("slow", started.tryReceive().getOrNull())
+
+            val fastReceiver = webhook().copy(url = Url("https://fast.example/webhook"))
+            queue.enqueue(update("second").copy(target = "session-2"), fastReceiver)
+            val third = queue.enqueue(update("third").copy(target = "session-3"), fastReceiver)
+            testScheduler.runCurrent()
+            assertEquals("second", started.tryReceive().getOrNull())
+            assertTrue(started.tryReceive().isFailure)
+
+            releaseSecond.complete(Unit)
+            testScheduler.runCurrent()
+            assertEquals("third", started.tryReceive().getOrNull())
+            assertNull(store.pending(third))
+            assertFalse(slowStopped.isCompleted)
+        } finally {
+            queue.stop()
+        }
+        assertTrue(slowStopped.isCompleted)
+        assertEquals(0, assertNotNull(store.pending(slow)).attemptCount)
+    }
+
+    @Test
+    fun `worker claims other due work when its own active lease expires`() = runTest {
+        var now = 1_000L
+        val started = Channel<String>(Channel.UNLIMITED)
+        val releaseSlow = CompletableDeferred<Unit>()
+        val store = FileWebhookDeliveryStore(temporaryDirectory())
+        val transport = object : WebhookTransport {
+            override suspend fun deliver(
+                delivery: WebhookDelivery,
+                attempt: Int,
+                timestampEpochSeconds: Long,
+            ): WebhookAttemptResult {
+                started.send(delivery.deliveryId)
+                if (delivery.event == "slow") releaseSlow.await()
+                return WebhookAttemptResult(statusCode = 200)
+            }
+        }
+        val queue = WebhookDeliveryQueue(
+            store = store,
+            transport = transport,
+            clock = { now },
+            maxConcurrentDeliveries = 2,
+            scope = backgroundScope,
+        )
+        val slow = queue.enqueue(update("slow"), webhook())
+        queue.start()
+        try {
+            testScheduler.runCurrent()
+            assertEquals(slow, started.tryReceive().getOrNull())
+            val active = assertNotNull(store.pending(slow))
+            now = assertNotNull(active.leaseUntilEpochMilliseconds)
+
+            val fast = queue.enqueue(update("fast").copy(target = "session-2"), webhook())
+            testScheduler.runCurrent()
+            assertEquals(fast, started.tryReceive().getOrNull())
+            assertTrue(started.tryReceive().isFailure)
+            assertEquals(active.leaseId, assertNotNull(store.pending(slow)).leaseId)
+            assertNull(store.pending(fast))
+
+            releaseSlow.complete(Unit)
+            testScheduler.runCurrent()
+            assertNull(store.pending(slow))
+        } finally {
+            queue.stop()
+        }
     }
 
     @Test

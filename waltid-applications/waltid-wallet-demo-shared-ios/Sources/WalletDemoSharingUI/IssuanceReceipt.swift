@@ -31,10 +31,17 @@ extension IssuanceOutcome {
         }
     }
 
-    public func withContinuations(_ latest: [DeferredCredential], resumingID: String? = nil) -> IssuanceOutcome {
+    public func collectedDeliveryIDs(in latest: [DeferredCredential]?) -> Set<String> {
+        guard let latest, case let .failed(_, _, _, prior) = self else { return [] }
+        return Set(prior.map(\.id)).subtracting(latest.map(\.id))
+    }
+
+    public func withContinuations(_ latest: [DeferredCredential]?, resumingID: String? = nil,
+                                  signingReview: IssuanceOutcome? = nil) -> IssuanceOutcome {
+        let collected = signingReview?.collectedDeliveryIDs(in: latest) ?? []
         func updated(_ items: [DeferredCredential]) -> [DeferredCredential] {
-            items.map { item in
-                let retained = latest.first(where: { $0.id == item.id })
+            items.filter { !collected.contains($0.id) }.map { item in
+                let retained = latest?.first(where: { $0.id == item.id })
                 var status = retained?.status ?? item.status
                 if status == .unresolved, item.id == resumingID, case let .failed(_, error, _, _) = self {
                     if error.code == .remoteOutcomeUncertain { status = .remoteOutcomeUncertain }
@@ -47,9 +54,19 @@ extension IssuanceOutcome {
         }
         switch self {
         case let .deferred(sessionID, storedIDs, pending):
-            return .deferred(sessionID: sessionID, storedCredentialIDs: storedIDs, credentials: updated(pending))
+            let outstanding = updated(pending)
+            if !pending.isEmpty, outstanding.isEmpty, !storedIDs.isEmpty { return .stored(sessionID: sessionID, credentialIDs: storedIDs) }
+            return .deferred(sessionID: sessionID, storedCredentialIDs: storedIDs, credentials: outstanding)
         case let .failed(sessionID, error, storedIDs, pending):
-            return .failed(sessionID: sessionID, error: error, storedCredentialIDs: storedIDs, deferredCredentials: updated(pending))
+            guard !error.canRetryOffer, !error.signingApprovalRequired,
+                  case let .failed(priorID, _, priorStored, priorPending) = signingReview, priorID == sessionID else {
+                return .failed(sessionID: sessionID, error: error, storedCredentialIDs: storedIDs, deferredCredentials: updated(pending))
+            }
+            let reportedIDs = Set(pending.map(\.id))
+            let outstanding = priorPending.filter { !reportedIDs.contains($0.id) }
+            let confirmed = priorStored + storedIDs.filter { !priorStored.contains($0) }
+            return .failed(sessionID: sessionID, error: error, storedCredentialIDs: confirmed,
+                           deferredCredentials: updated(outstanding + pending))
         default: return self
         }
     }

@@ -170,6 +170,7 @@ class DeferredAttestationStatusWebhookTest {
                     code, clientId, "https://wallet.example/callback", setOf(configurationId), emptySet(),
                     DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to session.expiresAt)), session.expiresAt,
                     pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+                    issuedAt = Clock.System.now(),
                 ))
             }
             val tokenParameters = Parameters.build {
