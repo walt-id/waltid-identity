@@ -49,15 +49,12 @@ struct ReceiveView: View {
             WalletTabStatusBanner(viewModel: viewModel, tab: .receive)
             OfferReviewView(
                 preview: preview,
-                isAcceptEnabled: viewModel.acceptOfferEnabled,
                 isReviewEnabled: viewModel.offerReviewEnabled,
                 copies: viewModel.issuanceCopyCounts,
                 onCopiesChange: viewModel.updateIssuanceCopies,
                 txCode: viewModel.txCode,
                 onTxCodeChange: viewModel.updateTxCode,
-                onAccept: viewModel.acceptOffer,
-                onDecline: viewModel.declineOffer,
-                showActions: false
+                signingTargets: viewModel.signingTargets
             )
 
             if let warning = viewModel.transactionDataProfilesWarning {
@@ -70,7 +67,8 @@ struct ReceiveView: View {
                 isAcceptEnabled: viewModel.acceptOfferEnabled,
                 isReviewEnabled: viewModel.offerReviewEnabled,
                 onAccept: viewModel.acceptOffer,
-                onDecline: viewModel.declineOffer
+                onDecline: viewModel.declineOffer,
+                awaitingSigning: viewModel.awaitingSigning
             )
         }
     }
