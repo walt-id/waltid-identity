@@ -2,10 +2,13 @@
 
 package id.walt.mdoc.issuance
 
+import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.cose.*
 import id.walt.crypto.keys.Key
 import id.walt.crypto2.keys.Key as Crypto2Key
 import id.walt.mdoc.credsdata.MdocData
+import id.walt.mdoc.encoding.mapPortraitCaptureDate
+import id.walt.mdoc.encoding.PortraitCaptureDateMapping
 import id.walt.mdoc.objects.digest.ValueDigest
 import id.walt.mdoc.objects.digest.ValueDigestList
 import id.walt.mdoc.objects.document.IssuerSigned
@@ -14,8 +17,8 @@ import id.walt.mdoc.objects.mso.DeviceKeyInfo
 import id.walt.mdoc.objects.mso.KeyAuthorization
 import id.walt.mdoc.objects.mso.MobileSecurityObject
 import id.walt.mdoc.objects.mso.Status
-import id.walt.mdoc.objects.mso.ValidityInfo
 import id.walt.mdoc.schema.MdocsSchemaMappingFunction.toCborElement
+import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ByteArraySerializer
@@ -34,6 +37,25 @@ object MdocIssuer {
         val namespaces: Map<String, JsonObject>,
     )
 
+    fun namespaceData(credentialData: JsonObject): MdocUniversalIssuanceData =
+        MdocUniversalIssuanceData(credentialData.mapValues { (namespace, claims) ->
+            requireNotNull(claims as? JsonObject) {
+                "Credential data for namespace $namespace must be a JSON object"
+            }
+        })
+
+    /** Applies ISO mdoc encoding before caller-supplied namespace conversions and the fallback. */
+    fun namespaceElementMapping(
+        convert: (namespace: String, identifier: String, value: JsonElement) -> CborElement?,
+        fallback: (docType: String, namespace: String, identifier: String, value: JsonElement) -> CborElement?,
+    ): (String, String, String, JsonElement) -> CborElement? = { docType, namespace, identifier, value ->
+        when (val portrait = mapPortraitCaptureDate(namespace, identifier, value)) {
+            PortraitCaptureDateMapping.Omit -> null
+            is PortraitCaptureDateMapping.Mapped -> portrait.value
+            PortraitCaptureDateMapping.NotApplicable ->
+                convert(namespace, identifier, value) ?: fallback(docType, namespace, identifier, value)
+        }
+    }
 
     @Deprecated("Use the crypto2 Key overload with an explicit signature algorithm")
     suspend fun signMsoForIssuerSignedObjects(
@@ -151,22 +173,24 @@ object MdocIssuer {
         require(nonEmptyNamespaceItems.isNotEmpty()) {
             "Cannot issue mdoc: at least one issuer-signed item is required"
         }
+        require(docType != MdlAge.DOC_TYPE || issuerCertificate.isNotEmpty()) {
+            "Cannot issue ISO mDL: a document signer certificate is required"
+        }
 
         val valueDigests = nonEmptyNamespaceItems.mapValues { (namespace, issuerSignedItems) ->
             ValueDigestList(issuerSignedItems.map { issuerSignedItem ->
                 ValueDigest.fromIssuerSignedItem(issuerSignedItem, namespace, digestAlgorithm)
             })
         }
-        val signedTimestamp = Instant.fromEpochSeconds((signedAt ?: Clock.System.now()).epochSeconds)
-        val validityInfo = ValidityInfo(
-            signed = signedTimestamp,
-            validFrom = Instant.fromEpochSeconds((validFrom ?: signedTimestamp).epochSeconds),
-            validUntil = Instant.fromEpochSeconds(validUntil.epochSeconds),
-            expectedUpdate = expectedUpdate?.let { Instant.fromEpochSeconds(it.epochSeconds) },
-        )
+        val policy = MdocValidityPolicy(requireExpectedUpdateWithinWindow = requireExpectedUpdateWithinWindow)
+        val validityInfo = policy.recordedValidity(signedAt ?: Clock.System.now(), validFrom, validUntil, expectedUpdate)
         try {
             validityInfo.precheck()
-            if (requireExpectedUpdateWithinWindow) {
+            issuerCertificate.firstOrNull()?.let { leaf ->
+                val validity = X509CertificateUtil.parseCertificateDerEncoded(ByteString(leaf.rawBytes)).data.validity
+                requireMdocSignedWithinCertificateValidity(validityInfo.signed, validity)
+            }
+            if (policy.requireExpectedUpdateWithinWindow) {
                 validityInfo.requireExpectedUpdateWithinWindow()
             }
             requireMdlIssueDateNotAfterValidFrom(nonEmptyNamespaceItems, validityInfo.validFrom)

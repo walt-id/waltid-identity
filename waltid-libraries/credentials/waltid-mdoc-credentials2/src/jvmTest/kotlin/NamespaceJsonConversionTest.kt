@@ -13,8 +13,7 @@ import id.walt.mdoc.objects.elements.DeviceSignedItemList
 import id.walt.mdoc.objects.elements.IssuerSignedItem
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.decodeFromByteArray
-import kotlinx.serialization.encodeToByteArray
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.cbor.CborArray
 import kotlinx.serialization.cbor.CborBoolean
@@ -24,6 +23,12 @@ import kotlinx.serialization.cbor.CborInteger
 import kotlinx.serialization.cbor.CborMap
 import kotlinx.serialization.cbor.CborNull
 import kotlinx.serialization.cbor.CborString
+import kotlinx.serialization.decodeFromByteArray
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encodeToByteArray
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -90,11 +95,27 @@ class NamespaceJsonConversionTest {
         assertEquals(JsonPrimitive(true), converted["unregistered"])
     }
 
+    @Test
+    fun `registered serializer controls issuer and device CBOR display`() {
+        val customNamespace = "test.registered-display"
+        val displaySerializer = object : KSerializer<CborString> {
+            override val descriptor = PrimitiveSerialDescriptor("DisplayText", PrimitiveKind.STRING)
+            override fun serialize(encoder: Encoder, value: CborString) = encoder.encodeString(value.value.uppercase())
+            override fun deserialize(decoder: Decoder) = CborString(decoder.decodeString())
+        }
+        MdocsCborSerializer.register(mapOf("label" to displaySerializer), customNamespace)
+        val values = mapOf("label" to CborString("reader"))
+        val expected = JsonPrimitive("READER")
+
+        assertEquals(expected, issuer(values, customNamespace).namespacesToJson().getValue(customNamespace).jsonObject["label"])
+        assertEquals(expected, device(values, customNamespace).namespacesToJson().getValue(customNamespace).jsonObject["label"])
+    }
+
     private fun device(values: Map<String, Any>, namespace: String = this.namespace) = DeviceNameSpaces(
         mapOf(namespace to DeviceSignedItemList(values.map { (key, value) -> DeviceSignedItem(key, value) })),
     )
 
-    private fun issuer(values: Map<String, CborElement>) = IssuerSigned.fromIssuerSignedItems(
+    private fun issuer(values: Map<String, CborElement>, namespace: String = this.namespace) = IssuerSigned.fromIssuerSignedItems(
         mapOf(namespace to values.entries.mapIndexed { index, (key, value) -> IssuerSignedItem.create(index.toUInt(), key, value) }),
         CoseSign1(byteArrayOf(), CoseHeaders(), null, byteArrayOf()),
     )

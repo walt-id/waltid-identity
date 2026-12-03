@@ -597,7 +597,8 @@ internal object WalletComposeE2EHelper {
             try { node.visibleBounds.let { node to it } } catch (_: StaleObjectException) { null }
         }.filter { (_, bounds) -> bounds.width() > 0 && bounds.height() > 0 }
             .maxByOrNull { (_, bounds) -> bounds.width().toLong() * bounds.height() }?.first ?: return false
-        val bounds = viewport.visibleBounds
+        val viewportBounds = viewport.visibleBounds
+        val bounds = Rect(viewportBounds)
         viewport.unobscuredReviewBounds()?.let { if (!bounds.intersect(it)) return false }
         fun visibleContent() = findObjects(By.pkg(walletPackage).text(Pattern.compile(".*"))).mapNotNull { node ->
             try {
@@ -608,7 +609,15 @@ internal object WalletComposeE2EHelper {
         val before = visibleContent()
         // A fast swipe can fling past a short fact row between observations. Scroll a
         // bounded part of the viewport and settle before inspecting its new content.
-        viewport.setGestureMarginPercentage(0.2f)
+        // UiAutomator applies margins to the original node, including the area behind the footer.
+        val horizontalMargin = (bounds.width() * 0.2f).toInt()
+        val verticalMargin = (bounds.height() * 0.2f).toInt()
+        viewport.setGestureMargins(
+            bounds.left - viewportBounds.left + horizontalMargin,
+            bounds.top - viewportBounds.top + verticalMargin,
+            viewportBounds.right - bounds.right + horizontalMargin,
+            viewportBounds.bottom - bounds.bottom + verticalMargin,
+        )
         viewport.scroll(if (towardBottom) Direction.DOWN else Direction.UP, 0.4f, maxOf(200, bounds.height() / 2))
         waitForIdle()
         // UiObject2.scroll reports false on this Compose/API 37 host even before the end.
