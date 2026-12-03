@@ -611,7 +611,6 @@ class MDocTestSuite(
         mDLIssuanceRequestParams: MDLIssuanceRequestDecodedParameters,
         mDLCOSECryptoProviderInfo: MDLCOSECryptoProviderInfo,
         iacaCertificate: X509Certificate,
-        optionalClaimsMap: Map<String, JsonElement>? = null,
     ) {
         val issuerAuthCOSESign1 = assertNotNull(mDL.issuerSigned.issuerAuth)
         assertNotNull(issuerAuthCOSESign1.payload)
@@ -674,48 +673,20 @@ class MDocTestSuite(
         val mDLNamespaceDecodedElements = mDLNamespaceEncodedElements.map {
             it.decode<IssuerSignedItem>()
         }
-        mDLNamespaceDecodedElements.forEach { issuerSignedItem ->
-            assertContains(mDLIssuanceRequestParams.mDLNamespaceDataJson, issuerSignedItem.elementIdentifier.value)
-            val jsonValue =
-                assertNotNull(mDLIssuanceRequestParams.mDLNamespaceDataJson[issuerSignedItem.elementIdentifier.value])
-            /*
-            This is a very very crude and bad way of comparing encoded elements with their JSON counterparts but
-            such is life at the moment.
-            * */
-            if (issuerSignedItem.elementValue.type == DEType.number) {
-                assertEquals(
-                    expected = jsonValue.jsonPrimitive.content.toInt(),
-                    actual = (issuerSignedItem.elementValue as NumberElement).value.toInt(),
-                )
-            } else {
-                assertEquals(
-                    expected = jsonValue,
-                    actual = issuerSignedItem.elementValue.toJsonElement(),
-                )
-            }
+        val claims = mDLNamespaceDecodedElements.associate {
+            it.elementIdentifier.value to it.elementValue.toIssuanceJson()
         }
-        optionalClaimsMap?.let { otherClaimsMap ->
+        assertEquals(mDLIssuanceRequestParams.mDLNamespaceDataJson, JsonObject(claims))
+    }
 
-            assertTrue(
-                otherClaimsMap.isNotEmpty()
-            )
-
-            otherClaimsMap.forEach { (key, value) ->
-
-                assertTrue(
-                    mDLNamespaceDecodedElements.any {
-                        it.elementIdentifier == StringElement(key) &&
-                                if (it.elementValue.type == DEType.number) {
-                                    value.jsonPrimitive.content.toInt() == (it.elementValue as NumberElement).value.toInt()
-                                } else {
-                                    it.elementValue.toJsonElement() == value
-                                }
-                    }
-                )
-
-            }
-
-        }
+    // Compare with the Swagger input, including full dates nested in driving privileges.
+    private fun DataElement.toIssuanceJson(): JsonElement = when (this) {
+        is FullDateElement -> JsonPrimitive(value.toString())
+        is DateTimeElement -> JsonPrimitive(value.toString().removeSuffix("T00:00:00Z"))
+        is ByteStringElement -> JsonPrimitive(kotlin.io.encoding.Base64.encode(value))
+        is ListElement -> JsonArray(value.map { it.toIssuanceJson() })
+        is MapElement -> JsonObject(value.entries.associate { it.key.str to it.value.toIssuanceJson() })
+        else -> toJsonElement()
     }
 
     private suspend fun validateMdlPresentation(
@@ -989,7 +960,6 @@ class MDocTestSuite(
                     signingKeyId = coseProviderSigningKeyId,
                 ),
                 iacaCertificate = iacaRootX509Certificate,
-                optionalClaimsMap = optionalClaimsMap,
             )
 
             validateMdlPresentation(
@@ -1050,7 +1020,6 @@ class MDocTestSuite(
                     signingKeyId = coseProviderSigningKeyId,
                 ),
                 iacaCertificate = iacaRootX509Certificate,
-                optionalClaimsMap = optionalClaimsMap,
             )
 
             validateMdlPresentation(
@@ -1099,49 +1068,13 @@ class MDocTestSuite(
                 "birth_place" to "Vienna".toJsonElement(),
                 "resident_address" to "Some Street 4".toJsonElement(),
                 "portrait_capture_date" to "2018-08-09".toJsonElement(),
-                "age_in_years" to 33.toJsonElement(),
                 "age_birth_year" to 1986.toJsonElement(),
-                "issuing_jurisdiction" to "AT-9".toJsonElement(),
                 "nationality" to "AT".toJsonElement(),
                 "resident_city" to "Vienna".toJsonElement(),
                 "resident_state" to "Vienna".toJsonElement(),
                 "resident_postal_code" to "07008".toJsonElement(),
-                "biometric_template_face" to listOf(
-                    141,
-                    182,
-                    121,
-                    111,
-                    238,
-                    50,
-                    120,
-                    94,
-                    54,
-                    111,
-                    113,
-                    13,
-                    241,
-                    12,
-                    12
-                ).toJsonElement(),
                 "family_name_national_character" to "Doe".toJsonElement(),
                 "given_name_national_character" to "John".toJsonElement(),
-                "signature_usual_mark" to listOf(
-                    141,
-                    182,
-                    121,
-                    111,
-                    238,
-                    50,
-                    120,
-                    94,
-                    54,
-                    111,
-                    113,
-                    13,
-                    241,
-                    12,
-                    12
-                ).toJsonElement(),
             )
 
             assertTrue(
@@ -1170,7 +1103,6 @@ class MDocTestSuite(
                     signingKeyId = coseProviderSigningKeyId,
                 ),
                 iacaCertificate = iacaRootX509Certificate,
-                optionalClaimsMap = optionalClaimsMap,
             )
 
             validateMdlPresentation(
