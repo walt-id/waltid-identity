@@ -58,10 +58,25 @@ class Issuer2ServiceConfigTest {
 
         assertNull(config.clientAuthenticationConfig)
         assertFalse(config.requirePkce)
+        assertEquals(300L, config.authorizationCodeLifetimeSeconds)
         assertNull(config.signedMetadata)
         assertNull(config.clientAttestationConfig())
         assertEquals(false, config.supportsPreAuthAnonymous())
         assertEquals("http://localhost:7002/openid4vci", config.openId4VciBaseUrl())
+    }
+
+    @Test
+    fun `service config enforces the authorization code lifetime range`() {
+        fun load(seconds: Long) = loadServiceConfig("baseUrl = \"http://localhost\"\nauthorizationCodeLifetimeSeconds = $seconds")
+
+        for (seconds in listOf(1L, 15L, 60L, 300L, 600L)) {
+            clearIssuer2TestEnvironment()
+            assertEquals(seconds, load(seconds).authorizationCodeLifetimeSeconds)
+        }
+        for (seconds in listOf(0L, 601L)) {
+            clearIssuer2TestEnvironment()
+            assertFails { load(seconds) }
+        }
     }
 
     @Test
