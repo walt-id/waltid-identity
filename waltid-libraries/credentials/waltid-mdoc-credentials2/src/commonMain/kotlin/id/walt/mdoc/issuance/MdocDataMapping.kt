@@ -2,7 +2,6 @@ package id.walt.mdoc.issuance
 
 import id.walt.credentials.mapping.JsonCredentialMapping
 import id.walt.credentials.mapping.MappingExpressionEvaluator
-import id.walt.credentials.mapping.isVcOnlyTimestampFunction
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -48,7 +47,9 @@ object MdocDataMapping {
     internal fun requireSupportedTemplate(value: String?) {
         if (value == null || !JsonCredentialMapping.isTemplate(value)) return
         val name = MappingExpressionEvaluator.functionName(value)
-        if (isVcOnlyTimestampFunction(name)) throw UnsupportedMdocMappingFunctionException(name)
+        if (name == "timestamp-ebsi" || name == "timestamp-ebsi-in") {
+            throw UnsupportedMdocMappingFunctionException(name)
+        }
     }
 
     private fun validateTemplates(value: JsonElement) {
