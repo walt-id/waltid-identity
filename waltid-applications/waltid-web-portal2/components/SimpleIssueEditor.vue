@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { supportedBatchSize } from "~/utils/batchIssuance";
 import type { useIssuerSession } from "~/composables/useIssuerSession";
 import type { useProfiles } from "~/composables/useProfiles";
 import {
@@ -15,6 +16,8 @@ const props = defineProps<{
   profiles: ReturnType<typeof useProfiles>;
   profileId?: string | null;
   card?: ProfileCard | null;
+  issuerBatchSize?: number;
+  issuerSupportsDeferred?: boolean;
   embedded?: boolean;
 }>();
 
@@ -28,6 +31,9 @@ const selectedProfileId = ref<string | null>(
 );
 const authMethod = ref<AuthMethod>("PRE_AUTHORIZED");
 const deliveryMethod = ref<DeliveryMethod>("qr");
+const batch = ref(false);
+const copies = ref(2);
+const deferred = ref(true);
 const dcApiSupport = ref(getDcApiIssuanceSupport());
 
 onMounted(() => {
@@ -42,7 +48,7 @@ watch(deliveryMethod, (method) => {
 });
 
 watch(
-  () => wallet.value.dcApi,
+  () => wallet.value.dcApi.issuance,
   (allowed) => {
     if (!allowed) deliveryMethod.value = "qr";
   },
@@ -72,9 +78,23 @@ const selectedCard = computed(
     null,
 );
 
+const batchLimit = computed(() => supportedBatchSize(
+  wallet.value.id,
+  selectedCard.value?.configuration,
+  props.issuerBatchSize,
+));
+const isDcApi = computed(() => deliveryMethod.value === "dc_api");
+const batchSelected = computed(() => !isDcApi.value && batch.value && batchLimit.value >= 2);
+const chooseCopies = computed(() => batchSelected.value && wallet.value.id === "walt-id");
+const canDefer = computed(() => wallet.value.deferredIssuance && !!props.issuerSupportsDeferred);
+const deferredSelected = computed(() => !isDcApi.value && canDefer.value && deferred.value);
+// Keep prefilled web wallet requests small even on custom issuers.
+const suggestedLimit = computed(() => Math.min(batchLimit.value, 10));
 const canSubmit = computed(() => {
+  if (chooseCopies.value &&
+      (!Number.isInteger(copies.value) || copies.value < 2 || copies.value > suggestedLimit.value)) return false;
   if (!selectedCard.value) return false;
-  if (deliveryMethod.value === "dc_api" && !dcApiSupport.value.supported) {
+  if (isDcApi.value && !dcApiSupport.value.supported) {
     return false;
   }
   return true;
@@ -89,15 +109,16 @@ function clearSelection() {
 }
 
 async function submit() {
-  if (!selectedCard.value) return;
+  if (!canSubmit.value || !selectedCard.value) return;
   const payload = {
     profileId: selectedCard.value.profileId,
+    ...(deferredSelected.value && { deferred: true }),
     authMethod: authMethod.value,
   };
-  if (deliveryMethod.value === "dc_api") {
+  if (isDcApi.value) {
     await props.session.createDcApiOffer(payload);
   } else {
-    await props.session.createOffer(payload);
+    await props.session.createOffer(payload, chooseCopies.value ? copies.value : undefined);
   }
 }
 </script>
@@ -202,7 +223,7 @@ async function submit() {
         </div>
       </section>
 
-      <section v-if="wallet.dcApi">
+      <section v-if="wallet.dcApi.issuance">
         <label class="form-label">Delivery method</label>
         <div
           class="inline-flex rounded-lg border border-[--color-border-strong] bg-white p-1"
@@ -254,6 +275,32 @@ async function submit() {
           </p>
         </div>
       </section>
+
+      <div class="grid gap-3">
+        <div class="flex flex-wrap gap-x-6 gap-y-3">
+          <SegmentedControl
+            label="Quantity"
+            :model-value="batchSelected"
+            :disabled="isDcApi"
+            :options="[{ label: 'Single', value: false }, { label: 'Batch', value: true, disabled: batchLimit < 2 }]"
+            @update:model-value="batch = $event"
+          />
+          <SegmentedControl
+            label="Collection"
+            :model-value="deferredSelected"
+            :disabled="isDcApi"
+            :options="[{ label: 'Instant', value: false }, { label: 'Deferred', value: true, disabled: !canDefer }]"
+            @update:model-value="deferred = $event"
+          />
+        </div>
+        <div v-if="batchSelected" class="grid gap-2 text-sm">
+          <p>The wallet can request up to {{ batchLimit }} copies of this credential, each bound to a different holder key.</p>
+          <label v-if="chooseCopies" class="flex items-center gap-2">
+            Suggested copies (2–{{ suggestedLimit }})
+            <input v-model.number="copies" type="number" min="2" :max="suggestedLimit" step="1" class="w-20 rounded border px-2 py-1" />
+          </label>
+        </div>
+      </div>
 
       <div class="flex flex-col sm:flex-row sm:items-center gap-3">
         <WalletActionButton
