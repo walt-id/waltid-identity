@@ -17,7 +17,6 @@ import id.walt.mdoc.proximity.mobile.NfcHostAvailability
 import id.walt.mdoc.proximity.mobile.NfcHostPreparation
 import id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter
 import id.walt.mdoc.proximity.mobile.PreparedNfcHostSession
-import id.walt.walletdemo.compose.logic.DemoPublicBackendDefaults
 import id.walt.walletdemo.compose.logic.DemoWalletConfig
 import id.walt.walletdemo.compose.logic.WalletDemoController
 import id.walt.walletdemo.compose.logic.WalletDemoProximityController
@@ -116,8 +115,8 @@ fun walletDemoViewController(
         attestationBearerToken = attestationBearerToken,
         attestationHostHeader = attestationHostHeader,
         walletProviderDisplayName = walletProviderDisplayName,
-        walletProviderBaseUrl = walletProviderBaseUrl.ifBlank { DemoPublicBackendDefaults.walletProviderBaseUrl },
-        walletProviderServicePath = walletProviderServicePath.ifBlank { DemoPublicBackendDefaults.walletProviderServicePath },
+        walletProviderBaseUrl = walletProviderBaseUrl,
+        walletProviderServicePath = walletProviderServicePath,
         transactionDataProfilesUrl = transactionDataProfilesUrl,
         signingProtectionMode = parsedSigningProtectionMode,
     )

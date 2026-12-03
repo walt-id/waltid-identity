@@ -860,6 +860,17 @@ abstract interface id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestatio
     abstract suspend fun resolve(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestationProvider? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestationProviderResolver.resolve|resolve(kotlin.String){}[0]
 }
 
+abstract interface id.walt.wallet2.mobile.swiftinterop/WalletBridgeProvider { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProvider|null[0]
+    abstract val configuration // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProvider.configuration|{}configuration[0]
+        abstract fun <get-configuration>(): id.walt.wallet2.mobile/WalletProviderConfig? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProvider.configuration.<get-configuration>|<get-configuration>(){}[0]
+
+    abstract fun bearerToken(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProvider.bearerToken|bearerToken(){}[0]
+}
+
+abstract interface id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderSource { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderSource|null[0]
+    abstract fun resolve(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeProvider // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderSource.resolve|resolve(){}[0]
+}
+
 abstract interface id.walt.wallet2.mobile/MobileWalletCredentialRegistry { // id.walt.wallet2.mobile/MobileWalletCredentialRegistry|null[0]
     abstract val capabilities // id.walt.wallet2.mobile/MobileWalletCredentialRegistry.capabilities|{}capabilities[0]
         abstract fun <get-capabilities>(): id.walt.wallet2.mobile/MobileWalletDigitalCredentialCapabilities // id.walt.wallet2.mobile/MobileWalletCredentialRegistry.capabilities.<get-capabilities>|<get-capabilities>(){}[0]
@@ -3100,6 +3111,7 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge { // id.walt.wal
 
 final class id.walt.wallet2.mobile.swiftinterop/WalletSdkBridgeFactory { // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridgeFactory|null[0]
     constructor <init>(id.walt.mdoc.proximity.mobile/NfcHostPlatformAdapter? = ...) // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridgeFactory.<init>|<init>(id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter?){}[0]
+    constructor <init>(id.walt.mdoc.proximity.mobile/NfcHostPlatformAdapter?, id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderSource) // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridgeFactory.<init>|<init>(id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeProviderSource){}[0]
 
     final suspend fun create(id.walt.wallet2.mobile.swiftinterop/WalletBridgeConfiguration = ...): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge> // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridgeFactory.create|create(id.walt.wallet2.mobile.swiftinterop.WalletBridgeConfiguration){}[0]
 }

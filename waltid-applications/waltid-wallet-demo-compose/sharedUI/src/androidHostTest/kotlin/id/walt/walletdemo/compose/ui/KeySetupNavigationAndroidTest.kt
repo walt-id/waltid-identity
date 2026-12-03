@@ -17,6 +17,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import id.walt.walletdemo.compose.logic.WalletDemoProviderChoice
+import id.walt.walletdemo.compose.logic.WalletDemoProviderDescriptor
+import id.walt.walletdemo.compose.logic.WalletDemoProviderDraft
+import id.walt.walletdemo.compose.logic.WalletDemoProviderSetup
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import id.walt.walletdemo.compose.logic.WalletDemoIdentitySetup
 import id.walt.walletdemo.compose.logic.WalletDemoKeyChoice
@@ -37,6 +42,33 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class KeySetupNavigationAndroidTest {
+    @Test
+    fun restoredSummaryRequiresConfirmationAfterLosingAnUnsavedSession() = runAndroidComposeUiTest<ComponentActivity> {
+        fun choice(id: String) = WalletDemoKeyChoice(id, id, "Details for $id")
+        val option = WalletDemoKeySetupOption("create", choice("new"), choice("native"), choice("none"))
+        val preset = WalletDemoProviderDescriptor("Test Provider", "https://provider.example", "org.demo.provider")
+        var submitted: WalletDemoProviderDraft? = null
+        val restoration = StateRestorationTester(this)
+        restoration.setContent {
+            IdentitySetupScreen(WalletDemoIdentitySetup.Choose(listOf(option)), null, { _, draft -> submitted = draft },
+                {}, {}, {}, providerSetup = WalletDemoProviderSetup(preset))
+        }
+        onNodeWithTag("wallet.keySetupEdit.Provider").performScrollToContent(this).performClick()
+        onNodeWithTag("wallet.provider.configured").performClick()
+        onNodeWithTag("wallet.provider.session").performTextInput("test-session")
+        onNodeWithTag("wallet.provider.continue").performClick()
+        onNodeWithTag(WalletUiTestTags.KeySetupContinue).performClick()
+        kotlin.test.assertEquals("test-session", submitted?.bearerToken)
+        submitted = null
+        restoration.emulateSaveAndRestore()
+        onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsNotEnabled()
+        onNodeWithTag("wallet.keySetupEdit.Provider").assertTextContains(preset.displayName).performScrollToContent(this).performClick()
+        onNodeWithTag("wallet.provider.continue").performClick()
+        onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsEnabled().performClick()
+        kotlin.test.assertEquals(WalletDemoProviderChoice.Preset(preset.id), submitted?.choice)
+        kotlin.test.assertEquals("", submitted?.bearerToken)
+    }
+
     @Test
     fun unavailableDefaultCannotCreateUntilApprovalIsExplicitlyChanged() = runAndroidComposeUiTest<ComponentActivity> {
         fun choice(id: String) = WalletDemoKeyChoice(id, id, "Details for $id")

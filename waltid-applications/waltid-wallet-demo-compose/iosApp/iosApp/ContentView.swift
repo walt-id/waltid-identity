@@ -1,7 +1,9 @@
 import SwiftUI
-import Security
+import WalletDemoIdentityDocumentSupport
 import UIKit
 import sharedUI
+
+private let providerSessions = WalletProviderSessions(service: "id.walt.wallet.compose.provider-session")
 
 struct ContentView: UIViewControllerRepresentable {
     let walletId: String
@@ -47,51 +49,12 @@ struct ContentView: UIViewControllerRepresentable {
             walletProviderDisplayName: walletProviderDisplayName,
             walletProviderBaseUrl: walletProviderBaseUrl,
             walletProviderServicePath: walletProviderServicePath,
-            loadWalletProviderSession: WalletProviderSession.load,
-            saveWalletProviderSession: { account, token in KotlinBoolean(bool: WalletProviderSession.save(account, token)) }
+            loadWalletProviderSession: providerSessions.load,
+            saveWalletProviderSession: { account, token in KotlinBoolean(bool: providerSessions.save(account, token)) }
         )
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
-    }
-}
-
-private enum WalletProviderSession {
-    private static func query(_ account: String) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "id.walt.wallet.compose.provider-session",
-            kSecAttrAccount as String: account,
-        ]
-    }
-
-    static func load(_ account: String) -> String? {
-        var attributes = query(account)
-        attributes[kSecReturnData as String] = true
-        attributes[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(attributes as CFDictionary, &item)
-        if status == errSecItemNotFound { return "" }
-        guard status == errSecSuccess,
-              let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-
-    static func save(_ account: String, _ token: String?) -> Bool {
-        let attributes = query(account)
-        guard let token else {
-            let status = SecItemDelete(attributes as CFDictionary)
-            return status == errSecSuccess || status == errSecItemNotFound
-        }
-        let data = Data(token.utf8)
-        let update = [kSecValueData as String: data]
-        let status = SecItemUpdate(attributes as CFDictionary, update as CFDictionary)
-        if status != errSecItemNotFound { return status == errSecSuccess }
-
-        var item = attributes
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
 }
 

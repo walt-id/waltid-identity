@@ -8,7 +8,7 @@ only when issuer metadata requires key attestation:
 | `https://dev-i4mlab.aegean.gr/rfc-issuer` | Local ITB synthetic ES256 attestation |
 | `https://issuer.eudiw.dev` | EUDI public mock Wallet Provider |
 
-The two test routes take precedence over the configured Compose Wallet Provider. Other
+The two test routes take precedence over the Wallet Provider selected in any mobile demo. Other
 issuers requiring attestation use that provider when the wallet opted in, or fail
 when no provider is available. Provider failures and cancellation propagate without
 fallback. Wallet factories reattach the resolver after recreation. The SDK verifies the
@@ -40,5 +40,5 @@ each proof collection and makes explicitly unassessed `example.invalid` claims;
 it cannot satisfy certified storage or authentication requirements. This feature
 is separate from `ATTESTATION_*` client authentication and production WUA.
 
-See the [Compose Wallet Provider setup](../../waltid-wallet-demo-compose/README.md#wallet-provider-setup)
+See the [mobile Wallet Provider setup](../../waltid-wallet-demo-compose/README.md#wallet-provider-setup)
 for the deployment configuration.

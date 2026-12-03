@@ -416,7 +416,6 @@ internal class WalletVisualScenarios(
                 { _, _ -> }, {}, {}, {}, providerSetup = WalletDemoProviderSetup(preset))
         }
         onNodeWithTag("wallet.keySetupEdit.Provider").performScrollToContent(this).assertTextContains("No Wallet Provider")
-        capture("onboarding.wallet_provider.summary")
         onNodeWithTag("wallet.keySetupEdit.Provider").performClick()
         onNodeWithText("Choose a Wallet Provider").assertIsDisplayed()
         onNodeWithTag("wallet.provider.none").assertIsDisplayed()
@@ -425,13 +424,23 @@ internal class WalletVisualScenarios(
         onNodeWithTag("wallet.provider.session").assertIsDisplayed()
         onNodeWithTag("wallet.provider.continue").assertIsEnabled()
         capture("onboarding.wallet_provider")
-        onNodeWithTag("wallet.provider.add").performClick()
+        onNodeWithTag("wallet.provider.continue").performClick()
+        onNodeWithTag("wallet.keySetupEdit.Provider").performScrollToContent(this).assertTextContains(preset.displayName)
+        capture("onboarding.wallet_provider.summary")
+        onNodeWithTag("wallet.keySetupEdit.Provider").performClick()
+        onNodeWithTag("wallet.provider.add").performScrollToContent(this).performClick()
         onNodeWithTag("wallet.provider.name").assertIsDisplayed()
         onNodeWithTag("wallet.provider.origin").assertIsDisplayed()
         onNodeWithTag("wallet.provider.service").assertIsDisplayed()
         onNodeWithTag("wallet.provider.session").assertIsDisplayed()
         onNodeWithTag("wallet.provider.saveCustom").assertIsNotEnabled()
+        onNodeWithTag("wallet.provider.name").performTextInput("Example Provider")
+        onNodeWithTag("wallet.provider.origin").performTextInput("https://custom.example")
+        onNodeWithTag("wallet.provider.service").performTextInput("org.demo.wallet-provider")
+        onNodeWithTag("wallet.provider.saveCustom").assertIsEnabled()
         capture("onboarding.wallet_provider.custom")
+        onNodeWithTag("wallet.provider.saveCustom").performClick()
+        onNodeWithTag("wallet.keySetupEdit.Provider").performScrollToContent(this).assertTextContains("Example Provider")
     }
 
     fun pinStorageUnavailable() = with(test) {
@@ -574,7 +583,8 @@ internal class WalletVisualScenarios(
             id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen(if (unavailable) setup.copy(options = setup.options.filter { it.approval.id != approval.id }, preferredApproval = approval) else setup, null,
                 onChoose = { _, _ -> }, onResume = {}, onCancel = {}, onRefresh = {},
                 biometricAvailability = if (unavailable) DemoBiometricAvailability.Unavailable else DemoBiometricAvailability.Available,
-                biometricKind = id.walt.walletdemo.compose.logic.DemoBiometricKind.FaceId)
+                biometricKind = id.walt.walletdemo.compose.logic.DemoBiometricKind.FaceId,
+                providerSetup = WalletDemoProviderSetup(null))
         }
         if (page != "summary" && !unavailable) {
             onNodeWithTag("wallet.keySetupEdit.${page.replaceFirstChar { it.uppercase() }}").performClick()
@@ -638,9 +648,12 @@ internal class WalletVisualScenarios(
             scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
             dispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
             workerDispatcher = kotlinx.coroutines.Dispatchers.Unconfined)
+        val provider = if (destination == "provider")
+            WalletDemoProviderDescriptor("Demo Wallet Provider", "https://provider.example", "org.demo.wallet-provider") else null
         content {
             SettingsScreen(
-                state = WalletDemoUiState(showDcApiPresentationPreview = reviewEnabled),
+                state = WalletDemoUiState(showDcApiPresentationPreview = reviewEnabled, walletProvider = provider),
+                walletProviderContent = provider?.let { { id.walt.walletdemo.compose.ui.screens.WalletProviderSessionSettings(it) { true } } },
                 onShowDcApiPresentationPreviewChange = {}, onProximityTransportProfileChange = {},
                 onBack = {}, onIdentityAction = {}, onRefreshIdentityDetails = {}, onLock = {}, onResetWallet = {},
                 onRequestSigningProtectionChange = {}, onConfirmSigningProtectionChange = {},
@@ -674,6 +687,11 @@ internal class WalletVisualScenarios(
             "reset_confirmation" -> {
                 onNodeWithTag(WalletUiTestTags.SettingsReset).performScrollTo().performClick()
                 onNodeWithTag(WalletUiTestTags.SettingsResetConfirm).assertIsDisplayed().assertIsEnabled()
+            }
+            "provider" -> {
+                onNodeWithTag("wallet.settings.provider").performClick()
+                onNodeWithTag("wallet.provider.saveSession").assertIsNotEnabled()
+                onNodeWithTag("wallet.provider.removeSession").assertIsEnabled()
             }
             "technical" -> onNodeWithTag(WalletUiTestTags.SettingsTechnicalDetails).performClick()
         }

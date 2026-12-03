@@ -11,18 +11,19 @@ fun createIosDemoWalletProviderPreferences(
     val key = "wallet-provider-choice:${config.walletId}"
     return WalletDemoProviderPreferences(
         preset = config.walletProviderPreset,
-        read = { defaults.stringForKey(key) },
+        invalidPreset = config.invalidWalletProviderPreset,
+        read = { if (defaults.objectForKey(key) == null) null else defaults.stringForKey(key).orEmpty() },
         write = { value ->
             if (value == null) defaults.removeObjectForKey(key) else defaults.setObject(value, forKey = key)
         },
-        readSession = { providerId ->
+        readSession = {
             // The Swift Keychain adapter returns an empty string for a missing item and null for a read failure.
-            checkNotNull(loadSession(providerSessionAccount(config.walletId, providerId))) {
+            checkNotNull(loadSession(config.walletId)) {
                 "Could not read the Wallet Provider session from Keychain."
             }.ifEmpty { null }
         },
-        writeSession = { providerId, token ->
-            check(saveSession(providerSessionAccount(config.walletId, providerId), token)) {
+        writeSession = { token ->
+            check(saveSession(config.walletId, token)) {
                 "Could not save the Wallet Provider session in Keychain."
             }
         },

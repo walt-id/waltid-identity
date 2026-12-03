@@ -48,6 +48,36 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class KeyOnlyProviderIssuanceTest {
+    @Test
+    fun localReadsNeverResolveAnUnavailableProvider() = runTest {
+        var resolutions = 0
+        val wallet = wallet(key("holder"), Trace(), anonymous = true, keyAttestation = false, bearer = null) {
+            resolutions++
+            error("The selected Wallet Provider is no longer available.")
+        }
+        assertTrue(wallet.credentials().isEmpty())
+        assertEquals(0, resolutions)
+        assertTrue(wallet.listDeferredIssuance().isEmpty())
+        assertEquals(0, resolutions)
+    }
+
+    @Test
+    fun combinedProviderRejectsAnExpiredSessionBeforeTokenExchange() = runTest {
+        val holder = key("holder")
+        val trace = Trace()
+        val wallet = wallet(holder, trace, anonymous = true, keyAttestation = false, bearer = null) {
+            WalletProviderConnection(WalletProviderConfig(PROVIDER, "org.demo.wallet-provider")) { "expired-test-session" }
+        }
+        val session = wallet.startIssuance(MobileWalletIssuanceRequest(
+            offer = MobileWalletCredentialOffer.InlineJson(OFFER), clientId = "wallet-client", keyId = holder.id.value,
+        ))
+        val failure = assertIs<WalletIssuanceOutcome.Failed>(wallet.continuePreAuthorizedIssuance(session.id))
+        assertTrue(failure.error.message.contains("Refresh the provider session"), failure.error.message)
+        assertEquals(1, trace.providerBodies.size)
+        assertEquals(0, trace.tokenCalls)
+        assertTrue(wallet.credentials().isEmpty())
+    }
+
     private val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
 
     @Test

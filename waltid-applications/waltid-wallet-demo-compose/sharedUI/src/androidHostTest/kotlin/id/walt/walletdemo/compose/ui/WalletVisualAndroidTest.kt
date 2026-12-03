@@ -64,6 +64,7 @@ class WalletVisualAndroidTest {
     @Test fun walletOpening() = scenario { walletOpening() }
     @Test fun walletOpeningFailure() = scenario { walletOpening(failure = true) }
     @Test fun walletProviderSetup() = scenario { walletProviderSetup() }
+    @Test fun walletProviderSettings() = scenario { settingsRoot("provider") }
     @Test fun pinStorageUnavailable() = scenario { pinStorageUnavailable() }
     @Test fun resetConfirmation() = scenario(sheetHost = true) { settingsRoot("reset_confirmation") }
 

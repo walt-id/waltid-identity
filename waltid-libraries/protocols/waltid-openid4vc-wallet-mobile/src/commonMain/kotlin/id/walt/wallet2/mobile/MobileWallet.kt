@@ -212,7 +212,7 @@ public data class WalletAttestationConfig(
  * Opt-in Enterprise Wallet Provider used for wallet instance and key attestations.
  *
  * The default address is the hosted Enterprise Stack demo. That deployment does not yet run the
- * wallet-provider feature, and [servicePath] is not provisioned. Sample apps leave this unset.
+ * wallet-provider feature, and [servicePath] is not provisioned. Apps should supply a provisioned destination.
  *
  * @property baseUrl Origin of the Enterprise API, without a service path.
  * @property servicePath Wallet-provider target, `organization.tenant.service`.
@@ -373,7 +373,10 @@ public class MobileWallet internal constructor(
         wallet.attachKeyAttestationProvider(provider)
     }
 
-    /** Attaches issuer-specific key attestation support. Supply it again after wallet recreation. */
+    /**
+     * Resolves the issuer-specific key attester first. A null result delegates to the configured
+     * Wallet Provider if it supports key attestation. A failure stops issuance. Reattach on reopen.
+     */
     public fun attachKeyAttestationProviderResolver(
         resolver: KeyAttestationProviderResolver,
     ): MobileWallet = apply {
@@ -418,8 +421,12 @@ public class MobileWallet internal constructor(
         proximityCoordinator.start(configuration)
     }
 
-    private val issuanceEngine = lazy { createIssuanceSessions(attestationAssembler()) }
-    private val issuanceSessions by issuanceEngine
+    // Both engines share the same wallet-owned session state and lock. Local operations must
+    // work before onboarding completes and when a provider is unavailable.
+    private val localSessions = createIssuanceSessions(null)
+    private val issuanceSessions by lazy {
+        attestationAssembler()?.let(::createIssuanceSessions) ?: localSessions
+    }
 
     private fun createIssuanceSessions(assembler: ClientAttestationAssembler?) = WalletIssuanceSessionService(
         wallet = wallet,
@@ -638,17 +645,17 @@ public class MobileWallet internal constructor(
 
     /** Declines outstanding signing and preserves credentials already delivered or deferred by the issuer. */
     public suspend fun declineIssuanceSigning(sessionId: String): WalletIssuanceOutcome = lifecycle.use {
-        issuanceSessions.declineSigning(sessionId)
+        localSessions.declineSigning(sessionId)
     }
 
     /** Cancels an active issuance session and discards its protocol continuation material. */
     public suspend fun cancelIssuance(sessionId: String): WalletIssuanceOutcome = lifecycle.use {
-        issuanceSessions.cancel(sessionId)
+        localSessions.cancel(sessionId)
     }
 
     /** Recovers retained deferred handles after an interrupted flow or wallet recreation. */
     public suspend fun listDeferredIssuance(): List<WalletIssuanceContinuation> = lifecycle.use {
-        issuanceSessions.listIssuanceContinuations()
+        localSessions.listIssuanceContinuations()
     }
 
     /**
@@ -1356,8 +1363,7 @@ public class MobileWallet internal constructor(
         if (!localStoresCleared) {
             statusMaintenance?.retire()
             wallet.closeCredentialStatusService()
-            val sessions = if (issuanceEngine.isInitialized()) issuanceSessions else createIssuanceSessions(null)
-            sessions.closeSessions()
+            localSessions.closeSessions()
             proximityCoordinator.shutdown()
             WalletPresentationHandler.clearPreviews(wallet)
             keyStore.listKeys().toList().forEach { key -> keyStore.removeKey(key.keyId) }

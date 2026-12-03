@@ -487,13 +487,13 @@ internal fun DemoWalletConfig.toWalletProviderConnection(
 ): id.walt.wallet2.mobile.WalletProviderConnection? {
     if (choice == null && walletProviderEnabled) {
         return id.walt.wallet2.mobile.WalletProviderConnection(id.walt.wallet2.mobile.WalletProviderConfig(
-            baseUrl = walletProviderBaseUrl,
-            servicePath = walletProviderServicePath,
+            baseUrl = walletProviderBaseUrl.ifBlank { DemoPublicBackendDefaults.walletProviderBaseUrl },
+            servicePath = walletProviderServicePath.ifBlank { DemoPublicBackendDefaults.walletProviderServicePath },
             bearerToken = walletProviderBearerToken,
         ))
     }
     if (choice == null || choice == WalletDemoProviderChoice.None) return null
-    val provider = checkNotNull(preferences.providerFor(choice)) { "The selected Wallet Provider is no longer available." }
+    val provider = checkNotNull(preferences.providerFor(choice)) { "Open Settings → Wallet Provider to confirm a new destination." }
     return id.walt.wallet2.mobile.WalletProviderConnection(
         id.walt.wallet2.mobile.WalletProviderConfig(baseUrl = provider.baseUrl, servicePath = provider.servicePath),
     ) { preferences.session(provider) }

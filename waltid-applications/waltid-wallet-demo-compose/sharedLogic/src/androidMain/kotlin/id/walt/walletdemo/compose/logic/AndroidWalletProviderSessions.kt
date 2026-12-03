@@ -11,7 +11,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** The encrypted session stays outside Android backups. Each wallet/provider pair has its own key. */
+/** The encrypted session stays outside Android backups. Each wallet has its own key. */
 internal object AndroidWalletProviderSessions {
     private const val KEYSTORE = "AndroidKeyStore"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
