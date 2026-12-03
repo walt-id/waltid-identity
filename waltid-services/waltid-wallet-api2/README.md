@@ -167,7 +167,11 @@ docker run --rm \
 
 #### With auth enabled
 
-Add `auth` to `enabledFeatures` in `_features.conf`, and add an `auth.conf`:
+Auth is disabled by default. The shipped `config/auth.conf` contains a P-256 JWK template with
+placeholder key values. Replace `x`, `y` and `d` with your own private JWK before adding `auth` to
+`enabledFeatures` in `_features.conf`. Keep the signing key private and shared across service replicas.
+
+Alternatively, configure a crypto2 `StoredKey` in `auth.conf`:
 
 ```hocon
 # config/_features.conf

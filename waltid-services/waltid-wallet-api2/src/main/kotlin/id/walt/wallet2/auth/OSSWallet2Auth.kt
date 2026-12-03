@@ -30,6 +30,7 @@ import id.walt.wallet2.OSSWallet2AuthConfig
 import id.walt.wallet2.OSSWallet2Service
 import id.walt.wallet2.server.WalletResolver
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.github.smiley4.ktoropenapi.post
 import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -51,6 +52,9 @@ private val authLog = KotlinLogging.logger {}
 
 @Serializable
 data class RegisterRequest(val email: String, val password: String)
+
+@Serializable
+data class RegisterResponse(val accountId: String)
 
 @Serializable
 data class AccountInfoResponse(
@@ -186,13 +190,34 @@ fun Route.registerWallet2AuthRoutes(tokenExpiry: Duration = 24.hours, walletReso
     val accountStore = OSSWallet2Service.accountStore
     route("/auth") {
 
-        post("/register") {
+        post("/register", {
+            tags = listOf("Authentication")
+            summary = "Register an account"
+            request {
+                body<RegisterRequest> {
+                    required = true
+                    example("Email and password") {
+                        value = RegisterRequest("alice@example.com", "correct-horse-battery-staple")
+                    }
+                }
+            }
+            response {
+                HttpStatusCode.Created to {
+                    description = "Account registered"
+                    body<RegisterResponse>()
+                }
+                HttpStatusCode.Conflict to {
+                    description = "An account with this email already exists"
+                    body<String> { mediaTypes = listOf(ContentType.Text.Plain) }
+                }
+            }
+        }) {
             val req = call.receive<RegisterRequest>()
             val accountId = accountStore.register(EmailIdentifier(req.email), req.password)
                 ?: return@post call.respond(HttpStatusCode.Conflict, "Account '${req.email}' already exists")
 
             authLog.info { "Registered account $accountId" }
-            call.respond(HttpStatusCode.Created, mapOf("accountId" to accountId))
+            call.respond(HttpStatusCode.Created, RegisterResponse(accountId))
         }
 
         // expiration is an ISO-8601 duration string parsed by AuthFlow.parsedDuration.

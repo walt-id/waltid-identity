@@ -13,6 +13,7 @@ import id.walt.did.dids.DidService
 import id.walt.ktorauthnz.sessions.AuthSessionInformation
 import id.walt.ktorauthnz.sessions.AuthSessionStatus
 import id.walt.wallet2.auth.RegisterRequest
+import id.walt.wallet2.auth.RegisterResponse
 import id.walt.wallet2.auth.configureWallet2Auth
 import id.walt.wallet2.server.handlers.WalletCreatedResponse
 import id.walt.wallet2.server.handlers.CreateWalletRequest
@@ -21,8 +22,7 @@ import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.http.*
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.*
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlin.test.Test
@@ -90,14 +90,49 @@ class Wallet2AuthIntegrationTest {
         ) {
             val http = testHttpClient()
 
-            val email = "alice@example.com"
-            val password = "correct-horse-battery-staple"
+            val registrationExample = testAndReturn("OpenAPI documents registration request and responses") {
+                val spec = http.get("/api.json").also { assertEquals(HttpStatusCode.OK, it.status) }
+                    .body<JsonObject>()
+                fun resolveSchema(schema: JsonObject): JsonObject {
+                    val ref = schema["\$ref"]?.jsonPrimitive?.content ?: return schema
+                    return spec["components"]!!.jsonObject["schemas"]!!.jsonObject[ref.substringAfterLast('/')]!!.jsonObject
+                }
+                val operation = spec["paths"]!!.jsonObject["/auth/register"]!!.jsonObject["post"]!!.jsonObject
+                val request = operation["requestBody"]!!.jsonObject
+                assertEquals(true, request["required"]!!.jsonPrimitive.boolean)
+                val content = request["content"]!!.jsonObject["application/json"]!!.jsonObject
+                val schema = resolveSchema(content["schema"]!!.jsonObject)
+                val properties = schema["properties"]!!.jsonObject
+                assertEquals(setOf("email", "password"), properties.keys)
+                properties.values.forEach { assertEquals("string", it.jsonObject["type"]!!.jsonPrimitive.content) }
+                assertTrue(schema["required"]!!.jsonArray.map { it.jsonPrimitive.content }.containsAll(properties.keys))
+                val responses = operation["responses"]!!.jsonObject
+                val createdSchema = responses["201"]!!.jsonObject["content"]!!.jsonObject["application/json"]!!
+                    .jsonObject["schema"]!!.jsonObject
+                assertEquals(setOf("accountId"), resolveSchema(createdSchema)["properties"]!!.jsonObject.keys)
+                val conflictSchema = responses["409"]!!.jsonObject["content"]!!.jsonObject["text/plain"]!!
+                    .jsonObject["schema"]!!.jsonObject
+                assertEquals("string", resolveSchema(conflictSchema)["type"]!!.jsonPrimitive.content)
+                val example = content["examples"]!!.jsonObject.values.first().jsonObject["value"]!!
+                Json.decodeFromJsonElement<RegisterRequest>(example)
+            }
+            val email = registrationExample.email
+            val password = registrationExample.password
 
             // 1. Register
             testAndReturn("Register account") {
                 http.post("/auth/register") {
-                    setBody(RegisterRequest(email = email, password = password))
+                    setBody(registrationExample)
                 }.also { assertEquals(HttpStatusCode.Created, it.status) }
+                    .body<RegisterResponse>().also { assertTrue(it.accountId.isNotBlank()) }
+            }
+            testAndReturn("Duplicate registration returns 409") {
+                http.post("/auth/register") {
+                    setBody(registrationExample)
+                }.also {
+                    assertEquals(HttpStatusCode.Conflict, it.status)
+                    assertEquals("Account '$email' already exists", it.body<String>())
+                }
             }
 
             // 2. Login → obtain JWT token
