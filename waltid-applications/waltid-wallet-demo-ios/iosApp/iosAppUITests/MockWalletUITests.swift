@@ -1446,6 +1446,29 @@ final class WalletIdentitySetupUITests: XCTestCase {
         XCTAssertFalse(app.buttons["wallet.settingsButton"].isHittable)
     }
 
+    func testSetupBackAndCustomProviderConfirmation() {
+        let app = XCUIApplication()
+        let ui = WalletE2EUI(app: app)
+        ui.launch(initializeSigningIdentity: false)
+        ui.tapButton(identifier: "wallet.keySetupEdit.storage", fallbackLabel: "Key storage")
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.45))
+        start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)))
+        let row = app.buttons["wallet.keySetupEdit.Provider"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        ui.tapButton(identifier: "wallet.provider.add", fallbackLabel: "Add a Wallet Provider")
+        for (key, value) in [("name", "Example Provider"), ("origin", "https://provider.example"), ("service", "org.demo.provider")] {
+            let field = app.textFields["wallet.provider.\(key)"]
+            XCTAssertTrue(field.waitForExistence(timeout: 10))
+            field.tap()
+            field.typeText(value)
+        }
+        ui.tapButton(identifier: "wallet.provider.saveCustom", fallbackLabel: "Done")
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.label.contains("Example Provider"))
+        XCTAssertEqual(app.buttons["wallet.keySetupContinue"].label, "Create signing key")
+    }
+
     func testNativeIdentitySetupAndProtectionDetails() {
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)

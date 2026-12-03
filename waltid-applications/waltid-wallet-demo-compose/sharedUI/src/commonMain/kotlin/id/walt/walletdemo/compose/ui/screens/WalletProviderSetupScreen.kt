@@ -22,12 +22,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.ui.NavDisplay
 import id.walt.walletdemo.compose.logic.WalletDemoProviderSetup
 import id.walt.walletdemo.compose.logic.WalletDemoProviderChoice
 import id.walt.walletdemo.compose.logic.WalletDemoProviderDescriptor
 import id.walt.walletdemo.compose.logic.validWalletProviderSession
 import id.walt.walletdemo.compose.logic.WalletDemoProviderDraft
-import id.walt.walletdemo.compose.ui.SystemBackHandler
 import id.walt.walletdemo.compose.ui.components.SettingsChoiceRow
 import id.walt.walletdemo.compose.ui.components.SettingsActionRow
 import id.walt.walletdemo.compose.ui.components.SettingsNotice
@@ -61,61 +62,70 @@ internal fun WalletProviderSetupScreen(
     var token by remember(choice) { mutableStateOf(if (choice == initial.choice) initial.bearerToken else "") }
     val preset = setup.preset
     val available = (choice as? WalletDemoProviderChoice.Preset)?.let { it.id == preset?.id } ?: true
-    if (addingProvider) {
-        SystemBackHandler(enabled = true) { addingProvider = false }
-        CustomWalletProviderForm(initial, error, saving, ::confirm) { addingProvider = false }
-        return
+    fun back() {
+        if (saving) return
+        failed = false
+        if (addingProvider) addingProvider = false else onBack()
     }
-
-    WalletAccessScaffold(
-        header = {
-            Text(stringResource(Res.string.wallet_provider_setup_title), Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineMedium)
-        },
-        input = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(stringResource(Res.string.wallet_provider_explanation))
-                if (setup.invalidPreset) SettingsNotice(stringResource(Res.string.wallet_provider_invalid_preset), error = true)
-                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SettingsChoiceRow(
-                        title = stringResource(Res.string.wallet_provider_none),
-                        detail = null,
-                        selected = choice == WalletDemoProviderChoice.None,
-                        onSelect = { choice = WalletDemoProviderChoice.None },
-                        modifier = Modifier.testTag("wallet.provider.none"),
-                    )
-                    if (preset != null) {
+    val pages = if (addingProvider) listOf("picker", "custom") else listOf("picker")
+    @Composable
+    fun Picker() {
+        WalletAccessScaffold(
+            header = {
+                Text(stringResource(Res.string.wallet_provider_setup_title), Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.headlineMedium)
+            },
+            input = {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(stringResource(Res.string.wallet_provider_explanation))
+                    if (setup.invalidPreset) SettingsNotice(stringResource(Res.string.wallet_provider_invalid_preset), error = true)
+                    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SettingsChoiceRow(
-                            title = preset.displayName,
-                            detail = preset.destination,
-                            selected = choice == WalletDemoProviderChoice.Preset(preset.id),
-                            onSelect = { choice = WalletDemoProviderChoice.Preset(preset.id) },
-                            modifier = Modifier.testTag("wallet.provider.configured"),
+                            title = stringResource(Res.string.wallet_provider_none),
+                            detail = null,
+                            selected = choice == WalletDemoProviderChoice.None,
+                            onSelect = { choice = WalletDemoProviderChoice.None },
+                            modifier = Modifier.testTag("wallet.provider.none"),
+                        )
+                        if (preset != null) {
+                            SettingsChoiceRow(
+                                title = preset.displayName,
+                                detail = preset.destination,
+                                selected = choice == WalletDemoProviderChoice.Preset(preset.id),
+                                onSelect = { choice = WalletDemoProviderChoice.Preset(preset.id) },
+                                modifier = Modifier.testTag("wallet.provider.configured"),
+                            )
+                        }
+                        val custom = initial.choice as? WalletDemoProviderChoice.Custom
+                        if (custom != null) SettingsChoiceRow(
+                            title = custom.provider.displayName, detail = custom.provider.destination,
+                            selected = choice == custom, onSelect = { choice = custom },
                         )
                     }
-                    val custom = initial.choice as? WalletDemoProviderChoice.Custom
-                    if (custom != null) SettingsChoiceRow(
-                        title = custom.provider.displayName, detail = custom.provider.destination,
-                        selected = choice == custom, onSelect = { choice = custom },
+                    if (available && choice != WalletDemoProviderChoice.None) WalletProviderSessionField(token, { token = it }, enabled = true)
+                    SettingsActionRow(
+                        stringResource(Res.string.wallet_provider_add),
+                        { addingProvider = true },
+                        Modifier.testTag("wallet.provider.add"),
                     )
                 }
-                if (available && choice != WalletDemoProviderChoice.None) WalletProviderSessionField(token, { token = it }, enabled = true)
-                SettingsActionRow(
-                    stringResource(Res.string.wallet_provider_add),
-                    { addingProvider = true },
-                    Modifier.testTag("wallet.provider.add"),
+            },
+            feedback = { error?.let { SettingsNotice(it, error = true) } },
+            actions = {
+                WalletActions(
+                    primary = WalletAction(stringResource(Res.string.issuance_done),
+                        { confirm(WalletDemoProviderDraft(choice, token)) }, enabled = !saving && available && validWalletProviderSession(token), testTag = "wallet.provider.continue"),
+                    secondary = WalletAction(stringResource(Res.string.settings_back), ::back, enabled = !saving, testTag = "wallet.provider.back"),
                 )
-            }
-        },
-        feedback = { error?.let { SettingsNotice(it, error = true) } },
-        actions = {
-            WalletActions(
-                primary = WalletAction(stringResource(Res.string.issuance_done),
-                    { confirm(WalletDemoProviderDraft(choice, token)) }, enabled = !saving && available && validWalletProviderSession(token), testTag = "wallet.provider.continue"),
-                secondary = WalletAction(stringResource(Res.string.settings_back), onBack),
-            )
-        },
-    )
+            },
+        )
+    }
+    NavDisplay(pages, onBack = ::back, entryDecorators = emptyList()) { page ->
+        NavEntry(page) {
+            if (page == "custom") CustomWalletProviderForm(initial, error, saving, ::confirm, ::back)
+            else Picker()
+        }
+    }
 }
 
 @Composable
@@ -165,7 +175,7 @@ private fun CustomWalletProviderForm(
                     !saving && name.isNotBlank() && origin.isNotBlank() && servicePath.isNotBlank() && validWalletProviderSession(token),
                     "wallet.provider.saveCustom",
                 ),
-                secondary = WalletAction(stringResource(Res.string.pin_back), onBack),
+                secondary = WalletAction(stringResource(Res.string.pin_back), onBack, enabled = !saving, testTag = "wallet.provider.back"),
             )
         },
     )

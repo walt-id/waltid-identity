@@ -97,18 +97,9 @@ struct SigningKeySetupContent: View {
                 Text("This is the only supported option for your current configuration.").font(.footnote).foregroundStyle(.secondary)
             }
         } else {
-            Button { onSelect(choice.id) } label: {
-                HStack(alignment: .center, spacing: 12) {
-                    selectionText(choice)
-                    Spacer(minLength: 0)
-                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                        .foregroundStyle(.tint).accessibilityHidden(true)
-                }
-                .frame(minHeight: 44).contentShape(Rectangle())
+            SetupChoiceButton(selected: selected, action: { onSelect(choice.id) }) {
+                selectionText(choice)
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(selected ? "Selected" : "Not selected")
-            .accessibilityAddTraits(selected ? [.isSelected] : [])
         }
     }
 
@@ -119,4 +110,26 @@ struct SigningKeySetupContent: View {
         }
     }
 
+}
+
+// Keep the same tap target, selected state and VoiceOver value on every setup page.
+struct SetupChoiceButton<Label: View>: View {
+    let selected: Bool
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .center, spacing: 12) {
+                label()
+                Spacer(minLength: 0)
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(.tint).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(selected ? "Selected" : "Not selected")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
 }

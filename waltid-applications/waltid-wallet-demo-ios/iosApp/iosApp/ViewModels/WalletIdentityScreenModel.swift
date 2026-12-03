@@ -67,7 +67,8 @@ final class WalletIdentityScreenModel: ObservableObject {
     }
     let providerStore: DemoProviderStore?
     @Published var providerDraft: ProviderDraft
-    var canCreate: Bool { selected?.approval.id == requestedApproval.id && !loadFailed && !providerDraft.needsReview }
+    var approvalUnavailable: Bool { selected.map { $0.approval.id != requestedApproval.id } ?? false }
+    var canCreate: Bool { selected != nil && !approvalUnavailable && !loadFailed && !providerDraft.needsReview }
 
     /// The fallback is display-only; continueSetup also checks the requested approval.
     static func resolveSetupOption(_ options: [SetupOption], recoveryID: String? = nil,

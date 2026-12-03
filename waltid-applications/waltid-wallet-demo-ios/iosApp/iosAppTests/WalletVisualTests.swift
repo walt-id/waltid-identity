@@ -279,7 +279,7 @@ final class WalletVisualTests: XCTestCase {
         }.navigationViewStyle(.stack), id: "onboarding.wallet_provider")
         let custom = try XCTUnwrap(DemoWalletProvider(name: "Example Provider", origin: "https://custom.example", service: preset.service))
         try capture(NavigationView {
-            WalletProviderPicker(store: store, initial: ProviderDraft(choice: .custom(custom)), editing: true) { _ in }
+            CustomWalletProviderForm(initial: custom) { _ in }
         }.navigationViewStyle(.stack), id: "onboarding.wallet_provider.custom")
     }
 
@@ -307,7 +307,7 @@ final class WalletVisualTests: XCTestCase {
             List {
                 SigningKeySetupContent(options: plain, selected: selected, step: .summary,
                     requestedApproval: requested, onSelect: { _ in }, onEdit: { _ in },
-                    providerRow: WalletProviderRow(store: providerStore, draft: .constant(.init())))
+                    providerRow: WalletProviderRow(store: providerStore, draft: .init(), edit: {}))
                 BiometricRecoverySection(availability: .unavailable, kind: .faceID, showSettingsAction: false)
             }.navigationTitle("Set up your wallet").navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .bottom) {
@@ -324,7 +324,7 @@ final class WalletVisualTests: XCTestCase {
         let selected = try XCTUnwrap(options.first)
         try capture(NavigationView {
             List { SigningKeySetupContent(options: options, selected: selected, step: step, onSelect: { _ in }, onEdit: { _ in },
-                providerRow: WalletProviderRow(store: providerStore, draft: .constant(draft))) }
+                providerRow: WalletProviderRow(store: providerStore, draft: draft, edit: {})) }
                 .navigationTitle(step == .summary ? "Set up your wallet" : step.title).navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .bottom) {
                     WalletFooter {

@@ -2,6 +2,7 @@ package id.walt.walletdemo.compose.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import id.walt.walletdemo.compose.logic.WalletDemoProviderChoice
@@ -42,6 +44,30 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class KeySetupNavigationAndroidTest {
+    @Test
+    fun providerBackReturnsOneLevelAndDiscardsOnlyThePageBeingLeft() = runAndroidComposeUiTest<ComponentActivity> {
+        fun choice(id: String) = WalletDemoKeyChoice(id, id, "Details for $id")
+        val option = WalletDemoKeySetupOption("create", choice("new"), choice("native"), choice("none"))
+        val preset = WalletDemoProviderDescriptor("Test Provider", "https://provider.example", "org.demo.provider")
+        setContent {
+            IdentitySetupScreen(WalletDemoIdentitySetup.Choose(listOf(option)), null, { _, _ -> error("Unexpected creation") },
+                {}, {}, {}, providerSetup = WalletDemoProviderSetup(preset), onEditProvider = { error("Unexpected save") })
+        }
+        fun systemBack() = runOnUiThread { requireNotNull(activity).onBackPressedDispatcher.onBackPressed() }
+        fun buttonBack() { onNodeWithTag("wallet.provider.back").performScrollToContent(this).performClick() }
+        for (back in listOf(::systemBack, ::buttonBack)) {
+            onNodeWithTag("wallet.keySetupEdit.Provider").performScrollToContent(this).performClick()
+            onNodeWithTag("wallet.provider.none").assertIsSelected()
+            onNodeWithTag("wallet.provider.configured").performClick()
+            onNodeWithTag("wallet.provider.add").performSemanticsAction(SemanticsActions.OnClick)
+            onNodeWithTag("wallet.provider.name").performScrollToContent(this).performTextInput("Discard me")
+            back()
+            onNodeWithTag("wallet.provider.configured").performScrollToContent(this).assertIsSelected()
+            back()
+            onNodeWithTag("wallet.keySetupEdit.Provider").assertTextContains("No Wallet Provider")
+        }
+    }
+
     @Test
     fun restoredSummaryRequiresConfirmationAfterLosingAnUnsavedSession() = runAndroidComposeUiTest<ComponentActivity> {
         fun choice(id: String) = WalletDemoKeyChoice(id, id, "Details for $id")
