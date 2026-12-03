@@ -165,6 +165,10 @@ internal data class ResolvedCredentialIssuanceTarget(
     val selection: ResolvedWalletCredentialSelection,
 )
 
+internal fun WalletCredentialSelection.includes(target: CredentialIssuanceTarget): Boolean =
+    credentialConfigurationId == target.credentialConfigurationId &&
+        (credentialIdentifier == null || credentialIdentifier == target.credentialIdentifier)
+
 internal fun grantedCredentialSelections(
     metadata: CredentialIssuerMetadata,
     selections: List<ResolvedWalletCredentialSelection>,
@@ -174,10 +178,7 @@ internal fun grantedCredentialSelections(
     val targets = CredentialRequestBuilder.resolveTargets(metadata,
         selections.map { it.selection.credentialConfigurationId }.distinct(), authorizationDetails, scope)
     return selections.flatMap { selected ->
-        val matches = targets.filter {
-            it.credentialConfigurationId == selected.selection.credentialConfigurationId &&
-                (selected.selection.credentialIdentifier == null || it.credentialIdentifier == selected.selection.credentialIdentifier)
-        }
+        val matches = targets.filter(selected.selection::includes)
         require(selected.selection.credentialIdentifier == null || matches.isNotEmpty()) { "Selected credential identifier was not granted" }
         matches.map { ResolvedCredentialIssuanceTarget(it, selected) }
     }.also { require(it.isNotEmpty()) { "Token grants none of the selected credentials" } }

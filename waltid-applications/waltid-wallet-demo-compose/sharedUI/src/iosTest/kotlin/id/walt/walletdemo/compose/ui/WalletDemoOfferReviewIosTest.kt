@@ -11,4 +11,7 @@ class WalletDemoOfferReviewIosTest {
 
     @Test fun selectedCopiesAndTransactionCodeSurviveSheetRecreationAndSubmitOnce() =
         WalletDemoOfferReviewTestScenarios().selectedCopiesAndTransactionCodeSurviveSheetRecreationAndSubmitOnce()
+
+    @Test fun signingRetryKeepsTheSingleOfferCardAndInformation() =
+        WalletDemoOfferReviewTestScenarios().signingRetryKeepsTheSingleOfferCardAndInformation()
 }

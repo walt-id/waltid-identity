@@ -899,6 +899,24 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["18 or older"].exists)
     }
 
+    func testSigningRetryKeepsTheOfferedCredentialAndItsInformation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: ["E2E_MOCK_WALLET": "1", "E2E_MOCK_SIGNING_DISMISSED": "1"])
+        XCTAssertEqual(ui.waitUntilWalletReady(timeout: 10), "Wallet ready")
+        ui.openDeepLink("openid-credential-offer://mock")
+        XCTAssertTrue(ui.waitForOfferReview(timeout: 10))
+        ui.assertExists(identifier: "issuance-large-art-ExampleCredential", timeout: 5)
+
+        ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
+        XCTAssertTrue(app.buttons["Approve signing"].waitForExistence(timeout: 10))
+        ui.assertExists(identifier: "issuance-large-art-ExampleCredential", timeout: 5)
+        XCTAssertEqual(app.staticTexts["issuance-copies-ExampleCredential"].label, "Records: 2 · Copies per record: 1")
+        ui.tapButton(identifier: "issuance-details-ExampleCredential", fallbackLabel: "Credential information")
+        XCTAssertTrue(app.staticTexts["Values have not been received yet."].waitForExistence(timeout: 5))
+    }
+
     func testRequestCanBeReviewedAndDeclinedWithoutStoredCredentials() {
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
