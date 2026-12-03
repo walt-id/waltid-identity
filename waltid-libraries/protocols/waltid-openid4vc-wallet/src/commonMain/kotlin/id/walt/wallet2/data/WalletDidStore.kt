@@ -28,3 +28,20 @@ interface WalletDidStore {
     suspend fun listDidsAsList(): List<WalletDidEntry> =
         listDids().toList()
 }
+
+/**
+ * Prefer direct holder keys. A caller may always select a DID explicitly. Supplying [activeDid]
+ * also opts into automatic selection of the active DID and locally registered credential DIDs.
+ */
+class OptInHolderDidStore(
+    store: WalletDidStore,
+    private val activeDid: (suspend () -> String?)? = null,
+) : WalletDidStore by store {
+    override suspend fun getDefaultDid(): String? = activeDid?.invoke()
+
+    internal suspend fun presentationDid(subject: String?, bound: Boolean): String? {
+        if (activeDid == null) return null
+        if (bound && subject != null && getDid(subject) != null) return subject
+        return activeDid()
+    }
+}

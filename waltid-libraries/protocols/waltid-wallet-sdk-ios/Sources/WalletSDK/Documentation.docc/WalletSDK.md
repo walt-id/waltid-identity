@@ -16,7 +16,7 @@ let wallet = try await Wallet(
     configuration: WalletConfiguration(walletID: "consumer-wallet")
 )
 
-guard case .active(let identity) = try await wallet.signingIdentity.initialize() else {
+guard case .active = try await wallet.signingIdentity.initialize() else {
     // Show pending setup or an unavailable identity before continuing.
     return
 }
@@ -29,8 +29,7 @@ let session = try await wallet.startIssuance(
 let outcome = try await wallet.continuePreAuthorizedIssuance(sessionID: session.id)
 let rows = try await wallet.credentialSummaries()
 let presentation = try await wallet.present(
-    request: authorizationRequestURL,
-    did: identity.did
+    request: authorizationRequestURL
 )
 ```
 

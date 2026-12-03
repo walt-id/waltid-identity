@@ -747,7 +747,7 @@ class WalletSdkBridgeTest {
         ): KeyUseAuthorizationSupport = error("Not used by this test fake")
 
         override suspend fun createIssuanceHolderKeys(
-            count: Int, keyType: MobileWalletKeyType?, didMethod: String, policy: KeyUseAuthorizationPolicy?,
+            count: Int, keyType: MobileWalletKeyType?, didMethod: String?, policy: KeyUseAuthorizationPolicy?,
         ): List<MobileWalletHolderBinding> = List(count) { MobileWalletHolderBinding("holder-$it", "did:key:holder-$it") }
 
         override suspend fun startIssuance(request: MobileWalletIssuanceRequest) =

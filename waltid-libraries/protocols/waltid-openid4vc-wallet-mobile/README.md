@@ -28,7 +28,7 @@ For local setup and platform build flags, see the [Mobile Wallet Development Gui
 
 ## Capabilities
 
-- Create, select, back up and restore an explicitly bound signing key and DID.
+- Create, select, back up and restore a signing key and its optional DID.
 - Start and continue OpenID4VCI issuance sessions.
 - List credentials stored in mobile persistence.
 - Present credentials using OpenID4VP.
@@ -66,9 +66,25 @@ for that layout. The developer XCFramework download also includes the simulator 
 
 ## Signing identity and recovery
 
-Use `wallet.signingIdentity.initialize()` for the default P-256 / `did:jwk` identity,
+Use `wallet.signingIdentity.initialize()` for the default P-256 key without a holder DID,
 or request SDK-issued creation and restoration options for explicit configuration.
 Recovery providers are optional dependencies and registrations. The base SDK enables no backup.
+
+SD-JWT VC and mdoc can bind directly to the key. When an issuer accepts both, the mobile wallet
+prefers direct binding. A DID-only offer requires an existing matching DID. To create a `did:jwk`
+with a new identity and allow automatic selection, pass
+`signingIdentity = SigningIdentityConfiguration(enableHolderDid = true)` to `MobileWalletConfig`.
+Reopening or restoring preserves the original optional `identity.did`. Use `identity.keyId` as the key reference.
+
+An offer awaiting acceptance uses the current automatic selection setting. If an older SDK
+saved an offer without distinguishing a default from an explicit DID, select the DID again
+when needed. Accepted bindings survive retries. For W3C credentials with different holder
+DIDs, enable automatic selection and omit the single DID override. The wallet checks each
+registered subject DID against the credential’s bound key.
+
+Additional keys default to no DID, including `MobileWalletCredentialHolders.NewKeys`. For a DID-bound
+batch, call `wallet.createIssuanceHolderKeys(count = 2, didMethod = "key")` and pass the returned
+bindings to `MobileWalletCredentialHolders.Existing`.
 
 See the [identity lifecycle guide](docs/identity-recovery.md) for the platform matrix, configuration,
 recovery limitations and standards boundaries, and the [versioned recovery format](docs/identity-recovery-format.md).

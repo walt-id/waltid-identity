@@ -306,11 +306,11 @@ class MobileWalletTest {
                 },
             )
             if (failThird) {
-                assertFailsWith<IllegalStateException> { wallet.createIssuanceHolderKeys(3) }
+                assertFailsWith<IllegalStateException> { wallet.createIssuanceHolderKeys(3, didMethod = "key") }
                 assertTrue(keyStore.listKeys().toList().isEmpty())
                 assertTrue(didStore.listDids().toList().isEmpty())
             } else {
-                val created = wallet.createIssuanceHolderKeys(5, keyUseAuthorizationPolicy = KeyUseAuthorizationPolicy.None)
+                val created = wallet.createIssuanceHolderKeys(5, didMethod = "key", keyUseAuthorizationPolicy = KeyUseAuthorizationPolicy.None)
                 assertEquals(5, created.map { it.keyId }.distinct().size)
                 assertEquals(5, didStore.listDids().toList().size)
                 assertTrue(policies.all { it == KeyUseAuthorizationPolicy.None })

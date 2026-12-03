@@ -30,6 +30,9 @@ import id.walt.wallet2.status.reviewGuard
 import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
+import id.walt.wallet2.mobile.identity.SigningIdentityKeyPolicy
+import id.walt.wallet2.mobile.identity.SigningIdentityState
+import id.walt.wallet2.data.OptInHolderDidStore
 import id.walt.wallet2.data.WalletDidStore
 import id.walt.wallet2.persistence.keys.MobileWalletKeyStore
 import id.walt.wallet2.handlers.WalletIssuanceSessionStore
@@ -266,6 +269,7 @@ public class MobileWallet internal constructor(
     private val keyStore: MobileWalletKeyStore,
     private val didStore: WalletDidStore,
     private val credentialStore: WalletCredentialStore,
+    automaticHolderDid: (suspend () -> String?)? = null,
     private val issuanceSessionStore: WalletIssuanceSessionStore? = null,
     private val runKeyUseAuthorizationPreflight: suspend (MobileWalletKeyType, KeyUseAuthorizationPolicy) -> KeyUseAuthorizationSupport =
         { _, _ -> error("This MobileWallet does not support key-use authorization preflight") },
@@ -366,7 +370,7 @@ public class MobileWallet internal constructor(
     private val wallet = Wallet(
         id = walletId,
         keyStores = listOf(keyStore),
-        didStore = didStore,
+        didStore = OptInHolderDidStore(didStore, automaticHolderDid),
         credentialStores = listOf(credentialStore),
     ).attachIssuanceSessionState(issuanceSessionState).also { created ->
         if (managedCredentialStatus) created.configureCredentialStatusService {
@@ -462,17 +466,18 @@ public class MobileWallet internal constructor(
 
     /**
      * Explicitly creates holder keys for a requested issuance batch using the platform key policy.
+     * Pass [didMethod] (for example, "key") to register a DID for each key. The default creates keys only.
      * The returned keys remain wallet-owned. For keys scoped to acceptance, use
      * [MobileWalletCredentialHolders.NewKeys]; preview never generates keys.
      */
     public suspend fun createIssuanceHolderKeys(
         count: Int,
         keyType: MobileWalletKeyType? = null,
-        didMethod: String = "key",
+        didMethod: String? = null,
         keyUseAuthorizationPolicy: KeyUseAuthorizationPolicy? = null,
     ): List<MobileWalletHolderBinding> = lifecycle.use {
         require(count >= 1) { "At least one holder key must be requested" }
-        MobileDidSupport.ensureInitialized()
+        if (didMethod != null) MobileDidSupport.ensureInitialized()
         val created = mutableListOf<MobileWalletHolderBinding>()
         try {
             repeat(count) {
@@ -481,9 +486,11 @@ public class MobileWallet internal constructor(
                     keyUseAuthorizationPolicy ?: defaultKeyUseAuthorizationPolicy)
                 created += MobileWalletHolderBinding(key.id.value)
                 currentCoroutineContext().ensureActive()
-                val registered = Crypto2DidService.registerByKey(didMethod, key)
-                created[created.lastIndex] = MobileWalletHolderBinding(key.id.value, registered.did)
-                didStore.addDid(WalletDidEntry(registered.did, registered.didDocument.toJsonObject()))
+                if (didMethod != null) {
+                    val registered = Crypto2DidService.registerByKey(didMethod, key)
+                    created[created.lastIndex] = MobileWalletHolderBinding(key.id.value, registered.did)
+                    didStore.addDid(WalletDidEntry(registered.did, registered.didDocument.toJsonObject()))
+                }
             }
             currentCoroutineContext().ensureActive()
             return@use created
@@ -535,7 +542,7 @@ public class MobileWallet internal constructor(
                             is MobileWalletCredentialHolders.Existing -> holders.bindings
                             is MobileWalletCredentialHolders.NewKeys -> {
                                 val active = signingIdentityManager?.state()
-                                val identity = (active as? id.walt.wallet2.mobile.identity.SigningIdentityState.Active)?.identity
+                                val identity = (active as? SigningIdentityState.Active)?.identity
                                 check(active == null || identity != null) { "The wallet requires an active signing identity" }
                                 createIssuanceHolderKeys(holders.count,
                                     keyUseAuthorizationPolicy = identity?.authorization,
@@ -592,17 +599,7 @@ public class MobileWallet internal constructor(
     public suspend fun startIssuance(
         request: MobileWalletIssuanceRequest,
     ): WalletIssuanceBatchSession = lifecycle.use {
-        issuanceSessions.startBatch(
-            request = newIssuanceRequest(
-                offer = request.offer,
-                keyId = request.keyId,
-                keyPolicy = request.keyPolicy,
-                did = request.did,
-                clientId = request.clientId,
-                redirectUri = request.redirectUri.trim(),
-            ),
-            preferredLocales = preferredLocales,
-        )
+        issuanceSessions.startBatch(request.toSessionRequest(), preferredLocales)
     }
 
     /**
@@ -738,42 +735,23 @@ public class MobileWallet internal constructor(
             if (storedCredentialIds.isNotEmpty()) syncDigitalCredentialRegistration()
         }
 
-    private suspend fun newIssuanceRequest(
-        offer: MobileWalletCredentialOffer,
-        clientId: String,
-        redirectUri: String,
-        keyId: String? = null,
-        did: String? = null,
-        keyPolicy: id.walt.wallet2.mobile.identity.SigningIdentityKeyPolicy = id.walt.wallet2.mobile.identity.SigningIdentityKeyPolicy.GeneralPurpose,
-    ): WalletIssuanceSessionRequest {
+    private suspend fun MobileWalletIssuanceRequest.toSessionRequest(): WalletIssuanceSessionRequest {
         val active = if (keyId == null || did == null) signingIdentityManager?.state() else null
-        val identity = (active as? id.walt.wallet2.mobile.identity.SigningIdentityState.Active)?.identity
-        check(signingIdentityManager == null || active == null || identity != null) { "The wallet requires an active signing identity" }
-        val selectedKeyId = keyId ?: identity?.keyId ?: keyStore.getDefaultKeyMaterial()?.keyId
+        check(active == null || active is SigningIdentityState.Active) { "The wallet requires an active signing identity" }
+        val selectedKeyId = keyId ?: active?.identity?.keyId ?: keyStore.getDefaultKeyMaterial()?.keyId
             ?: error("No holder key is available for credential issuance")
-        if (keyPolicy != id.walt.wallet2.mobile.identity.SigningIdentityKeyPolicy.GeneralPurpose) {
+        if (keyPolicy != SigningIdentityKeyPolicy.GeneralPurpose) {
             requireNotNull(signingIdentityManager) { "Restricted holder-key policy requires a managed signing identity" }
                 .requireKeyPolicy(selectedKeyId, keyPolicy)
         }
-        val selectedDid = did ?: identity?.did ?: didStore.getDefaultDid()
-        return when (offer) {
-            is MobileWalletCredentialOffer.Uri -> WalletIssuanceSessionRequest(
-                offerUrl = Url(offer.value.trim()),
-                offerJson = null,
-                keyId = selectedKeyId,
-                did = selectedDid,
-                clientId = clientId,
-                redirectUri = Url(redirectUri),
-            )
-            is MobileWalletCredentialOffer.InlineJson -> WalletIssuanceSessionRequest(
-                offerUrl = null,
-                offerJson = Json.parseToJsonElement(offer.value).jsonObject,
-                keyId = selectedKeyId,
-                did = selectedDid,
-                clientId = clientId,
-                redirectUri = Url(redirectUri),
-            )
+        val (url, json) = when (val source = offer) {
+            is MobileWalletCredentialOffer.Uri -> Url(source.value.trim()) to null
+            is MobileWalletCredentialOffer.InlineJson -> null to Json.parseToJsonElement(source.value).jsonObject
         }
+        return WalletIssuanceSessionRequest(
+            offerUrl = url, offerJson = json, keyId = selectedKeyId, did = did,
+            clientId = clientId, redirectUri = Url(redirectUri.trim()),
+        )
     }
 
     /**

@@ -1,7 +1,10 @@
 # Signing identity and recovery
 
+DID-bearing backups keep their version 1 encoding. Key-only backups use version 2 and require
+a reader that supports key-only identities. This SDK restores both versions.
+
 Create, reopen and recover the wallet's signing identity through ``Wallet/signingIdentity``.
-The service preserves the exact key identifier, public key and DID across recovery.
+The service preserves the exact key identifier, public key and optional DID across recovery.
 It never replaces a missing key or rebinds existing credentials automatically.
 
 ## Overview
@@ -9,7 +12,7 @@ It never replaces a missing key or rebinds existing credentials automatically.
 ### Defaults
 
 `try await wallet.signingIdentity.initialize()` reopens the selected identity or creates a
-P-256 / `did:jwk` identity without recovery with the configured authorization. Handle
+P-256 key-only identity without recovery with the configured authorization. Handle
 ``SigningIdentityOperationResult/pending(identityID:reason:)`` and failure before continuing.
 Recovery integrations are absent by default. Alternatives require explicit selection.
 

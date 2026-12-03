@@ -292,8 +292,8 @@ struct WalletDemoBootstrapResult: Equatable, Sendable {
     /// Identifier of the created or selected wallet key.
     let keyID: String
 
-    /// DID created for the wallet.
-    let did: String
+    /// Optional DID associated with the wallet.
+    let did: String?
 
     /// Public JWK of ``keyID`` as a JSON object string. Private material is never included.
     let publicJWK: String
@@ -305,12 +305,12 @@ struct WalletDemoBootstrapResult: Equatable, Sendable {
     ///
     /// - Parameters:
     ///   - keyID: Identifier of the created or selected wallet key.
-    ///   - did: DID created for the wallet.
+    ///   - did: Optional DID associated with the wallet.
     ///   - publicJWK: Public JWK of the wallet key as a JSON object string.
     ///   - keyUseAuthorizationPolicy: Authorization required for private-key use.
     init(
         keyID: String,
-        did: String,
+        did: String?,
         publicJWK: String,
         keyUseAuthorizationPolicy: WalletKeyUseAuthorizationPolicy
     ) {
