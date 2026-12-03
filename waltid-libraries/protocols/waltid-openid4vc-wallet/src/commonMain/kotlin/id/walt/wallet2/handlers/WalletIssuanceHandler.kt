@@ -1030,27 +1030,6 @@ data class GenerateAuthorizationUrlRequest(
     /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
     val useDpop: Boolean = false,
 ) : CredentialOfferSource {
-    /** Preserves the released constructor and its Kotlin default arguments. */
-    constructor(
-        offerUrl: Url? = null,
-        offerJson: JsonObject? = null,
-        clientId: String = DEFAULT_CLIENT_ID,
-        redirectUri: Url = Url("openid://"),
-        usePkce: Boolean = true,
-        useScope: Boolean = false,
-    ) : this(offerUrl, offerJson, clientId, redirectUri, usePkce, useScope, useDpop = false)
-
-    /** Preserves the released copy signature while carrying the current DPoP choice. */
-    fun copy(
-        offerUrl: Url? = this.offerUrl,
-        offerJson: JsonObject? = this.offerJson,
-        clientId: String = this.clientId,
-        redirectUri: Url = this.redirectUri,
-        usePkce: Boolean = this.usePkce,
-        useScope: Boolean = this.useScope,
-    ): GenerateAuthorizationUrlRequest =
-        GenerateAuthorizationUrlRequest(offerUrl, offerJson, clientId, redirectUri, usePkce, useScope, useDpop)
-
     init {
         checkOfferSource()
     }
