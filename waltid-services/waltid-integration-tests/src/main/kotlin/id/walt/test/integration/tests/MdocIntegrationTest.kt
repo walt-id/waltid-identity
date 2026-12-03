@@ -586,16 +586,9 @@ class MdocIntegrationTest : AbstractIntegrationTest() {
             iacaCertificate = iacaCertificate,
         )
 
-        //awesome public key equality code
-        val dsCertificatePublicKeyParsedAsKey = assertDoesNotThrow {
-            JWKKey.importRawPublicKey(
-                type = issuanceRequestKey.keyType,
-                rawPublicKey = issuanceRequestDSCertificate.publicKey.encoded,
-            )
-        }
         assertEquals(
-            expected = issuanceRequestKey.getPublicKey().exportJWKObject().minus("kid"),
-            actual = dsCertificatePublicKeyParsedAsKey.exportJWKObject(),
+            expected = ECKey.parse(issuanceRequestKey.getPublicKey().exportJWK()).toECPublicKey(),
+            actual = issuanceRequestDSCertificate.publicKey,
         )
         return MDLIssuanceRequestDecodedParameters(
             mDLNamespaceDataJson = mDLNamespaceDataJson,
