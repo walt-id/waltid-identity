@@ -1,5 +1,17 @@
 package id.walt.verifier2.handlers.vpresponse
 
+import id.walt.credentials.status.MsoStatusTestIssuer
+import id.walt.credentials.status.StatusListTestServer
+import id.walt.cose.Cose
+import id.walt.cose.CoseCertificate
+import id.walt.mdoc.objects.mso.Status
+import id.walt.mdoc.objects.mso.UniformResourceIdentifier
+import id.walt.policies2.vc.policies.StatusPolicy
+import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
+import id.walt.vical.CertificateInfo
+import id.walt.vical.Vical
+import id.walt.vical.VicalData
+import kotlinx.serialization.ExperimentalSerializationApi
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.extension.SubjectAlternativeNameExtension.Companion.extensionSan
@@ -10,12 +22,6 @@ import id.walt.credentials.CredentialDetectorTypes
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.SdJwtCredential
 import id.walt.credentials.signatures.SdJwtCredentialSignature
-import id.walt.credentials.status.MsoStatusTestIssuer
-import id.walt.credentials.status.StatusListTestServer
-import id.walt.cose.Cose
-import id.walt.cose.CoseCertificate
-import id.walt.mdoc.objects.mso.Status
-import id.walt.mdoc.objects.mso.UniformResourceIdentifier
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.algorithms.DigestAlgorithm
 import id.walt.crypto2.algorithms.EcdsaSignatureEncoding
@@ -29,11 +35,6 @@ import id.walt.policies2.vc.VCPolicyList
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.X509TrustPolicy
 import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
-import id.walt.policies2.vc.policies.StatusPolicy
-import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
-import id.walt.vical.CertificateInfo
-import id.walt.vical.Vical
-import id.walt.vical.VicalData
 import id.walt.webdatafetching.ssrf.PrivateNetworkGuardSettings
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -41,7 +42,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import id.walt.verifier2.data.Verification2Session
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.*
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
