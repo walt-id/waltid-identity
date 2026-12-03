@@ -25,21 +25,20 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun OfferReviewSection(
     preview: WalletDemoOfferPreview,
-    acceptEnabled: Boolean,
     reviewEnabled: Boolean,
     txCode: String,
     onTxCodeChange: (String) -> Unit,
-    onAccept: () -> Unit,
-    onDecline: () -> Unit,
-    modifier: Modifier = Modifier,
-    showActions: Boolean = true,
-    copies: Map<String, Int> = emptyMap(),
-    onCopiesChange: ((String, Int) -> Unit)? = null,
+    copies: Map<String, Int>,
+    onCopiesChange: (String, Int) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
+    val awaitingSigning = preview.awaitingSigning
+    val signingRecords = preview.signingReview?.remainingSigningTargets?.groupingBy { it }?.eachCount()
+    val credentials = preview.offeredCredentials.filter { signingRecords == null || it.configurationId in signingRecords }
+    val changeCopies = onCopiesChange.takeUnless { awaitingSigning }
 
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .testTag(WalletUiTestTags.OfferReview),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -48,16 +47,16 @@ internal fun OfferReviewSection(
         val issuerIdentifier = preview.issuer.credentialIssuer.trim()
         IssuanceIssuerSection(preview.issuer)
 
-        if (preview.offeredCredentials.isNotEmpty()) {
-            val selected = preview.offeredCredentials.map { copies[it.configurationId] ?: 1 }.filter { it > 0 }
+        if (credentials.isNotEmpty()) {
+            val selected = credentials.count { (copies[it.configurationId] ?: 1) > 0 }
             WalletSection(
-                title = stringResource(Res.string.issuance_offered_credentials),
-                footer = if (onCopiesChange == null || preview.offeredCredentials.size == 1) null else if (selected.isEmpty())
+                title = stringResource(if (awaitingSigning) Res.string.issuance_credentials_to_sign else Res.string.issuance_offered_credentials),
+                footer = if (changeCopies == null || credentials.size == 1) null else if (selected == 0)
                     stringResource(Res.string.issuance_select_one)
-                else stringResource(Res.string.issuance_selection_summary, selected.size, preview.offeredCredentials.size),
+                else stringResource(Res.string.issuance_selection_summary, selected, credentials.size),
                 modifier = Modifier.testTag(WalletUiTestTags.OfferCredentialsSection),
             ) {
-                preview.offeredCredentials.forEachIndexed { index, credential ->
+                credentials.forEachIndexed { index, credential ->
                     if (index > 0) HorizontalDivider()
                     OfferedCredentialRow(
                         credential = credential,
@@ -68,13 +67,14 @@ internal fun OfferReviewSection(
                         enabled = reviewEnabled,
                         allowsSelection = preview.offeredCredentials.size > 1,
                         largeArt = preview.offeredCredentials.size == 1,
-                        onCountChange = onCopiesChange?.let { change -> { count -> change(credential.configurationId, count) } },
+                        recordCount = signingRecords?.get(credential.configurationId) ?: 1,
+                        onCountChange = changeCopies?.let { change -> { count -> change(credential.configurationId, count) } },
                     )
                 }
             }
         }
 
-        if (preview.requiresIssuerAuthentication) {
+        if (preview.requiresIssuerAuthentication && !awaitingSigning) {
             ReviewMetadataSection(
                 title = "Issuer sign-in",
                 modifier = Modifier.testTag(WalletUiTestTags.OfferAuthorizationSection),
@@ -87,7 +87,7 @@ internal fun OfferReviewSection(
             }
         }
 
-        preview.transactionCode?.let { requirement ->
+        preview.transactionCode?.takeUnless { awaitingSigning }?.let { requirement ->
             // Feed IME edits back synchronously. The controller's Flow remains the
             // request draft, but a delayed frame must not replace a newer iOS edit.
             var editingCode by remember(requirement) { mutableStateOf(txCode) }
@@ -134,16 +134,6 @@ internal fun OfferReviewSection(
                         .testTag(WalletUiTestTags.TxCodeInput),
                 )
             }
-        }
-
-        if (showActions) {
-            OfferReviewActions(
-                requiresIssuerAuthentication = preview.requiresIssuerAuthentication,
-                acceptEnabled = acceptEnabled,
-                reviewEnabled = reviewEnabled,
-                onAccept = onAccept,
-                onDecline = onDecline,
-            )
         }
     }
 }

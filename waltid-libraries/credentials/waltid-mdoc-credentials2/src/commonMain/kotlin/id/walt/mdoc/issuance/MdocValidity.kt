@@ -24,7 +24,7 @@ data class MdocValidityPolicy(
         )
     }
 
-    /** Establishes the recorded signing time and fallback validity from the actual issuance time. */
+    /** Establishes the recorded signing time and certificate-bounded fallback validity. */
     fun signingValidity(issuedAt: Instant, certificateValidity: X509Certificate.Validity): ValidityInfo {
         requireMdocSignedWithinCertificateValidity(issuedAt, certificateValidity)
         val validity = if (roundTimestampFunctions) {
@@ -34,7 +34,12 @@ data class MdocValidityPolicy(
             ValidityInfo(signed, signed, truncateMdocTDate(issuedAt + 365.days))
         }
         requireMdocSignedWithinCertificateValidity(validity.signed, certificateValidity)
-        return validity
+        val signerExpiryLimit = if (roundTimestampFunctions) {
+            roundMdocTimestampDownToTwelveHours(certificateValidity.notAfter)
+        } else {
+            truncateMdocTDate(certificateValidity.notAfter)
+        }
+        return validity.copy(validUntil = minOf(validity.validUntil, signerExpiryLimit))
     }
 }
 
