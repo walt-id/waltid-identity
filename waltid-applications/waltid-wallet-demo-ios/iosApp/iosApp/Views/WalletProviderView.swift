@@ -1,4 +1,5 @@
 import SwiftUI
+import WalletDemoSharingUI
 
 struct ProviderDraft {
     var choice: DemoProviderChoice = .none
@@ -8,151 +9,163 @@ struct ProviderDraft {
 
 struct WalletProviderRow: View {
     let store: DemoProviderStore
-    @Binding var draft: ProviderDraft
+    let draft: ProviderDraft
+    let edit: () -> Void
 
     var body: some View {
-        NavigationLink {
-            WalletProviderPicker(store: store, initial: draft) { selected in
-                try store.edit(selected.choice)
-                draft = selected
-            }
-        } label: {
-            VStack(alignment: .leading) {
-                Text("Wallet Provider")
-                Text(store.provider(for: draft.choice)?.name ?? (draft.choice == .none ? String(localized: "No Wallet Provider") : String(localized: "Choose a Wallet Provider")))
-                    .font(.subheadline).foregroundStyle(.secondary)
-                if draft.needsReview {
-                    Text("Enter your session again or confirm without it.").font(.footnote).foregroundStyle(.red)
-                }
-            }
+        let value = store.provider(for: draft.choice)?.name
+            ?? (draft.choice == .none ? String(localized: "No Wallet Provider") : String(localized: "Choose a Wallet Provider"))
+        WalletSetupRow(String(localized: "Wallet Provider"), value, onEdit: edit)
+            .accessibilityIdentifier("wallet.keySetupEdit.Provider")
+        if draft.needsReview {
+            Text("Open Wallet Provider to enter your session again or confirm without it.").font(.footnote).foregroundStyle(.red)
         }
-        .accessibilityIdentifier("wallet.keySetupEdit.Provider")
     }
 }
 
 struct WalletProviderPicker: View {
     let store: DemoProviderStore
     let confirm: (ProviderDraft) throws -> Void
-    @Environment(\.dismiss) private var dismiss
+    private let custom: DemoWalletProvider?
     @State private var draft: ProviderDraft
-    @State private var editing = false
-    @State private var name = ""
-    @State private var origin = ""
-    @State private var service = ""
-    @State private var failed = false
 
-    init(store: DemoProviderStore, initial: ProviderDraft = .init(), editing: Bool = false, confirm: @escaping (ProviderDraft) throws -> Void) {
+    init(store: DemoProviderStore, initial: ProviderDraft = .init(), confirm: @escaping (ProviderDraft) throws -> Void) {
         self.store = store
         self.confirm = confirm
         _draft = State(initialValue: initial)
-        _editing = State(initialValue: editing)
-        if case .custom(let provider) = initial.choice {
-            _name = State(initialValue: provider.name)
-            _origin = State(initialValue: provider.origin)
-            _service = State(initialValue: provider.service)
-        }
-    }
-
-    private var custom: DemoWalletProvider? { DemoWalletProvider(name: name, origin: origin, service: service) }
-
-    private var selection: DemoProviderChoice? {
-        if editing { return custom.map(DemoProviderChoice.custom) }
-        return draft.choice == .none || store.provider(for: draft.choice) != nil ? draft.choice : nil
+        if case .custom(let provider) = initial.choice { custom = provider } else { custom = nil }
     }
 
     var body: some View {
-        Form {
-            if editing {
-                Section("Provider details") {
-                    TextField("Provider display name", text: $name).accessibilityIdentifier("wallet.provider.name")
-                    TextField("Provider API origin", text: $origin, prompt: Text("https://provider.example"))
-                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .accessibilityIdentifier("wallet.provider.origin")
-                    TextField("Service path", text: $service, prompt: Text("organization.tenant.service"))
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .accessibilityIdentifier("wallet.provider.service")
-                    if !name.isEmpty && !origin.isEmpty && !service.isEmpty && custom == nil {
-                        Text("Check the display name, HTTPS origin and organization.tenant.service path.").foregroundStyle(.red)
-                    }
+        let available = draft.choice == .none || store.provider(for: draft.choice) != nil
+        ProviderSetupPage(title: "Choose a Wallet Provider", identifier: "wallet.provider.continue",
+                          enabled: available && DemoWalletProvider.validSession(draft.token),
+                          save: { try confirm(ProviderDraft(choice: draft.choice, token: draft.token)) }) {
+            Section {
+                Text("Some issuers require a Wallet Provider to attest your wallet or signing key. Choose a service you trust.")
+                if store.invalidPreset {
+                    Text("The configured provider is incomplete or invalid. You can add a provider below.").foregroundStyle(.red)
                 }
-            } else {
-                Section {
-                    Text("Some issuers require a Wallet Provider to attest your wallet or signing key. Choose a service you trust.")
-                    if store.invalidPreset {
-                        Text("The configured provider is incomplete or invalid. You can add a provider below.").foregroundStyle(.red)
-                    }
-                }
-                Section {
-                    option(.none, id: "wallet.provider.none")
-                    if let preset = store.preset { option(.preset(preset.id), id: "wallet.provider.configured") }
-                    if let custom { option(.custom(custom), id: "wallet.provider.custom") }
-                    Button("Add a Wallet Provider") {
-                        if case .custom(let provider) = draft.choice {
-                            name = provider.name
-                            origin = provider.origin
-                            service = provider.service
-                        }
-                        draft.token = ""
-                        editing = true
-                    }.accessibilityIdentifier("wallet.provider.add")
-                }
+            }.listRowBackground(Color.clear)
+            Section {
+                option(.none, id: "wallet.provider.none")
+                if let preset = store.preset { option(.preset(preset.id), id: "wallet.provider.configured") }
+                if let custom { option(.custom(custom), id: "wallet.provider.custom") }
             }
-            if editing || selection?.id != nil { ProviderSessionField(token: $draft.token) }
-            if failed { Text("Could not save the Wallet Provider. Check the settings and try again.").foregroundStyle(.red) }
-            Button("Done") {
-                do {
-                    guard let choice = selection else { return }
-                    try confirm(ProviderDraft(choice: choice, token: draft.token))
-                    dismiss()
-                } catch { failed = true }
-            }
-            .disabled(selection == nil || !DemoWalletProvider.validSession(draft.token))
-            .accessibilityIdentifier(editing ? "wallet.provider.saveCustom" : "wallet.provider.continue")
-            if editing { Button("Back") { editing = false; draft.token = "" } }
+            if available && draft.choice != .none { ProviderSessionField(token: $draft.token) }
+            NavigationLink("Add a Wallet Provider") {
+                CustomWalletProviderForm(initial: custom, confirm: confirm)
+            }.accessibilityIdentifier("wallet.provider.add")
         }
-        .onChange(of: origin) { _ in draft.token = "" }
-        .onChange(of: service) { _ in draft.token = "" }
-        .navigationTitle(editing ? "Add a Wallet Provider" : "Choose a Wallet Provider")
-        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func option(_ choice: DemoProviderChoice, id: String) -> some View {
-        Button {
-            if draft.choice != choice { draft = ProviderDraft(choice: choice) }
-        } label: {
-            HStack {
-                if let provider = store.provider(for: choice) { ProviderDescription(provider: provider) }
-                else { Text("No Wallet Provider") }
-                Spacer()
-                if draft.choice == choice { Image(systemName: "checkmark") }
-            }
+        let selected = draft.choice == choice
+        return SetupChoiceButton(selected: selected, action: {
+            if !selected { draft = ProviderDraft(choice: choice) }
+        }) {
+            if let provider = store.provider(for: choice) { ProviderDescription(provider: provider) }
+            else { Text("No Wallet Provider").font(.headline) }
         }
-        .accessibilityAddTraits(draft.choice == choice ? .isSelected : [])
+        .listRowBackground(selected ? Color.accentColor.opacity(0.08) : Color(uiColor: .secondarySystemGroupedBackground))
         .accessibilityIdentifier(id)
+    }
+}
+
+struct CustomWalletProviderForm: View {
+    let confirm: (ProviderDraft) throws -> Void
+    @State private var name: String
+    @State private var origin: String
+    @State private var service: String
+    @State private var token = ""
+
+    init(initial: DemoWalletProvider?, confirm: @escaping (ProviderDraft) throws -> Void) {
+        self.confirm = confirm
+        _name = State(initialValue: initial?.name ?? "")
+        _origin = State(initialValue: initial?.origin ?? "")
+        _service = State(initialValue: initial?.service ?? "")
+    }
+
+    var body: some View {
+        let provider = DemoWalletProvider(name: name, origin: origin, service: service)
+        ProviderSetupPage(title: "Add a Wallet Provider", identifier: "wallet.provider.saveCustom",
+                          enabled: provider != nil && DemoWalletProvider.validSession(token), save: {
+            if let provider { try confirm(ProviderDraft(choice: .custom(provider), token: token)) }
+        }) {
+            Section {
+                field("Provider display name", text: $name, id: "wallet.provider.name", example: "Example Provider")
+                field("Provider API origin", text: $origin, id: "wallet.provider.origin", example: "https://provider.example")
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                field("Service path", text: $service, id: "wallet.provider.service", example: "organization.tenant.service")
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                if !name.isEmpty && !origin.isEmpty && !service.isEmpty && provider == nil {
+                    Text("Check the display name, HTTPS origin and organization.tenant.service path.").foregroundStyle(.red)
+                }
+            }
+            ProviderSessionField(token: $token)
+        }
+        .onChange(of: origin) { _ in token = "" }
+        .onChange(of: service) { _ in token = "" }
+    }
+
+    private func field(_ title: LocalizedStringKey, text: Binding<String>, id: String, example: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField(title, text: text, prompt: Text(verbatim: example)).accessibilityIdentifier(id)
+        }
+    }
+}
+
+private struct ProviderSetupPage<Content: View>: View {
+    let title: LocalizedStringKey
+    let identifier: String
+    let enabled: Bool
+    let save: () throws -> Void
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+    @State private var failed = false
+
+    var body: some View {
+        List { content() }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                WalletFooter {
+                    if failed { Text("Could not save the Wallet Provider. Check the settings and try again.").foregroundStyle(.red) }
+                    WalletActions(
+                        primary: WalletAction(String(localized: "Done"), enabled: enabled, identifier: identifier) {
+                            do { try save() } catch { failed = true }
+                        },
+                        secondary: WalletAction(String(localized: "Back"), identifier: "wallet.provider.back") { dismiss() })
+                }
+            }
     }
 }
 
 private struct ProviderDescription: View {
     let provider: DemoWalletProvider
+
     var body: some View {
-        VStack(alignment: .leading) {
-            Text(provider.name)
-            Text(provider.origin).font(.footnote).foregroundStyle(.secondary)
-            Text(provider.service).font(.footnote).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(provider.name).font(.headline)
+            Text("\(provider.origin) · \(provider.service)").font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
 private struct ProviderSessionField: View {
     @Binding var token: String
+
     var body: some View {
         Section {
             SecureField("Session token (optional)", text: $token)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .accessibilityIdentifier("wallet.provider.session")
             if !DemoWalletProvider.validSession(token) { Text("Enter a valid bearer session token.").foregroundStyle(.red) }
-        } footer: {
+        } header: {
             Text("If authentication is required, get a short-lived session token from your provider. You can update it in Settings.")
+                .font(.callout).foregroundStyle(.primary).textCase(nil)
         }
     }
 }
@@ -177,17 +190,21 @@ struct WalletProviderSettings: View {
             } else if let provider = store.selected {
                 ProviderDescription(provider: provider)
                 ProviderSessionField(token: $token)
-                Button("Save session") { save(provider, token) }
-                    .disabled(token.isEmpty || !DemoWalletProvider.validSession(token))
-                    .accessibilityIdentifier("wallet.provider.saveSession")
-                Button("Remove session", role: .destructive) { save(provider, "") }
-                    .accessibilityIdentifier("wallet.provider.removeSession")
+                WalletActions(
+                    primary: WalletAction(String(localized: "Save session"),
+                        enabled: !token.isEmpty && DemoWalletProvider.validSession(token),
+                        identifier: "wallet.provider.saveSession") { save(provider, token) },
+                    secondary: WalletAction(String(localized: "Remove session"),
+                        identifier: "wallet.provider.removeSession") { save(provider, "") })
+                    .listRowBackground(Color.clear)
                 if let message { Text(message) }
             } else {
                 Text("No Wallet Provider")
             }
         }
         .navigationTitle("Wallet Provider")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: token) { value in if !value.isEmpty { message = nil } }
     }
 
     private func save(_ provider: DemoWalletProvider, _ value: String) {

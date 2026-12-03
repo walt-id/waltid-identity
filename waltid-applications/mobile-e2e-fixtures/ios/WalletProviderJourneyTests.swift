@@ -23,6 +23,10 @@ final class WalletProviderJourneyTests: XCTestCase {
             XCTAssertTrue(item.waitForExistence(timeout: 20), identifier)
             item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
+        func swipeBack() {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.45))
+            start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45)))
+        }
         func enter(_ value: String) {
             let field = ui.textInput(identifier: "wallet.provider.session", fallbackLabel: "Session token (optional)")
             XCTAssertTrue(field.waitForExistence(timeout: 10))
@@ -48,6 +52,17 @@ final class WalletProviderJourneyTests: XCTestCase {
 
         ui.launch(environment: settings, initializeSigningIdentity: false)
         select("wallet.keySetupEdit.Provider")
+        select("wallet.provider.configured")
+        select("wallet.provider.add")
+        XCTAssertTrue(ui.textInput(identifier: "wallet.provider.name", fallbackLabel: "Provider display name").waitForExistence(timeout: 10))
+        capture("provider-custom")
+        swipeBack()
+        XCTAssertTrue(ui.textInput(identifier: "wallet.provider.session", fallbackLabel: "Session token (optional)").waitForExistence(timeout: 10))
+        capture("provider-picker")
+        ui.tapButton(identifier: "wallet.provider.back", fallbackLabel: "Back")
+        select("wallet.keySetupEdit.Provider")
+        XCTAssertTrue(app.descendants(matching: .any)["wallet.provider.none"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.descendants(matching: .any)["wallet.provider.session"].exists)
         select("wallet.provider.configured")
         enter("expired-fixture-session")
         ui.tapButton(identifier: "wallet.provider.continue", fallbackLabel: "Done")

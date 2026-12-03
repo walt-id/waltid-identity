@@ -108,18 +108,18 @@ internal fun IdentitySetupScreen(
                 val displayedStep = displayedPage.choiceStep
                 val summary = displayedPage == IdentitySetupPage.Summary
                 val visibleWarning = latestWarning?.takeIf { summary && latestFailedConfiguration == latestSelectedConfiguration }
-                savedPages.SaveableStateProvider(key) {
-                    if (displayedPage == IdentitySetupPage.Provider) {
-                        if (providerSetup != null) WalletProviderSetupScreen(providerSetup, WalletDemoProviderDraft(providerChoice, providerToken), ::back) { draft ->
-                            if (!onEditProvider(draft.choice)) return@WalletProviderSetupScreen false
-                            providerChoice = draft.choice
-                            providerToken = draft.bearerToken
-                            needsSession = providerToken.isNotEmpty()
-                            back()
-                            true
-                        }
-                        return@SaveableStateProvider
+                if (displayedPage == IdentitySetupPage.Provider) {
+                    if (providerSetup != null) WalletProviderSetupScreen(providerSetup, WalletDemoProviderDraft(providerChoice, providerToken), ::back) { draft ->
+                        if (!onEditProvider(draft.choice)) return@WalletProviderSetupScreen false
+                        providerChoice = draft.choice
+                        providerToken = draft.bearerToken
+                        needsSession = providerToken.isNotEmpty()
+                        back()
+                        true
                     }
+                    return@NavEntry
+                }
+                savedPages.SaveableStateProvider(key) {
                     ReviewScaffold(
                         modifier = Modifier.fillMaxSize().walletNavigationBackground().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = WalletContentMaxWidth),
                         header = { WalletScreenHeader(if (summary) stringResource(Res.string.setup_title) else displayedStep!!.title) },
