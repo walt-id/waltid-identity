@@ -1,5 +1,17 @@
 package id.walt.verifier2.handlers.vpresponse
 
+import id.walt.credentials.status.MsoStatusTestIssuer
+import id.walt.credentials.status.StatusListTestServer
+import id.walt.cose.Cose
+import id.walt.cose.CoseCertificate
+import id.walt.mdoc.objects.mso.Status
+import id.walt.mdoc.objects.mso.UniformResourceIdentifier
+import id.walt.policies2.vc.policies.StatusPolicy
+import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
+import id.walt.vical.CertificateInfo
+import id.walt.vical.Vical
+import id.walt.vical.VicalData
+import kotlinx.serialization.ExperimentalSerializationApi
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.extension.SubjectAlternativeNameExtension.Companion.extensionSan
@@ -39,6 +51,104 @@ import kotlin.test.assertTrue
 class Verifier2SessionCredentialPolicyValidationTest {
     private val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
     private val sigAlg = SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER)
+
+    @Test
+    @OptIn(ExperimentalSerializationApi::class)
+    fun configuredIacaAuthorizesMsoListsWithoutAnEmbeddedCa() = runTest {
+        val issuer = MsoStatusTestIssuer.create()
+        val foreign = MsoStatusTestIssuer.create()
+        suspend fun vical(source: MsoStatusTestIssuer, docType: String = "org.iso.18013.5.1.mDL") = VicalPolicy(
+            vical = Base64.encode(Vical.createAndSign(
+                vicalData = VicalData(vicalProvider = "Test", date = source.at, certificateInfos = listOf(
+                    CertificateInfo(certificate = source.ca.encodedDer.toByteArray(), serialNumber = byteArrayOf(1),
+                        ski = byteArrayOf(2), docType = listOf(docType)),
+                )),
+                key = source.statusKey, algorithmId = Cose.Algorithm.ES256,
+                signerCertificateChain = listOf(CoseCertificate(source.statusSigner.encodedDer.toByteArray())),
+            ).toTaggedCbor()),
+            enableDocumentTypeValidation = true,
+        )
+        val trusted = vical(issuer)
+        val trustPolicies = listOf(trusted, X509TrustPolicy(listOf(issuer.ca.encodedPem)),
+            X509TrustPolicy(listOf(Base64.encode(issuer.ca.encodedDer.toByteArray()))))
+        val wrongType = vical(issuer, "org.example.other")
+        val unrelated = vical(foreign)
+        val previous = PrivateNetworkGuardSettings.allowLoopback
+        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+        try {
+            PrivateNetworkGuardSettings.allowLoopback = true
+            for (identifierList in listOf(false)) {
+                StatusListTestServer(if (identifierList) "application/identifierlist+cwt" else "application/statuslist+cwt").use { server ->
+                    val identifier = byteArrayOf(1)
+                    fun status(certificate: ByteArray? = null) = if (identifierList)
+                        Status(identifierList = Status.IdentifierListInfo(identifier, UniformResourceIdentifier(server.uri), certificate))
+                    else Status(statusList = Status.StatusListInfo(0u, UniformResourceIdentifier(server.uri)))
+                    suspend fun credential(status: Status) = CredentialParser.detectAndParse(
+                        requireNotNull(issuer.credential(status, includeCa = false).signed),
+                    ).second
+                    val credential = credential(status())
+                    val check = StatusPolicy(IETFStatusPolicyAttribute(value = 0u))
+                    suspend fun verify(policy: CredentialVerificationPolicy2, data: DigitalCredential = credential) =
+                        Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+                            policies = Verification2Session.DefinedVerificationPolicies(
+                                vc_policies = VCPolicyList(listOf(check)),
+                                specific_vc_policies = mapOf("mdl" to VCPolicyList(listOf(policy))),
+                            ), validatedCredentials = mapOf("mdl" to listOf(data), "without-vical" to listOf(data)),
+                        )
+                    val vicalRequests = AtomicInteger()
+                    var unavailable = false
+                    val vicalServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+                        createContext("/vical") { exchange ->
+                            val request = vicalRequests.incrementAndGet()
+                            val body = Base64.decode(if (request == 1) trusted.vical else unrelated.vical)
+                            exchange.responseHeaders.add("Content-Type", "application/cbor")
+                            exchange.responseHeaders.add("Cache-Control", "no-store")
+                            exchange.sendResponseHeaders(if (unavailable) 503 else 200, body.size.toLong())
+                            exchange.responseBody.use { it.write(body) }
+                        }
+                        start()
+                    }
+                    try {
+                        server.body = if (identifierList) issuer.identifierList(server.uri, emptyList()) else issuer.statusList(server.uri)
+                        val remote = trusted.copy(vical = "", vicalUrl = "http://127.0.0.1:${vicalServer.address.port}/vical")
+                        val snapshot = verify(remote)
+                        assertTrue(snapshot.vcPolicies.single { it.queryId == "mdl" }.success)
+                        assertTrue(snapshot.specificVcPolicies.getValue("mdl").single().success)
+                        assertEquals(remote, snapshot.specificVcPolicies.getValue("mdl").single().policy)
+                        assertEquals(1, vicalRequests.get(), "Trust and status must use the same VICAL snapshot")
+                        unavailable = true
+                        val failed = verify(remote)
+                        assertFalse(failed.vcPolicies.single { it.queryId == "mdl" }.success)
+                        assertFalse(failed.specificVcPolicies.getValue("mdl").single().success)
+                        assertEquals(2, vicalRequests.get(), "A failed source is also resolved only once per evaluation")
+                    } finally { vicalServer.stop(0) }
+                    for (policy in trustPolicies) for (revoked in listOf(false, true)) {
+                        server.body = if (identifierList) issuer.identifierList(server.uri, if (revoked) listOf(identifier) else emptyList())
+                        else issuer.statusList(server.uri, if (revoked) 1u else 0u)
+                        val results = verify(policy)
+                        val result = results.vcPolicies.single { it.queryId == "mdl" }
+                        assertEquals(!revoked, result.success, result.error)
+                        if (revoked) assertTrue(result.error.orEmpty().contains("got 1"), result.error)
+                        assertTrue(results.specificVcPolicies.getValue("mdl").single().success)
+                        assertFalse(results.vcPolicies.single { it.queryId == "without-vical" }.success,
+                            "A query-specific trust policy must not authorize other credentials")
+                    }
+                    server.body = if (identifierList) issuer.identifierList(server.uri, emptyList()) else issuer.statusList(server.uri)
+                    for (policy in listOf(wrongType, unrelated, X509TrustPolicy(listOf(foreign.ca.encodedPem))))
+                        assertFalse(verify(policy).vcPolicies.single { it.queryId == "mdl" }.success)
+                    if (identifierList) {
+                        val explicitTrust = credential(status(foreign.ca.encodedDer.toByteArray()))
+                        for (policy in trustPolicies)
+                            assertFalse(verify(policy, explicitTrust).vcPolicies.single { it.queryId == "mdl" }.success,
+                                "The configured IACA must not override an explicit MSO trust point")
+                    }
+                }
+            }
+        } finally {
+            if (explicit) PrivateNetworkGuardSettings.allowLoopback = previous
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
+        }
+    }
 
     @Test
     fun signaturePolicyAloneAcceptsX5cIssuerKey() = runTest {
