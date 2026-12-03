@@ -24,7 +24,7 @@ extension XCTestCase {
         XCTAssertFalse(app.images["payment-payee-logo"].exists, "A failed logo must leave no placeholder")
         XCTAssertFalse(app.staticTexts["Payee logo"].exists)
         XCTAssertFalse(app.staticTexts["Currency"].exists)
-        revealPaymentElement(text("Super Store"), in: app)
+        revealPaymentElement(text("Super Store"), in: app, searchAbove: true)
         captureGallery(app, name: "\(capturePrefix)-main")
         if payment != .minimal {
             let payee = app.descendants(matching: .any).matching(identifier: "payment-payee-details-toggle").firstMatch
@@ -36,7 +36,7 @@ extension XCTestCase {
             XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: 15))
             app.activate()
             revealPaymentElement(website, in: app)
-            revealPaymentElement(payee, in: app)
+            revealPaymentElement(payee, in: app, searchAbove: true)
             payee.tap()
             XCTAssertTrue(website.waitForNonExistence(timeout: 5), "Collapsing payee details must hide the website")
             for value in payment == .scheduled ? ["Payment timing", "Execution date and time"] :
@@ -56,7 +56,7 @@ extension XCTestCase {
                 revealPaymentElement(app.staticTexts.matching(NSPredicate(format: "label == %@", value)).firstMatch, in: app)
             }
             captureGallery(app, name: "\(capturePrefix)-details")
-            revealPaymentElement(details, in: app)
+            revealPaymentElement(details, in: app, searchAbove: true)
             detailsCenter.tap()
             XCTAssertTrue(text("Example Payments Ltd").waitForNonExistence(timeout: 5), "Details must collapse without submitting")
         }
@@ -65,21 +65,31 @@ extension XCTestCase {
                       "Payment confirmation must remain available after review and return from the payee website")
     }
 
-    private func revealPaymentElement(_ element: XCUIElement, in app: XCUIApplication) {
-        // Compose static text has no activation point; geometry works for both renderers.
-        func visible() -> Bool {
-            guard element.exists else { return false }
-            let frame = element.frame
-            return !frame.isEmpty && frame.minY >= app.frame.minY + 120 && frame.maxY <= app.frame.maxY - 120
-        }
+    private func revealPaymentElement(_ element: XCUIElement, in app: XCUIApplication, searchAbove: Bool = false) {
+        // Compose static text has no activation point. Keep the field clear of the fixed bars.
+        let viewport = app.frame.insetBy(dx: 0, dy: 120)
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
         func drag(from origin: XCUICoordinate, to destination: XCUICoordinate) {
             // Release after the drag stops so Compose does not consume the next tap to stop a fling.
             origin.press(forDuration: 0.05, thenDragTo: destination, withVelocity: .default, thenHoldForDuration: 0.2)
         }
-        for _ in 0..<12 { if visible() { break }; drag(from: start, to: end) }
-        for _ in 0..<24 { if visible() { break }; drag(from: end, to: start) }
-        XCTAssertTrue(visible(), "Payment field/control is not visible: \(element.identifier) \(element.label)")
+        // Follow the field instead of scrolling back to the top for each assertion.
+        // If it has no frame yet, search in review order first, then sweep back.
+        let firstPass = 12
+        let maxDrags = firstPass * 3
+        for attempt in 0...maxDrags {
+            let frame = element.exists ? element.frame : .zero
+            if !frame.isEmpty && frame.minY >= viewport.minY && frame.maxY <= viewport.maxY { return }
+            guard attempt < maxDrags else { break }
+            let fallbackAbove = attempt < firstPass ? searchAbove : !searchAbove
+            let above = frame.isEmpty ? fallbackAbove : frame.minY < viewport.minY
+            if above {
+                drag(from: start, to: end)
+            } else {
+                drag(from: end, to: start)
+            }
+        }
+        XCTFail("Payment field/control is not visible: \(element)")
     }
 }
