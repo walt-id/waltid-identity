@@ -20,10 +20,6 @@ import javax.crypto.spec.GCMParameterSpec
  */
 public class AndroidDatabaseEncryptionKeyProvider(context: Context) : DatabaseEncryptionKeyProvider {
 
-    private val appContext = context.applicationContext
-    private val preferences = appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-    private val secureRandom = SecureRandom()
-
     /**
      * Returns the existing Android-protected database key or creates and stores a new one.
      */
@@ -54,10 +50,16 @@ public class AndroidDatabaseEncryptionKeyProvider(context: Context) : DatabaseEn
                 cause = IllegalStateException("Database key removal could not be persisted"),
             )
         }
-        runCatching {
+        try {
             keyStore().deleteEntry(keyId)
+        } catch (failure: Exception) {
+            throw WalletPersistenceException.EncryptionConfigurationFailed(walletId, failure)
         }
     }
+
+    private val appContext = context.applicationContext
+    private val preferences = appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private val secureRandom = SecureRandom()
 
     private fun persistStoredKey(walletId: String, keyId: String, storedKey: String) {
         if (preferences.edit().putString(keyId, storedKey).commit()) {

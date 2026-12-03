@@ -12,6 +12,8 @@ actor MockWalletClient: WalletClient {
     }
 
     private var storedCredentials: [Credential]
+    var nextSubmissionError: WalletError?
+    func failNextSubmission(_ error: WalletError) { nextSubmissionError = error }
     private var statusSnapshot: CredentialStatusSnapshot?
     private let reconcileStatus: @Sendable (Bool, Bool) async throws -> CredentialStatusMaintenanceEnrollment?
     private var statusCollectors: [UUID: AsyncThrowingStream<CredentialStatusSnapshot, Error>.Continuation] = [:]
@@ -28,9 +30,9 @@ actor MockWalletClient: WalletClient {
     private let emptyPresentationOptions: Bool
     private let transactionCodeRequired: Bool
     private let issuanceGrant: IssuanceGrant
+    private let revokeWalletUnitAfterIssuance: Bool
     private let presentationPreviewResultOverride: PresentationPreviewResult?
-    private let claimPreparation: (@Sendable ([PresentationCredentialSelection], [PresentationDisclosureSelection]) async throws -> PreparedPresentationReview)?
-    nonisolated var supportsClaimReview: Bool { claimPreparation != nil }
+    private let claimPreparation: (@Sendable ([PresentationCredentialSelection], [PresentationDisclosureSelection]) async throws -> ReviewedPresentationClaims)?
     private(set) var submittedClaimSelections: [[PresentationDisclosureSelection]] = []
     private let paymentConsent: @Sendable () async throws -> PaymentConsent?
     private let paymentTransaction: Bool
@@ -54,8 +56,9 @@ actor MockWalletClient: WalletClient {
         emptyPresentationOptions: Bool = false,
         transactionCodeRequired: Bool = false,
         issuanceGrant: IssuanceGrant = .preAuthorizedCode,
+        revokeWalletUnitAfterIssuance: Bool = false,
         presentationPreviewResult: PresentationPreviewResult? = nil,
-        claimPreparation: (@Sendable ([PresentationCredentialSelection], [PresentationDisclosureSelection]) async throws -> PreparedPresentationReview)? = nil,
+        claimPreparation: (@Sendable ([PresentationCredentialSelection], [PresentationDisclosureSelection]) async throws -> ReviewedPresentationClaims)? = nil,
         paymentConsent: @escaping @Sendable () async throws -> PaymentConsent? = { nil },
         paymentTransaction: Bool = true,
         rejectionResult: PresentationResult = .transmitted(.succeeded(verifierResponseJSON: "{}")),
@@ -78,6 +81,7 @@ actor MockWalletClient: WalletClient {
         self.emptyPresentationOptions = emptyPresentationOptions
         self.transactionCodeRequired = transactionCodeRequired
         self.issuanceGrant = issuanceGrant
+        self.revokeWalletUnitAfterIssuance = revokeWalletUnitAfterIssuance
         self.presentationPreviewResultOverride = presentationPreviewResult
         self.claimPreparation = claimPreparation
         self.paymentConsent = paymentConsent
@@ -165,21 +169,22 @@ actor MockWalletClient: WalletClient {
 
     func listDeferredIssuance() async throws -> [DeferredCredential] { [] }
 
-    func startIssuance(_ request: IssuanceRequest) async throws -> IssuanceSession {
+    func startIssuance(_ request: IssuanceRequest) async throws -> ReviewedIssuanceOffer {
         try await delayOperation()
-        return IssuanceSession(
-            id: "mock-session",
+        return ReviewedIssuanceOffer(
+            id: IssuanceSessionID(rawValue: "mock-session")!,
             offer: .init(
                 grant: issuanceGrant,
                 issuer: .init(
                     identifier: "https://issuer.example",
-                    name: "Example Issuer",
-                    locale: nil,
-                    logoURI: nil,
-                    logoAltText: nil,
-                    metadataProvenance: .unsigned
+                    metadataProvenance: .unsigned,
+                    display: .init(name: "Example Issuer")
                 ),
-                credentials: [.init(configurationID: "ExampleCredential", format: "dc+sd-jwt", name: "Example", descriptionText: nil, logoURI: nil)],
+                credentials: [.init(
+                    configurationID: "ExampleCredential",
+                    format: "dc+sd-jwt",
+                    display: .init(name: "Example")
+                )],
                 transactionCode: transactionCodeRequired
                     ? .init(inputMode: "numeric", length: 6, descriptionText: "Enter the six-digit code")
                     : nil
@@ -187,32 +192,33 @@ actor MockWalletClient: WalletClient {
         )
     }
 
-    func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization {
+    func beginAuthorizationIssuance(sessionID: IssuanceSessionID, credentials: [IssuanceCredentialSelection]?) async throws -> BrowserIssuanceRequest {
         guard issuanceGrant == .authorizationCode else {
             throw WalletError.internalFailure("Mock issuance session is not authorization-code based")
         }
-        return IssuanceAuthorization(
+        guard let authorizationID = IssuanceAuthorizationID(rawValue: sessionID.rawValue) else {
+            throw WalletError.invalidInput("Invalid issuance authorization ID")
+        }
+        return .init(id: authorizationID, request: IssuanceAuthorization(
             url: URL(string: "https://issuer.example/authorize")!,
             state: "mock-state",
             redirectURI: URL(string: "openid://")!,
             pkce: .init(codeChallenge: "mock-challenge", codeChallengeMethod: "S256"),
             pushedAuthorizationRequestUsed: false
-        )
+        ))
     }
 
-    func continuePreAuthorizedIssuance(sessionID: String, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome {
-        try await delayOperation()
-        storedCredentials = [mdocMetadata ? Self.photoIDCredential : sampleCredential]
-        return .stored(sessionID: sessionID, credentialIDs: storedCredentials.map(\.id))
+    func continuePreAuthorizedIssuance(sessionID: IssuanceSessionID, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome {
+        try await finishIssuance(sessionID.rawValue)
     }
 
-    func continueAuthorizationIssuance(sessionID: String, callbackURI: URL) async throws -> IssuanceOutcome {
-        try await continuePreAuthorizedIssuance(sessionID: sessionID, transactionCode: nil, credentials: nil)
+    func completeAuthorization(_ authorizationID: IssuanceAuthorizationID, callback: URL) async throws -> IssuanceOutcome {
+        try await finishIssuance(authorizationID.rawValue)
     }
 
-    func cancelIssuance(sessionID: String) async throws -> IssuanceOutcome { .cancelled(sessionID: sessionID) }
+    func cancelIssuance(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { .cancelled(sessionID: sessionID.rawValue) }
 
-    func resumeDeferredIssuance(deferredCredentialID: String) async throws -> IssuanceOutcome {
+    func resumeDeferredIssuance(_ id: DeferredIssuanceID) async throws -> IssuanceOutcome {
         .failed(
             sessionID: "mock-session",
             error: .init(code: .invalidSession, message: "No mock deferred credential"),
@@ -227,37 +233,40 @@ actor MockWalletClient: WalletClient {
         }
         return .ready(
             PresentationPreview(
-                previewHandle: PresentationPreviewHandle(value: "mock-presentation-preview"),
-                request: previewRequestInfo,
-                credentialOptions: emptyPresentationOptions ? [] : (duplicatePresentationOptions ? duplicateOptions : [defaultOption]),
+                previewHandle: try PresentationPreviewHandle(value: "mock-presentation-preview"),
+                request: try previewRequest(),
+                credentialOptions: emptyPresentationOptions ? [] : (duplicatePresentationOptions ? try makeDuplicateOptions() : [try makeDefaultOption()]),
                 credentialRequirements: [
-                    PresentationCredentialRequirement(options: [duplicatePresentationOptions ? ["identity", "age"] : ["pid"]])
+                    try PresentationCredentialRequirement(options: [duplicatePresentationOptions ? ["identity", "age"] : ["pid"]])
                 ]
             )
         )
     }
 
-    func reviewPresentation(previewHandle: PresentationPreviewHandle,
-                            selectedCredentialOptions: [PresentationCredentialSelection],
-                            selectedDisclosureOptions: [PresentationDisclosureSelection], did: String?) async throws -> PreparedPresentationReview {
-        guard let claimPreparation else { throw WalletError.invalidInput("Claim review unavailable") }
-        return try await claimPreparation(selectedCredentialOptions, selectedDisclosureOptions)
+    func reviewPresentation(_ handle: PresentationPreviewHandle, selection: PresentationSelection, did: String?) async throws -> DemoPresentationReview {
+        let disclosures = selection.disclosures ?? []
+        let claims: ReviewedPresentationClaims
+        if let claimPreparation {
+            claims = try await claimPreparation(selection.credentials, disclosures)
+        } else {
+            claims = try sampleClaims(for: selection)
+        }
+        let payment = try await paymentConsent()
+        let ids = Set(selection.credentials.map(\.credentialID))
+        let statuses = statusSnapshot?.credentials.filter { ids.contains($0.credentialID) } ?? []
+        return DemoPresentationReview(claims: claims, statuses: statuses, payment: payment) {
+            try await self.submit(disclosures, payment?.revision, ids, statuses)
+        }
     }
 
-    func preparePaymentConsent(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
-    ) async throws -> PaymentConsent? { try await paymentConsent() }
-
-    func submitPresentation(
-        previewHandle: PresentationPreviewHandle,
-        selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?,
-        paymentConsentRevision: String?
-    ) async throws -> PresentationResult {
+    private func submit(_ selectedDisclosureOptions: [PresentationDisclosureSelection], _ paymentConsentRevision: String?,
+                        _ ids: Set<String>, _ reviewed: [CredentialStatusRecord]) async throws -> PresentationResult {
+        if let error = nextSubmissionError { nextSubmissionError = nil; throw error }
+        let current = statusSnapshot?.credentials.filter { ids.contains($0.credentialID) } ?? []
+        func revisions(_ records: [CredentialStatusRecord]) -> [String: String] {
+            Dictionary(uniqueKeysWithValues: records.map { ($0.credentialID, $0.value.presentation.advisoryRevision) })
+        }
+        guard revisions(current) == revisions(reviewed) else { throw WalletError.credentialStatusReviewChanged }
         submittedClaimSelections.append(selectedDisclosureOptions)
         submittedPaymentConsentRevisions.append(paymentConsentRevision)
         try await delayOperation()
@@ -300,6 +309,17 @@ actor MockWalletClient: WalletClient {
             continuation.onTermination = { [weak self] _ in Task { await self?.removeStatusCollector(id) } }
         }
     }
+    private func finishIssuance(_ sessionID: String) async throws -> IssuanceOutcome {
+        try await delayOperation()
+        if revokeWalletUnitAfterIssuance, !storedCredentials.isEmpty {
+            return .failed(sessionID: sessionID,
+                error: .init(code: .walletUnitRevoked, message: "private provider diagnostic"),
+                storedCredentialIDs: [], deferredCredentials: [])
+        }
+        storedCredentials = [mdocMetadata ? Self.photoIDCredential : sampleCredential]
+        return .stored(sessionID: sessionID, credentialIDs: storedCredentials.map(\.id))
+    }
+
     private func removeStatusCollector(_ id: UUID) { statusCollectors.removeValue(forKey: id) }
     func setCredentialStatusSnapshot(_ snapshot: CredentialStatusSnapshot) {
         statusSnapshot = snapshot
@@ -344,9 +364,12 @@ actor MockWalletClient: WalletClient {
         try await Task.sleep(nanoseconds: operationDelayNanoseconds)
     }
 
-    private var previewRequestInfo: PresentationRequestInfo {
-        PresentationRequestInfo(
+    private func previewRequest() throws -> PresentationRequest {
+        try PresentationRequest(
             clientID: verifierClientID,
+            requestAuthentication: .unauthenticated,
+            nonce: "nonce-456",
+            responseEncryption: responseEncryption,
             verifierMetadata: verifierName.map {
                 VerifierMetadata(
                     display: MetadataDisplay(
@@ -360,11 +383,8 @@ actor MockWalletClient: WalletClient {
                     termsOfServiceURI: "https://verifier.example/terms"
                 )
             },
-            requestAuthentication: .unauthenticated,
             responseURI: URL(string: "https://verifier.example/response"),
             state: "state-123",
-            nonce: "nonce-456",
-            responseEncryption: responseEncryption,
             transactionData: paymentTransaction ? [Self.paymentAuthorizationTransactionData] : []
         )
     }
@@ -397,7 +417,7 @@ actor MockWalletClient: WalletClient {
 
     private static let didClientID = "decentralized_identifier:did:jwk:abc"
 
-    private static let paymentAuthorizationTransactionData = PresentationTransactionData(
+    private static let paymentAuthorizationTransactionData = try! PresentationTransactionData(
         type: "org.waltid.transaction-data.payment-authorization",
         displayName: "Payment Authorization",
         credentialQueryIDs: ["pid"],
@@ -421,55 +441,72 @@ actor MockWalletClient: WalletClient {
         """
     )
 
-    private var defaultOption: PresentationCredentialOption {
+    // The demo fixtures have flat, selectively disclosable claims.
+    private func sampleClaims(for selection: PresentationSelection) throws -> ReviewedPresentationClaims {
+        let options = duplicatePresentationOptions ? try makeDuplicateOptions() : [try makeDefaultOption()]
+        let contributions = try selection.credentials.map { selected in
+            guard let option = options.first(where: { $0.selection == selected }) else {
+                throw WalletError.invalidInput("Unknown sample credential")
+            }
+            var values: [String: Any] = [:]
+            var locations = [PresentationClaimLocation(sourcePathJSON: "[]", receivedPathJSON: "[]",
+                                                       sharedBy: [], alwaysCarried: false)]
+            for claim in option.disclosures {
+                let choice = PresentationDisclosureSelection(queryID: selected.queryID, credentialID: selected.credentialID, path: claim.path)
+                guard claim.required || (selection.disclosures?.contains(choice) ?? claim.requested) else { continue }
+                let field = String(claim.path.dropFirst(2))
+                let path = String(decoding: try JSONEncoder().encode([field]), as: UTF8.self)
+                values[field] = try JSONSerialization.jsonObject(with: Data(claim.valueJSON.utf8), options: .fragmentsAllowed)
+                locations.append(.init(sourcePathJSON: path, receivedPathJSON: path, sharedBy: [claim.path], alwaysCarried: false))
+            }
+            let data = try JSONSerialization.data(withJSONObject: values, options: .sortedKeys)
+            return PresentationCredentialClaims(queryID: selected.queryID, credentialID: selected.credentialID,
+                format: option.format, claimsJSON: String(decoding: data, as: UTF8.self), wholeCredential: false, locations: locations)
+        }
+        return ReviewedPresentationClaims(credentials: contributions)
+    }
+
+    private func makeDefaultOption() throws -> PresentationCredentialOption {
         var disclosures = [
             PresentationDisclosure(
                 path: "$.given_name",
-                name: "given_name",
                 valueJSON: "\"Ada\"",
-                displayValue: "Ada",
-                selectivelyDisclosable: true, required: true, selectable: false
+                disposition: .requiredSelective,
+                name: "given_name",
+                displayValue: "Ada"
             )
         ]
         if let samplePortraitDisclosureValueJSON {
             disclosures.append(PresentationDisclosure(
                 path: "$.portrait",
-                name: nil,
                 valueJSON: samplePortraitDisclosureValueJSON,
-                displayValue: nil,
-                selectivelyDisclosable: true
+                disposition: .selectable
             ))
         }
-        return PresentationCredentialOption(
-            queryID: "pid",
-            credentialID: sampleCredential.id,
-            format: sampleCredential.format,
-            issuer: sampleCredential.issuer,
-            subject: sampleCredential.subject,
-            label: sampleCredential.label,
-            credentialDataJSON: sampleCredential.credentialDataJSON,
+        return try PresentationCredentialOption(
+            queryID: "pid", credential: sampleCredential,
             disclosures: disclosures
         )
     }
 
-    private var duplicateOptions: [PresentationCredentialOption] {
+    private func makeDuplicateOptions() throws -> [PresentationCredentialOption] {
         [
-            defaultOption.with(queryID: "identity", disclosures: [
+            try PresentationCredentialOption(queryID: "identity", credential: sampleCredential, disclosures: [
                 PresentationDisclosure(
                     path: "$.given_name",
-                    name: "Identity disclosure",
                     valueJSON: "\"Ada\"",
-                    displayValue: "Ada",
-                    selectivelyDisclosable: true, required: true, selectable: false
+                    disposition: .requiredSelective,
+                    name: "Identity disclosure",
+                    displayValue: "Ada"
                 )
             ]),
-            defaultOption.with(queryID: "age", disclosures: [
+            try PresentationCredentialOption(queryID: "age", credential: sampleCredential, disclosures: [
                 PresentationDisclosure(
                     path: "$.age_over_18",
-                    name: "Age disclosure",
                     valueJSON: "\"Over 18\"",
-                    displayValue: "Over 18",
-                    selectivelyDisclosable: true, required: true, selectable: false
+                    disposition: .requiredSelective,
+                    name: "Age disclosure",
+                    displayValue: "Over 18"
                 )
             ])
         ]
@@ -478,12 +515,12 @@ actor MockWalletClient: WalletClient {
     private var sampleCredential: Credential {
         Credential(
             id: "cred-1",
-            format: "jwt_vc_json",
+            format: "dc+sd-jwt",
+            credentialDataJSON: sampleCredentialDataJSON ?? Self.defaultSampleCredentialDataJSON,
             issuer: "Example Issuer",
             subject: nil,
             label: "Example Credential",
-            addedAt: ISO8601DateFormatter().date(from: "2026-07-09T12:00:00Z"),
-            credentialDataJSON: sampleCredentialDataJSON ?? Self.defaultSampleCredentialDataJSON
+            addedAt: ISO8601DateFormatter().date(from: "2026-07-09T12:00:00Z")
         )
     }
 
@@ -504,10 +541,6 @@ actor MockWalletClient: WalletClient {
     private static let photoIDCredential = Credential(
         id: "photo-id-1",
         format: "mso_mdoc",
-        issuer: "Example Issuer",
-        subject: nil,
-        label: "Photo ID",
-        addedAt: ISO8601DateFormatter().date(from: "2026-07-09T12:00:00Z"),
         credentialDataJSON: """
         {
           "org.iso.23220.1": {
@@ -524,21 +557,10 @@ actor MockWalletClient: WalletClient {
             "dtc_dg2": null
           }
         }
-        """
+        """,
+        issuer: "Example Issuer",
+        subject: nil,
+        label: "Photo ID",
+        addedAt: ISO8601DateFormatter().date(from: "2026-07-09T12:00:00Z")
     )
-}
-
-private extension PresentationCredentialOption {
-    func with(queryID: String, disclosures: [PresentationDisclosure]) -> PresentationCredentialOption {
-        PresentationCredentialOption(
-            queryID: queryID,
-            credentialID: credentialID,
-            format: format,
-            issuer: issuer,
-            subject: subject,
-            label: label,
-            credentialDataJSON: credentialDataJSON,
-            disclosures: disclosures
-        )
-    }
 }

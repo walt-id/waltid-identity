@@ -54,6 +54,14 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 | --- | --- | --- |
 | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.root.default.png" alt="Settings, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.root.default.png" alt="Settings, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-root-default.native-ios27_0-phone-en-light.png" alt="Settings, Native iOS" width="240"> |
 
+## settings-migration-default
+
+**Import and export**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/settings.migration.default.png" alt="Import and export, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/settings.migration.default.png" alt="Import and export, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/settings-migration-default.native-ios27_0-phone-en-light.png" alt="Import and export, Native iOS" width="240"> |
+
 ## credential-details-identity
 
 **Credential information**
@@ -141,6 +149,30 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
 | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/nearby.ready.nfc.png" alt="Nearby sharing — hold near reader, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/nearby.ready.nfc.png" alt="Nearby sharing — hold near reader, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/nearby-ready-nfc.native-ios27_0-phone-en-light.png" alt="Nearby sharing — hold near reader, Native iOS" width="240"> |
+
+## onboarding-wallet_provider-summary
+
+**Onboarding — wallet setup summary**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.wallet_provider.summary.png" alt="Onboarding — wallet setup summary, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.wallet_provider.summary.png" alt="Onboarding — wallet setup summary, Compose iOS" width="240"> | No reference |
+
+## onboarding-wallet_provider
+
+**Onboarding — choose a Wallet Provider**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.wallet_provider.png" alt="Onboarding — choose a Wallet Provider, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.wallet_provider.png" alt="Onboarding — choose a Wallet Provider, Compose iOS" width="240"> | No reference |
+
+## onboarding-wallet_provider-custom
+
+**Onboarding — add a Wallet Provider**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.wallet_provider.custom.png" alt="Onboarding — add a Wallet Provider, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.wallet_provider.custom.png" alt="Onboarding — add a Wallet Provider, Compose iOS" width="240"> | No reference |
 
 ## onboarding-pin-setup
 
@@ -272,11 +304,11 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 ## onboarding-key-summary
 
-**onboarding · key · summary**
+**Onboarding — signing key setup**
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.key.summary.png" alt="onboarding · key · summary, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.key.summary.png" alt="onboarding · key · summary, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-summary.native-ios27_0-phone-en-light.png" alt="onboarding · key · summary, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.key.summary.png" alt="Onboarding — signing key setup, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.key.summary.png" alt="Onboarding — signing key setup, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-summary.native-ios27_0-phone-en-light.png" alt="Onboarding — signing key setup, Native iOS" width="240"> |
 
 ## onboarding-key-recovery
 
@@ -760,11 +792,11 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 
 ## onboarding-key-approval_unavailable
 
-**onboarding · key · approval unavailable**
+**Onboarding — signing approval unavailable**
 
 | Compose Android | Compose iOS | Native iOS |
 | --- | --- | --- |
-| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.key.approval_unavailable.png" alt="onboarding · key · approval unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.key.approval_unavailable.png" alt="onboarding · key · approval unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-approval_unavailable.native-ios27_0-phone-en-light.png" alt="onboarding · key · approval unavailable, Native iOS" width="240"> |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.key.approval_unavailable.png" alt="Onboarding — signing approval unavailable, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.key.approval_unavailable.png" alt="Onboarding — signing approval unavailable, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-approval_unavailable.native-ios27_0-phone-en-light.png" alt="Onboarding — signing approval unavailable, Native iOS" width="240"> |
 
 ## access-unlock-biometric_unavailable
 

@@ -1,6 +1,7 @@
 package id.walt.walletdemo.compose.android
 
 import android.content.Context
+import id.walt.walletdemo.compose.logic.DemoPublicBackendDefaults
 import id.walt.walletdemo.compose.logic.DemoWalletConfig
 import id.walt.walletdemo.compose.logic.WalletDemoSigningProtection
 import id.walt.walletdemo.compose.logic.WalletDemoSigningProtectionMode
@@ -15,10 +16,16 @@ import id.walt.walletdemo.compose.logic.createAndroidDemoSigningProtectionStore
  * different transaction-data or signing-protection policies.
  */
 internal fun demoWalletConfig(): DemoWalletConfig = DemoWalletConfig(
+    migrationProfilesJson = BuildConfig.MIGRATION_PROFILES_BASE64.takeIf(String::isNotEmpty)?.let {
+        android.util.Base64.decode(it, android.util.Base64.DEFAULT).decodeToString()
+    },
     attestationBaseUrl = BuildConfig.ATTESTATION_BASE_URL,
     attestationAttesterPath = BuildConfig.ATTESTATION_ATTESTER_PATH,
     attestationBearerToken = BuildConfig.ATTESTATION_BEARER_TOKEN,
     attestationHostHeader = BuildConfig.ATTESTATION_HOST_HEADER,
+    walletProviderDisplayName = BuildConfig.WALLET_PROVIDER_DISPLAY_NAME,
+    walletProviderBaseUrl = BuildConfig.WALLET_PROVIDER_BASE_URL.ifBlank { DemoPublicBackendDefaults.walletProviderBaseUrl },
+    walletProviderServicePath = BuildConfig.WALLET_PROVIDER_SERVICE_PATH.ifBlank { DemoPublicBackendDefaults.walletProviderServicePath },
     transactionDataProfilesUrl = BuildConfig.TRANSACTION_DATA_PROFILES_URL,
     signingProtectionMode = WalletDemoSigningProtectionMode.parse(BuildConfig.WALLET_SIGNING_PROTECTION_MODE),
     paymentCredentialIssuerKeys = if (BuildConfig.ITB_PAYMENT_TRUST) itbPaymentCredentialIssuerKeys else emptyMap(),

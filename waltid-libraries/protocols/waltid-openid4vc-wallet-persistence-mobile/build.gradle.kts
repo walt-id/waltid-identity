@@ -6,8 +6,11 @@
 import org.jetbrains.kotlin.gradle.dsl.abi.BinariesSource
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
+import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
+
 plugins {
     id("waltid.mobile.library")
+    id("waltid.publish.maven")
     id("waltid.mobile.sdk.documentation")
     alias(identityLibs.plugins.sqldelight)
 }
@@ -50,7 +53,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet"))
             api(project(":waltid-libraries:crypto:waltid-crypto2"))
-            api(project(":waltid-libraries:crypto:waltid-crypto2-signum"))
+            api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys"))
             api(project(":waltid-libraries:waltid-did"))
             implementation(identityLibs.sqldelight.runtime)
             implementation(identityLibs.sqldelight.coroutines)
@@ -93,4 +96,8 @@ sqldelight {
             packageName.set("id.walt.wallet2.persistence.db")
         }
     }
+}
+
+if (enableAndroidBuild) extensions.configure<KotlinMultiplatformAndroidComponentsExtension>("androidComponents") {
+    finalizeDsl { it.androidResources.enable = true }
 }

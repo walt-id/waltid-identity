@@ -2,21 +2,20 @@ package id.walt.walletdemo.compose.ui
 
 import androidx.compose.ui.window.ComposeUIViewController
 import androidx.compose.runtime.DisposableEffect
+import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceResult
+import id.walt.wallet2.mobile.credentials.refreshDueStatusesForExistingWallet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import id.walt.wallet2.mobile.MobileWalletCrossProcessAccess
-import id.walt.wallet2.mobile.CredentialStatusMaintenanceResult
-import id.walt.wallet2.mobile.refreshDueStatusesForExistingWallet
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import id.walt.wallet2.mobile.digitalcredentials.WalletAppGroupAccess
 import id.walt.mdoc.proximity.mobile.NfcHostAvailability
 import id.walt.mdoc.proximity.mobile.NfcHostPreparation
 import id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter
 import id.walt.mdoc.proximity.mobile.PreparedNfcHostSession
+import id.walt.walletdemo.compose.logic.DemoPublicBackendDefaults
 import id.walt.walletdemo.compose.logic.DemoWalletConfig
 import id.walt.walletdemo.compose.logic.WalletDemoController
 import id.walt.walletdemo.compose.logic.WalletDemoProximityController
@@ -27,7 +26,10 @@ import id.walt.walletdemo.compose.logic.createIosDemoSharingSettingsStore
 import id.walt.walletdemo.compose.logic.createIosDemoReaderTrustSettingsStore
 import id.walt.walletdemo.compose.logic.createIosDemoBiometricAuthenticator
 import id.walt.walletdemo.compose.logic.createIosDemoSigningProtectionStore
+import id.walt.walletdemo.compose.logic.createIosDemoWalletProviderPreferences
 import id.walt.walletdemo.compose.logic.WalletDemoSigningProtectionMode
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import platform.UIKit.UIViewController
 
 private var iosControllerScope: CoroutineScope? = null
@@ -99,16 +101,24 @@ fun walletDemoViewController(
     onBackgroundStatusEnrollmentChanged: (String?) -> Unit,
     onCredentialStatusNoticesCleared: () -> Unit,
     backgroundStatusSchedulingAvailable: () -> Boolean,
-
+    walletProviderDisplayName: String = "",
+    walletProviderBaseUrl: String = "",
+    walletProviderServicePath: String = "",
+    loadWalletProviderSession: (String) -> String?,
+    saveWalletProviderSession: (String, String?) -> Boolean,
 ): UIViewController {
     installWalletImageLoader()
     val parsedSigningProtectionMode = WalletDemoSigningProtectionMode.parse(signingProtectionMode)
     val config = DemoWalletConfig(
+        migrationProfilesJson = platform.Foundation.NSProcessInfo.processInfo.environment["WALLET_MIGRATION_PROFILES"] as? String,
         walletId = walletId,
         attestationBaseUrl = attestationBaseUrl,
         attestationAttesterPath = attestationAttesterPath,
         attestationBearerToken = attestationBearerToken,
         attestationHostHeader = attestationHostHeader,
+        walletProviderDisplayName = walletProviderDisplayName,
+        walletProviderBaseUrl = walletProviderBaseUrl.ifBlank { DemoPublicBackendDefaults.walletProviderBaseUrl },
+        walletProviderServicePath = walletProviderServicePath.ifBlank { DemoPublicBackendDefaults.walletProviderServicePath },
         transactionDataProfilesUrl = transactionDataProfilesUrl,
         signingProtectionMode = parsedSigningProtectionMode,
     )
@@ -118,15 +128,17 @@ fun walletDemoViewController(
     require(keychainAccessGroup.isNotEmpty()) {
         "This demo ships a document-provider extension and requires a shared Keychain access group"
     }
-    val crossProcessAccess = MobileWalletCrossProcessAccess(
+    val crossProcessAccess = WalletAppGroupAccess(
         appGroupIdentifier = appGroupIdentifier,
         keychainAccessGroup = keychainAccessGroup,
     )
+    val providerPreferences = createIosDemoWalletProviderPreferences(config, loadWalletProviderSession, saveWalletProviderSession)
     val wallet = createIosDemoWallet(
         config = config,
         crossProcessAccess = crossProcessAccess,
         nfcHostPlatformAdapter = nfcHostPlatformAdapter,
         onDigitalCredentialRegistryChanged = { onDigitalCredentialRegistryChanged() },
+        providerPreferences = providerPreferences,
     )
     val sharingSettings = createIosDemoSharingSettingsStore(appGroupIdentifier)
     iosControllerScope?.cancel()
@@ -160,6 +172,7 @@ fun walletDemoViewController(
         clearStatusNotification = { controllerScope.launch(Dispatchers.Main) { onCredentialStatusNoticesCleared() } },
         scope = controllerScope,
         canOpenExternalRequest = { !proximityController.state.value.active },
+        walletProviderPreferences = providerPreferences,
     )
     controller.setBackgroundStatusSchedulingAvailable(backgroundStatusSchedulingAvailable())
     iosController = controller
@@ -182,7 +195,7 @@ fun walletDemoViewController(
                 }
             }
         }
-        MobileWalletDemoApp(controller, proximityController, readerTrustSettingsController)
+        WalletDemoHost(controller, proximityController, readerTrustSettingsController, migrationWallet = wallet::migrationWallet)
     }
 }
 
@@ -235,7 +248,7 @@ fun startWalletDemoBackgroundStatus(
     var outcome = ComposeBackgroundStatusOutcome.DEFERRED
     try {
         outcome = when (val result = refreshDueStatusesForExistingWallet(
-            binding, MobileWalletCrossProcessAccess(appGroupIdentifier, keychainAccessGroup),
+            binding, WalletAppGroupAccess(appGroupIdentifier, keychainAccessGroup),
         )) {
             is CredentialStatusMaintenanceResult.Finished -> if (result.hasNewNotice) ComposeBackgroundStatusOutcome.FINISHED_WITH_NOTICE
                 else ComposeBackgroundStatusOutcome.FINISHED

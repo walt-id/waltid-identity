@@ -51,9 +51,16 @@ internal fun WalletScreen(
 ) {
     val setup = state.session as? WalletSessionState.IdentitySetup
     if (setup != null) {
-        IdentitySetupScreen(setup.setup, state.warning, controller::chooseIdentity, controller::resumeSigningIdentity, controller::cancelIdentity, controller::refreshIdentityChoices, progress = state.identityProgress,
+        val migration = id.walt.walletdemo.compose.ui.LocalWalletMigration.current
+        var importing by rememberSaveable { mutableStateOf(false) }
+        if (importing && migration != null) {
+            migration(true) { importing = false }
+            return
+        }
+        IdentitySetupScreen(setup.setup, state.warning, controller::chooseIdentity, controller::resumeSigningIdentity, controller::cancelIdentity, controller::refreshIdentityChoices, progress = state.identityProgress, providerSetup = state.walletProviderSetup,
             biometricAvailability = state.biometricSigningAvailability?.recoveryAvailability(state.access.biometricAvailability)
-                ?: DemoBiometricAvailability.Unavailable, biometricKind = state.access.biometricKind)
+                ?: DemoBiometricAvailability.Unavailable, biometricKind = state.access.biometricKind,
+            onImport = if (migration == null) null else ({ importing = true }))
         return
     }
     if (state.session !is WalletSessionState.Ready) {
@@ -124,6 +131,9 @@ internal fun WalletScreen(
             walletAccessContent = { WalletAccessSettingsScreen(controller, state.access) },
             onCancelPinChange = controller::cancelPinChange,
             onDismissStatusMessage = controller::dismissCredentialStatusNotice,
+            walletProviderContent = state.walletProvider?.let { provider ->
+                { WalletProviderSessionSettings(provider, controller::updateWalletProviderSession) }
+            },
         )
         return
     }

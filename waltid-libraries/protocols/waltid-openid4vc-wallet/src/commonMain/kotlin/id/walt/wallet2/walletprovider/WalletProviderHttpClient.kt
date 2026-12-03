@@ -13,6 +13,7 @@ import id.waltid.openid4vci.wallet.attestation.WalletAttestationProvider
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -20,6 +21,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.sync.Mutex
@@ -53,16 +55,33 @@ object EnterpriseDemoWalletProvider {
  */
 private val log = KotlinLogging.logger {}
 
+internal class WalletProviderResponseException(
+    val status: HttpStatusCode,
+    val rejection: Rejection,
+) : IllegalStateException("Wallet provider returned HTTP ${status.value}") {
+    enum class Rejection { UnitRevoked, AccessDenied, Other }
+}
+
 class WalletProviderHttpClient(
     private val baseUrl: String,
     private val servicePath: String,
-    private val bearerToken: String = "",
+    private val bearerToken: suspend () -> String?,
     private val hostHeader: String = "",
     /** `wia`, `ka`, or `wia_ka`. Must be a composition this provider is configured to mint. */
     private val composition: String = "wia_ka",
     private val httpClient: HttpClient,
     private val verificationKeyFromJwt: suspend (String) -> Key,
 ) : WalletAttestationProvider, KeyAttestationProvider {
+    constructor(
+        baseUrl: String,
+        servicePath: String,
+        bearerToken: String = "",
+        hostHeader: String = "",
+        composition: String = "wia_ka",
+        httpClient: HttpClient,
+        verificationKeyFromJwt: suspend (String) -> Key,
+    ) : this(baseUrl, servicePath, { bearerToken }, hostHeader, composition, httpClient, verificationKeyFromJwt)
+
     private val mutex = Mutex()
     private var binding: Binding? = null
     private var learnedVerificationKey: Key? = null
@@ -79,7 +98,7 @@ class WalletProviderHttpClient(
             val jwt = when {
                 current == null -> {
                     val created = post(
-                        "units",
+                        Operation.Activate,
                         activateBody(clientId, instanceJwk, if (includesKa()) listOf(instanceJwk) else emptyList(), "wia"),
                     )
                     binding = Binding(created.unitId, clientId, thumbprint, created.attestedKeys.ifEmpty { listOf(instanceJwk) })
@@ -87,16 +106,17 @@ class WalletProviderHttpClient(
                 }
                 current.instanceThumbprint != thumbprint -> {
                     val refreshed = post(
-                        "units/${current.unitId}/refresh",
+                        Operation.Refresh,
                         buildJsonObject {
                             put("rotate", "wia")
                             put("instance_jwk", instanceJwk)
                         },
+                        unitId = current.unitId,
                     )
                     binding = current.copy(instanceThumbprint = thumbprint)
                     refreshed.wia
                 }
-                else -> post("units/${current.unitId}/wua", buildJsonObject { put("need", "wia") }).wia
+                else -> post(Operation.Mint, buildJsonObject { put("need", "wia") }, unitId = current.unitId).wia
             }
             jwt ?: error("Wallet provider did not return a wallet instance attestation")
         }
@@ -116,7 +136,7 @@ class WalletProviderHttpClient(
             ?: error("Wallet provider unit requires the wallet OAuth client id")
         val current = binding?.takeIf { it.clientId == clientId } ?: run {
             val created = post(
-                "units",
+                Operation.Activate,
                 activateBody(
                     clientId,
                     if (includesWia()) proofJwk else null,
@@ -130,7 +150,7 @@ class WalletProviderHttpClient(
         val response = if (proofThumbprint !in known) {
             val combined = distinctKeys(current.attestedKeys + proofJwk).takeLast(MAX_ATTESTED_KEYS)
             post(
-                "units/${current.unitId}/refresh",
+                Operation.Refresh,
                 buildJsonObject {
                     put("rotate", "ka")
                     put("attested_keys", JsonArray(combined))
@@ -138,16 +158,18 @@ class WalletProviderHttpClient(
                     request.nonce?.let { put("nonce", it) }
                     put("credential_issuer", request.credentialIssuer)
                 },
+                unitId = current.unitId,
             ).also { binding = current.copy(attestedKeys = combined) }
         } else {
             post(
-                "units/${current.unitId}/wua",
+                Operation.Mint,
                 buildJsonObject {
                     put("need", "ka")
                     request.nonce?.let { put("nonce", it) }
                     put("credential_issuer", request.credentialIssuer)
                     put("attested_keys", buildJsonArray { add(proofJwk) })
                 },
+                unitId = current.unitId,
             )
         }
         val jwt = response.ka ?: error("Wallet provider did not return a key attestation")
@@ -178,17 +200,25 @@ class WalletProviderHttpClient(
         put("sign_tokens", true)
     }
 
-    private suspend fun post(path: String, body: JsonObject): ProviderTokens {
+    private suspend fun post(operation: Operation, body: JsonObject, unitId: String? = null): ProviderTokens {
+        val path = if (operation == Operation.Activate) operation.segment else "units/${checkNotNull(unitId)}/${operation.segment}"
+        val token = bearerToken()?.trim()
         val response = httpClient.post(endpoint(path)) {
+            expectSuccess = false
             contentType(ContentType.Application.Json)
             setBody(body.toString())
-            authenticate()
+            authenticate(token)
         }
-        val text = response.bodyAsText()
-        if (!response.status.isSuccess()) {
-            error("Wallet provider ${endpoint(path)} returned HTTP ${response.status.value}: $text")
+        val status = response.status
+        if (!status.isSuccess()) {
+            val rejection = when {
+                operation != Operation.Activate && status == HttpStatusCode.Conflict -> WalletProviderResponseException.Rejection.UnitRevoked
+                status == HttpStatusCode.Unauthorized || status == HttpStatusCode.Forbidden -> WalletProviderResponseException.Rejection.AccessDenied
+                else -> WalletProviderResponseException.Rejection.Other
+            }
+            throw WalletProviderResponseException(status, rejection)
         }
-        val json = Json.parseToJsonElement(text).jsonObject
+        val json = Json.parseToJsonElement(response.bodyAsText()).jsonObject
         rememberVerificationKey(json["wia"]?.jsonPrimitive?.contentOrNull)
         rememberVerificationKey(json["ka"]?.jsonPrimitive?.contentOrNull)
         return ProviderTokens(
@@ -210,8 +240,8 @@ class WalletProviderHttpClient(
         }
     }
 
-    private fun HttpRequestBuilder.authenticate() {
-        bearerToken.trim().takeIf { it.isNotEmpty() }?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+    private fun HttpRequestBuilder.authenticate(token: String?) {
+        token?.takeIf { it.isNotEmpty() }?.let { header(HttpHeaders.Authorization, "Bearer $it") }
         hostHeader.trim().takeIf { it.isNotEmpty() }?.let { header(HttpHeaders.Host, it) }
     }
 
@@ -229,6 +259,10 @@ class WalletProviderHttpClient(
             val encoded = EncodedKey.Jwk(BinaryData(Json.encodeToString(key).encodeToByteArray()), false)
             seen.add(Jwk.sha256Thumbprint(encoded))
         }
+    }
+
+    private enum class Operation(val segment: String) {
+        Activate("units"), Mint("wua"), Refresh("refresh"),
     }
 
     private data class Binding(

@@ -1,0 +1,47 @@
+CREATE TABLE migration_history (
+    id TEXT NOT NULL PRIMARY KEY,
+    record TEXT NOT NULL,
+    imported INTEGER NOT NULL
+);
+
+CREATE TABLE migration_restore_items (
+    id TEXT NOT NULL PRIMARY KEY,
+    document_id TEXT NOT NULL,
+    item TEXT NOT NULL,
+    state TEXT NOT NULL,
+    session_id TEXT UNIQUE,
+    credential_id TEXT
+);
+
+CREATE TABLE migration_state (
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK (singleton = 1),
+    revision INTEGER NOT NULL,
+    history_partial INTEGER NOT NULL,
+    visiting_item TEXT
+);
+
+INSERT INTO migration_state VALUES (1, 0, 1, NULL);
+
+CREATE TRIGGER migration_credential_added AFTER INSERT ON credentials BEGIN
+    UPDATE migration_state SET revision = revision + 1 WHERE singleton = 1;
+END;
+
+CREATE TRIGGER migration_credential_removed AFTER DELETE ON credentials BEGIN
+    UPDATE migration_state SET revision = revision + 1 WHERE singleton = 1;
+END;
+
+CREATE TRIGGER migration_history_added AFTER INSERT ON migration_history BEGIN
+    UPDATE migration_state SET revision = revision + 1 WHERE singleton = 1;
+END;
+
+CREATE TRIGGER migration_item_added AFTER INSERT ON migration_restore_items BEGIN
+    UPDATE migration_state SET revision = revision + 1 WHERE singleton = 1;
+END;
+
+CREATE TRIGGER migration_item_changed AFTER UPDATE ON migration_restore_items BEGIN
+    UPDATE migration_state SET revision = revision + 1 WHERE singleton = 1;
+END;
+
+CREATE TRIGGER migration_history_removed AFTER DELETE ON migration_history BEGIN
+    UPDATE migration_state SET revision = revision + 1 WHERE singleton = 1;
+END;

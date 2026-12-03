@@ -67,6 +67,8 @@ jobs:
         run: |
           ./gradlew \
             :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:dokkaGeneratePublicationHtml \
+            :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-core:dokkaGeneratePublicationHtml \
+            :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys:dokkaGeneratePublicationHtml \
             :waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile:dokkaGeneratePublicationHtml \
             -PenableAndroidBuild=true \
             --console=plain \
@@ -143,6 +145,10 @@ jobs:
           check-snippets: ${{ inputs.generate-linux-docs && 'false' || 'true' }}
           skip-wallet-core-assemble: ${{ inputs.wallet-core-artifact != '' && 'true' || 'false' }}
 
+      - name: Check public Swift API for iOS
+        working-directory: waltid-identity
+        run: waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-ios-public-api.sh
+
       - name: Collect generated HTML
         if: ${{ inputs.deploy }}
         shell: bash
@@ -150,10 +156,11 @@ jobs:
           base="waltid-identity/waltid-libraries/protocols"
           out="$RUNNER_TEMP/sdk-docs-html"
           rm -rf "$out"
-          mkdir -p "$out/wallet-mobile" "$out/wallet-persistence-mobile"
+          mkdir -p "$out/wallet-mobile" "$out/wallet-mobile-core" "$out/wallet-mobile-keys" "$out/wallet-persistence-mobile"
           cp -R "$base/waltid-openid4vc-wallet-mobile/build/dokka/html/." "$out/wallet-mobile/"
+          cp -R "$base/waltid-openid4vc-wallet-mobile-core/build/dokka/html/." "$out/wallet-mobile-core/"
+          cp -R "$base/waltid-openid4vc-wallet-mobile-keys/build/dokka/html/." "$out/wallet-mobile-keys/"
           cp -R "$base/waltid-openid4vc-wallet-persistence-mobile/build/dokka/html/." "$out/wallet-persistence-mobile/"
-          # Landing page linking the two module docs.
           cat > "$out/index.html" <<'HTML'
           <!doctype html>
           <html lang="en">
@@ -161,7 +168,9 @@ jobs:
           <body>
           <h1>walt.id Mobile SDK API documentation</h1>
           <ul>
-            <li><a href="wallet-mobile/index.html">OpenID4VC Wallet (mobile)</a></li>
+            <li><a href="wallet-mobile/index.html">OpenID4VC Wallet (standard)</a></li>
+            <li><a href="wallet-mobile-core/index.html">OpenID4VC Wallet (host-managed core)</a></li>
+            <li><a href="wallet-mobile-keys/index.html">Mobile wallet key providers</a></li>
             <li><a href="wallet-persistence-mobile/index.html">OpenID4VC Wallet persistence (mobile)</a></li>
           </ul>
           </body>

@@ -7,8 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.credentials.ExperimentalDigitalCredentialApi
-import id.walt.wallet2.mobile.AndroidDigitalCredentialCreateProvider
-import id.walt.wallet2.mobile.AndroidDigitalCredentialCreateResponse
+import id.walt.wallet2.mobile.WalletFailure
+import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialCreateProvider
+import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialCreateResponse
+import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
 import id.walt.walletdemo.compose.logic.*
 import id.walt.walletdemo.compose.ui.WalletDemoOfferCreateUiState
 import id.walt.walletdemo.compose.ui.WalletDemoOfferDraft
@@ -25,8 +27,9 @@ internal class DigitalCredentialCreateModel(
     client: DigitalCredentialCreateClient? = null,
 ) : DigitalCredentialActivityModel() {
     private val context = context.applicationContext
-    private val client = client ?: MobileDigitalCredentialCreateClient(context, ::interactionActivity)
+    private val client = client ?: WalletDigitalCredentialCreateClient(context, ::interactionActivity)
     private var session: WalletDemoIssuanceSession? = null
+    private var pendingAuthorizationId: IssuanceAuthorizationId? = null
     private var holder: WalletDemoHolderBinding? = null
     private var protocol: String? = null
     private var completion: Intent? = null
@@ -64,11 +67,12 @@ internal class DigitalCredentialCreateModel(
                 WalletDemoIssuanceGrant.AuthorizationCode -> {
                     val authorization = client.authorize(started.id, selections)
                     currentCoroutineContext().ensureActive()
-                    DigitalCredentialCreateAuthHandoff.register(context, started.id, authorization.state, authorization.redirectUri) { uri ->
+                    pendingAuthorizationId = authorization.id
+                    DigitalCredentialCreateAuthHandoff.register(context, authorization.id.value, authorization.request.state, authorization.request.redirectUri) { uri ->
                         scope.launch { awaitCurrentOperation(); continueAuthorization(uri) }
                     }
                     state = WalletDemoOfferCreateUiState.WaitingForAuthorization()
-                    DigitalCredentialCreateAuthHandoff.openExternalBrowser(context, authorization.url)
+                    DigitalCredentialCreateAuthHandoff.openExternalBrowser(context, authorization.request.url)
                 }
             }
         }
@@ -76,7 +80,7 @@ internal class DigitalCredentialCreateModel(
 
     private fun continueAuthorization(callback: String) {
         val waiting = state as? WalletDemoOfferCreateUiState.WaitingForAuthorization ?: return
-        val id = session?.id ?: return
+        val id = pendingAuthorizationId ?: return
         if (waiting.completing || result != null || released) return
         state = waiting.copy(completing = true)
         // The callback trampoline can be in a different task from the Credential Manager caller.
@@ -88,8 +92,8 @@ internal class DigitalCredentialCreateModel(
         }
         preserveContinuations = true
         perform {
-            try { completeOutcome(client.continueAuthorization(id, callback)) }
-            finally { DigitalCredentialCreateAuthHandoff.clear(context, id) }
+            try { completeOutcome(client.completeAuthorization(id, callback)) }
+            finally { clearAuthorization() }
         }
     }
 
@@ -137,7 +141,7 @@ internal class DigitalCredentialCreateModel(
         perform {
             try { action() }
             catch (cause: CancellationException) { throw cause }
-            catch (cause: Exception) { state = previous.copy(refreshError = cause.message ?: "Could not refresh this result.") }
+            catch (cause: Exception) { state = previous.copy(refreshError = WalletFailure.classify(cause).userMessage) }
         }
     }
 
@@ -208,16 +212,26 @@ internal class DigitalCredentialCreateModel(
     }
 
     override fun showFailure(cause: Exception) {
-        Log.e("WaltDigitalCredentials", "Digital credential issuance failed (${cause::class.simpleName})", cause)
-        session?.id?.let { DigitalCredentialCreateAuthHandoff.clear(context, it) }
-        state = WalletDemoOfferCreateUiState.Failure(cause.message ?: "The request could not be completed.")
+        val failure = WalletFailure.classify(cause)
+        Log.e("WaltDigitalCredentials", "Digital credential issuance failed (${failure.name})")
+        clearAuthorization()
+        state = WalletDemoOfferCreateUiState.Failure(failure.userMessage)
     }
 
     override suspend fun releaseRequest() {
-        session?.id?.let { id ->
-            DigitalCredentialCreateAuthHandoff.clear(context, id)
-            // Leave both completed and interrupted remote work for the SDK continuation path.
-            if (!preserveContinuations) runCatching { client.cancel(id) }
+        try {
+            clearAuthorization()
+            session?.id?.let { id ->
+                // Leave both completed and interrupted remote work for the SDK continuation path.
+                if (!preserveContinuations) runCatching { client.cancel(id) }
+            }
+        } finally {
+            client.close()
         }
+    }
+
+    private fun clearAuthorization() {
+        pendingAuthorizationId?.let { DigitalCredentialCreateAuthHandoff.clear(context, it.value) }
+        pendingAuthorizationId = null
     }
 }

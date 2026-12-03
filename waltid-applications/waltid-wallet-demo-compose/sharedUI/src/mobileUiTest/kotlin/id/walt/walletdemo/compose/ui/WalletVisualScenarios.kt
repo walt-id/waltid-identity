@@ -82,9 +82,9 @@ import id.walt.walletdemo.compose.ui.components.WalletIcon
 import id.walt.walletdemo.compose.ui.components.WalletSymbol
 import id.walt.walletdemo.compose.logic.WalletDemoProximityUiState
 import id.walt.walletdemo.compose.logic.WalletDemoProximityHostActionExecutor
-import id.walt.wallet2.mobile.ProximityEngagement
-import id.walt.wallet2.mobile.ProximityHostActionResult
-import id.walt.wallet2.mobile.ProximityState
+import id.walt.wallet2.mobile.proximity.ProximityEngagement
+import id.walt.wallet2.mobile.proximity.ProximityHostActionResult
+import id.walt.wallet2.mobile.proximity.ProximityState
 import id.walt.walletdemo.compose.ui.components.CredentialDetailsContent
 import id.walt.walletdemo.compose.ui.components.CredentialCardStack
 import id.walt.walletdemo.compose.ui.components.WalletCredentialContentMaxWidth
@@ -103,6 +103,8 @@ import id.walt.walletdemo.compose.logic.WalletSessionState
 import id.walt.walletdemo.compose.logic.WalletDemoTab
 import id.walt.walletdemo.compose.logic.WalletOperationState
 import id.walt.walletdemo.compose.logic.WalletDemoPaymentFieldPlacement
+import id.walt.walletdemo.compose.logic.WalletDemoProviderSetup
+import id.walt.walletdemo.compose.logic.WalletDemoProviderDescriptor
 
 /** Content and readiness are shared; the platform adapter owns the renderer and baseline path. */
 @OptIn(ExperimentalTestApi::class)
@@ -139,7 +141,9 @@ internal class WalletVisualScenarios(
             platformTheme {
                 WalletDemoTheme {
                     Surface(modifier = Modifier.fillMaxSize()) {
-                        CompositionLocalProvider(LocalCredentialStatusUi provides statusContext, content = body)
+                        CompositionLocalProvider(LocalCredentialStatusUi provides statusContext,
+                            LocalWalletMigration provides { onboarding, _ -> WalletMigrationMenu(onboarding, true, {}, {}) },
+                            content = body)
                     }
                 }
             }
@@ -407,6 +411,31 @@ internal class WalletVisualScenarios(
         capture(if (failure) "wallet.opening.failure" else "wallet.opening.loading")
     }
 
+    fun walletProviderSetup() = with(test) {
+        val preset = WalletDemoProviderDescriptor("Demo Wallet Provider", "https://provider.example", "org.demo.wallet-provider")
+        content {
+            id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen(WalletVisualFixtures.keySetup, null,
+                { _, _ -> }, {}, {}, {}, providerSetup = WalletDemoProviderSetup(preset))
+        }
+        onNodeWithTag("wallet.keySetupEdit.Provider").performScrollToContent(this).assertTextContains("No Wallet Provider")
+        capture("onboarding.wallet_provider.summary")
+        onNodeWithTag("wallet.keySetupEdit.Provider").performClick()
+        onNodeWithText("Choose a Wallet Provider").assertIsDisplayed()
+        onNodeWithTag("wallet.provider.none").assertIsDisplayed()
+        onNodeWithTag("wallet.provider.continue").assertIsDisplayed().assertIsEnabled()
+        onNodeWithTag("wallet.provider.configured").assertIsDisplayed().performClick()
+        onNodeWithTag("wallet.provider.session").assertIsDisplayed()
+        onNodeWithTag("wallet.provider.continue").assertIsEnabled()
+        capture("onboarding.wallet_provider")
+        onNodeWithTag("wallet.provider.add").performClick()
+        onNodeWithTag("wallet.provider.name").assertIsDisplayed()
+        onNodeWithTag("wallet.provider.origin").assertIsDisplayed()
+        onNodeWithTag("wallet.provider.service").assertIsDisplayed()
+        onNodeWithTag("wallet.provider.session").assertIsDisplayed()
+        onNodeWithTag("wallet.provider.saveCustom").assertIsNotEnabled()
+        capture("onboarding.wallet_provider.custom")
+    }
+
     fun pinStorageUnavailable() = with(test) {
         val controller = id.walt.walletdemo.compose.logic.WalletDemoController(WalletUiTestWallet(),
             id.walt.walletdemo.compose.logic.InMemoryDemoPinStore())
@@ -545,18 +574,21 @@ internal class WalletVisualScenarios(
         val approval = setup.options.first().approval
         content {
             id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen(if (unavailable) setup.copy(options = setup.options.filter { it.approval.id != approval.id }, preferredApproval = approval) else setup, null,
-                onChoose = {}, onResume = {}, onCancel = {}, onRefresh = {},
+                onChoose = { _, _ -> }, onResume = {}, onCancel = {}, onRefresh = {},
                 biometricAvailability = if (unavailable) DemoBiometricAvailability.Unavailable else DemoBiometricAvailability.Available,
-                biometricKind = id.walt.walletdemo.compose.logic.DemoBiometricKind.FaceId)
+                biometricKind = id.walt.walletdemo.compose.logic.DemoBiometricKind.FaceId, onImport = {})
         }
         if (page != "summary" && !unavailable) {
             onNodeWithTag("wallet.keySetupEdit.${page.replaceFirstChar { it.uppercase() }}").performClick()
             onNodeWithText("Done").assertIsDisplayed()
+            onNodeWithTag("wallet.onboardingImport").assertDoesNotExist()
         } else {
             onNodeWithText("Create signing key").assertIsDisplayed()
             onNodeWithTag("wallet.keySetupEdit.Recovery").assertIsDisplayed()
             onNodeWithTag("wallet.keySetupEdit.Storage").assertIsDisplayed()
-            onNodeWithTag("wallet.keySetupEdit.Approval").assertIsDisplayed()
+            val approvalRow = onNodeWithTag("wallet.keySetupEdit.Approval").assertIsDisplayed()
+            val importRow = onNodeWithTag("wallet.onboardingImport").assertHasClickAction()
+            assertTrue(importRow.getUnclippedBoundsInRoot().top > approvalRow.getUnclippedBoundsInRoot().bottom)
         }
         if (unavailable) {
             onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsNotEnabled()
@@ -606,8 +638,8 @@ internal class WalletVisualScenarios(
     fun settingsRoot(destination: String = "root", reviewEnabled: Boolean = true) = with(test) {
         val trust = id.walt.walletdemo.compose.logic.DemoReaderTrustSettingsController(
             id.walt.walletdemo.compose.logic.InMemoryDemoReaderTrustSettingsStore(
-                id.walt.wallet2.mobile.ProximityReaderTrustSettings(if (destination == "reader_required")
-                    id.walt.wallet2.mobile.ProximityReaderPolicy.RequireTrusted else id.walt.wallet2.mobile.ProximityReaderPolicy.AllowAnonymousOrUntrusted)),
+                id.walt.wallet2.mobile.proximity.trust.ProximityReaderTrustSettings(if (destination == "reader_required")
+                    id.walt.wallet2.mobile.proximity.ProximityReaderPolicy.RequireTrusted else id.walt.wallet2.mobile.proximity.ProximityReaderPolicy.AllowAnonymousOrUntrusted)),
             scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
             dispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
             workerDispatcher = kotlinx.coroutines.Dispatchers.Unconfined)
@@ -625,6 +657,11 @@ internal class WalletVisualScenarios(
         onNodeWithTag(WalletUiTestTags.SettingsSigningKey).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.SettingsDigitalCredentialsApi).assertIsDisplayed()
         when (destination) {
+            "migration" -> {
+                onNodeWithTag("wallet.settingsMigration").performClick()
+                onNodeWithTag("wallet.migrationExport").assertIsDisplayed().assertIsEnabled()
+                onNodeWithTag("wallet.migrationImport").assertIsDisplayed().assertIsEnabled()
+            }
             "credential_status", "credential_status_help" -> {
                 onNodeWithTag("settings-credential-status").performClick()
                 if (destination == "credential_status_help") onNodeWithTag("settings-credential-status-how").performClick()
@@ -921,7 +958,7 @@ internal class WalletVisualScenarios(
             }) {
                 ProximityTerminalContent("Presentation complete", "The approved credential data was sent to the reader.") {
                     ProximitySharingReceiptContent(fixtures.review, fixtures.submission,
-                        id.walt.wallet2.mobile.ProximityApprovalTiming.BeforeConnection, fixtures.completedAt, fixtures.details)
+                        id.walt.wallet2.mobile.proximity.ProximityApprovalTiming.BeforeConnection, fixtures.completedAt, fixtures.details)
                 }
             } else WalletDemoProximityScreen(state, fixtures.details,
                 WalletDemoProximityHostActionExecutor { ProximityHostActionResult.Completed },
@@ -945,7 +982,7 @@ internal class WalletVisualScenarios(
     }
 
     fun nearbyReady() = with(test) {
-        val method = mutableStateOf(id.walt.wallet2.mobile.ProximityEngagementMethod.Qr)
+        val method = mutableStateOf(id.walt.wallet2.mobile.proximity.ProximityEngagementMethod.Qr)
         content { CompositionLocalProvider(LocalWalletVisualPreferences provides WalletVisualPreferences(reduceMotion = true)) {
             nearbyVisualHost {
             WalletDemoProximityScreen(
@@ -962,7 +999,7 @@ internal class WalletVisualScenarios(
         onNodeWithTag(WalletUiTestTags.ProximityQr).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.ProximityCancel).assertIsDisplayed()
         capture("nearby.ready.qr")
-        runOnIdle { method.value = id.walt.wallet2.mobile.ProximityEngagementMethod.Nfc }
+        runOnIdle { method.value = id.walt.wallet2.mobile.proximity.ProximityEngagementMethod.Nfc }
         onNodeWithText("Hold near the reader").assertIsDisplayed()
         onNodeWithText("Show QR code instead").assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.ProximityQr).assertDoesNotExist()

@@ -14,6 +14,7 @@ import id.walt.walletdemo.compose.logic.createAndroidDemoPinStore
 import id.walt.walletdemo.compose.logic.createAndroidDemoReaderTrustSettingsStore
 import id.walt.walletdemo.compose.logic.createAndroidDemoSharingSettingsStore
 import id.walt.walletdemo.compose.logic.createAndroidDemoWallet
+import id.walt.walletdemo.compose.logic.createAndroidDemoWalletProviderPreferences
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -26,7 +27,7 @@ internal class WalletDemoActivityModel(
 ) : ViewModel() {
     private val applicationContext = context.applicationContext
     private var activityReference = WeakReference(activity)
-    private val wallet = createAndroidDemoWallet(context.applicationContext, config) { activityReference.get() }
+    val wallet = createAndroidDemoWallet(context.applicationContext, config) { activityReference.get() }
     private val sharingSettings = createAndroidDemoSharingSettingsStore(context.applicationContext)
 
     val readerTrustSettingsController = DemoReaderTrustSettingsController(
@@ -55,6 +56,7 @@ internal class WalletDemoActivityModel(
         clearStatusNotification = { AndroidCredentialStatusNotifications.clear(applicationContext) },
         canOpenExternalRequest = { !proximityController.state.value.active },
         scope = viewModelScope,
+        walletProviderPreferences = createAndroidDemoWalletProviderPreferences(applicationContext, config),
     )
 
     init {
@@ -66,17 +68,17 @@ internal class WalletDemoActivityModel(
     /** A browser callback after process loss continues once, even if MainActivity then rotates. */
     fun drainOrphanCreateAuthorization() {
         while (true) {
-            val (sessionId, callbackUri) = OrphanAuthorizationCallback.take() ?: return
+            val (authorizationId, callbackUri) = OrphanAuthorizationCallback.take() ?: return
             viewModelScope.launch {
                 try {
                     wallet.bootstrap(config.selectedSigningProtection(applicationContext))
-                    val outcome = wallet.continueAuthorizationIssuance(sessionId, callbackUri)
+                    val outcome = wallet.completeAuthorization(authorizationId, callbackUri)
                     WalletDemoCredentialStoreNotifier.notifyChanged()
                     Log.i("WaltDigitalCredentials", "Recovered provider authorization: ${outcome::class.simpleName}")
                 } catch (cause: CancellationException) { throw cause
                 } catch (cause: Exception) {
                     Log.e("WaltDigitalCredentials", "Could not recover provider authorization", cause)
-                } finally { DigitalCredentialCreateAuthHandoff.clear(applicationContext, sessionId) }
+                } finally { DigitalCredentialCreateAuthHandoff.clear(applicationContext, authorizationId) }
             }
         }
     }

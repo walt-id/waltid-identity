@@ -42,15 +42,30 @@ public class SqlDelightCredentialStore private constructor(
      * Emits all stored credentials from the mobile database.
      */
     override suspend fun listCredentials(): Flow<StoredCredential> = flow {
-        queries.selectAllCredentials().executeAsList().forEach { row ->
-            emit(row.toStoredCredential())
-        }
+        var after: String? = null
+        do {
+            val page = credentialsPage(after, 64)
+            for (record in page) emit(record)
+            after = page.lastOrNull()?.id
+        } while (page.size == 64)
+    }
+
+    /** Read a bounded page from the credential ID index, strictly after [afterId]. */
+    override suspend fun credentialsPage(afterId: String?, limit: Int): List<StoredCredential> {
+        require(limit in 1..512)
+        val rows = afterId?.let { queries.nextCredentialPage(it, limit.toLong()) } ?: queries.firstCredentialPage(limit.toLong())
+        return rows.executeAsList().map { it.toStoredCredential() }
     }
 
     /**
      * Stores a credential and its display metadata.
      */
     override suspend fun addCredential(entry: StoredCredential) {
+        storeInTransaction(entry)
+    }
+
+    /** Writes through the same SQL connection as a wallet migration receipt. May join its transaction. */
+    public fun storeInTransaction(entry: StoredCredential) {
         val rawString = entry.credential.serializedForWalletPersistence()
         queries.transaction {
             if (queries.selectCredentialById(entry.id).executeAsOneOrNull()?.serialized_credential != rawString) {

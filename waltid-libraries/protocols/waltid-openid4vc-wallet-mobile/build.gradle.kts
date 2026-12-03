@@ -2,24 +2,31 @@
 
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
-import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
-import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFrameworkTask
+import org.jetbrains.kotlin.gradle.plugin.mpp.Framework
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
+import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
+import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFrameworkTask
 import org.jetbrains.kotlin.gradle.dsl.abi.BinariesSource
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 import java.util.zip.ZipFile
 
 plugins {
     id("waltid.mobile.library")
+    id("waltid.publish.maven")
     id("waltid.mobile.sdk.documentation")
     alias(identityLibs.plugins.skie)
 }
 
 group = "id.walt.protocols"
 
+// The two products compile the same wallet and Swift bridge. Only the standard product resolves
+// the SQLDelight adapter. The host-only root supplies the unavailable built-in factory/worker.
+val hostOnly = project.name == "waltid-openid4vc-wallet-mobile-core"
+val sharedWallet = "../waltid-openid4vc-wallet-mobile"
+
 waltidMobile {
-    androidNamespace.set("id.walt.wallet2.mobile")
+    androidNamespace.set(if (hostOnly) "id.walt.wallet2.mobile.core" else "id.walt.wallet2.mobile")
 }
 
 skie {
@@ -52,7 +59,10 @@ kotlin {
     if (enableIosBuild) {
         val walletCoreXcFramework = XCFramework("WalletCore")
 
-        targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
+        targets.withType<KotlinNativeTarget>().configureEach {
+            binaries.withType<Framework>().configureEach {
+                export(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys"))
+            }
             binaries.framework {
                 baseName = "WalletCore"
                 isStatic = true
@@ -62,16 +72,23 @@ kotlin {
                 }
                 walletCoreXcFramework.add(this)
             }
-
         }
     }
 
     sourceSets {
+        matching { it.name in setOf("commonMain", "androidMain", "iosMain") }.configureEach {
+            kotlin.srcDir(if (hostOnly) "$sharedWallet/src/$name/kotlin" else "src/builtin/$name/kotlin")
+        }
         commonMain.dependencies {
+            implementation(identityLibs.ktor.serialization.kotlinx.json)
+            implementation(identityLibs.ktor.client.content.negotiation)
             implementation(identityLibs.whyoleg.cryptography.random)
+            implementation(identityLibs.cryptography.core)
+            api(identityLibs.kotlinx.io.core)
             implementation(identityLibs.signum.indispensable)
             api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet"))
-            api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile"))
+            api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile-keys"))
+            if (!hostOnly) api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile"))
             api(project(":waltid-libraries:waltid-did"))
             implementation(project(":waltid-libraries:credentials:waltid-mdoc-proximity"))
             api(project(":waltid-libraries:credentials:waltid-mdoc-reader-trust"))
@@ -83,22 +100,22 @@ kotlin {
             implementation(identityLibs.kotlincrypto.hash.sha2)
             implementation(identityLibs.ktor.client.core)
         }
-        commonTest {
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(identityLibs.kotlinx.coroutines.test)
+        }
+        if (!hostOnly) commonTest {
             kotlin.srcDir("src/scaTestFixtures/kotlin")
             kotlin.srcDir("../../sdjwt/waltid-sdjwt/src/typeMetadataTestFixtures/kotlin")
             kotlin.srcDir("../../credentials/waltid-mdoc-proximity/src/commonTestFixtures/kotlin")
             kotlin.srcDir("../../crypto/waltid-x509/src/commonTestFixtures/kotlin")
-        }
-        commonTest.dependencies {
-            implementation(kotlin("test"))
-            implementation(project(":waltid-libraries:credentials:waltid-digital-credentials-examples"))
-            implementation(project(":waltid-libraries:protocols:waltid-18013-7-verifier"))
-            implementation(identityLibs.kotlinx.coroutines.test)
-            implementation(identityLibs.ktor.client.core)
-            implementation(identityLibs.ktor.client.mock)
-            implementation(identityLibs.ktor.client.content.negotiation)
-            implementation(identityLibs.ktor.serialization.kotlinx.json)
-            implementation(identityLibs.kotlinx.serialization.json)
+            dependencies {
+                implementation(project(":waltid-libraries:credentials:waltid-digital-credentials-examples"))
+                implementation(project(":waltid-libraries:protocols:waltid-18013-7-verifier"))
+                implementation(identityLibs.ktor.client.core)
+                implementation(identityLibs.ktor.client.mock)
+                implementation(identityLibs.kotlinx.serialization.json)
+            }
         }
         if (enableAndroidBuild) {
             androidMain.dependencies {
@@ -112,20 +129,20 @@ kotlin {
                 // The ISO 18013-7 Annex C matcher is a vendored WASM binary, not a dependency:
                 // ANNEX-C-MATCHER.md records its origin and how to refresh it.
             }
-            val androidHostTest = getByName("androidHostTest") {
-                kotlin.srcDir("../../credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
-                dependencies {
-                    implementation(project(":waltid-libraries:credentials:waltid-status-list"))
-                    implementation(kotlin("test"))
-                    implementation(identityLibs.junit)
-                    implementation(identityLibs.robolectric)
-                    // Independent reader oracle; never part of the published wallet runtime.
-                    implementation(identityLibs.multipaz.jvm)
-                }
-            }
             named("androidHostTest") {
                 dependencies {
-                    implementation(identityLibs.sqldelight.sqlite.driver)
+                    implementation(identityLibs.junit)
+                    implementation(identityLibs.robolectric)
+                }
+                if (!hostOnly) {
+                    kotlin.srcDir("../../credentials/waltid-credential-status/src/jvmTestFixtures/kotlin")
+                    dependencies {
+                        implementation(project(":waltid-libraries:credentials:waltid-status-list"))
+                        implementation(identityLibs.sqldelight.sqlite.driver)
+                        // Independent reader oracle for the standard product's protocol tests.
+                        implementation(identityLibs.multipaz.jvm)
+                        implementation(identityLibs.nimbus.jose.jwt)
+                    }
                 }
             }
         }
@@ -135,7 +152,7 @@ kotlin {
                 implementation(identityLibs.signum.indispensable)
                 implementation(identityLibs.signum.supreme)
             }
-            iosTest {
+            if (!hostOnly) iosTest {
                 kotlin.srcDir("src/recoveryTest/kotlin")
                 if (providers.gradleProperty("enableIosRecoveryTests").orNull == "true") {
                     kotlin.srcDir("src/iosRecoveryTest/kotlin")
@@ -145,8 +162,9 @@ kotlin {
                 }
             }
         }
-        if (enableAndroidBuild) {
+        if (enableAndroidBuild && !hostOnly) {
             val androidDeviceTest = getByName("androidDeviceTest") {
+                kotlin.srcDir("../../../waltid-applications/mobile-e2e-fixtures/persistence/android/src/host/kotlin")
                 kotlin.srcDir("../../../waltid-services/waltid-openid4vp-conformance-runners/src/deviceShared/kotlin")
                 kotlin.srcDir("src/scaTestFixtures/kotlin")
                 if (enableProximityPhysicalTests) {
@@ -157,6 +175,7 @@ kotlin {
                 }
                 kotlin.srcDir("src/recoveryTest/kotlin")
                 dependencies {
+                    implementation(project(":waltid-libraries:credentials:waltid-digital-credentials-examples"))
                     implementation(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-recovery-blockstore"))
                     implementation(kotlin("test"))
                     implementation(project(":waltid-libraries:protocols:waltid-mobile-test-utils"))
@@ -166,8 +185,6 @@ kotlin {
                     implementation(identityLibs.androidx.test.uiautomator)
                     implementation(identityLibs.ktor.client.android)
                     implementation(identityLibs.ktor.client.mock)
-                    implementation(identityLibs.ktor.client.content.negotiation)
-                    implementation(identityLibs.ktor.serialization.kotlinx.json)
                     implementation(identityLibs.oshai.kotlinlogging)
                 }
             }
@@ -247,6 +264,7 @@ if (enableAndroidBuild) extensions.configure<KotlinMultiplatformAndroidComponent
     // The host tests read the matcher through the asset API, which still passes when the published AAR
     // carries no assets at all, so assert on the artifact itself.
     onVariants { variant ->
+        if (hostOnly) variant.sources.assets?.addStaticSourceDirectory("$sharedWallet/src/androidMain/assets")
         if (enableProximityPhysicalTests) variant.deviceTests.values.forEach { physical ->
             physical.applicationId.set("id.walt.proximity.physical")
             physical.sources.manifests.addStaticManifestFile("src/physicalDeviceTest/AndroidManifest.xml")
@@ -273,10 +291,16 @@ if (enableAndroidBuild) extensions.configure<KotlinMultiplatformAndroidComponent
     }
 }
 
-if (enableAndroidBuild) {
+if (enableAndroidBuild && !hostOnly) {
     val fixture = layout.projectDirectory.dir("../../../waltid-applications/waltid-wallet-demo-test-fixtures/key-attestation")
     extra["demoKeyAttestationFixture"] = fixture
     apply(from = fixture.file("sources.gradle.kts"))
     val demoKeyAttestationSources = extra["demoKeyAttestationSources"]
     kotlin.sourceSets.named("androidDeviceTest") { kotlin.srcDirs(demoKeyAttestationSources) }
+}
+
+// A consumer selects exactly one distribution. Optional provider modules depend only on the shared key interfaces.
+configurations.matching { it.isCanBeConsumed && (it.name.endsWith("ApiElements") || it.name.endsWith("RuntimeElements")) }.configureEach {
+    outgoing.capability("${project.group}:${project.name}:${project.version}")
+    outgoing.capability("id.walt.protocols:mobile-wallet-runtime:${project.version}")
 }

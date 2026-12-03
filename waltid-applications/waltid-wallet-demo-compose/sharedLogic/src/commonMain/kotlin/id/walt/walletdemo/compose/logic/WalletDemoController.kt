@@ -1,5 +1,7 @@
 package id.walt.walletdemo.compose.logic
 
+import id.walt.walletdemo.compose.logic.presentation.WalletDemoPresentationController
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -51,8 +53,10 @@ class WalletDemoController(
     initialForeground: Boolean = true,
     private val batchSuggestion: WalletBatchSuggestion? = null,
     private val clearStatusNotification: () -> Unit = {},
+    private val walletProviderPreferences: WalletDemoProviderPreferences? = null,
 ) {
     private val backgroundStatusMutex = Mutex()
+    private val walletProviderMutex = Mutex()
     val supportsBackgroundStatusChecks: Boolean get() = reconcileBackgroundStatusSchedule != null
 
     private var credentialStatusRefreshJob: Job? = null
@@ -79,27 +83,37 @@ class WalletDemoController(
     private var loadingCancellationJob: Job? = null
     private val loadingGeneration = MutableStateFlow(0L)
     private var receiveJob: Job? = null
-    private var issuanceSession: WalletDemoIssuanceSession? = null
+    private data class ActiveIssuance(val offer: WalletDemoIssuanceSession, val authorizationId: String? = null)
+    private var activeIssuance: ActiveIssuance? = null
     private var pendingAuthorizationCallback: String? = null
-    private var presentationJob: Job? = null
-    private var paymentConsentJob: Job? = null
     private val _state = MutableStateFlow(initialState())
+    private val presentation = WalletDemoPresentationController(
+        wallet, _state, scope, dispatcher, foregroundSession, ::installCredentialStatuses, ::setOperationError,
+    )
     val state: StateFlow<WalletDemoUiState> = _state.asStateFlow()
     private var statusHideJob: Job? = null
     private var biometricSigningAvailabilityJob: Job? = null
     private var foregroundSequence = 0L
     private var lastWarnedForegroundSequence: Long? = null
 
-    private fun initialState(): WalletDemoUiState = WalletDemoUiState(
-        access = WalletAccessController.initialState(pinStore, biometricAuthenticator, skipPin),
-        signingProtectionMode = signingProtectionMode,
-        selectedSigningProtection = signingProtectionMode.resolve(signingProtectionStore.load()),
-        showDcApiPresentationPreview = sharingSettings.showDcApiPresentationPreview(),
-        proximityTransportProfile = sharingSettings.proximityTransportProfile(),
-        proximityApprovalMode = sharingSettings.proximityApprovalMode(),
-        pinLockEnabled = !skipPin,
-        automaticCredentialStatusChecks = sharingSettings.automaticCredentialStatusChecks(),
-    )
+    private fun initialState(): WalletDemoUiState {
+        val providerChoice = walletProviderPreferences?.load()
+        val access = WalletAccessController.initialState(pinStore, biometricAuthenticator, skipPin)
+        return WalletDemoUiState(
+            access = access,
+            walletProviderSetup = walletProviderPreferences
+                ?.takeIf { access.auth is WalletAuthState.Setup || providerChoice != null }
+                ?.let { WalletDemoProviderSetup(it.preset, providerChoice?.takeUnless { choice -> choice == WalletDemoProviderChoice.Pending }) },
+            walletProvider = walletProviderPreferences?.providerFor(providerChoice),
+            signingProtectionMode = signingProtectionMode,
+            selectedSigningProtection = signingProtectionMode.resolve(signingProtectionStore.load()),
+            showDcApiPresentationPreview = sharingSettings.showDcApiPresentationPreview(),
+            proximityTransportProfile = sharingSettings.proximityTransportProfile(),
+            proximityApprovalMode = sharingSettings.proximityApprovalMode(),
+            pinLockEnabled = !skipPin,
+            automaticCredentialStatusChecks = sharingSettings.automaticCredentialStatusChecks(),
+        )
+    }
 
     init {
         scope.launch(dispatcher) {
@@ -186,8 +200,14 @@ class WalletDemoController(
         store = pinStore, biometrics = biometricAuthenticator, scope = scope, dispatcher = dispatcher,
         current = { _state.value.access },
         update = { transform -> getAndUpdateState { it.copy(access = transform(it.access)) }.access },
-        beforeSetupSave = { signingProtectionStore.save(_state.value.selectedSigningProtection) },
+        beforeSetupSave = {
+            signingProtectionStore.save(_state.value.selectedSigningProtection)
+            walletProviderPreferences?.beginSetup()
+        },
         onUnlocked = {
+            if (_state.value.walletProviderSetup != null && biometricSigningAvailabilityJob == null) {
+                refreshBiometricSigningAvailability(foregroundSequence)
+            }
             showBiometricSigningWarningIfNeeded(foregroundSequence.takeIf { it > 0 })
             bootstrapIfNeeded()
         },
@@ -198,6 +218,23 @@ class WalletDemoController(
     fun editSetupPin() = accessController.back()
     fun clearPin() = accessController.clearPin()
     fun submitPin() = accessController.submitPin()
+
+    suspend fun updateWalletProviderSession(bearerToken: String): Boolean = withContext(dispatcher) {
+        walletProviderMutex.withLock {
+            val current = _state.value
+            val provider = current.walletProvider ?: return@withLock false
+            if (current.auth != WalletAuthState.Unlocked || current.session !is WalletSessionState.Ready ||
+                walletResetJob?.isActive == true) return@withLock false
+            try {
+                checkNotNull(walletProviderPreferences).saveSession(provider, bearerToken)
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
     fun retryPinStorage() = accessController.retryStorage()
     fun unlockWithBiometrics(force: Boolean = false) = accessController.unlockWithBiometrics(force)
     fun retryBiometricSetup() = accessController.retryBiometricSetup()
@@ -500,6 +537,7 @@ class WalletDemoController(
     }
 
     private fun installCredentialStatuses(snapshot: WalletDemoCredentialStatuses) {
+        presentation.statusSnapshotChanged(snapshot)
         if (snapshot.pendingNotices != null) {
             _state.update { it.copy(credentialStatuses = snapshot, credentialStatusNotice = null,
                 credentialStatusError = if (!it.credentialStatuses.available) null else it.credentialStatusError) }
@@ -688,8 +726,8 @@ class WalletDemoController(
                 replacementStarted = true
                 deleteWalletAndReconcileBackground()
                 val result = wallet.bootstrap(target)
-                check(result.signingProtection == target) {
-                    "Reprovisioned wallet did not apply the selected signing protection"
+                if (result.signingProtection != target) {
+                    throw WalletDemoKeyOperationException("Reprovisioned wallet did not apply the selected signing protection")
                 }
                 val credentials = wallet.listCredentials()
                 result to credentials
@@ -741,8 +779,7 @@ class WalletDemoController(
         cancelLoading()
         accessController.cancelAttempt()
         receiveJob?.cancel()
-        paymentConsentJob?.cancel()
-        presentationJob?.cancel()
+        presentation.cancelWork()
         val previous = getAndUpdateState {
             it.copy(
                 access = it.access.copy(auth = WalletAuthState.Login(), operation = WalletAccessOperation.Idle,
@@ -764,7 +801,7 @@ class WalletDemoController(
                 presentationNavigationResetKey = it.presentationNavigationResetKey + 1,
             )
         }
-        cancelIssuance()
+        if (activeIssuance?.authorizationId != null) activeIssuance = null else cancelIssuance()
         discardPresentationPreview(previous.activePresentationPreviewHandle())
     }
 
@@ -836,6 +873,10 @@ class WalletDemoController(
             }
             val deleted = runCatching { deleteWalletAndReconcileBackground() }
             deleted.exceptionOrNull()?.let { error ->
+                if (error is DemoWalletStorageInUse) {
+                    setOperationError(WalletDisplayText.ResetWalletFailed, error, _state.value.selectedTab)
+                    return@launch
+                }
                 val message = WalletDisplayText.failure(WalletDisplayText.ResetWalletFailed, error)
                 _state.update { state ->
                     state.copy(
@@ -849,7 +890,12 @@ class WalletDemoController(
                 setOperationError(WalletDisplayText.ResetWalletFailed, error, _state.value.selectedTab)
                 return@launch
             }
-            val pinCleared = runCatching { pinStore.clear() }
+            val pinCleared = runCatching {
+                walletProviderMutex.withLock {
+                    walletProviderPreferences?.clear()
+                    pinStore.clear()
+                }
+            }
             statusHideJob?.cancel()
             val schedulingAvailable = _state.value.backgroundStatusSchedulingAvailable
             _state.value = initialState().copy(
@@ -950,8 +996,7 @@ class WalletDemoController(
     }
 
     fun updatePresentationRequestUrl(value: String) {
-        paymentConsentJob?.cancel()
-        presentationJob?.cancel()
+        presentation.cancelWork()
         val previous = getAndUpdateState {
             it.copy(
                 requestDrafts = it.requestDrafts.copy(presentationRequestUrl = value),
@@ -1004,8 +1049,7 @@ class WalletDemoController(
             return
         }
         receiveJob?.cancel()
-        paymentConsentJob?.cancel()
-        presentationJob?.cancel()
+        presentation.cancelWork()
         val previous = getAndUpdateState {
             it.copy(
                 selectedTab = if (flowKind == WalletExternalFlow.Kind.Offer) WalletDemoTab.Receive else WalletDemoTab.Present,
@@ -1079,8 +1123,7 @@ class WalletDemoController(
     }
 
     fun startNewPresentationFlow() {
-        paymentConsentJob?.cancel()
-        presentationJob?.cancel()
+        presentation.cancelWork()
         val previous = getAndUpdateState {
             it.copy(
                 requestDrafts = it.requestDrafts.copy(presentationRequestUrl = ""),
@@ -1096,6 +1139,15 @@ class WalletDemoController(
             )
         }
         discardPresentationPreview(previous.activePresentationPreviewHandle())
+    }
+
+    /** Installs a wallet-bound migration session in the usual receipt, browser and deferred UI. */
+    fun reviewMigrationIssuance(session: WalletDemoIssuanceSession) {
+        check(_state.value.auth == WalletAuthState.Unlocked && _state.value.session is WalletSessionState.Ready)
+        startNewReceiveFlow()
+        activeIssuance = ActiveIssuance(session)
+        _state.update { it.copy(selectedTab = WalletDemoTab.Receive, offerPreview = session.preview,
+            issuanceCopyCounts = initialIssuanceCopyCounts(session.preview), operation = WalletOperationState.OfferPreview) }
     }
 
     fun previewOffer() {
@@ -1126,7 +1178,7 @@ class WalletDemoController(
                     )
                 }
                 if (installed) {
-                    issuanceSession = session
+                    activeIssuance = ActiveIssuance(session)
                 } else {
                     wallet.cancelIssuance(session.id)
                 }
@@ -1163,7 +1215,7 @@ class WalletDemoController(
         val ready = current.session as? WalletSessionState.Ready ?: return
         if (!current.acceptOfferEnabled) return
         val preview = current.offerPreview ?: return
-        val session = issuanceSession ?: return
+        val session = activeIssuance?.offer ?: return
         val offerUrl = current.requestDrafts.offerUrl.trim()
         // Only forward a tx_code when the offer actually requested one; issuers now reject
         // an unsolicited tx_code (OpenID4VCI 1.0 §6.3).
@@ -1180,7 +1232,10 @@ class WalletDemoController(
                         ready, request, wallet.continuePreAuthorizedIssuance(session.id, txCode, selections),
                     )
                     WalletDemoIssuanceGrant.AuthorizationCode -> {
-                        val authorization = wallet.beginAuthorizationIssuance(session.id, selections)
+                        val authorization = wallet.beginAuthorizationIssuance(session.id, issuanceRedirectUri, selections)
+                        currentCoroutineContext().ensureActive()
+                        if (!isCurrent(request) || activeIssuance?.offer !== session) return@launch
+                        activeIssuance = ActiveIssuance(session, authorization.id)
                         updateIfCurrent(request, WalletOperationState.Receiving) {
                             it.copy(authorizationRequestUrl = authorization.url, operation = WalletOperationState.OfferPreview)
                         }
@@ -1188,6 +1243,8 @@ class WalletDemoController(
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
+            } catch (error: ReviewedOfferUnavailable) {
+                completeIssuanceOutcome(ready, request, error.outcome)
             } catch (error: Throwable) {
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     it.withFailedOperation(
@@ -1200,8 +1257,8 @@ class WalletDemoController(
     }
 
     fun declineOffer() {
-        val sessionId = issuanceSession?.id ?: return
-        issuanceSession = null
+        val sessionId = activeIssuance?.offer?.id ?: return
+        activeIssuance = null
         val declineTab = WalletDemoTab.Credentials
         val declined = WalletOperationState.Succeeded(WalletDisplayText.CredentialOfferDeclined, declineTab)
         _state.update {
@@ -1237,14 +1294,27 @@ class WalletDemoController(
     ) {
         currentCoroutineContext().ensureActive()
         if (!isCurrent(request)) return
-        val outcome = refreshContinuations(rawOutcome)
+        val refreshed = refreshContinuations(rawOutcome)
         currentCoroutineContext().ensureActive()
         if (!isCurrent(request)) return
-        val issuer = _state.value.offerPreview?.issuer
+        val reviewed = _state.value
+        val issuer = reviewed.offerPreview?.issuer
+        val outcome = if (refreshed is WalletDemoIssuanceOutcome.Failed &&
+            refreshed.kind == WalletDemoIssuanceFailureKind.WalletUnitRevoked
+        ) {
+            val offered = reviewed.offerPreview?.offeredCredentials.orEmpty()
+            val credential = if (refreshed.failedConfigurationId != null) {
+                offered.firstOrNull { it.configurationId == refreshed.failedConfigurationId }
+            } else {
+                offered.singleOrNull { (reviewed.issuanceCopyCounts[it.configurationId] ?: 1) > 0 }
+            }
+            val name = credential?.display?.name?.trim()?.takeIf(String::isNotEmpty)
+            refreshed.copy(message = WalletDisplayText.walletUnitRevoked(name))
+        } else refreshed
         val ids = when (outcome) {
             is WalletDemoIssuanceOutcome.Stored -> outcome.credentialIds
             is WalletDemoIssuanceOutcome.Deferred -> {
-                issuanceSession = null
+                activeIssuance = null
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     it.copy(
                         offerPreview = null,
@@ -1270,7 +1340,7 @@ class WalletDemoController(
                 return
             }
             WalletDemoIssuanceOutcome.Cancelled -> {
-                issuanceSession = null
+                activeIssuance = null
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     it.copy(
                         offerPreview = null,
@@ -1290,7 +1360,7 @@ class WalletDemoController(
                 return
             }
             is WalletDemoIssuanceOutcome.Failed -> {
-                if (outcome.offerConsumed) issuanceSession = null
+                if (outcome.offerConsumed) activeIssuance = null
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     it.copy(
                         offerPreview = if (outcome.offerConsumed) null else it.offerPreview,
@@ -1316,7 +1386,7 @@ class WalletDemoController(
                 return
             }
         }
-        issuanceSession = null
+        activeIssuance = null
         var detailsError: String? = null
         val credentials = try { wallet.listCredentials() }
         catch (cancelled: CancellationException) { throw cancelled }
@@ -1531,11 +1601,9 @@ class WalletDemoController(
 
     private fun continueAuthorization(callbackUri: String) {
         if (!_state.value.canAcceptExternalRequest) return
-        if (issuanceSession == null) {
-            issuanceSession = wallet.pendingAuthorizationIssuance()
-        }
-        val session = issuanceSession
-        if (session == null) {
+        val currentIssuance = activeIssuance
+        val authorizationId = if (currentIssuance == null) wallet.pendingAuthorizationId() else currentIssuance.authorizationId
+        if (authorizationId == null) {
             _state.update { current ->
                 if (canOpenExternalRequest() && current.externalFlow == null && !current.isBusy && current.offerPreview == null && current.presentationReview == null) {
                     current.copy(externalFlow = WalletExternalFlow.UnavailableCallback(callbackUri), selectedTab = WalletDemoTab.Receive)
@@ -1550,13 +1618,11 @@ class WalletDemoController(
             return
         }
         pendingAuthorizationCallback = null
-        val offerUrl = current.requestDrafts.offerUrl.trim().ifBlank { callbackUri }
-        val request = ReceiveRequest(offerUrl, current.receiveNavigationResetKey)
+        val request = ReceiveRequest(current.requestDrafts.offerUrl.trim(), current.receiveNavigationResetKey)
         if (!_state.compareAndSet(
                 current,
                 current.copy(
                     selectedTab = WalletDemoTab.Receive,
-                    requestDrafts = current.requestDrafts.copy(offerUrl = offerUrl),
                     operation = WalletOperationState.Receiving,
                 ),
             )
@@ -1568,7 +1634,7 @@ class WalletDemoController(
                 completeIssuanceOutcome(
                     ready,
                     request,
-                    wallet.continueAuthorizationIssuance(session.id, callbackUri),
+                    wallet.completeAuthorization(authorizationId, callbackUri),
                 )
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -1617,408 +1683,23 @@ class WalletDemoController(
         val navigationResetKey: Int,
     )
 
-    fun previewPresentation() {
-        val current = _state.value
-        current.session as? WalletSessionState.Ready ?: return
-        val requestUrl = current.requestDrafts.presentationRequestUrl.trim()
-        if (
-            requestUrl.isBlank() ||
-            current.presentationReview != null ||
-            current.isBusy
-        ) {
-            return
-        }
-        val request = PresentationRequest(requestUrl, current.presentationNavigationResetKey)
-        val resolving = current.copy(
-            operation = WalletOperationState.ResolvingPresentation,
-            selectedPresentationCredentialOptions = emptySet(),
-            selectedPresentationDisclosureOptions = emptySet(),
-        )
-        if (!_state.compareAndSet(current, resolving)) return
+    fun previewPresentation() = presentation.previewPresentation()
 
-        presentationJob = scope.launch(dispatcher) {
-            var preview: WalletDemoPresentationPreviewResult? = null
-            try {
-                val resolvedPreview = wallet.previewPresentation(requestUrl)
-                installCredentialStatuses(wallet.credentialStatusSnapshot())
-                preview = resolvedPreview
-                currentCoroutineContext().ensureActive()
-                val installed = updatePresentationIfCurrent(request, WalletOperationState.ResolvingPresentation) {
-                    it.copy(
-                        operation = WalletOperationState.Idle,
-                        presentationReview = resolvedPreview,
-                        claimReview = if (wallet.supportsClaimReview && resolvedPreview is WalletDemoPresentationPreviewResult.Ready) WalletDemoClaimReview.Loading() else WalletDemoClaimReview.Legacy,
-                        paymentReview = if (resolvedPreview is WalletDemoPresentationPreviewResult.Ready && resolvedPreview.preview.requiresPaymentConsent) WalletDemoPaymentReview.Loading else WalletDemoPaymentReview.NotRequired,
-                        selectedPresentationCredentialOptions = when (resolvedPreview) {
-                            is WalletDemoPresentationPreviewResult.Ready ->
-                                resolvedPreview.preview.defaultCredentialSelection()
-                            is WalletDemoPresentationPreviewResult.Invalid -> emptySet()
-                        },
-                        selectedPresentationDisclosureOptions = emptySet(),
-                    )
-                }
-                if (!installed) {
-                    wallet.discardPresentationPreview(resolvedPreview.previewHandle())
-                } else {
-                    prepareSelectedPaymentConsent()
-                }
-                preview = null
-            } catch (cancellation: CancellationException) {
-                preview?.let { resolvedPreview ->
-                    withContext(NonCancellable) {
-                        runCatching { wallet.discardPresentationPreview(resolvedPreview.previewHandle()) }
-                    }
-                }
-                throw cancellation
-            } catch (error: Throwable) {
-                preview?.let { resolvedPreview ->
-                    withContext(NonCancellable) {
-                        runCatching { wallet.discardPresentationPreview(resolvedPreview.previewHandle()) }
-                    }
-                }
-                updatePresentationIfCurrent(request, WalletOperationState.ResolvingPresentation) {
-                    it.withFailedOperation(
-                        WalletDisplayText.failure(WalletDisplayText.PreviewFailed, error),
-                        WalletDemoTab.Present,
-                    )
-                }
-            }
-        }
-    }
+    fun togglePresentationCredential(selection: WalletDemoPresentationCredentialSelection) = presentation.togglePresentationCredential(selection)
 
-    private inline fun updatePresentationIfCurrent(
-        request: PresentationRequest,
-        expectedOperation: WalletOperationState,
-        transform: (WalletDemoUiState) -> WalletDemoUiState,
-    ): Boolean {
-        while (true) {
-            val current = _state.value
-            if (
-                current.presentationNavigationResetKey != request.navigationResetKey ||
-                current.requestDrafts.presentationRequestUrl.trim() != request.requestUrl ||
-                current.operation != expectedOperation
-            ) {
-                return false
-            }
-            if (_state.compareAndSet(current, transform(current))) return true
-        }
-    }
+    fun togglePresentationDisclosure(selection: WalletDemoPresentationDisclosureSelection) = presentation.togglePresentationDisclosure(selection)
 
-    private data class PresentationRequest(
-        val requestUrl: String,
-        val navigationResetKey: Int,
-    )
+    fun retryPresentationClaimReview() = presentation.retryPresentationClaimReview()
 
-    fun togglePresentationCredential(selection: WalletDemoPresentationCredentialSelection) {
-        updatePresentationSelection { review, current ->
-            val option = review.credentialOptions.firstOrNull { it.selection == selection }
-                ?: return@updatePresentationSelection current
-            current.toggleCredential(selection, option)
-        }
-    }
+    fun submitPresentation(submission: WalletDemoPresentationSubmission) = presentation.submitPresentation(submission)
 
-    fun togglePresentationDisclosure(selection: WalletDemoPresentationDisclosureSelection) {
-        updatePresentationSelection { review, current ->
-            val option = review.credentialOptions.firstOrNull {
-                it.queryId == selection.queryId && it.credentialId == selection.credentialId
-            } ?: return@updatePresentationSelection current
-            if (option.selection !in current.credentials || option.disclosures.none { it.path == selection.path && it.selectable }) current
-            else current.toggleDisclosure(selection)
-        }
-    }
+    fun cancelPresentationReview() = presentation.cancelPresentationReview()
 
-    private fun updatePresentationSelection(
-        transform: (WalletDemoPresentationPreview, WalletDemoSharingSelection) -> WalletDemoSharingSelection,
-    ) {
-        while (true) {
-            val previous = _state.value
-            if (!previous.presentationReviewEnabled) return
-            val preview = previous.presentationPreview ?: return
-            val current = WalletDemoSharingSelection(previous.selectedPresentationCredentialOptions, previous.selectedPresentationDisclosureOptions)
-            val next = transform(preview, current)
-            if (next == current) return
-            if (_state.compareAndSet(previous, previous.copy(
-                selectedPresentationCredentialOptions = next.credentials,
-                selectedPresentationDisclosureOptions = next.disclosures,
-                claimReview = if (wallet.supportsClaimReview) WalletDemoClaimReview.Loading(previous.claimReview.previousReady) else WalletDemoClaimReview.Legacy,
-                paymentReview = if (preview.requiresPaymentConsent) WalletDemoPaymentReview.Loading else WalletDemoPaymentReview.NotRequired,
-            ))) break
-        }
-        prepareSelectedPaymentConsent()
-    }
-
-    fun retryPresentationClaimReview() {
-        if (_state.value.presentationReviewEnabled) prepareSelectedPaymentConsent()
-    }
-
-    private fun prepareSelectedPaymentConsent() {
-        paymentConsentJob?.cancel()
-        val current = _state.value
-        val preview = current.presentationPreview ?: return
-        if (!preview.requiresPaymentConsent && !wallet.supportsClaimReview) {
-            _state.update { it.copy(paymentReview = WalletDemoPaymentReview.NotRequired, claimReview = WalletDemoClaimReview.Legacy) }
-            return
-        }
-        _state.update { it.copy(
-            paymentReview = if (preview.requiresPaymentConsent) WalletDemoPaymentReview.Loading else WalletDemoPaymentReview.NotRequired,
-            claimReview = if (wallet.supportsClaimReview) WalletDemoClaimReview.Loading(it.claimReview.previousReady) else WalletDemoClaimReview.Legacy,
-        ) }
-        if (!current.presentationCredentialSelectionComplete()) return
-        paymentConsentJob = scope.launch(dispatcher) {
-            val did = (current.session as? WalletSessionState.Ready)?.did
-            // Claim review and payment preparation share the SDK preview lease; never race them.
-            val information = try {
-                if (!wallet.supportsClaimReview) WalletDemoClaimReview.Legacy else {
-                    val prepared = wallet.reviewPresentation(preview.previewHandle, current.selectedPresentationCredentialOptions.toList(),
-                        current.selectedPresentationDisclosureOptions.toList(), did)
-                    val groups = withContext(Dispatchers.Default) {
-                        prepared.toEffectiveSharingInformation(preview.credentialOptions, current.selectedPresentationDisclosureOptions)
-                    }
-                    WalletDemoClaimReview.Ready(prepared, groups)
-                }
-            } catch (cause: CancellationException) { throw cause
-            } catch (cause: Exception) { WalletDemoClaimReview.Failed(cause.message ?: "Couldn't update the information to share.") }
-            val review = try {
-                if (preview.requiresPaymentConsent && information.canConfirm)
-                    wallet.preparePaymentConsent(preview.previewHandle, current.selectedPresentationCredentialOptions.toList(),
-                        current.selectedPresentationDisclosureOptions.toList(), did)
-                        ?.let { WalletDemoPaymentReview.Ready(it) } ?: WalletDemoPaymentReview.NotRequired
-                else WalletDemoPaymentReview.NotRequired
-            } catch (cause: CancellationException) { throw cause
-            } catch (cause: Exception) { WalletDemoPaymentReview.Blocked(cause.message ?: "Payment instructions are unavailable.") }
-            currentCoroutineContext().ensureActive()
-            _state.update { latest ->
-                if (latest.presentationPreview?.previewHandle == preview.previewHandle &&
-                    latest.selectedPresentationCredentialOptions == current.selectedPresentationCredentialOptions &&
-                    latest.selectedPresentationDisclosureOptions == current.selectedPresentationDisclosureOptions)
-                    latest.copy(paymentReview = review, claimReview = information) else latest
-            }
-        }
-    }
-
-    fun submitPresentation(submission: WalletDemoPresentationSubmission) {
-        if (foregroundSession.value == null) return
-        val current = _state.value
-        val ready = current.session as? WalletSessionState.Ready ?: return
-        if (!current.presentationReviewEnabled || !current.paymentReview.canConfirm || !current.claimReview.canConfirm || current.presentationStatusRefresh != null) return
-        val reviewed = submission.selection
-        if (submission.previewHandle != current.presentationPreview?.previewHandle || submission.walletKeyId != ready.keyId ||
-            submission.walletContext != current.credentialStatusContext ||
-            submission.statusReviewEpoch != current.credentialStatuses.reviewEpoch ||
-            reviewed.credentials != current.selectedPresentationCredentialOptions ||
-            reviewed.disclosures != current.selectedPresentationDisclosureOptions.forSelectedCredentials(current.selectedPresentationCredentialOptions) ||
-            reviewed.paymentConsentRevision != current.paymentReview.consent?.revision) {
-            _state.update { it.copy(credentialStatusError = "The review changed. Check the updated information before continuing.") }
-            return
-        }
-        val requestUrl = current.requestDrafts.presentationRequestUrl.trim()
-        val previewHandle = current.presentationPreview?.previewHandle ?: return
-        val selectedCredentialOptions = current.selectedPresentationCredentialOptions.toList()
-        val selectedDisclosureOptions = current.selectedPresentationDisclosureOptions
-            .forSelectedCredentials(current.selectedPresentationCredentialOptions)
-            .toList()
-        if (requestUrl.isBlank()) return
-        if (!current.presentationCredentialSelectionComplete()) {
-            _state.compareAndSet(
-                current,
-                current.withFailedOperation(
-                    WalletDisplayText.failure(
-                        WalletDisplayText.PresentFailed,
-                        WalletDisplayText.SelectCredentialForEveryRequest,
-                    ),
-                    WalletDemoTab.Present,
-                ),
-            )
-            return
-        }
-        val request = PresentationRequest(requestUrl, current.presentationNavigationResetKey)
-        if (!_state.compareAndSet(current, current.copy(operation = WalletOperationState.Presenting))) return
-
-        presentationJob = scope.launch(dispatcher) {
-            try {
-                val result = wallet.submitStatusReviewedPresentation(
-                    previewHandle,
-                    selectedCredentialOptions,
-                    selectedDisclosureOptions,
-                    did = ready.did,
-                    paymentConsentRevision = current.paymentReview.consent?.revision,
-                    reviewedStatus = reviewed.credentialStatusRevisions,
-                    statusReviewEpoch = submission.statusReviewEpoch,
-                )
-                currentCoroutineContext().ensureActive()
-                updatePresentationIfCurrent(request, WalletOperationState.Presenting) {
-                    it.withPresentationResult(
-                        result = result,
-                        clearPreview = true,
-                        clearSelections = true,
-                    )
-                }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Throwable) {
-                if (error is WalletDemoStatusReviewChanged) {
-                    var unavailable = false
-                    try {
-                        val snapshot = wallet.credentialStatusSnapshot()
-                        currentCoroutineContext().ensureActive()
-                        if (_state.value.credentialStatusContext != submission.walletContext) return@launch
-                        installCredentialStatuses(snapshot)
-                    } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { unavailable = true }
-                    currentCoroutineContext().ensureActive()
-                    updatePresentationIfCurrent(request, WalletOperationState.Presenting) {
-                        it.copy(operation = WalletOperationState.Idle, credentialStatusError = if (unavailable)
-                            "Status changed, but its latest details are unavailable. Try again." else error.message,
-                            credentialStatuses = if (unavailable) it.credentialStatuses.copy(readState = WalletDemoStatusReadState.Unavailable) else it.credentialStatuses)
-                    }
-                    return@launch
-                }
-                updatePresentationIfCurrent(request, WalletOperationState.Presenting) {
-                    it.withFailedOperation(
-                        WalletDisplayText.failure(WalletDisplayText.PresentFailed, error),
-                        WalletDemoTab.Present,
-                    ).copy(
-                        presentationReview = null,
-                        paymentReview = WalletDemoPaymentReview.NotRequired,
-                        claimReview = WalletDemoClaimReview.Legacy,
-                        requestDrafts = it.requestDrafts.copy(presentationRequestUrl = ""),
-                        selectedPresentationCredentialOptions = emptySet(),
-                        selectedPresentationDisclosureOptions = emptySet(),
-                        presentationCompleted = true,
-                    )
-                }
-            }
-        }
-    }
-
-    private fun WalletDemoUiState.withPresentationResult(
-        result: WalletDemoOperationResult,
-        clearPreview: Boolean = false,
-        clearSelections: Boolean = false,
-        resetNavigation: Boolean = false,
-    ): WalletDemoUiState {
-        val success = result as? WalletDemoOperationResult.Success
-        val pending = success?.continuation?.let { continuation ->
-            WalletDemoPendingPresentationContinuation(
-                continuation = continuation,
-                successMessage = success.message,
-            )
-        }
-
-        return copy(
-            statusOccurrenceId = statusOccurrenceId + 1,
-            operation = when {
-                result is WalletDemoOperationResult.Failure -> WalletOperationState.Failed(
-                    message = result.message,
-                    tab = WalletDemoTab.Present,
-                )
-                pending != null -> operation
-                else -> WalletOperationState.Succeeded(
-                    message = success!!.message,
-                    tab = WalletDemoTab.Present,
-                )
-            },
-            presentationReview = if (clearPreview) null else presentationReview,
-            claimReview = if (clearPreview) WalletDemoClaimReview.Legacy else claimReview,
-            requestDrafts = if (clearPreview) {
-                requestDrafts.copy(presentationRequestUrl = "")
-            } else {
-                requestDrafts
-            },
-            selectedPresentationCredentialOptions =
-                if (clearSelections) emptySet() else selectedPresentationCredentialOptions,
-            selectedPresentationDisclosureOptions =
-                if (clearSelections) emptySet() else selectedPresentationDisclosureOptions,
-            presentationCompleted = pending == null,
-            pendingPresentationContinuation = pending,
-            presentationNavigationResetKey =
-                if (resetNavigation || clearPreview) presentationNavigationResetKey + 1 else presentationNavigationResetKey,
-        )
-    }
-
-    fun cancelPresentationReview() {
-        val current = _state.value
-        if (!current.presentationReviewEnabled) return
-        val previewHandle = current.activePresentationPreviewHandle() ?: return
-        if (!_state.compareAndSet(
-                current,
-                current.withPublishedStatus().copy(
-                    operation = WalletOperationState.Succeeded(
-                        message = WalletDisplayText.PresentationReviewCancelled,
-                        tab = WalletDemoTab.Present,
-                    ),
-                    presentationReview = null,
-                    paymentReview = WalletDemoPaymentReview.NotRequired,
-                    claimReview = WalletDemoClaimReview.Legacy,
-                    requestDrafts = current.requestDrafts.copy(presentationRequestUrl = ""),
-                    selectedPresentationCredentialOptions = emptySet(),
-                    selectedPresentationDisclosureOptions = emptySet(),
-                    presentationCompleted = false,
-                    presentationNavigationResetKey = current.presentationNavigationResetKey + 1,
-                ),
-            )
-        ) return
-        paymentConsentJob?.cancel()
-        presentationJob?.cancel()
-        scope.launch(dispatcher) {
-            runCatching { wallet.discardPresentationPreview(previewHandle) }
-                .onFailure { error -> setOperationError(WalletDisplayText.PresentFailed, error, WalletDemoTab.Present) }
-        }
-    }
-
-    fun rejectPresentation() {
-        val current = _state.value
-        current.session as? WalletSessionState.Ready ?: return
-        if (!current.presentationReviewEnabled) return
-        val previewHandle = current.activePresentationPreviewHandle() ?: return
-        val isReportingError = current.presentationReview is WalletDemoPresentationPreviewResult.Invalid
-        val request = PresentationRequest(
-            current.requestDrafts.presentationRequestUrl.trim(),
-            current.presentationNavigationResetKey,
-        )
-        if (!_state.compareAndSet(current, current.copy(operation = WalletOperationState.DecliningPresentation))) return
-
-        presentationJob = scope.launch(dispatcher) {
-            try {
-                val result = wallet.rejectPresentation(previewHandle)
-                currentCoroutineContext().ensureActive()
-                updatePresentationIfCurrent(request, WalletOperationState.DecliningPresentation) {
-                    it.withPresentationResult(
-                        result = if (isReportingError && result is WalletDemoOperationResult.Success) {
-                            result.copy(message = WalletDisplayText.VerifierNotified)
-                        } else {
-                            result
-                        },
-                        clearPreview = true,
-                        clearSelections = true,
-                        resetNavigation = true,
-                    )
-                }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Throwable) {
-                updatePresentationIfCurrent(request, WalletOperationState.DecliningPresentation) {
-                    it.withFailedOperation(
-                        WalletDisplayText.failure(WalletDisplayText.RejectFailed, error),
-                        WalletDemoTab.Present,
-                    ).copy(
-                        presentationReview = null,
-                        paymentReview = WalletDemoPaymentReview.NotRequired,
-                        claimReview = WalletDemoClaimReview.Legacy,
-                        requestDrafts = it.requestDrafts.copy(presentationRequestUrl = ""),
-                        selectedPresentationCredentialOptions = emptySet(),
-                        selectedPresentationDisclosureOptions = emptySet(),
-                        presentationCompleted = true,
-                        presentationNavigationResetKey = it.presentationNavigationResetKey + 1,
-                    )
-                }
-            }
-        }
-    }
+    fun rejectPresentation() = presentation.rejectPresentation()
 
     private fun cancelIssuance() {
-        val sessionId = issuanceSession?.id ?: return
-        issuanceSession = null
+        val sessionId = activeIssuance?.offer?.id ?: return
+        activeIssuance = null
         scope.launch(dispatcher) {
             runCatching { wallet.cancelIssuance(sessionId) }
         }
@@ -2036,21 +1717,11 @@ class WalletDemoController(
         announcedCredentialStatuses.clear()
         pendingCredentialStatusNotices.clear()
         receiveJob?.cancel()
-        paymentConsentJob?.cancel()
-        presentationJob?.cancel()
+        presentation.cancelWork()
         val previous = _state.value
         cancelIssuance()
         discardPresentationPreview(previous.activePresentationPreviewHandle())
     }
-
-    private fun WalletDemoUiState.activePresentationPreviewHandle(): WalletDemoPresentationPreviewHandle? =
-        presentationReview?.previewHandle()
-
-    private fun WalletDemoPresentationPreviewResult.previewHandle(): WalletDemoPresentationPreviewHandle =
-        when (this) {
-            is WalletDemoPresentationPreviewResult.Ready -> preview.previewHandle
-            is WalletDemoPresentationPreviewResult.Invalid -> error.previewHandle
-        }
 
     private inline fun getAndUpdateState(
         transform: (WalletDemoUiState) -> WalletDemoUiState,
@@ -2109,10 +1780,25 @@ class WalletDemoController(
         }
     }
 
-    fun chooseIdentity(choiceId: String) {
+    fun chooseIdentity(choiceId: String, provider: WalletDemoProviderDraft = WalletDemoProviderDraft()) {
         val setup = (_state.value.session as? WalletSessionState.IdentitySetup)?.setup as? WalletDemoIdentitySetup.Choose
-        val restoring = setup?.options?.find { it.id == choiceId }?.restoring == true
-        runIdentityChoice(if (restoring) "Restoring key…" else "Creating key…") { wallet.chooseIdentity(choiceId) }
+        val option = setup?.options?.find { it.id == choiceId } ?: return
+        runIdentityChoice(if (option.restoring) "Restoring key…" else "Creating key…") {
+            val providerSetup = _state.value.walletProviderSetup
+            if (providerSetup != null && providerSetup.confirmedChoice == null) {
+                val preferences = checkNotNull(walletProviderPreferences)
+                try {
+                    walletProviderMutex.withLock { preferences.choose(provider.choice, provider.bearerToken) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    throw WalletDemoKeyOperationException("Could not save the Wallet Provider settings. Check the provider and try again.")
+                }
+                _state.update { it.copy(walletProviderSetup = providerSetup.copy(confirmedChoice = provider.choice),
+                    walletProvider = preferences.providerFor(provider.choice)) }
+            }
+            wallet.chooseIdentity(choiceId)
+        }
     }
     fun cancelIdentity(identityId: String) = runIdentityChoice("Cancelling setup…") { wallet.cancelIdentity(identityId) }
     fun resumeSigningIdentity(identityId: String) = runIdentityChoice("Resuming setup…") { wallet.resumeSigningIdentity(identityId) }
@@ -2205,6 +1891,7 @@ class WalletDemoController(
                 _state.update {
                     if (it.auth != WalletAuthState.Unlocked || loadingGeneration.value != generation) return@update it
                     it.copy(
+                        walletProviderSetup = null,
                         session = WalletSessionState.Ready(
                             did = result.did,
                             keyId = result.keyId,
@@ -2285,6 +1972,7 @@ class WalletDemoController(
 
     @OptIn(DelicateCoroutinesApi::class)
     private fun refreshBiometricSigningAvailability(warningSequence: Long? = null) {
+        if (walletProviderPreferences != null && _state.value.auth is WalletAuthState.Setup) return
         val previous = biometricSigningAvailabilityJob
         // Cancel on the background dispatcher. Closing the previous call from the main
         // thread makes the Android HTTP engine throw NetworkOnMainThreadException.
@@ -2404,15 +2092,25 @@ class WalletDemoController(
         }
     }
 
-    private fun WalletDemoUiState.withFailedOperation(message: String, tab: WalletDemoTab): WalletDemoUiState =
-        withPublishedStatus().copy(operation = WalletOperationState.Failed(message = message, tab = tab))
-
-    private fun WalletDemoUiState.withPublishedStatus(): WalletDemoUiState =
-        copy(statusOccurrenceId = statusOccurrenceId + 1)
-
     companion object {
         const val PinLength = WalletAccessController.PinLength
         private val SuccessBannerAutoHide = 4.seconds
 
     }
 }
+
+internal fun WalletDemoUiState.activePresentationPreviewHandle(): WalletDemoPresentationPreviewHandle? =
+    presentationReview?.previewHandle()
+
+internal fun WalletDemoPresentationPreviewResult.previewHandle(): WalletDemoPresentationPreviewHandle =
+    when (this) {
+        is WalletDemoPresentationPreviewResult.Ready -> preview.previewHandle
+        is WalletDemoPresentationPreviewResult.Invalid -> error.previewHandle
+    }
+
+
+internal fun WalletDemoUiState.withFailedOperation(message: String, tab: WalletDemoTab): WalletDemoUiState =
+    withPublishedStatus().copy(operation = WalletOperationState.Failed(message = message, tab = tab))
+
+internal fun WalletDemoUiState.withPublishedStatus(): WalletDemoUiState =
+    copy(statusOccurrenceId = statusOccurrenceId + 1)

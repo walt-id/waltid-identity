@@ -18,13 +18,12 @@ import platform.Foundation.NSUserDomainMask
  * iOS SQLDelight driver factory for native SQLite wallet databases.
  */
 public actual class DriverFactory {
-    private var appGroupIdentifier: String? = null
-
     /** Uses the shared App Group container for the database and all SQLite sidecars. */
     public fun useAppGroup(identifier: String): DriverFactory = apply {
         require(identifier.isNotBlank()) { "App Group identifier must not be blank" }
         appGroupIdentifier = identifier
     }
+
     /**
      * Creates a SQLCipher-backed native driver for [databaseName].
      *
@@ -101,10 +100,19 @@ public actual class DriverFactory {
         }
     }
 
-    private fun ByteArray.toSqlCipherPassphrase(): String =
-        joinToString(separator = "") { byte ->
-            (byte.toInt() and 0xff).toString(16).padStart(2, '0')
+    /** Checks the original SQLiter location before provisioning a managed database key. */
+    public fun databaseExists(databaseName: String): Boolean =
+        NSFileManager.defaultManager.fileExistsAtPath(databasePath(databaseName))
+
+    private fun databasePath(databaseName: String): String {
+        require(databaseName.none { it == '/' || it == '\\' || it == '\u0000' })
+        val directory = appGroupContainerPath() ?: run {
+            val support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true)
+                .firstOrNull() as? String ?: error("Application Support is unavailable")
+            "$support/databases"
         }
+        return "$directory/$databaseName.db"
+    }
 
     /** Identifies the container used by the foreground wallet. */
     public fun existingLocation(): String = appGroupIdentifier ?: "sandbox"
@@ -113,23 +121,27 @@ public actual class DriverFactory {
     public fun openExistingEncryptedDriver(
         databaseName: String, location: String, encryptionKey: DatabaseEncryptionKey, walletId: String,
     ): SqlDriver? {
-        require(databaseName.none { it == '/' || it == '\\' || it == '\u0000' })
         if (location != existingLocation()) return null
-        val directory = sharedDatabasePath(walletId) ?: run {
-            // Match SQLiter's default path without its create-directory side effect.
-            val support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true)
-                .firstOrNull() as? String ?: return null
-            "$support/databases"
-        }
-        return ExistingSqlCipherDriver.open("$directory/$databaseName.db", encryptionKey.material.toSqlCipherPassphrase())
+        return ExistingSqlCipherDriver.open(databasePath(databaseName), encryptionKey.material.toSqlCipherPassphrase())
     }
 
     /**
      * Deletes the native database file and SQLite sidecar files for [databaseName].
      */
     public actual fun deleteDatabase(databaseName: String) {
+        val path = databasePath(databaseName)
         DatabaseFileContext.deleteDatabase("$databaseName.db", appGroupContainerPath())
+        check(listOf("", "-wal", "-shm", "-journal").none { NSFileManager.defaultManager.fileExistsAtPath(path + it) }) {
+            "Wallet database erasure could not be completed"
+        }
     }
+
+    private var appGroupIdentifier: String? = null
+
+    private fun ByteArray.toSqlCipherPassphrase(): String =
+        joinToString(separator = "") { byte ->
+            (byte.toInt() and 0xff).toString(16).padStart(2, '0')
+        }
 
     private fun sharedDatabasePath(walletId: String): String? = runCatching { appGroupContainerPath() }
         .getOrElse { cause -> throw WalletPersistenceException.EncryptionConfigurationFailed(walletId, cause) }

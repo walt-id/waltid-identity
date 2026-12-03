@@ -2,6 +2,7 @@ package id.walt.wallet2.data
 
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto.keys.Key
+import id.walt.wallet2.issuance.CredentialReceiptTrust
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.keys.EncodedKey
 import id.walt.crypto2.keys.Key as Crypto2Key
@@ -163,6 +164,20 @@ data class Wallet(
             .also { issuanceSessionService = it }
     }
 
+    /** Optional policy applied to credential receipt and platform registration. */
+    var receiptTrust: CredentialReceiptTrust? = null
+        private set
+
+    /** Configures the receipt policy on a newly constructed wallet. */
+    fun attachReceiptTrust(policy: CredentialReceiptTrust?): Wallet = apply { receiptTrust = policy }
+
+    private var validateIssuanceSave: (suspend (String, StoredCredential) -> Unit)? = null
+
+    /** Adds a destination-owned receipt check for correlated issuance sessions before saving. */
+    fun attachIssuanceSaveValidation(validator: suspend (String, StoredCredential) -> Unit): Wallet = apply {
+        validateIssuanceSave = validator
+    }
+
     /** Attach a runtime wallet-provider service without persisting it in the wallet model. */
     fun attachKeyAttestationProvider(provider: KeyAttestationProvider): Wallet = apply {
         keyAttestationSource = KeyAttestationSource.Fixed(provider)
@@ -300,6 +315,8 @@ data class Wallet(
     suspend fun addCredential(entry: StoredCredential) {
         val store = credentialStores.firstOrNull()
             ?: error("Wallet '$id' has no credential stores configured")
+        val session = entry.metadata?.get("walt.id:issuance-session") as? kotlinx.serialization.json.JsonPrimitive
+        if (session != null) validateIssuanceSave?.invoke(session.content, entry)
         store.addCredential(entry)
         notifyCredentialStatusInventoryChanged()
     }

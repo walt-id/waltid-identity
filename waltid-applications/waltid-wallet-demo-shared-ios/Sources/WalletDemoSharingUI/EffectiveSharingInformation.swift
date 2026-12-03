@@ -60,7 +60,7 @@ struct EffectiveClaimContribution: Equatable, Identifiable {
 public struct EffectivePresentationReview: Equatable {
     let contributions: [EffectiveClaimContribution]
 
-    public init(prepared: PreparedPresentationReview, model: SharingReviewModel,
+    public init(prepared: ReviewedPresentationClaims, model: SharingReviewModel,
                 selection: SharingSelection,
                 preferredLocales: [String] = Locale.preferredLanguages) throws {
         guard prepared.credentials.count == selection.credentials.count,
@@ -79,13 +79,14 @@ public struct EffectivePresentationReview: Equatable {
         func path(_ raw: String, _ format: String) -> [ClaimPathExpression.Segment] {
             ClaimPathExpression.sdkDisclosure(raw, format: format).segments
         }
+        func disclosureLabel(_ disclosure: PresentationDisclosure?) -> String? {
+            disclosure?.name?.presentableValue.map(CredentialDisplayVocabulary.humanizedLabel)
+        }
         func label(_ raw: String, option: PresentationCredentialOption) -> String {
             let expression = ClaimPathExpression(segments: path(raw, option.format))
             let metadata = metadataByOption[option.selection, default: []]
             return bestClaimMetadata(metadata, expression: expression, format: option.format)?.element.name
-                ?? option.disclosures.first { $0.path == raw }?.name
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .flatMap { $0.isEmpty ? nil : CredentialDisplayVocabulary.humanizedLabel($0) }
+                ?? disclosureLabel(option.disclosures.first { $0.path == raw })
                 ?? expression.leafKey.map(CredentialDisplayVocabulary.humanizedLabel) ?? "Selected information"
         }
         var rendered: [EffectiveClaimContribution] = []
@@ -106,7 +107,8 @@ public struct EffectivePresentationReview: Equatable {
             func makeNode(_ value: CredentialDisplayJSONValue, received: [ClaimPathExpression.Segment], fallback: String) throws -> EffectiveClaimNode {
                 guard let location = locations[received] else { throw invalidReview("Effective value has no source identity") }
                 let source = try concreteReviewPath(location.sourcePathJSON)
-                let exact = requested.filter { reviewPathMatches(path($0.path, option.format), source) }
+                let matching = option.disclosures.filter { reviewPathMatches(path($0.path, option.format), source) }
+                let exact = matching.filter(\.requested)
                 let own = exact.first { location.sharedBy.contains($0.path) }
                 let covered = location.sharedBy.contains { cause in
                     let parent = path(cause, option.format)
@@ -119,7 +121,8 @@ public struct EffectivePresentationReview: Equatable {
                 else if let own, location.sharedBy.allSatisfy({ $0 == own.path }) { reason = "Included" }
                 else if !location.sharedBy.isEmpty { reason = "Shared with " + Array(Set(location.sharedBy.map { label($0, option: option) })).sorted().joined(separator: ", ") }
                 else { reason = "Also shared with selected information" }
-                var node = try reviewNode(value, path: source, fallback: fallback, metadata: metadata,
+                let fallbackLabel = disclosureLabel(own ?? matching.first) ?? fallback
+                var node = try reviewNode(value, path: source, fallback: fallbackLabel, metadata: metadata,
                                           format: option.format, isBinary: location.isBinary, preserveArrays: option.format == "mso_mdoc")
                 node.contextOnly = false
                 node.alwaysShared = location.alwaysCarried

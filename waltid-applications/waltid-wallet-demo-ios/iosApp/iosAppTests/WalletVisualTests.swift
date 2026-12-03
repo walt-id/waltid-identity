@@ -60,8 +60,8 @@ final class WalletVisualTests: XCTestCase {
         let checkedAt = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-20T12:00:37Z"))
         let notice = PendingCredentialStatusNotice(credentialID: credential.id, version: "revoked-v1",
             kind: .revoked, checkedAt: checkedAt, historical: false)
-        let other = Credential(id: "queued-credential", format: "jwt_vc_json", issuer: credential.issuer,
-            subject: nil, label: "Access card", addedAt: nil, credentialDataJSON: #"{"given_name":"Ada"}"#)
+        let other = Credential(id: "queued-credential", format: "jwt_vc_json",
+            credentialDataJSON: #"{"given_name":"Ada"}"#, issuer: credential.issuer, label: "Access card")
         let queued = PendingCredentialStatusNotice(credentialID: other.id, version: "suspended-v1",
             kind: .suspended, checkedAt: checkedAt.addingTimeInterval(23), historical: false)
         let model = makeModel()
@@ -274,7 +274,7 @@ final class WalletVisualTests: XCTestCase {
         try capture(NavigationView {
             List {
                 SigningKeySetupContent(options: plain, selected: selected, step: .summary,
-                    requestedApproval: requested, onSelect: { _ in }, onEdit: { _ in })
+                    requestedApproval: requested, onSelect: { _ in }, onEdit: { _ in }, onImport: {})
                 BiometricRecoverySection(availability: .unavailable, kind: .faceID, showSettingsAction: false)
             }.navigationTitle("Set up your wallet").navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .bottom) {
@@ -290,7 +290,7 @@ final class WalletVisualTests: XCTestCase {
         let options = try WalletVisualFixtures().keySetupOptions()
         let selected = try XCTUnwrap(options.first)
         try capture(NavigationView {
-            List { SigningKeySetupContent(options: options, selected: selected, step: step, onSelect: { _ in }, onEdit: { _ in }) }
+            List { SigningKeySetupContent(options: options, selected: selected, step: step, onSelect: { _ in }, onEdit: { _ in }, onImport: {}) }
                 .navigationTitle(step == .summary ? "Set up your wallet" : step.title).navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .bottom) {
                     WalletFooter {
@@ -437,6 +437,13 @@ final class WalletVisualTests: XCTestCase {
             id: empty ? "wallet.home.empty" : "wallet.home.credential")
     }
 
+    func testSettingsMigration() throws {
+        try capture(NavigationView {
+            Form { Section { WalletMigrationMenu(onboarding: false, onExport: {}, onImport: {}) } }
+                .navigationTitle("Import and export").navigationBarTitleDisplayMode(.inline)
+        }.navigationViewStyle(.stack), id: "settings.migration.default")
+    }
+
     func testSettingsRoot() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: IdentityDocumentSharedConfiguration.appGroupIdentifier))
         let keys = [DemoSharingSettings.showDcApiPresentationPreviewKey, DemoSharingSettings.proximityTransportProfileKey,
@@ -548,7 +555,7 @@ final class WalletVisualTests: XCTestCase {
         XCTAssertEqual(definitions.filter { $0.mandatory != true }.map(\.name), ["Contact email"])
         try capture(ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                OfferedCredentialDetails(credential: credential, issuerName: offer.issuer.name!, issuerIdentifier: offer.issuer.identifier)
+                OfferedCredentialDetails(credential: credential, issuerName: offer.issuer.display.name!, issuerIdentifier: offer.issuer.identifier)
             }.padding(20)
         }, id: "batch.offer.definitions")
     }

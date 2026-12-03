@@ -63,6 +63,7 @@ class WalletVisualAndroidTest {
 
     @Test fun walletOpening() = scenario { walletOpening() }
     @Test fun walletOpeningFailure() = scenario { walletOpening(failure = true) }
+    @Test fun walletProviderSetup() = scenario { walletProviderSetup() }
     @Test fun pinStorageUnavailable() = scenario { pinStorageUnavailable() }
     @Test fun resetConfirmation() = scenario(sheetHost = true) { settingsRoot("reset_confirmation") }
 
@@ -78,6 +79,7 @@ class WalletVisualAndroidTest {
     @Test fun readerTrustImport() = scenario(sheetHost = true) { readerTrustImport() }
     @Test fun settingsDcApiEnabled() = scenario { settingsRoot("dc_api") }
     @Test fun settingsDcApiDisabled() = scenario { settingsRoot("dc_api", reviewEnabled = false) }
+    @Test fun settingsMigration() = scenario { settingsRoot("migration") }
     @Test fun settingsNearby() = scenario { settingsRoot("nearby") }
     @Test fun settingsConnection() = scenario { settingsRoot("connection") }
     @Test fun settingsTechnical() = scenario { settingsRoot("technical") }

@@ -1,13 +1,14 @@
 package id.waltid.openid4vci.wallet.offer
 
 import id.walt.openid4vci.offers.CredentialOffer
+import id.waltid.openid4vci.wallet.DiscoveryFailure
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.*
 import io.ktor.client.call.*
+import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
-import kotlinx.serialization.json.Json
 
 private val log = KotlinLogging.logger {}
 
@@ -21,11 +22,6 @@ class CredentialOfferResolver(
     private val httpClient: HttpClient,
 ) {
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        prettyPrint = false
-    }
-
     /**
      * Resolves a credential offer URI to a CredentialOffer object
      * 
@@ -38,59 +34,26 @@ class CredentialOfferResolver(
         require(credentialOfferUri.isNotBlank()) { "Credential offer URI cannot be blank" }
 
         log.info { "Resolving credential offer from URI" }
-        log.trace { "Credential offer URI: $credentialOfferUri" }
-
-        // Validate URI format
         val url = try {
             Url(credentialOfferUri)
         } catch (e: Exception) {
-            log.error(e) { "Invalid credential offer URI format: $credentialOfferUri" }
-            throw IllegalArgumentException("Invalid credential offer URI: $credentialOfferUri", e)
+            throw IllegalArgumentException("Invalid credential offer URI", e)
         }
 
-        log.trace { "Validated URI format, preparing HTTP request" }
-
-        // Fetch the credential offer
         val response: HttpResponse = try {
-            log.debug { "Fetching credential offer from: ${url.host}" }
-            httpClient.get(url)
+            httpClient.get(url) { expectSuccess = false }
         } catch (e: Exception) {
-            log.error(e) { "Network error while fetching credential offer from: ${url.host}" }
-            throw Exception("Failed to fetch credential offer from URI: $credentialOfferUri", e)
+            throw DiscoveryFailure.request(e).exception("Failed to fetch credential offer from URI")
         }
-
-        // Check response status
         if (!response.status.isSuccess()) {
-            val errorBody = response.bodyAsText()
-            log.error {
-                "Credential offer fetch failed - Status: ${response.status.value} ${response.status.description}, " +
-                "Response body: ${errorBody.take(200)}${if (errorBody.length > 200) "..." else ""}"
-            }
-            throw Exception("Failed to fetch credential offer. Status: ${response.status}")
+            throw DiscoveryFailure.Http(response).exception("Failed to fetch credential offer. HTTP ${response.status.value}")
         }
 
-        log.trace { "Received successful response (${response.status.value}), parsing credential offer" }
-
-        // Parse the response
-        val credentialOffer = try {
+        return try {
             response.body<CredentialOffer>()
         } catch (e: Exception) {
-            val responseBody = response.bodyAsText()
-            log.error(e) {
-                "Failed to parse credential offer response - " +
-                "Body preview: ${responseBody.take(200)}${if (responseBody.length > 200) "..." else ""}"
-            }
-            throw Exception("Failed to parse credential offer response", e)
+            throw DiscoveryFailure.content(e).exception("Failed to read credential offer response")
         }
-
-        log.info {
-            "Successfully resolved credential offer - " +
-            "Issuer: ${credentialOffer.credentialIssuer}, " +
-            "Credentials: ${credentialOffer.credentialConfigurationIds.size}"
-        }
-        log.trace { "Credential configuration IDs: ${credentialOffer.credentialConfigurationIds.joinToString()}" }
-        
-        return credentialOffer
     }
 
     /**
@@ -109,7 +72,7 @@ class CredentialOfferResolver(
         
         return when {
             credentialOffer != null && credentialOfferUri == null -> {
-                log.info { "Using inline credential offer - Issuer: ${credentialOffer.credentialIssuer}" }
+                log.info { "Using inline credential offer" }
                 log.trace { "Inline offer credentials: ${credentialOffer.credentialConfigurationIds.size}" }
                 credentialOffer
             }

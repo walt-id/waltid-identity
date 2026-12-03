@@ -116,6 +116,13 @@
       "title": "Settings"
     },
     {
+      "id": "settings.migration.default",
+      "requirements": ["Export and import actions in the dedicated wallet settings destination"],
+      "composeTest": "settingsMigration",
+      "swiftTest": "testSettingsMigration",
+      "title": "Import and export"
+    },
+    {
       "id": "credential.details.identity",
       "requirements": [
         "Credential identity and nested claims"
@@ -211,6 +218,33 @@
       "swiftTest": "testNearbyReady",
       "title": "Nearby sharing \u2014 hold near reader",
       "note": "Synthetic engagement with the decorative animation paused (Compose reduced motion; native inactive scene); no radio session or system NFC prompt."
+    },
+    {
+      "id": "onboarding.wallet_provider.summary",
+      "composeTest": "walletProviderSetup",
+      "requirements": [
+        "Wallet Provider is the fourth setting after PIN setup and defaults to No Wallet Provider"
+      ],
+      "title": "Onboarding — wallet setup summary"
+    },
+    {
+      "id": "onboarding.wallet_provider",
+      "composeTest": "walletProviderSetup",
+      "requirements": [
+        "Explicit opt-out and the configured provider display name",
+        "Provider origin, optional session input, and Add a Wallet Provider",
+        "Done returns to the wallet setup summary"
+      ],
+      "title": "Onboarding — choose a Wallet Provider"
+    },
+    {
+      "id": "onboarding.wallet_provider.custom",
+      "composeTest": "walletProviderSetup",
+      "requirements": [
+        "Display name, API origin, and service path",
+        "Separate optional session input"
+      ],
+      "title": "Onboarding — add a Wallet Provider"
     },
     {
       "id": "onboarding.pin.setup",
@@ -442,10 +476,11 @@
     },
     {
       "id": "onboarding.key.summary",
+      "title": "Onboarding — signing key setup",
       "composeTest": "keySummary",
       "swiftTest": "testKeySummary",
       "requirements": [
-        "Key identity summary and available choices"
+        "Signing-key choices followed by a separate Import wallet data row"
       ],
       "note": "SDK-shaped synthetic options; summary-first setup and focused customization. Real key creation and compatibility have separate behavior tests."
     },
@@ -1186,6 +1221,7 @@
     },
     {
       "id": "onboarding.key.approval_unavailable",
+      "title": "Onboarding — signing approval unavailable",
       "requirements": [
         "Unavailable signing approval feedback"
       ],
@@ -1515,12 +1551,16 @@
     "payment.recurring.details",
     "components.dates",
     "wallet.home.credential",
+    "onboarding.wallet_provider.summary",
+    "onboarding.wallet_provider",
+    "onboarding.wallet_provider.custom",
     "onboarding.pin.setup",
     "wallet.scan.empty",
     "batch.offer.two_targets_three_copies",
     "sharing.information.selected",
     "credential.details.identity",
     "nearby.ready.qr",
+    "onboarding.key.summary",
     "settings.root.default"
   ],
   "galleryVariants": [

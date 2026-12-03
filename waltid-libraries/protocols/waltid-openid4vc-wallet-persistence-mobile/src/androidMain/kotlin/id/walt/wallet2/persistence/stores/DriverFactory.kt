@@ -10,7 +10,8 @@ import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
 import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import net.zetetic.database.DatabaseErrorHandler
 import net.zetetic.database.sqlcipher.SQLiteDatabase
-import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import net.zetetic.database.sqlcipher.SQLiteOpenHelper
+import androidx.sqlite.db.SupportSQLiteOpenHelper
 import java.io.File
 
 /**
@@ -38,7 +39,19 @@ public actual class DriverFactory(private val context: Context) {
                 schema = WalletPersistenceDatabase.Schema,
                 context = context,
                 name = "$databaseName.db",
-                factory = SupportOpenHelperFactory(encryptionKey.material),
+                factory = SupportSQLiteOpenHelper.Factory { configuration ->
+                    val callback = configuration.callback
+                    // Keep the established name, schema callbacks and journal mode. SQLCipher's default
+                    // corruption handler can unlink the original file before a caller can recover it.
+                    object : SQLiteOpenHelper(configuration.context, configuration.name, encryptionKey.material,
+                        null, callback.version, 0, DatabaseErrorHandler { _, cause -> throw cause }, null, false) {
+                        override fun onCreate(db: SQLiteDatabase) = callback.onCreate(db)
+                        override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = callback.onUpgrade(db, old, new)
+                        override fun onDowngrade(db: SQLiteDatabase, old: Int, new: Int) = callback.onDowngrade(db, old, new)
+                        override fun onConfigure(db: SQLiteDatabase) = callback.onConfigure(db)
+                        override fun onOpen(db: SQLiteDatabase) = callback.onOpen(db)
+                    }
+                },
                 useNoBackupDirectory = isDeviceLocal,
             )
         }.getOrElse { cause ->
@@ -61,6 +74,9 @@ public actual class DriverFactory(private val context: Context) {
             throw WalletPersistenceException.DatabaseUnlockFailed(walletId, cause)
         }
     }
+
+    /** True if either supported location already contains this wallet's file. */
+    public fun databaseExists(databaseName: String): Boolean = maintenanceLocations(databaseName).values.any(File::exists)
 
     /** Storage location of the already opened managed wallet. Ambiguous installations cannot enroll. */
     public fun existingLocation(databaseName: String): String? =
@@ -92,14 +108,6 @@ public actual class DriverFactory(private val context: Context) {
         }
     }
 
-    private fun maintenanceLocations(databaseName: String): Map<String, File> {
-        require(databaseName.none { it == '/' || it == '\\' || it == '\u0000' })
-        return mapOf(
-            "database" to context.dataDir.resolve("databases/$databaseName.db"),
-            "no-backup" to context.dataDir.resolve("no_backup/$databaseName.db"),
-        )
-    }
-
     /**
      * Deletes the Android database file and SQLite sidecar files for [databaseName].
      */
@@ -110,14 +118,19 @@ public actual class DriverFactory(private val context: Context) {
         deleteDatabaseFiles(File(context.noBackupFilesDir, fileName))
     }
 
-    private fun deleteDatabaseFiles(databaseFile: File): Boolean {
-        var deleted = databaseFile.delete()
-        deleted = File("${databaseFile.absolutePath}-journal").delete() || deleted
-        deleted = File("${databaseFile.absolutePath}-shm").delete() || deleted
-        deleted = File("${databaseFile.absolutePath}-wal").delete() || deleted
-        databaseFile.parentFile
-            ?.listFiles { file -> file.name.startsWith("${databaseFile.name}-mj") }
-            ?.forEach { file -> deleted = file.delete() || deleted }
-        return deleted
+    private fun maintenanceLocations(databaseName: String): Map<String, File> {
+        require(databaseName.none { it == '/' || it == '\\' || it == '\u0000' })
+        return mapOf(
+            "database" to context.dataDir.resolve("databases/$databaseName.db"),
+            "no-backup" to context.dataDir.resolve("no_backup/$databaseName.db"),
+        )
+    }
+
+    private fun deleteDatabaseFiles(databaseFile: File) {
+        val sidecars = listOf("", "-journal", "-shm", "-wal").map { File(databaseFile.path + it) }
+        val journals = databaseFile.parentFile?.listFiles { file -> file.name.startsWith("${databaseFile.name}-mj") }.orEmpty()
+        for (file in sidecars + journals) {
+            check(!file.exists() || file.delete()) { "Wallet database erasure could not be completed" }
+        }
     }
 }

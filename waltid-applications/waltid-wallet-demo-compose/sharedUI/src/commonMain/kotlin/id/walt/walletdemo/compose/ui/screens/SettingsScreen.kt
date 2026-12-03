@@ -38,7 +38,9 @@ internal enum class SettingsDestination(val title: StringResource) {
     Main(Res.string.settings_title),
     CredentialStatus(Res.string.credential_status_title),
     WalletAccess(Res.string.settings_wallet_access),
+    WalletProvider(Res.string.wallet_provider_settings),
     SigningKey(Res.string.settings_signing_key),
+    ImportExport(Res.string.migration_title),
     Technical(Res.string.settings_technical),
     Nearby(Res.string.settings_nearby),
     Connection(Res.string.settings_connection),
@@ -74,7 +76,9 @@ internal fun SettingsScreen(
     closeEnabled: Boolean = true,
     showHeader: Boolean = true,
     onDismissStatusMessage: ((String) -> Unit)? = null,
+    walletProviderContent: (@Composable () -> Unit)? = null,
 ) {
+    val migration = id.walt.walletdemo.compose.ui.LocalWalletMigration.current
     val currentState by rememberUpdatedState(state)
     val currentReaderPolicy by rememberUpdatedState(readerTrustPolicySummary)
     val currentClose by rememberUpdatedState(onClose)
@@ -162,6 +166,20 @@ internal fun SettingsScreen(
                                                 icon = { SettingsSymbol(Res.drawable.settings_key) })
                                             SettingsDivider()
                                         }
+                                        if (migration != null) {
+                                            WalletNavigationRow(stringResource(Res.string.migration_title), { open(SettingsDestination.ImportExport) },
+                                                Modifier.testTag("wallet.settingsMigration"), summary = stringResource(Res.string.migration_summary),
+                                                icon = { SettingsSymbol(Res.drawable.settings_import) })
+                                            SettingsDivider()
+                                        }
+                                        currentState.walletProvider?.let { provider ->
+                                            if (walletProviderContent != null) {
+                                                WalletNavigationRow(stringResource(Res.string.wallet_provider_settings),
+                                                    { open(SettingsDestination.WalletProvider) }, Modifier.testTag("wallet.settings.provider"),
+                                                    summary = provider.displayName, icon = { SettingsSymbol(Res.drawable.settings_connection) })
+                                                SettingsDivider()
+                                            }
+                                        }
                                         WalletNavigationRow(stringResource(Res.string.credential_status_title),
                                             { open(SettingsDestination.CredentialStatus) }, Modifier.testTag("settings-credential-status"),
                                             summary = stringResource(Res.string.credential_status_settings_summary),
@@ -208,6 +226,8 @@ internal fun SettingsScreen(
                                     }
                                 }
                                 SettingsDestination.WalletAccess -> walletAccessContent?.invoke()
+                                SettingsDestination.ImportExport -> migration?.invoke(false, onBack)
+                                SettingsDestination.WalletProvider -> walletProviderContent?.invoke()
                                 SettingsDestination.SigningKey -> {
                                     when (val details = currentState.identityDetails) {
                                         WalletDemoIdentityDetailsState.Loading -> CircularProgressIndicator()

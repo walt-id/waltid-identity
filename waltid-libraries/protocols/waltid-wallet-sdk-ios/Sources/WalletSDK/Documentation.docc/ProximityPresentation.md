@@ -5,45 +5,7 @@ authoritative ISO/IEC 18013-5 session.
 
 ## Overview
 
-Proximity presentation is separate from the OpenID4VP URL flow. Query
-``Wallet/proximityPresentationCapabilities(configuration:)`` without creating
-session material, then start one single-use
-``ProximitySession``:
-
-<!-- doc-snippet:start swift-proximity-session -->
-```swift
-let configuration = ProximityConfiguration()
-let capabilities = try await wallet.proximityPresentationCapabilities(
-    configuration: configuration
-)
-showUnavailableMethods(capabilities)
-let session = try await wallet.startProximityPresentation(
-    configuration: configuration
-)
-
-for await state in session.states {
-    switch state {
-    case .checkingPrerequisites(let current):
-        showUnavailableMethods(current)
-    case .engagementReady(let engagements):
-        showEngagements(engagements)
-    case .reviewRequired(let review, _):
-        showReview(review)
-    case .preparationRequired(let plan, let reason):
-        showPreparationReview(plan, reason: reason)
-    case .completed(let exchanges, _, _):
-        showCompletion(exchanges: exchanges)
-    case .noData(let exchange, let request):
-        showNoData(exchange: exchange, request: request)
-    case .failed(let error):
-        showFailure(error)
-    default:
-        showProgress(state)
-    }
-}
-await session.close()
-```
-<!-- doc-snippet:end swift-proximity-session -->
+For the shared workflow, including the state observer and holder decisions, see [Integrate a nearby session in Kotlin or Swift](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#integrate-the-session). Use ``Wallet/proximityPresentationCapabilities(configuration:)`` to check availability before opening a ``ProximitySession``.
 
 The default configuration selects QR engagement and Bluetooth Low Energy
 retrieval. Capabilities keep implementation, profile permission, runtime
@@ -65,7 +27,7 @@ ephemeral keys and derived service names, and the winning key stays paired with
 its exact engagement and handover:
 
 ```swift
-let nfcConfiguration = ProximityConfiguration(
+let nfcConfiguration = try ProximityConfiguration(
     session: .nfc(.init(
         handover: .negotiatedHandover,
         retrieval: .init(nfc: .init()),
@@ -179,21 +141,7 @@ holder's deliberate approval action. Honour `requiredElements`, including a
 requested mDL portrait. A `.prepared(sharing)` result is used only in a new session
 with `configuration.withApproval(.prepared(sharing))`.
 
-An approval handler can return the new session (or no session after rejection):
-
-<!-- doc-snippet:start swift-proximity-preparation -->
-```swift
-switch try plan.approve(submission) {
-case .prepared(let sharing):
-    return try await wallet.startProximityPresentation(
-        configuration: configuration.withApproval(.prepared(sharing))
-    )
-case .rejected(let error):
-    showFailure(error)
-    return nil
-}
-```
-<!-- doc-snippet:end swift-proximity-preparation -->
+[Start a new session after approval](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#prepare-a-share-before-reconnecting).
 
 Plans expire after ten minutes. Prepared approvals are opaque, wallet-bound,
 one-use objects with a 60-second monotonic deadline; they are never persisted.
@@ -226,7 +174,7 @@ requires a trusted reader:
 
 ```swift
 let readerTrust = ProximityConfiguredReaderTrustEvaluator(
-    configuration: ProximityReaderTrustConfiguration(
+    configuration: try ProximityReaderTrustConfiguration(
         trustAnchors: [
             ProximityReaderTrustAnchor(
                 certificateDER: readerCA,

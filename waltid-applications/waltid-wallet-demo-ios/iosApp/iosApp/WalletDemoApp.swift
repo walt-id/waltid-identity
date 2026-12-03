@@ -71,19 +71,21 @@ private struct WalletForegroundRoot: View {
             let imageCredential = Self.mockImageCredential(environment: env)
             let statusSnapshot = MockWalletClient.uiTestCredentialStatusSnapshot(env["E2E_MOCK_STATUS_JSON"])
             var seededCredentials = env["E2E_MOCK_STATUS_NOTIFICATION"] == "1" ? [
-                Credential(id: "cred-1", format: "jwt_vc_json", issuer: "Example Issuer",
-                    subject: nil, label: "Travel credential", addedAt: nil, credentialDataJSON: #"{"given_name":"Ada"}"#)
+                Credential(id: "cred-1", format: "jwt_vc_json",
+                    credentialDataJSON: #"{"given_name":"Ada"}"#, issuer: "Example Issuer", label: "Travel credential")
             ] : []
             if env["E2E_MOCK_STATUS_NOTIFICATION"] == "1", env["E2E_MOCK_STATUS_QUEUE"] == "1" {
-                seededCredentials.append(Credential(id: "photo-id-1", format: "jwt_vc_json", issuer: "Example Issuer",
-                    subject: nil, label: "Access credential", addedAt: nil, credentialDataJSON: #"{"given_name":"Ada"}"#))
+                seededCredentials.append(Credential(id: "photo-id-1", format: "jwt_vc_json",
+                    credentialDataJSON: #"{"given_name":"Ada"}"#, issuer: "Example Issuer", label: "Access credential"))
             }
             let registrationUpdate: (@Sendable () async throws -> Void)? = {}
+            let revokeWalletUnitAfterIssuance = env["E2E_MOCK_REVOKE_WALLET_UNIT_AFTER_ISSUANCE"] == "1"
             #else
             let imageCredential: (dataJSON: String, portraitValueJSON: String)? = nil
             let statusSnapshot: CredentialStatusSnapshot? = nil
             let seededCredentials: [Credential] = []
             let registrationUpdate: (@Sendable () async throws -> Void)? = nil
+            let revokeWalletUnitAfterIssuance = false
             #endif
             return WalletViewModel(
                 walletID: walletID,
@@ -96,6 +98,7 @@ private struct WalletForegroundRoot: View {
                     duplicatePresentationOptions: env["E2E_MOCK_DUPLICATE_PRESENTATION_OPTIONS"] == "1",
                     emptyPresentationOptions: env["E2E_MOCK_NO_MATCHES"] == "1",
                     transactionCodeRequired: env["E2E_MOCK_TX_CODE_REQUIRED"] == "1",
+                    revokeWalletUnitAfterIssuance: revokeWalletUnitAfterIssuance,
                     paymentConsent: {
                         #if DEBUG
                         return try await MockWalletClient.uiTestPaymentConsent(env["E2E_MOCK_PAYMENT"])
