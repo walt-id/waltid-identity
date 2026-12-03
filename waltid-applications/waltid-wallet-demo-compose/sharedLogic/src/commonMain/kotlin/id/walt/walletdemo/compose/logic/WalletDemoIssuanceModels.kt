@@ -77,18 +77,51 @@ sealed interface WalletDemoIssuanceOutcome {
         val storedCredentialIds: List<String> = emptyList(),
         val deferredCredentials: List<WalletDemoDeferredCredential> = emptyList(),
         val offerConsumed: Boolean = false,
+        val signingApprovalRequired: Boolean = false,
+        val remainingSigningTargets: List<String> = emptyList(),
         val failedTargetCount: Int = 0,
         val notAttemptedTargetCount: Int = 0,
         val kind: WalletDemoIssuanceFailureKind = WalletDemoIssuanceFailureKind.General,
     ) : WalletDemoIssuanceOutcome
 }
 
+/** A failed read before approval can leave the existing review in place without new target details. */
+fun WalletDemoIssuanceOutcome.Failed.signingReviewAfter(
+    previous: WalletDemoIssuanceOutcome.Failed?,
+    latest: List<WalletDemoDeferredCredential>?,
+): WalletDemoIssuanceOutcome.Failed? = when {
+    !signingApprovalRequired -> null
+    remainingSigningTargets.isNotEmpty() -> this
+    else -> previous?.withPendingDeliveries(latest)?.copy(message = message)
+}
+
+fun WalletDemoIssuanceOutcome.signingDeclineError(): String? = when (this) {
+    WalletDemoIssuanceOutcome.Cancelled -> null
+    is WalletDemoIssuanceOutcome.Failed -> message
+    else -> "Could not decline signing."
+}
+
 fun WalletDemoIssuanceOutcome.Failed.problem() =
     WalletDemoIssuanceProblem(message, kind, failedTargetCount, notAttemptedTargetCount)
 
-fun WalletDemoIssuanceOutcome.withContinuations(latest: List<WalletDemoDeferredCredential>, resumingId: String? = null): WalletDemoIssuanceOutcome {
-    val byId = latest.associateBy { it.id }
-    fun updated(items: List<WalletDemoDeferredCredential>) = items.map { item ->
+internal fun WalletDemoIssuanceOutcome.Failed?.collectedDeliveryIds(latest: List<WalletDemoDeferredCredential>?): Set<String> =
+    if (this == null || latest == null) emptySet() else deferredCredentials.map { it.id }.toSet() - latest.map { it.id }.toSet()
+
+internal fun WalletDemoIssuanceOutcome.Failed.withPendingDeliveries(
+    latest: List<WalletDemoDeferredCredential>?,
+): WalletDemoIssuanceOutcome.Failed {
+    val collected = collectedDeliveryIds(latest)
+    return if (collected.isEmpty()) this else copy(deferredCredentials = deferredCredentials.filterNot { it.id in collected })
+}
+
+fun WalletDemoIssuanceOutcome.withContinuations(
+    latest: List<WalletDemoDeferredCredential>?,
+    resumingId: String? = null,
+    signingReview: WalletDemoIssuanceOutcome.Failed? = null,
+): WalletDemoIssuanceOutcome {
+    val byId = latest.orEmpty().associateBy { it.id }
+    val collected = signingReview.collectedDeliveryIds(latest)
+    fun updated(items: List<WalletDemoDeferredCredential>) = items.filterNot { it.id in collected }.map { item ->
         val retained = byId[item.id]
         val uncertain = if (item.id == resumingId) when ((this as? WalletDemoIssuanceOutcome.Failed)?.kind) {
             WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain -> WalletDemoContinuationStatus.RemoteOutcomeUncertain
@@ -100,8 +133,16 @@ fun WalletDemoIssuanceOutcome.withContinuations(latest: List<WalletDemoDeferredC
             displayMetadataJson = retained?.displayMetadataJson ?: item.displayMetadataJson)
     }
     return when (this) {
-        is WalletDemoIssuanceOutcome.Deferred -> copy(credentials = updated(credentials))
-        is WalletDemoIssuanceOutcome.Failed -> copy(deferredCredentials = updated(deferredCredentials))
+        is WalletDemoIssuanceOutcome.Deferred -> {
+            val pending = updated(credentials)
+            if (credentials.isNotEmpty() && pending.isEmpty() && storedCredentialIds.isNotEmpty()) WalletDemoIssuanceOutcome.Stored(storedCredentialIds)
+            else copy(credentials = pending)
+        }
+        is WalletDemoIssuanceOutcome.Failed -> {
+            val prior = signingReview.takeIf { offerConsumed }
+            copy(storedCredentialIds = (prior?.storedCredentialIds.orEmpty() + storedCredentialIds).distinct(),
+                deferredCredentials = updated((prior?.deferredCredentials.orEmpty() + deferredCredentials).associateBy { it.id }.values.toList()))
+        }
         else -> this
     }
 }

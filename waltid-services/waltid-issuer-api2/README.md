@@ -76,6 +76,11 @@ Configuration files live in `config/`:
 | `persistence.conf` | In-memory or Redis-backed repository configuration |
 | `authentication-service.conf` | External OAuth login for credential subjects in authorization code flows |
 
+The bundled `isoMdl` profile supplies `age_in_years = 38` for UTC validity start dates from
+August 25, 2026 through August 24, 2027. Update the sample age in the profile or offer
+when issuing outside that range. When the profile and offer omit `msoData.validFrom`,
+validity starts at the MSO signing timestamp.
+
 Set `KEYCLOAK_CLIENT_SECRET` to the Keycloak client secret when using
 external OAuth authentication. The service and Docker Compose configuration files
 read `clientSecret` from this environment variable. Without it, the secret is
@@ -685,13 +690,16 @@ The shipped catalog does not require key attestation. `key_attestations_required
 out in `issuer-service.conf`. Uncomment a credential's attestation metadata together with
 `keyAttestationConfig` to require it. `{}` requires attestation without adding storage or
 user-authentication assurance constraints.
-To share the signed-metadata signer with `eudiPidSdJwt` and `eudiPidMdoc`, set
-`defaultEudiIssuerKey` and `defaultEudiIssuerX5chain` in `issuer2-profiles.conf` and reference
-them from each profile's `issuerKey` and `x5Chain`. Omit `issuerDid` for these
-certificate-based profiles. Use the matching key and certificate from `issuer-service.conf`'s
-`signedMetadata`; mdoc embeds the matching leaf chain in `issuerAuth`'s `x5chain`, and SD-JWT
-publishes it in `x5c`. Replace the key and chain in both configurations together when using
-your own signing material.
+To share the signed-metadata signer with `eudiPidSdJwt`, set `defaultEudiIssuerKey`
+and `defaultEudiIssuerX5chain` in `issuer2-profiles.conf` to the matching key and
+certificate chain from `issuer-service.conf`'s `signedMetadata`.
+
+The bundled `eudiPidMdoc` profile uses the demo document signer, as it does in Docker Compose.
+When configuring your own PID mdoc issuer, supply the matching key and ISO document-signer chain
+trusted by your relying parties in the profile's `issuerKey` and `x5Chain`.
+Omit `issuerDid` for these certificate-based profiles.
+Issuer2 keeps the default MSO expiry on a 12-hour UTC boundary at or before
+the document signer certificate's `notAfter`.
 
 The following shipped EUDI-related catalog entries include commented attestation examples:
 
@@ -727,6 +735,41 @@ separately. These examples do not assert full EUDI compliance for every credenti
 
 Restart OSS issuer2 after editing the metadata/profile configuration files. Existing offers
 should be replaced with offers selecting the intended profile after a policy change.
+
+## Issuer2 authorization-code lifetime
+
+Omit `authorizationCodeLifetimeSeconds` from `issuer-service.conf` to use the default.
+For a shorter lifetime, set e.g. `authorizationCodeLifetimeSeconds = 30` and restart the service.
+The default is 300 seconds. Valid values are 1 through 600. For HAIP and FAPI 2.0 deployments, explicitly set `authorizationCodeLifetimeSeconds` to 60 or less.
+At the deadline, the token endpoint returns HTTP 400
+`invalid_grant` and the wallet must start a fresh authorization. Shortening the lifetime
+also limits outstanding codes. Increasing it preserves their original expiry.
+
+New issuance sessions default to 600 seconds. On an issuer-created offer, `expiresInSeconds`
+sets the lifetime of the session created for that offer. Pre-authorized offers use that session directly.
+
+For an immediate authorization-code offer, set `"issuerStateMode": "INCLUDE"` when the offer’s
+deadline must apply at redemption. The wallet returns the supplied `issuer_state` during
+authorization, binding the code to the original session. Immediate offers default to `OMIT`.
+Without `issuer_state`, OSS creates a new session from the credential profile.
+A new profile-derived session gets 600 seconds from its own creation,
+even if the offer specified `"expiresInSeconds": 30`.
+
+The code lifetime starts at code issuance. Redemption requires both the code and the session
+bound to it to be valid. For example, if an included offer session has 20 seconds left when
+the issuer issues a 300-second code, the wallet has at most 20 seconds to redeem it.
+Changing the session default leaves existing session deadlines intact.
+
+**Upgrading issuers that share Redis.** Starting with the release that records `issuedAt`,
+a new replica rejects outstanding codes written by an older replica because their age is unknown.
+During a rolling upgrade, an older replica can also reject a code written by a new replica because
+its decoder does not recognize `issuedAt`. Redemption consumes the code even if decoding or
+validation fails. A wallet receiving `invalid_grant` must start a fresh authorization.
+The upgrade requires no Redis configuration change, migration, or cache flush.
+
+**Synchronize the clocks on all issuer replicas.** If the redeeming replica’s clock is behind
+the code’s `issuedAt`, it consumes the fresh code and returns `invalid_grant`. The affected
+wallet must start a fresh authorization, even if it can reach the replica that issued the code.
 
 ## Issuer2 PKCE requirement
 

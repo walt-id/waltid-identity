@@ -7,13 +7,19 @@ data class WalletDemoOfferPreview(
     val requiresIssuerAuthentication: Boolean = false,
     val batchSize: Int? = null,
     val holderKeyBudget: Int? = null,
-)
+    val signingReview: WalletDemoIssuanceOutcome.Failed? = null,
+) {
+    val awaitingSigning: Boolean get() = signingReview != null
+}
 
-fun initialIssuanceCopyCounts(preview: WalletDemoOfferPreview): Map<String, Int> {
-    val perType = (preview.batchSize ?: 1).coerceAtLeast(1)
-    val budget = preview.holderKeyBudget
-    val single = if (budget == null || budget >= 1) minOf(1, perType) else 0
-    return preview.offeredCredentials.associate { it.configurationId to single }
+fun initialIssuanceCopyCounts(preview: WalletDemoOfferPreview, suggestedCopies: Int = 1): Map<String, Int> {
+    val defaultCount = if (preview.holderKeyBudget == 0) 0 else 1
+    val credential = preview.offeredCredentials.singleOrNull()
+    if (credential == null || suggestedCopies <= 1) {
+        return preview.offeredCredentials.associate { it.configurationId to defaultCount }
+    }
+    val limit = issuanceCopyLimit(preview, emptyMap(), credential.configurationId)
+    return mapOf(credential.configurationId to minOf(suggestedCopies, limit))
 }
 
 fun issuanceCopyLimit(

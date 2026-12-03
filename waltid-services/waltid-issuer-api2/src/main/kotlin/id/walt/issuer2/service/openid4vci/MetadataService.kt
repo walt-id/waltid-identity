@@ -29,8 +29,11 @@ import id.walt.openid4vci.requests.credential.encryption.CredentialEncryptionPro
 import id.walt.openid4vci.tokens.jwt.Crypto2JwtSigningKey
 import id.walt.sdjwt.metadata.issuer.JWTVCIssuerMetadata
 import id.walt.sdjwt.metadata.type.*
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.json.*
 import kotlinx.coroutines.runBlocking
+
+private val logger = KotlinLogging.logger {}
 
 class MetadataService @JvmOverloads constructor(
     serviceConfig: Issuer2ServiceConfig,
@@ -76,8 +79,12 @@ class MetadataService @JvmOverloads constructor(
             ?.takeIf { it.isNotEmpty() }
 
     private val credentialConfigurations = typeMetadata.credentialConfigurations
+    private val registrationMetadata = metadataConfig.registration?.metadata
 
     init {
+        metadataConfig.registration?.warnings(dedicatedMetadataSigner, credentialConfigurations)?.forEach { warning ->
+            logger.warn { "issuerRegistrationCertificate: $warning" }
+        }
         validateKeyAttestationConfiguration(
             credentialConfigurations.values,
             serviceConfig.keyAttestationConfig,
@@ -98,7 +105,7 @@ class MetadataService @JvmOverloads constructor(
                 batchCredentialIssuance = batchCredentialIssuance,
                 display = issuerDisplay,
                 notificationEndpointPath = "/${Issuer2EndpointPaths.NOTIFICATION}",
-            )
+            ).copy(customParameters = registrationMetadata)
         }
 
     suspend fun getSignedCredentialIssuerMetadata(): String {
