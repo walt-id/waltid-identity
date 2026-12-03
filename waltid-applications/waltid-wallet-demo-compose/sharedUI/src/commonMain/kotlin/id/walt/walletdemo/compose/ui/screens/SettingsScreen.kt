@@ -164,13 +164,12 @@ internal fun SettingsScreen(
                                                 icon = { SettingsSymbol(Res.drawable.settings_key) })
                                             SettingsDivider()
                                         }
-                                        currentState.walletProvider?.let { provider ->
-                                            if (walletProviderContent != null) {
-                                                WalletNavigationRow(stringResource(Res.string.wallet_provider_settings),
-                                                    { open(SettingsDestination.WalletProvider) }, Modifier.testTag("wallet.settings.provider"),
-                                                    summary = provider.displayName, icon = { SettingsSymbol(Res.drawable.settings_connection) })
-                                                SettingsDivider()
-                                            }
+                                        if (walletProviderContent != null) {
+                                            WalletNavigationRow(stringResource(Res.string.wallet_provider_settings),
+                                                { open(SettingsDestination.WalletProvider) }, Modifier.testTag("wallet.settings.provider"),
+                                                summary = currentState.walletProvider?.displayName ?: stringResource(Res.string.wallet_provider_repair),
+                                                icon = { SettingsSymbol(Res.drawable.settings_connection) })
+                                            SettingsDivider()
                                         }
                                         WalletNavigationRow(stringResource(Res.string.credential_status_title),
                                             { open(SettingsDestination.CredentialStatus) }, Modifier.testTag("settings-credential-status"),

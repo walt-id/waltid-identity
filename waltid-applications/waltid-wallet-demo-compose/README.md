@@ -196,11 +196,21 @@ The web demo uses account sign-in instead of a local PIN. Its Settings root reta
 
 After PIN confirmation, the fourth row of **Set up your wallet** offers **No Wallet Provider**, the deployment preset when configured, and **Add a Wallet Provider**. To add a provider, enter its display name, API origin, and `organization.tenant.service` path. Creating or restoring the signing key saves that choice per wallet and restores it for issuance links and Android Credential Manager. Resetting the wallet clears the choice and its session. Existing wallets without a saved choice keep the previous default.
 
-The SDK uses the provider only when attestation is needed and uses the wallet-unit ID returned by activation. An issuer’s attestation requirement still applies when the provider is unavailable or rejects the session.
+The service must support the [Wallet Units API](https://docs.walt.id/enterprise-stack/services/wallet-provider-service/wallet-units) and combined wallet-instance and key attestations (`wia_ka`). The provider assigns the wallet-unit ID. Selecting it does not activate a unit or sign you in.
 
-Deployments can offer a preset through the Android Gradle properties `walletProvider.displayName`, `walletProvider.baseUrl` and `walletProvider.servicePath`, or the iOS settings `WALLET_PROVIDER_DISPLAY_NAME`, `WALLET_PROVIDER_BASE_URL` and `WALLET_PROVIDER_SERVICE_PATH`. Use a provisioned provider's HTTPS origin. Local debug fixtures can use loopback HTTP.
+For a named preset supply **all three** public values. A partial preset is unavailable. Custom entry works without build settings.
 
-If the provider requires authentication, enter a short-lived bearer session token issued by the deployment during setup or in **Settings → Wallet Provider**. Android stores it encrypted with an Android Keystore key outside backups. iOS uses device-only Keychain storage. The next provider request uses the replacement session. The app scopes saved sessions to the wallet and provider route.
+| Value | Android Gradle property | iOS launch environment or UserDefaults | Example |
+| --- | --- | --- | --- |
+| Display name | `walletProvider.displayName` | `WALLET_PROVIDER_DISPLAY_NAME` | Example Provider |
+| API origin | `walletProvider.baseUrl` | `WALLET_PROVIDER_BASE_URL` | `https://provider.example` |
+| Service | `walletProvider.servicePath` | `WALLET_PROVIDER_SERVICE_PATH` | `org.demo.wallet-provider` |
+
+Loopback HTTP is available for local fixtures. On iOS, scheme environment variables apply only to launches that supply them. Use persistent public settings for normal launches. Changing a display name preserves the choice. Removing a preset or changing its destination requires explicit repair in **Settings → Wallet Provider**. Local credentials remain accessible.
+
+If authentication is required, obtain a short-lived session from the deployment. Enter the token without the `Bearer` prefix. Android keeps encrypted session data outside backups and protects it with Android Keystore. iOS uses device-only Keychain storage. Replace or remove the session in Settings. The next provider request reads the change. After a rejection, obtain a new offer. Never put a real session into the app build, test data or screenshots.
+
+Existing wallets without a choice keep legacy configuration. New wallets use the onboarding choice. They never retry rejected provider authentication via the legacy direct attester. See the [SDK examples](../../docs/mobile-wallet-development.md#wallet-provider) and [controlled issuance tests](../mobile-e2e-fixtures/README.md#wallet-provider).
 
 ## Automatic test key attestations
 
@@ -249,7 +259,7 @@ Clean demo installs use the public walt.id demo profile endpoint for OpenID4VP t
 https://wallet2.demo.walt.id/transaction-data-profiles
 ```
 
-Android builds can override it with `-PtransactionDataProfiles.url=...`. Compose iOS can override it with the `TRANSACTION_DATA_PROFILES_URL` launch environment variable or `UserDefaults` key. Wallet attestation values remain explicit overrides through `attestation.*` Gradle properties on Android and `ATTESTATION_*` environment/UserDefaults values on iOS; no bearer token is defaulted.
+Android builds can override it with `-PtransactionDataProfiles.url=...`. Compose iOS can override it with the `TRANSACTION_DATA_PROFILES_URL` launch environment variable or `UserDefaults` key. Only legacy wallets without a saved provider choice use direct client-attestation overrides through `attestation.*` Gradle properties on Android and `ATTESTATION_*` environment/UserDefaults values on iOS; no bearer token is defaulted.
 
 ## Target status
 

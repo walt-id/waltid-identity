@@ -102,6 +102,7 @@ class WalletViewModel: ObservableObject {
     let proximityPresentation: ProximityPresentationViewModel
     let readerTrustSettings: DemoReaderTrustSettingsController
     @Published var identityScreen: WalletIdentityScreenModel?
+    let providerStore: DemoProviderStore?
     @Published private(set) var credentialStatuses: [String: CredentialStatus] = [:]
     @Published private(set) var credentialStatusReadState = CredentialStatusReadState.loading
     var credentialStatusAvailable: Bool { credentialStatusReadState == .available }
@@ -452,6 +453,7 @@ class WalletViewModel: ObservableObject {
             do {
                 await proximityPresentation.closeAndAwait()
                 try await deleteWalletAndReconcileBackground()
+                try providerStore?.clear()
                 identityScreen = nil
                 access.reset()
                 clearWalletState()
@@ -755,6 +757,7 @@ class WalletViewModel: ObservableObject {
     }
 
     func lock() {
+        identityScreen?.forgetDraftSession()
         cancelCredentialStatusWork()
         externalFlow = nil
         selectedTab = .credentials
@@ -979,14 +982,22 @@ class WalletViewModel: ObservableObject {
         } else {
             transactionDataProfiles = TransactionDataProfilesConfiguration(profiles: [])
         }
-        let configuration = WalletConfiguration(
+        let accessStore = pinStore ?? (
+            walletClient == nil
+                ? UserDefaultsDemoPinStore(walletID: walletID)
+                : InMemoryDemoPinStore()
+        )
+        let providers = walletClient == nil ? DemoProviderStore(walletID: walletID) : nil
+        self.providerStore = providers
+        let legacy = accessStore.hasPin && providers?.hasRecord == false
+        var configuration = WalletConfiguration(
             walletID: walletID,
-            attestation: Self.attestationConfiguration(
+            attestation: legacy ? Self.attestationConfiguration(
                 baseUrl: attestationBaseUrl,
                 attesterPath: attestationAttesterPath,
                 bearerToken: attestationBearerToken,
                 hostHeader: attestationHostHeader
-            ),
+            ) : nil,
             clientIDTrustConfiguration: DemoClientIdTrust.clientIDTrustConfiguration,
             transactionDataProfiles: transactionDataProfiles.profiles,
             paymentCredentialIssuers: [
@@ -1011,6 +1022,12 @@ class WalletViewModel: ObservableObject {
                     accessGroup: Self.crossProcessAccessConfiguration().keychainAccessGroup)]),
             keyAttestationProvider: DemoKeyAttestationProviders()
         )
+        if let providers {
+            configuration.walletProviderSource = {
+                if legacy && !providers.hasRecord { return nil }
+                return try providers.connection()
+            }
+        }
         let resolvedWalletClient = walletClient ?? SDKWalletClient(configuration: configuration)
         self.signingProtectionMode = signingProtectionMode
         selectedSigningProtection = selectedProtection
@@ -1047,11 +1064,6 @@ class WalletViewModel: ObservableObject {
         self.identityDocumentRegistrationUpdate = identityDocumentRegistrationUpdate ?? {
             try await Self.defaultIdentityDocumentRegistrationUpdate()
         }
-        let accessStore = pinStore ?? (
-            walletClient == nil
-                ? UserDefaultsDemoPinStore(walletID: walletID)
-                : InMemoryDemoPinStore()
-        )
         let accessBiometrics = biometricAuthenticator ?? (
             walletClient == nil
                 ? LocalAuthenticationBiometricAuthenticator()
@@ -1062,6 +1074,7 @@ class WalletViewModel: ObservableObject {
         access.beforeSetupSave = { [weak self] in
             guard let self else { return }
             let selection = self.signingProtectionMode.resolve(self.selectedSigningProtection)
+            self.providerStore?.beginSetup()
             self.signingProtectionStore.save(selection)
             self.selectedSigningProtection = selection
         }
@@ -2143,13 +2156,15 @@ class WalletViewModel: ObservableObject {
         requiredAppliedSigningProtection: WalletDemoSigningProtection? = nil
     ) async throws {
         if let service = try await walletClient.signingIdentityManager() {
-            let model = identityScreen ?? WalletIdentityScreenModel(service: service, preferredAuthorization: signingProtection.authorizationPolicy) { [weak self] in
+            let model = identityScreen ?? WalletIdentityScreenModel(service: service, preferredAuthorization: signingProtection.authorizationPolicy,
+                providerStore: providerStore?.hasRecord == true ? providerStore : nil) { [weak self] in
                 guard let self else { return }
                 self.bootstrap(signingProtection: self.selectedSigningProtection)
             }
             identityScreen = model
             await model.refresh()
             guard model.identity != nil else { isReady = false; return }
+            try providerStore?.finishSetup()
         }
         logE2E("Opening selected wallet identity")
         let result = try await walletClient.bootstrap(signingProtection: signingProtection)

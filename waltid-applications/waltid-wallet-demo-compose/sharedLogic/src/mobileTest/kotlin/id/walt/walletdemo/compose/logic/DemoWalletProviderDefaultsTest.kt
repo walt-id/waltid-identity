@@ -11,6 +11,59 @@ import kotlin.test.assertNull
 
 class DemoWalletProviderDefaultsTest {
     @Test
+    fun presetsRequireAllThreeExplicitFields() {
+        val full = DemoWalletConfig(walletProviderDisplayName = "Provider", walletProviderBaseUrl = "https://provider.example",
+            walletProviderServicePath = "org.demo.wallet-provider")
+        assertFalse(DemoWalletConfig().invalidWalletProviderPreset)
+        for (partial in listOf(full.copy(walletProviderDisplayName = ""), full.copy(walletProviderBaseUrl = ""),
+            full.copy(walletProviderServicePath = ""), full.copy(walletProviderServicePath = "invalid"))) {
+            assertNull(partial.walletProviderPreset)
+            kotlin.test.assertTrue(partial.invalidWalletProviderPreset)
+        }
+    }
+
+    @Test
+    fun failedSessionWriteRestoresAnEditableChoiceWithoutActivatingIt() {
+        val provider = WalletDemoProviderDescriptor("Demo", "https://provider.example", "org.demo.wallet")
+        val choice = WalletDemoProviderChoice.Custom(provider)
+        var record: String? = null
+        fun store() = WalletDemoProviderPreferences(null, { record }, { record = it },
+            writeSession = { check(it == null) })
+        store().edit(choice)
+        assertEquals(choice, store().setup(store().load()).draft)
+        assertFailsWith<IllegalStateException> { store().stage(choice, "unavailable") }
+        store().finishSetup()
+        assertFailsWith<IllegalStateException> { store().loadForIssuance { true } }
+        store().stage(WalletDemoProviderChoice.None, "")
+        store().finishSetup()
+        assertEquals(WalletDemoProviderChoice.None, store().loadForIssuance { true })
+    }
+
+    @Test
+    fun interruptedSetupAndMovedPresetRequireAnExplicitDecision() {
+        val first = WalletDemoProviderDescriptor("First", "https://provider.example", "org.first.provider")
+        val moved = first.copy(servicePath = "org.second.provider")
+        var secure: String? = null
+        var stored: String? = null
+        fun store(preset: WalletDemoProviderDescriptor?) = WalletDemoProviderPreferences(
+            preset, { stored }, { stored = it }, { secure }, { secure = it },
+        )
+        store(first).stage(WalletDemoProviderChoice.Preset(first.id), "first-session")
+        assertFailsWith<IllegalStateException> { store(first).loadForIssuance { true } }
+        store(first).finishSetup()
+        assertFailsWith<IllegalStateException> { store(null).loadForIssuance { true } }
+        assertFailsWith<IllegalStateException> { store(moved).loadForIssuance { true } }
+        store(moved).repair(WalletDemoProviderChoice.Preset(moved.id), "second-session")
+        assertNull(store(moved).session(first))
+        assertEquals("second-session", store(moved).session(moved))
+        stored = """{"type":"unknown"}"""
+        assertFailsWith<IllegalStateException> { store(moved).loadForIssuance { true } }
+        store(moved).repair(WalletDemoProviderChoice.None, "")
+        assertNull(secure)
+        assertEquals(WalletDemoProviderChoice.None, store(moved).loadForIssuance { true })
+    }
+
+    @Test
     fun storedChoiceAppliesOnlyToTheSameProviderAndKeepsLegacyDefaults() = runTest {
         val config = DemoWalletConfig(
             walletProviderDisplayName = "Demo Wallet Provider",
@@ -18,9 +71,9 @@ class DemoWalletProviderDefaultsTest {
             walletProviderServicePath = "org.demo.wallet-provider",
         )
         var stored: String? = null
-        val sessions = mutableMapOf<String, String?>()
+        var secure: String? = null
         fun preferences(deployment: DemoWalletConfig) = WalletDemoProviderPreferences(
-            deployment.walletProviderPreset, { stored }, { stored = it }, sessions::get, { id, token -> sessions[id] = token },
+            deployment.walletProviderPreset, { stored }, { stored = it }, { secure }, { secure = it },
         )
         val preferences = preferences(config)
         assertFailsWith<IllegalStateException> { preferences.loadForIssuance { false } }
@@ -29,7 +82,8 @@ class DemoWalletProviderDefaultsTest {
         assertNotNull(config.copy(walletProviderEnabled = true).toWalletProviderConnection(preferences, legacyChoice))
 
         val providerId = "https://provider.example/v2/org.demo.wallet-provider/wallet-provider-api"
-        preferences.choose(WalletDemoProviderChoice.Preset(providerId), "preset-session")
+        preferences.stage(WalletDemoProviderChoice.Preset(providerId), "preset-session")
+        preferences.finishSetup()
         val choice = preferences.loadForIssuance { error("A confirmed choice does not consult the legacy PIN marker") }
         assertEquals(WalletDemoProviderChoice.Preset(providerId), choice)
         val renamed = config.copy(walletProviderDisplayName = "Renamed Provider")
@@ -37,7 +91,8 @@ class DemoWalletProviderDefaultsTest {
         val changed = config.copy(walletProviderBaseUrl = "https://other.example", walletProviderEnabled = true)
         assertFailsWith<IllegalStateException> { changed.toWalletProviderConnection(preferences(changed), choice) }
 
-        preferences.choose(WalletDemoProviderChoice.None, "")
+        preferences.stage(WalletDemoProviderChoice.None, "")
+        preferences.finishSetup()
         assertEquals(WalletDemoProviderChoice.None, preferences.load())
         assertNull(config.copy(walletProviderEnabled = true).toWalletProviderConnection(preferences, preferences.load()))
     }
@@ -48,11 +103,12 @@ class DemoWalletProviderDefaultsTest {
         val custom = WalletDemoProviderDescriptor("Custom Provider", "https://custom.example", "org.demo.wallet-provider")
         val choice = WalletDemoProviderChoice.Custom(custom)
         var stored: String? = null
-        val sessions = mutableMapOf<String, String?>()
+        var secure: String? = null
         fun preferences() = WalletDemoProviderPreferences(
-            null, { stored }, { stored = it }, sessions::get, { id, token -> sessions[id] = token },
+            null, { stored }, { stored = it }, { secure }, { secure = it },
         )
-        preferences().choose(choice, "fixture-secret-marker")
+        preferences().stage(choice, "fixture-secret-marker")
+        preferences().finishSetup()
         assertFalse(assertNotNull(stored).contains("fixture-secret-marker"))
         val reopened = preferences()
         assertEquals(choice, reopened.loadForIssuance { false })
@@ -69,7 +125,7 @@ class DemoWalletProviderDefaultsTest {
 
         reopened.clear()
         assertNull(stored)
-        assertNull(sessions[custom.id])
+        assertNull(secure)
     }
 
     @Test

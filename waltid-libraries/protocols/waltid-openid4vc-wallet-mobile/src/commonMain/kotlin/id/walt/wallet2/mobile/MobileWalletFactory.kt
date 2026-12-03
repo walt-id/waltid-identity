@@ -164,7 +164,17 @@ public expect class MobileWalletFactory {
         clientIdTrustConfiguration: ClientIdTrustConfiguration,
     ): MobileWallet
 
-    /** Selects a provider once, when issuance first needs its configuration. The source must be ready before issuance. */
+    /**
+     * Opens the local wallet before its provider is chosen. Leave [MobileWalletConfig.walletProvider]
+     * unset when using this overload. Local discovery, listing deferred receipts and deletion do not
+     * resolve the source. Complete setup before starting or continuing issuance.
+     *
+     * [walletProviderSource] runs synchronously. Return a connection or null for explicit opt-out.
+     * The wallet retains that decision, including opt-out, for its lifetime. Throw if setup is
+     * incomplete or unavailable so the next attempt can retry. Reopen to change destinations.
+     * Supply a request-time credential through [WalletProviderConnection.bearerToken] for rotation.
+     * Activation happens only when an attestation is requested.
+     */
     public suspend fun create(
         config: MobileWalletConfig,
         clientIdTrustConfiguration: ClientIdTrustConfiguration,

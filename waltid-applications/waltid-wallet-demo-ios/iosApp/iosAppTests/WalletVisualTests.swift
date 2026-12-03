@@ -261,6 +261,38 @@ final class WalletVisualTests: XCTestCase {
             id: unavailable ? "external.callback.unavailable" : "external.receiving.review", config: .iPhoneSe)
     }
 
+    private var providerStore: DemoProviderStore {
+        DemoProviderStore(walletID: "visual-provider") { key in
+            ["WALLET_PROVIDER_DISPLAY_NAME": "Demo Wallet Provider",
+             "WALLET_PROVIDER_BASE_URL": "https://provider.example",
+             "WALLET_PROVIDER_SERVICE_PATH": "org.demo.wallet-provider"][key] ?? ""
+        }
+    }
+
+    func testWalletProviderSetup() throws {
+        let store = providerStore
+        let preset = try XCTUnwrap(store.preset)
+        let draft = ProviderDraft(choice: .preset(preset.id))
+        try keySetup(.summary, draft: draft, id: "onboarding.wallet_provider.summary")
+        try capture(NavigationView {
+            WalletProviderPicker(store: store, initial: draft) { _ in }
+        }.navigationViewStyle(.stack), id: "onboarding.wallet_provider")
+        let custom = try XCTUnwrap(DemoWalletProvider(name: "Example Provider", origin: "https://custom.example", service: preset.service))
+        try capture(NavigationView {
+            WalletProviderPicker(store: store, initial: ProviderDraft(choice: .custom(custom)), editing: true) { _ in }
+        }.navigationViewStyle(.stack), id: "onboarding.wallet_provider.custom")
+    }
+
+    func testWalletProviderSettings() throws {
+        let store = providerStore
+        defer { try? store.clear() }
+        try store.stage(.preset(try XCTUnwrap(store.preset).id), token: "")
+        try store.finishSetup()
+        try capture(NavigationView {
+            WalletProviderSettings(store: store) {}
+        }.navigationViewStyle(.stack), id: "settings.provider.default")
+    }
+
     func testKeySummary() throws { try keySetup(.summary) }
     func testKeyRecovery() throws { try keySetup(.recovery) }
     func testKeyStorage() throws { try keySetup(.storage) }
@@ -274,7 +306,8 @@ final class WalletVisualTests: XCTestCase {
         try capture(NavigationView {
             List {
                 SigningKeySetupContent(options: plain, selected: selected, step: .summary,
-                    requestedApproval: requested, onSelect: { _ in }, onEdit: { _ in })
+                    requestedApproval: requested, onSelect: { _ in }, onEdit: { _ in },
+                    providerRow: WalletProviderRow(store: providerStore, draft: .constant(.init())))
                 BiometricRecoverySection(availability: .unavailable, kind: .faceID, showSettingsAction: false)
             }.navigationTitle("Set up your wallet").navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .bottom) {
@@ -286,11 +319,12 @@ final class WalletVisualTests: XCTestCase {
         }.navigationViewStyle(.stack), id: "onboarding.key.approval_unavailable")
     }
 
-    private func keySetup(_ step: WalletIdentityScreenModel.Step) throws {
+    private func keySetup(_ step: WalletIdentityScreenModel.Step, draft: ProviderDraft = .init(), id: String? = nil) throws {
         let options = try WalletVisualFixtures().keySetupOptions()
         let selected = try XCTUnwrap(options.first)
         try capture(NavigationView {
-            List { SigningKeySetupContent(options: options, selected: selected, step: step, onSelect: { _ in }, onEdit: { _ in }) }
+            List { SigningKeySetupContent(options: options, selected: selected, step: step, onSelect: { _ in }, onEdit: { _ in },
+                providerRow: WalletProviderRow(store: providerStore, draft: .constant(draft))) }
                 .navigationTitle(step == .summary ? "Set up your wallet" : step.title).navigationBarTitleDisplayMode(.inline)
                 .safeAreaInset(edge: .bottom) {
                     WalletFooter {
@@ -298,7 +332,7 @@ final class WalletVisualTests: XCTestCase {
                             secondary: step == .summary ? nil : WalletAction("Back", perform: {}))
                     }
                 }
-        }.navigationViewStyle(.stack), id: "onboarding.key.\(step)")
+        }.navigationViewStyle(.stack), id: id ?? "onboarding.key.\(step)")
     }
 
     func testPinSetup() async throws { try await pin("setup") }

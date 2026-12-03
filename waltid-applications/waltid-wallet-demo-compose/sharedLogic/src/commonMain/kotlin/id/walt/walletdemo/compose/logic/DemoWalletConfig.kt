@@ -7,8 +7,8 @@ data class DemoWalletConfig(
     val attestationBearerToken: String = DemoPublicBackendDefaults.attestationBearerToken,
     val attestationHostHeader: String = DemoPublicBackendDefaults.attestationHostHeader,
     val walletProviderEnabled: Boolean = false,
-    val walletProviderBaseUrl: String = DemoPublicBackendDefaults.walletProviderBaseUrl,
-    val walletProviderServicePath: String = DemoPublicBackendDefaults.walletProviderServicePath,
+    val walletProviderBaseUrl: String = "",
+    val walletProviderServicePath: String = "",
     val walletProviderBearerToken: String = "",
     val transactionDataProfilesUrl: String = DemoPublicBackendDefaults.transactionDataProfilesUrl,
     /** Product constraint for runtime signing protection selection. */

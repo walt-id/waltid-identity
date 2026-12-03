@@ -81,7 +81,8 @@ struct WalletIdentityView: View {
                 }
             } else if let selected = model.selected {
                 SigningKeySetupContent(options: model.setupOptions, selected: selected, step: model.step, requestedApproval: model.requestedApproval,
-                    onSelect: model.select, onEdit: model.edit)
+                    onSelect: model.select, onEdit: model.edit,
+                    providerRow: model.providerStore.map { WalletProviderRow(store: $0, draft: $model.providerDraft) })
             }
             if model.identity == nil && model.step == .summary && model.loaded && !model.refreshing {
                 if !model.canCreate && biometricAvailability != .available {

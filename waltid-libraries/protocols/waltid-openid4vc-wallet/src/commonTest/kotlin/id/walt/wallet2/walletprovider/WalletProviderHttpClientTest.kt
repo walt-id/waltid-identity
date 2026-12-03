@@ -25,6 +25,38 @@ import kotlin.test.assertTrue
 
 class WalletProviderHttpClientTest {
     @Test
+    fun `a rejected session can be replaced or removed on the same connection`() = runTest {
+        val headers = mutableListOf<String?>()
+        var session: String? = "expired"
+        val client = HttpClient(MockEngine) {
+            engine {
+                addHandler { request ->
+                    headers += request.headers["Authorization"]
+                    if (headers.size == 1) respond("private response detail", HttpStatusCode.Forbidden)
+                    else respond("""{"unit_id":"assigned","wia":"issued"}""", HttpStatusCode.OK)
+                }
+            }
+        }
+        val provider = WalletProviderHttpClient(
+            baseUrl = "https://provider.example",
+            servicePath = "org.demo.wallet-provider",
+            bearerToken = { session },
+            httpClient = client,
+            verificationKeyFromJwt = { softwareKey("provider") },
+        )
+        val holder = publicKey("holder")
+        val error = assertFailsWith<WalletProviderAuthenticationException> {
+            provider.getAttestationJwt(holder, "wallet-client")
+        }
+        assertTrue("private response detail" !in error.message.orEmpty())
+        session = "replacement"
+        assertEquals("issued", provider.getAttestationJwt(holder, "wallet-client"))
+        session = null
+        assertEquals("issued", provider.getAttestationJwt(holder, "wallet-client"))
+        assertEquals(listOf("Bearer expired", "Bearer replacement", null), headers.toList())
+    }
+
+    @Test
     fun `activates once and signs only the proof key`() = runTest {
         val requests = mutableListOf<String>()
         val verificationKey = softwareKey("provider")

@@ -10,19 +10,20 @@ fun createAndroidDemoWalletProviderPreferences(
     val key = "choice:${config.walletId}"
     return WalletDemoProviderPreferences(
         preset = config.walletProviderPreset,
-        read = { preferences.getString(key, null) },
+        invalidPreset = config.invalidWalletProviderPreset,
+        read = { preferences.all[key]?.let { it as? String ?: "" } },
         write = { value ->
             synchronized(preferences) {
-                val previous = preferences.getString(key, null)
+                val previous = preferences.all[key]?.let { it as? String ?: "" }
                 preferences.commitAccessChange("Wallet Provider choice could not be saved",
                     change = { putString(key, value) }, restore = { putString(key, previous) })
             }
         },
-        readSession = { providerId ->
-            AndroidWalletProviderSessions.read(context.applicationContext, providerSessionAccount(config.walletId, providerId))
+        readSession = {
+            AndroidWalletProviderSessions.read(context.applicationContext, config.walletId)
         },
-        writeSession = { providerId, token ->
-            AndroidWalletProviderSessions.write(context.applicationContext, providerSessionAccount(config.walletId, providerId), token)
+        writeSession = { token ->
+            AndroidWalletProviderSessions.write(context.applicationContext, config.walletId, token)
         },
     )
 }
