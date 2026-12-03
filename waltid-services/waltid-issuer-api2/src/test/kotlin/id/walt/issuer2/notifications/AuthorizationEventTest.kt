@@ -496,6 +496,46 @@ class AuthorizationEventTest {
         }
     }
 
+    @Test
+    fun `login reference stays used while approval is creating a code`() = runTest {
+        val pending = session("approval-in-progress", externalState = STATE)
+        val savingCode = CompletableDeferred<Unit>()
+        val resumeApproval = CompletableDeferred<Unit>()
+        val codes = InMemoryAuthorizationCodeRepository()
+        val service = protocolService(
+            pending,
+            authorizationCodeRepository = object : AuthorizationCodeRepository by codes {
+                override suspend fun save(record: AuthorizationCodeRecord) {
+                    savingCode.complete(Unit)
+                    resumeApproval.await()
+                    codes.save(record)
+                }
+            },
+        )
+        val idToken = JWKKey.generate(KeyType.secp256r1).signJws(
+            buildJsonObject { put("sub", "jane@walt.id") }.toString().encodeToByteArray(),
+        )
+        val approval = async {
+            service.processExternalAuthorizationCallback(STATE, idToken, "approve")
+        }
+        savingCode.await()
+        try {
+            assertFailsWith<IllegalArgumentException> {
+                service.processExternalLoginInterception(
+                    "https://provider.example/authorize?state=new-state", pending.loginEnvelope(), "retry-login",
+                )
+            }
+        } finally {
+            resumeApproval.complete(Unit)
+        }
+        assertNotNull(approval.await().parameters["code"])
+        assertFailsWith<IllegalArgumentException> {
+            service.processExternalLoginInterception(
+                "https://provider.example/authorize?state=new-state", pending.loginEnvelope(), "retry-after-approval",
+            )
+        }
+    }
+
     private fun session(
         sessionId: String,
         externalState: String? = null,

@@ -396,7 +396,8 @@ class Issuer2AuthorizationCodeWalletFlowTest {
             parameter("scope", Issuer2CredentialScenarios.openBadgeCredential.credentialConfigurationId)
         }
         assertEquals(HttpStatusCode.Found, authorize.status)
-        val externalLogin = client.get(Url(assertNotNull(authorize.headers[HttpHeaders.Location])).encodedPath)
+        val loginPath = Url(assertNotNull(authorize.headers[HttpHeaders.Location])).encodedPath
+        val externalLogin = client.get(loginPath)
         assertEquals(HttpStatusCode.Found, externalLogin.status)
         val externalState = assertNotNull(Url(assertNotNull(externalLogin.headers[HttpHeaders.Location])).parameters["state"])
         assertNotEquals(walletState, externalState)
@@ -422,6 +423,9 @@ class Issuer2AuthorizationCodeWalletFlowTest {
         assertEquals("access_denied", redirect.parameters["error"])
         assertEquals(walletState, redirect.parameters["state"])
         assertNull(redirect.parameters["code"])
+
+        val reusedLogin = client.get(loginPath)
+        assertEquals(HttpStatusCode.BadRequest, reusedLogin.status)
 
         val repeated = client.get(callback) {
             parameter("error", "access_denied")
