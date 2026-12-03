@@ -87,10 +87,14 @@ The `x5chain` leaf embedded in the issued credential supplies that limit. An exp
 profile or offer expiry can equal the limit. For literal dates and built-in timestamp
 functions, `POST /issuer2/credential-offers` returns HTTP 400 if the expiry would
 already exceed the limit at the earliest possible signing time. It also rejects an
-offer if the earliest possible `validFrom` is at or after the latest permitted expiry.
+offer if the earliest possible `validFrom` is at or after the latest permitted expiry,
+or if a literal expiry has already passed. An mdoc offer needs a nonempty, parseable
+signer certificate chain after applying the profile and any overrides.
 For example, setting `validFrom` to `notAfter` leaves no valid window even when
-`validUntil` is omitted. If the resolved window is empty or exceeds the signer limit
-at issuance, `POST /openid4vci/credential` returns HTTP 400 with `credential_request_denied`.
+`validUntil` is omitted. At redemption, the credential and signer must both have
+time remaining at the actual issuance instant, even when the MSO records a rounded
+signing time. An exhausted window or an expiry beyond the signer limit yields HTTP
+400 with `credential_request_denied` from `POST /openid4vci/credential`.
 When the configured policy requires `expectedUpdate` inside the window, the shortened
 end applies to that check too.
 
@@ -391,9 +395,8 @@ checkpoints are omitted from session responses and notifications.
 
 Immediate issuance checkpoints temporarily contain complete signed credentials before wallet
 response encryption. Treat the session store and its backups as credential data. Restrict access
-to issuer2 and authorized operators, encrypt Redis storage and backups, and use an encrypted
-network or TLS tunnel for remote Redis traffic. The standard Redis connector uses a plain
-connection. Verify that backups and restores respect the retention policy for credential data.
+to issuer2 and authorized operators, encrypt Redis storage and backups, and use TLS for
+remote Redis traffic. Verify that backups and restores respect the retention policy for credential data.
 Immediate checkpoints are cleared on successful finalization or expire with the issuance session.
 The separate records of spent status entries must survive session expiry.
 
@@ -640,6 +643,14 @@ type = "redis"
 nodes = [{ host = "127.0.0.1", port = 6379 }]
 ```
 
+For a direct remote connection, use the Redis TLS port and set `tls = true` in
+`persistence.conf`. Standalone and cluster clients verify the server certificate
+against the JVM trust store and match its hostname. Cluster nodes must advertise
+names covered by their certificates. For a private CA, configure the JVM trust
+store with `javax.net.ssl.trustStore`. TLS defaults to enabled when `user` or
+`password` is set. Set `tls = false` for a connection to a local TLS tunnel
+that handles encryption. Anonymous loopback Redis works with the example above.
+
 The issuer2 `check` and `build` tasks run the Redis repository tests in a separate test JVM.
 Start Docker before running them. Testcontainers starts and stops Redis 7 for the suite.
 Run the Redis suite on its own with `./gradlew :waltid-services:waltid-issuer-api2:redisTest`.
@@ -713,7 +724,8 @@ when the CA reissues the leaf.
 
 1. The CA operator keeps the private IACA key, issuance database and next CRL number
    offline. Include all outstanding revocations in the signed DER CRL, along with an
-   authority key identifier, CRL number, `thisUpdate` and `nextUpdate`.
+   authority key identifier, CRL number, `thisUpdate` and `nextUpdate`. Use an ECDSA
+   signature. Each revoked entry contains its serial number and revocation date only.
    For the demo IACA, set `nextUpdate` 90 days after `thisUpdate` and publish the
    next complete CRL before that deadline. If a certificate is revoked, issue and
    publish an updated CRL within 48 hours.
@@ -762,9 +774,9 @@ when the CA reissues the leaf.
    ```
 
 4. Confirm the expected CRL number, current dates, MIME type and signature. Distribute
-   the public IACA to verifiers and activate the replacement signing profiles. Keep
-   prior trust anchors available for credentials issued under them. Repeat the public
-   endpoint checks on each renewal.
+   the public IACA to mdoc verifiers and activate the replacement document signers.
+   Keep prior anchors for outstanding mdocs. The SD-JWT profiles continue to issue
+   under their existing anchors. Repeat the public endpoint checks on each renewal.
 
 ## Building and Testing
 

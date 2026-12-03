@@ -338,8 +338,9 @@ object OpenId4VciRoutesDocs {
             Request `authorization_details` during authorization or token exchange to obtain dataset
             identifiers, then send a separate request using `credential_identifier` for each dataset.
 
-            If the resolved mdoc validity window is empty or extends past the document signer
-            certificate's expiry at issuance, the endpoint returns HTTP 400 with `credential_request_denied`.
+            The mdoc and its document signer must both have time remaining at the actual issuance instant,
+            even when the MSO records a rounded signing time. An exhausted window or an expiry beyond the
+            signer's validity returns HTTP 400 with `credential_request_denied`.
         """.trimIndent()
         request {
             headerParameter<String>("Authorization") {
