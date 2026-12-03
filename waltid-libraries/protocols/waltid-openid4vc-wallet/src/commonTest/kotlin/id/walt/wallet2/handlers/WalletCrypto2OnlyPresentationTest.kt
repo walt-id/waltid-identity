@@ -36,6 +36,7 @@ import id.walt.wallet2.stores.inmemory.InMemoryKeyStore
 import id.waltid.openid4vp.wallet.request.AuthenticatedClientFacts
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
 import io.ktor.http.Url
+import io.ktor.http.parseQueryString
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -92,6 +93,31 @@ class WalletCrypto2OnlyPresentationTest {
 
     private suspend fun claims(token: String, key: Key) =
         Json.parseToJsonElement(CompactJws.verify(token, key, JwsAlgorithm.ED25519).payload.decodeToString()).jsonObject
+
+    @Test fun oneShotPresentationsResolveTheIdTokenSubjectBeforeUsingCredentials() = runTest {
+        val (key, did) = add("active", "jwk")
+        val metadata = ClientMetadata(subjectSyntaxTypesSupported = listOf("did:jwk"),
+            idTokenSignedResponseAlg = JwsAlgorithm.ED25519.identifier)
+        val combined = request.copy(responseType = OpenID4VPResponseType.VP_TOKEN_ID_TOKEN,
+            scope = "openid", idTokenType = "subject_signed", clientMetadata = metadata)
+        // The request parser expects a percent-encoded space between response types.
+        val uri = Url(combined.toHttpUrl().toString().replace("vp_token+id_token", "vp_token%20id_token"))
+        var used = 0
+        assertFailsWith<IllegalArgumentException> {
+            WalletPresentationHandler.presentCredential(wallet, PresentCredentialRequest(uri), onEvent = {},
+                transactionDataTypeRegistry = registry, beforeCredentialsUsed = { used += it })
+        }
+        assertEquals(0, used)
+        val stored = WalletPresentationHandler.presentCredential(wallet, PresentCredentialRequest(uri, did = did),
+            transactionDataTypeRegistry = registry)
+        val inline = WalletPresentationHandler.presentCredentialIsolated(wallet,
+            PresentCredentialIsolatedRequest(uri, listOf(assertNotNull(credentials.getCredential("active"))), did = did),
+            transactionDataTypeRegistry = registry)
+        for (response in listOf(stored, inline)) {
+            val token = parseQueryString(assertNotNull(response.getUrl).substringAfter('#'))["id_token"]
+            assertEquals(did, claims(assertNotNull(token), key)["sub"]?.jsonPrimitive?.content)
+        }
+    }
 
     @Test fun optedInWalletSignsEachPresentationWithItsOwnDidAndTheIdTokenWithTheActiveKey() = runTest {
         val active = add("active", "jwk")
