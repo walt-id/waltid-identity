@@ -287,10 +287,23 @@ class Issuer2MsoDataWalletFlowTest {
             assertTrue("Document signer must be valid before the offer expires" in response.bodyAsText())
             assertTrue(client.listSessions().isEmpty())
         }
-        for (lifetime in listOf(1.days.inWholeSeconds + 1, -1L)) {
-            val response = offer(lifetime)
-            assertEquals(HttpStatusCode.Created, response.status, response.bodyAsText())
+        val overlapping = offer(1.days.inWholeSeconds + 1)
+        assertEquals(HttpStatusCode.Created, overlapping.status, overlapping.bodyAsText())
+        assertEquals(HttpStatusCode.Created, offer(-1L).status)
+
+        val wallet = Issuer2WalletFlowDriver(client)
+        val resolved = wallet.resolve(overlapping.body<CredentialOfferCreateResponse>())
+        val token = wallet.exchangePreAuthorizedCode(resolved, txCode = null)
+        val proofs = wallet.buildJwtProofs(resolved.issuerMetadata, scenario.credentialConfigurationId, includeDidInProof = false)
+        val redemption = client.post(resolved.issuerMetadata.credentialEndpoint) {
+            bearerAuth(token.access_token)
+            contentType(ContentType.Application.Json)
+            setBody(credentialRequest(scenario.credentialConfigurationId, proofs))
         }
+        val error = redemption.body<JsonObject>()
+        assertEquals(HttpStatusCode.BadRequest, redemption.status, error.toString())
+        assertEquals(JsonPrimitive("credential_request_denied"), error["error"])
+        assertNull(error["credentials"])
     }
 
     @Test
