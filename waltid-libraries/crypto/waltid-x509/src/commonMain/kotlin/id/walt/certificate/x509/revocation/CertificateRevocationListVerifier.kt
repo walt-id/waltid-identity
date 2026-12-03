@@ -59,6 +59,10 @@ class CertificateRevocationListVerifier(
         at: Instant = Clock.System.now(),
     ): VerifiedCrl = authenticate(crlDer, issuer, at).version()
 
+    /** Verifies a current IACA CRL with the signature and extension rules of ISO/IEC 18013-5 Table B.9. */
+    suspend fun verifyMdocForIssuer(crlDer: ByteString, issuer: X509Certificate, at: Instant): VerifiedCrl =
+        authenticate(crlDer, issuer, at, mdocProfile = true).version()
+
     /** Authenticates historical version metadata for rollback checks. Use [verifyForIssuer] to establish freshness. */
     suspend fun authenticateVersionForIssuer(crlDer: ByteString, issuer: X509Certificate): VerifiedCrl =
         authenticate(crlDer, issuer, at = null).version()
@@ -98,8 +102,8 @@ class CertificateRevocationListVerifier(
         CrlCertificateStatus.Indeterminate(CrlFailure.UNAVAILABLE)
     }
 
-    private suspend fun authenticate(crlDer: ByteString, issuer: X509Certificate, at: Instant?): ParsedCrl {
-        val crl = parseCompleteCrl(crlDer)
+    private suspend fun authenticate(crlDer: ByteString, issuer: X509Certificate, at: Instant?, mdocProfile: Boolean = false): ParsedCrl {
+        val crl = parseCompleteCrl(crlDer, mdocProfile)
         if (at != null) {
             requireCrl(crl.thisUpdate <= at && at < crl.nextUpdate, CrlFailure.STALE)
         }

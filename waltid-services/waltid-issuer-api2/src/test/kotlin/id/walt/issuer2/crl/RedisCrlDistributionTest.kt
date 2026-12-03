@@ -12,7 +12,9 @@ import io.ktor.server.testing.TestApplication
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -128,6 +130,27 @@ class RedisCrlDistributionTest {
             }
             reader.refresh()
             assertContentEquals(next, replica.client.get(path).body<ByteArray>())
+            // A restarted publisher must recover the version from the signed DER if the stored fields disagree.
+            ConfiguredPersistence<String>("issuer2_crl", Duration.INFINITE, { it }, { it }, persistence).use { store ->
+                val key = store.listAllKeys().single { it.startsWith("test.crl:") }
+                val original = checkNotNull(store[key])
+                val inconsistent = buildJsonObject {
+                    put("der", Json.parseToJsonElement(original).jsonObject.getValue("der"))
+                    put("number", "0")
+                    put("thisUpdate", (ca.start - 1.seconds).toString())
+                }.toString()
+                store[key] = inconsistent
+                Files.write(ca.source, first)
+                instance(true) { restarted, _ ->
+                    assertEquals(HttpStatusCode.ServiceUnavailable, restarted.client.get(path).status)
+                    assertEquals(inconsistent, store[key])
+                }
+                Files.write(ca.source, next)
+                instance(true) { restarted, _ ->
+                    assertContentEquals(next, restarted.client.get(path).body<ByteArray>())
+                    assertEquals(original, store[key])
+                }
+            }
             Files.delete(ca.source)
             val replacementCa = TestCrlAuthority(Files.createDirectory(directory.resolve("replacement")))
             val replacement = replacementCa.crl(BigInteger.ONE)

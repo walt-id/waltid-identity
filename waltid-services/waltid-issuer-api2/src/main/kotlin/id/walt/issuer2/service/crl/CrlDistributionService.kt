@@ -52,12 +52,7 @@ internal class CrlDistributionService(
     private val verifier = CertificateRevocationListVerifier()
     private val distributed = persistence.type != "memory"
     private val storage = lazy {
-        ConfiguredPersistence(
-            "issuer2_crl", Duration.INFINITE,
-            encoding = { record: CrlRecord -> Json.encodeToString(record) },
-            decoding = { Json.decodeFromString<CrlRecord>(it) },
-            config = persistence,
-        )
+        ConfiguredPersistence<String>("issuer2_crl", Duration.INFINITE, { it }, { it }, persistence)
     }
     private val points = config.points.associate { it.name to Point(it) }
     private val refreshLock = Mutex()
@@ -106,7 +101,8 @@ internal class CrlDistributionService(
             }
             // A publisher can recover the last published record even when its mounted file is unavailable.
             if (distributed) attempt(name) {
-                val record = storage.value[point.storageKey] ?: storage.value[name] ?: return@attempt
+                val stored = storage.value[point.storageKey] ?: storage.value[name] ?: return@attempt
+                val record = Json.decodeFromString<CrlRecord>(stored)
                 val copy = verifiedCopy(Base64.getDecoder().decode(record.der), point)
                 require(copy.record == record) { "Stored version differs from the signed CRL" }
                 record.requireSuccessorOf(point.current?.record)
@@ -116,7 +112,7 @@ internal class CrlDistributionService(
     }
 
     private suspend fun verifiedCopy(bytes: ByteArray, point: Point): Copy {
-        val verified = verifier.verifyForIssuer(ByteString(bytes), point.issuer, clock.now())
+        val verified = verifier.verifyMdocForIssuer(ByteString(bytes), point.issuer, clock.now())
         val record = CrlRecord(verified, Base64.getEncoder().encodeToString(bytes))
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
         return Copy(record, verified.nextUpdate, ServedCrl(bytes, "\"$digest\""))
@@ -125,19 +121,27 @@ internal class CrlDistributionService(
     private suspend fun publish(point: Point, record: CrlRecord) {
         val store = storage.value
         val key = point.storageKey
+        val replacement = Json.encodeToString(record)
         do {
             val previous = store[key]
-            record.requireSuccessorOf(previous ?: previousRouteRecord(point))
-            if (previous == record) return
-        } while (!store.compareAndSet(key, previous, record))
+            if (previous == replacement) return
+            val signedPrevious = previous?.let { authenticatedRecord(it, point) } ?: previousRouteRecord(point)
+            record.requireSuccessorOf(signedPrevious)
+            // Compare the exact stored bytes, including any older publisher's JSON formatting.
+        } while (!store.compareAndSet(key, previous, replacement))
+    }
+
+    private suspend fun authenticatedRecord(stored: String, point: Point): CrlRecord {
+        val der = Json.decodeFromString<CrlRecord>(stored).der
+        val bytes = ByteString(Base64.getDecoder().decode(der))
+        return CrlRecord(verifier.authenticateVersionForIssuer(bytes, point.issuer), der)
     }
 
     /** A route-only record from an earlier publisher can supply this authority's starting version. */
     private suspend fun previousRouteRecord(point: Point): CrlRecord? {
         val previous = storage.value[point.config.name] ?: return null
-        val bytes = ByteString(Base64.getDecoder().decode(previous.der))
         return try {
-            CrlRecord(verifier.authenticateVersionForIssuer(bytes, point.issuer), previous.der)
+            authenticatedRecord(previous, point)
         } catch (e: CrlValidationException) {
             if (e.reason != CrlFailure.ISSUER_MISMATCH && e.reason != CrlFailure.INVALID_SIGNATURE) throw e
             null
@@ -150,7 +154,8 @@ internal class CrlDistributionService(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logger.warn { "CRL refresh failed for $name: ${e.message}" }
+            val reason = (e as? CrlValidationException)?.reason?.name ?: e.javaClass.simpleName
+            logger.warn { "CRL refresh failed for $name ($reason)" }
         }
     }
 

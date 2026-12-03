@@ -6,6 +6,7 @@ import id.walt.issuer2.testsupport.MetadataCertificateFixture
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.asn1.x509.BasicConstraints
 import org.bouncycastle.asn1.x509.CRLNumber
+import org.bouncycastle.asn1.x509.CRLReason
 import org.bouncycastle.asn1.x509.Extension
 import org.bouncycastle.asn1.x509.KeyUsage
 import org.bouncycastle.cert.X509v2CRLBuilder
@@ -50,11 +51,11 @@ internal class TestCrlAuthority(directory: Path, val start: Instant = Instant.pa
         listOf(CrlDistributionPoint("test.crl", anchor.toString(), source.toString().takeIf { withFile })), interval,
     )
 
-    fun crl(number: BigInteger, revoked: Boolean = false, thisUpdate: Instant = start): ByteArray =
+    fun crl(number: BigInteger, revoked: Boolean = false, thisUpdate: Instant = start, reason: Int = CRLReason.unspecified): ByteArray =
         X509v2CRLBuilder(issuer, Date.from(thisUpdate.toJavaInstant())).apply {
             setNextUpdate(Date.from(end.toJavaInstant()))
             addExtension(Extension.authorityKeyIdentifier, false, extensions.createAuthorityKeyIdentifier(key.public))
             addExtension(Extension.cRLNumber, false, CRLNumber(number))
-            if (revoked) addCRLEntry(BigInteger.TEN, Date.from(start.toJavaInstant()), 1)
+            if (revoked) addCRLEntry(BigInteger.TEN, Date.from(start.toJavaInstant()), reason)
         }.build(signer()).encoded
 }

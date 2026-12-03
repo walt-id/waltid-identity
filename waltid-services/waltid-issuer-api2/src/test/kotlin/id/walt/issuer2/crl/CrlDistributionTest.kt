@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.bouncycastle.asn1.x509.CRLReason
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.math.BigInteger
@@ -67,7 +68,13 @@ class CrlDistributionTest {
         assertEquals(HttpStatusCode.ServiceUnavailable, client.get(path).status)
 
         val first = ca.crl(BigInteger.ONE)
+        val caFile = Path.of(config.points.single().trustedCaCertificateFile)
+        val caPem = Files.readString(caFile)
+        Files.writeString(caFile, "incomplete-mounted-ca-fixture")
         Files.write(ca.source, first)
+        service.refresh()
+        assertEquals(HttpStatusCode.ServiceUnavailable, client.get(path).status)
+        Files.writeString(caFile, caPem)
         // Let the application-owned job discover the mounted file.
         withContext(Dispatchers.IO) {
             withTimeout(10.seconds) {
@@ -86,6 +93,7 @@ class CrlDistributionTest {
         for (bad in listOf(
             ca.crl(BigInteger.ZERO), ca.crl(BigInteger.ONE, revoked = true),
             ca.crl(BigInteger.TWO, thisUpdate = ca.start - 1.seconds), first.copyOf(20),
+            ca.crl(BigInteger.TWO, revoked = true, reason = CRLReason.keyCompromise),
         )) {
             Files.write(ca.source, bad)
             service.refresh()

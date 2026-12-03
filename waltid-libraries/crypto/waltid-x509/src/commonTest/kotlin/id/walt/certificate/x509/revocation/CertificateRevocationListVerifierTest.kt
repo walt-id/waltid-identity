@@ -48,6 +48,21 @@ class CertificateRevocationListVerifierTest {
     }
 
     @Test
+    fun mdocPublicationRequiresTheTableB9ExtensionsAndSignature() = runTest {
+        val ca = certificate("EC256_CA")
+        verifier.verifyMdocForIssuer(der("EC256_GOOD"), ca, at)
+        for ((name, issuer) in listOf(
+            "EC256_REVOKED" to ca, // entry with reasonCode
+            "UNKNOWN_NONCRITICAL" to ca,
+            "RSA256_GOOD" to certificate("RSA256_CA"),
+        )) {
+            assertEquals(CrlFailure.UNSUPPORTED_PROFILE, assertFailsWith<CrlValidationException> {
+                verifier.verifyMdocForIssuer(der(name), issuer, at)
+            }.reason, name)
+        }
+    }
+
+    @Test
     fun storedVersionSurvivesRenewalAndRequiresTheOriginalCrlSigningAuthority() = runTest {
         val crl = der("EC256_GOOD")
         val version = verifier.verifyForIssuer(crl, certificate("EC256_CA"), at)
