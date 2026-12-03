@@ -172,7 +172,10 @@ a Boolean: change `true` to `{ true }`, or `false` to `{ false }`. Service confi
 files still use Booleans. The default reference lifetime is 90 seconds and the prefix is
 `urn:ietf:params:oauth:request_uri:`. Applications configure HTTP routes and discovery metadata.
 
-`createPushedAuthorizationRequest()` authenticates and validates the parameters.
+`createPushedAuthorizationRequest(parameters, headers, parEndpointUri)` authenticates and validates
+the request. Custom `OAuth2Provider` implementations must update their override to accept
+`parEndpointUri: String?`. Callers can omit the headers and URI for proof-free requests.
+When verifying a DPoP proof, use the trusted public PAR endpoint URI as the expected target.
 `createPushedAuthorizationResponse()` stores the typed request and returns a `request_uri`.
 `createAuthorizationRequest()` enforces PAR policy, checks client binding, consumes the
 reference, and revalidates the stored parameters. Extra browser authorization parameters

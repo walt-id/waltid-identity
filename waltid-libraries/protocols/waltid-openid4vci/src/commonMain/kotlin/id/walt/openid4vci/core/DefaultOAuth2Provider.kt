@@ -258,11 +258,6 @@ class DefaultOAuth2Provider(
     override suspend fun createPushedAuthorizationRequest(
         parameters: Map<String, List<String>>,
         headers: Map<String, List<String>>,
-    ): AuthorizationRequestResult = createPushedAuthorizationRequest(parameters, headers, parEndpointUri = null)
-
-    override suspend fun createPushedAuthorizationRequest(
-        parameters: Map<String, List<String>>,
-        headers: Map<String, List<String>>,
         parEndpointUri: String?,
     ): AuthorizationRequestResult {
         val authenticatedClient = when (
