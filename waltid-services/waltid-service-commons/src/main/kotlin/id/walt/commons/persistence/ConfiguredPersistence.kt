@@ -3,10 +3,6 @@ package id.walt.commons.persistence
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.featureflag.CommonsFeatureCatalog
 import id.walt.commons.featureflag.FeatureManager
-import redis.clients.jedis.HostAndPort
-import redis.clients.jedis.JedisCluster
-import redis.clients.jedis.JedisPooled
-import redis.clients.jedis.UnifiedJedis
 import kotlin.time.Duration
 
 class ConfiguredPersistence<V : Any> @JvmOverloads constructor(
@@ -30,21 +26,9 @@ class ConfiguredPersistence<V : Any> @JvmOverloads constructor(
 
     val underlyingPersistence: Persistence<V> = when (config.type) {
         "memory" -> InMemoryPersistence(discriminator, defaultExpiration)
-        "redis", "redis-cluster" -> {
-            // check(encoding != null && decoding != null) { "Redis persistence requires encoding and decoding function!" }
-            check(config.nodes != null) { "Redis persistence requires defining at least 1 node!" }
-
-            val nodes = config.nodes.map { HostAndPort(it.host, it.port) }.toSet().toMutableSet()
-            if (config.type == "redis") check(config.nodes.size == 1) { "For none clustered Redis, exactly 1 node is required (have ${config.nodes.size})!" }
-
-            val jedis: UnifiedJedis = when (config.type) {
-                "redis" -> JedisPooled(nodes.first().host, nodes.first().port, config.user, config.password)
-                else -> JedisCluster(nodes, config.user, config.password)
-            }
-
-            RedisPersistence(discriminator, defaultExpiration.takeUnless { it.isInfinite() }, encoding, decoding, jedis)
-        }
-
+        "redis", "redis-cluster" -> RedisPersistence(
+            discriminator, defaultExpiration.takeUnless { it.isInfinite() }, encoding, decoding, config.openRedisClient(),
+        )
         else -> throw IllegalArgumentException("Unknown persistence type ${config.type}")
     }
 

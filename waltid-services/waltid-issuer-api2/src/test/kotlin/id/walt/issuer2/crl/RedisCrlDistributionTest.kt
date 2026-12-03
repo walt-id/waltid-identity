@@ -132,7 +132,7 @@ class RedisCrlDistributionTest {
             assertContentEquals(next, replica.client.get(path).body<ByteArray>())
             // A restarted publisher must recover the version from the signed DER if the stored fields disagree.
             ConfiguredPersistence<String>("issuer2_crl", Duration.INFINITE, { it }, { it }, persistence).use { store ->
-                val key = store.listAllKeys().single { it.startsWith("test.crl:") }
+                val key = ca.redisRecordKey
                 val original = checkNotNull(store[key])
                 val inconsistent = buildJsonObject {
                     put("der", Json.parseToJsonElement(original).jsonObject.getValue("der"))

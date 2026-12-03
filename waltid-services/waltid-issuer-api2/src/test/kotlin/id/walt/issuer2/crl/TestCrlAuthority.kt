@@ -16,6 +16,7 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import java.math.BigInteger
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.MessageDigest
 import java.util.Date
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -30,6 +31,8 @@ internal class TestCrlAuthority(directory: Path, val start: Instant = Instant.pa
     private val anchor = directory.resolve("ca.pem")
     private val issuer = X500Name("CN=Distribution Test CA")
     private val key = MetadataCertificateFixture.generateKey()
+    val redisRecordKey = "test.crl:" + MessageDigest.getInstance("SHA-256")
+        .digest(issuer.encoded + key.public.encoded).toHexString()
     private val extensions = JcaX509ExtensionUtils()
     private fun signer() = JcaContentSignerBuilder("SHA256withECDSA").build(key.private)
 
