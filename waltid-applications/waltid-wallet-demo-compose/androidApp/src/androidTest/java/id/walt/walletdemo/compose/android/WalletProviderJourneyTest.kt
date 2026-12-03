@@ -28,7 +28,7 @@ class WalletProviderJourneyTest {
 
     private val phase = InstrumentationRegistry.getArguments().getString("walletProviderJourney")
 
-    // Run setup and receive in separate instrumentation processes. See mobile-e2e-fixtures/README.md.
+    // Run each entry point in a fresh instrumentation process. See mobile-e2e-fixtures/README.md.
     @Test
     fun chooseCustomProvider() {
         assumeTrue(phase == "setup")
@@ -65,11 +65,9 @@ class WalletProviderJourneyTest {
         assertTrue(device.wait(Until.hasObject(By.text("Session settings updated.")), 10_000))
     }
 
-    @OptIn(androidx.credentials.ExperimentalDigitalCredentialApi::class)
     @Test
-    fun coldOfferAndCredentialManagerUseSavedProvider() {
+    fun coldOfferUsesSavedProvider() {
         assumeTrue(phase == "receive")
-        System.setProperty("walt.ssrf.allowLoopback", "true")
         offer(39207)
         WalletComposeE2EHelper.unlock(device, initializeSigningIdentity = false)
         clickAccept()
@@ -77,7 +75,13 @@ class WalletProviderJourneyTest {
         capture("receipt")
         clickByTag(device, "issuance-done")
         assertEquals(1, device.credentialCardTags().size)
+    }
 
+    @OptIn(androidx.credentials.ExperimentalDigitalCredentialApi::class)
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 34)
+    @Test
+    fun coldCredentialManagerUsesSavedProvider() {
+        assumeTrue(phase == "create")
         val offer = URI("http://127.0.0.1:39207/offer-body").toURL().readText()
         val envelope = """{"requests":[{"protocol":"openid4vci-v1","data":$offer}]}"""
         if (InstrumentationRegistry.getArguments().getString("systemPicker") == "true") {
@@ -97,6 +101,7 @@ class WalletProviderJourneyTest {
         }
         clickAccept()
         assertNotNull("Credential Manager offer did not finish: ${latestStatus(device)}", waitForResource(device, "wallet.provider.done", 35_000))
+        capture("credential-manager")
         clickByTag(device, "wallet.provider.done")
         WalletComposeE2EHelper.relaunchAndUnlock(context, device)
         assertEquals(2, device.credentialCardTags().size)

@@ -72,18 +72,28 @@ class WalletDemoControllerTest {
         val preset = WalletDemoProviderDescriptor("Demo Wallet Provider", "https://provider.example", "org.demo.wallet-provider")
         val pin = InMemoryDemoPinStore()
         var stored: String? = null
-        val preferences = WalletDemoProviderPreferences(preset, { stored }, { stored = it })
-        val option = WalletDemoKeySetupOption("create", WalletDemoKeyChoice("new", "No backup", ""),
-            WalletDemoKeyChoice("native", "Native", ""), WalletDemoKeyChoice("approval", "Approval", ""))
+        var secure: String? = null
+        fun storeFor(route: WalletDemoProviderDescriptor?) = WalletDemoProviderPreferences(
+            route, { stored }, { stored = it }, { secure }, { secure = it },
+        )
+        val preferences = storeFor(preset)
+        val option = WalletDemoKeySetupOption("restore", WalletDemoKeyChoice("backup", "Restore", ""),
+            WalletDemoKeyChoice("native", "Native", ""), WalletDemoKeyChoice("approval", "Approval", ""), restoring = true)
         val base = FakeDemoWallet().apply { identitySetupValue = WalletDemoIdentitySetup.Choose(listOf(option)) }
         val chosen = WalletDemoProviderChoice.Preset(preset.id)
         val wallet = object : DemoWallet by base {
             override suspend fun chooseIdentity(choiceId: String) {
                 kotlin.test.assertFailsWith<IllegalStateException> { preferences.loadForIssuance(pin::hasPin) }
+                assertEquals("restore", choiceId)
+                base.identitySetupValue = WalletDemoIdentitySetup.Pending("identity", "Retry setup", true)
+            }
+
+            override suspend fun resumeSigningIdentity(identityId: String) {
+                assertEquals("identity", identityId)
                 base.identitySetupValue = null
             }
         }
-        fun controller() = WalletDemoController(wallet, pin, walletProviderPreferences = preferences,
+        fun controller(store: WalletDemoProviderPreferences = preferences) = WalletDemoController(wallet, pin, walletProviderPreferences = store,
             scope = backgroundScope, dispatcher = StandardTestDispatcher(testScheduler), initialForeground = false)
         val first = controller()
         first.updatePin("1234")
@@ -105,10 +115,20 @@ class WalletDemoControllerTest {
         runCurrent()
         assertEquals(0, base.startIssuanceCalls)
         assertEquals(chosen, resumed.state.value.walletProviderSetup?.draft)
-        resumed.chooseIdentity("create", WalletDemoProviderDraft(chosen))
+        resumed.chooseIdentity("restore", WalletDemoProviderDraft(chosen, "test-session"))
         runCurrent()
-        assertIs<WalletSessionState.Ready>(resumed.state.value.session)
+        assertIs<WalletDemoIdentitySetup.Pending>(assertIs<WalletSessionState.IdentitySetup>(resumed.state.value.session).setup)
+        kotlin.test.assertFailsWith<IllegalStateException> { preferences.loadForIssuance(pin::hasPin) }
         resumed.handleApplicationBackgrounded()
+
+        val pending = controller()
+        pending.updatePin("1234")
+        runCurrent()
+        pending.resumeSigningIdentity("identity")
+        runCurrent()
+        assertIs<WalletSessionState.Ready>(pending.state.value.session)
+        assertEquals("test-session", preferences.session(preset))
+        pending.handleApplicationBackgrounded()
 
         val reopened = controller()
         reopened.handleDeepLink(offer)
@@ -119,7 +139,17 @@ class WalletDemoControllerTest {
         assertEquals(offer, base.resolvedOfferUrl)
         assertEquals(preset, reopened.state.value.walletProvider)
         assertNull(reopened.state.value.walletProviderSetup)
-        reopened.resetWallet()
+        reopened.handleApplicationBackgrounded()
+
+        val missing = controller(storeFor(null))
+        missing.updatePin("1234")
+        runCurrent()
+        assertIs<WalletSessionState.Ready>(missing.state.value.session)
+        assertNotNull(missing.state.value.walletProviderSetup)
+        assertTrue(missing.repairWalletProvider(WalletDemoProviderDraft()))
+        assertNull(missing.state.value.walletProviderSetup)
+        assertNull(secure)
+        missing.resetWallet()
         runCurrent()
         assertNull(stored)
     }

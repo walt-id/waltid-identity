@@ -42,6 +42,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -91,16 +92,17 @@ class KeyOnlyProviderIssuanceTest {
             selections++
             checkNotNull(selected)
         }
+        val request = MobileWalletIssuanceRequest(
+            offer = MobileWalletCredentialOffer.InlineJson(OFFER), clientId = "wallet-client", keyId = holder.id.value,
+        )
         assertEquals(0, selections)
+        assertFailsWith<IllegalStateException> { wallet.startIssuance(request) }
+        assertTrue(trace.providerBodies.isEmpty())
         selected = WalletProviderConnection(WalletProviderConfig(PROVIDER, "org.demo.wallet-provider", composition = "ka")) { token }
-        val session = wallet.startIssuance(MobileWalletIssuanceRequest(
-            offer = MobileWalletCredentialOffer.InlineJson(OFFER),
-            clientId = "wallet-client",
-            keyId = holder.id.value,
-        ))
+        val session = wallet.startIssuance(request)
         token = "provider-token"
         val outcome = wallet.continuePreAuthorizedIssuance(session.id)
-        assertEquals(1, selections)
+        assertEquals(2, selections)
         assertIs<WalletIssuanceOutcome.Stored>(outcome, outcome.toString())
         assertEquals(1, wallet.credentials().size)
         assertTrue(trace.providerBodies.none { "\"wia\"" in it || "\"need\":\"wia\"" in it || "\"mint\":\"wia\"" in it }, trace.providerBodies.toString())
