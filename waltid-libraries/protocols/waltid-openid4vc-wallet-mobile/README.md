@@ -76,11 +76,12 @@ with a new identity and allow automatic selection, pass
 `signingIdentity = SigningIdentityConfiguration(enableHolderDid = true)` to `MobileWalletConfig`.
 Reopening or restoring preserves the original optional `identity.did`. Use `identity.keyId` as the key reference.
 
-An offer awaiting acceptance uses the current automatic selection setting. If an older SDK
-saved an offer without distinguishing a default from an explicit DID, select the DID again
-when needed. Accepted bindings survive retries. For W3C credentials with different holder
-DIDs, enable automatic selection and omit the single DID override. The wallet checks each
-registered subject DID against the credential’s bound key.
+An offer awaiting acceptance uses the current setting. For older pending offers, select the DID
+again if needed. To correct a rejected transaction code on a retryable offer, reuse the session
+and omit `credentials`. The wallet keeps the accepted binding even after a restart.
+
+For W3C credentials with different holder DIDs, enable automatic selection and omit the single
+DID override. The wallet checks each registered subject DID against the credential’s bound key.
 
 Additional keys default to no DID, including `MobileWalletCredentialHolders.NewKeys`. For a DID-bound
 batch, call `wallet.createIssuanceHolderKeys(count = 2, didMethod = "key")` and pass the returned

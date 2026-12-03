@@ -18,7 +18,7 @@ import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class MobileWalletIssuanceOwnershipTest {
@@ -129,6 +129,47 @@ class MobileWalletIssuanceOwnershipTest {
                 fixture.wallet = fixture.reopen()
             }
             assertEquals(2, fixture.tokenCalls, method)
+        }
+    }
+
+    @Test fun olderAcceptedSelectionsCanBeRetriedWithoutChangingTheirProof() = runTest {
+        for (method in listOf("jwk", "did:key")) {
+            val records = InMemoryIssuanceSessionStore()
+            val fixture = fixture(records, method)
+            val holder = fixture.wallet.createIssuanceHolderKeys(1, didMethod = "key").single()
+            val session = fixture.wallet.startIssuance(request().copy(keyId = holder.keyId, did = holder.did))
+            suspend fun retry(binding: MobileWalletHolderBinding?) = fixture.wallet.continuePreAuthorizedIssuance(
+                session.id, "123", binding?.let {
+                    listOf(MobileWalletCredentialSelection("identity", MobileWalletCredentialHolders.Existing(listOf(it))))
+                })
+            retry(holder)
+            assertEquals(1, fixture.tokenCalls)
+            val row = records.list().single()
+            val data = Json.parseToJsonElement(row.payload).jsonObject
+            val item = data.getValue("selections").jsonArray.single().jsonObject
+            // The previous writer copied the resolved proof key and verification method into the selection.
+            val proof = item.getValue("bindings").jsonArray.single().jsonObject
+            val binding = JsonObject(proof.filterKeys { it == "keyId" || it == "did" }.filterValues { it != JsonNull })
+            val selection = JsonObject(item.getValue("selection").jsonObject + ("holderBindings" to JsonArray(listOf(binding))))
+            val legacy = JsonObject(data + mapOf(
+                "request" to JsonObject(data.getValue("request").jsonObject - "explicitDid"),
+                "selections" to JsonArray(listOf(JsonObject(item + ("selection" to selection)))),
+            ))
+            records.put(row.copy(payload = legacy.toString()))
+            fixture.automaticDid = false
+            fixture.wallet = fixture.reopen()
+            val other = fixture.wallet.createIssuanceHolderKeys(1, didMethod = "key").single()
+            for (changed in listOf(other, holder.copy(did = other.did))) {
+                val failure = assertIs<WalletIssuanceOutcome.Failed>(retry(changed))
+                assertContains(failure.error.message, "Omit selections")
+            }
+            assertEquals(1, fixture.tokenCalls)
+            retry(holder)
+            assertEquals(2, fixture.tokenCalls, method)
+            retry(holder.copy(did = null))
+            assertEquals(3, fixture.tokenCalls, method)
+            retry(null)
+            assertEquals(4, fixture.tokenCalls, method)
         }
     }
 

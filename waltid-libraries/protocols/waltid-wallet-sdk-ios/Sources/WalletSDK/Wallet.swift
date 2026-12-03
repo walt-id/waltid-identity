@@ -337,8 +337,8 @@ public actor Wallet {
     ///
     /// - Parameters:
     ///   - request: OpenID4VP authorization request URL received by the app.
-    ///   - did: Optional wallet DID to use for presentation. When omitted,
-    ///     the wallet only selects the active identity’s DID when holder DIDs are enabled.
+    ///   - did: Optional holder DID for this request. With automatic selection enabled,
+    ///     omit it to let each bound credential use its matching registered DID.
     ///   - runPolicies: Optional policy execution override for presentation.
     /// - Returns: Presentation outcome, including verifier redirect and raw
     ///   verifier response details when available.
