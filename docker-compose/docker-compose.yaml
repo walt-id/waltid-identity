@@ -12,7 +12,6 @@ services:
       - .env
     environment:
       - KEYCLOAK_CLIENT_SECRET
-      - ISSUER2_BASE_URL
     extra_hosts:
       - "$SERVICE_HOST:host-gateway"
     volumes:

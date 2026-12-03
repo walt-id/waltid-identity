@@ -707,21 +707,9 @@ at least as recent as the accepted one. Use distinct CRL URLs when wallets need 
 check credentials from both CAs during a rollover. Enable Redis durability so a
 restarting replica can recover the last published record.
 
-### Local issuer through ngrok
-
-Start a tunnel with `ngrok http 7005`. Set `ISSUER2_BASE_URL` to its public HTTPS URL
-before starting Issuer2 or the Compose service. Wallets follow that URL for issuance.
-They follow the URL embedded in the signer certificate for revocation. With the bundled
-certificates, a local wallet and a remote wallet both fetch the CRL from the demo host.
-The local copy is also available at `http://localhost:7005/crl/oss-issuer2-test-iaca.crl`.
-
-To test CRL retrieval through the tunnel itself, reserve a stable ngrok domain and
-start it with `ngrok http 7005 --url https://YOUR-DOMAIN.ngrok.app`. Issue local test
-signer certificates with that exact HTTPS host and CRL path, configure their matching
-keys and chains in the local profiles, and give the test wallet or suite the local CA
-PEM. Set the local distribution point to that CA and its signed DER. Changing
-`ISSUER2_BASE_URL` affects generated offers and metadata. The signed CRL URL changes
-when the CA reissues the leaf.
+With the default local port, you can check the served CRL at
+`http://localhost:7005/crl/oss-issuer2-test-iaca.crl`. Wallets using the bundled
+signer certificates fetch the CRL from the demo HTTPS URL embedded in those certificates.
 
 ### First publication and renewal
 
