@@ -177,6 +177,8 @@ class Issuer2MsoDataWalletFlowTest {
             MsoData(validFrom = (signingWindow - 120.seconds).toString(), validUntil = (signingWindow + 1.hours).toString()) to
                     "validFrom cannot be before the MSO signed time",
             MsoData(validUntil = "<timestamp>") to "must be after the issuance time",
+            MsoData(validUntil = "<timestamp-in:0s>") to "must be after the issuance time",
+            MsoData(validUntil = "<timestamp-before:1d>") to "must be after the issuance time",
             MsoData(validFrom = end.toString()) to "must be after validFrom",
             MsoData(validFrom = (end + 1.seconds).toString()) to "must be after validFrom",
             MsoData(validFrom = fixedEnd, validUntil = fixedEnd) to "must be after validFrom",

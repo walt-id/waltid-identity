@@ -3,6 +3,7 @@ package id.walt.issuer2.web
 import id.walt.issuer2.config.CrlDistributionConfig
 import id.walt.issuer2.service.crl.CrlDistributionService
 import io.github.smiley4.ktoropenapi.get
+import io.ktor.http.ContentDisposition
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -39,6 +40,7 @@ internal fun Application.installCrlDistribution(
 
     routing {
         for (point in config.points) {
+            val disposition = ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, point.name)
             get("/crl/${point.name}", {
                 summary = "Download the current signed certificate revocation list"
                 request {
@@ -51,6 +53,7 @@ internal fun Application.installCrlDistribution(
                     HttpStatusCode.OK to {
                         description = "CA-signed CRL in DER format"
                         body(BinarySchema()) { mediaTypes(crlMediaType) }
+                        header<String>(HttpHeaders.ContentDisposition) { description = "Attachment with the configured CRL filename" }
                         header<String>(HttpHeaders.ETag) { description = "Strong ETag for the signed bytes" }
                     }
                     HttpStatusCode.NotModified to {
@@ -72,8 +75,9 @@ internal fun Application.installCrlDistribution(
                 val matches = call.request.headers.getAll(HttpHeaders.IfNoneMatch).orEmpty().any { header ->
                     header.trim() == "*" || parseHeaderValue(header).any { it.value.removePrefix("W/") == copy.etag }
                 }
-                if (matches) call.respond(HttpStatusCode.NotModified)
-                else call.respondBytes(copy.der, crlMediaType)
+                if (matches) return@get call.respond(HttpStatusCode.NotModified)
+                call.response.header(HttpHeaders.ContentDisposition, disposition.toString())
+                call.respondBytes(copy.der, crlMediaType)
             }
         }
     }

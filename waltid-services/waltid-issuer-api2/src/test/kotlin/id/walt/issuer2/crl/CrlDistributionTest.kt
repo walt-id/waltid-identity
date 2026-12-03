@@ -12,6 +12,7 @@ import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentDisposition
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
@@ -58,6 +59,9 @@ class CrlDistributionTest {
             for (encoding in listOf("identity", "gzip", "deflate")) {
                 val response = client.get("/crl/test.crl") { header(HttpHeaders.AcceptEncoding, encoding) }
                 assertEquals(HttpStatusCode.OK, response.status)
+                val disposition = ContentDisposition.parse(assertNotNull(response.headers[HttpHeaders.ContentDisposition]))
+                assertEquals("attachment", disposition.disposition)
+                assertEquals(point.name, disposition.parameter(ContentDisposition.Parameters.FileName))
                 assertNull(response.headers[HttpHeaders.ContentEncoding])
                 assertContentEquals(crl, response.body<ByteArray>())
                 assertEquals(etag, response.headers[HttpHeaders.ETag])
@@ -88,6 +92,7 @@ class CrlDistributionTest {
         val responses = get.getValue("responses").jsonObject
         assertEquals(setOf("200", "304", "404", "503"), responses.keys)
         for (status in listOf("200", "304")) assertNotNull(responses.getValue(status).jsonObject.getValue("headers").jsonObject[HttpHeaders.ETag])
+        assertNotNull(responses.getValue("200").jsonObject.getValue("headers").jsonObject[HttpHeaders.ContentDisposition])
         val schema = responses.getValue("200").jsonObject.getValue("content").jsonObject
             .getValue("application/pkix-crl").jsonObject.getValue("schema").jsonObject
         assertEquals("binary", schema.getValue("format").jsonPrimitive.content)

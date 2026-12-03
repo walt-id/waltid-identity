@@ -88,8 +88,10 @@ profile or offer expiry can equal the limit. For literal dates and built-in time
 functions, `POST /issuer2/credential-offers` returns HTTP 400 if the expiry would
 already exceed the limit at the earliest possible signing time. It also rejects an
 offer if the earliest possible `validFrom` is at or after the latest permitted expiry,
-or if a literal expiry has already passed. A fixed start before the earliest recorded
-signing time and an expiry of `<timestamp>` also return HTTP 400 before a session is saved.
+or if a literal expiry has already passed. A fixed start must be on or after the earliest recorded
+signing time. A built-in expiry template must resolve to an instant after the clock time
+used to evaluate it. For example, `<timestamp-in:0s>` and `<timestamp-before:1d>` both
+return HTTP 400 before a session is saved.
 An mdoc offer needs a nonempty, parseable
 signer certificate chain after applying the profile and any overrides. A future
 signer must become active before the offer expires.
@@ -678,7 +680,8 @@ Every instance verifies the CA signature, issuer, CRL number and validity at sta
 and every 30 seconds by default.
 Restart the instances when replacing the trusted CA PEM.
 `GET /crl/{name}` returns the uncompressed, verified DER with `Content-Type: application/pkix-crl`
-and a strong ETag for those bytes. Clients can send `If-None-Match` to revalidate and receive `304`.
+and a strong ETag for those bytes. HTTP 200 includes the configured CRL filename in
+`Content-Disposition`. Clients can send `If-None-Match` to revalidate and receive `304`.
 Unknown names return `404`. A configured name without a current verified CRL returns
 `503`. A file or Redis outage leaves the cached copy available until `nextUpdate`.
 
