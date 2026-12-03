@@ -102,7 +102,8 @@ final class PublicDemoBackendE2ETests: XCTestCase {
             XCTAssertTrue(element.isHittable, app.debugDescription)
             element.tap()
             await assertEudiStatusRefresh(app, card: card)
-            ui.returnToWallet()
+            ui.tapButton(identifier: "wallet.detailsBack", fallbackLabel: "Close")
+            assertHome(app)
             previousCards = currentCards
         }
     }
