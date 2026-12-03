@@ -123,6 +123,7 @@ object Issuer2ManagementRoutesDocs {
               Null `expectedUpdate` clears the profile value; null `validFrom` or `validUntil` inherits it.
             - An mdoc offer requires a nonempty `x5Chain` of parseable certificates from the profile or override.
               A missing, empty or malformed chain returns HTTP 400 before the issuer saves a session.
+              A future document signer must become valid before the offer expires.
             - For literal dates and built-in timestamp functions, offer creation returns HTTP 400 if
               `msoData.validUntil` would exceed the selected document signer certificate's expiry
               even at the earliest possible signing time. The expiry can equal the certificate's expiry.

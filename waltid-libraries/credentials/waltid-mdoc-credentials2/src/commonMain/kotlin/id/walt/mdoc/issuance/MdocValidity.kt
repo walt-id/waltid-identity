@@ -28,10 +28,12 @@ data class MdocValidityPolicy(
 
     /** Establishes the recorded signing time and fallback validity from the actual issuance time. */
     fun signingValidity(issuedAt: Instant, certificateValidity: X509Certificate.Validity): ValidityInfo {
+        if (issuedAt < certificateValidity.notBefore) {
+            throw MdocValidityWindowException("Document signer certificate is not yet valid at issuance")
+        }
         if (truncateMdocTDate(certificateValidity.notAfter) <= issuedAt) {
             throw MdocValidityWindowException("Document signer certificate has no remaining validity for a new MSO")
         }
-        requireMdocSignedWithinCertificateValidity(issuedAt, certificateValidity)
         val validity = if (roundTimestampFunctions) {
             roundedMdocValidity(issuedAt, certificateValidity, validFrom = null, validUntil = null)
         } else {

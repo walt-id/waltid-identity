@@ -341,6 +341,8 @@ object OpenId4VciRoutesDocs {
             The mdoc and its document signer must both have time remaining at the actual issuance instant,
             even when the MSO records a rounded signing time. An exhausted window or an expiry beyond the
             signer's validity returns HTTP 400 with `credential_request_denied`.
+            The same denial applies if the signer is not yet active or a fixed `validFrom` precedes
+            the signing time recorded at redemption.
         """.trimIndent()
         request {
             headerParameter<String>("Authorization") {

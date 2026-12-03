@@ -89,12 +89,15 @@ functions, `POST /issuer2/credential-offers` returns HTTP 400 if the expiry woul
 already exceed the limit at the earliest possible signing time. It also rejects an
 offer if the earliest possible `validFrom` is at or after the latest permitted expiry,
 or if a literal expiry has already passed. An mdoc offer needs a nonempty, parseable
-signer certificate chain after applying the profile and any overrides.
+signer certificate chain after applying the profile and any overrides. A future
+signer must become active before the offer expires.
 For example, setting `validFrom` to `notAfter` leaves no valid window even when
 `validUntil` is omitted. At redemption, the credential and signer must both have
 time remaining at the actual issuance instant, even when the MSO records a rounded
 signing time. An exhausted window or an expiry beyond the signer limit yields HTTP
-400 with `credential_request_denied` from `POST /openid4vci/credential`.
+400 with `credential_request_denied` from `POST /openid4vci/credential`. The same
+response applies before signer activation or when a fixed `validFrom` has fallen
+behind the recorded signing time by redemption.
 When the configured policy requires `expectedUpdate` inside the window, the shortened
 end applies to that check too.
 

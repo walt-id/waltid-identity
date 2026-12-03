@@ -252,6 +252,7 @@ class Issuer2MsoDataWalletFlowTest {
                         CredentialOfferCredential(scenario.profileId, overrides),
                     ),
                     authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                    expiresInSeconds = 5.days.inWholeSeconds,
                 ))
             }
             val body = response.bodyAsText()
@@ -261,6 +262,35 @@ class Issuer2MsoDataWalletFlowTest {
         }
         val issued = client.issueMdocCredential(atLimit, scenario)
         assertEquals(end, mdocValidityInfo(issued).validUntil)
+    }
+
+    @Test
+    fun mdocOfferRequiresSignerActivationBeforeItsDeadline() = testApplication {
+        val scenario = Issuer2CredentialScenarios.configured.single { it.profileId == "eudiPidMdoc" }
+        installIssuer2WithConfigFiles()
+        val profile = ConfigManager.getConfig<Issuer2ProfilesConfig>().profiles.getValue(scenario.profileId)
+        val signer = X509CertificateUtil.parseCertificatePem(assertNotNull(profile.x5Chain).first())
+        val offeredAt = signer.data.validity.notBefore - 1.days
+        pinMdlIssuanceClock(offeredAt)
+        val client = apiClient()
+        suspend fun offer(lifetime: Long) = client.post("/issuer2/credential-offers") {
+            contentType(ContentType.Application.Json)
+            setBody(CredentialOfferCreateRequest(
+                profileId = scenario.profileId,
+                authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                expiresInSeconds = lifetime,
+            ))
+        }
+        for (lifetime in listOf(600L, 1.days.inWholeSeconds)) {
+            val response = offer(lifetime)
+            assertEquals(HttpStatusCode.BadRequest, response.status)
+            assertTrue("Document signer must be valid before the offer expires" in response.bodyAsText())
+            assertTrue(client.listSessions().isEmpty())
+        }
+        for (lifetime in listOf(1.days.inWholeSeconds + 1, -1L)) {
+            val response = offer(lifetime)
+            assertEquals(HttpStatusCode.Created, response.status, response.bodyAsText())
+        }
     }
 
     @Test
@@ -281,11 +311,19 @@ class Issuer2MsoDataWalletFlowTest {
         val firstInvalidStart = roundMdocTimestampDownToTwelveHours(end - 1.seconds) + 12.hours
         val midWindow = roundMdocTimestampDownToTwelveHours(end - 7.days) + 6.hours
         val nextBoundary = midWindow + 6.hours
+        val fixedStart = MsoData(
+            validFrom = (nextBoundary - 2.seconds).toString(),
+            validUntil = (nextBoundary + 1.hours).toString(),
+        )
+        now = nextBoundary - 1.seconds
+        val issued = client.issueMdocCredential(CredentialOfferRuntimeOverrides(msoData = fixedStart), scenario)
+        assertEquals(nextBoundary + 1.hours, mdocValidityInfo(issued).validUntil)
         val offers = listOf(
             MsoData(validUntil = "<timestamp-in:30d>") to (end - 30.days),
             MsoData(validFrom = "<timestamp-in:30d>") to (firstInvalidStart - 30.days - 1.seconds),
             MsoData(validUntil = (midWindow + 1.seconds).toString()) to midWindow,
             MsoData(validFrom = midWindow.toString(), validUntil = (nextBoundary - 1.seconds).toString()) to (nextBoundary - 2.seconds),
+            fixedStart to (nextBoundary - 2.seconds),
             MsoData() to (end - 1.seconds),
         )
         for ((msoData, offerTime) in offers) {

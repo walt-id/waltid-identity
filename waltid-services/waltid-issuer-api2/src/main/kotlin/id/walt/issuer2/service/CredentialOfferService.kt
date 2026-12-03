@@ -134,6 +134,7 @@ class CredentialOfferService(
             )
             Triple(profile, issuanceRequest, overrides?.notifications ?: profile.notifications)
         }
+        val offeredAt = currentIssuanceClock().now()
         for ((_, issuance, _) in resolvedCredentials) {
             val configuration = typeMetadata.credentialConfigurations[issuance.credentialConfigurationId] ?: continue
             if (configuration.format == CredentialFormat.MSO_MDOC) {
@@ -148,7 +149,10 @@ class CredentialOfferService(
                 }
                 try {
                     issuance.mapping?.let(::validateNamespaceMappingShape)
-                    val earliestSigning = maxOf(currentIssuanceClock().now(), signerValidity.notBefore)
+                    val earliestSigning = maxOf(offeredAt, signerValidity.notBefore)
+                    require(request.expiresInSeconds == -1L || earliestSigning - offeredAt < request.expiresInSeconds.seconds) {
+                        "Document signer must be valid before the offer expires"
+                    }
                     MsoDataMapping.validateOfferValidity(
                         issuance.msoData, signerValidity, InstantClock(earliestSigning), issuer2MdocValidityPolicy,
                     )

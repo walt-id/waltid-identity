@@ -58,7 +58,7 @@ object MsoValidityResolver {
             requireMdocValidUntilAfterIssuance(validUntil, issuedAt)
         }
         if (from != null && from < signedTDate) {
-            throw IllegalArgumentException("msoData.validFrom cannot be before the MSO signed time")
+            throw MdocValidityWindowException("msoData.validFrom cannot be before the MSO signed time")
         }
         if (requireExpectedUpdateWithinWindow && update != null) {
             val windowEnd = validUntil ?: truncateMdocTDate(signedTDate + 365.days)
