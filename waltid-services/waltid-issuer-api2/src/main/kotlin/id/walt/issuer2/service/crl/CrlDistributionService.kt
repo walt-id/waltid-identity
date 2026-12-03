@@ -24,19 +24,16 @@ import java.security.MessageDigest
 import java.util.Base64
 import kotlin.time.Clock
 import kotlin.time.Duration
-import kotlin.time.Instant
 
+// Earlier publishers included unsigned version fields in this envelope.
 @Serializable
-private data class CrlRecord(val number: String, val thisUpdate: Instant, val der: String) {
-    constructor(version: VerifiedCrl, der: String) : this(
-        BigInteger(1, version.number.toByteArray()).toString(), version.thisUpdate, der,
-    )
+private data class CrlRecord(val der: String)
 
-    fun requireSuccessorOf(previous: CrlRecord?) {
-        if (previous == null || this == previous) return
-        require(number.toBigInteger() > previous.number.toBigInteger() && thisUpdate >= previous.thisUpdate) {
-            "CRL number $number or thisUpdate conflicts with the previously accepted CRL ${previous.number}"
-        }
+private val recordJson = Json { ignoreUnknownKeys = true }
+
+private fun VerifiedCrl.requireNewerThan(previous: VerifiedCrl) {
+    require(BigInteger(1, number.toByteArray()) > BigInteger(1, previous.number.toByteArray()) && thisUpdate >= previous.thisUpdate) {
+        "CRL number or thisUpdate conflicts with the previously accepted CRL"
     }
 }
 
@@ -85,7 +82,11 @@ internal class CrlDistributionService(
         @Volatile var current: Copy? = null
     }
 
-    private class Copy(val record: CrlRecord, val nextUpdate: Instant, val served: ServedCrl)
+    private class Copy(val version: VerifiedCrl, val served: ServedCrl) {
+        fun requireSuccessorOf(previous: Copy?) {
+            if (previous != null && served.etag != previous.served.etag) version.requireNewerThan(previous.version)
+        }
+    }
 
     fun current(name: String): ServedCrl? {
         val point = points[name] ?: return null
@@ -93,7 +94,7 @@ internal class CrlDistributionService(
         val now = clock.now()
         val caValidity = point.issuer.data.validity
         return copy.served.takeIf {
-            now >= copy.record.thisUpdate && now < copy.nextUpdate && now in caValidity.notBefore..caValidity.notAfter
+            now >= copy.version.thisUpdate && now < copy.version.nextUpdate && now in caValidity.notBefore..caValidity.notAfter
         }
     }
 
@@ -107,16 +108,14 @@ internal class CrlDistributionService(
             attempt(name) {
                 val bytes = point.sourceBytes() ?: return@attempt
                 val copy = verifiedCopy(bytes, point)
-                copy.record.requireSuccessorOf(point.current?.record)
-                if (distributed) publish(point, copy.record) else point.current = copy
+                copy.requireSuccessorOf(point.current)
+                if (distributed) publish(point, copy) else point.current = copy
             }
             // A publisher can recover the last published record even when its mounted file is unavailable.
             if (distributed) attempt(name) {
                 val stored = storage.value[point.storageKey] ?: return@attempt
-                val record = Json.decodeFromString<CrlRecord>(stored)
-                val copy = verifiedCopy(Base64.getDecoder().decode(record.der), point)
-                require(copy.record == record) { "Stored version differs from the signed CRL" }
-                record.requireSuccessorOf(point.current?.record)
+                val copy = verifiedCopy(decodeStoredDer(stored), point)
+                copy.requireSuccessorOf(point.current)
                 point.current = copy
             }
         }
@@ -124,28 +123,30 @@ internal class CrlDistributionService(
 
     private suspend fun verifiedCopy(bytes: ByteArray, point: Point): Copy {
         val verified = verifier.verifyMdocForIssuer(ByteString(bytes), point.issuer, clock.now())
-        val record = CrlRecord(verified, Base64.getEncoder().encodeToString(bytes))
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
-        return Copy(record, verified.nextUpdate, ServedCrl(bytes, "\"$digest\""))
+        return Copy(verified, ServedCrl(bytes, "\"$digest\""))
     }
 
-    private suspend fun publish(point: Point, record: CrlRecord) {
+    private suspend fun publish(point: Point, copy: Copy) {
         val store = storage.value
         val key = point.storageKey
-        val replacement = Json.encodeToString(record)
+        val replacement = recordJson.encodeToString(CrlRecord(Base64.getEncoder().encodeToString(copy.served.der)))
         do {
             val previous = store[key]
             if (previous == replacement) return
-            record.requireSuccessorOf(previous?.let { authenticatedRecord(it, point) })
+            if (previous != null) {
+                val der = decodeStoredDer(previous)
+                if (!der.contentEquals(copy.served.der)) {
+                    // Expired CRLs still establish the last signed number after a restart.
+                    copy.version.requireNewerThan(verifier.authenticateVersionForIssuer(ByteString(der), point.issuer))
+                }
+            }
             // Compare the exact stored bytes, including any older publisher's JSON formatting.
         } while (!store.compareAndSet(key, previous, replacement))
     }
 
-    private suspend fun authenticatedRecord(stored: String, point: Point): CrlRecord {
-        val der = Json.decodeFromString<CrlRecord>(stored).der
-        val bytes = ByteString(Base64.getDecoder().decode(der))
-        return CrlRecord(verifier.authenticateVersionForIssuer(bytes, point.issuer), der)
-    }
+    private fun decodeStoredDer(stored: String): ByteArray =
+        Base64.getDecoder().decode(recordJson.decodeFromString<CrlRecord>(stored).der)
 
     private inline fun attempt(name: String, action: () -> Unit) {
         try {

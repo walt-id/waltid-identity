@@ -39,6 +39,8 @@ dependencies {
     implementation(identityLibs.kotlinx.coroutines.core)
     implementation(identityLibs.kotlinx.datetime)
 
+    implementation(identityLibs.swagger.models)
+
     implementation(identityLibs.hoplite.core)
     implementation(identityLibs.hoplite.hocon)
 

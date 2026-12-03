@@ -119,6 +119,7 @@ class RedisCrlDistributionTest {
             ConfiguredPersistence<String>("issuer2_crl", Duration.INFINITE, { it }, { it }, persistence).use { store ->
                 val key = ca.redisRecordKey
                 val original = checkNotNull(store[key])
+                assertEquals(setOf("der"), Json.parseToJsonElement(original).jsonObject.keys)
                 val inconsistent = buildJsonObject {
                     put("der", Json.parseToJsonElement(original).jsonObject.getValue("der"))
                     put("number", "0")
@@ -127,7 +128,7 @@ class RedisCrlDistributionTest {
                 store[key] = inconsistent
                 Files.write(ca.source, first)
                 instance(true) { restarted, _ ->
-                    assertEquals(HttpStatusCode.ServiceUnavailable, restarted.client.get(path).status)
+                    assertContentEquals(next, restarted.client.get(path).body<ByteArray>())
                     assertEquals(inconsistent, store[key])
                 }
                 Files.write(ca.source, next)

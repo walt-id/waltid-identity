@@ -71,6 +71,12 @@ internal fun requireMdocValidUntilAfterIssuance(validUntil: Instant, issuedAt: I
     }
 }
 
+internal fun requireMdocValidFromAtOrAfterSigning(validFrom: Instant, signed: Instant) {
+    if (validFrom < signed) {
+        throw MdocValidityWindowException("msoData.validFrom cannot be before the MSO signed time")
+    }
+}
+
 internal fun requireMdocValidUntilWithinSignerValidity(expiry: Instant, signerNotAfter: Instant?) {
     if (signerNotAfter != null && expiry > signerNotAfter) {
         throw MdocValidityWindowException("msoData.validUntil must be on or before the document signer certificate notAfter")

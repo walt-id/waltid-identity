@@ -28,15 +28,23 @@ object MsoDataMapping {
         val issuedAt = earliestSigningClock.now()
         val signed = policy.signingValidity(issuedAt, signerValidity).signed
         val evaluate = MappingExpressionEvaluator(mappingDataFunctions(earliestSigningClock))::evaluate
+        val rawStart = msoData?.validFrom
         val from = resolveInstant(
-            msoData?.validFrom?.takeIf(::isOfferTimestamp), "validFrom", evaluate, policy.roundTimestampFunctions, signed,
+            rawStart?.takeIf(::isOfferTimestamp), "validFrom", evaluate, policy.roundTimestampFunctions, signed,
         )
         val rawEnd = msoData?.validUntil
         val end = resolveInstant(
             rawEnd?.takeIf(::isOfferTimestamp), "validUntil", evaluate, roundTimestampFunctions = false,
             signerNotAfter = signerValidity.notAfter,
         )
-        // A relative or default expiry may move later at redemption. Only a literal sets a tighter upper bound.
+        if (rawStart != null && !JsonCredentialMapping.isTemplate(rawStart) && from != null) {
+            requireMdocValidFromAtOrAfterSigning(truncateMdocTDate(from), signed)
+        }
+        // A timestamp function without an offset can never expire after redemption.
+        if (end != null && rawEnd != null && JsonCredentialMapping.isTemplate(rawEnd) && ':' !in rawEnd) {
+            requireMdocValidUntilAfterIssuance(end, issuedAt)
+        }
+        // A relative or default expiry can move later at redemption. Only a literal sets a tighter upper bound.
         val fixedEnd = if (rawEnd != null && !JsonCredentialMapping.isTemplate(rawEnd)) end else null
         val earliestStart = maxOf(signed, truncateMdocTDate(from ?: signed))
         val latestEnd = truncateMdocTDate(fixedEnd ?: signerValidity.notAfter)

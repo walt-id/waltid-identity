@@ -168,11 +168,15 @@ class Issuer2MsoDataWalletFlowTest {
         installIssuer2WithConfigFiles()
         val profile = ConfigManager.getConfig<Issuer2ProfilesConfig>().profiles.getValue(scenario.profileId)
         val end = X509CertificateUtil.parseCertificatePem(assertNotNull(profile.x5Chain).first()).data.validity.notAfter
-        val now = roundMdocTimestampDownToTwelveHours(end - 7.days) + 6.hours
+        val signingWindow = roundMdocTimestampDownToTwelveHours(end - 7.days)
+        val now = signingWindow + 60.seconds
         pinIssuanceClock(now)
         val client = apiClient()
         val fixedEnd = (end - 1.days).toString()
         for ((msoData, expectedMessage) in listOf(
+            MsoData(validFrom = (signingWindow - 120.seconds).toString(), validUntil = (signingWindow + 1.hours).toString()) to
+                    "validFrom cannot be before the MSO signed time",
+            MsoData(validUntil = "<timestamp>") to "must be after the issuance time",
             MsoData(validFrom = end.toString()) to "must be after validFrom",
             MsoData(validFrom = (end + 1.seconds).toString()) to "must be after validFrom",
             MsoData(validFrom = fixedEnd, validUntil = fixedEnd) to "must be after validFrom",

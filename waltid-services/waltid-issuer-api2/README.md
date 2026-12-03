@@ -88,7 +88,9 @@ profile or offer expiry can equal the limit. For literal dates and built-in time
 functions, `POST /issuer2/credential-offers` returns HTTP 400 if the expiry would
 already exceed the limit at the earliest possible signing time. It also rejects an
 offer if the earliest possible `validFrom` is at or after the latest permitted expiry,
-or if a literal expiry has already passed. An mdoc offer needs a nonempty, parseable
+or if a literal expiry has already passed. A fixed start before the earliest recorded
+signing time and an expiry of `<timestamp>` also return HTTP 400 before a session is saved.
+An mdoc offer needs a nonempty, parseable
 signer certificate chain after applying the profile and any overrides. A future
 signer must become active before the offer expires.
 For example, setting `validFrom` to `notAfter` leaves no valid window even when
@@ -688,7 +690,8 @@ Unknown names return `404`. A configured name without a current verified CRL ret
 | Redis | Enable `persistence`, set `type = "redis"` and configure one node. Configure the signed CRL on one publisher per Redis deployment. Give every instance the same route name and public CA PEM. |
 | Redis Cluster | Set `type = "redis-cluster"` and list the cluster nodes in `persistence.conf`. Use the same publisher and reader configuration as Redis, with a publisher for each independent cluster. |
 
-Both Redis modes keep one persistent record per route and issuing CA. A replacement
+Both Redis modes store the signed DER in one persistent record per route and issuing CA.
+Readers and publishers derive the CRL number and update time from those signed bytes. A replacement
 CA can publish CRL number 1 at the same route. Renewing the CA certificate with the
 same subject and public key preserves its sequence. An identical file is safe to
 retry. Each new CRL from that CA needs a higher signed number and a `thisUpdate`

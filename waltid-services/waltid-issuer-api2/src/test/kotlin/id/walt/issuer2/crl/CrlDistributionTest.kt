@@ -1,20 +1,32 @@
 package id.walt.issuer2.crl
 
+import id.walt.commons.persistence.PersistenceConfiguration
+import id.walt.commons.web.modules.OpenApiModule
 import id.walt.issuer2.service.crl.CrlDistributionService
 import id.walt.issuer2.testsupport.clearIssuer2TestEnvironment
 import id.walt.issuer2.testsupport.installIssuer2WithConfigFiles
 import id.walt.issuer2.web.installCrlDistribution
+import io.github.smiley4.ktoropenapi.OpenApi
+import io.github.smiley4.ktoropenapi.openApi
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.install
+import io.ktor.server.routing.route
+import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.bouncycastle.asn1.x509.CRLReason
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -59,6 +71,26 @@ class CrlDistributionTest {
         } finally {
             clearIssuer2TestEnvironment()
         }
+    }
+
+    @Test
+    fun openApiDescribesTheConfiguredCrlDownload() = testApplication {
+        application {
+            install(OpenApi) { schemas { generator = OpenApiModule.createGenerator() } }
+            routing { route("api.json") { openApi() } }
+        }
+        val config = TestCrlAuthority(directory).config(withFile = true)
+        application { installCrlDistribution(config, CrlDistributionService(config, PersistenceConfiguration())) }
+        val spec = Json.parseToJsonElement(client.get("/api.json").bodyAsText()).jsonObject
+        val get = spec.getValue("paths").jsonObject.getValue("/crl/test.crl").jsonObject.getValue("get").jsonObject
+        val condition = get.getValue("parameters").jsonArray.single { it.jsonObject["name"]?.jsonPrimitive?.content == HttpHeaders.IfNoneMatch }
+        assertEquals("header", condition.jsonObject.getValue("in").jsonPrimitive.content)
+        val responses = get.getValue("responses").jsonObject
+        assertEquals(setOf("200", "304", "404", "503"), responses.keys)
+        for (status in listOf("200", "304")) assertNotNull(responses.getValue(status).jsonObject.getValue("headers").jsonObject[HttpHeaders.ETag])
+        val schema = responses.getValue("200").jsonObject.getValue("content").jsonObject
+            .getValue("application/pkix-crl").jsonObject.getValue("schema").jsonObject
+        assertEquals("binary", schema.getValue("format").jsonPrimitive.content)
     }
 
     @Test

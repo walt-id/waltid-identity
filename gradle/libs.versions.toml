@@ -41,6 +41,7 @@ ktor = "3.6.1"
 # Ktor external plugins
 cohort = "2.9.12"
 smiley-openapi = "5.7.0"
+swagger-models = "2.2.56"
 
 # Kotlinx
 kotlinx-serialization = "1.11.1-waltid-20260811"
@@ -279,6 +280,7 @@ ktor-http = { module = "io.ktor:ktor-http", version.ref = "ktor" }
 ## Ktor external plugins
 sksamuel-cohort = { module = "com.sksamuel.cohort:cohort-ktor", version.ref = "cohort" }
 
+swagger-models = { module = "io.swagger.core.v3:swagger-models", version.ref = "swagger-models" }
 smiley-ktor-openapi = { module = "io.github.smiley4:ktor-openapi", version.ref = "smiley-openapi" }
 smiley-ktor-swaggerui = { module = "io.github.smiley4:ktor-swagger-ui", version.ref = "smiley-openapi" }
 smiley-ktor-redoc = { module = "io.github.smiley4:ktor-redoc", version.ref = "smiley-openapi" }

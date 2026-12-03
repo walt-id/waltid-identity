@@ -90,7 +90,7 @@ class MsoDataTest {
         val signer = X509Certificate.Validity(now, end)
         val policy = MdocValidityPolicy(roundTimestampFunctions = true)
         val external = "<webhook:https://example.invalid/validity>"
-        for (expiry in listOf(end.epochSeconds.toString(), "<timestamp-in:1d>", external)) {
+        for (expiry in listOf(end.epochSeconds.toString(), "<timestamp-in:1d>", "<timestamp-ebsi-in:1d>", external)) {
             MsoDataMapping.validateOfferValidity(MsoData(validFrom = external, validUntil = expiry), signer, clock, policy)
         }
         // A wallet redeeming at 11:00 the following day can receive a credential valid from midnight to noon.
