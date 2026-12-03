@@ -16,6 +16,7 @@ import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.mso.ValidityInfo
 import id.walt.openid4vci.CredentialFormat
+import id.walt.openid4vci.errors.CredentialErrorCodes
 import id.walt.openid4vci.DefaultClient
 import id.walt.openid4vci.handlers.endpoints.credential.CredentialIssuanceBatch
 import id.walt.openid4vci.handlers.endpoints.credential.CredentialIssuanceInput
@@ -104,6 +105,17 @@ class MdocCredentialValidityTest {
                 fixture.issueResult(now = "2026-09-09T05:00:01Z", roundValidityToTwelveHours = roundValidity)
             }
             assertTrue(tooLate.message.orEmpty().contains("notAfter"))
+        }
+    }
+
+    @Test
+    fun `denies an explicit MSO expiry beyond the signer before rounding`() = runTest {
+        val fixture = fixture(notAfter = "2026-09-09T05:00:00Z")
+        val expiry = Instant.parse("2026-09-09T05:00:00.000000001Z")
+        for (roundValidity in listOf(true, false)) {
+            val result = fixture.issueResult(validUntil = expiry, roundValidityToTwelveHours = roundValidity)
+            val failure = assertIs<CredentialResponseResult.Failure>(result)
+            assertEquals(CredentialErrorCodes.CREDENTIAL_REQUEST_DENIED, failure.error.error)
         }
     }
 

@@ -28,6 +28,7 @@ import id.walt.openid4vci.responses.credential.CredentialResponseResult
 import id.walt.sdjwt.SDMap
 import id.walt.credentials.issuance.IssuanceClock
 import id.walt.mdoc.issuance.MdocDataMapping
+import id.walt.mdoc.issuance.MdocExpiryExceedsSignerValidityException
 import id.walt.mdoc.issuance.MdlBirthYear
 import id.walt.credentials.issuance.issuanceMappingEvaluator
 import id.walt.mdoc.issuance.MdocValidityPolicy
@@ -239,7 +240,7 @@ class MdocCredentialHandler(
             validity: ValidityInfo,
             instance: CredentialIssuanceInstance,
         ) -> String,
-    ): CredentialResponseResult.Success {
+    ): CredentialResponseResult = try {
         val docType = configuration.doctype
             ?: throw IllegalArgumentException("Missing doctype for mDoc credential configuration")
 
@@ -286,7 +287,7 @@ class MdocCredentialHandler(
             validUntil = checkNotNull(resolvedValidity.validUntil),
             expectedUpdate = resolvedValidity.expectedUpdate,
         )
-        return issuanceBatch.signEach { instance ->
+        issuanceBatch.signEach { instance ->
             val credentialData = instance.input.credentialData
             val namespaceIdentifiers = credentialData.keys
             require(namespaceIdentifiers.isNotEmpty()) {
@@ -304,6 +305,8 @@ class MdocCredentialHandler(
             }
             issue(issuerCertificateChain, docType, issuedAt, validity, instance)
         }
+    } catch (e: MdocExpiryExceedsSignerValidityException) {
+        CredentialResponseResult.Failure(CredentialError(CredentialErrorCodes.CREDENTIAL_REQUEST_DENIED, e.message))
     }
 
     private suspend fun issuanceInstant(): Instant =

@@ -1,5 +1,8 @@
 package id.walt.issuer2.service
 
+import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.credentials.issuance.InstantClock
+import id.walt.credentials.issuance.currentIssuanceClock
 import id.walt.mdoc.issuance.MdocDataMapping.validateNamespaceMappingShape
 import id.walt.credentials.issuance.MdlAgeValidation
 import id.walt.mdoc.issuance.MdlBirthYear
@@ -19,6 +22,7 @@ import id.walt.issuer2.notifications.IssuanceSessionEvent
 import id.walt.issuer2.utils.JsonObjectPathMapper
 import id.walt.openid4vci.CredentialFormat
 import id.walt.mdoc.issuance.MsoData
+import id.walt.mdoc.issuance.MsoDataMapping
 import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.offers.AuthenticationMethod
@@ -130,12 +134,18 @@ class CredentialOfferService(
         }
         for ((_, issuance, _) in resolvedCredentials) {
             val configuration = typeMetadata.credentialConfigurations[issuance.credentialConfigurationId] ?: continue
-            val mapping = issuance.mapping
-            if (configuration.format == CredentialFormat.MSO_MDOC && mapping != null) {
+            if (configuration.format == CredentialFormat.MSO_MDOC) {
                 try {
-                    validateNamespaceMappingShape(mapping)
+                    issuance.mapping?.let(::validateNamespaceMappingShape)
+                    val validUntil = issuance.msoData?.validUntil
+                    val signerPem = issuance.x5Chain?.firstOrNull()
+                    if (validUntil != null && signerPem != null) {
+                        val signerValidity = X509CertificateUtil.parseCertificatePem(signerPem).data.validity
+                        val earliestSigning = maxOf(currentIssuanceClock().now(), signerValidity.notBefore)
+                        MsoDataMapping.validateOfferValidUntil(validUntil, signerValidity.notAfter, InstantClock(earliestSigning))
+                    }
                 } catch (e: IllegalArgumentException) {
-                    throw BadRequestException(e.message ?: "Invalid mdoc mapping", e)
+                    throw BadRequestException(e.message ?: "Invalid mdoc offer configuration", e)
                 }
             }
             typeMetadata.resolve(configuration)?.use { context ->

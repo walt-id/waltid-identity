@@ -58,10 +58,12 @@ fun roundedMdocValidity(
     )
 }
 
+class MdocExpiryExceedsSignerValidityException : IllegalArgumentException(
+    "msoData.validUntil must be on or before the document signer certificate notAfter"
+)
+
 internal fun requireMdocValidUntilWithinSignerValidity(expiry: Instant, signerNotAfter: Instant?) {
-    require(signerNotAfter == null || expiry <= signerNotAfter) {
-        "msoData.validUntil must be on or before the document signer certificate notAfter"
-    }
+    if (signerNotAfter != null && expiry > signerNotAfter) throw MdocExpiryExceedsSignerValidityException()
 }
 
 private fun boundedMdocValidUntil(explicit: Instant?, fallback: Instant, signerNotAfter: Instant?): Instant {

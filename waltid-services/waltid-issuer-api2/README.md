@@ -84,8 +84,12 @@ validity starts at the MSO signing timestamp.
 An omitted `msoData.validUntil` uses the earlier of the document signer certificate's
 `notAfter` and the normal one-year expiry, calculated from the 12-hour UTC signing window.
 The `x5chain` leaf embedded in the issued credential supplies that limit. An explicit
-profile or offer expiry can equal the limit. Issuance rejects a later expiry, including
-one supplied by a timestamp function. The final window must end after `validFrom`.
+profile or offer expiry can equal the limit. For literal dates and built-in timestamp
+functions, `POST /issuer2/credential-offers` returns HTTP 400 if the expiry would
+already exceed the limit at the earliest possible signing time. Issuer2 checks the
+resolved expiry again at signing. If it exceeds the limit then,
+`POST /openid4vci/credential` returns HTTP 400 with `credential_request_denied`.
+The final window must end after `validFrom`.
 When the configured policy requires `expectedUpdate` inside the window, the shortened
 end applies to that check too.
 

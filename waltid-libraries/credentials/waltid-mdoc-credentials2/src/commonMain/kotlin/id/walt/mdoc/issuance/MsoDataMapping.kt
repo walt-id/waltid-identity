@@ -2,10 +2,12 @@ package id.walt.mdoc.issuance
 
 import id.walt.credentials.mapping.JsonCredentialMapping
 import id.walt.credentials.mapping.MappingExpressionEvaluator
+import id.walt.credentials.mapping.mappingDataFunctions
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 /** Resolves literal timestamps and issuance templates before applying the mdoc validity rules. */
@@ -14,6 +16,18 @@ object MsoDataMapping {
         "timestamp", "timestamp-seconds", "timestamp-in", "timestamp-in-seconds",
         "timestamp-before", "timestamp-before-seconds", "timestamp-ebsi", "timestamp-ebsi-in",
     )
+
+    /** Check literals and clock-based expiries at the earliest possible signing time. Other templates need issuance data. */
+    suspend fun validateOfferValidUntil(validUntil: String, signerNotAfter: Instant, earliestSigningClock: Clock) {
+        val isTemplate = JsonCredentialMapping.isTemplate(validUntil)
+        if (isTemplate && MappingExpressionEvaluator.functionName(validUntil) !in timestampFunctions) return
+        resolveInstant(
+            validUntil, "validUntil",
+            evaluate = { MappingExpressionEvaluator(mappingDataFunctions(earliestSigningClock)).evaluate(it) },
+            roundTimestampFunctions = false,
+            signerNotAfter = signerNotAfter,
+        )
+    }
 
     suspend fun resolve(
         msoData: MsoData?,

@@ -121,6 +121,9 @@ object Issuer2ManagementRoutesDocs {
               Issuer2 also checks the year when `age_in_years` is omitted.
             - Non-empty `runtimeOverrides.msoData` is accepted only for `mso_mdoc`. Blank validity values are rejected.
               Null `expectedUpdate` clears the profile value; null `validFrom` or `validUntil` inherits it.
+            - For literal dates and built-in timestamp functions, offer creation returns HTTP 400 if
+              `msoData.validUntil` would exceed the selected document signer certificate's expiry
+              even at the earliest possible signing time. Equality is allowed.
             - Data functions use the wallet's claim time. Validity must satisfy `signed <= validFrom < validUntil`
               using the timestamps recorded in the MSO. `expectedUpdate` is optional;
               this issuer does not require it to fall within that window.
@@ -188,6 +191,9 @@ object Issuer2ManagementRoutesDocs {
                         value = Issuer2RequestExamples.PRE_AUTHORIZED_CREDENTIAL_OFFER_RESPONSE_WITH_PROVIDED_TX_CODE
                     }
                 }
+            }
+            HttpStatusCode.BadRequest to {
+                description = "Invalid offer configuration, including an mdoc expiry beyond the document signer certificate's validity"
             }
         }
     }

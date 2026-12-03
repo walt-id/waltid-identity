@@ -337,6 +337,9 @@ object OpenId4VciRoutesDocs {
             `credential_configuration_id` is ambiguous and returns `invalid_credential_request`.
             Request `authorization_details` during authorization or token exchange to obtain dataset
             identifiers, then send a separate request using `credential_identifier` for each dataset.
+
+            If the resolved mdoc expiry exceeds the document signer certificate's expiry at issuance,
+            the endpoint returns HTTP 400 with `credential_request_denied`.
         """.trimIndent()
         request {
             headerParameter<String>("Authorization") {
@@ -400,7 +403,7 @@ object OpenId4VciRoutesDocs {
                 }
             }
             HttpStatusCode.BadRequest to {
-                description = "Invalid credential request"
+                description = "Invalid credential request or issuance denied by the issuer"
                 body<CredentialError>()
             }
             HttpStatusCode.Unauthorized to {

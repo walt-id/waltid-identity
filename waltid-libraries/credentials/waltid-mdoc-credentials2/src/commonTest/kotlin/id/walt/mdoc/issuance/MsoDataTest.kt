@@ -9,6 +9,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 class MsoDataTest {
@@ -76,6 +77,21 @@ class MsoDataTest {
         val profile = MsoData(validUntil = "<timestamp-in:30d>")
         val merged = profile.merge(MsoData(expectedUpdate = "<timestamp-in:10d>"))
         assertEquals("<timestamp-in:30d>", merged.validUntil)
+    }
+
+    @Test
+    fun `offer checks whole-second timestamps and defers external data functions`() = runTest {
+        val now = Instant.parse("2026-09-01T12:00:00Z")
+        val clock = object : Clock {
+            override fun now() = now
+        }
+        val end = Instant.parse("2026-09-02T12:00:00Z")
+        for (expiry in listOf(end.epochSeconds.toString(), "<timestamp-ebsi-in:1d>", "<webhook:https://example.invalid/expiry>")) {
+            MsoDataMapping.validateOfferValidUntil(expiry, end, clock)
+        }
+        assertFailsWith<MdocExpiryExceedsSignerValidityException> {
+            MsoDataMapping.validateOfferValidUntil("<timestamp-ebsi-in:2d>", end, clock)
+        }
     }
 
     @Test
