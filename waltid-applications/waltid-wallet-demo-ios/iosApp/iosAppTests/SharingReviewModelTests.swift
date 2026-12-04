@@ -68,6 +68,48 @@ final class SharingReviewModelTests: XCTestCase {
         XCTAssertFalse(nodes.flatMap { $0.children }.contains { $0.label == "Manager name" })
     }
 
+    func testEffectiveConsentOrdersRootClaimsAfterOptionalInsertion() throws {
+        let option = PresentationCredentialOption(queryID: "employee", credentialID: "one", format: "dc+sd-jwt",
+            issuer: nil, subject: nil, label: "Identity",
+            credentialDataJSON: #"{"unranked_z":"Z","second":"B","unranked_a":"A","first":"A"}"#,
+            disclosures: [
+                .init(path: "second", name: "Second", valueJSON: #""B""#, displayValue: nil, selectivelyDisclosable: true, required: true),
+                .init(path: "first", name: "First", valueJSON: #""A""#, displayValue: nil, selectivelyDisclosable: true),
+            ],
+            metadataJSON: """
+                {"credentialClaims":[
+                    {"path":["first"],"display":[{"name":"First"}]},
+                    {"path":["second"],"display":[{"name":"Second"}]}
+                ]}
+                """)
+        let optional = PresentationDisclosureSelection(queryID: "employee", credentialID: "one", path: "first")
+        for selected in [false, true, false] {
+            let claims = selected ? #"{"unranked_z":"Z","second":"B","unranked_a":"A","first":"A"}"#
+                : #"{"unranked_z":"Z","second":"B","unranked_a":"A"}"#
+            let keys = ["unranked_z", "second", "unranked_a"] + (selected ? ["first"] : [])
+            let locations: [PresentationClaimLocation] = [
+                .init(sourcePathJSON: "[]", receivedPathJSON: "[]", sharedBy: [], alwaysCarried: true),
+            ] + keys.map { key in
+                let path = "[\"\(key)\"]"
+                let always = key.hasPrefix("unranked_")
+                return .init(sourcePathJSON: path, receivedPathJSON: path,
+                    sharedBy: always ? [] : [key], alwaysCarried: always)
+            }
+            let prepared = PreparedPresentationReview(credentials: [
+                .init(queryID: "employee", credentialID: "one", format: "dc+sd-jwt",
+                    claimsJSON: claims, wholeCredential: false, locations: locations),
+            ])
+            let nodes = try effectiveReview(prepared, option, disclosures: selected ? [optional] : []).contributions[0].nodes
+            XCTAssertEqual(nodes.map(\.path), [[.key("first")], [.key("second")], [.key("unranked_z")], [.key("unranked_a")]])
+            XCTAssertEqual(nodes.sharingSection(always: false).map(\.label), ["First", "Second"])
+            XCTAssertEqual(nodes.sharingSection(always: true).map(\.path), [[.key("unranked_z")], [.key("unranked_a")]])
+            let first = try XCTUnwrap(nodes.first { $0.path == [.key("first")] })
+            XCTAssertEqual(first.choice?.selection, optional)
+            XCTAssertEqual(first.choice?.selected, selected)
+            XCTAssertEqual(first.contextOnly, !selected)
+        }
+    }
+
     func testEffectiveReviewOptionalObjectRetainsItsShapeWhenSelectedAndDeselected() throws {
         let option = effectiveOption()
         let off = effectivePrepared(#"{"employment":{"job_title":"Engineer"}}"#)
