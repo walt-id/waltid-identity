@@ -56,6 +56,9 @@ import id.waltid.openid4vci.wallet.token.TokenRequestException
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.*
 import io.ktor.client.call.*
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -326,7 +329,7 @@ enum class WalletIssuanceContinuationStatus {
     STORAGE_OUTCOME_UNCERTAIN,
 }
 
-/** Browser setup failed, but the session retained its accepted holders. Retry without credentials. */
+/** Browser setup encountered a temporary failure and retained the accepted holders. Retry without credentials. */
 class RetryableAuthorizationException(cause: Exception) :
     Exception("Could not start authorization. Try again with the same offer.", cause)
 
@@ -635,12 +638,24 @@ class WalletIssuanceSessionService(
             invalidateActiveSessionBestEffort(sessionId)
             throw error
         } catch (error: IllegalArgumentException) {
-            if (error is InvalidIssuanceHolder && active.selections != null) rollbackAuthorizationStart(active)
-            else removeSession(sessionId)
+            if (optInHolderDids && active.selections != null && error is InvalidIssuanceHolder) {
+                rollbackAuthorizationStart(active)
+            } else {
+                removeSession(sessionId)
+            }
             throw error
         } catch (error: Exception) {
-            val restored = withContext(NonCancellable) { rollbackAuthorizationStart(active) }
-            if (restored && optInHolderDids && active.selections != null) throw RetryableAuthorizationException(error)
+            val restored = rollbackAuthorizationStart(active)
+            val temporaryFailure = when (error) {
+                is RetryablePushedAuthorizationRequestException,
+                is HttpRequestTimeoutException,
+                is ConnectTimeoutException,
+                is SocketTimeoutException -> true
+                else -> false
+            }
+            if (restored && optInHolderDids && active.selections != null && temporaryFailure) {
+                throw RetryableAuthorizationException(error)
+            }
             throw error
         }
     }
@@ -687,10 +702,9 @@ class WalletIssuanceSessionService(
         } catch (error: CancellationException) {
             withContext(NonCancellable) { restoreOffer(active) }
             throw error
-        } catch (error: InvalidIssuanceHolder) {
-            return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT, error.message)
-        } catch (_: IllegalArgumentException) {
-            return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT)
+        } catch (error: IllegalArgumentException) {
+            val message = (error as? InvalidIssuanceHolder)?.message?.takeIf { optInHolderDids }
+            return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT, message)
         } catch (_: Exception) {
             return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.CRYPTO)
         }
@@ -2505,8 +2519,11 @@ class WalletIssuanceSessionService(
         }
     }
 
-    private suspend fun restoreOffer(active: ActiveSession): Boolean = mutex.withLock {
-        if (sessions[active.public.id] !== active || active.state != SessionState.PROCESSING) return@withLock false
+    private suspend fun restoreOffer(
+        active: ActiveSession,
+        from: Set<SessionState> = setOf(SessionState.PROCESSING),
+    ): Boolean = mutex.withLock {
+        if (sessions[active.public.id] !== active || active.state !in from) return@withLock false
         val restored = active.copy(
             state = SessionState.AWAITING_ACCEPTANCE,
             authorization = null,
@@ -2530,21 +2547,14 @@ class WalletIssuanceSessionService(
         return failed(active.public.id, code, retry = IssuanceRetry.OFFER.takeIf { canRetry }, message = message)
     }
 
-    private suspend fun rollbackAuthorizationStart(active: ActiveSession): Boolean =
+    private suspend fun rollbackAuthorizationStart(active: ActiveSession): Boolean = withContext(NonCancellable) {
         try {
-            mutex.withLock {
-                if (sessions[active.public.id] !== active ||
-                    active.state !in setOf(SessionState.PROCESSING, SessionState.AWAITING_CALLBACK)) return@withLock false
-                active.authorization = null
-                active.state = SessionState.AWAITING_ACCEPTANCE
-                active.expiresAtEpochMilliseconds = nowEpochMilliseconds() + sessionPolicy.reviewTtl.inWholeMilliseconds
-                persistActive(active)
-                true
-            }
+            restoreOffer(active, setOf(SessionState.PROCESSING, SessionState.AWAITING_CALLBACK))
         } catch (_: Exception) {
             invalidateActiveSessionBestEffort(active.public.id, expected = active)
             false
         }
+    }
 
     private suspend fun failAndRemove(
         active: ActiveSession,

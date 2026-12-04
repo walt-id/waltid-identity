@@ -1,6 +1,8 @@
 package id.walt.wallet2.mobile
 
 import id.walt.crypto2.CryptoRuntime
+import id.walt.crypto2.jose.CompactJws
+import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
@@ -13,12 +15,14 @@ import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import id.walt.wallet2.stores.inmemory.InMemoryDidStore
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.*
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
+import io.ktor.http.content.OutgoingContent
+import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class MobileWalletIssuanceOwnershipTest {
@@ -97,10 +101,22 @@ class MobileWalletIssuanceOwnershipTest {
         val session = fixture.wallet.startIssuance(request(authorization = true))
         val batch = listOf(selection(2))
         assertFailsWith<RetryableAuthorizationException> { fixture.wallet.beginAuthorizationIssuance(session.id, batch) }
+        val originalKeys = (1..2).map { assertNotNull(fixture.keys.getCrypto2Key("generated-$it")) }
         fixture.wallet.close()
         val reopened = fixture.reopen()
         assertFailsWith<IllegalArgumentException> { reopened.beginAuthorizationIssuance(session.id, batch) }
-        assertTrue(reopened.beginAuthorizationIssuance(session.id).pushedAuthorizationRequestUsed)
+        assertFailsWith<RetryableAuthorizationException> { reopened.beginAuthorizationIssuance(session.id) }
+        val authorization = reopened.beginAuthorizationIssuance(session.id)
+        assertTrue(authorization.pushedAuthorizationRequestUsed)
+        val callback = URLBuilder(authorization.redirectUri).apply {
+            parameters.append("code", "test-code")
+            parameters.append("state", authorization.state)
+        }.buildString()
+        assertIs<WalletIssuanceOutcome.Deferred>(reopened.continueAuthorizationIssuance(session.id, callback))
+        assertEquals(originalKeys.size, fixture.proofs.size)
+        originalKeys.forEachIndexed { index, key ->
+            CompactJws.verify(fixture.proofs[index], key, JwsAlgorithm.ES256)
+        }
         assertEquals(2, fixture.created)
         assertEquals(3, fixture.keys.listKeys().toList().size)
     }
@@ -199,6 +215,7 @@ class MobileWalletIssuanceOwnershipTest {
         var created = 0
         var automaticDid = true
         var tokenCalls = 0
+        val proofs = mutableListOf<String>()
         val generatedPolicies = mutableListOf<KeyUseAuthorizationPolicy>()
     }
 
@@ -213,13 +230,25 @@ class MobileWalletIssuanceOwnershipTest {
         val client = HttpClient(MockEngine) {
             engine { addHandler { request ->
                 val (body, status) = when (request.url.encodedPath) {
-                    "/.well-known/openid-credential-issuer" -> """{"credential_issuer":"https://issuer.example","credential_endpoint":"https://issuer.example/credential","batch_credential_issuance":{"batch_size":2},"credential_configurations_supported":{"identity":$configuration,"other":$configuration}}""" to HttpStatusCode.OK
+                    "/.well-known/openid-credential-issuer" -> """{"credential_issuer":"https://issuer.example","credential_endpoint":"https://issuer.example/credential","deferred_credential_endpoint":"https://issuer.example/deferred","batch_credential_issuance":{"batch_size":2},"credential_configurations_supported":{"identity":$configuration,"other":$configuration}}""" to HttpStatusCode.OK
                     "/.well-known/oauth-authorization-server" -> """{"issuer":"https://issuer.example","token_endpoint":"https://issuer.example/token","authorization_endpoint":"https://issuer.example/authorize","pushed_authorization_request_endpoint":"https://issuer.example/par","response_types_supported":["code"],"authorization_details_types_supported":["openid_credential"]}""" to HttpStatusCode.OK
-                    "/par" -> if (++parCalls == 1) "{}" to HttpStatusCode.ServiceUnavailable else
-                        """{"request_uri":"urn:example:par:retry","expires_in":60}""" to HttpStatusCode.Created
+                    "/par" -> when (++parCalls) {
+                        1 -> "{}" to HttpStatusCode.ServiceUnavailable
+                        2 -> throw HttpRequestTimeoutException(request.url.toString(), 1000)
+                        else -> """{"request_uri":"urn:example:par:retry","expires_in":60}""" to HttpStatusCode.Created
+                    }
                     "/token" -> {
                         fixture.tokenCalls++
-                        """{"error":"invalid_grant"}""" to HttpStatusCode.BadRequest
+                        if (parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())["grant_type"] == "authorization_code") {
+                            """{"access_token":"access","token_type":"Bearer"}""" to HttpStatusCode.OK
+                        } else {
+                            """{"error":"invalid_grant"}""" to HttpStatusCode.BadRequest
+                        }
+                    }
+                    "/credential" -> {
+                        val payload = Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject
+                        fixture.proofs += payload.getValue("proofs").jsonObject.getValue("jwt").jsonArray.map { it.jsonPrimitive.content }
+                        """{"transaction_id":"batch","interval":5}""" to HttpStatusCode.Accepted
                     }
                     else -> error("Unexpected issuer request: ${request.url}")
                 }
