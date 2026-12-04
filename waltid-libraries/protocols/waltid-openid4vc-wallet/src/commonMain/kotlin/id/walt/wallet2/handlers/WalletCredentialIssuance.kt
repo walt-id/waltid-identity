@@ -260,7 +260,7 @@ private suspend fun Wallet.resolveProofDid(did: String?, material: WalletKeyStor
     if (supportedJwtProofAlgorithms(configuration.proofTypesSupported, hasKeyAttestationProvider()) == null) return null
     val methods = configuration.cryptographicBindingMethodsSupported.orEmpty()
     val permitsJwk = methods.isEmpty() || methods.any { it is CryptographicBindingMethod.Jwk || it is CryptographicBindingMethod.CoseKey }
-    if (permitsJwk && holderDidPolicy != null) return null
+    if (permitsJwk && holderDidPolicy is HolderDidPolicy.OptIn) return null
     val method = did?.removePrefix("did:")?.substringBefore(':')
     val permitsDid = method != null && methods.any { it is CryptographicBindingMethod.Did && it.method == method }
     if (did != null && permitsDid) matchingDidMethod(did, material)?.let { return it }
