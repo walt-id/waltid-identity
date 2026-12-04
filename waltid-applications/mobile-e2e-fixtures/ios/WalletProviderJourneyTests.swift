@@ -106,7 +106,6 @@ final class WalletProviderJourneyTests: XCTestCase {
         let rejection = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", "Refresh the provider session")).firstMatch
         XCTAssertTrue(rejection.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.staticTexts["To replace a rejected session, open Settings → Wallet Provider."].waitForExistence(timeout: 10))
         capture("provider-rejected")
 
         reopen()

@@ -42,15 +42,7 @@ internal object AndroidWalletProviderSessions {
         val key = keys.getKey(alias, null) as? SecretKey ?: generateKey(alias)
         val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key) }
         check(cipher.iv.size == IV_BYTES)
-        val payload = cipher.iv + cipher.doFinal(token.encodeToByteArray())
-        val output = file.startWrite()
-        try {
-            output.write(payload)
-            file.finishWrite(output)
-        } catch (error: Exception) {
-            file.failWrite(output)
-            throw error
-        }
+        file.commitWalletProviderSession(cipher.iv + cipher.doFinal(token.encodeToByteArray()))
     }
 
     private fun generateKey(alias: String): SecretKey =
@@ -68,4 +60,18 @@ internal object AndroidWalletProviderSessions {
 
     private fun alias(account: String): String =
         "wallet-provider-session-" + MessageDigest.getInstance("SHA-256").digest(account.encodeToByteArray()).toHexString()
+}
+
+internal fun AtomicFile.commitWalletProviderSession(payload: ByteArray) {
+    val output = startWrite()
+    try {
+        output.write(payload)
+        // AtomicFile logs sync and rename failures without passing them back to callers.
+        output.fd.sync()
+    } catch (error: Exception) {
+        failWrite(output)
+        throw error
+    }
+    finishWrite(output)
+    check(readFully().contentEquals(payload)) { "Could not commit the Wallet Provider session." }
 }

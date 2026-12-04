@@ -41,7 +41,6 @@ import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.mobile.MobileWallet
 import id.walt.wallet2.mobile.MobileWalletCredentialOffer
 import id.walt.wallet2.mobile.MobileWalletIssuanceRequest
-import id.walt.wallet2.mobile.identity.SigningIdentityOperationResult
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.CREDENTIAL_OPERATION_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.UI_ELEMENT_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.assertClaimValueVisibleAfterScrolling
@@ -1052,10 +1051,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 ),
             )
             provisionedWallet = created.wallet
-            val identity = provisionedWallet.signingIdentity.initialize()
-            assertTrue("Could not initialize the fixture signing identity: $identity", identity is SigningIdentityOperationResult.Active)
             created.bootstrap(WalletDemoSigningProtection.None)
-            demoWalletConfig().signingProtectionStore(context).save(WalletDemoSigningProtection.None)
 
             provisionedWallet.credentials().forEach { credential ->
                 check(provisionedWallet.deleteCredential(credential.id)) {

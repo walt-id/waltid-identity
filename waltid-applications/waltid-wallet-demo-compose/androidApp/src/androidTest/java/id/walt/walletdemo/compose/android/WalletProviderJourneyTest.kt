@@ -3,6 +3,8 @@ package id.walt.walletdemo.compose.android
 import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -16,6 +18,7 @@ import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.setTextByTag
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.waitForResource
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assume.assumeNotNull
@@ -72,7 +75,6 @@ class WalletProviderJourneyTest {
         WalletComposeE2EHelper.sendDeepLink(context, offer())
         clickAccept()
         assertTrue(device.wait(Until.hasObject(By.textContains("Refresh the provider session")), 30_000))
-        assertTrue(device.wait(Until.hasObject(By.textContains("Settings → Wallet Provider")), 10_000))
         capture("rejected")
         WalletComposeE2EHelper.relaunchAndUnlock(context, device)
         assertEquals(0, device.credentialCardTags().size)
@@ -101,16 +103,31 @@ class WalletProviderJourneyTest {
     @Test
     fun coldCredentialManagerUsesSavedProvider() {
         WalletComposeE2EHelper.enableLoopbackFixtures()
-        val offer = runBlocking { resolveEnterpriseOffer(offer()) }
-        DigitalCredentialTestIssuer.reset("""{"requests":[{"protocol":"openid4vci-v1","data":$offer}]}""")
-        context.startActivity(Intent(context, DigitalCredentialTestIssuerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        device.selectWalletCreateCandidate()
+        openCredentialManagerOffer()
         clickAccept()
         assertNotNull("Credential Manager offer did not finish: ${latestStatus(device)}", waitForResource(device, "wallet.provider.done", 35_000))
+        var pickerRequest: Intent? = null
+        instrumentation.runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<DigitalCredentialCreateActivity>().single()
+            pickerRequest = Intent(activity.intent).setClass(context, DigitalCredentialCreateActivity::class.java)
+        }
         capture("credential-manager")
         clickByTag(device, "wallet.provider.done")
         WalletComposeE2EHelper.relaunchAndUnlock(context, device)
         assertEquals(2, device.credentialCardTags().size)
+
+        clickByTag(device, "wallet.settingsButton")
+        clickByTag(device, "wallet.settingsReset")
+        assertTrue(device.wait(Until.hasObject(By.text("Reset wallet?")), 10_000))
+        requireNotNull(device.wait(Until.findObject(By.pkg(context.packageName).text("Reset wallet")), 10_000)).click()
+        assertTrue(device.wait(Until.hasObject(By.text("Step 1 of 2")), 30_000))
+
+        // A request already handed off by the picker can outlive wallet setup.
+        context.startActivity(requireNotNull(pickerRequest).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        assertTrue(device.wait(Until.hasObject(By.text("Open the wallet app and finish setting up your signing key.")), 25_000))
+        assertFalse(device.hasObject(By.res("wallet.offerAcceptButton")))
+        capture("credential-manager-after-reset")
     }
 
     @Test
@@ -127,6 +144,13 @@ class WalletProviderJourneyTest {
         assertNotNull(waitForResource(device, "issuance-done", 25_000))
         clickByTag(device, "issuance-done")
         assertEquals(1, device.credentialCardTags().size)
+    }
+
+    private fun openCredentialManagerOffer() {
+        val offer = runBlocking { resolveEnterpriseOffer(offer()) }
+        DigitalCredentialTestIssuer.reset("""{"requests":[{"protocol":"openid4vci-v1","data":$offer}]}""")
+        context.startActivity(Intent(context, DigitalCredentialTestIssuerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        device.selectWalletCreateCandidate()
     }
 
     private fun capture(name: String) {

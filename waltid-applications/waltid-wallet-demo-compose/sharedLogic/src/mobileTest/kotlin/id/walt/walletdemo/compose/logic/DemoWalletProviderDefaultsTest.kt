@@ -79,7 +79,13 @@ class DemoWalletProviderDefaultsTest {
         assertFailsWith<IllegalStateException> { preferences.loadForIssuance { false } }
         val legacyChoice = preferences.loadForIssuance { true }
         assertNull(config.toWalletProviderConnection(preferences, legacyChoice))
-        assertNotNull(config.copy(walletProviderEnabled = true).toWalletProviderConnection(preferences, legacyChoice))
+        val legacyConfig = config.copy(walletProviderEnabled = true)
+        val legacyConnection = assertNotNull(legacyConfig.toWalletProviderConnection(preferences, legacyChoice))
+        assertEquals(config.walletProviderBaseUrl, legacyConnection.config.baseUrl)
+        assertEquals(config.walletProviderServicePath, legacyConnection.config.servicePath)
+        for (incomplete in listOf(legacyConfig.copy(walletProviderBaseUrl = ""), legacyConfig.copy(walletProviderServicePath = " "))) {
+            assertFailsWith<IllegalStateException> { incomplete.toWalletProviderConnection(preferences, legacyChoice) }
+        }
 
         val providerId = "https://provider.example/v2/org.demo.wallet-provider/wallet-provider-api"
         preferences.stage(WalletDemoProviderChoice.Preset(providerId), "preset-session")

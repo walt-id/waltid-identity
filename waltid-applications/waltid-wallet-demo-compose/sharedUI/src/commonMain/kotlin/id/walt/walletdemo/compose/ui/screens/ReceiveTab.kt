@@ -1,7 +1,6 @@
 package id.walt.walletdemo.compose.ui.screens
 
 import id.walt.walletdemo.compose.ui.LocalWalletSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -83,9 +82,6 @@ internal fun ReceiveTab(
                 } else null)
         }) {
             feedback?.invoke()
-            if (state.walletProvider != null && state.issuanceReceipt?.problem != null) {
-                Text(stringResource(Res.string.wallet_provider_recovery))
-            }
             IssuanceResultContent(state.issuanceReceipt, state.receivedCredentials(), pending, state.isBusy, onResumeDeferred,
                 missingSavedCount = state.missingReceivedCredentialIds().size)
         }

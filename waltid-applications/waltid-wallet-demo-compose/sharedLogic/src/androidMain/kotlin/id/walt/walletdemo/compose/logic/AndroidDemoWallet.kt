@@ -23,16 +23,16 @@ data class AndroidDemoMobileWallet(
 ) {
     suspend fun bootstrap(signingProtection: WalletDemoSigningProtection): WalletDemoBootstrapResult {
         val demoWallet = MobileDemoWallet(wallet, transactionDataProfilesWarning)
+        val result = demoWallet.bootstrap(signingProtection)
         val availability = demoWallet.signingProtectionAvailability(signingProtection)
         check(availability == WalletDemoSigningProtectionAvailability.Available) {
             "Signing protection is unavailable: $availability"
         }
-        return demoWallet.bootstrap(signingProtection).also { result ->
-            check(result.signingProtection == signingProtection) {
-                "Open the wallet app to apply the configured signing protection before using Digital Credentials"
-            }
-            demoWallet.refreshDigitalCredentialRegistration()
+        check(result.signingProtection == signingProtection) {
+            "Open the wallet app to apply the configured signing protection before using Digital Credentials"
         }
+        demoWallet.refreshDigitalCredentialRegistration()
+        return result
     }
 }
 
