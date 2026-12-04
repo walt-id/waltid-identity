@@ -4,23 +4,24 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 class DPoPProofReplayCacheTest {
     @Test
     fun keepsLiveProofsWhenFullAndReusesExpiredCapacity() = runTest {
         val cache = DPoPProofReplayCache(capacity = 1)
-        cache.record("key", "first", now = 10, expiresAt = 12)
+        val deadline = Instant.fromEpochSeconds(13)
+        val lastValidInstant = Instant.fromEpochSeconds(12, 999_999_999)
+        assertTrue(cache.recordIfUnused("first", Instant.fromEpochSeconds(10), deadline))
 
         val capacityError = assertFailsWith<DPoPReplayCacheFullException> {
-            cache.record("key", "second", now = 12, expiresAt = 14)
+            cache.recordIfUnused("second", lastValidInstant, Instant.fromEpochSeconds(15))
         }
         assertEquals("DPoP proof replay cache is full", capacityError.message)
 
-        val duplicate = assertFailsWith<IllegalArgumentException> {
-            cache.record("key", "first", now = 12, expiresAt = 12)
-        }
-        assertEquals("DPoP token proof has already been used", duplicate.message)
-
-        cache.record("key", "second", now = 13, expiresAt = 15)
+        assertFalse(cache.recordIfUnused("first", lastValidInstant, deadline))
+        assertTrue(cache.recordIfUnused("second", deadline, Instant.fromEpochSeconds(16)))
     }
 }
