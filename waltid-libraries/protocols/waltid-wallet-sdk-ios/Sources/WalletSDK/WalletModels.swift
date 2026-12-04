@@ -615,9 +615,15 @@ public struct WalletProviderConnection: Sendable {
     let configuration: WalletProviderConfiguration
     let bearerToken: @Sendable () throws -> String?
 
-    /// Selects the public API origin, service and supported attestation composition.
-    /// The wallet reads `bearerToken` on each provider request. Return nil to omit authentication.
-    /// Throw on storage failure. Replacing a session takes effect without reopening the wallet.
+    /// Creates a connection to one Wallet Provider with request-time authentication.
+    ///
+    /// - Parameters:
+    ///   - baseURL: Wallet Provider API origin without a service path.
+    ///   - servicePath: Wallet Provider target in `organization.tenant.service` form.
+    ///   - hostHeader: Optional `Host` header override for tunneled local tests.
+    ///   - composition: An attestation composition the provider can mint. Use `wia`, `ka`, or `wia_ka` (default).
+    ///   - bearerToken: Reads the current token on each provider request. Return `nil` to omit authentication
+    ///     or throw on storage failure. Token replacement takes effect without reopening the wallet.
     public init(baseURL: String, servicePath: String, hostHeader: String = "", composition: String = "wia_ka",
                 bearerToken: @escaping @Sendable () throws -> String?) {
         self.configuration = WalletProviderConfiguration(baseURL: baseURL, servicePath: servicePath,
