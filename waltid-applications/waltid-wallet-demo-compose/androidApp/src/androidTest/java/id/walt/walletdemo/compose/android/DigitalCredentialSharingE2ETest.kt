@@ -137,6 +137,72 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
         }
     }
 
+    @Test
+    fun systemPickerDistinguishesNestedClaimsBeforeWalletReview(): Unit = runBlocking {
+        val fixture = fixture()
+        val scenario = DemoTestBackend.presentationScenarios.first { it.id == "eudi-pid-sdjwt" }
+        val claims = Json.parseToJsonElement(
+            """{
+                "home_address":{"city":"Vienna"},
+                "work_address":{"city":"Berlin"},
+                "qualifications":[{"name":"First aid"},{"name":"Water safety"}]
+            }""",
+        ).jsonObject
+        val ids = issueScenario(wallet, scenario, buildJsonObject { put("credentialData", claims) })
+        try {
+            val paths = listOf(listOf("home_address", "city"), listOf("work_address", "city"), listOf("qualifications"))
+            val query = buildJsonObject {
+                scenario.verifierCredentialQuery.forEach { (key, value) -> put(key, value) }
+                put("claims", buildJsonArray {
+                    paths.forEach { path ->
+                        add(buildJsonObject { put("path", buildJsonArray { path.forEach { add(it) } }) })
+                    }
+                })
+            }
+            val queryId = query.getValue("id").jsonPrimitive.content
+            val session = DemoTestBackend.createDcApiVerifierSession(
+                credentialQueries = listOf(query),
+                expectedOrigins = listOf(nativeAppOrigin(fixture.context)),
+            )
+            val request = fixture.startCredentialRequest(session.requestJson)
+            try {
+                val pickerDetails = By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text("View details")
+                val details = requireNotNull(fixture.device.wait(Until.findObject(pickerDetails), UI_ELEMENT_TIMEOUT)) {
+                    "Credential Manager did not show View details"
+                }
+                listOf("Home address › City", "Work address › City", "Qualifications").forEach { expected ->
+                    assertTextContainingVisibleInForegroundWindow(
+                        fixture.device, expected, "Credential Manager did not show '$expected'",
+                    )
+                }
+                details.click()
+                assertTextContainingVisibleInForegroundWindow(
+                    fixture.device, "2 stored entries", "Credential Manager details did not show the compound summary",
+                )
+                assertEquals(null, fixture.device.findCredentialManagerText("First aid"))
+                val goBack = By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text("Go back")
+                requireNotNull(fixture.device.wait(Until.findObject(goBack), UI_ELEMENT_TIMEOUT)) {
+                    "Credential Manager details did not show Go back"
+                }.click()
+                assertTrue("Credential Manager did not return to the picker", fixture.device.wait(
+                    Until.hasObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text("Share info")), UI_ELEMENT_TIMEOUT,
+                ))
+
+                val credential = fixture.share(request, candidateText = scenario.credentialConfigurationId)
+                val info = assertVerifierAccepted(
+                    session.sessionId, credential.credentialJson, queryId, SD_JWT_REQUIRED_POLICIES,
+                )
+                val received = info.getValue("presented_credentials").jsonObject.getValue(queryId)
+                    .jsonArray.single().jsonObject.getValue("credentialData").jsonObject
+                claims.forEach { (key, value) -> assertEquals(value, received.getValue(key)) }
+            } finally {
+                request.abandon()
+            }
+        } finally {
+            ids.forEach { check(wallet.deleteCredential(it)) }
+        }
+    }
+
     /**
      * A small platform gate before the protocol assertions: registration has to be visible to the
      * platform and a real Digital Credentials request has to open Google's selector. The remaining
@@ -591,7 +657,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                     UI_ELEMENT_TIMEOUT,
                 ),
             )
-            for (claim in listOf("given_name", "family_name")) {
+            for (claim in listOf("Given name", "Family name")) {
                 assertNotNull("Credential Manager did not display requested claim '$claim'",
                     fixture.device.findCredentialManagerText(claim))
             }
@@ -951,10 +1017,17 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                     })
                 }
             }
-            val offer = DemoTestBackend.createOffer(
-                scenario,
-                runtimeOverrides = imageOverrides.takeIf { scenario.id in setOf("iso-mdl", "eudi-pid-sdjwt") },
+            return issueScenario(
+                wallet, scenario, imageOverrides.takeIf { scenario.id in setOf("iso-mdl", "eudi-pid-sdjwt") },
             )
+        }
+
+        private suspend fun issueScenario(
+            wallet: MobileWallet,
+            scenario: DemoTestBackend.CredentialScenario,
+            runtimeOverrides: JsonObject?,
+        ): List<String> {
+            val offer = DemoTestBackend.createOffer(scenario, runtimeOverrides = runtimeOverrides)
             val session = wallet.startIssuance(
                 MobileWalletIssuanceRequest(offer = MobileWalletCredentialOffer.Uri(offer.offerUrl))
             )

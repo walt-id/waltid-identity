@@ -12,6 +12,7 @@ import id.walt.cose.coseCompliantCbor
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -162,6 +163,87 @@ class AndroidDigitalCredentialRegistryTest {
     }
 
     @Test
+    @Config(qualifiers = "en")
+    fun presentsNestedSdJwtLabelsAndCompoundSummaryWithoutChangingMatching() {
+        val home = listOf("home_address", "city")
+        val work = listOf("work_address", "city")
+        val qualifications = listOf("qualifications")
+        val entry = with(registry) {
+            MobileWalletCredentialRegistryRecord(
+                registryEntryId = "nested", credentialId = "stored", format = MobileWalletDigitalCredentialFormat.SD_JWT_VC,
+                type = "example.credential",
+                fields = listOf(
+                    MobileWalletCredentialRegistryField(home, "\"Vienna\"", true),
+                    MobileWalletCredentialRegistryField(work, "\"Berlin\"", false),
+                    MobileWalletCredentialRegistryField(qualifications, """[{"title":"Private title"},["A","B"]]""", true),
+                ),
+                displayName = "Example",
+            ).toAndroidEntry()
+        } as SdJwtEntry
+
+        assertEquals(listOf(home, work, qualifications), entry.claims.map { it.path })
+        assertEquals(listOf("Vienna", "Berlin", null), entry.claims.map { it.value })
+        assertEquals(listOf(true, false, true), entry.claims.map { it.isSelectivelyDisclosable })
+        val display = entry.claims.map {
+            it.fieldDisplayPropertySet.filterIsInstance<VerificationFieldDisplayProperties>().single()
+        }
+        assertEquals(listOf("Home address › City", "Work address › City", "Qualifications"), display.map { it.displayName })
+        assertEquals(listOf("Vienna", "Berlin", "2 stored entries"), display.map { it.displayValue })
+    }
+
+    @Test
+    @Config(qualifiers = "de")
+    fun pickerDisplayUsesCurrentResourceLocaleWithReadableIssuerKeyFallbacks() {
+        val display = AndroidCredentialPickerDisplay(RuntimeEnvironment.getApplication())
+
+        assertEquals("Wohnadresse › Stadt", display.label(listOf("home_address", "city")))
+        assertEquals("Arbeitsadresse › Preferred name", display.label(listOf("work_address", "preferred_name")))
+        assertEquals("1 gespeicherter Eintrag", display.value("[42]", null))
+        assertEquals("0 gespeicherte Felder", display.value("{}", null))
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    fun pickerSummarizesOnlyImmediateEntriesAndFields() {
+        val display = AndroidCredentialPickerDisplay(RuntimeEnvironment.getApplication())
+        val cases = mapOf(
+            "[]" to "0 stored entries",
+            "[null]" to "1 stored entry",
+            """[["a","b"],{"private":"value"},3]""" to "3 stored entries",
+            "{}" to "0 stored fields",
+            """{"address":{"city":"Vienna","postal_code":"1010"}}""" to "1 stored field",
+            """{"items":[1,2],"enabled":true}""" to "2 stored fields",
+            "[" to null,
+            "null" to null,
+        )
+        cases.forEach { (json, summary) -> assertEquals(summary, display.value(json, null), json) }
+        assertEquals(
+            "Employment › Office › Address › City",
+            display.label(listOf("employment", "office", "address", "city")),
+        )
+        assertEquals("Field", display.label("_- "))
+        assertEquals("A".repeat(128), display.value("", JsonPrimitive("A".repeat(128))))
+        val unicode = "A".repeat(126) + "😀" + "B"
+        assertEquals("A".repeat(126) + "…", display.value("", JsonPrimitive(unicode)))
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    fun pickerUsesGenericSummariesAboveTheParseLimitAndKeepsTheLeafOfLongPaths() {
+        val display = AndroidCredentialPickerDisplay(RuntimeEnvironment.getApplication())
+        val label = display.label(listOf("root_name") + List(20) { "long_nested_field_$it" } + "leaf_name")
+
+        assertTrue(label.length <= 128)
+        assertTrue(label.startsWith("Root name › "))
+        assertTrue(label.endsWith(" › Leaf name"))
+        assertTrue('…' in label)
+        val oversized = "x".repeat(5_000)
+        assertEquals("Stored list", display.value("""["$oversized"]""", null))
+        assertEquals("Stored object", display.value("""{"key":"$oversized"}""", null))
+    }
+
+    @Test
+    @Config(qualifiers = "en")
     fun registryRetainsMediaPathsWithoutEmbeddingPayloadsAndPreservesScalarMatching() {
         val mediaValues = mapOf(
             "arbitrary_binary" to List(50_000) { it % 128 }.joinToString(prefix = "[", postfix = "]"),
@@ -214,25 +296,41 @@ class AndroidDigitalCredentialRegistryTest {
         val mdoc = entries.filterIsInstance<MdocEntry>().single()
         val display = mdoc.fields.first { it.identifier == "description" }.fieldDisplayPropertySet
             .filterIsInstance<VerificationFieldDisplayProperties>().single()
-        assertEquals("D".repeat(128), display.displayValue)
+        assertEquals("D".repeat(127) + "…", display.displayValue)
+        val summaries = mdoc.fields.associate { field ->
+            field.identifier to field.fieldDisplayPropertySet
+                .filterIsInstance<VerificationFieldDisplayProperties>().single().displayValue
+        }
+        assertEquals("1 stored field", summaries.getValue("structured_value"))
+        assertEquals("Stored list", summaries.getValue("arbitrary_binary"))
+        listOf("arbitrary_attachment", "raw_image", "null_value").forEach { assertNull(summaries.getValue(it)) }
     }
 
     @OptIn(ExperimentalSerializationApi::class)
     @Test
-    fun annexCMediaFieldRemainsSelectableWithoutPayloadOrFakeMatchValue() {
+    @Config(qualifiers = "en")
+    fun annexCCompoundAndMediaFieldsRemainSelectableWithoutFakeMatchValues() {
         val bytes = registry.encodeAnnexCCredentialDatabase(listOf(
             MobileWalletCredentialRegistryRecord(
                 registryEntryId = "opaque-id", credentialId = "private-id",
                 format = MobileWalletDigitalCredentialFormat.MDOC, type = "example.credential",
-                fields = listOf(MobileWalletCredentialRegistryField(
-                    listOf("namespace", "arbitrary_attachment"),
-                    "\"data:application/pdf;base64,${"A".repeat(100_000)}\"", true,
-                )), displayName = "Example",
+                fields = listOf(
+                    MobileWalletCredentialRegistryField(
+                        listOf("namespace", "arbitrary_attachment"),
+                        "\"data:application/pdf;base64,${"A".repeat(100_000)}\"", true,
+                    ),
+                    MobileWalletCredentialRegistryField(
+                        listOf("namespace", "driving_privileges"),
+                        """[{"category":"private"}]""", true,
+                    ),
+                ),
+                displayName = "Example",
             ),
         ))
         val database = coseCompliantCbor.decodeFromByteArray<AndroidAnnexCCredentialDatabase>(bytes)
-        assertEquals(listOf("arbitrary_attachment", "", ""), database.credentials.single().mdoc.namespaces
-            .getValue("namespace").getValue("arbitrary_attachment"))
+        val fields = database.credentials.single().mdoc.namespaces.getValue("namespace")
+        assertEquals(listOf("Arbitrary attachment", "", ""), fields.getValue("arbitrary_attachment"))
+        assertEquals(listOf("Driving privileges", "1 stored entry", ""), fields.getValue("driving_privileges"))
         assertTrue(bytes.size < 50_000)
     }
 
@@ -283,6 +381,7 @@ class AndroidDigitalCredentialRegistryTest {
 
     @OptIn(ExperimentalSerializationApi::class)
     @Test
+    @Config(qualifiers = "en")
     fun annexCMatcherDatabaseUsesOpaqueIdsAndMdocNamespaces() {
         val bytes = registry.encodeAnnexCCredentialDatabase(
             listOf(
@@ -312,7 +411,7 @@ class AndroidDigitalCredentialRegistryTest {
         assertEquals("opaque-id", credential.mdoc.documentId)
         assertEquals("org.iso.18013.5.1.mDL", credential.mdoc.docType)
         assertEquals(
-            listOf("given_name", "Ada", "Ada"),
+            listOf("Given name", "Ada", "Ada"),
             credential.mdoc.namespaces.getValue("org.iso.18013.5.1").getValue("given_name"),
         )
     }
