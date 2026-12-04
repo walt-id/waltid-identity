@@ -189,6 +189,8 @@ public actor Wallet {
 
     /// Whether browser setup can reuse this session's accepted holders after a failure or reopening.
     /// A retry can still fail or the session can expire.
+    ///
+    /// - Parameter sessionID: Opaque identifier returned by ``startIssuance(_:)``.
     public func canResumeAuthorizationSetup(sessionID: String) async throws -> Bool {
         try await bridge.canResumeAuthorizationSetup(sessionID: sessionID)
     }
