@@ -13,15 +13,15 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.lang.ref.WeakReference
 
 /** Owns one platform request across Activity recreation; never retains an Activity or replays work. */
 internal abstract class DigitalCredentialActivityModel : ViewModel() {
-    // This scope also owns bounded local SDK cleanup after ViewModel.onCleared.
-    protected val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val requestJob = SupervisorJob()
+    protected val scope = CoroutineScope(requestJob + Dispatchers.Main.immediate)
     private var activityReference = WeakReference<FragmentActivity>(null)
     protected fun interactionActivity(): FragmentActivity? = activityReference.get()
     private var started = false
@@ -76,13 +76,10 @@ internal abstract class DigitalCredentialActivityModel : ViewModel() {
     final override fun onCleared() {
         released = true
         activityReference.clear()
-        operation?.cancel()
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                // Start the cleanup budget after the cancelled operation releases its wallet lease.
-                operation?.join()
-                withTimeoutOrNull(5_000) { releaseRequest() }
-            } finally { scope.cancel() }
+        // Review and status jobs also use the wallet. Drain the entire request before releasing it.
+        CoroutineScope(Dispatchers.Main.immediate).launch(start = CoroutineStart.UNDISPATCHED) {
+            requestJob.cancelAndJoin()
+            withTimeoutOrNull(5_000) { releaseRequest() }
         }
         super.onCleared()
     }

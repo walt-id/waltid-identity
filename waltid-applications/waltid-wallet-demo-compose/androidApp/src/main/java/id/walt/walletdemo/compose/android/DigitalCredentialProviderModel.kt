@@ -39,7 +39,8 @@ import android.content.Context
 import id.walt.walletdemo.compose.logic.WalletDemoSharingReviewController
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 internal class DigitalCredentialProviderModel(context: Context) : DigitalCredentialActivityModel() {
     var credentialStatuses by mutableStateOf(WalletDemoCredentialStatuses(readState = WalletDemoStatusReadState.Loading))
@@ -47,7 +48,6 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
     var statusReviewNotice by mutableStateOf<String?>(null)
         private set
     private var statusWallet: MobileWallet? = null
-    private var statusObservation: Job? = null
     private var statusReviewEnabled = false
     private val context = context.applicationContext
     private val resultIntent = Intent()
@@ -76,7 +76,7 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
             try { credentialStatuses = wallet.credentialStatusSnapshot().toDemoStatuses() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { credentialStatuses = credentialStatuses.copy(readState = WalletDemoStatusReadState.Unavailable) }
-            statusObservation = scope.launch {
+            scope.launch {
                 wallet.credentialStatuses.retryWhen { cause, _ ->
                     if (cause is CancellationException) throw cause
                     credentialStatuses = credentialStatuses.copy(readState = WalletDemoStatusReadState.Unavailable)
@@ -198,10 +198,12 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
     }
 
     override suspend fun releaseRequest() {
-        statusObservation?.cancel()
         reviewController?.close()
-        discardReview?.let { discard -> runCatching { discard() } }
-        statusWallet?.close()
+        try {
+            discardReview?.let { discard -> runCatching { discard() } }
+        } finally {
+            withContext(NonCancellable) { statusWallet?.close() }
+        }
     }
 }
 
