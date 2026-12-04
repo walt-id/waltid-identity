@@ -249,6 +249,10 @@ Android builds can override it with `-PtransactionDataProfiles.url=...`. Compose
 
 ## Web demo (wallet-api2)
 
+The web demo uses holder DIDs independently of the mobile SDK settings. In open-source mode,
+it reuses an existing DID or creates a `did:jwk` during setup. It also creates a `did:jwk` for
+each new batch key. In Enterprise mode, it uses existing keys and DIDs from the linked stores.
+
 The identity docker-compose profile serves the Compose web wallet at `http://localhost:7106` (Caddy) against
 wallet-api2 on port 7006. Build the UI image locally, then start the stack:
 
