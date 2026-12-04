@@ -3,6 +3,8 @@ package id.walt.wallet2.handlers
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.handlers.WalletIssuanceSessionService.DeferredResponseValidation
 import id.walt.wallet2.handlers.WalletIssuanceSessionService.SessionState
+import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
+import id.waltid.openid4vci.wallet.token.TokenRequestBuilder
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -48,6 +50,18 @@ internal data class PersistedActiveSession(
     val expiresAtEpochMilliseconds: Long,
     val attestationChallenge: String? = null,
     val authorizationServerDpopNonce: String? = null,
+    val pendingProof: PendingIssuanceProof? = null,
+)
+
+@Serializable
+@SerialName("id.walt.wallet2.handlers.WalletIssuanceSessionService.PendingIssuanceProof")
+internal class PendingIssuanceProof(
+    val token: TokenRequestBuilder.TokenResponse,
+    val anonymous: Boolean,
+    val expiresAt: Long,
+    val target: CredentialIssuanceTarget,
+    val storedIds: List<String>,
+    val deferredIds: List<String>,
 )
 
 /** Exact flat shape published in 1.1.0; confined to the persistence decoder. */

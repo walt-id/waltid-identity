@@ -248,6 +248,8 @@ actor MockWalletClient: WalletClient {
         try await finishIssuance(authorizationID.rawValue)
     }
 
+    func approveSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { try await finishIssuance(sessionID.rawValue) }
+    func declineSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { .cancelled(sessionID: sessionID.rawValue) }
     func cancelIssuance(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { .cancelled(sessionID: sessionID.rawValue) }
 
     func resumeDeferredIssuance(_ id: DeferredIssuanceID) async throws -> IssuanceOutcome {
@@ -343,6 +345,15 @@ actor MockWalletClient: WalletClient {
     }
     private func finishIssuance(_ sessionID: String) async throws -> IssuanceOutcome {
         try await delayOperation()
+        if dismissSigningOnce {
+            dismissSigningOnce = false
+            return .failed(sessionID: sessionID,
+                error: .init(code: .crypto, message: "Signing approval was not completed.",
+                    targetFailure: .init(target: .init(configurationID: "ExampleCredential", credentialIdentifier: "record-1"),
+                                         stage: .proof, notAttempted: [.init(configurationID: "ExampleCredential", credentialIdentifier: "record-2")]),
+                    retry: .signing),
+                storedCredentialIDs: [], deferredCredentials: [])
+        }
         storedCredentials = [mdocMetadata ? Self.photoIDCredential : sampleCredential]
         return .stored(sessionID: sessionID, credentialIDs: storedCredentials.map(\.id))
     }

@@ -4,6 +4,7 @@ import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.handlers.WalletIssuanceContinuation
 import id.walt.wallet2.handlers.WalletIssuanceOfferReview
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
+import id.walt.wallet2.handlers.WalletIssuanceSigningReview
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletEvent
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
@@ -209,6 +210,10 @@ public class WalletSdkBridge private constructor(
     ): WalletBridgeResult<WalletIssuanceOfferReview> =
         walletBridgeCall { operations.startIssuance(request) }
 
+    /** Reads a retained signing decision without consuming it. */
+    public suspend fun pendingIssuanceSigning(sessionId: String): WalletBridgeResult<WalletBridgeSigningLookup> =
+        walletBridgeCall { WalletBridgeSigningLookup(operations.pendingIssuanceSigning(sessionId)) }
+
     /** Resolves a saved offer reference in this wallet's session store. */
     public suspend fun resumeIssuance(sessionId: String): WalletBridgeResult<WalletBridgeIssuanceLookup> =
         walletBridgeCall { WalletBridgeIssuanceLookup(operations.resumeIssuance(sessionId)) }
@@ -393,4 +398,10 @@ internal suspend fun <T> walletBridgeCall(block: suspend () -> T): WalletBridgeR
 public class WalletBridgeIssuanceLookup internal constructor(
     /** The retained offer and its selected grant. */
     public val session: WalletIssuanceOfferReview?,
+)
+
+/** Optional signing context returned across the non-null result bridge. */
+public class WalletBridgeSigningLookup internal constructor(
+    /** The remaining requests, or null when signing is no longer pending. */
+    public val review: WalletIssuanceSigningReview?,
 )

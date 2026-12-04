@@ -133,6 +133,14 @@ data class WalletIssuanceError(
         copy(code, message, canRetryOffer)
 }
 
+/** The only transition the wallet can retry after an issuance failure. */
+enum class IssuanceRetry {
+    /** Review the offer again and correct any rejected input. */
+    OFFER,
+    /** Ask the holder to approve the remaining proofs on the original session. */
+    SIGNING,
+}
+
 /** Terminal or pending result of an issuance-session transition. */
 @Serializable
 sealed interface WalletIssuanceOutcome {
@@ -167,7 +175,33 @@ sealed interface WalletIssuanceOutcome {
         val storedCredentialIds: List<String> = emptyList(),
         val deferredCredentials: List<WalletIssuanceContinuation> = emptyList(),
         val failure: CredentialIssuanceFailure? = null,
+        /** Whether the holder can explicitly retry signing with this session ID. */
+        @OptIn(ExperimentalSerializationApi::class)
+        @EncodeDefault(EncodeDefault.Mode.NEVER)
+        val signingApprovalRequired: Boolean = false,
     ) : WalletIssuanceOutcome {
+        /** The available retry, or null when neither the offer nor signing can be retried. */
+        val retry: IssuanceRetry?
+            get() = when {
+                signingApprovalRequired -> IssuanceRetry.SIGNING
+                error.canRetryOffer -> IssuanceRetry.OFFER
+                else -> null
+            }
+
+        init {
+            require(!signingApprovalRequired || !error.canRetryOffer) {
+                "An issuance offer cannot be resubmitted while signing approval is required"
+            }
+        }
+
+        constructor(
+            sessionId: String,
+            error: WalletIssuanceError,
+            storedCredentialIds: List<String> = emptyList(),
+            deferredCredentials: List<WalletIssuanceContinuation> = emptyList(),
+            failure: CredentialIssuanceFailure? = null,
+        ) : this(sessionId, error, storedCredentialIds, deferredCredentials, failure, signingApprovalRequired = false)
+
         constructor(
             sessionId: String,
             error: WalletIssuanceError,
@@ -179,7 +213,15 @@ sealed interface WalletIssuanceOutcome {
             sessionId: String = this.sessionId,
             error: WalletIssuanceError = this.error,
             storedCredentialIds: List<String> = this.storedCredentialIds,
-        ): Failed = Failed(sessionId, error, storedCredentialIds, deferredCredentials, failure)
+        ): Failed = copy(sessionId, error, storedCredentialIds, deferredCredentials, failure, signingApprovalRequired)
+
+        fun copy(
+            sessionId: String = this.sessionId,
+            error: WalletIssuanceError = this.error,
+            storedCredentialIds: List<String> = this.storedCredentialIds,
+            deferredCredentials: List<WalletIssuanceContinuation> = this.deferredCredentials,
+            failure: CredentialIssuanceFailure? = this.failure,
+        ): Failed = copy(sessionId, error, storedCredentialIds, deferredCredentials, failure, signingApprovalRequired)
     }
 }
 

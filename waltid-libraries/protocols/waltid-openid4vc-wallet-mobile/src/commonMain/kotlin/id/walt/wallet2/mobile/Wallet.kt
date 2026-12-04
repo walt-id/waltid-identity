@@ -29,6 +29,7 @@ import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.handlers.WalletIssuanceAuthorizationCallback
 import id.walt.wallet2.handlers.WalletIssuanceContinuation
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
+import id.walt.wallet2.handlers.WalletIssuanceSigningReview
 import id.walt.wallet2.handlers.WalletIssuanceSessionService
 import id.walt.wallet2.handlers.WalletIssuanceSessionState
 import id.walt.wallet2.handlers.WalletIssuanceSessionStore
@@ -260,6 +261,11 @@ public class Wallet internal constructor(
         issuanceSessions.reviewOffer(id.value)?.let { IssuanceSession.from(it, this) }
     }
 
+    /** Restores the issuer and remaining targets for fresh approval, or null if no signing is pending. */
+    public suspend fun pendingIssuanceSigning(id: IssuanceSessionId): WalletIssuanceSigningReview? = lifecycle.use {
+        issuanceSessions.pendingSigning(id.value)
+    }
+
     /**
      * Validates and consumes a browser callback bound to an authorization-code session.
      *
@@ -276,13 +282,13 @@ public class Wallet internal constructor(
     }
 
     /** Approves only outstanding proofs with the selections and holder keys accepted before the token exchange. */
-    public suspend fun retryIssuanceSigning(sessionId: String): WalletIssuanceOutcome = lifecycle.use {
-        issuanceSessions.retrySigning(sessionId).alsoRefreshDigitalCredentialRegistration()
+    public suspend fun retryIssuanceSigning(sessionId: IssuanceSessionId): WalletIssuanceOutcome = lifecycle.use {
+        issuanceSessions.retrySigning(sessionId.value).alsoRefreshDigitalCredentialRegistration()
     }
 
     /** Declines outstanding signing and preserves credentials already delivered or deferred by the issuer. */
-    public suspend fun declineIssuanceSigning(sessionId: String): WalletIssuanceOutcome = lifecycle.use {
-        localSessions.declineSigning(sessionId)
+    public suspend fun declineIssuanceSigning(sessionId: IssuanceSessionId): WalletIssuanceOutcome = lifecycle.use {
+        issuanceSessions.declineSigning(sessionId.value)
     }
 
     /** Cancels an active issuance session and discards its protocol continuation material. */
