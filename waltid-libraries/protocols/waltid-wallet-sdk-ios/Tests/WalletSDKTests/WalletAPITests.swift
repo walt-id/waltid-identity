@@ -695,6 +695,8 @@ final class WalletAPITests: XCTestCase {
         let selections = [try IssuanceCredentialSelection(configurationID: "identity", holders: .existing(bindings))]
 
         let session = try await wallet.startIssuance(request)
+        let canResume = try await wallet.canResumeAuthorizationSetup(sessionID: "retained")
+        XCTAssertTrue(canResume)
         let authorization = try await wallet.beginAuthorizationIssuance(sessionID: session.id, credentials: selections)
         let preAuthorizedOutcome = try await wallet.continuePreAuthorizedIssuance(
             sessionID: session.id,
@@ -1461,6 +1463,10 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
         }
         issuanceRequests.append(request)
         return issuanceSessionResult
+    }
+
+    func canResumeAuthorizationSetup(sessionID: String) async throws -> Bool {
+        sessionID == "retained"
     }
 
     func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization {

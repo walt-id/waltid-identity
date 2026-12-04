@@ -41,7 +41,6 @@ import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
-import id.walt.wallet2.handlers.RetryableAuthorizationException
 import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.mobile.WalletAttestationConfig
 import id.waltid.openid4vci.wallet.metadata.MetadataSigner
@@ -93,10 +92,6 @@ class WalletSdkBridgeTest {
         assertIs<WalletBridgeResult.Failure>(result)
         assertEquals(WalletBridgeErrorCategory.invalidInput, result.error.category)
         assertEquals("bad offer", result.error.message)
-
-        val retry = walletBridgeCall<String> { throw RetryableAuthorizationException(Exception("issuer details")) }
-        assertIs<WalletBridgeResult.Failure>(retry)
-        assertEquals(WalletBridgeErrorCategory.retryableAuthorization, retry.error.category)
     }
 
     @Test
@@ -150,6 +145,13 @@ class WalletSdkBridgeTest {
         assertEquals("credential-1", result.value.single().id)
         assertEquals("https://issuer.example", result.value.single().issuer)
         assertEquals("""{"given_name":"Ada"}""", result.value.single().credentialDataJson)
+    }
+
+    @Test
+    fun reportsWhetherBrowserSetupCanReuseTheSession() = runTest {
+        val bridge = WalletSdkBridge.forOperations(FakeWalletSdkBridgeOperations())
+        val result = bridge.canResumeAuthorizationSetup("retained")
+        assertEquals(true, assertIs<WalletBridgeResult.Success<Boolean>>(result).value)
     }
 
     @Test
@@ -757,6 +759,8 @@ class WalletSdkBridgeTest {
 
         override suspend fun startIssuance(request: MobileWalletIssuanceRequest) =
             error("Not used by this test fake")
+
+        override suspend fun canResumeAuthorizationSetup(sessionId: String) = sessionId == "retained"
 
         override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<MobileWalletCredentialSelection>?): WalletIssuanceAuthorization =
             error("Not used by this test fake")

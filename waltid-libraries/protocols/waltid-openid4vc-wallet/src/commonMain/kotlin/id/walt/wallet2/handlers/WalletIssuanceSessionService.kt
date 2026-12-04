@@ -33,7 +33,6 @@ import id.waltid.openid4vci.wallet.attestation.WalletAttestationChallengeRequest
 import id.waltid.openid4vci.wallet.attestation.WalletAttestationChallengeRequestException
 import id.waltid.openid4vci.wallet.authorization.AuthorizationRequestBuilder
 import id.waltid.openid4vci.wallet.authorization.PushedAuthorizationRequestExecutor
-import id.waltid.openid4vci.wallet.authorization.RetryablePushedAuthorizationRequestException
 import id.waltid.openid4vci.wallet.authorization.AuthorizationResponseParser
 import id.waltid.openid4vci.wallet.dpop.DPOP_HEADER
 import id.waltid.openid4vci.wallet.dpop.DPOP_NONCE_ATTEMPTS
@@ -58,9 +57,6 @@ import id.waltid.openid4vci.wallet.token.TokenRequestException
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.*
 import io.ktor.client.call.*
-import io.ktor.client.network.sockets.ConnectTimeoutException
-import io.ktor.client.network.sockets.SocketTimeoutException
-import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -330,10 +326,6 @@ enum class WalletIssuanceContinuationStatus {
     REMOTE_OUTCOME_UNCERTAIN,
     STORAGE_OUTCOME_UNCERTAIN,
 }
-
-/** Browser setup encountered a temporary failure and retained the accepted holders. Retry without credentials. */
-class RetryableAuthorizationException(cause: Exception) :
-    Exception("Could not start authorization. Try again with the same offer.", cause)
 
 /** The released configured-only listing cannot describe every retained local-save handle. */
 class WalletIssuanceContinuationException(val continuations: List<WalletIssuanceContinuation>) : Exception(
@@ -606,6 +598,22 @@ class WalletIssuanceSessionService(
         return active
     }
 
+    /** Whether browser setup can reuse this session's accepted holders without a new selection. */
+    suspend fun canResumeAuthorizationSetup(sessionId: String): Boolean {
+        val active = try {
+            loadActive(sessionId) ?: return false
+        } catch (error: IssuanceStageException) {
+            // A persisted processing marker may still belong to another wallet instance.
+            if (error.code == WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN) return false
+            throw error
+        }
+        return mutex.withLock {
+            sessions[sessionId] === active &&
+                active.public.offer.grant == WalletIssuanceGrant.AUTHORIZATION_CODE &&
+                active.state == SessionState.AWAITING_ACCEPTANCE && active.hasFixedHolders
+        }
+    }
+
     /**
      * Starts the authorization-code browser request for an accepted session.
      *
@@ -655,27 +663,15 @@ class WalletIssuanceSessionService(
             invalidateActiveSessionBestEffort(sessionId)
             throw error
         } catch (error: IllegalArgumentException) {
-            if (optInHolderDids && active.selections != null && error is InvalidIssuanceHolder) {
+            if (active.hasFixedHolders && error is InvalidIssuanceHolder) {
                 rollbackAuthorizationStart(active)
             } else {
                 removeSession(sessionId)
             }
             throw error
         } catch (error: Exception) {
-            val restored = rollbackAuthorizationStart(active)
-            val cause = (error as? ParConnectionLost)?.failure ?: error
-            val temporaryFailure = when (error) {
-                is ParConnectionLost,
-                is RetryablePushedAuthorizationRequestException,
-                is HttpRequestTimeoutException,
-                is ConnectTimeoutException,
-                is SocketTimeoutException -> true
-                else -> false
-            }
-            if (restored && optInHolderDids && active.selections != null && temporaryFailure) {
-                throw RetryableAuthorizationException(cause)
-            }
-            throw cause
+            rollbackAuthorizationStart(active)
+            throw error
         }
     }
 
@@ -1533,11 +1529,14 @@ class WalletIssuanceSessionService(
             }
         }
 
+    private val ActiveSession.hasFixedHolders: Boolean
+        get() = optInHolderDids && selections != null
+
     private suspend fun acceptSelections(
         active: ActiveSession,
         prepare: PrepareCredentials?,
     ) {
-        if (optInHolderDids && active.selections != null) {
+        if (active.hasFixedHolders) {
             if (prepare != null) throw InvalidIssuanceHolder(
                 "Omit credentials to reuse the accepted holders or start a new offer."
             )
@@ -1561,8 +1560,6 @@ class WalletIssuanceSessionService(
         bindings.map { PersistedHolderBinding(it.material.keyId, it.did, it.material.exportPublicJwkObject().toString()) }
     private suspend fun restoreBindings(bindings: List<PersistedHolderBinding>): List<ResolvedCredentialHolderBinding> =
         bindings.map { ResolvedCredentialHolderBinding(resolvePersistedKeyMaterial(it.keyId, it.publicJwk), it.did) }
-
-    private class ParConnectionLost(val failure: Exception) : Exception(failure)
 
     private suspend fun buildAuthorization(active: ActiveSession): AuthorizationState {
         val resolved = active.resolved
@@ -1598,20 +1595,15 @@ class WalletIssuanceSessionService(
                 dpopJkt = dpopJkt,
             )
             val attestationJwt = obtainAttestationJwt(active)
-            val par = try {
-                PushedAuthorizationRequestExecutor.execute(
-                    httpClient = httpClient,
-                    parEndpoint = parEndpoint,
-                    parameters = pushed.parameters,
-                    attestationHeadersFactory = attestationJwt?.let { reusableAttestationJwt ->
-                        { buildAttestationHeaders(active, reusableAttestationJwt) }
-                    },
-                    onResponseHeaders = { headers -> rememberAttestationChallenge(active, headers) },
-                )
-            } catch (error: Exception) {
-                if (optInHolderDids && error.isParConnectionLoss()) throw ParConnectionLost(error)
-                throw error
-            }
+            val par = PushedAuthorizationRequestExecutor.execute(
+                httpClient = httpClient,
+                parEndpoint = parEndpoint,
+                parameters = pushed.parameters,
+                attestationHeadersFactory = attestationJwt?.let { reusableAttestationJwt ->
+                    { buildAttestationHeaders(active, reusableAttestationJwt) }
+                },
+                onResponseHeaders = { headers -> rememberAttestationChallenge(active, headers) },
+            )
             val browserUrl = URLBuilder(endpoint).apply {
                 parameters.append("client_id", request.clientId)
                 parameters.append("request_uri", par.requestUri)
@@ -2592,12 +2584,11 @@ class WalletIssuanceSessionService(
         return failed(active.public.id, code, retry = IssuanceRetry.OFFER.takeIf { canRetry }, message = message)
     }
 
-    private suspend fun rollbackAuthorizationStart(active: ActiveSession): Boolean = withContext(NonCancellable) {
+    private suspend fun rollbackAuthorizationStart(active: ActiveSession) = withContext<Unit>(NonCancellable) {
         try {
             restoreOffer(active, setOf(SessionState.PROCESSING, SessionState.AWAITING_CALLBACK))
         } catch (_: Exception) {
             invalidateActiveSessionBestEffort(active.public.id, expected = active)
-            false
         }
     }
 

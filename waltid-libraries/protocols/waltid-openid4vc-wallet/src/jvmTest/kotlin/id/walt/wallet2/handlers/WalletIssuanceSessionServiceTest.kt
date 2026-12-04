@@ -172,6 +172,7 @@ class WalletIssuanceSessionServiceTest {
 
         val failure = assertFailsWith<KeyUseAuthorizationException> { service.beginAuthorization(session.id) }
         assertEquals(KeyUseAuthorizationFailure.ProtectedKeyUnavailable, failure.failure)
+        assertTrue(service.canResumeAuthorizationSetup(session.id))
     }
 
     @Test
@@ -2649,6 +2650,7 @@ class WalletIssuanceSessionServiceTest {
         val service = open()
         val session = service.start(authRequest())
         assertFailsWith<RetryablePushedAuthorizationRequestException> { service.beginAuthorization(session.id) }
+        assertFalse(service.canResumeAuthorizationSetup(session.id))
 
         var restored: List<CredentialHolderBinding>? = null
         val authorization = open().beginAuthorization(session.id, { _, previous ->
@@ -2680,7 +2682,7 @@ class WalletIssuanceSessionServiceTest {
     fun parRequiresCreatedResponseAndPositiveExpiry() = runTest {
         var parBody = """{"request_uri":"urn:example:par:invalid-status","expires_in":60}"""
         var parStatus = HttpStatusCode.OK
-        val service = service { request ->
+        val service = service(holderDidPolicy = HolderDidPolicy.OptIn()) { request ->
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
                 AS_METADATA -> jsonResponse(
@@ -2692,6 +2694,7 @@ class WalletIssuanceSessionServiceTest {
         }
         val session = service.start(authRequest())
         assertFailsWith<Exception> { service.beginAuthorization(session.id) }
+        assertFalse(service.canResumeAuthorizationSetup(session.id))
         assertFailsWith<IllegalStateException> { service.beginAuthorization(session.id) }
 
         parBody = """{"request_uri":"urn:example:par:invalid-expiry","expires_in":0}"""
@@ -2819,12 +2822,13 @@ class WalletIssuanceSessionServiceTest {
     private suspend fun service(
         attestationAssembler: ClientAttestationAssembler? = null,
         sessionStore: WalletIssuanceSessionStore? = null,
+        holderDidPolicy: HolderDidPolicy = HolderDidPolicy.WalletDefault,
         onEvent: suspend (WalletSessionEvent) -> Unit = {},
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
     ): WalletIssuanceSessionService {
         val key = JWKKey.generate(KeyType.secp256r1)
         return WalletIssuanceSessionService(
-            wallet = Wallet("test", staticKey = key),
+            wallet = Wallet("test", staticKey = key, holderDidPolicy = holderDidPolicy),
             attestationAssembler = attestationAssembler,
             onEvent = onEvent,
             sessionStore = sessionStore,

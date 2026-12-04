@@ -144,8 +144,8 @@ the accepted bindings, including after restart; changing holders or copy counts 
 requires a new session. Preview never generates keys.
 
 For authorization-code issuance, pass `credentials` on the first call to
-``Wallet/beginAuthorizationIssuance(sessionID:credentials:)``. If it throws
-``WalletError/retryableAuthorization(_:)``, retry with the session ID alone.
+``Wallet/beginAuthorizationIssuance(sessionID:credentials:)``. If setup fails, handle the original error and check
+``Wallet/canResumeAuthorizationSetup(sessionID:)``. When true, retry with the session ID alone.
 The session preserves the accepted bindings through the browser callback and deferred polling.
 ``IssuanceCredentialSelection/credentialIdentifier`` may select an identifier already
 granted by the issuer. Do not invent dataset identifiers or infer them from offer order.

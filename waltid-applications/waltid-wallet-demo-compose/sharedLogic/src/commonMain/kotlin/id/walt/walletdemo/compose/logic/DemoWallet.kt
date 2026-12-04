@@ -48,6 +48,7 @@ interface DemoWallet {
     suspend fun declineSigning(sessionId: String): WalletDemoIssuanceOutcome = error("Signing decline unavailable")
     suspend fun listDeferredIssuance(): List<WalletDemoDeferredCredential>
     suspend fun startIssuance(offerUrl: String, redirectUri: String): WalletDemoIssuanceSession
+    suspend fun canResumeAuthorizationSetup(sessionId: String): Boolean = false
     suspend fun beginAuthorizationIssuance(
         sessionId: String,
         credentials: List<WalletDemoCredentialSelection>?,
