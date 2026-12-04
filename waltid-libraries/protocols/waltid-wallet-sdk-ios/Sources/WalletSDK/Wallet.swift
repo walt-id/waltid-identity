@@ -193,7 +193,8 @@ public actor Wallet {
     /// - Parameters:
     ///   - sessionID: Opaque identifier returned by ``startIssuance(_:)``.
     ///   - transactionCode: Separately delivered transaction code when required by the offer.
-    ///   - credentials: Explicit selections and holder keys; omission requests one instance per offered configuration.
+    ///   - credentials: Defaults to one instance per offered configuration. On a transaction-code
+    ///     retry, omit this argument to reuse the accepted selection. Start a new session to change it.
     /// - Returns: A typed stored, deferred, cancelled, or failed outcome.
     /// - Throws: ``WalletError`` when the SDK bridge cannot perform the transition.
     public func continuePreAuthorizedIssuance(

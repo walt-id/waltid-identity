@@ -1,8 +1,5 @@
 # Signing identities and recovery
 
-DID-bearing backups keep their version 1 encoding. Key-only backups use version 2 and require
-a reader that supports key-only identities. This SDK restores both versions.
-
 A signing identity tracks a signing key and its optional DID and records how that key is protected and recovered.
 
 The mobile SDK owns P-256 signing identity creation, persistence and recovery. By default, new identities have no DID.

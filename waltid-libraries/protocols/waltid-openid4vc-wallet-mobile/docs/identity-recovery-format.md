@@ -1,11 +1,8 @@
-# Identity recovery formats
+# Identity recovery format
 
-This is an internal, versioned portability format for WAL-749. It is not BIP-32, SLIP-0010,
-a mnemonic format, an EUDI backup format or a FIPS-approved key-generation scheme. Changing the
-following inputs or encodings requires a new version. Readers accept both versions. Version 1 keeps
-the exact DID and original encoding. Version 2 represents a key-only identity with an exported key
-and a required JSON null `did`. Older SDKs can read only version 1. Independent review
-of the derivation and protection model is required before release.
+The mobile SDK uses one internal recovery format for identities with and without a holder DID.
+Version 1 requires the `did` field. Its value is the exact DID or JSON null for a key-only identity.
+Review the derivation and protection model independently before release.
 
 ## Envelope supplied by the provider
 
@@ -16,7 +13,7 @@ wrap these exact bytes in a reviewed authenticated envelope whose key is recover
 of the original device. Neither a wallet database key nor a local non-exportable hardware key is
 implicitly an envelope key.
 
-The following version 1 record illustrates the legacy derivation fields. Both versions include defaults and reject unknown fields.
+New recoverable identities use a P-256 key. The SDK includes default fields and rejects unknown fields.
 
 ```json
 {
@@ -24,7 +21,7 @@ The following version 1 record illustrates the legacy derivation fields. Both ve
   "version": 1,
   "identityId": "<random UUID assigned at creation>",
   "keyId": "<original logical wallet key ID>",
-  "did": "<original did:jwk or did:key URI>",
+  "did": null,
   "publicJwk": "<original public JWK JSON string>",
   "constraints": {
     "storage": "NativeStorage",
@@ -32,18 +29,10 @@ The following version 1 record illustrates the legacy derivation fields. Both ve
     "confirmation": "LocalAcceptance"
   },
   "secret": {
-    "type": "derived",
-    "seed": "<32-byte seed, unpadded base64url>",
-    "domain": "<identityId>",
-    "index": 0
+    "type": "exported",
+    "jwk": "<validated P-256 private JWK JSON string>"
   }
 }
-```
-
-New recoverable identities and backups of existing exportable keys use ordinary crypto2 P-256 generation. Both versions support the following exported private JWK. For a key-only backup, set `version` to `2` and `did` to JSON null in the envelope above.
-
-```json
-{"type":"exported","jwk":"<validated P-256 private JWK JSON string>"}
 ```
 
 There are no credential rows, issuer tokens, database-encryption keys, old device attestations or
@@ -60,7 +49,7 @@ host policies prohibit the operation independently of the record's cryptographic
 
 ## Legacy derivation reader
 
-Only version 1 accepts the legacy derived form. New creation never generates a seed/domain/index record. Existing derived records remain readable and pending submissions retry their original bytes at the same record ID.
+The reader also accepts existing records with their original DID and a derived secret. Pending submissions retry the original bytes at the same record ID.
 
 For existing `derived` records:
 
@@ -102,7 +91,7 @@ is a test label, not the production derivation domain.
 Before offering or executing restoration, the SDK bounds and decodes the record, checks its format
 and version, matches `identityId` to the selected provider record ID, validates the P-256 private/public
 pair, rejects private JWK members in public metadata and checks the key even when `did` is null.
-A version 1 DID must resolve to the expected key. A missing `did` field is invalid in both versions.
+When present, the DID must resolve to the expected key.
 Identity IDs are 1–128 characters, logical key IDs 1–256 and DID strings 1–2048. Provider adapters impose
 their own record-ID namespace rules. Unsupported fields/versions and malformed input are rejected.
 

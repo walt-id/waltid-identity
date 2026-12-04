@@ -41,7 +41,7 @@ class SqlDelightCredentialStatusStoreTest {
             }
             WalletPersistenceDatabase.Schema.migrate(driver, 2, 3)
             driver.execute(null, "INSERT INTO credential_status_maintenance (wallet_id, grant_id) VALUES ('existing', 'grant')", 0)
-            WalletPersistenceDatabase.Schema.migrate(driver, 3, 4)
+            WalletPersistenceDatabase.Schema.migrate(driver, 3, WalletPersistenceDatabase.Schema.version)
             val database = WalletPersistenceDatabase(driver)
             val store = SqlDelightCredentialStore(database.walletPersistenceQueries)
             val enrolment = assertNotNull(database.walletPersistenceQueries.selectCredentialStatusMaintenance("existing").executeAsOneOrNull())

@@ -231,8 +231,6 @@ class SigningIdentityManagerTest {
         Fixture().use { original ->
             val option = assertIs<SigningIdentityCreationOptions.Available>(original.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
             val expected = assertIs<SigningIdentityOperationResult.Active>(original.wallet.signingIdentity.create(option)).identity
-            val bytes = original.provider.records.getValue(expected.id)
-            assertEquals(2, recordJson.decodeFromString<RecoveryRecord>(bytes.decodeToString()).version)
             val config = SigningIdentityConfiguration(recoveryProviders = listOf(original.provider),
                 authorization = SigningIdentityAuthorization.Explicit(KeyUseAuthorizationPolicy.None), enableHolderDid = true)
             Fixture(config, original.provider).use { destination ->
@@ -373,14 +371,12 @@ class SigningIdentityManagerTest {
             assertIs<RecoverySecret.Exported>(original.secret)
             val other = LegacyRecoveryDerivation.derive(ByteArray(32), "other").toPublicJwk(identitySpec)
             val invalid = listOf(
-                original.copy(version = 1, did = "did:jwk:" + recoveryBase64.encode(other.data.toByteArray())),
-                original.copy(did = "did:jwk:" + recoveryBase64.encode(original.publicJwk.encodeToByteArray())),
-                original.copy(version = 1),
+                original.copy(did = "did:jwk:" + recoveryBase64.encode(other.data.toByteArray())),
                 original.copy(identityId = "different-record"),
                 original.copy(publicJwk = original.publicJwk.dropLast(1) + ",\"d\":\"secret\"}"),
                 original.copy(secret = RecoverySecret.Derived(recoveryBase64.encode(ByteArray(32)), "different-domain")),
                 original.copy(format = "unknown-format"),
-                original.copy(version = 3),
+                original.copy(version = 2),
             )
             Fixture(provider = source.provider).use { destination ->
                 val candidate = destination.wallet.signingIdentity.discoverRecovery().candidates.single()

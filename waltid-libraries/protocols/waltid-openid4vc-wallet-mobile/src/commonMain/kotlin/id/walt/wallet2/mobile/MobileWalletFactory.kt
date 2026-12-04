@@ -9,6 +9,7 @@ import id.walt.wallet2.persistence.keys.WalletKeyCreationRequest
 import kotlin.uuid.Uuid
 import id.walt.crypto2.keys.KeyUsage
 import id.walt.did.dids.Crypto2DidService
+import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidStore
@@ -218,6 +219,16 @@ internal suspend fun createEncryptedSqlDelightMobileWallet(
     )
     val driver = OwnedWalletDriver(openDriver(), ::openDriver)
     return try {
+        // Required-DID databases may also contain implicit holder bindings.
+        val supportsOptionalDid = driver.executeQuery(
+            identifier = null,
+            sql = """SELECT 1 FROM pragma_table_info('wallet_active_identity') WHERE name = 'did' AND "notnull" = 0""",
+            mapper = { QueryResult.Value(it.next().value) },
+            parameters = 0,
+        ).value
+        check(supportsOptionalDid) {
+            "This wallet database predates optional holder DIDs. Open a fresh wallet with a different wallet ID."
+        }
         val db = WalletPersistenceDatabase(driver)
 
         createSqlDelightMobileWallet(
