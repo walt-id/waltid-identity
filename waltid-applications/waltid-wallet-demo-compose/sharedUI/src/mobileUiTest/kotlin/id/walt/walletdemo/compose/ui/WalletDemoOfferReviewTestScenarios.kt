@@ -136,7 +136,7 @@ class WalletDemoOfferReviewTestScenarios {
         assertEquals(1, accepted.size)
 
         val failure = WalletDemoIssuanceOutcome.Failed(
-            "Signing dismissed", signingApprovalRequired = true, remainingSigningTargets = listOf("pid", "pid"),
+            "Signing dismissed", retry = WalletDemoIssuanceRetry.Signing("issuance-session", listOf("pid", "pid")),
         )
         runOnIdle { state.value = WalletDemoOfferCreateUiState.Review(preview.copy(signingReview = failure)) }
         onNodeWithTag("issuance-details-pid").performScrollToContent(this).assertIsDisplayed()
@@ -163,7 +163,7 @@ class WalletDemoOfferReviewTestScenarios {
         onNodeWithTag("issuance-large-art-pid").performScrollToContent(this).assertIsDisplayed()
         runOnIdle {
             val failure = WalletDemoIssuanceOutcome.Failed(
-                "Signing dismissed", signingApprovalRequired = true, remainingSigningTargets = listOf("pid"),
+                "Signing dismissed", retry = WalletDemoIssuanceRetry.Signing("issuance-session", listOf("pid")),
             )
             state.value = WalletDemoOfferCreateUiState.Review(preview.copy(signingReview = failure))
         }

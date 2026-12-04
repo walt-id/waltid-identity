@@ -5,6 +5,8 @@ import Foundation
 final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
     let bridge: WalletSdkBridge
     var signingIdentityCore: any SigningIdentityCore { KMPSigningIdentityCore(bridge: bridge) }
+    init(bridge: WalletSdkBridge) { self.bridge = bridge }
+
     init(configuration: WalletConfiguration) async throws {
         WalletCoreRuntime.initializeIfNeeded()
         let result = try await WalletSdkBridgeFactory(
@@ -147,6 +149,22 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
             callbackUri: callback.absoluteString
         )
         return try Self.issuanceOutcome(result, operation: "complete issuance authorization")
+    }
+
+    func pendingIssuanceSigning(id: IssuanceSessionID) async throws -> IssuanceSigningReview? {
+        let result = try await bridge.pendingIssuanceSigning(sessionId: id.rawValue)
+        let lookup = try Self.successValue(result, as: WalletBridgeSigningLookup.self, operation: "review pending signing")
+        return try lookup.review?.toSwiftSigningReview()
+    }
+
+    func retryIssuanceSigning(sessionID: String) async throws -> IssuanceOutcome {
+        let result = try await bridge.retryIssuanceSigning(sessionId: sessionID)
+        return try Self.issuanceOutcome(result, operation: "retry issuance signing")
+    }
+
+    func declineIssuanceSigning(sessionID: String) async throws -> IssuanceOutcome {
+        let result = try await bridge.declineIssuanceSigning(sessionId: sessionID)
+        return try Self.issuanceOutcome(result, operation: "decline issuance signing")
     }
 
     func cancelIssuance(sessionID: String) async throws -> IssuanceOutcome {

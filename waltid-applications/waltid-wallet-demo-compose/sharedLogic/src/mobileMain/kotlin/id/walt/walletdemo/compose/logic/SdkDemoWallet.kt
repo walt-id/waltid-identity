@@ -288,10 +288,19 @@ internal class SdkDemoWallet(
             .beginAuthorization(IssuanceClientRegistration("eudiw-abca", redirectUri), credentials.toIssuanceSelections())
             .let { pending -> WalletDemoIssuanceAuthorization(pending.id.value, pending.request.url) }
 
+    override suspend fun pendingSigning(sessionId: String): WalletDemoSigningReview? =
+        wallet.pendingIssuanceSigning(IssuanceSessionId(sessionId))?.let { review ->
+            val session = review.session
+            WalletDemoSigningReview(
+                session.offer.toDemoIssuanceSession(session.id, session.batchSize, session.credentialDisplayMetadata),
+                review.remaining.associate { it.target.credentialConfigurationId to it.copies },
+            )
+        }
+
     override suspend fun approveSigning(sessionId: String): WalletDemoIssuanceOutcome =
-        mobileWallet.retryIssuanceSigning(sessionId).toDemoIssuanceOutcome()
+        wallet.retryIssuanceSigning(IssuanceSessionId(sessionId)).toDemoIssuanceOutcome()
     override suspend fun declineSigning(sessionId: String): WalletDemoIssuanceOutcome =
-        mobileWallet.declineIssuanceSigning(sessionId).toDemoIssuanceOutcome()
+        wallet.declineIssuanceSigning(IssuanceSessionId(sessionId)).toDemoIssuanceOutcome()
 
     override suspend fun listDeferredIssuance(): List<WalletDemoDeferredCredential> =
         wallet.listDeferredIssuance().map { it.toDemoDeferredCredential() }

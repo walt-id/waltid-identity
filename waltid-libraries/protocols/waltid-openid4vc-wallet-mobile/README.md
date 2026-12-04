@@ -54,7 +54,7 @@ suspend fun storedCredentials(context: Context): List<WalletCredential> {
 
 For a signing session, keep the wallet open and pass a callback that returns the currently resumed `FragmentActivity`, e.g. `Wallet.open(context) { resumedActivity }`. Kotlin on iOS uses `Wallet.open()`. Pass the resulting handle into shared code. [Configure a wallet and initialize its signing identity](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk).
 
-1. [Receive a credential](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials). Call `startIssuance`, show the offer and accept the selected grant. The outcome carries stored credential IDs and any deferred work.
+1. [Receive a credential](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials). Call `startIssuance`, show the offer and accept the selected grant. The outcome carries stored credential IDs and any deferred work. Keep the session ID. If `retry` permits signing, use `pendingIssuanceSigning` to show the remaining requests and ask for fresh approval.
 2. [Present a credential](https://docs.walt.id/community-stack/mobile-wallet/present-credentials). Call `previewPresentation`, review the holder’s selection and pass the confirmed review to `submitPresentation`. Deliver any prepared response.
 
 The [compiled Kotlin journey](src/commonTest/kotlin/examples/WalletJourney.kt) connects both flows, including browser callbacks, consent and cleanup. Browse the [hosted Kotlin API reference](https://sdk.docs.walt.id/wallet-mobile/) or [generate Dokka for this checkout](../../../docs/mobile-wallet-development.md#api-documentation-checks).

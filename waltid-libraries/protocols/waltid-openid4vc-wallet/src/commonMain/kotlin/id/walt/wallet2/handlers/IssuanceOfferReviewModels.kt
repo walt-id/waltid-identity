@@ -1,6 +1,7 @@
 package id.walt.wallet2.handlers
 
 import id.walt.crypto.keys.DirectSerializedKey
+import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import id.waltid.openid4vci.wallet.metadata.MetadataSignerTrustType
 import io.ktor.http.Url
 import kotlin.time.Duration
@@ -187,4 +188,18 @@ data class WalletIssuanceAuthorizationCallback(
 data class WalletIssuanceSessionPolicy(
     val reviewTtl: Duration = 10.minutes,
     val authorizationCallbackTtl: Duration = 10.minutes,
+)
+
+/** Read-only context for a fresh signing decision after reopening the wallet. */
+class WalletIssuanceSigningReview internal constructor(
+    /** Original issuer and offer metadata for display. Only [remaining] will be requested. */
+    val session: WalletIssuanceBatchSession,
+    /** Granted targets still awaiting proof, in request order. */
+    val remaining: List<PendingIssuanceTarget>,
+)
+
+/** One remaining credential request and the number of holder bindings accepted for it. */
+class PendingIssuanceTarget internal constructor(
+    val target: CredentialIssuanceTarget,
+    val copies: Int,
 )

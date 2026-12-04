@@ -7,7 +7,8 @@ import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.wallet2.data.WalletKeyStore
-import id.walt.wallet2.persistence.keys.MobileWalletKeyStore
+import id.walt.wallet2.mobile.identity.WalletDidSupport
+import id.walt.wallet2.persistence.keys.PolicyAwareWalletKeyStore
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import id.walt.wallet2.stores.inmemory.InMemoryDidStore
 import id.walt.wallet2.stores.inmemory.InMemoryIssuanceSessionStore
@@ -70,11 +71,11 @@ public class SigningRecoveryIssuer {
             GenerateSoftwareKeyRequest(KeyId(id), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY))
         )
 
-    public suspend fun openWallet(): MobileWallet {
-        if (!::holderJwk.isInitialized) {
+    public suspend fun openWallet(): Wallet {
+        if (holderDid == null) {
             val holder = generateKey("holder")
-            holderJwk = requireNotNull(holder.capabilities.publicKeyExporter).exportPublicKey()
-                .toPublicJwk(holder.spec).data.toByteArray().decodeToString()
+            WalletDidSupport.ensureInitialized()
+            holderDid = Crypto2DidService.registerByKey("key", holder).did
             keys.addCrypto2Key(object : Key by holder {
                 override val capabilities = holder.capabilities.copy(signer = Signer { data, algorithm ->
                     if (++prompts == 1) throw KeyUseAuthorizationException(
@@ -83,11 +84,11 @@ public class SigningRecoveryIssuer {
                 })
             })
         }
-        val protectedKeys = object : MobileWalletKeyStore, WalletKeyStore by keys {
+        val protectedKeys = object : PolicyAwareWalletKeyStore, WalletKeyStore by keys {
             override suspend fun keyUseAuthorizationPolicy(keyId: String): KeyUseAuthorizationPolicy =
                 KeyUseAuthorizationPolicy.BiometricCurrentSet
         }
-        return MobileWallet("signing-recovery", keyStore = protectedKeys, credentialStore = credentials,
+        return Wallet("signing-recovery", keyStore = protectedKeys, credentialStore = credentials,
             didStore = InMemoryDidStore(), issuanceSessionStore = records, issuanceHttpClient = client())
     }
 }
