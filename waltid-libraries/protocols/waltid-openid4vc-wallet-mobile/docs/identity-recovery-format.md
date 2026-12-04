@@ -2,6 +2,7 @@
 
 The mobile SDK uses one internal recovery format for identities with and without a holder DID.
 Version 1 requires the `did` field. Its value is the exact DID or JSON null for a key-only identity.
+Use a new version for incompatible changes to the inputs or encodings. The reader accepts only version 1.
 Review the derivation and protection model independently before release.
 
 ## Envelope supplied by the provider
@@ -50,6 +51,12 @@ host policies prohibit the operation independently of the record's cryptographic
 ## Legacy derivation reader
 
 The reader also accepts existing records with their original DID and a derived secret. Pending submissions retry the original bytes at the same record ID.
+
+The `secret` field in an existing derived record has this shape.
+
+```json
+{"type":"derived","seed":"<32-byte seed, unpadded base64url>","domain":"<identityId>","index":0}
+```
 
 For existing `derived` records:
 

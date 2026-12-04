@@ -2573,7 +2573,7 @@ class WalletIssuanceSessionServiceTest {
         val http = client { request ->
             when (request.url.toString()) {
                 ISSUER_METADATA ->
-                    jsonResponse(issuerMetadata(proofRequired = false))
+                    jsonResponse(issuerMetadata(proofRequired = true, bindingMethods = listOf("did:jwk")))
 
                 AS_METADATA ->
                     jsonResponse(
@@ -2606,24 +2606,27 @@ class WalletIssuanceSessionServiceTest {
             }
         }
 
-        val service = WalletIssuanceSessionService(
-            wallet = Wallet("test", staticKey = JWKKey.generate(KeyType.secp256r1), holderDidPolicy = HolderDidPolicy.OptIn()),
+        val key = JWKKey.generate(KeyType.secp256r1)
+        val did = "did:jwk:holder"
+        val verificationMethod = "$did#0"
+        val dids = InMemoryDidStore().also { it.addDid(WalletDidEntry(did, didDocument(did, verificationMethod, key))) }
+        val records = RecordingSessionStore()
+        fun open() = WalletIssuanceSessionService(
+            wallet = Wallet("test", staticKey = key, didStore = dids),
+            sessionStore = records,
             httpClient = http,
         )
+        val service = open()
         val session = service.start(authRequest())
+        repeat(2) { assertFailsWith<Exception> { service.beginAuthorization(session.id) } }
 
-        assertFailsWith<Exception> {
-            service.beginAuthorization(session.id)
-        }
-        assertFailsWith<Exception> {
-            service.beginAuthorization(session.id)
-        }
+        var restored: List<CredentialHolderBinding>? = null
+        val authorization = open().beginAuthorization(session.id, { _, previous ->
+            restored = previous?.single()?.holderBindings
+            previous
+        }, onCredentialsAccepted = {})
 
-        assertFailsWith<IllegalArgumentException> {
-            service.beginAuthorization(session.id, listOf(WalletCredentialSelection("test-credential")))
-        }
-        val authorization = service.beginAuthorization(session.id)
-
+        assertEquals(listOf(CredentialHolderBinding(key.getKeyId(), verificationMethod)), restored)
         assertTrue(authorization.pushedAuthorizationRequestUsed)
         assertEquals(3, parCalls)
     }

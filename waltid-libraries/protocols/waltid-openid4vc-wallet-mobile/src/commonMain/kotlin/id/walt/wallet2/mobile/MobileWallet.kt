@@ -546,8 +546,10 @@ public class MobileWallet internal constructor(
      * Starts the authorization-code browser request for an accepted issuance session.
      *
      * State, PKCE, PAR, client attestation, and the callback continuation are created only by
-     * this explicit acceptance transition. If authorization setup fails after acceptance,
-     * omit [credentials] to retry with the same holders.
+     * this explicit acceptance transition.
+     *
+     * @throws id.walt.wallet2.handlers.RetryableAuthorizationException if the session retained
+     * the accepted holders. Retry with the same session ID and omit [credentials].
      */
     public suspend fun beginAuthorizationIssuance(
         sessionId: String,

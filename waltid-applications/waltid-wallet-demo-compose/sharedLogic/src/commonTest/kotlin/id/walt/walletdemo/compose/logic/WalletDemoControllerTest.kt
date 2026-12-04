@@ -2484,8 +2484,33 @@ class WalletDemoControllerTest {
     }
 
     @Test
+    fun retryableBrowserSetupKeepsTheAcceptedBatch() = runTest {
+        val wallet = FakeDemoWallet(
+            issuanceGrant = WalletDemoIssuanceGrant.AuthorizationCode,
+            offerResolution = offerPreview().copy(batchSize = 2),
+            authorizationFailure = RetryableBrowserSetup(Exception("Try again")),
+        )
+        val controller = unlockedControllerWith(wallet, this)
+        controller.updateOfferUrl("openid-credential-offer://retry")
+        controller.previewOffer()
+        runCurrent()
+        controller.updateIssuanceCopies("ExampleCredential", 2)
+        controller.acceptOffer()
+        runCurrent()
+        controller.updateIssuanceCopies("ExampleCredential", 1)
+        assertEquals(2, controller.state.value.issuanceCopyCounts["ExampleCredential"])
+        controller.acceptOffer()
+        runCurrent()
+
+        assertEquals("openid://authorization", controller.state.value.authorizationRequestUrl)
+        assertEquals(1, wallet.startIssuanceCalls)
+        assertTrue(wallet.cancelledIssuanceSessionIds.isEmpty())
+        assertEquals(WalletDemoCredentialHolders.NewKeys(2), wallet.receivedIssuanceSelections.single().single().holders)
+    }
+
+    @Test
     fun failedBrowserSetupAllowsFreshReview() = runTest {
-        val wallet = FakeDemoWallet(issuanceGrant = WalletDemoIssuanceGrant.AuthorizationCode, failAuthorizationStart = true)
+        val wallet = FakeDemoWallet(issuanceGrant = WalletDemoIssuanceGrant.AuthorizationCode, authorizationFailure = IllegalStateException("Unavailable"))
         val controller = unlockedControllerWith(wallet, this)
         controller.updateOfferUrl("openid-credential-offer://retry")
         controller.previewOffer()
@@ -4702,7 +4727,7 @@ private class FakeDemoWallet(
     private val offerResolution: WalletDemoOfferPreview = offerPreview(),
     private val issuanceGrant: WalletDemoIssuanceGrant = WalletDemoIssuanceGrant.PreAuthorizedCode,
     var preAuthorizedOutcome: WalletDemoIssuanceOutcome? = null,
-    private val failAuthorizationStart: Boolean = false,
+    private var authorizationFailure: Exception? = null,
     private val authorizationOutcome: WalletDemoIssuanceOutcome =
         WalletDemoIssuanceOutcome.Failed("Authorization code is not configured"),
     private val deferredOutcome: WalletDemoIssuanceOutcome =
@@ -4818,9 +4843,12 @@ private class FakeDemoWallet(
         )
     }
 
-    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization {
-        receivedIssuanceSelections += credentials
-        check(!failAuthorizationStart)
+    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>?): WalletDemoIssuanceAuthorization {
+        credentials?.let { receivedIssuanceSelections += it }
+        authorizationFailure?.let {
+            authorizationFailure = null
+            throw it
+        }
         return WalletDemoIssuanceAuthorization("openid://authorization")
     }
 

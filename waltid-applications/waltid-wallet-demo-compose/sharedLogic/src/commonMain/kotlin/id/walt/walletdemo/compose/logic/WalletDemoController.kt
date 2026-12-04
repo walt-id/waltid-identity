@@ -1160,7 +1160,7 @@ class WalletDemoController(
     fun updateIssuanceCopies(configurationId: String, copies: Int) {
         val current = _state.value
         val preview = current.offerPreview ?: return
-        if (!current.offerReviewEnabled || preview.awaitingSigning || preview.retryingCode || preview.offeredCredentials.none { it.configurationId == configurationId }) return
+        if (!current.offerReviewEnabled || preview.awaitingSigning || preview.holdersAccepted || preview.offeredCredentials.none { it.configurationId == configurationId }) return
         val count = copies.coerceIn(0, issuanceCopyLimit(preview, current.issuanceCopyCounts, configurationId))
         _state.compareAndSet(current, current.copy(issuanceCopyCounts = current.issuanceCopyCounts + (configurationId to count)))
     }
@@ -1186,15 +1186,16 @@ class WalletDemoController(
                     completeIssuanceOutcome(ready, request, wallet.approveSigning(session.id), preview.signingReview)
                     return@launch
                 }
-                fun selections() = preview.credentialSelections(current.issuanceCopyCounts, WalletDemoHolderBinding(ready.keyId))
+                val credentials = if (preview.holdersAccepted) null else {
+                    preview.credentialSelections(current.issuanceCopyCounts, WalletDemoHolderBinding(ready.keyId))
+                }
                 when (session.grant) {
                     WalletDemoIssuanceGrant.PreAuthorizedCode -> {
                         if (!issuanceSession.compareAndSet(active, active.copy(phase = IssuancePhase.Submitted))) return@launch
-                        val credentials = if (preview.retryingCode) null else selections()
                         completeIssuanceOutcome(ready, request, wallet.continuePreAuthorizedIssuance(session.id, txCode, credentials))
                     }
                     WalletDemoIssuanceGrant.AuthorizationCode -> {
-                        val authorization = wallet.beginAuthorizationIssuance(session.id, selections())
+                        val authorization = wallet.beginAuthorizationIssuance(session.id, credentials)
                         if (!issuanceSession.compareAndSet(active, active.copy(phase = IssuancePhase.AwaitingBrowserReturn))) return@launch
                         updateIfCurrent(request, WalletOperationState.Receiving) {
                             it.copy(authorizationRequestUrl = authorization.url, operation = WalletOperationState.OfferPreview)
@@ -1204,12 +1205,16 @@ class WalletDemoController(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Throwable) {
-                // Browser setup may have accepted the holders before failing. Retry from a fresh review.
-                val restart = session.grant == WalletDemoIssuanceGrant.AuthorizationCode && !preview.awaitingSigning &&
+                val retry = error is RetryableBrowserSetup
+                val restart = !retry && session.grant == WalletDemoIssuanceGrant.AuthorizationCode && !preview.awaitingSigning &&
                     issuanceSession.compareAndSet(active, null)
                 updateIfCurrent(request, WalletOperationState.Receiving) {
-                    val state = if (restart) it.copy(offerPreview = null) else it
-                    state.withFailedOperation(
+                    val review = when {
+                        retry -> preview.copy(holdersAccepted = true)
+                        restart -> null
+                        else -> it.offerPreview
+                    }
+                    it.copy(offerPreview = review).withFailedOperation(
                         WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, error),
                         WalletDemoTab.Receive,
                     )

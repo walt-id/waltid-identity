@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.credentials.ExperimentalDigitalCredentialApi
+import id.walt.wallet2.handlers.RetryableAuthorizationException
 import id.walt.wallet2.mobile.AndroidDigitalCredentialCreateProvider
 import id.walt.wallet2.mobile.AndroidDigitalCredentialCreateResponse
 import id.walt.walletdemo.compose.logic.*
@@ -60,14 +61,20 @@ internal class DigitalCredentialCreateModel(
                 completeOutcome(client.approveSigning(started.id), signingReview = review.preview.signingReview)
                 return@perform
             }
-            fun selections() = started.preview.credentialSelections(copies, requireNotNull(holder))
+            val selections = if (review.preview.holdersAccepted) null else started.preview.credentialSelections(copies, requireNotNull(holder))
             when (started.grant) {
                 WalletDemoIssuanceGrant.PreAuthorizedCode -> {
                     preserveContinuations = true
-                    completeOutcome(client.accept(started.id, txCode, if (review.preview.retryingCode) null else selections()))
+                    completeOutcome(client.accept(started.id, txCode, selections))
                 }
                 WalletDemoIssuanceGrant.AuthorizationCode -> {
-                    val authorization = client.authorize(started.id, selections())
+                    val authorization = try {
+                        client.authorize(started.id, selections)
+                    } catch (error: RetryableAuthorizationException) {
+                        currentCoroutineContext().ensureActive()
+                        state = review.copy(preview = review.preview.copy(holdersAccepted = true), errorMessage = error.message)
+                        return@perform
+                    }
                     currentCoroutineContext().ensureActive()
                     DigitalCredentialCreateAuthHandoff.register(context, started.id, authorization.state, authorization.redirectUri) { uri ->
                         scope.launch { awaitCurrentOperation(); continueAuthorization(uri) }

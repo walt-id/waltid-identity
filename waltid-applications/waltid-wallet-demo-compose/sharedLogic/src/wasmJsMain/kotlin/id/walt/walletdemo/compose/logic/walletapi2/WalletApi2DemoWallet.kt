@@ -136,9 +136,9 @@ internal class WalletApi2DemoWallet(
 
     override suspend fun beginAuthorizationIssuance(
         sessionId: String,
-        credentials: List<WalletDemoCredentialSelection>,
+        credentials: List<WalletDemoCredentialSelection>?,
     ): WalletDemoIssuanceAuthorization = withIssuance(sessionId) { session ->
-        val selections = prepareSelections(sessionId, credentials)
+        val selections = prepareSelections(sessionId, requireNotNull(credentials))
         val configurationIds = selections.map { it.credentialConfigurationId }
         val result = client.authorizationUrl(walletId, session.offerUrl, session.redirectUri, configurationIds)
         check(result.credentialConfigurationIds.toSet() == configurationIds.toSet()) { "Authorization changed the selected configurations" }

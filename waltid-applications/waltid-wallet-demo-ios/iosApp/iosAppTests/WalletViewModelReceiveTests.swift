@@ -670,8 +670,33 @@ final class WalletViewModelReceiveTests: XCTestCase {
         XCTAssertTrue(viewModel.acceptOfferEnabled)
     }
 
+    func testRetryableBrowserSetupKeepsTheAcceptedBatch() async throws {
+        let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode,
+            authorizationFailure: .retryableAuthorization("Try again"), batchSize: 2)
+        let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
+        model.unlockForTests()
+        try await waitUntil { model.isReady }
+        model.offerUrl = "openid-credential-offer://issuer.example"
+        model.previewOffer()
+        try await waitUntil { model.offerPreview != nil && !model.isLoading }
+        model.updateIssuanceCopies("ExampleCredential", 2)
+        model.acceptOffer()
+        try await waitUntil { model.isError }
+        model.updateIssuanceCopies("ExampleCredential", 1)
+        XCTAssertEqual(model.issuanceCopyCounts["ExampleCredential"], 2)
+        model.acceptOffer()
+        try await waitUntil { model.authorizationRequestURL != nil }
+
+        let selections = await client.receivedIssuanceSelections
+        guard selections.count == 2 else { return XCTFail("Expected acceptance and one retry") }
+        XCTAssertEqual(selections[0]?.first?.holders, .newKeys(count: 2))
+        XCTAssertNil(selections[1])
+        let cancelled = await client.cancelledIssuanceSessionIDs
+        XCTAssertTrue(cancelled.isEmpty)
+    }
+
     func testAuthorizationCodeOfferCanRestartAfterSetupFailure() async throws {
-        let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode, failAuthorizationStart: true)
+        let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode, authorizationFailure: .invalidInput("Authorization unavailable"))
         let viewModel = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         viewModel.unlockForTests()
         try await waitUntil { viewModel.isReady }
@@ -1230,7 +1255,7 @@ private actor TransactionCodeWalletClient: WalletClient {
     private var credentialIssued = false
     private let issuanceStartDelayNanoseconds: UInt64
     private let transactionCode: IssuanceTransactionCode?
-    private var failAuthorizationStart: Bool
+    private var authorizationFailure: WalletError?
     private var firstAcceptanceFailure: IssuanceFailure?
     private let batchSize: Int?
     private let failWithProgress: Bool
@@ -1253,7 +1278,7 @@ private actor TransactionCodeWalletClient: WalletClient {
             descriptionText: "Enter the code from the issuer"
         ),
         issuanceGrant: IssuanceGrant = .preAuthorizedCode,
-        failAuthorizationStart: Bool = false,
+        authorizationFailure: WalletError? = nil,
         firstAcceptanceFailure: IssuanceFailure? = nil,
         batchSize: Int? = nil,
         failWithProgress: Bool = false,
@@ -1265,7 +1290,7 @@ private actor TransactionCodeWalletClient: WalletClient {
     ) {
         self.issuanceStartDelayNanoseconds = issuanceStartDelayNanoseconds
         self.transactionCode = transactionCode
-        self.failAuthorizationStart = failAuthorizationStart
+        self.authorizationFailure = authorizationFailure
         self.firstAcceptanceFailure = firstAcceptanceFailure
         self.issuanceGrant = issuanceGrant
         self.batchSize = batchSize
@@ -1367,9 +1392,9 @@ private actor TransactionCodeWalletClient: WalletClient {
 
     func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization {
         receivedIssuanceSelections.append(credentials)
-        if failAuthorizationStart {
-            failAuthorizationStart = false
-            throw WalletError.invalidInput("Authorization unavailable")
+        if let authorizationFailure {
+            self.authorizationFailure = nil
+            throw authorizationFailure
         }
         return IssuanceAuthorization(
             url: URL(string: "https://issuer.example/authorize")!,
