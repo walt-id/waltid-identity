@@ -24,6 +24,7 @@ import id.walt.openid4vci.clientauth.ClientAuthenticationServiceResolution
 import id.walt.openid4vci.clientauth.isAnonymousPreAuthorizedCodeTokenRequest
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.openid4vci.dpop.DPoPKeyBindingException
 import id.walt.openid4vci.dpop.DPoPReplayCacheFullException
 import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.dpop.DPoPConstants
@@ -1302,10 +1303,13 @@ class DefaultOAuth2Provider(
                     method = HTTP_POST,
                     targetUri = targetUri,
                     accessToken = context.authorization.token,
+                    expectedJwkThumbprint = boundJwkThumbprint,
                 ),
             )
         } catch (e: CancellationException) {
             throw e
+        } catch (e: DPoPKeyBindingException) {
+            return OAuthError(OAuthErrorCodes.INVALID_TOKEN, e.message)
         } catch (e: Exception) {
             return invalidDPoPProof(e.message ?: "Invalid DPoP proof")
         }
