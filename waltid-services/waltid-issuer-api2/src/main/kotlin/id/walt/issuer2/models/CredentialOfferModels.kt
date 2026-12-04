@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlin.time.Duration.Companion.minutes
 
 internal val DEFAULT_ISSUANCE_SESSION_LIFETIME = 10.minutes
 

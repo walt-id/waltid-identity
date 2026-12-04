@@ -11,6 +11,7 @@ import id.walt.openid4vci.deferred.DeferredIssuanceStore
 import id.walt.openid4vci.deferred.DeferredSessionSnapshot
 import id.walt.openid4vci.deferred.DeferredIssuanceState
 import id.walt.openid4vci.deferred.DeferredStatus
+import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.requests.notification.IssuedCredentialNotificationChange
 import io.ktor.server.plugins.NotFoundException
 import id.walt.openid4vci.responses.credential.CredentialResponse
@@ -65,6 +66,18 @@ class IssuanceSessionService(
     }
 
     suspend fun createSession(session: IssuanceSession): IssuanceSession = repository.save(session)
+
+    internal suspend fun publishInvitedOffer(
+        invitation: IssuanceSession,
+        offer: CredentialOffer,
+        expiresAt: Instant,
+    ): Boolean {
+        require(invitation.preAuthorizedInvitationId != null && invitation.credentialOffer == null)
+        return repository.compareAndSet(invitation, invitation.copy(
+            credentialOffer = offer,
+            expiresAt = minOf(invitation.expiresAt, expiresAt),
+        ))
+    }
 
     internal suspend fun trySaveWalletNotification(
         current: IssuanceSession,

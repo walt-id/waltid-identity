@@ -81,6 +81,10 @@ data class IssuanceSession(
     internal val issuanceClaimId: String? = null,
     /** Private checkpoints for immediate issuance with preallocated credential status. */
     val credentialStatusIssuance: CredentialStatusIssuanceState? = null,
+    /** Only explicitly invited sessions can issue a grant on first retrieval. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    internal val preAuthorizedInvitationId: String? = null,
 ) {
     /** All items in a session must respect the same persistent processing fence. */
     val requiresCredentialStatusLease: Boolean
