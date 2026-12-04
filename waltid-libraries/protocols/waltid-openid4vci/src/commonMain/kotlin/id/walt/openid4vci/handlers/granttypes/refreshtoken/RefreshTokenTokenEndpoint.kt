@@ -32,12 +32,19 @@ import kotlin.time.Instant
 
 private const val REFRESH_TOKEN_ATTESTATION_KEY_THUMBPRINT = "walt_refresh_token_attestation_key_thumbprint"
 
-class RefreshTokenTokenEndpoint(
+class RefreshTokenTokenEndpoint internal constructor(
     private val refreshTokenRepository: RefreshTokenRepository,
     private val accessTokenIssuer: AccessTokenIssuer,
     private val refreshTokenIssuer: RefreshTokenIssuer,
     private val refreshTokenVerifier: RefreshTokenVerifier,
+    private val clock: Clock,
 ) : TokenEndpointHandler {
+    constructor(
+        refreshTokenRepository: RefreshTokenRepository,
+        accessTokenIssuer: AccessTokenIssuer,
+        refreshTokenIssuer: RefreshTokenIssuer,
+        refreshTokenVerifier: RefreshTokenVerifier,
+    ) : this(refreshTokenRepository, accessTokenIssuer, refreshTokenIssuer, refreshTokenVerifier, Clock.System)
 
     override fun canHandleTokenEndpointRequest(request: AccessTokenRequest): Boolean =
         request.grantTypes.contains(GrantType.RefreshToken.value)
@@ -99,7 +106,7 @@ class RefreshTokenTokenEndpoint(
 
         return try {
             val session = requireNotNull(resolvedRequest.session)
-            if (!record.active || Clock.System.now() >= record.expiresAt) {
+            if (!record.active || clock.now() >= record.expiresAt) {
                 return AccessTokenResponseResult.Failure(
                     resolvedRequest,
                     OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh token is invalid"),
@@ -208,26 +215,24 @@ class RefreshTokenTokenEndpoint(
 
             val credentialAuthorization = options.credentialAuthorizationResolver?.invoke(updatedRequest, record.grantedAuthorizationDetails)
 
-            val now = Clock.System.now()
-            if (credentialAuthorization?.issuanceDeadline?.let { it <= now } == true) {
-                return AccessTokenResponseResult.Failure(
-                    resolvedRequest, OAuthError(OAuthErrorCodes.INVALID_GRANT, "Issuance deadline has expired"),
-                )
-            }
-            // Reject before rotation: a ceiling in the past would yield an already expired access token.
-            if (credentialAuthorization?.issuanceDeadline == null &&
-                credentialAuthorization?.accessTokenDeadline?.let { it <= now } == true
-            ) {
-                return AccessTokenResponseResult.Failure(
-                    resolvedRequest, OAuthError(OAuthErrorCodes.INVALID_GRANT, "Access token deadline has expired"),
-                )
-            }
+            val now = clock.now()
             val sessionExpiresAt = session.expiresAt[TokenType.ACCESS_TOKEN]?.takeIf { it > now }
             val defaultAccessTokenExpiry = now + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds
             val configuredAccessTokenExpiry = sessionExpiresAt ?: defaultAccessTokenExpiry
             val accessTokenExpiresAt = credentialAuthorization?.issuanceDeadline?.let { minOf(it, defaultAccessTokenExpiry) }
                 ?: credentialAuthorization?.accessTokenDeadline?.let { minOf(it, configuredAccessTokenExpiry) }
                 ?: configuredAccessTokenExpiry
+            // JWT exp is exclusive and encoded in whole seconds. Check before signing or rotating.
+            if (accessTokenExpiresAt.epochSeconds <= clock.now().epochSeconds) {
+                val description = if (credentialAuthorization?.issuanceDeadline != null) {
+                    "Issuance deadline has expired"
+                } else {
+                    "Access token deadline has expired"
+                }
+                return AccessTokenResponseResult.Failure(
+                    resolvedRequest, OAuthError(OAuthErrorCodes.INVALID_GRANT, description),
+                )
+            }
             val issuer = updatedRequest.issClaim ?: verifiedRefreshToken.issuer
             val accessToken = accessTokenIssuer.issue(
                 defaultAccessTokenClaims(
@@ -320,6 +325,6 @@ class RefreshTokenTokenEndpoint(
     }
 
     private fun computeRemainingSeconds(expiresAt: Instant): Long =
-        (expiresAt.epochSeconds - Clock.System.now().epochSeconds).coerceAtLeast(0)
+        (expiresAt.epochSeconds - clock.now().epochSeconds).coerceAtLeast(0)
 
 }

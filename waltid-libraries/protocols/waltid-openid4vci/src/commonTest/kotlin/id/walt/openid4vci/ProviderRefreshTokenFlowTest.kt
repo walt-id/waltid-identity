@@ -3,6 +3,7 @@ package id.walt.openid4vci
 import id.walt.openid4vci.preauthorized.requirePreAuthorizedCodeIssuer
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.buildOAuth2Provider
+import id.walt.openid4vci.handlers.granttypes.refreshtoken.RefreshTokenTokenEndpoint
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeIssueRequest
 import id.walt.openid4vci.repository.refresh.RefreshTokenRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
@@ -29,6 +30,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 class ProviderRefreshTokenFlowTest {
 
@@ -345,6 +347,39 @@ class ProviderRefreshTokenFlowTest {
         assertTrue(result is AccessTokenResponseResult.Failure)
         assertEquals("invalid_grant", result.error.error)
         assertTrue(signer.claims.isEmpty())
+    }
+
+    @Test
+    fun `refresh rejects a future deadline in the current JWT second before signing or rotating`() = runTest {
+        val repository = InMemoryRefreshTokenRepository()
+        val issuer = TestRefreshTokenIssuer()
+        val signer = CountingTokenIssuer()
+        val provider = buildTestProvider(repository, issuer, signer)
+        val initial = executeAuthorizationCodeTokenFlow(provider)
+        val request = provider.createAccessTokenRequest(mapOf(
+            "grant_type" to listOf(GrantType.RefreshToken.value),
+            "refresh_token" to listOf(initial.refreshToken),
+            "client_id" to listOf("demo-client"),
+        ))
+        require(request is AccessTokenRequestResult.Success)
+        val second = Clock.System.now().epochSeconds
+        val clock = object : Clock {
+            override fun now() = Instant.fromEpochSeconds(second, 100_000_000)
+        }
+        val deadline = Instant.fromEpochSeconds(second, 900_000_000)
+        val handler = RefreshTokenTokenEndpoint(repository, signer, issuer, issuer, clock)
+        val result = handler.handleTokenEndpointRequest(
+            request.request.withIssuer("test-issuer"),
+            TokenResponseOptions(credentialAuthorizationResolver = { _, _ ->
+                TokenCredentialAuthorization(emptyList(), false, accessTokenDeadline = deadline)
+            }),
+        )
+
+        assertTrue(result is AccessTokenResponseResult.Failure)
+        assertEquals("invalid_grant", result.error.error)
+        assertEquals("Access token deadline has expired", result.error.description)
+        assertEquals(1, signer.claims.size, "Only the initial exchange may sign an access token")
+        assertTrue(assertNotNull(repository.get(issuer.signature(initial.refreshToken))).active)
     }
 
     @Test
