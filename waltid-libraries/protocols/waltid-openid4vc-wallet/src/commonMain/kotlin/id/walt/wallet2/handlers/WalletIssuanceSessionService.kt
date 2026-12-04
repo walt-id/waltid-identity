@@ -481,7 +481,7 @@ class WalletIssuanceSessionService(
 
     private val httpClient = httpClient ?: WebDataFetcher(WebDataFetcherId.WALLET2_ISSUANCE_HANDLER).httpClient
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
-    private val optInHolderDids = wallet.didStore is OptInHolderDidStore
+    private val optInHolderDids = wallet.holderDidPolicy != null
     private val mutex = runtime.mutex
     private val sessions = runtime.sessions
     private val deferred = runtime.deferred
@@ -1471,8 +1471,7 @@ class WalletIssuanceSessionService(
 
     private suspend fun acceptSelections(active: ActiveSession, credentials: List<WalletCredentialSelection>?) {
         if (optInHolderDids) active.selections?.let { accepted ->
-            if (credentials == null) return
-            if (credentials.size != accepted.size || accepted.indices.any { !accepted[it].acceptsRetry(credentials[it]) }) {
+            if (credentials != null && credentials != accepted.map { it.selection }) {
                 throw InvalidIssuanceHolder("Holder selection changed. Omit selections to reuse the accepted bindings or start a new offer.")
             }
             return
@@ -1481,28 +1480,6 @@ class WalletIssuanceSessionService(
         active.selections = wallet.resolveCredentialSelections(credentials,
             active.resolved.offeredCredentials.map { it.credentialConfigurationId },
             active.resolved.issuerMetadata.metadata, active.keyMaterial, did)
-    }
-
-    // Older sessions saved the proof reference instead of the caller's DID. Compare against
-    // the retained proof without replacing it or consulting the current automatic selection.
-    private suspend fun ResolvedWalletCredentialSelection.acceptsRetry(requested: WalletCredentialSelection): Boolean {
-        if (selection == requested) return true
-        if (selection.credentialConfigurationId != requested.credentialConfigurationId ||
-            selection.credentialIdentifier != requested.credentialIdentifier ||
-            bindings.size != requested.holderBindings.size
-        ) return false
-        return bindings.indices.all { i ->
-            val original = selection.holderBindings[i]
-            val retry = requested.holderBindings[i]
-            val proof = bindings[i]
-            when {
-                original == retry -> true
-                original.keyId != retry.keyId || original.did != proof.did -> false
-                retry.did == null -> true
-                proof.did == null -> wallet.matchingDidMethod(retry.did, proof.material) != null
-                else -> retry.did == proof.did.substringBefore('#')
-            }
-        }
     }
 
     @Serializable
@@ -2013,9 +1990,7 @@ class WalletIssuanceSessionService(
             credentialIssuer = issuerMetadata.metadata.credentialIssuer.takeIf { offer == null },
             credentialConfigurationIds = offeredCredentials.map { it.credentialConfigurationId }.takeIf { offer == null },
             keyId = persisted.request.keyId,
-            // Old mobile records mixed automatic defaults with explicit requests. Only a new
-            // explicit request can authorize a DID on reopen. Accepted bindings are restored below.
-            did = persisted.request.did.takeIf { !optInHolderDids || persisted.request.explicitDid },
+            did = persisted.request.did,
             clientId = persisted.request.clientId,
             redirectUri = Url(persisted.request.redirectUri),
             tokenRequestHeaders = persisted.request.tokenRequestHeaders,
@@ -2138,7 +2113,6 @@ class WalletIssuanceSessionService(
             request = PersistedRequest(
                 keyId = active.keyId,
                 did = active.request.did,
-                explicitDid = optInHolderDids && active.request.did != null,
                 clientId = active.request.clientId,
                 redirectUri = active.request.redirectUri.toString(),
                 tokenRequestHeaders = active.request.tokenRequestHeaders,
@@ -2728,7 +2702,6 @@ class WalletIssuanceSessionService(
     private data class PersistedRequest(
         val keyId: String?,
         val did: String?,
-        val explicitDid: Boolean = false,
         val clientId: String,
         val redirectUri: String,
         val tokenRequestHeaders: Map<String, String>,

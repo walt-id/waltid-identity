@@ -54,7 +54,7 @@ Build APKs from each release bundle for the same bundletool device spec and comp
 compare the app's `StorageStats.appBytes` on the same device at first launch. Record
 wallet data and cache separately.
 
-To check an upgrade, receive a test credential with the previous minified release.
+For releases that support upgrades, receive a test credential with the previous minified release.
 Install the new release over it with the same application ID and signing key, reopen the
 wallet and present the stored credential. Clearing app data would skip the migration.
 
@@ -76,9 +76,11 @@ with a new identity and allow automatic selection, pass
 `signingIdentity = SigningIdentityConfiguration(enableHolderDid = true)` to `MobileWalletConfig`.
 Reopening or restoring preserves the original optional `identity.did`. Use `identity.keyId` as the key reference.
 
-An offer awaiting acceptance uses the current setting. For older pending offers, select the DID
-again if needed. To correct a rejected transaction code on a retryable offer, reuse the session
-and omit `credentials`. The wallet keeps the accepted binding even after a restart.
+For a database created before holder DIDs became optional, use a fresh wallet ID. Keep the
+original wallet if you still need its credentials. There is no database migration for this change.
+
+Pending offers use the setting at acceptance. To retry a rejected transaction code, reuse the
+session and omit `credentials`. The accepted binding survives a restart.
 
 For W3C credentials with different holder DIDs, enable automatic selection and omit the single
 DID override. The wallet checks each registered subject DID against the credential’s bound key.

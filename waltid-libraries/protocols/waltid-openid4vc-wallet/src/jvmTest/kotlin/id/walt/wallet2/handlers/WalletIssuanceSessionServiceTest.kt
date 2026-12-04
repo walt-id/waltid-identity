@@ -1593,13 +1593,6 @@ class WalletIssuanceSessionServiceTest {
         val store = if (preferDirect) OptInHolderDidStore(didStore) else didStore
         val session = service(store).start(preAuthorizedRequest().copy(did = holderDid))
         assertIs<WalletIssuanceOutcome.Deferred>(service(store).continuePreAuthorized(session.id))
-
-        if (preferDirect && expectDid) {
-            // The old mobile writer, like the server, persisted an automatic DID in request.did.
-            val legacy = service(didStore).start(preAuthorizedRequest())
-            val failure = assertIs<WalletIssuanceOutcome.Failed>(service(store).continuePreAuthorized(legacy.id))
-            assertContains(failure.error.message, "requires a supported DID")
-        }
     }
 
     @Test

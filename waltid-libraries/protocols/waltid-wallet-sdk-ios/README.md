@@ -161,22 +161,10 @@ let presentation = try await wallet.present(
 )
 ```
 
-By default, initialization creates a P-256 key without a holder DID. SD-JWT VC and mdoc can
-use the key directly. The wallet prefers direct binding when offered and reports a DID-only offer
-that has no matching holder DID. To create a `did:jwk` for a new identity and allow automatic
-selection, pass `signingIdentity: .init(enableHolderDid: true)` to `WalletConfiguration`.
-Opening or restoring preserves the original optional DID. Use `keyID` as the stable key reference.
-
-An offer awaiting acceptance uses the current setting. For older pending offers, select the DID
-again if needed. To correct a rejected transaction code on a retryable offer, reuse the session
-and omit `credentials`. The wallet keeps the accepted binding even after a restart.
-
-For W3C credentials with different holder DIDs, enable automatic selection and omit the single
-DID override. The wallet checks each registered subject DID against the credential’s bound key.
-
-Additional keys also default to no DID. For a DID-bound batch, call
-`try await wallet.createIssuanceHolderKeys(count: 2, didMethod: "key")` and use the returned
-bindings with `.existing(bindings)`.
+Initialization creates a P-256 key. Set `enableHolderDid` before first use to add a `did:jwk`.
+For additional keys, pass `didMethod` to `createIssuanceHolderKeys`. Use a fresh wallet ID if
+your development database required a DID. See [Getting started](Sources/WalletSDK/Documentation.docc/GettingStarted.md)
+for selection and retry behavior.
 
 `session.offer` provides typed issuer, credential, and transaction-code metadata
 for the app's review UI. `WalletConfiguration` uses
@@ -587,7 +575,7 @@ Licensed under the [Apache License, Version 2.0](https://github.com/walt-id/walt
 
 `wallet.signingIdentity` owns creation, backup and same-key restoration.
 Use `initialize()` for the default identity without recovery, or request complete SDK-issued
-options for explicit protection and recovery choices. The unreleased `bootstrap` API is removed. This version requires a fresh database; no compatibility migration is provided.
+options for explicit protection and recovery choices.
 
 The base `WalletSDK` product has no backup provider. Choose the
 [recovery product for your app](#choosing-swift-package-products) and register

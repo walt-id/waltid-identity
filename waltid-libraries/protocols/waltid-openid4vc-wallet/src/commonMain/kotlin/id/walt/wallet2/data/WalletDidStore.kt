@@ -45,3 +45,6 @@ class OptInHolderDidStore(
         return activeDid()
     }
 }
+
+internal val Wallet.holderDidPolicy: OptInHolderDidStore?
+    get() = didStore as? OptInHolderDidStore

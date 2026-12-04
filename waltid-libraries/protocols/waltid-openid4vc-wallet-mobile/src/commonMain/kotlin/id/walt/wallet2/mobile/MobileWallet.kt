@@ -49,6 +49,7 @@ import id.walt.wallet2.handlers.PresentationCredentialRequirement
 import id.walt.wallet2.handlers.PresentationCredentialSelection
 import id.walt.wallet2.handlers.PresentationDisclosureSelection
 import id.walt.wallet2.handlers.PresentationPreviewHandle
+import id.walt.wallet2.handlers.PreviewSessionException
 import id.walt.wallet2.handlers.PreparedPresentationReview
 import id.walt.wallet2.handlers.PreviewPresentationRequest
 import id.walt.wallet2.handlers.PreviewPresentationResult
@@ -471,7 +472,7 @@ public class MobileWallet internal constructor(
         var failure: Throwable? = null
         try {
             return operation({ session, previous ->
-                if (requested == null) previous else requested.map { selection ->
+                requested?.map { selection ->
                     require(session.offer.credentials.any { it.configurationId == selection.credentialConfigurationId }) { "Credential configuration was not offered" }
                     val holders = selection.holders
                     val count = when (holders) {
@@ -560,7 +561,10 @@ public class MobileWallet internal constructor(
         }
     }
 
-    /** Continues a pre-authorized session after review and optional transaction-code collection. */
+    /**
+     * Continues a reviewed offer. Omit [credentials] when retrying a transaction code to reuse
+     * the accepted holder selection. Start a new session to change it.
+     */
     public suspend fun continuePreAuthorizedIssuance(
         sessionId: String,
         transactionCode: String? = null,
@@ -1095,12 +1099,24 @@ public class MobileWallet internal constructor(
             }
             is MobileWalletPresentationPreviewResult.Ready -> result.preview
         }
-        val selected = preview.credentialOptions.groupBy { it.queryId }.values.flatMap { options ->
-            (if (options.first().multiple) options else options.take(1)).map { option ->
-                MobileWalletPresentationCredentialSelection(option.queryId, option.credentialId)
+        try {
+            val selected = preview.credentialOptions.groupBy { it.queryId }.values.flatMap { options ->
+                (if (options.first().multiple) options else options.take(1)).map { option ->
+                    MobileWalletPresentationCredentialSelection(option.queryId, option.credentialId)
+                }
             }
+            submitPresentation(preview.previewHandle, selected, did = did, runPolicies = runPolicies)
+        } catch (failure: Throwable) {
+            // Only an explicit preview gives the caller a handle to retry.
+            withContext(NonCancellable) {
+                try {
+                    WalletPresentationHandler.discardPreview(wallet, PresentationPreviewHandle(preview.previewHandle.value))
+                } catch (_: PreviewSessionException) {
+                    // Submission already consumed the preview or it expired.
+                }
+            }
+            throw failure
         }
-        return@use submitPresentation(preview.previewHandle, selected, did = did, runPolicies = runPolicies)
     }
 
     /**
