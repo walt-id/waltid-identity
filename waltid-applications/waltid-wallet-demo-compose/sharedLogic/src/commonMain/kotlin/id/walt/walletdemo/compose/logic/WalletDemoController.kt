@@ -1205,12 +1205,14 @@ class WalletDemoController(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Throwable) {
-                val retry = error is RetryableBrowserSetup
-                val restart = !retry && session.grant == WalletDemoIssuanceGrant.AuthorizationCode && !preview.awaitingSigning &&
-                    issuanceSession.compareAndSet(active, null)
+                val setup = session.grant == WalletDemoIssuanceGrant.AuthorizationCode && !preview.awaitingSigning
+                val retained = if (setup) runCatching { wallet.canResumeAuthorizationSetup(session.id) }.getOrNull() else null
+                currentCoroutineContext().ensureActive()
+                if (setup && issuanceSession.value != active) return@launch
+                val restart = setup && retained != true && issuanceSession.compareAndSet(active, null)
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     val review = when {
-                        retry -> preview.copy(holdersAccepted = true)
+                        retained == true -> preview.copy(holdersAccepted = true)
                         restart -> null
                         else -> it.offerPreview
                     }
@@ -1219,7 +1221,8 @@ class WalletDemoController(
                         WalletDemoTab.Receive,
                     )
                 }
-                if (restart) runCatching { wallet.cancelIssuance(session.id) }
+                // A failed lookup leaves ownership uncertain. Only cancel a confirmed restart.
+                if (restart && retained == false) runCatching { wallet.cancelIssuance(session.id) }
             }
         }
     }

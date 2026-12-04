@@ -267,8 +267,9 @@ review and earlier progress. Close the signing review when the decline result is
 For an authorization-code offer, call
 `beginAuthorizationIssuance(session.id)` after the user accepts the reviewed
 offer, open the returned browser URL, and then continue with
-`continueAuthorizationIssuance`. If browser setup throws `RetryableAuthorizationException`,
-keep the accepted copy counts and retry with just the session ID. The wallet reuses the same keys.
+`continueAuthorizationIssuance`. If setup fails, handle the original error and check
+`canResumeAuthorizationSetup(session.id)`. When true, keep the reviewed copy counts
+and pass only the session ID on retry. The wallet reuses the accepted keys, even after reopening.
 
 Set `MobileWalletConfig.preferredLocales` to
 the app's ordered BCP 47 language preferences; platform demos pass their

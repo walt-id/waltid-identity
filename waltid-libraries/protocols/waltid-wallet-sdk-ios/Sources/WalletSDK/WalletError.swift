@@ -17,9 +17,6 @@ public enum WalletError: Error, Equatable, Sendable {
     /// Network communication with an issuer, verifier, or wallet backend failed.
     case network(String)
 
-    /// Retry browser setup with the same session ID and omit credentials to reuse the accepted holders.
-    case retryableAuthorization(String)
-
     /// Issuer-side credential issuance failed.
     case issuer(String)
 
@@ -54,7 +51,6 @@ extension WalletError: LocalizedError {
         switch self {
         case .invalidInput(let message),
              .network(let message),
-             .retryableAuthorization(let message),
              .issuer(let message),
              .verifier(let message),
              .storage(let message),

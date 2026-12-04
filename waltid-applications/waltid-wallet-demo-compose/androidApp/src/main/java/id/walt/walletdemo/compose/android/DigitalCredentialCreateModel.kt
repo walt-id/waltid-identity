@@ -7,7 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.credentials.ExperimentalDigitalCredentialApi
-import id.walt.wallet2.handlers.RetryableAuthorizationException
 import id.walt.wallet2.mobile.AndroidDigitalCredentialCreateProvider
 import id.walt.wallet2.mobile.AndroidDigitalCredentialCreateResponse
 import id.walt.walletdemo.compose.logic.*
@@ -70,8 +69,13 @@ internal class DigitalCredentialCreateModel(
                 WalletDemoIssuanceGrant.AuthorizationCode -> {
                     val authorization = try {
                         client.authorize(started.id, selections)
-                    } catch (error: RetryableAuthorizationException) {
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        val retained = runCatching { client.canResumeAuthorizationSetup(started.id) }.getOrNull()
                         currentCoroutineContext().ensureActive()
+                        if (retained == null) preserveContinuations = true
+                        if (retained != true) throw error
                         state = review.copy(preview = review.preview.copy(holdersAccepted = true), errorMessage = error.message)
                         return@perform
                     }

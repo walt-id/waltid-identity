@@ -543,14 +543,21 @@ public class MobileWallet internal constructor(
     }
 
     /**
+     * True if this session is waiting for browser setup with its accepted holders intact.
+     * Check after setup fails or the wallet reopens. A retry can still fail or the session can expire.
+     */
+    public suspend fun canResumeAuthorizationSetup(sessionId: String): Boolean = lifecycle.use {
+        issuanceSessions.canResumeAuthorizationSetup(sessionId)
+    }
+
+    /**
      * Starts the authorization-code browser request for an accepted issuance session.
      *
      * State, PKCE, PAR, client attestation, and the callback continuation are created only by
      * this explicit acceptance transition.
      *
-     * @throws id.walt.wallet2.handlers.RetryableAuthorizationException after a retryable PAR response,
-     * a lost PAR connection, or an HTTP timeout when the session retained the accepted holders.
-     * Retry with the same session ID and omit [credentials].
+     * If setup fails, handle the original error. When [canResumeAuthorizationSetup] returns true,
+     * retry with just the session ID. Cancel and start a new session to change [credentials].
      */
     public suspend fun beginAuthorizationIssuance(
         sessionId: String,
