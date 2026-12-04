@@ -36,10 +36,12 @@ class InvalidTokenCredentialAuthorization private constructor(val request: Acces
     constructor(request: AccessTokenRequest, message: String) :
         this(request, OAuthError(OAuthErrorCodes.INVALID_REQUEST, message))
 
-    constructor(request: AccessTokenRequest, message: String, errorCode: String) : this(request, OAuthError(errorCode, message))
-
     companion object {
         val inactiveSessionError = OAuthError(OAuthErrorCodes.INVALID_GRANT, "Issuance session is no longer active. Restart authorization.")
+
+        fun invalidPreAuthorizedCode(request: AccessTokenRequest) = InvalidTokenCredentialAuthorization(
+            request, OAuthError(OAuthErrorCodes.INVALID_GRANT, "Pre-authorized code is invalid"),
+        )
 
         fun expiredSession(request: AccessTokenRequest) = InvalidTokenCredentialAuthorization(
             request, inactiveSessionError,
@@ -90,7 +92,7 @@ fun resolveTokenCredentialAuthorization(
     if (GrantType.PreAuthorizedCode.value in request.grantTypes) {
         val expectedCode = currentOffer?.grants?.preAuthorizedCode?.preAuthorizedCode
         if (expectedCode == null || expectedCode != request.requestForm["pre-authorized_code"]?.singleOrNull()) {
-            throw InvalidTokenCredentialAuthorization(request, "Pre-authorized code is invalid", OAuthErrorCodes.INVALID_GRANT)
+            throw InvalidTokenCredentialAuthorization.invalidPreAuthorizedCode(request)
         }
     }
     return resolveTokenCredentialAuthorization(
