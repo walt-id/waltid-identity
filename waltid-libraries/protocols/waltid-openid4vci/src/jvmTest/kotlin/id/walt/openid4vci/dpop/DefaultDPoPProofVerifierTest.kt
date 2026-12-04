@@ -179,6 +179,20 @@ class DefaultDPoPProofVerifierTest {
         }
     }
 
+    @Test
+    fun `a proof expiring during storage cannot be accepted`() = runTest {
+        var time = NOW
+        val verifier = DefaultDPoPProofVerifier(DPoPProofReplayRepository { _, _, expiresAt ->
+            time = expiresAt
+            true
+        }, now = { time })
+        val key = JWKKey.generate(KeyType.secp256r1)
+        val proof = createProof(key, CREDENTIAL_ENDPOINT_URI, ACCESS_TOKEN)
+        assertFailsWith<IllegalArgumentException> {
+            verifier.verify(DPoPProofVerificationRequest(proof, "POST", CREDENTIAL_ENDPOINT_URI, ACCESS_TOKEN))
+        }
+    }
+
     private suspend fun createProof(
         key: JWKKey,
         targetUri: String,
