@@ -62,6 +62,7 @@ data class SDPayload internal constructor(
      * `select == null` reveals everything; otherwise reveals only claims marked `sd = true`.
      */
     private fun walk(select: Map<String, SDField>?): WalkResult {
+        requireSupportedHashAlgorithm(undisclosedPayload)
         val state = WalkState(unconsumed = digestedDisclosures.toMutableMap())
         val resolved = walkObject(undisclosedPayload, select, state, topLevel = true)
         if (state.unconsumed.isNotEmpty()) {
@@ -227,7 +228,10 @@ data class SDPayload internal constructor(
             return messageDigest.encodeToBase64Url()
         }
 
-        /** Disclosures are always digested with [HASH_ALGORITHM_SHA_256], so a payload may not declare another algorithm. */
+        /**
+         * Disclosures are always digested with [HASH_ALGORITHM_SHA_256], so a payload may not declare another algorithm
+         * (RFC 9901 §7.1 step 2.d: reject an `_sd_alg` the verifier does not support).
+         */
         private fun requireSupportedHashAlgorithm(fullPayload: JsonObject) {
             fullPayload[HASH_ALGORITHM_KEY]?.let { algorithm ->
                 if ((algorithm as? JsonPrimitive)?.takeIf { it.isString }?.content != HASH_ALGORITHM_SHA_256) {
