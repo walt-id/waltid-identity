@@ -84,6 +84,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
+private typealias PrepareCredentials = suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?
+
 private val log = KotlinLogging.logger {}
 private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
 
@@ -607,17 +609,18 @@ class WalletIssuanceSessionService(
 
     /** Starts authorization with the holder selections accepted by the caller. */
     suspend fun beginAuthorization(sessionId: String, credentials: List<WalletCredentialSelection>?): WalletIssuanceAuthorization =
-        beginAuthorization(sessionId, { _, _ -> credentials }, onCredentialsAccepted = {})
+        beginAuthorization(sessionId, if (credentials == null) null else { _, _ -> credentials }, onCredentialsAccepted = {})
 
     /**
-     * Prepares keys only after claiming the session. Previously accepted selections are supplied for retries.
+     * Prepares keys only after claiming the session. Opt-in wallets must omit preparation after acceptance.
+     * Other wallets receive the previous selections on retry.
      * Notifies a key-owning adapter after selection validation, before retaining keys or starting authorization.
      * Until [onCredentialsAccepted] is invoked, newly prepared keys have not entered this issuance session.
      * Once invoked, retain them even if persistence or remote work subsequently fails or is cancelled.
      */
     suspend fun beginAuthorization(
         sessionId: String,
-        prepareCredentials: suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?,
+        prepareCredentials: PrepareCredentials?,
         onCredentialsAccepted: () -> Unit,
     ): WalletIssuanceAuthorization {
         check(loadActive(sessionId)?.public?.offer?.grant == WalletIssuanceGrant.AUTHORIZATION_CODE) {
@@ -626,7 +629,7 @@ class WalletIssuanceSessionService(
         val active = beginTransition(sessionId, SessionState.AWAITING_ACCEPTANCE)
             ?: throw IllegalStateException("Issuance session is not awaiting acceptance")
         try {
-            acceptSelections(active, prepareCredentials(active.toBatchSession(), active.selections?.map { it.selection }))
+            acceptSelections(active, prepareCredentials)
             onCredentialsAccepted()
             persistActive(active)
             val authorization = buildAuthorization(active)
@@ -645,7 +648,8 @@ class WalletIssuanceSessionService(
             invalidateActiveSessionBestEffort(sessionId)
             throw error
         } catch (error: IllegalArgumentException) {
-            removeSession(sessionId)
+            if (error is InvalidIssuanceHolder && active.selections != null) rollbackAuthorizationStart(active)
+            else removeSession(sessionId)
             throw error
         } catch (error: Exception) {
             withContext(NonCancellable) {
@@ -661,13 +665,13 @@ class WalletIssuanceSessionService(
 
     /** Continues pre-authorized issuance with the holder selections accepted by the caller. */
     suspend fun continuePreAuthorized(sessionId: String, transactionCode: String? = null, credentials: List<WalletCredentialSelection>?): WalletIssuanceOutcome =
-        continuePreAuthorized(sessionId, transactionCode, { _, _ -> credentials }, onCredentialsAccepted = {})
+        continuePreAuthorized(sessionId, transactionCode, if (credentials == null) null else { _, _ -> credentials }, onCredentialsAccepted = {})
 
     /** Transfers prepared-key ownership at the same acceptance boundary as [beginAuthorization]. */
     suspend fun continuePreAuthorized(
         sessionId: String,
         transactionCode: String?,
-        prepareCredentials: suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?,
+        prepareCredentials: PrepareCredentials?,
         onCredentialsAccepted: () -> Unit,
     ): WalletIssuanceOutcome {
         val active = try {
@@ -692,7 +696,7 @@ class WalletIssuanceSessionService(
         // Issuers now reject an unsolicited tx_code, so never forward one the offer did not ask for.
         val effectiveTransactionCode = transactionCode?.takeIf { requirement != null }
         try {
-            acceptSelections(active, prepareCredentials(active.toBatchSession(), active.selections?.map { it.selection }))
+            acceptSelections(active, prepareCredentials)
             onCredentialsAccepted()
         } catch (error: CancellationException) {
             withContext(NonCancellable) { restoreOffer(active) }
@@ -1510,13 +1514,17 @@ class WalletIssuanceSessionService(
             }
         }
 
-    private suspend fun acceptSelections(active: ActiveSession, credentials: List<WalletCredentialSelection>?) {
-        if (optInHolderDids) active.selections?.let { accepted ->
-            if (credentials != null && credentials != accepted.map { it.selection }) {
-                throw InvalidIssuanceHolder("Holder selection changed. Omit selections to reuse the accepted bindings or start a new offer.")
-            }
+    private suspend fun acceptSelections(
+        active: ActiveSession,
+        prepare: PrepareCredentials?,
+    ) {
+        if (optInHolderDids && active.selections != null) {
+            if (prepare != null) throw InvalidIssuanceHolder(
+                "Omit credentials to reuse the accepted holders or start a new offer."
+            )
             return
         }
+        val credentials = prepare?.invoke(active.toBatchSession(), active.selections?.map { it.selection })
         val did = active.request.did ?: if (optInHolderDids) wallet.defaultDid() else null
         active.selections = wallet.resolveCredentialSelections(credentials,
             active.resolved.offeredCredentials.map { it.credentialConfigurationId },

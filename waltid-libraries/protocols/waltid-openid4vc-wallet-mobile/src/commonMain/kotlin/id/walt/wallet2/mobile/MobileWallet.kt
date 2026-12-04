@@ -504,11 +504,12 @@ public class MobileWallet internal constructor(
     private suspend fun <T> withIssuanceSelections(
         credentials: List<MobileWalletCredentialSelection>?,
         operation: suspend (
-            suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?,
+            (suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?)?,
             () -> Unit,
         ) -> T,
     ): T {
-        val requested = credentials?.map { selection ->
+        if (credentials == null) return operation(null) {}
+        val requested = credentials.map { selection ->
             selection.copy(holders = when (val holders = selection.holders) {
                 is MobileWalletCredentialHolders.Existing -> holders.copy(bindings = holders.bindings.toList())
                 is MobileWalletCredentialHolders.NewKeys -> holders
@@ -518,8 +519,8 @@ public class MobileWallet internal constructor(
         var accepted = false
         var failure: Throwable? = null
         try {
-            return operation({ session, previous ->
-                requested?.map { selection ->
+            return operation({ session, _ ->
+                requested.map { selection ->
                     require(session.offer.credentials.any { it.configurationId == selection.credentialConfigurationId }) { "Credential configuration was not offered" }
                     val holders = selection.holders
                     val count = when (holders) {
@@ -530,12 +531,6 @@ public class MobileWallet internal constructor(
                     val bindings = when (holders) {
                         is MobileWalletCredentialHolders.Existing -> holders.bindings
                         is MobileWalletCredentialHolders.NewKeys -> {
-                            if (previous != null) {
-                                return@map requireNotNull(previous.singleOrNull {
-                                    it.credentialConfigurationId == selection.credentialConfigurationId &&
-                                        it.credentialIdentifier == selection.credentialIdentifier && it.holderBindings.size == holders.count
-                                }) { "Cannot change holder selections after acceptance; start a new issuance session" }
-                            }
                             val active = signingIdentityManager?.state()
                             val identity = (active as? SigningIdentityState.Active)?.identity
                             check(active == null || identity != null) { "The wallet requires an active signing identity" }
@@ -597,7 +592,8 @@ public class MobileWallet internal constructor(
      * Starts the authorization-code browser request for an accepted issuance session.
      *
      * State, PKCE, PAR, client attestation, and the callback continuation are created only by
-     * this explicit acceptance transition.
+     * this explicit acceptance transition. If authorization setup fails after acceptance,
+     * omit [credentials] to retry with the same holders.
      */
     public suspend fun beginAuthorizationIssuance(
         sessionId: String,
@@ -609,8 +605,8 @@ public class MobileWallet internal constructor(
     }
 
     /**
-     * Continues a reviewed offer. Omit [credentials] when retrying a transaction code to reuse
-     * the accepted holder selection. Start a new session to change it.
+     * Continues a reviewed offer. After acceptance, retries must omit [credentials].
+     * The wallet reuses the accepted keys and proof bindings. Start a new session to change them.
      */
     public suspend fun continuePreAuthorizedIssuance(
         sessionId: String,
@@ -1179,24 +1175,30 @@ public class MobileWallet internal constructor(
             }
             is MobileWalletPresentationPreviewResult.Ready -> result.preview
         }
-        try {
-            val selected = preview.credentialOptions.groupBy { it.queryId }.values.flatMap { options ->
-                (if (options.first().multiple) options else options.take(1)).map { option ->
-                    MobileWalletPresentationCredentialSelection(option.queryId, option.credentialId)
-                }
+        submitPrivatePreview(preview, did, runPolicies)
+    }
+
+    internal suspend fun submitPrivatePreview(
+        preview: MobileWalletPresentationPreview,
+        did: String?,
+        runPolicies: Boolean?,
+    ): MobileWalletPresentationResult = try {
+        val selected = preview.credentialOptions.groupBy { it.queryId }.values.flatMap { options ->
+            (if (options.first().multiple) options else options.take(1)).map { option ->
+                MobileWalletPresentationCredentialSelection(option.queryId, option.credentialId)
             }
-            submitPresentation(preview.previewHandle, selected, did = did, runPolicies = runPolicies)
-        } catch (failure: Throwable) {
-            // Only an explicit preview gives the caller a handle to retry.
-            withContext(NonCancellable) {
-                try {
-                    WalletPresentationHandler.discardPreview(wallet, PresentationPreviewHandle(preview.previewHandle.value))
-                } catch (_: PreviewSessionException) {
-                    // Submission already consumed the preview or it expired.
-                }
-            }
-            throw failure
         }
+        submitPresentation(preview.previewHandle, selected, did = did, runPolicies = runPolicies)
+    } catch (failure: Throwable) {
+        // Only an explicit preview gives the caller a handle to retry.
+        withContext(NonCancellable) {
+            try {
+                WalletPresentationHandler.discardPreview(wallet, PresentationPreviewHandle(preview.previewHandle.value))
+            } catch (_: PreviewSessionException) {
+                // Submission already consumed the preview or it expired.
+            }
+        }
+        throw failure
     }
 
     /**

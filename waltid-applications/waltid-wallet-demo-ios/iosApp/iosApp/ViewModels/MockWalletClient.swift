@@ -289,7 +289,7 @@ actor MockWalletClient: WalletClient {
 
     func reviewPresentation(previewHandle: PresentationPreviewHandle,
                             selectedCredentialOptions: [PresentationCredentialSelection],
-                            selectedDisclosureOptions: [PresentationDisclosureSelection], did: String?) async throws -> PreparedPresentationReview {
+                            selectedDisclosureOptions: [PresentationDisclosureSelection]) async throws -> PreparedPresentationReview {
         guard let claimPreparation else { throw WalletError.invalidInput("Claim review unavailable") }
         return try await claimPreparation(selectedCredentialOptions, selectedDisclosureOptions)
     }
@@ -297,17 +297,19 @@ actor MockWalletClient: WalletClient {
     func preparePaymentConsent(
         previewHandle: PresentationPreviewHandle,
         selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
+        selectedDisclosureOptions: [PresentationDisclosureSelection]
     ) async throws -> PaymentConsent? { try await paymentConsent() }
 
-    func submitPresentation(
+    func submitStatusReviewedPresentation(
         previewHandle: PresentationPreviewHandle,
         selectedCredentialOptions: [PresentationCredentialSelection],
         selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?,
+        reviewedStatus: [String: String],
         paymentConsentRevision: String?
     ) async throws -> PresentationResult {
+        if let snapshot = try await credentialStatusSnapshot(), !selectedCredentialOptions.allSatisfy({ selection in
+            snapshot.credentials.first { $0.credentialID == selection.credentialID }?.value.presentation.advisoryRevision == reviewedStatus[selection.credentialID]
+        }) { throw WalletError.credentialStatusReviewChanged }
         submittedClaimSelections.append(selectedDisclosureOptions)
         submittedPaymentConsentRevisions.append(paymentConsentRevision)
         try await delayOperation()

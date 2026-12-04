@@ -79,8 +79,8 @@ Reopening or restoring preserves the original optional `identity.did`. Use `iden
 For a database created before holder DIDs became optional, use a fresh wallet ID. Keep the
 original wallet if you still need its credentials. There is no database migration for this change.
 
-Pending offers use the setting at acceptance. To retry a rejected transaction code, reuse the
-session and omit `credentials`. The accepted binding survives a restart.
+The wallet chooses the binding at acceptance and keeps it across restarts. To retry a rejected
+transaction code, pass only the session ID and corrected code. Start a new offer to change holders.
 
 For W3C credentials with different holder DIDs, enable automatic selection and omit the single
 DID override. The wallet checks each registered subject DID against the credential’s bound key.
@@ -271,8 +271,11 @@ advertise issuance capability separately from presentation registry replacement.
 
 The session contains typed issuer, credential-configuration, and transaction-code
 metadata for review UI. After a failed acceptance, keep Accept available for the
-same offer only if `outcome.error.canRetryOffer` is true. The user can correct a
-rejected transaction code. A lost token response closes the offer.
+same offer only if `outcome.error.canRetryOffer` is true. For a retryable
+`ISSUER_RESPONSE`, keep the accepted selection fixed and pass only the session ID
+and corrected transaction code. Resubmitting credentials fails even when they match.
+If selection failed before acceptance, the user can still correct it.
+A lost token response closes the offer.
 
 After the holder dismisses post-exchange signing, `outcome.signingApprovalRequired`
 keeps the original session available for `retryIssuanceSigning(sessionId)` or
