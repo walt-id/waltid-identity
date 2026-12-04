@@ -149,7 +149,7 @@ class DeferredAttestationExpiryTest {
             )),
         ))
         val resolved = wallet.resolve(offer)
-        var instance = JWKKey.generate(KeyType.secp256r1)
+        val instance = JWKKey.generate(KeyType.secp256r1)
         suspend fun token(parameters: Parameters): JsonObject {
             val headers = clientAttestation.attestationAssembler.buildAttestationHeaders(
                 instanceKey = instance, clientId = "issuer2-wallet-test", audience = resolved.authorizationServerMetadata.issuer,
@@ -205,7 +205,6 @@ class DeferredAttestationExpiryTest {
                 attributes + ("walt_client_attestation" to JsonPrimitive(Json.encodeToString(expired))),
             )))))
             records.set(signature, records.decoding(updated.toString()), 5.minutes)
-            instance = JWKKey.generate(KeyType.secp256r1)
             accessToken = token(Parameters.build {
                 append("grant_type", "refresh_token"); append("client_id", "issuer2-wallet-test")
                 append("refresh_token", initial.getValue("refresh_token").jsonPrimitive.content)
@@ -267,7 +266,6 @@ class DeferredAttestationExpiryTest {
             ))))
         }
         val beforeRefresh = assertNotNull(repository.get(offer.offerId)?.deferredState).transactions.getValue(transactionId).accepted
-        instance = JWKKey.generate(KeyType.secp256r1)
         val refreshed = token(Parameters.build {
             append("grant_type", "refresh_token"); append("client_id", "issuer2-wallet-test")
             append("refresh_token", initial.getValue("refresh_token").jsonPrimitive.content)
