@@ -20,6 +20,7 @@ import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.handlers.WalletIssuanceOfferReview
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
+import id.walt.wallet2.handlers.WalletIssuanceSigningReview
 import id.walt.wallet2.mobile.WalletConfiguration
 import id.walt.wallet2.mobile.WalletEvent
 import id.walt.wallet2.mobile.WalletEventPhase
@@ -738,6 +739,7 @@ class WalletSdkBridgeTest {
             count: Int, keyType: WalletKeyType?, didMethod: String, policy: KeyUseAuthorizationPolicy?,
         ): List<IssuanceHolderBinding> = List(count) { IssuanceHolderBinding("holder-$it", "did:key:holder-$it") }
 
+        override suspend fun pendingIssuanceSigning(sessionId: String): WalletIssuanceSigningReview? = null
         override suspend fun resumeIssuance(sessionId: String): WalletIssuanceOfferReview? = null
 
         override suspend fun startIssuance(request: IssuanceRequest) =

@@ -182,6 +182,24 @@ public actor Wallet {
         try await bridge.completeAuthorization(id.rawValue, callback: callback)
     }
 
+    /// Restores the issuer, remaining targets and copy counts for fresh approval, or nil if signing is no longer pending.
+    /// - Parameter id: Original issuance session ID saved during offer review.
+    public func pendingIssuanceSigning(_ id: IssuanceSessionID) async throws -> IssuanceSigningReview? {
+        try await bridge.pendingIssuanceSigning(id: id)
+    }
+
+    /// Retries the remaining proofs after fresh holder approval, using the original selection and keys.
+    /// - Parameter sessionID: Original issuance session awaiting signing approval.
+    public func retryIssuanceSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome {
+        try await bridge.retryIssuanceSigning(sessionID: sessionID.rawValue)
+    }
+
+    /// Declines the remaining proofs and preserves earlier deliveries. Check the outcome before dismissing the review.
+    /// - Parameter sessionID: Original issuance session whose remaining requests the holder declined.
+    public func declineIssuanceSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome {
+        try await bridge.declineIssuanceSigning(sessionID: sessionID.rawValue)
+    }
+
     /// Cancels the retained offer and discards its authorization material.
     /// - Parameter sessionID: Reference for the offer to cancel.
     public func cancelIssuance(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome {

@@ -531,8 +531,8 @@ public struct IssuanceFailure : Equatable, Sendable {
     public let code: WalletSDK.IssuanceErrorCode
     public let message: String
     public let targetFailure: WalletSDK.IssuanceTargetFailure?
-    public let canRetryOffer: Bool
-    public init(code: WalletSDK.IssuanceErrorCode, message: String, canRetryOffer: Bool = false, targetFailure: WalletSDK.IssuanceTargetFailure? = nil)
+    public let retry: WalletSDK.IssuanceRetry?
+    public init(code: WalletSDK.IssuanceErrorCode, message: String, targetFailure: WalletSDK.IssuanceTargetFailure? = nil, retry: WalletSDK.IssuanceRetry? = nil)
 }
 public enum IssuanceFailureStage : Equatable, Sendable {
     case proof
@@ -587,6 +587,10 @@ public struct IssuanceRequest : Equatable, Sendable, CustomStringConvertible {
     public let keyPolicy: WalletSDK.SigningIdentityKeyPolicy
     public init(offer: URL, keyID: String? = nil, did: String? = nil, keyPolicy: WalletSDK.SigningIdentityKeyPolicy = .generalPurpose)
 }
+public enum IssuanceRetry : Equatable, Sendable {
+    case offer
+    case signing
+}
 public struct IssuanceSession : Sendable {
     public let id: WalletSDK.IssuanceSessionID
     public let offer: WalletSDK.IssuanceOfferPreview
@@ -596,6 +600,10 @@ public struct IssuanceSessionID : RawRepresentable, Hashable, Codable, Sendable,
     public var description: String { get }
     public let rawValue: String
     public init?(rawValue: String)
+}
+public struct IssuanceSigningReview : Equatable, Sendable {
+    public let offer: WalletSDK.IssuanceOfferPreview
+    public let remaining: [WalletSDK.PendingIssuanceTarget]
 }
 public struct IssuanceTargetFailure : Equatable, Sendable {
     public let target: WalletSDK.IssuanceCredentialTarget
@@ -739,6 +747,10 @@ public struct PendingIssuanceAuthorization : Sendable {
     public let id: WalletSDK.IssuanceAuthorizationID
     public let request: WalletSDK.IssuanceAuthorization
     public func complete(_ callback: URL) async throws -> WalletSDK.IssuanceOutcome
+}
+public struct PendingIssuanceTarget : Equatable, Sendable {
+    public let target: WalletSDK.IssuanceCredentialTarget
+    public let copies: Int
 }
 public struct PreAuthorizedOffer : Sendable {
     public let authorizationServer: String
@@ -1763,6 +1775,9 @@ public actor Wallet {
     public func startIssuance(_ request: WalletSDK.IssuanceRequest) async throws -> WalletSDK.IssuanceSession
     public func resumeIssuance(_ id: WalletSDK.IssuanceSessionID) async throws -> WalletSDK.IssuanceSession?
     public func completeAuthorization(_ id: WalletSDK.IssuanceAuthorizationID, callback: URL) async throws -> WalletSDK.IssuanceOutcome
+    public func pendingIssuanceSigning(_ id: WalletSDK.IssuanceSessionID) async throws -> WalletSDK.IssuanceSigningReview?
+    public func retryIssuanceSigning(sessionID: WalletSDK.IssuanceSessionID) async throws -> WalletSDK.IssuanceOutcome
+    public func declineIssuanceSigning(sessionID: WalletSDK.IssuanceSessionID) async throws -> WalletSDK.IssuanceOutcome
     public func cancelIssuance(sessionID: WalletSDK.IssuanceSessionID) async throws -> WalletSDK.IssuanceOutcome
     public func listDeferredIssuance() async throws -> [WalletSDK.DeferredCredential]
     public func resumeDeferredIssuance(_ id: WalletSDK.DeferredIssuanceID) async throws -> WalletSDK.IssuanceOutcome

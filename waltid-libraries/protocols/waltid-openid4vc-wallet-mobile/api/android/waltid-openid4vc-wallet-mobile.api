@@ -29,7 +29,7 @@ public final class id/walt/wallet2/mobile/Wallet {
 	public final fun credentialStatusSnapshot (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun credentialSummaries (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun credentials (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun declineIssuanceSigning (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun declineIssuanceSigning (Lid/walt/wallet2/mobile/issuance/IssuanceSessionId;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun deleteCredential (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun deleteLocalData (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun digitalCredentialCapabilities ()Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialCapabilities;
@@ -45,6 +45,7 @@ public final class id/walt/wallet2/mobile/Wallet {
 	public static synthetic fun keyUseAuthorizationPreflight$default (Lid/walt/wallet2/mobile/Wallet;Lid/walt/wallet2/mobile/identity/WalletKeyType;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun listDeferredIssuance (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun parseAnnexCDeviceRequest (Ljava/lang/String;)Lid/walt/wallet2/mobile/digitalcredentials/AnnexCParsedRequest;
+	public final fun pendingIssuanceSigning (Lid/walt/wallet2/mobile/issuance/IssuanceSessionId;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun prepareDigitalCredentialPaymentConsent (Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/PresentationSelection;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun prepareDigitalCredentialPaymentConsent$default (Lid/walt/wallet2/mobile/Wallet;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/PresentationSelection;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun previewAnnexCPresentation (Lid/walt/wallet2/mobile/digitalcredentials/AnnexCRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -61,6 +62,7 @@ public final class id/walt/wallet2/mobile/Wallet {
 	public static synthetic fun rejectPresentation$default (Lid/walt/wallet2/mobile/Wallet;Lid/walt/wallet2/mobile/presentation/PresentationPreviewHandle;Lid/walt/wallet2/mobile/presentation/PresentationErrorCode;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun resumeDeferredIssuance (Lid/walt/wallet2/mobile/issuance/DeferredIssuanceId;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun resumeIssuance (Lid/walt/wallet2/mobile/issuance/IssuanceSessionId;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun retryIssuanceSigning (Lid/walt/wallet2/mobile/issuance/IssuanceSessionId;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun reviewDigitalCredentialPresentation (Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/PresentationSelection;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun reviewDigitalCredentialPresentation$default (Lid/walt/wallet2/mobile/Wallet;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/PresentationSelection;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun reviewPresentation (Lid/walt/wallet2/mobile/presentation/PresentationPreviewHandle;Lid/walt/wallet2/mobile/presentation/PresentationSelection;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

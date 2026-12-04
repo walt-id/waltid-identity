@@ -45,6 +45,13 @@ Open a ``Wallet`` to use the native iOS API. Follow the [integration guide](http
 ### Issue credentials
 
 - ``Wallet/startIssuance(_:)``
+- ``Wallet/resumeIssuance(_:)``
+- ``Wallet/pendingIssuanceSigning(_:)``
+- ``Wallet/retryIssuanceSigning(sessionID:)``
+- ``Wallet/declineIssuanceSigning(sessionID:)``
+- ``IssuanceRetry``
+- ``IssuanceSigningReview``
+- ``PendingIssuanceTarget``
 - ``Wallet/completeAuthorization(_:callback:)``
 - ``Wallet/resumeDeferredIssuance(_:)``
 - ``IssuanceClientRegistration``

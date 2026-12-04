@@ -1487,6 +1487,7 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
         return issuanceOutcomeResult
     }
 
+    func pendingIssuanceSigning(id: IssuanceSessionID) async throws -> IssuanceSigningReview? { nil }
     func retryIssuanceSigning(sessionID: String) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Unexpected signing retry") }
     func declineIssuanceSigning(sessionID: String) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Unexpected signing decline") }
 
