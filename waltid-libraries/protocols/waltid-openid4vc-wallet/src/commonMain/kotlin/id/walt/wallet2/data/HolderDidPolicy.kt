@@ -1,21 +1,31 @@
 package id.walt.wallet2.data
 
-/** How a wallet chooses a holder identity when issuing or presenting credentials. */
+/**
+ * How [Wallet] selects an existing holder DID for issuance and presentation.
+ * The caller sets the policy when constructing the wallet. Neither policy creates DIDs
+ * or changes how the wallet resolves issuer and verifier DIDs.
+ *
+ * Wallet API v2 uses [WalletDefault], including for browser clients. The Android and iOS
+ * SDKs select [HolderDidPolicy.OptIn].
+ */
 sealed interface HolderDidPolicy {
-    /** Keep the server wallet defaults. Look up the configured DID, then the store default, then the static DID. */
+    /**
+     * Default for [Wallet]. When the caller omits a DID, [Wallet.defaultDid] tries the configured
+     * DID, the store default, then the static DID. Issuance can use a matching DID even when the
+     * issuer also accepts direct key binding.
+     */
     data object WalletDefault : HolderDidPolicy
 
     /**
-     * Mobile wallets can store and restore DIDs without automatically using them. Issuance
-     * prefers direct key binding when offered and keeps the chosen binding once the app accepts.
+     * Issuance prefers direct key binding when offered and keeps the binding chosen at acceptance.
+     * Storing or restoring a DID does not enable automatic selection.
      *
-     * When a DID is required, the caller can supply one explicitly. Without [activeDid] this is
+     * When a DID is required, the caller can supply one explicitly. Without `activeDid` this is
      * the only option. Supplying the callback also allows automatic selection at request time.
      * For a key-bound credential, presentation prefers its registered subject DID over the active
      * identity. A callback returning null still permits that per-credential choice.
      *
-     * The wallet checks the selected DID against the signing key. It never creates a DID or
-     * falls back to the first stored DID to satisfy a request.
+     * The wallet skips the [HolderDidPolicy.WalletDefault] fallbacks and checks the selected DID against the signing key.
      */
     class OptIn(internal val activeDid: (suspend () -> String?)? = null) : HolderDidPolicy {
         internal suspend fun presentationDid(store: WalletDidStore?, boundSubject: String?): String? {
