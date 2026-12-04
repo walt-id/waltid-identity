@@ -66,6 +66,15 @@ on:
         type: boolean
         default: false
 
+# The caller determines whether this is a candidate, even on main or a patch branch.
+# Unknown callers leave the plan unclassified.
+env:
+  WALT_CONFORMANCE_SOURCE: >-
+    ${{ inputs.publish && format('candidate:{0}:{1}', inputs.version, github.ref == 'refs/heads/main' && 'main' || 'branch')
+        || github.event_name == 'pull_request' && 'branch'
+        || github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main'
+        || '' }}
+
 jobs:
   gradle:
     runs-on: ${{ matrix.os }}
