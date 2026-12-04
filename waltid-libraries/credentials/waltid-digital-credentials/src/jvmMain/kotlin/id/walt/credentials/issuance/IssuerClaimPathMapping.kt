@@ -3,6 +3,7 @@ package id.walt.credentials.issuance
 import com.jayway.jsonpath.Configuration
 import com.jayway.jsonpath.Option
 import com.nfeld.jsonpathkt.kotlinx.resolveOrNull
+import id.walt.errors.ClientRequestException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -24,11 +25,18 @@ import com.nfeld.jsonpathkt.JsonPath as KotlinxJsonPath
 /** Copies login claims along configured JSON paths without exposing claim values in diagnostics. */
 object IssuerClaimPathMapping {
     fun validateDestination(destination: JsonObject, paths: List<String>) {
-        paths.forEachIndexed { index, path -> requiredValue(destination, path, "credential data", index) }
+        paths.forEachIndexed { index, path ->
+            requireNotNull(resolve(destination, path, "credential data", index)) {
+                "JSON path #${index + 1} does not exist or evaluates to null in credential data"
+            }
+        }
     }
 
     fun map(source: JsonObject, destination: JsonObject, mappings: Map<String, String>): JsonObject {
-        val values = mappings.keys.mapIndexed { index, path -> requiredValue(source, path, "login claims", index) }
+        val values = mappings.keys.mapIndexed { index, path ->
+            resolve(source, path, "login claims", index)
+                ?: throw ClientRequestException("JSON path #${index + 1} does not exist or evaluates to null in login claims")
+        }
         validateDestination(destination, mappings.values.toList())
 
         return try {
@@ -50,16 +58,12 @@ object IssuerClaimPathMapping {
         }
     }
 
-    private fun requiredValue(document: JsonObject, path: String, target: String, index: Int): JsonElement {
-        val value = try {
+    private fun resolve(document: JsonObject, path: String, target: String, index: Int): JsonElement? =
+        try {
             document.resolveOrNull(path = KotlinxJsonPath.compile(path))
         } catch (_: RuntimeException) {
             throw IllegalArgumentException("Invalid JSON path #${index + 1} for $target")
         }
-        return requireNotNull(value) {
-            "JSON path #${index + 1} does not exist or evaluates to null in $target"
-        }
-    }
 
     private fun kotlinxSerializationJsonToJsonSmartTypeConversion(
         element: JsonElement,
