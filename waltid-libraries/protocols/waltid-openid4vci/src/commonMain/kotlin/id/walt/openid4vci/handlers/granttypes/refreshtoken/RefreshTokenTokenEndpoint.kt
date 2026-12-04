@@ -40,13 +40,21 @@ private const val REFRESH_TOKEN_ATTESTATION_KEY_THUMBPRINT = "walt_refresh_token
  * it also retains the active grant through that deadline. Return false for a missing, expired
  * or revoked grant, and propagate storage failures.
  */
-class RefreshTokenTokenEndpoint(
+class RefreshTokenTokenEndpoint internal constructor(
     private val refreshTokenRepository: RefreshTokenRepository,
     private val accessTokenIssuer: AccessTokenIssuer,
     private val refreshTokenIssuer: RefreshTokenIssuer,
     private val refreshTokenVerifier: RefreshTokenVerifier,
     private val ensureGrantActive: suspend (id: String, retainThrough: Instant?) -> Boolean,
+    private val clock: Clock,
 ) : TokenEndpointHandler {
+    constructor(
+        refreshTokenRepository: RefreshTokenRepository,
+        accessTokenIssuer: AccessTokenIssuer,
+        refreshTokenIssuer: RefreshTokenIssuer,
+        refreshTokenVerifier: RefreshTokenVerifier,
+        ensureGrantActive: suspend (id: String, retainThrough: Instant?) -> Boolean,
+    ) : this(refreshTokenRepository, accessTokenIssuer, refreshTokenIssuer, refreshTokenVerifier, ensureGrantActive, Clock.System)
 
     override fun canHandleTokenEndpointRequest(request: AccessTokenRequest): Boolean =
         request.grantTypes.contains(GrantType.RefreshToken.value)
@@ -104,7 +112,7 @@ class RefreshTokenTokenEndpoint(
         return try {
             val session = requireNotNull(resolvedRequest.session)
             val grantId = record.authorizationGrantId
-            if (!record.active || Clock.System.now() >= record.expiresAt ||
+            if (!record.active || clock.now() >= record.expiresAt ||
                 grantId != verifiedRefreshToken.authorizationGrantId ||
                 (grantId != null && !ensureGrantActive(grantId, null))
             ) {
@@ -216,28 +224,26 @@ class RefreshTokenTokenEndpoint(
 
             val credentialAuthorization = options.credentialAuthorizationResolver?.invoke(updatedRequest, record.grantedAuthorizationDetails)
 
-            val now = Clock.System.now()
-            if (credentialAuthorization?.issuanceDeadline?.let { it <= now } == true) {
-                return AccessTokenResponseResult.Failure(
-                    resolvedRequest, OAuthError(OAuthErrorCodes.INVALID_GRANT, "Issuance deadline has expired"),
-                )
-            }
-            // Reject before rotation: a ceiling in the past would yield an already expired access token.
-            if (credentialAuthorization?.issuanceDeadline == null &&
-                credentialAuthorization?.accessTokenDeadline?.let { it <= now } == true
-            ) {
-                return AccessTokenResponseResult.Failure(
-                    resolvedRequest, OAuthError(OAuthErrorCodes.INVALID_GRANT, "Access token deadline has expired"),
-                )
-            }
+            val now = clock.now()
             val sessionExpiresAt = session.expiresAt[TokenType.ACCESS_TOKEN]?.takeIf { it > now }
             val defaultAccessTokenExpiry = now + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds
             val configuredAccessTokenExpiry = sessionExpiresAt ?: defaultAccessTokenExpiry
             val accessTokenExpiresAt = credentialAuthorization?.issuanceDeadline?.let { minOf(it, defaultAccessTokenExpiry) }
                 ?: credentialAuthorization?.accessTokenDeadline?.let { minOf(it, configuredAccessTokenExpiry) }
                 ?: configuredAccessTokenExpiry
+            // JWT exp is exclusive and encoded in whole seconds. Check before signing or rotating.
+            if (accessTokenExpiresAt.epochSeconds <= clock.now().epochSeconds) {
+                val description = if (credentialAuthorization?.issuanceDeadline != null) {
+                    "Issuance deadline has expired"
+                } else {
+                    "Access token deadline has expired"
+                }
+                return AccessTokenResponseResult.Failure(
+                    resolvedRequest, OAuthError(OAuthErrorCodes.INVALID_GRANT, description),
+                )
+            }
             val activeAtMint = grantId == null || ensureGrantActive(grantId, accessTokenExpiresAt)
-            if (!activeAtMint || Clock.System.now() >= minOf(record.expiresAt, verifiedRefreshToken.expiresAt)) {
+            if (!activeAtMint || clock.now() >= minOf(record.expiresAt, verifiedRefreshToken.expiresAt)) {
                 return AccessTokenResponseResult.Failure(resolvedRequest,
                     OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh grant is inactive"))
             }
@@ -339,7 +345,7 @@ class RefreshTokenTokenEndpoint(
     }
 
     private fun computeRemainingSeconds(expiresAt: Instant): Long =
-        (expiresAt.epochSeconds - Clock.System.now().epochSeconds).coerceAtLeast(0)
+        (expiresAt.epochSeconds - clock.now().epochSeconds).coerceAtLeast(0)
 
 }
 
