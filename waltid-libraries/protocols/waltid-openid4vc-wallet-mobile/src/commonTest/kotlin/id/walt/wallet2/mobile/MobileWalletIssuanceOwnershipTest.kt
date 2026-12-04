@@ -105,7 +105,9 @@ class MobileWalletIssuanceOwnershipTest {
         fixture.wallet.close()
         val reopened = fixture.reopen()
         assertFailsWith<IllegalArgumentException> { reopened.beginAuthorizationIssuance(session.id, batch) }
-        assertFailsWith<RetryableAuthorizationException> { reopened.beginAuthorizationIssuance(session.id) }
+        repeat(2) {
+            assertFailsWith<RetryableAuthorizationException> { reopened.beginAuthorizationIssuance(session.id) }
+        }
         val authorization = reopened.beginAuthorizationIssuance(session.id)
         assertTrue(authorization.pushedAuthorizationRequestUsed)
         val callback = URLBuilder(authorization.redirectUri).apply {
@@ -235,6 +237,7 @@ class MobileWalletIssuanceOwnershipTest {
                     "/par" -> when (++parCalls) {
                         1 -> "{}" to HttpStatusCode.ServiceUnavailable
                         2 -> throw HttpRequestTimeoutException(request.url.toString(), 1000)
+                        3 -> throw parConnectionLossForTest()
                         else -> """{"request_uri":"urn:example:par:retry","expires_in":60}""" to HttpStatusCode.Created
                     }
                     "/token" -> {
@@ -270,3 +273,5 @@ class MobileWalletIssuanceOwnershipTest {
         return fixture
     }
 }
+
+internal expect fun parConnectionLossForTest(): Exception

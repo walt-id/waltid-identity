@@ -70,6 +70,12 @@ kotlin {
             implementation(identityLibs.kotlincrypto.hash.sha2)
         }
 
+        if (enableIosBuild) {
+            iosMain.dependencies {
+                implementation(identityLibs.ktor.client.darwin)
+            }
+        }
+
         jvmMain.dependencies {
             // These libraries currently have JVM-only implementations
             api(project(":waltid-libraries:credentials:waltid-mdoc-credentials2"))

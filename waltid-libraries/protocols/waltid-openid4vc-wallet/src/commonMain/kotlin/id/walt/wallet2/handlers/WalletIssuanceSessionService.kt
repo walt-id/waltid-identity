@@ -646,7 +646,9 @@ class WalletIssuanceSessionService(
             throw error
         } catch (error: Exception) {
             val restored = rollbackAuthorizationStart(active)
+            val cause = (error as? ParConnectionLost)?.failure ?: error
             val temporaryFailure = when (error) {
+                is ParConnectionLost,
                 is RetryablePushedAuthorizationRequestException,
                 is HttpRequestTimeoutException,
                 is ConnectTimeoutException,
@@ -654,9 +656,9 @@ class WalletIssuanceSessionService(
                 else -> false
             }
             if (restored && optInHolderDids && active.selections != null && temporaryFailure) {
-                throw RetryableAuthorizationException(error)
+                throw RetryableAuthorizationException(cause)
             }
-            throw error
+            throw cause
         }
     }
 
@@ -1519,6 +1521,8 @@ class WalletIssuanceSessionService(
     private suspend fun restoreBindings(bindings: List<PersistedHolderBinding>): List<ResolvedCredentialHolderBinding> =
         bindings.map { ResolvedCredentialHolderBinding(resolvePersistedKeyMaterial(it.keyId, it.publicJwk), it.did) }
 
+    private class ParConnectionLost(val failure: Exception) : Exception(failure)
+
     private suspend fun buildAuthorization(active: ActiveSession): AuthorizationState {
         val resolved = active.resolved
         val request = active.request
@@ -1553,20 +1557,20 @@ class WalletIssuanceSessionService(
                 dpopJkt = dpopJkt,
             )
             val attestationJwt = obtainAttestationJwt(active)
-            val par = PushedAuthorizationRequestExecutor.execute(
-                httpClient = httpClient,
-                parEndpoint = parEndpoint,
-                parameters = pushed.parameters,
-                attestationHeadersFactory = attestationJwt?.let { reusableAttestationJwt ->
-                    { buildAttestationHeaders(active, reusableAttestationJwt) }
-                },
-                onResponseHeaders = { headers ->
-                    rememberAttestationChallenge(
-                        active,
-                        headers,
-                    )
-                },
-            )
+            val par = try {
+                PushedAuthorizationRequestExecutor.execute(
+                    httpClient = httpClient,
+                    parEndpoint = parEndpoint,
+                    parameters = pushed.parameters,
+                    attestationHeadersFactory = attestationJwt?.let { reusableAttestationJwt ->
+                        { buildAttestationHeaders(active, reusableAttestationJwt) }
+                    },
+                    onResponseHeaders = { headers -> rememberAttestationChallenge(active, headers) },
+                )
+            } catch (error: Exception) {
+                if (optInHolderDids && error.isParConnectionLoss()) throw ParConnectionLost(error)
+                throw error
+            }
             val browserUrl = URLBuilder(endpoint).apply {
                 parameters.append("client_id", request.clientId)
                 parameters.append("request_uri", par.requestUri)

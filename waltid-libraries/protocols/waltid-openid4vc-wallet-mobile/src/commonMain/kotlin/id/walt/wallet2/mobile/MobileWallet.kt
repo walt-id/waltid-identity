@@ -548,9 +548,9 @@ public class MobileWallet internal constructor(
      * State, PKCE, PAR, client attestation, and the callback continuation are created only by
      * this explicit acceptance transition.
      *
-     * @throws id.walt.wallet2.handlers.RetryableAuthorizationException after a retryable PAR response
-     * or HTTP timeout if the session retained the accepted holders. Retry with the same session ID
-     * and omit [credentials].
+     * @throws id.walt.wallet2.handlers.RetryableAuthorizationException after a retryable PAR response,
+     * a lost PAR connection, or an HTTP timeout when the session retained the accepted holders.
+     * Retry with the same session ID and omit [credentials].
      */
     public suspend fun beginAuthorizationIssuance(
         sessionId: String,
