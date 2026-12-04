@@ -117,7 +117,7 @@ Use `wallet.credentialSummaries()` for list rows. Each row includes a stored ID,
 
 Managed storage indexes these fields when saving a credential. Kotlin custom stores can implement `WalletCredentialInventory` to supply their own projection. The default implementation derives summaries from the full rows provided by the store.
 
-Cancel screen-owned observers on dismissal. Call `wallet.close()` when the wallet owner ends to release its database driver and SDK-owned HTTP clients. The caller owns any HTTP client it supplies. Stored credentials and resumable issuance sessions survive close.
+Cancel screen-owned observers on dismissal. Before the owner calls `wallet.close()`, cancel any outstanding review and status work your app started and wait for it to finish. Closing releases the database driver and SDK-owned HTTP clients. The caller owns any HTTP client it supplies. Stored credentials and resumable issuance sessions survive close.
 
 OpenID4VP and Digital Credentials preview handles belong to the wallet ID. A reopened instance in the same process can continue a pending review while its handle is valid. Discard the handle when the user dismisses the review. Deleting the wallet clears its previews, and a process restart requires a new preview.
 
@@ -137,12 +137,12 @@ val manual = wallet.refreshCredentialStatuses(
     credentialIds = listOf(credentialId),
     mode = CredentialStatusRefreshMode.FORCE,
 )
-observation.cancel()
-wallet.close() // Cancels owned work; does not delete wallet data.
+observation.cancelAndJoin()
+wallet.close()
 ```
 
 `scope`, `renderStatus` and `credentialId` belong to your app. Import
-`id.walt.wallet2.status.CredentialStatusRefreshMode`. Inspect per-credential outcomes and use the
+`id.walt.wallet2.status.CredentialStatusRefreshMode` and `kotlinx.coroutines.cancelAndJoin`. Inspect per-credential outcomes and use the
 snapshot's shared `presentation` for wording, coverage, freshness and consent revisions.
 A previous result after a failed check, no status, unchecked and unsupported are not all-clear.
 Reads, matching, opening review facts and submitting never trigger issuer status checks. An app can
@@ -336,6 +336,8 @@ when (val result = wallet.previewPresentationForClaimReview(requestUrl)) {
     }
 }
 ```
+
+An unrestricted preview can read the whole wallet to find matches. With managed storage, review and submission reload selected credentials by ID and check that they still match.
 
 The host’s chooser returns credential selections and disclosure paths for those same query and credential IDs. For SD-JWT and mdoc options with requested claims, this preview carries type hints in the option's credential JSON. Render the effective claims returned by `reviewPresentation` and submit the same choices after consent. `previewPresentation` retains its full-payload behavior. On Android, use `previewDigitalCredentialPresentationForClaimReview` and `reviewDigitalCredentialPresentation` for the corresponding Digital Credentials API flow.
 

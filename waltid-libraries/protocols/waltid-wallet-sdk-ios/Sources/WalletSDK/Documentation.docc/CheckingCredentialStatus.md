@@ -24,12 +24,14 @@ let results = try await wallet.refreshCredentialStatuses()
 let manualResults = try await wallet.refreshCredentialStatuses(ids: [credentialID], force: true)
 
 observation.cancel()
+_ = await observation.result
 try await wallet.close()
 ```
 
 The rendering function and credential ID above belong to your app. Refresh returns per-credential
 completed, unchanged, deferred or removed outcomes; inspect each result instead of assuming that
 the whole batch succeeded. Re-read the snapshot or observe the stream for evaluated presentation.
+Before closing the wallet, wait for any review and status tasks your app started to finish.
 Closing the wallet cancels owned status work and rejects new operations while preserving stored data.
 
 ### Display the shared meaning

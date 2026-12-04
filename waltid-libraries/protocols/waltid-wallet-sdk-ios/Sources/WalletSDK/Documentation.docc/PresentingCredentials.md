@@ -76,6 +76,8 @@ succeeds, and surface delivery failures so the user can retry.
 
 The app’s chooser returns credential selections and disclosure paths for those same query and credential IDs. For SD-JWT and mdoc options with requested claims, the compact preview carries type hints in the credential JSON field. ``Wallet/previewPresentation(request:)`` remains available for consumers that need the full option data.
 
+An unrestricted preview can read the whole wallet to find matches. With managed storage, review and submission reload selected credentials by ID and check that they still match.
+
 After selecting credentials and disclosures, call `reviewPresentation` on the retained preview handle.
 The returned claims include clear-text data carried by selected ancestor disclosures. Preserve each query's
 contribution and use source paths for labels/controls, received paths for its compacted presentation data.
