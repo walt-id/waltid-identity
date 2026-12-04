@@ -7,13 +7,13 @@ data class WalletDemoOfferPreview(
     val requiresIssuerAuthentication: Boolean = false,
     val batchSize: Int? = null,
     val holderKeyBudget: Int? = null,
-    val retryingCode: Boolean = false,
+    val holdersAccepted: Boolean = false,
     val signingReview: WalletDemoIssuanceOutcome.Failed? = null,
 ) {
     val awaitingSigning: Boolean get() = signingReview != null
 
     fun afterFailure(failure: WalletDemoIssuanceOutcome.Failed, signing: WalletDemoIssuanceOutcome.Failed?) =
-        copy(signingReview = signing, retryingCode = retryingCode || failure.retryingCode)
+        copy(signingReview = signing, holdersAccepted = holdersAccepted || failure.retryingCode)
 }
 
 fun initialIssuanceCopyCounts(preview: WalletDemoOfferPreview, suggestedCopies: Int = 1): Map<String, Int> {

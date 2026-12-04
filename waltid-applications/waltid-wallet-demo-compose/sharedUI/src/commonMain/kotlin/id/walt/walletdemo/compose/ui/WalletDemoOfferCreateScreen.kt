@@ -44,7 +44,7 @@ fun WalletDemoOfferCreateScreen(
     onRefresh: () -> Unit = {},
 ) {
     val preview = (state as? WalletDemoOfferCreateUiState.Review)?.preview
-    val reviewedOffer = preview?.copy(signingReview = null, retryingCode = false)
+    val reviewedOffer = preview?.copy(signingReview = null, holdersAccepted = false)
     val choices = draft ?: remember(reviewedOffer) { WalletDemoOfferDraft() }
     val txCode = choices.transactionCode
     val copies = choices.copies

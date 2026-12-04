@@ -50,7 +50,7 @@ struct ReceiveView: View {
             OfferReviewView(
                 preview: preview,
                 isReviewEnabled: viewModel.offerReviewEnabled,
-                retryingCode: viewModel.retryingCode,
+                holdersAccepted: viewModel.holdersAccepted,
                 copies: viewModel.issuanceCopyCounts,
                 onCopiesChange: viewModel.updateIssuanceCopies,
                 txCode: viewModel.txCode,

@@ -275,13 +275,13 @@ class WalletViewModel: ObservableObject {
         return [targets.target] + targets.notAttempted
     }
     var awaitingSigning: Bool { signingReview != nil }
-    @Published private(set) var retryingCode = false
+    @Published private(set) var holdersAccepted = false
     private enum IssuancePhase { case reviewingOffer, awaitingBrowserReturn, submitted }
     private var issuancePhase = IssuancePhase.reviewingOffer
     private var issuanceSession: IssuanceSession? {
         didSet {
             signingReview = nil
-            retryingCode = false
+            holdersAccepted = false
             issuancePhase = .reviewingOffer
         }
     }
@@ -1368,7 +1368,7 @@ class WalletViewModel: ObservableObject {
     }
 
     func updateIssuanceCopies(_ configurationID: String, _ count: Int) {
-        guard offerReviewEnabled, !awaitingSigning, !retryingCode,
+        guard offerReviewEnabled, !awaitingSigning, !holdersAccepted,
               offerPreview?.credentials.contains(where: { $0.configurationID == configurationID }) == true else { return }
         issuanceCopyCounts[configurationID] = min(max(0, count), max(1, offerPreview?.batchSize ?? 1))
     }
@@ -1407,9 +1407,9 @@ class WalletViewModel: ObservableObject {
                 }
                 try Task.checkCancellation()
                 guard isCurrent(request) else { return }
+                let selections = holdersAccepted ? nil : (try issuanceSelections(session.offer))
                 switch session.offer.grant {
                 case .preAuthorizedCode:
-                    let selections = retryingCode ? nil : (try issuanceSelections(session.offer))
                     issuancePhase = .submitted
                     try await completeIssuanceOutcome(
                         try await walletClient.continuePreAuthorizedIssuance(
@@ -1421,7 +1421,7 @@ class WalletViewModel: ObservableObject {
                         request: request
                     )
                 case .authorizationCode:
-                    let authorization = try await walletClient.beginAuthorizationIssuance(sessionID: session.id, credentials: issuanceSelections(session.offer))
+                    let authorization = try await walletClient.beginAuthorizationIssuance(sessionID: session.id, credentials: selections)
                     try Task.checkCancellation()
                     guard isCurrent(request) else { return }
                     issuancePhase = .awaitingBrowserReturn
@@ -1430,9 +1430,12 @@ class WalletViewModel: ObservableObject {
                 }
             } catch is CancellationError {
                 return
+            } catch WalletError.retryableAuthorization(let message) {
+                guard isCurrent(request) else { return }
+                holdersAccepted = true
+                setError(WalletStatusText.failure(WalletStatusText.receiveFailed, message), tab: .receive)
             } catch {
                 if isCurrent(request) {
-                    // Browser setup may already have accepted the holders. Retry from a fresh review.
                     if session.offer.grant == .authorizationCode && !awaitingSigning {
                         cancelIssuanceIfPresent()
                         offerPreview = nil
@@ -1583,7 +1586,7 @@ class WalletViewModel: ObservableObject {
                 setError(WalletStatusText.failure(WalletStatusText.receiveFailed, error.message), tab: .receive)
                 return
             }
-            if error.canRetryOffer && error.code == .issuerResponse { retryingCode = true }
+            if error.canRetryOffer && error.code == .issuerResponse { holdersAccepted = true }
             let terminal = !error.canRetryOffer && !error.signingApprovalRequired
             if !error.signingApprovalRequired && pending.isEmpty { issuancePhase = .reviewingOffer }
             deferredCredentials = (deferredCredentials + pending).reduce(into: []) { result, credential in

@@ -92,6 +92,19 @@ class MobileWalletIssuanceOwnershipTest {
         }
     }
 
+    @Test fun browserRetryReusesAcceptedBatchKeysAfterRestart() = runTest {
+        val fixture = fixture(InMemoryIssuanceSessionStore())
+        val session = fixture.wallet.startIssuance(request(authorization = true))
+        val batch = listOf(selection(2))
+        assertFailsWith<RetryableAuthorizationException> { fixture.wallet.beginAuthorizationIssuance(session.id, batch) }
+        fixture.wallet.close()
+        val reopened = fixture.reopen()
+        assertFailsWith<IllegalArgumentException> { reopened.beginAuthorizationIssuance(session.id, batch) }
+        assertTrue(reopened.beginAuthorizationIssuance(session.id).pushedAuthorizationRequestUsed)
+        assertEquals(2, fixture.created)
+        assertEquals(3, fixture.keys.listKeys().toList().size)
+    }
+
     @Test fun rejectedTransactionCodeReusesGeneratedKeysAfterRestart() = runTest {
         val fixture = fixture(records = InMemoryIssuanceSessionStore())
         val session = fixture.wallet.startIssuance(request())
@@ -156,8 +169,12 @@ class MobileWalletIssuanceOwnershipTest {
             }
             val fixture = fixture(records = records)
             val session = fixture.wallet.startIssuance(request(authorization))
-            if (authorization) assertFails { fixture.wallet.beginAuthorizationIssuance(session.id, listOf(selection(2))) }
-            else assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance(session.id, "123", listOf(selection(2))))
+            if (authorization) {
+                val failure = assertFails { fixture.wallet.beginAuthorizationIssuance(session.id, listOf(selection(2))) }
+                assertFalse(failure is RetryableAuthorizationException)
+            } else {
+                assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance(session.id, "123", listOf(selection(2))))
+            }
             assertTrue(attemptedCheckpoint)
             assertEquals(2, fixture.created)
             assertEquals(3, fixture.keys.listKeys().toList().size)
@@ -192,11 +209,14 @@ class MobileWalletIssuanceOwnershipTest {
         ).also { fixture.keys.addCrypto2Key(it) }
         key("default")
         val configuration = """{"format":"dc+sd-jwt","vct":"identity","cryptographic_binding_methods_supported":["$bindingMethod"],"proof_types_supported":{"jwt":{"proof_signing_alg_values_supported":["ES256"]}}}"""
+        var parCalls = 0
         val client = HttpClient(MockEngine) {
             engine { addHandler { request ->
                 val (body, status) = when (request.url.encodedPath) {
                     "/.well-known/openid-credential-issuer" -> """{"credential_issuer":"https://issuer.example","credential_endpoint":"https://issuer.example/credential","batch_credential_issuance":{"batch_size":2},"credential_configurations_supported":{"identity":$configuration,"other":$configuration}}""" to HttpStatusCode.OK
-                    "/.well-known/oauth-authorization-server" -> """{"issuer":"https://issuer.example","token_endpoint":"https://issuer.example/token","authorization_endpoint":"https://issuer.example/authorize","response_types_supported":["code"],"authorization_details_types_supported":["openid_credential"]}""" to HttpStatusCode.OK
+                    "/.well-known/oauth-authorization-server" -> """{"issuer":"https://issuer.example","token_endpoint":"https://issuer.example/token","authorization_endpoint":"https://issuer.example/authorize","pushed_authorization_request_endpoint":"https://issuer.example/par","response_types_supported":["code"],"authorization_details_types_supported":["openid_credential"]}""" to HttpStatusCode.OK
+                    "/par" -> if (++parCalls == 1) "{}" to HttpStatusCode.ServiceUnavailable else
+                        """{"request_uri":"urn:example:par:retry","expires_in":60}""" to HttpStatusCode.Created
                     "/token" -> {
                         fixture.tokenCalls++
                         """{"error":"invalid_grant"}""" to HttpStatusCode.BadRequest

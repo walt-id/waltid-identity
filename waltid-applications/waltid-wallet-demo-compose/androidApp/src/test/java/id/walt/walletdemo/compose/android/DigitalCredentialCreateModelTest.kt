@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.fragment.app.FragmentActivity
+import id.walt.wallet2.handlers.RetryableAuthorizationException
 import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.handlers.WalletIssuancePkceState
 import id.walt.walletdemo.compose.logic.*
@@ -101,9 +102,13 @@ class DigitalCredentialCreateModelTest {
         val host = Robolectric.buildActivity(FragmentActivity::class.java).setup()
         model.attach(host.get())
         model.start(Intent(), false); runCurrent()
+        client.failFirstAuthorization = true
+        model.accept(null, mapOf("pid" to 0, "mdl" to 2)); runCurrent()
+        assertTrue(assertIs<WalletDemoOfferCreateUiState.Review>(model.state).preview.holdersAccepted)
+        assertEquals(listOf(WalletDemoCredentialSelection("mdl", WalletDemoCredentialHolders.NewKeys(2))), client.selections)
         model.accept(null, mapOf("pid" to 0, "mdl" to 2)); runCurrent()
         assertIs<WalletDemoOfferCreateUiState.WaitingForAuthorization>(model.state)
-        assertEquals(listOf(WalletDemoCredentialSelection("mdl", WalletDemoCredentialHolders.NewKeys(2))), client.selections)
+        assertNull(client.selections)
         val authorization = assertNotNull(shadowOf(host.get()).nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW, authorization.action)
         assertTrue(authorization.hasExtra(CustomTabsIntent.EXTRA_SESSION))
@@ -330,8 +335,13 @@ class DigitalCredentialCreateModelTest {
             acceptGate?.await()
             return outcome
         }
-        override suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>): WalletIssuanceAuthorization {
+        var failFirstAuthorization = false
+        override suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>?): WalletIssuanceAuthorization {
             this.selections = selections
+            if (failFirstAuthorization) {
+                failFirstAuthorization = false
+                throw RetryableAuthorizationException(Exception())
+            }
             return WalletIssuanceAuthorization("https://issuer.example/authorize", "expected", "openid://", WalletIssuancePkceState("challenge", "S256"), false)
         }
         override suspend fun continueAuthorization(id: String, callback: String): WalletDemoIssuanceOutcome { callbacks++; return outcome }
