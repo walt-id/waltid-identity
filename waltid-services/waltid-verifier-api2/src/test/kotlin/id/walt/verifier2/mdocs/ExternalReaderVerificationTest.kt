@@ -363,21 +363,22 @@ class ExternalReaderVerificationTest {
             request.copy(deviceResponse = Base64.encode(byteArrayOf(0xbf.toByte()) + encoded.copyOfRange(1, end) +
                 key.hexToByteArray() + byteArrayOf(0xff.toByte())))
         }
+        val privateKeyRequest = request.copy(eReaderKey = Base64.encode(coseCompliantCbor.encodeToByteArray(
+            coseCompliantCbor.decodeFromByteArray<CoseKey>(Base64.decode(request.eReaderKey)).copy(d = byteArrayOf(1)),
+        )))
         val invalid = duplicateVersions + listOf(
             request.copy(deviceResponse = "not base64"),
             request.copy(deviceResponse = Base64.encode(coseCompliantCbor.encodeToByteArray(mapOf("data" to "encrypted", "status" to "0")))),
             request.copy(deviceResponse = Base64.encode(byteArrayOf(0xff.toByte()))),
-            request.copy(eReaderKey = Base64.encode(coseCompliantCbor.encodeToByteArray(
-                coseCompliantCbor.decodeFromByteArray<CoseKey>(Base64.decode(request.eReaderKey)).copy(d = byteArrayOf(1)),
-            ))),
             request.copy(core = GeneralFlowConfig(sessionId = "must-not-exist")),
         )
         for (body in invalid) {
             assertEquals(HttpStatusCode.BadRequest, http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(body) }.status)
         }
         // A rejection of the submission itself keeps the verifier's reason, so the reader can fix it.
-        val privateKeyRejection = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(invalid[3]) }.bodyAsText()
-        assertTrue("eReaderKey must contain public key material only" in privateKeyRejection, privateKeyRejection)
+        val privateKeyRejection = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(privateKeyRequest) }
+        assertEquals(HttpStatusCode.BadRequest, privateKeyRejection.status)
+        assertTrue("eReaderKey must contain public key material only" in privateKeyRejection.bodyAsText(), privateKeyRejection.bodyAsText())
         assertNull(repository.get("must-not-exist"))
         assertEquals(0, repository.size)
     }
