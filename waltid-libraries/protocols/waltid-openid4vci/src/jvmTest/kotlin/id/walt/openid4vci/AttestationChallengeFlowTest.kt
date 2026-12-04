@@ -164,6 +164,7 @@ class AttestationChallengeFlowTest {
             challenges = JwtAttestationChallengeService(JwtSigningKeyResolver { tokenKey }, JwtVerificationKeyResolver { tokenKey.getPublicKey() }, now = { time })
             val method = AttestationBasedClientAuthenticationMethod(
                 attestationVerifier = KeyBasedClientAttestationVerifier { _, _ -> listOf(attester.getPublicKey()) },
+                proofReplayStore = InMemoryClientAttestationProofReplayStore { time },
                 challengeService = challenges, clock = { time },
             )
             val serviceConfig = ClientAuthenticationServiceConfig(listOf(method), ClientAuthenticationEndpoint.entries.associateWith { setOf(method.name) })

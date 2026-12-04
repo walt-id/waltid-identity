@@ -11,6 +11,7 @@ import id.walt.crypto2.keys.KeySpec
 import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.openid4vci.clientauth.attestation.InMemoryClientAttestationProofReplayStore
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -29,7 +30,10 @@ class ReferencedClientAttestationVerifierTest {
         val jwt = CompactJws.sign("{}".encodeToByteArray(), crypto2Key, JwsAlgorithm.ES256)
         val decoded = CompactJws.decodeUnverified(jwt)
         val resolver = Crypto2ClientAttestationKeyReferenceResolver { _, _, _ -> listOf(crypto2Key) }
-        keyReferenceConfig().toClientAttestationConfig(crypto2KeyReferenceResolver = resolver)
+        keyReferenceConfig().toClientAttestationConfig(
+            proofReplayStore = InMemoryClientAttestationProofReplayStore(),
+            crypto2KeyReferenceResolver = resolver,
+        )
         val verifier = ReferencedClientAttestationVerifier(
             reference = "kms.key",
             crypto2Resolver = resolver,
@@ -47,7 +51,10 @@ class ReferencedClientAttestationVerifierTest {
         val jwt = key.signJws("{}".encodeToByteArray(), emptyMap())
         val decoded = CompactJws.decodeUnverified(jwt)
         val resolver = ClientAttestationKeyReferenceResolver { _, _, _ -> listOf(key.getPublicKey()) }
-        keyReferenceConfig().toClientAttestationConfig(keyReferenceResolver = resolver)
+        keyReferenceConfig().toClientAttestationConfig(
+            proofReplayStore = InMemoryClientAttestationProofReplayStore(),
+            keyReferenceResolver = resolver,
+        )
         val verifier = ReferencedClientAttestationVerifier(
             reference = "legacy.key",
             legacyResolver = resolver,
@@ -128,7 +135,7 @@ class ReferencedClientAttestationVerifierTest {
     @Test
     fun `key-reference config rejects when neither resolver is configured`() = runTest {
         val failure = assertFailsWith<IllegalArgumentException> {
-            keyReferenceConfig().toClientAttestationConfig()
+            keyReferenceConfig().toClientAttestationConfig(InMemoryClientAttestationProofReplayStore())
         }
         assertEquals(
             "key-reference client attestation verification requires at least one key reference resolver",

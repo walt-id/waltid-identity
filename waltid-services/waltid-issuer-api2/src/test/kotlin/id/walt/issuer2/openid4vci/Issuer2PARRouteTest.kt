@@ -24,6 +24,7 @@ import id.walt.issuer2.testsupport.generateIssuer2WalletInstanceKey
 import id.walt.issuer2.web.plugins.configureMonitoring
 import id.walt.ktornotifications.core.KtorSessionUpdate
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders
+import id.walt.openid4vci.clientauth.attestation.InMemoryClientAttestationProofReplayStore
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
@@ -497,6 +498,7 @@ class Issuer2PARRouteTest {
             parRepository = parRepository,
             refreshTokenRepository = InMemoryRefreshTokenRepository(),
             metadataResolver = typeMetadata,
+            proofReplayStore = serviceConfig.clientAttestationConfig()?.let { InMemoryClientAttestationProofReplayStore() },
         )
         val metadataService = MetadataService(
             serviceConfig = serviceConfig,

@@ -87,7 +87,7 @@ data class OpenId4VciModule(
                 ),
             ),
         )
-        fun create(
+        internal fun create(
             config: Issuer2ServiceConfig,
             authorizationCodeRepository: AuthorizationCodeRepository,
             preAuthorizedCodeRepository: PreAuthorizedCodeRepository,
@@ -95,26 +95,7 @@ data class OpenId4VciModule(
             refreshTokenRepository: RefreshTokenRepository,
             metadataResolver: SdJwtVcMetadataResolver,
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver? = null,
-        ): OpenId4VciModule = create(
-            config = config,
-            authorizationCodeRepository = authorizationCodeRepository,
-            preAuthorizedCodeRepository = preAuthorizedCodeRepository,
-            parRepository = parRepository,
-            refreshTokenRepository = refreshTokenRepository,
-            keyAttestationKeyResolver = keyAttestationKeyResolver,
-            credentialProofVerifier = DefaultCredentialProofVerifier(),
-            metadataResolver = metadataResolver,
-        )
-
-        internal fun create(
-            config: Issuer2ServiceConfig,
-            authorizationCodeRepository: AuthorizationCodeRepository,
-            preAuthorizedCodeRepository: PreAuthorizedCodeRepository,
-            parRepository: PARRepository,
-            refreshTokenRepository: RefreshTokenRepository,
-            keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver?,
             credentialProofVerifier: CredentialProofVerifier = DefaultCredentialProofVerifier(),
-            metadataResolver: SdJwtVcMetadataResolver,
             proofReplayStore: ClientAttestationProofReplayStore? = null,
         ): OpenId4VciModule {
             val crypto2TokenKey = resolveCrypto2TokenKey(config)

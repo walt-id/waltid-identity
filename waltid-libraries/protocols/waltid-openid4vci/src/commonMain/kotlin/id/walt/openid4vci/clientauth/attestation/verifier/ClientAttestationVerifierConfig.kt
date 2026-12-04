@@ -7,6 +7,7 @@ import id.walt.openid4vci.attestation.AttestationStatusResolver
 
 import id.walt.credentials.keyresolver.Crypto2JwtKeyResolver
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationConfig
+import id.walt.openid4vci.clientauth.attestation.ClientAttestationProofReplayStore
 import id.walt.trust.decision.TrustDecisionEvaluator
 import id.walt.trust.model.TrustedEntityType
 import kotlinx.serialization.SerialName
@@ -80,13 +81,14 @@ sealed class ClientAttestationVerificationMethod {
 }
 
 suspend fun ClientAttestationVerifierConfig.toClientAttestationConfig(
+    proofReplayStore: ClientAttestationProofReplayStore,
     keyReferenceResolver: ClientAttestationKeyReferenceResolver? = null,
     crypto2KeyReferenceResolver: Crypto2ClientAttestationKeyReferenceResolver? = null,
     statusResolver: AttestationStatusResolver? = null,
     /** Required by [ClientAttestationVerificationMethod.X509TrustRegistry]; checked when an attestation is verified. */
     trustEvaluator: TrustDecisionEvaluator? = null,
-): ClientAttestationConfig =
-    when (val source = verificationMethod) {
+): ClientAttestationConfig {
+    val verifier = when (val source = verificationMethod) {
         is ClientAttestationVerificationMethod.StaticJwk -> {
             val trustedKey = requireNotNull(
                 Crypto2JwtKeyResolver(allowInlineJwk = true).resolveFromJwt(
@@ -94,44 +96,31 @@ suspend fun ClientAttestationVerifierConfig.toClientAttestationConfig(
                     jwtPayload = JsonObject(emptyMap()),
                 )?.key
             ) { "static-jwk client attestation verification key is invalid" }
-            ClientAttestationConfig(
-                attestationVerifier = Crypto2KeyBasedClientAttestationVerifier { _, _ -> listOf(trustedKey) },
-                statusPolicy = statusPolicy, statusResolver = statusResolver,
-            )
+            Crypto2KeyBasedClientAttestationVerifier { _, _ -> listOf(trustedKey) }
         }
 
         is ClientAttestationVerificationMethod.X509Chain ->
-            ClientAttestationConfig(
-                attestationVerifier = X509ChainClientAttestationVerifier(source.trustedRootCertificatesPem),
-                statusPolicy = statusPolicy, statusResolver = statusResolver,
-            )
+            X509ChainClientAttestationVerifier(source.trustedRootCertificatesPem)
 
         is ClientAttestationVerificationMethod.X509TrustRegistry ->
-            ClientAttestationConfig(
-                attestationVerifier = X509TrustRegistryClientAttestationVerifier(
-                    evaluator = trustEvaluator,
-                    expectedEntityTypes = source.expectedEntityTypes,
-                    requireAuthenticatedSource = source.requireAuthenticatedSource,
-                ),
-                statusPolicy = statusPolicy, statusResolver = statusResolver,
+            X509TrustRegistryClientAttestationVerifier(
+                evaluator = trustEvaluator,
+                expectedEntityTypes = source.expectedEntityTypes,
+                requireAuthenticatedSource = source.requireAuthenticatedSource,
             )
 
-        is ClientAttestationVerificationMethod.KeyReference -> {
-            ClientAttestationConfig(
-                attestationVerifier = ReferencedClientAttestationVerifier(
-                    reference = source.reference,
-                    crypto2Resolver = crypto2KeyReferenceResolver,
-                    legacyResolver = keyReferenceResolver,
-                ),
-                statusPolicy = statusPolicy, statusResolver = statusResolver,
+        is ClientAttestationVerificationMethod.KeyReference ->
+            ReferencedClientAttestationVerifier(
+                reference = source.reference,
+                crypto2Resolver = crypto2KeyReferenceResolver,
+                legacyResolver = keyReferenceResolver,
             )
-        }
     }
 
-@Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
-suspend fun ClientAttestationVerifierConfig.toClientAttestationConfig(
-    keyReferenceResolver: ClientAttestationKeyReferenceResolver? = null,
-): ClientAttestationConfig = toClientAttestationConfig(
-    keyReferenceResolver = keyReferenceResolver,
-    crypto2KeyReferenceResolver = null,
-)
+    return ClientAttestationConfig(
+        attestationVerifier = verifier,
+        proofReplayStore = proofReplayStore,
+        statusPolicy = statusPolicy,
+        statusResolver = statusResolver,
+    )
+}

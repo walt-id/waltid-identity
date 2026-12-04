@@ -9,6 +9,7 @@ import id.walt.openid4vci.clientauth.ClientAuthenticationServiceConfig
 import id.walt.openid4vci.clientauth.ClientAuthenticationServiceResolution
 import id.walt.openid4vci.clientauth.ClientAuthenticationMethod
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationConfig
+import id.walt.openid4vci.clientauth.attestation.InMemoryClientAttestationProofReplayStore
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerificationResult
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifier
@@ -270,7 +271,10 @@ class BuildProviderConfigurationTest {
                     pushedAuthorizationConfig = PushedAuthorizationConfig(
                         repository = InMemoryPARRepository(),
                     ),
-                    clientAttestationConfig = ClientAttestationConfig(NoopClientAttestationVerifier),
+                    clientAttestationConfig = ClientAttestationConfig(
+                        NoopClientAttestationVerifier,
+                        InMemoryClientAttestationProofReplayStore(),
+                    ),
                 ),
             )
         )
@@ -310,7 +314,10 @@ class BuildProviderConfigurationTest {
                 pushedAuthorizationConfig = PushedAuthorizationConfig(
                     repository = InMemoryPARRepository(),
                 ),
-                clientAttestationConfig = ClientAttestationConfig(NoopClientAttestationVerifier),
+                clientAttestationConfig = ClientAttestationConfig(
+                    NoopClientAttestationVerifier,
+                    InMemoryClientAttestationProofReplayStore(),
+                ),
             ),
         )
 
@@ -336,7 +343,10 @@ class BuildProviderConfigurationTest {
                     clientAuthenticationServiceResolver = { _, _, _ ->
                         ClientAuthenticationServiceResolution(ClientAuthenticationServiceConfig())
                     },
-                    clientAttestationConfig = ClientAttestationConfig(NoopClientAttestationVerifier),
+                    clientAttestationConfig = ClientAttestationConfig(
+                        NoopClientAttestationVerifier,
+                        InMemoryClientAttestationProofReplayStore(),
+                    ),
                 ),
             )
         )
@@ -356,7 +366,10 @@ class BuildProviderConfigurationTest {
                     clientAuthenticationServiceConfig = ClientAuthenticationServiceConfig(
                         methodsByEndpoint = configuredMethods,
                     ),
-                    clientAttestationConfig = ClientAttestationConfig(NoopClientAttestationVerifier),
+                    clientAttestationConfig = ClientAttestationConfig(
+                        NoopClientAttestationVerifier,
+                        InMemoryClientAttestationProofReplayStore(),
+                    ),
                 ),
             )
         )

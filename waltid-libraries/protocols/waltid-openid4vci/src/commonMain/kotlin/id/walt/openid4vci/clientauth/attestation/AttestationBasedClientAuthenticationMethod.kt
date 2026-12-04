@@ -41,6 +41,7 @@ import kotlin.time.Instant
 
 class AttestationBasedClientAuthenticationMethod(
     private val attestationVerifier: ClientAttestationVerifier,
+    private val proofReplayStore: ClientAttestationProofReplayStore,
     private val acceptedAttestationSigningAlgorithms: Set<String> =
         ClientAttestationSigningAlgorithms.SUPPORTED_JWS_ALGORITHMS,
     private val acceptedPopSigningAlgorithms: Set<String> =
@@ -51,32 +52,15 @@ class AttestationBasedClientAuthenticationMethod(
     private val challengeService: AttestationChallengeService? = null,
     val statusPolicy: AttestationStatusPolicy = AttestationStatusPolicy(),
     private val statusResolver: AttestationStatusResolver? = null,
-    private val proofReplayStore: ClientAttestationProofReplayStore = InMemoryClientAttestationProofReplayStore(clock),
 ) : ClientAuthenticationMethod {
     private val inlineJwkResolver = Crypto2JwtKeyResolver(allowInlineJwk = true)
-
-    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
-    constructor(
-        attestationVerifier: ClientAttestationVerifier,
-        acceptedAttestationSigningAlgorithms: Set<String> = ClientAttestationSigningAlgorithms.SUPPORTED_JWS_ALGORITHMS,
-        acceptedPopSigningAlgorithms: Set<String> = ClientAttestationSigningAlgorithms.SUPPORTED_JWS_ALGORITHMS,
-        clock: () -> Instant = { Clock.System.now() },
-        clockSkewSeconds: Long = 60,
-        popMaxAgeSeconds: Long = 300,
-        challengeService: AttestationChallengeService? = null,
-        statusPolicy: AttestationStatusPolicy = AttestationStatusPolicy(),
-        statusResolver: AttestationStatusResolver? = null,
-    ) : this(
-        attestationVerifier, acceptedAttestationSigningAlgorithms, acceptedPopSigningAlgorithms,
-        clock, clockSkewSeconds, popMaxAgeSeconds, challengeService, statusPolicy, statusResolver,
-        InMemoryClientAttestationProofReplayStore(clock),
-    )
 
     constructor(
         trustedAttesterKeys: suspend (
             header: JsonObject,
             payload: JsonObject,
         ) -> List<Key>,
+        proofReplayStore: ClientAttestationProofReplayStore,
         acceptedAttestationSigningAlgorithms: Set<String> =
             ClientAttestationSigningAlgorithms.SUPPORTED_JWS_ALGORITHMS,
         acceptedPopSigningAlgorithms: Set<String> =
@@ -86,6 +70,7 @@ class AttestationBasedClientAuthenticationMethod(
         popMaxAgeSeconds: Long = 300,
     ) : this(
         attestationVerifier = KeyBasedClientAttestationVerifier(trustedAttesterKeys),
+        proofReplayStore = proofReplayStore,
         acceptedAttestationSigningAlgorithms = acceptedAttestationSigningAlgorithms,
         acceptedPopSigningAlgorithms = acceptedPopSigningAlgorithms,
         clock = clock,
@@ -106,11 +91,12 @@ class AttestationBasedClientAuthenticationMethod(
 
     override val name: String = ClientAuthenticationMethods.ATTEST_JWT_CLIENT_AUTH
 
-    /** Wrap the attestation verifier and keep the endpoint algorithm and clock settings. */
+    /** Wrap the attestation verifier while retaining the authentication policy and replay store. */
     fun withAttestationVerifier(
         transform: (ClientAttestationVerifier) -> ClientAttestationVerifier,
     ): AttestationBasedClientAuthenticationMethod = AttestationBasedClientAuthenticationMethod(
         attestationVerifier = transform(attestationVerifier),
+        proofReplayStore = proofReplayStore,
         acceptedAttestationSigningAlgorithms = acceptedAttestationSigningAlgorithms,
         acceptedPopSigningAlgorithms = acceptedPopSigningAlgorithms,
         clock = clock,
@@ -119,7 +105,6 @@ class AttestationBasedClientAuthenticationMethod(
         challengeService = challengeService,
         statusPolicy = statusPolicy,
         statusResolver = statusResolver,
-        proofReplayStore = proofReplayStore,
     )
 
     @Suppress("UNUSED_PARAMETER")
