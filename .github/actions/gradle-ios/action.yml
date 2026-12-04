@@ -187,22 +187,6 @@ runs:
           echo "::error::Native tests require a device-type name and explicit iOS version"
           exit 1
         fi
-        simulator=$(xcrun simctl create 'Native wallet CI' "${device#name=}" "iOS ${os#OS=}")
-        cleanup() {
-          test_status=$?
-          xcrun simctl delete "$simulator" || {
-            cleanup_status=$?
-            echo "::error::Failed to remove native test simulator"
-            (( test_status != 0 )) || test_status=$cleanup_status
-          }
-          exit "$test_status"
-        }
-        trap cleanup EXIT
-        trap 'exit 130' INT
-        trap 'exit 143' TERM
-        # Finish cold startup before XCTest starts its application-launch deadline.
-        xcrun simctl bootstatus "$simulator" -b
-
         if [[ -n "$TEST_PRODUCTS_ARTIFACT" ]]; then
           python3 "${{ github.workspace }}/${{ inputs.waltid-directory }}/.github/scripts/mobile-ci/ios-test-products.py" \
             verify --demo native --artifact-dir "$TEST_PRODUCTS_ARTIFACT"
@@ -211,8 +195,9 @@ runs:
           test_build=(test -project iosApp.xcodeproj -scheme iosApp -configuration Debug
             -derivedDataPath /tmp/xcode-derived OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED=YES)
         fi
-        xcodebuild "${test_build[@]}" -collect-test-diagnostics "$XCODE_TEST_DIAGNOSTICS" \
-          -destination "platform=iOS Simulator,id=$simulator" \
+        python3 "${{ github.workspace }}/${{ inputs.waltid-directory }}/.github/scripts/mobile-ci/run_ios_demo.py" \
+          native "${device#name=}" "${os#OS=}" \
+          "${test_build[@]}" -collect-test-diagnostics "$XCODE_TEST_DIAGNOSTICS" \
           -skip-testing:iosAppEnterpriseTests \
           -skip-testing:iosAppUITests/WalletProviderJourneyTests \
           -skip-testing:iosAppUITests/BatchIssuanceE2ETests \
@@ -220,7 +205,6 @@ runs:
           -skip-testing:iosAppUITests/PublicDemoBackendE2ETests/testCredentialStatusLifecycleWithPublicAndControlledIssuers \
           -skip-testing:iosAppUITests/PublicDemoBackendE2ETests/testControlledStatusIssuanceAndRevocation \
           -skip-testing:iosAppTests/WalletVisualTests \
-          -resultBundlePath TestResults \
           -enableCodeCoverage NO \
           -parallel-testing-enabled NO
         TESTS
@@ -244,21 +228,6 @@ runs:
           echo "::error::Compose tests require a device-type name and explicit iOS version"
           exit 1
         fi
-        simulator=$(xcrun simctl create 'Compose wallet CI' "${device#name=}" "iOS ${os#OS=}")
-        cleanup() {
-          test_status=$?
-          xcrun simctl delete "$simulator" || {
-            cleanup_status=$?
-            echo "::error::Failed to remove Compose test simulator"
-            (( test_status != 0 )) || test_status=$cleanup_status
-          }
-          exit "$test_status"
-        }
-        trap cleanup EXIT
-        trap 'exit 130' INT
-        trap 'exit 143' TERM
-        xcrun simctl bootstatus "$simulator" -b
-
         if [[ -n "$TEST_PRODUCTS_ARTIFACT" ]]; then
           python3 "${{ github.workspace }}/${{ inputs.waltid-directory }}/.github/scripts/mobile-ci/ios-test-products.py" \
             verify --demo compose --artifact-dir "$TEST_PRODUCTS_ARTIFACT"
@@ -267,14 +236,14 @@ runs:
           test_build=(test -project iosApp.xcodeproj -scheme iosApp -configuration Debug
             -derivedDataPath /tmp/xcode-derived-compose "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.daemon=false")
         fi
-        xcodebuild "${test_build[@]}" -collect-test-diagnostics "$XCODE_TEST_DIAGNOSTICS" \
+        python3 "${{ github.workspace }}/${{ inputs.waltid-directory }}/.github/scripts/mobile-ci/run_ios_demo.py" \
+          compose "${device#name=}" "${os#OS=}" \
+          "${test_build[@]}" -collect-test-diagnostics "$XCODE_TEST_DIAGNOSTICS" \
           -skip-testing:iosAppUITests/WalletProviderJourneyTests \
           -skip-testing:iosAppUITests/BatchIssuanceE2ETests \
           -skip-testing:iosAppUITests/PublicDemoBackendE2ETests/testScaPaymentWithNativeAuthorization \
           -skip-testing:iosAppUITests/PublicDemoBackendE2ETests/testCredentialStatusLifecycleWithPublicAndControlledIssuers \
           -skip-testing:iosAppUITests/PublicDemoBackendE2ETests/testControlledStatusIssuanceAndRevocation \
-          -destination "platform=iOS Simulator,id=$simulator" \
-          -resultBundlePath TestResults \
           -enableCodeCoverage NO \
           -parallel-testing-enabled NO
         TESTS
