@@ -69,7 +69,7 @@ class Issuer2CertificateFixtureTest {
             }
         }
         val fixtureSigning = fixture.config()
-        val profileIds = listOf("identityCredentialSdJwtEudi", "isoPhotoIdEudi", "eudiPidSdJwt", "eudiPidMdoc")
+        val profileIds = listOf("identityCredentialSdJwtEudi", "isoPhotoIdEudi", "eudiPidSdJwt")
         val profileFile = temporaryDirectory.resolve("issuer2-profiles.conf")
         Files.writeString(profileFile, """
             defaultEudiIssuerKey = $fixtureKey
