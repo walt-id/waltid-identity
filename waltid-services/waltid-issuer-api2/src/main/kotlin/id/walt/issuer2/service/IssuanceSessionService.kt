@@ -11,6 +11,7 @@ import id.walt.openid4vci.deferred.DeferredIssuanceStore
 import id.walt.openid4vci.deferred.DeferredSessionSnapshot
 import id.walt.openid4vci.deferred.DeferredIssuanceState
 import id.walt.openid4vci.deferred.DeferredStatus
+import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.requests.notification.IssuedCredentialNotificationChange
 import io.ktor.server.plugins.NotFoundException
 import id.walt.openid4vci.responses.credential.CredentialResponse
@@ -65,6 +66,18 @@ class IssuanceSessionService(
     }
 
     suspend fun createSession(session: IssuanceSession): IssuanceSession = repository.save(session)
+
+    internal suspend fun publishInvitedOffer(
+        invitation: IssuanceSession,
+        offer: CredentialOffer,
+        expiresAt: Instant,
+    ): Boolean {
+        require(invitation.preAuthorizedInvitationId != null && invitation.credentialOffer == null)
+        return repository.compareAndSet(invitation, invitation.copy(
+            credentialOffer = offer,
+            expiresAt = minOf(invitation.expiresAt, expiresAt),
+        ))
+    }
 
     internal suspend fun trySaveWalletNotification(
         current: IssuanceSession,
@@ -252,6 +265,30 @@ class IssuanceSessionService(
 
     suspend fun findByExternalAuthorizationState(state: String): IssuanceSession? =
         repository.list().firstOrNull { it.externalAuthorizationState == state }
+
+    suspend fun closeForPreAuthorizedCodeLockout(
+        sessionId: String,
+        code: String,
+        failure: IssuanceSessionFailure,
+    ): IssuanceSession? {
+        while (true) {
+            val current = repository.get(sessionId) ?: return null
+            if (current.isClosed || current.status != IssuanceSessionStatus.ACTIVE ||
+                current.credentialOffer?.grants?.preAuthorizedCode?.preAuthorizedCode != code
+            ) return null
+
+            val closed = current.copy(
+                status = IssuanceSessionStatus.UNSUCCESSFUL,
+                statusReason = "Transaction code attempt limit reached",
+                isClosed = true,
+                failure = failure,
+                credentialOffer = null,
+                deferredState = null,
+                deferredStatus = null,
+            )
+            if (repository.compareAndSet(current, closed)) return closed
+        }
+    }
 
     suspend fun updateStatus(
         sessionId: String,

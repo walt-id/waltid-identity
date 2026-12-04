@@ -1,6 +1,8 @@
 package id.walt.openid4vci.responses.token
 
 import id.walt.openid4vci.errors.OAuthError
+import id.walt.openid4vci.offers.CredentialOffer
+import id.walt.openid4vci.GrantType
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.requests.authorization.AuthorizationDetail
 import id.walt.openid4vci.requests.authorization.OPENID_CREDENTIAL_AUTHORIZATION_DETAIL_TYPE
@@ -19,6 +21,8 @@ data class TokenCredentialAuthorization(
     val includeInResponse: Boolean,
     /** Fixed deferred authorization deadline, supplied only by the resolved issuance session. */
     val issuanceDeadline: kotlin.time.Instant? = null,
+    /** Optional access-token ceiling for an immediate pre-authorized issuance session. */
+    val accessTokenDeadline: kotlin.time.Instant? = null,
 ) {
     val credentialIdentifiers: List<String>
         get() = authorizationDetails.flatMap { it.credentialIdentifiers.orEmpty() }
@@ -34,6 +38,10 @@ class InvalidTokenCredentialAuthorization private constructor(val request: Acces
 
     companion object {
         val inactiveSessionError = OAuthError(OAuthErrorCodes.INVALID_GRANT, "Issuance session is no longer active. Restart authorization.")
+
+        fun invalidPreAuthorizedCode(request: AccessTokenRequest) = InvalidTokenCredentialAuthorization(
+            request, OAuthError(OAuthErrorCodes.INVALID_GRANT, "Pre-authorized code is invalid"),
+        )
 
         fun expiredSession(request: AccessTokenRequest) = InvalidTokenCredentialAuthorization(
             request, inactiveSessionError,
@@ -67,7 +75,33 @@ fun Collection<CredentialAuthorization>.authorizedByVerifiedToken(
     else selected.takeIf { size == 1 }.orEmpty()
 }
 
-/** The embedding issuer resolves scope names and supplies only configurations backed by the validated grant. */
+/**
+ * The embedding issuer supplies the configurations, scope mapping and [currentOffer] from the
+ * same issuance-session snapshot. A pre-authorized exchange requires its current offer.
+ */
+fun resolveTokenCredentialAuthorization(
+    request: AccessTokenRequest,
+    candidates: List<CredentialAuthorization>,
+    grantConfigurationIds: Set<String>,
+    tokenScopeConfigurationIds: Set<String>,
+    establishedSelection: List<String>?,
+    refreshGrant: List<AuthorizationDetail>?,
+    includeInResponse: Boolean,
+    currentOffer: CredentialOffer?,
+): TokenCredentialAuthorization {
+    if (GrantType.PreAuthorizedCode.value in request.grantTypes) {
+        val expectedCode = currentOffer?.grants?.preAuthorizedCode?.preAuthorizedCode
+        if (expectedCode == null || expectedCode != request.requestForm["pre-authorized_code"]?.singleOrNull()) {
+            throw InvalidTokenCredentialAuthorization.invalidPreAuthorizedCode(request)
+        }
+    }
+    return resolveTokenCredentialAuthorization(
+        request, candidates, grantConfigurationIds, tokenScopeConfigurationIds,
+        establishedSelection, refreshGrant, includeInResponse,
+    )
+}
+
+/** Apply an already validated credential grant, independently of offer resolution. */
 fun resolveTokenCredentialAuthorization(
     request: AccessTokenRequest,
     candidates: List<CredentialAuthorization>,

@@ -12,6 +12,7 @@ import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeC
 import id.walt.openid4vci.clientauth.ClientAuthenticationConfig
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifierConfig
 import id.walt.openid4vci.metadata.issuer.BatchCredentialIssuance
+import id.walt.openid4vci.preauthorized.PreAuthorizedCodeConfig
 import kotlinx.coroutines.runBlocking
 
 data class Issuer2ServiceConfig(
@@ -34,6 +35,7 @@ data class Issuer2ServiceConfig(
     /** Required when client or key attestation uses the `x509-trust-registry` verification method. */
     val attestationTrustResolver: TrustDecisionResolverConfig? = null,
     val authorizationCodeLifetimeSeconds: Long = AuthorizationCodeConfig.DEFAULT_LIFETIME_SECONDS,
+    val preAuthorizedCode: PreAuthorizedCodeConfig = PreAuthorizedCodeConfig(),
 ) : WaltConfig() {
     /** Preserves the full JVM constructor from before metadata signing configuration. */
     constructor(
