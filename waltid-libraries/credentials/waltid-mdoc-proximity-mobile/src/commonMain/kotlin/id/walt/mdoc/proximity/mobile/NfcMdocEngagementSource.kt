@@ -562,13 +562,33 @@ public class NfcMdocEngagementSource(
         ndefLimits: NdefLimits,
     ): PreparedTransport {
         val request = NfcHandoverCodec.validateRequest(exactRequest.toByteArray(), ndefLimits)
-        val offers = request.carriers.mapNotNull(NfcMdocCarrierCodec::decodeReaderOffer)
+        val offers = decodeReaderOffers(request.carriers)
         prepareReaderSelectedCandidate(offers, providers, context, sessionScope, resources)?.let { return it }
         return nfcDirect?.takeIf { direct ->
             offers.any { offer ->
                 offer is ReaderSelectedTransportOffer.Method && offer.value == direct.connectionMethod
             }
         } ?: throw IllegalArgumentException("Negotiated Handover offered no supported retrieval method")
+    }
+
+    /**
+     * The reader's offers this holder can read. A carrier that does not decode is left out, as an
+     * unknown carrier is, so one bad alternative does not void the others: Multipaz offers NFC data
+     * transfer with a version-only `iso.org:18013:nfc` record next to a valid BLE carrier. Only
+     * when no carrier decodes is the first decoding failure reported.
+     */
+    private fun decodeReaderOffers(carriers: List<NfcResolvedCarrier>): List<ReaderSelectedTransportOffer> {
+        var firstFailure: IllegalArgumentException? = null
+        val offers = carriers.mapNotNull { carrier ->
+            try {
+                NfcMdocCarrierCodec.decodeReaderOffer(carrier)
+            } catch (malformed: IllegalArgumentException) {
+                if (firstFailure == null) firstFailure = malformed
+                null
+            }
+        }
+        if (offers.isEmpty()) firstFailure?.let { throw it }
+        return offers
     }
 
     private suspend fun selectV2Candidate(
