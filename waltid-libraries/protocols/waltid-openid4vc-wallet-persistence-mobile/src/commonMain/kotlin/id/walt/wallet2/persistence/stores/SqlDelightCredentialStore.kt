@@ -9,6 +9,7 @@ import id.walt.wallet2.data.HolderKeyBinding
 import id.walt.wallet2.data.HolderKeyBindingErrorCode
 import id.walt.wallet2.data.HolderKeyBindingException
 import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.data.WalletCredentialInventory
 import id.walt.wallet2.data.WalletCredentialSummary
 import id.walt.wallet2.data.toCredentialSummary
@@ -37,7 +38,8 @@ private const val MAX_BACKFILL_CHARS = 512 * 1024
 public class SqlDelightCredentialStore private constructor(
     private val queries: WalletPersistenceQueries,
     private val status: SqlDelightStatusInventory,
-) : WalletCredentialStore, WalletCredentialInventory, CredentialStatusInventory by status, StoredCredentialStatusInventory {
+) : WalletCredentialStore, WalletCredentialInventory, WalletCredentialIdIndex,
+    CredentialStatusInventory by status, StoredCredentialStatusInventory {
     /** Opens the foreground credential store in the already-open database. */
     public constructor(queries: WalletPersistenceQueries) : this(queries, SqlDelightStatusInventory(queries))
 
@@ -69,6 +71,9 @@ public class SqlDelightCredentialStore private constructor(
             emit(row.toStoredCredential())
         }
     }
+
+    /** Reads IDs in record order without decoding credentials or backfilling the inventory. */
+    override suspend fun orderedCredentialIds(): List<String> = queries.selectCredentialIds().executeAsList()
 
     /** Backfill old rows with bounded transactions. A replacement cannot inherit the previous row's display fields. */
     override suspend fun credentialSummaries(): List<WalletCredentialSummary> {

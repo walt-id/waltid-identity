@@ -623,7 +623,7 @@ final class id.walt.wallet2.persistence.stores/DriverFactory { // id.walt.wallet
     final fun useAppGroup(kotlin/String): id.walt.wallet2.persistence.stores/DriverFactory // id.walt.wallet2.persistence.stores/DriverFactory.useAppGroup|useAppGroup(kotlin.String){}[0]
 }
 
-final class id.walt.wallet2.persistence.stores/SqlDelightCredentialStore : id.walt.wallet2.data/WalletCredentialInventory, id.walt.wallet2.data/WalletCredentialStore, id.walt.wallet2.status/CredentialStatusInventory, id.walt.wallet2.status/StoredCredentialStatusInventory { // id.walt.wallet2.persistence.stores/SqlDelightCredentialStore|null[0]
+final class id.walt.wallet2.persistence.stores/SqlDelightCredentialStore : id.walt.wallet2.data/WalletCredentialIdIndex, id.walt.wallet2.data/WalletCredentialInventory, id.walt.wallet2.data/WalletCredentialStore, id.walt.wallet2.status/CredentialStatusInventory, id.walt.wallet2.status/StoredCredentialStatusInventory { // id.walt.wallet2.persistence.stores/SqlDelightCredentialStore|null[0]
     constructor <init>(id.walt.wallet2.persistence.db/WalletPersistenceQueries) // id.walt.wallet2.persistence.stores/SqlDelightCredentialStore.<init>|<init>(id.walt.wallet2.persistence.db.WalletPersistenceQueries){}[0]
 
     final suspend fun acknowledgeStatusNotice(kotlin/String, kotlin/String): kotlin/Boolean // id.walt.wallet2.persistence.stores/SqlDelightCredentialStore.acknowledgeStatusNotice|acknowledgeStatusNotice(kotlin.String;kotlin.String){}[0]
@@ -633,6 +633,7 @@ final class id.walt.wallet2.persistence.stores/SqlDelightCredentialStore : id.wa
     final suspend fun credentialSummaries(): kotlin.collections/List<id.walt.wallet2.data/WalletCredentialSummary> // id.walt.wallet2.persistence.stores/SqlDelightCredentialStore.credentialSummaries|credentialSummaries(){}[0]
     final suspend fun getCredential(kotlin/String): id.walt.wallet2.data/StoredCredential? // id.walt.wallet2.persistence.stores/SqlDelightCredentialStore.getCredential|getCredential(kotlin.String){}[0]
     final suspend fun listCredentials(): kotlinx.coroutines.flow/Flow<id.walt.wallet2.data/StoredCredential> // id.walt.wallet2.persistence.stores/SqlDelightCredentialStore.listCredentials|listCredentials(){}[0]
+    final suspend fun orderedCredentialIds(): kotlin.collections/List<kotlin/String> // id.walt.wallet2.persistence.stores/SqlDelightCredentialStore.orderedCredentialIds|orderedCredentialIds(){}[0]
     final suspend fun readCredentialStatus(kotlin/String): id.walt.wallet2.status/PersistedCredentialStatus? // id.walt.wallet2.persistence.stores/SqlDelightCredentialStore.readCredentialStatus|readCredentialStatus(kotlin.String){}[0]
     final suspend fun readCredentialStatusRecord(kotlin/String): id.walt.wallet2.status/CredentialStatusStoredRecord? // id.walt.wallet2.persistence.stores/SqlDelightCredentialStore.readCredentialStatusRecord|readCredentialStatusRecord(kotlin.String){}[0]
     final suspend fun readStatusInput(kotlin/String): id.walt.wallet2.status/CredentialStatusInput? // id.walt.wallet2.persistence.stores/SqlDelightCredentialStore.readStatusInput|readStatusInput(kotlin.String){}[0]

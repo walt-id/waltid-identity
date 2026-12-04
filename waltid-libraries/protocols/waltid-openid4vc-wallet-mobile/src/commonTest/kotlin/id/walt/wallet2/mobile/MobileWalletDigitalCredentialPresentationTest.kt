@@ -45,8 +45,7 @@ import id.walt.wallet2.data.HolderKeyBindingErrorCode
 import id.walt.wallet2.data.HolderKeyBindingException
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
-import id.walt.wallet2.data.WalletCredentialInventory
-import id.walt.wallet2.data.toCredentialSummary
+import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.data.withImportedHolderKeyBinding
@@ -1194,11 +1193,11 @@ class MobileWalletDigitalCredentialPresentationTest {
         if (!jwk["kid"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()) jwk
         else JsonObject(jwk.toMap() + ("kid" to JsonPrimitive(kid)))
 
-    /** Records full reads separately from inventory access. */
-    private class RecordingCredentialStore : WalletCredentialStore, WalletCredentialInventory {
+    /** Records full reads separately from ID lookups. */
+    private class RecordingCredentialStore : WalletCredentialStore, WalletCredentialIdIndex {
         private val credentials = mutableMapOf<String, StoredCredential>()
         val readIds = mutableListOf<String>()
-        override suspend fun credentialSummaries() = credentials.values.map { it.toCredentialSummary() }
+        override suspend fun orderedCredentialIds() = credentials.keys.toList()
         var beforeNextRead: (suspend () -> Unit)? = null
 
         override suspend fun getCredential(id: String): StoredCredential? {
@@ -1218,20 +1217,6 @@ class MobileWalletDigitalCredentialPresentationTest {
         }
 
         override suspend fun removeCredential(id: String): Boolean = credentials.remove(id) != null
-    }
-
-    /** Registry that keeps the last published projection so tests can read real entry ids back. */
-    private class CapturingRegistry : MobileWalletCredentialRegistry {
-        var records: List<MobileWalletCredentialRegistryRecord> = emptyList()
-        override val capabilities = UnavailableMobileWalletCredentialRegistry.capabilities
-
-        override suspend fun replace(
-            registryId: String,
-            records: List<MobileWalletCredentialRegistryRecord>,
-        ): MobileWalletCredentialRegistrationResult {
-            this.records = records
-            return MobileWalletCredentialRegistrationResult(available = true, registeredEntryCount = records.size)
-        }
     }
 
     private companion object {
@@ -1257,5 +1242,19 @@ class MobileWalletDigitalCredentialPresentationTest {
               "encrypted_response_enc_values_supported": ["A256GCM"]
             }
         """.trimIndent()
+    }
+}
+
+/** Registry that keeps the last published projection so tests can read real entry ids back. */
+internal class CapturingRegistry : MobileWalletCredentialRegistry {
+    var records: List<MobileWalletCredentialRegistryRecord> = emptyList()
+    override val capabilities = UnavailableMobileWalletCredentialRegistry.capabilities
+
+    override suspend fun replace(
+        registryId: String,
+        records: List<MobileWalletCredentialRegistryRecord>,
+    ): MobileWalletCredentialRegistrationResult {
+        this.records = records
+        return MobileWalletCredentialRegistrationResult(available = true, registeredEntryCount = records.size)
     }
 }

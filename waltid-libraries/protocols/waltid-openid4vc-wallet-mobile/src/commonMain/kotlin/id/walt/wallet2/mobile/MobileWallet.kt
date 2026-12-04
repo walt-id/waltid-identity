@@ -27,6 +27,7 @@ import id.walt.wallet2.status.CredentialStatusRefreshResult
 import id.walt.wallet2.status.WalletCredentialReference
 import id.walt.wallet2.status.WalletCredentialStatusSnapshot
 import id.walt.wallet2.status.reviewGuard
+import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.data.WalletDidStore
@@ -266,7 +267,6 @@ public class MobileWallet internal constructor(
     private val readerTrustEvaluator: ReaderTrustEvaluator = MdocReaderAuthenticationTrustEvaluator,
     private val onEvent: suspend (MobileWalletEvent) -> Unit = {},
     private val onDigitalCredentialRegistryChanged: suspend () -> Unit = {},
-    private val persistedCredentialIds: (() -> List<String>)? = null,
     private val closePersistence: () -> Unit = {},
     private val preparePersistenceForDeletion: suspend () -> Unit = {},
     private val deleteLocalPersistence: suspend () -> Unit = {},
@@ -1393,8 +1393,7 @@ public class MobileWallet internal constructor(
                 }
                 WalletPresentationHandler.clearPreviews(wallet)
                 keyStore.listKeys().toList().forEach { key -> keyStore.removeKey(key.keyId) }
-                val credentialIds = persistedCredentialIds?.invoke() ?: credentialStore.listCredentials().map { it.id }.toList()
-                credentialIds.forEach { id -> credentialStore.removeCredential(id) }
+                orderedCredentialIds().forEach { id -> credentialStore.removeCredential(id) }
                 didStore.listDids().toList().forEach { did -> didStore.removeDid(did.did) }
                 syncDigitalCredentialRegistration()
                 localStoresCleared = true
@@ -1454,12 +1453,15 @@ public class MobileWallet internal constructor(
     private fun registryEntryId(id: String): String =
         "dc-${ShaUtils.calculateSha256Base64Url("${wallet.id}\u0000$id").take(32)}"
 
+    private suspend fun orderedCredentialIds(): List<String> =
+        if (credentialStore is WalletCredentialIdIndex) credentialStore.orderedCredentialIds()
+        else credentialStore.listCredentials().map { it.id }.toList()
+
     /** No platform selection permits discovery. A stale selection must never widen the request. */
     private suspend fun selectedRegistryCredentials(entryIds: List<String>): List<StoredCredential>? {
         if (entryIds.isEmpty()) return null
-        val ids = persistedCredentialIds?.invoke() ?: credentialStore.readCredentialSummaries().map { it.id }
         val remaining = entryIds.toMutableSet()
-        val selected = ids.mapNotNull { id ->
+        val selected = orderedCredentialIds().mapNotNull { id ->
             val entry = registryEntryId(id)
             if (!remaining.remove(entry)) return@mapNotNull null
             val stored = credentialStore.getCredential(id)

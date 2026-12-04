@@ -117,6 +117,8 @@ Use `wallet.credentialSummaries()` for list rows. Each row includes a stored ID,
 
 Managed storage indexes these fields when saving a credential. Kotlin custom stores can implement `WalletCredentialInventory` to supply their own projection. The default implementation derives summaries from the full rows provided by the store.
 
+Presentation matching follows `listCredentials()` order, even if the app sorts summaries differently. Kotlin stores can implement `WalletCredentialIdIndex.orderedCredentialIds()` to return IDs in that order. Managed storage uses this lookup to load only selected records. Without it, matching several IDs can require reading full records.
+
 Cancel screen-owned observers on dismissal. Before the owner calls `wallet.close()`, cancel any outstanding review and status work your app started and wait for it to finish. Closing releases the database driver and SDK-owned HTTP clients. The caller owns any HTTP client it supplies. Stored credentials and resumable issuance sessions survive close.
 
 OpenID4VP and Digital Credentials preview handles belong to the wallet ID. A reopened instance in the same process can continue a pending review while its handle is valid. Discard the handle when the user dismisses the review. Deleting the wallet clears its previews, and a process restart requires a new preview.

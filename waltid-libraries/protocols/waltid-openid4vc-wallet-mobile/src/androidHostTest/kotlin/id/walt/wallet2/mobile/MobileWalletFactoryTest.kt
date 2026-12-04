@@ -109,6 +109,53 @@ class MobileWalletFactoryTest {
     }
 
     @Test
+    fun migratedMultiSelectionSkipsUnrelatedCredentialsBeforeInventoryBackfill() = runTest {
+        database().use { database ->
+            val registry = CapturingRegistry()
+            val config = MobileWalletConfig(walletId = "migrated", credentialRegistry = registry)
+            val wallet = wallet(config, database, FakePlatformManagedKeyProvider())
+            try {
+                wallet.signingIdentity.initialize()
+                val queries = database.queries
+                // Recreate the pre-inventory schema and use the real upgrade on existing rows.
+                for (event in listOf("insert", "update", "delete")) {
+                    database.driver.execute(null, "DROP TRIGGER invalidate_inventory_on_$event", 0)
+                }
+                database.driver.execute(null, "DROP TABLE credential_inventory", 0)
+                val ids = listOf("z", "a")
+                for (id in ids) {
+                    queries.insertCredential(id, SdJwtExamples.sdJwtVcSignedExample2, "dc+sd-jwt", null, 0, null, null)
+                }
+                wallet.refreshDigitalCredentialRegistration()
+                // Any attempt to decode this unselected row fails.
+                queries.insertCredential("other", "unreadable", "dc+sd-jwt", null, 0, null, null)
+                WalletPersistenceDatabase.Schema.migrate(database.driver, 4, 5)
+
+                val preview = wallet.previewDigitalCredentialPresentation(MobileWalletDigitalCredentialRequest(
+                    protocol = MobileWalletDigitalCredentialProtocols.OPENID4VP_UNSIGNED,
+                    verifiedOrigin = "https://verifier.example",
+                    selectedRegistryEntryIds = registry.records.reversed().map { it.registryEntryId },
+                    dataJson = """{"response_type":"vp_token","response_mode":"dc_api","nonce":"nonce",
+                        "dcql_query":{"credentials":[{"id":"pid","format":"dc+sd-jwt","multiple":true,
+                        "meta":{"vct_values":["https://credentials.example.com/identity_credential"]},
+                        "claims":[{"path":["family_name"]}]}]}}""",
+                ))
+                assertEquals(ids, preview.credentialOptions.map { it.credentialId })
+                val selected = ids.reversed().map { MobileWalletPresentationCredentialSelection("pid", it) }
+                val review = wallet.reviewDigitalCredentialPresentation(preview.requestId, selected)
+                assertEquals(ids, review.credentials.map { it.credentialId })
+                val response = wallet.submitDigitalCredentialPresentation(preview.requestId, selected)
+                val tokens = Json.parseToJsonElement(response.dataJson).jsonObject.getValue("vp_token").jsonObject
+                assertEquals(2, tokens.getValue("pid").jsonArray.size)
+                val unindexed = queries.selectCredentialSummaries().executeAsList().filter { it.type_metadata == null }
+                assertEquals(ids + "other", unindexed.map { it.id })
+            } finally {
+                wallet.close()
+            }
+        }
+    }
+
+    @Test
     fun reopenedWalletCanReviewPendingOpenIdAndDigitalCredentialPreviews() = runTest {
         database().use { database ->
             val config = MobileWalletConfig(walletId = "pending-previews")

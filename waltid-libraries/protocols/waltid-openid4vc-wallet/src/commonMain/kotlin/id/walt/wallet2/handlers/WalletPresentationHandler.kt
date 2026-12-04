@@ -43,7 +43,7 @@ import id.walt.verifier.openid.transactiondata.validateRequestTransactionData
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.HolderKeyBindingException
 import id.walt.wallet2.data.Wallet
-import id.walt.wallet2.data.WalletCredentialInventory
+import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.data.WalletKeyStoreEntry
 import id.walt.wallet2.data.WalletSessionEvent
 import id.walt.wallet2.data.resolveKeyMaterial
@@ -1162,7 +1162,7 @@ object WalletPresentationHandler {
             // DCQL can keep only the first match. Preserve store order when several IDs are eligible.
             val orderedIds = when {
                 ids.size <= 1 -> ids
-                store is WalletCredentialInventory -> store.credentialSummaries().map { it.id }.filter { it in ids }
+                store is WalletCredentialIdIndex -> store.orderedCredentialIds().filter { it in ids }
                 else -> return@flatMap store.listCredentials().filter { it.id in ids }.toList()
             }
             orderedIds.mapNotNull { id -> store.getCredential(id)?.also { require(it.id == id) } }

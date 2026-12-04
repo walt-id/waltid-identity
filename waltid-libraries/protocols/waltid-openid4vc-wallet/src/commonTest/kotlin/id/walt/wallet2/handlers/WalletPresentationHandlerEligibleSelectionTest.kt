@@ -12,7 +12,9 @@ import id.walt.sdjwt.metadata.type.TypeMetadataFixture
 import id.walt.wallet2.consent.PaymentConsentFixture
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
+import id.walt.wallet2.data.WalletCredentialInventory
 import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.data.toCredentialSummary
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +77,24 @@ class WalletPresentationHandlerEligibleSelectionTest {
             "pid-2",
             rematched.getValue("pid").single().credential.id,
         )
+    }
+
+    @Test
+    fun singleMatchUsesRecordOrderEvenWhenSummariesAndSelectionAreReversed() = runTest {
+        val store = object : WalletCredentialStore by InMemoryCredentialStore(), WalletCredentialInventory {
+            override suspend fun credentialSummaries() = listCredentialsAsList().reversed().map { it.toCredentialSummary() }
+        }
+        store.addCredential(storedCredential("a"))
+        store.addCredential(storedCredential("b"))
+        val wallet = Wallet("custom-order", credentialStores = listOf(store))
+        val query = DcqlQuery(listOf(CredentialQuery("pid", CredentialFormat.JWT_VC_JSON, meta = NoMeta)))
+
+        for (ids in listOf(null, setOf("b", "a"))) {
+            val matches = WalletPresentationHandler.selectFromStores(
+                wallet, query, useWalletCredentialIds = true, eligibleCredentialIds = ids,
+            )
+            assertEquals("a", matches.getValue("pid").single().credential.id)
+        }
     }
 
     @Test
