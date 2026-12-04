@@ -2,10 +2,10 @@
 package id.walt.test.integration.tests
 
 import id.walt.commons.testing.utils.ServiceTestUtils.loadResource
-import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.did.dids.registrar.dids.DidKeyCreateOptions
 import id.walt.did.dids.registrar.local.key.DidKeyRegistrar
 import id.walt.issuer.issuance.IssuanceRequest
+import id.walt.issuer.issuance.openapi.issuerapi.IssuanceExamples
 import id.walt.oid4vc.data.CredentialFormat
 import id.walt.oid4vc.data.dif.PresentationDefinition
 import id.walt.oid4vc.util.JwtUtils
@@ -28,6 +28,11 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+
+internal fun identityIssuanceRequest(name: String): IssuanceRequest {
+    val fields = loadJsonResource("issuance/$name.json")
+    return Json.decodeFromJsonElement(JsonObject(fields + ("issuerKey" to IssuanceExamples.ISSUER_KEY)))
+}
 
 private val sdjwtCredential = IssuanceRequest(
     issuerKey = loadJsonResource("issuance/key.json"),
@@ -184,20 +189,10 @@ class IssueSdJwtCredentialIntegrationTest : AbstractIntegrationTest() {
 
     @Test
     fun shouldClaimSdJwtVcWithoutDisclosableClaimsWithAllIssuerSigningMethods() = runTest {
-        val idCredentialNoDisclosuresNoMappingRequest = Json.decodeFromJsonElement<IssuanceRequest>(
-            loadJsonResource("issuance/identity-credential-no-disclosures-no-mapping.json")
-        )
-        val idCredentialNoDisclosuresRequest = Json.decodeFromJsonElement<IssuanceRequest>(
-            loadJsonResource("issuance/identity-credential-no-disclosures.json")
-        )
-
-        val issuerDid = loadJsonResource("issuance/mDLDocumentSignerKey.json").run {
-            JWKKey.importJWK(this.toString()).getOrThrow().run {
-                DidKeyRegistrar().registerByKey(this, DidKeyCreateOptions()).did
-            }
-        }
-
-        val issuerDSPem = loadResource("issuance/mDLDocumentSignerCertificate.pem")
+        val idCredentialNoDisclosuresNoMappingRequest = identityIssuanceRequest("identity-credential-no-disclosures-no-mapping")
+        val idCredentialNoDisclosuresRequest = identityIssuanceRequest("identity-credential-no-disclosures")
+        val issuerDid = DidKeyRegistrar().registerByKey(IssuanceExamples.ISSUER_JWK_KEY, DidKeyCreateOptions()).did
+        val issuerDSPem = IssuanceExamples.ISSUER_CERT
 
         listOf(
             idCredentialNoDisclosuresNoMappingRequest,
