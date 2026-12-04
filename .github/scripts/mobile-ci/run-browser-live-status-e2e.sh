@@ -52,6 +52,8 @@ trustedHostSuffixes = ["localhost"]
 CONFIG
 sed -i 's/^webPort[[:space:]]*=.*/webPort = 7018/' "$runtime_root/config/web.conf"
 sed -i 's/^webHost[[:space:]]*=.*/webHost = "127.0.0.1"/' "$runtime_root/config/web.conf"
+# Allow requests from this journey's isolated browser host.
+sed -i 's#^corsAllowedOrigins[[:space:]]*=.*#corsAllowedOrigins = ["http://127.0.0.1:8074"]#' "$runtime_root/config/web.conf"
 sed -i 's#^publicBaseUrl[[:space:]]*=.*#publicBaseUrl = "http://127.0.0.1:7018"#' \
   "$runtime_root/config/wallet-service.conf"
 sed -i "s#^jdbcUrl[[:space:]]*=.*#jdbcUrl = \"jdbc:sqlite:$runtime_root/data/wallet2.db\"#" \
