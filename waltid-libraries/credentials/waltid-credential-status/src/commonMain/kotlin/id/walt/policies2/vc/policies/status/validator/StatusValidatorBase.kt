@@ -1,10 +1,14 @@
 package id.walt.policies2.vc.policies.status.validator
 
 import id.walt.credentials.status.EvaluatedCredentialStatus
+import id.walt.credentials.status.CheckFailure
 import id.walt.credentials.status.certificateDeadline
 import id.walt.credentials.status.CredentialStatusException
 import id.walt.credentials.status.authenticateStatusList
 import id.walt.credentials.formats.DigitalCredential
+import id.walt.credentials.formats.MdocsCredential
+import id.walt.credentials.status.requireMsoProfile
+import id.walt.policies2.vc.policies.status.model.IETFStatusContent
 import id.walt.policies2.vc.policies.status.CredentialFetcher
 import id.walt.policies2.vc.policies.status.StatusListContent
 import id.walt.policies2.vc.policies.status.runStatusCheck
@@ -37,7 +41,8 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
         attribute: T,
         referencedCredential: DigitalCredential?,
         signerAuthorizer: StatusListSignerAuthorizer?,
-    ): Result<Unit> = evaluate(entry, attribute, referencedCredential, signerAuthorizer).fold(
+    ): Result<Unit> = evaluateWithClock(entry, attribute, referencedCredential, signerAuthorizer,
+        null, null, Clock.System::now).fold(
         onFailure = { Result.failure(if (it is CredentialStatusException) it.cause ?: it else it) },
         onSuccess = { evaluated -> runStatusCheck {
         val value = evaluated.value
@@ -46,6 +51,17 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
             throw StatusVerificationError("Status validation failed: expected one of $allowedValues, but got $value")
         }
     } })
+
+    /** Evaluate at retrieval time when the caller has not supplied an explicit verification time. */
+    suspend fun evaluate(
+        entry: M,
+        attribute: T,
+        referencedCredential: DigitalCredential?,
+        signerAuthorizer: StatusListSignerAuthorizer?,
+        suppliedContent: StatusListContent? = null,
+        profile: StatusProtocol? = null,
+    ): Result<EvaluatedCredentialStatus> = evaluateWithClock(entry, attribute, referencedCredential,
+        signerAuthorizer, suppliedContent, profile, Clock.System::now)
 
     /** Authenticated interpretation, independent of the verifier's allowed-value policy. */
     suspend fun evaluate(
@@ -57,22 +73,41 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
         nowEpochSeconds: Long = Clock.System.now().epochSeconds,
         profile: StatusProtocol? = null,
         evaluatedAt: Instant = Instant.fromEpochSeconds(nowEpochSeconds),
+    ): Result<EvaluatedCredentialStatus> = evaluateWithClock(entry, attribute, referencedCredential,
+        signerAuthorizer, suppliedContent, profile) { evaluatedAt }
+
+    private suspend fun evaluateWithClock(
+        entry: M,
+        attribute: T,
+        referencedCredential: DigitalCredential?,
+        signerAuthorizer: StatusListSignerAuthorizer?,
+        suppliedContent: StatusListContent?,
+        profile: StatusProtocol?,
+        now: () -> Instant,
     ): Result<EvaluatedCredentialStatus> = runStatusCheck {
-        val statusListContent = suppliedContent ?: fetcher.fetch(entry.uri)
-            .getOrElse { throw StatusRetrievalError(it.message ?: "Status credential download error") }
+        val effectiveProfile = profile ?: StatusProtocol.ISO_MSO_STATUS_LIST.takeIf {
+            referencedCredential is MdocsCredential && entry is IETFEntry
+        }
+        val statusListContent = suppliedContent ?: (if (effectiveProfile == null) fetcher.fetch(entry.uri)
+            else fetcher.fetch(entry.uri, effectiveProfile)).getOrElse { throw StatusRetrievalError(it.message ?: "Status credential download error") }
+
+        // A freshly served list may become valid during retrieval. Check at full precision after fetching it.
+        val evaluatedAt = now()
+        if (effectiveProfile == StatusProtocol.ISO_MSO_STATUS_LIST) requireMsoProfile(statusListContent)
 
         val verified = signatureVerifier?.let { verifier ->
             requireNotNull(referencedCredential) { "Referenced credential is required for status-list signer authorization" }
-            authenticateStatusList(verifier, statusListContent, referencedCredential, entry, signerAuthorizer, evaluatedAt, profile)
+            authenticateStatusList(verifier, statusListContent, referencedCredential, entry, signerAuthorizer, evaluatedAt, effectiveProfile)
         }
 
-        val matchingReader = reader.firstOrNull { it.canHandle(statusListContent) }
-        requireNotNull(matchingReader) { "No available reader to handle the status list content." }
-        val statusList = matchingReader.read(statusListContent)
+        val statusList = readStatusList(statusListContent, entry)
             .getOrElse {
                 if (it is CredentialStatusException) throw it
                 throw StatusRetrievalError(it.message ?: "Status credential parsing error")
             }
+        if (effectiveProfile == StatusProtocol.ISO_MSO_STATUS_LIST &&
+            (statusList !is IETFStatusContent || statusList.size != 1)
+        ) throw CredentialStatusException(CheckFailure.Reason.INVALID_LIST)
         val bitValue = getBitValue(statusList, entry)
         customValidations(statusList, attribute)
         if (bitValue.isEmpty()) throw StatusVerificationError("Null or empty bit value")
@@ -80,6 +115,10 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
         EvaluatedCredentialStatus(bitValue.joinToString("").toUInt(2),
             verified?.let { certificateDeadline(it.signer.certificateChain, evaluatedAt) })
     }
+
+    protected open fun readStatusList(content: StatusListContent, entry: M): Result<K> =
+        reader.firstOrNull { it.canHandle(content) }?.read(content)
+            ?: Result.failure(IllegalArgumentException("No available reader to handle the status list content."))
 
     protected abstract suspend fun getBitValue(statusList: K, entry: M): List<Char>
 
