@@ -284,12 +284,11 @@ final class WalletVisualTests: XCTestCase {
     }
 
     func testWalletProviderSettings() throws {
-        let store = providerStore
-        defer { try? store.clear() }
-        try store.stage(.preset(try XCTUnwrap(store.preset).id), token: "")
-        try store.finishSetup()
+        let provider = try XCTUnwrap(providerStore.preset)
         try capture(NavigationView {
-            WalletProviderSettings(store: store) {}
+            Form { WalletProviderSessionSettings(provider: provider) { _ in } }
+                .navigationTitle("Wallet Provider")
+                .navigationBarTitleDisplayMode(.inline)
         }.navigationViewStyle(.stack), id: "settings.provider.default")
     }
 

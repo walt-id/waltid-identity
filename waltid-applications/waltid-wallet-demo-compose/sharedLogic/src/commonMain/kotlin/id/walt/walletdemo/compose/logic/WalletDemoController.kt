@@ -204,9 +204,6 @@ class WalletDemoController(
             walletProviderPreferences?.beginSetup()
         },
         onUnlocked = {
-            if (_state.value.walletProviderSetup != null && biometricSigningAvailabilityJob == null) {
-                refreshBiometricSigningAvailability(foregroundSequence)
-            }
             showBiometricSigningWarningIfNeeded(foregroundSequence.takeIf { it > 0 })
             bootstrapIfNeeded()
         },
@@ -2452,7 +2449,6 @@ class WalletDemoController(
 
     @OptIn(DelicateCoroutinesApi::class)
     private fun refreshBiometricSigningAvailability(warningSequence: Long? = null) {
-        if (walletProviderPreferences != null && _state.value.auth is WalletAuthState.Setup) return
         val previous = biometricSigningAvailabilityJob
         // Cancel on the background dispatcher. Closing the previous call from the main
         // thread makes the Android HTTP engine throw NetworkOnMainThreadException.

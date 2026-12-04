@@ -195,7 +195,7 @@ internal class MobileDemoWallet(
 
     override suspend fun bootstrap(signingProtection: WalletDemoSigningProtection): WalletDemoBootstrapResult =
         (mobileWallet.signingIdentity.state() as? SigningIdentityState.Active)?.identity.let { selected ->
-            val result = requireNotNull(selected) { "Select a signing identity before opening the wallet" }
+            val result = requireNotNull(selected) { "Open the wallet app and finish setting up your signing key." }
             WalletDemoBootstrapResult(
                 keyId = result.keyId,
                 did = result.did,
@@ -486,9 +486,12 @@ internal fun DemoWalletConfig.toWalletProviderConnection(
     choice: WalletDemoProviderChoice?,
 ): id.walt.wallet2.mobile.WalletProviderConnection? {
     if (choice == null && walletProviderEnabled) {
+        check(walletProviderBaseUrl.isNotBlank() && walletProviderServicePath.isNotBlank()) {
+            "Complete the Wallet Provider origin and service path before receiving credentials."
+        }
         return id.walt.wallet2.mobile.WalletProviderConnection(id.walt.wallet2.mobile.WalletProviderConfig(
-            baseUrl = walletProviderBaseUrl.ifBlank { DemoPublicBackendDefaults.walletProviderBaseUrl },
-            servicePath = walletProviderServicePath.ifBlank { DemoPublicBackendDefaults.walletProviderServicePath },
+            baseUrl = walletProviderBaseUrl,
+            servicePath = walletProviderServicePath,
             bearerToken = walletProviderBearerToken,
         ))
     }

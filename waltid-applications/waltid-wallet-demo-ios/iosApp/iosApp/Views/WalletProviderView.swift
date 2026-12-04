@@ -184,8 +184,6 @@ private struct ProviderSessionField: View {
 struct WalletProviderSettings: View {
     let store: DemoProviderStore
     let onRepair: () -> Void
-    @State private var token = ""
-    @State private var message: String?
 
     var body: some View {
         Form {
@@ -199,28 +197,43 @@ struct WalletProviderSettings: View {
                     }
                 }
             } else if let provider = store.selected {
-                ProviderDescription(provider: provider)
-                ProviderSessionField(token: $token, help: "Enter a new token to replace the saved session, or remove the session to continue without one.")
-                WalletActions(
-                    primary: WalletAction(String(localized: "Save session"),
-                        enabled: !token.isEmpty && DemoWalletProvider.validSession(token),
-                        identifier: "wallet.provider.saveSession") { save(provider, token) },
-                    secondary: WalletAction(String(localized: "Remove session"),
-                        identifier: "wallet.provider.removeSession") { save(provider, "") })
-                    .listRowBackground(Color.clear)
-                if let message { Text(message) }
+                WalletProviderSessionSettings(provider: provider) { token in
+                    try store.updateSession(provider, token: token)
+                }
             } else {
                 Text("No Wallet Provider")
             }
         }
         .navigationTitle("Wallet Provider")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct WalletProviderSessionSettings: View {
+    let provider: DemoWalletProvider
+    let saveSession: (String) throws -> Void
+    @State private var token = ""
+    @State private var message: String?
+
+    var body: some View {
+        Group {
+            ProviderDescription(provider: provider)
+            ProviderSessionField(token: $token, help: "Enter a new token to replace the saved session, or remove the session to continue without one.")
+            WalletActions(
+                primary: WalletAction(String(localized: "Save session"),
+                    enabled: !token.isEmpty && DemoWalletProvider.validSession(token),
+                    identifier: "wallet.provider.saveSession") { save(token) },
+                secondary: WalletAction(String(localized: "Remove session"),
+                    identifier: "wallet.provider.removeSession") { save("") })
+                .listRowBackground(Color.clear)
+            if let message { Text(message) }
+        }
         .onChange(of: token) { value in if !value.isEmpty { message = nil } }
     }
 
-    private func save(_ provider: DemoWalletProvider, _ value: String) {
+    private func save(_ value: String) {
         do {
-            try store.updateSession(provider, token: value)
+            try saveSession(value)
             token = ""
             message = String(localized: "Session settings updated.")
         } catch {
