@@ -148,8 +148,14 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 "qualifications":[{"name":"First aid"},{"name":"Water safety"}]
             }""",
         ).jsonObject
-        val ids = issueScenario(wallet, scenario, buildJsonObject { put("credentialData", claims) })
+        val birthdate = "1990-01-01"
+        val ids = issueScenario(wallet, scenario, buildJsonObject {
+            put("credentialData", JsonObject(claims + ("birthdate" to JsonPrimitive(birthdate))))
+        })
         try {
+            val stored = wallet.credentials().single { it.id in ids }
+            assertEquals(birthdate, Json.parseToJsonElement(stored.credentialDataJson).jsonObject
+                .getValue("birthdate").jsonPrimitive.content)
             val paths = listOf(listOf("home_address", "city"), listOf("work_address", "city"), listOf("qualifications"))
             val query = buildJsonObject {
                 scenario.verifierCredentialQuery.forEach { (key, value) -> put(key, value) }
@@ -185,7 +191,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                     "Credential Manager details did not show Go back"
                 }.click()
                 assertTrue("Credential Manager did not return to the picker", fixture.device.wait(
-                    Until.hasObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text("Share info")), UI_ELEMENT_TIMEOUT,
+                    Until.hasObject(pickerDetails), UI_ELEMENT_TIMEOUT,
                 ))
 
                 val credential = fixture.share(request, candidateText = scenario.credentialConfigurationId)
@@ -195,6 +201,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 val received = info.getValue("presented_credentials").jsonObject.getValue(queryId)
                     .jsonArray.single().jsonObject.getValue("credentialData").jsonObject
                 claims.forEach { (key, value) -> assertEquals(value, received.getValue(key)) }
+                assertFalse("Verifier received the unrequested birthdate", "birthdate" in received)
             } finally {
                 request.abandon()
             }

@@ -9,8 +9,18 @@ import androidx.credentials.registry.digitalcredentials.sdjwt.SdJwtEntry
 import androidx.credentials.registry.provider.digitalcredentials.VerificationEntryDisplayProperties
 import androidx.credentials.registry.provider.digitalcredentials.VerificationFieldDisplayProperties
 import id.walt.cose.coseCompliantCbor
+import id.walt.credentials.examples.MdocsExamples
+import id.walt.credentials.formats.MdocsCredential
+import id.walt.mdoc.objects.document.IssuerSigned
+import id.walt.mdoc.objects.elements.IssuerSignedItem
+import id.walt.mdoc.parser.MdocParser
+import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.cbor.CborArray
+import kotlinx.serialization.cbor.CborByteString
+import kotlinx.serialization.cbor.CborInteger
 import kotlinx.serialization.decodeFromByteArray
+import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -304,6 +314,51 @@ class AndroidDigitalCredentialRegistryTest {
         assertEquals("1 stored field", summaries.getValue("structured_value"))
         assertEquals("Stored list", summaries.getValue("arbitrary_binary"))
         listOf("arbitrary_attachment", "raw_image", "null_value").forEach { assertNull(summaries.getValue(it)) }
+    }
+
+    @OptIn(ExperimentalSerializationApi::class, ExperimentalUnsignedTypes::class)
+    @Test
+    @Config(qualifiers = "en")
+    fun mdocRegistryEncodingsOmitByteStringDisplayValuesButCountRealArrays() {
+        val namespace = "org.iso.18013.5.1"
+        val example = MdocParser.parseToDocument(MdocsExamples.mdocsExampleBase64Url)
+        val issuerSigned = IssuerSigned.fromIssuerSignedItems(
+            mapOf(namespace to listOf(
+                IssuerSignedItem.create(0u, "portrait", CborByteString(byteArrayOf(1, 2))),
+                IssuerSignedItem.create(1u, "array_claim", CborArray(listOf(CborInteger(1L), CborInteger(2L)))),
+            )),
+            example.issuerSigned.issuerAuth,
+        )
+        // The registry decodes field types. Signature verification is outside this projection test.
+        val credential = MdocsCredential(
+            credentialData = Json.parseToJsonElement("""{"$namespace":{"portrait":[1,2],"array_claim":[1,2]}}""").jsonObject,
+            signed = coseCompliantCbor.encodeToByteArray(example.copy(issuerSigned = issuerSigned)).encodeToBase64Url(),
+            docType = example.docType,
+        )
+        val record = MobileWalletCredentialRegistryRecord(
+            registryEntryId = "opaque-id", credentialId = "private-id",
+            format = MobileWalletDigitalCredentialFormat.MDOC, type = credential.docType,
+            fields = credential.mdocRegistryFields(omitByteStrings = true),
+            displayName = "Example",
+        )
+
+        val openId = with(registry) { record.toAndroidEntry() } as MdocEntry
+        val openIdFields = openId.fields.associateBy { it.identifier }
+        val portrait = openIdFields.getValue("portrait")
+        val portraitDisplay = portrait.fieldDisplayPropertySet.filterIsInstance<VerificationFieldDisplayProperties>().single()
+        assertEquals("Portrait", portraitDisplay.displayName)
+        assertNull(portraitDisplay.displayValue)
+        assertNull(portrait.fieldValue)
+        val array = openIdFields.getValue("array_claim")
+        assertEquals("2 stored entries", array.fieldDisplayPropertySet.filterIsInstance<VerificationFieldDisplayProperties>().single().displayValue)
+        assertNull(array.fieldValue)
+
+        val annex = coseCompliantCbor.decodeFromByteArray<AndroidAnnexCCredentialDatabase>(
+            registry.encodeAnnexCCredentialDatabase(listOf(record)),
+        )
+        val annexFields = annex.credentials.single().mdoc.namespaces.getValue(namespace)
+        assertEquals(listOf("Portrait", "", ""), annexFields.getValue("portrait"))
+        assertEquals(listOf("Array claim", "2 stored entries", ""), annexFields.getValue("array_claim"))
     }
 
     @OptIn(ExperimentalSerializationApi::class)
