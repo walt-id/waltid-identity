@@ -35,6 +35,12 @@ class Issuer2DPoPReplayIssuanceTest {
     @Test
     fun issuerInitiatedSdJwt() = issue(Issuer2CredentialScenarios.identitySdJwt, withOffer = true)
 
+    @Test
+    fun walletInitiatedMdoc() = issue(Issuer2CredentialScenarios.isoMdl, withOffer = false)
+
+    @Test
+    fun issuerInitiatedMdoc() = issue(Issuer2CredentialScenarios.isoMdl, withOffer = true)
+
     private fun issue(scenario: Issuer2CredentialScenario, withOffer: Boolean) = testApplication {
         LocalOAuthIdentityProvider().use { idp ->
             installIssuer2WithConfigFiles(
@@ -95,7 +101,11 @@ class Issuer2DPoPReplayIssuanceTest {
             val issued = credential()
             assertEquals(HttpStatusCode.OK, issued.status, issued.bodyAsText())
             val names = mapOf("given_name" to "Jane", "family_name" to "Doe")
-            assertSdJwtVcCredentialPayload(issued.body(), "/${scenario.credentialConfigurationId}", setOf("birthdate"), names)
+            if (scenario == Issuer2CredentialScenarios.isoMdl) {
+                assertIsoMdlCredentialPayload(issued.body(), names)
+            } else {
+                assertSdJwtVcCredentialPayload(issued.body(), "/${scenario.credentialConfigurationId}", setOf("birthdate"), names)
+            }
             val duplicate = credential()
             assertEquals(HttpStatusCode.Unauthorized, duplicate.status)
             assertEquals("invalid_dpop_proof", duplicate.body<JsonObject>().getValue("error").jsonPrimitive.content)
