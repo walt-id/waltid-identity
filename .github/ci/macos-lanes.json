@@ -53,6 +53,7 @@
     "native": {
       "description": "WalletCore XCFramework, Swift package, and native Xcode demo",
       "patterns": [
+        ".github/scripts/mobile-ci/run_ios_demo.py",
         ".github/workflows/wallet-core-framework.yml",
         "*/Package.swift",
         ".github/scripts/mobile-ci/run-ios-wallet-sdk-tests.sh",
@@ -72,6 +73,7 @@
     "compose": {
       "description": "Compose iOS demo and its WalletCore/Swift integration",
       "patterns": [
+        ".github/scripts/mobile-ci/run_ios_demo.py",
         ".github/workflows/wallet-core-framework.yml",
         "waltid-applications/waltid-wallet-demo-compose/shared*/build.gradle.kts",
         "waltid-applications/waltid-wallet-demo-compose/shared*/src/common*/*",

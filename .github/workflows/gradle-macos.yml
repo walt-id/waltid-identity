@@ -354,6 +354,27 @@ jobs:
           collect-test-reports: 'false'
           test-result-artifact-name: wallet-core-${{ matrix.consumer }}-test-results
 
+      - name: Report XCTest startup retry
+        if: always()
+        id: startup-retry
+        shell: bash
+        run: |
+          if [[ -d "$RUNNER_TEMP/ios-startup/${{ matrix.consumer }}/First.xcresult" ]]; then
+            echo "retried=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::XCTest stalled loading Accessibility before UI tests started. See both attempts in the startup retry artifact."
+          fi
+
+      - name: Retain both XCTest attempts
+        if: always() && steps.startup-retry.outputs.retried == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: wallet-core-${{ matrix.consumer }}-startup-retry-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ios-startup/${{ matrix.consumer }}/First.xcresult
+            waltid-identity/waltid-applications/waltid-wallet-demo-*/iosApp/TestResults.xcresult
+          if-no-files-found: error
+          retention-days: 7
+
       # Reporting survives the consumer deadline and finishes before visual comparison.
       - name: Collect and publish WalletCore consumer test reports
         if: ${{ always() && ((matrix.consumer == 'native' && inputs.run-native) || (matrix.consumer == 'compose' && inputs.run-compose) || matrix.consumer == 'bridge') }}
