@@ -9,6 +9,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.Volatile
 
 /** One of the three ISO mdoc applications routed through a single host-card session. */
 internal enum class NfcHostApplication { ENGAGEMENT, RETRIEVAL, NFC_V2 }
@@ -16,9 +17,8 @@ internal enum class NfcHostApplication { ENGAGEMENT, RETRIEVAL, NFC_V2 }
 /**
  * Routes APDUs to the walt-owned common state machines.
  *
- * [process] suspends only when a final ENVELOPE needs the holder protocol engine to produce a
- * response. Android and iOS adapters therefore use one asynchronous response path without owning
- * protocol state.
+ * The platform adapters own response delivery. This router retains application selection and
+ * serializes APDU processing, including handover callbacks and exchanges with the holder engine.
  */
 public class NfcHostApduRouter internal constructor(
     private val engagement: NfcEngagementApduProcessor?,
@@ -31,9 +31,11 @@ public class NfcHostApduRouter internal constructor(
     internal val retrievalConnection: NfcApduProximityConnection = NfcApduProximityConnection()
     internal val nfcV2Connection: NfcApduProximityConnection = NfcApduProximityConnection()
 
+    @Volatile
     private var selectedApplication: NfcHostApplication? = null
     private val processMutex = Mutex()
     private val deactivationMutex = Mutex()
+    @Volatile
     private var deactivated = false
 
     init {
@@ -48,7 +50,12 @@ public class NfcHostApduRouter internal constructor(
      * Calls are serialized. A command received after deactivation is rejected with
      * `CONDITIONS_NOT_SATISFIED` and cannot revive the session.
      */
-    public suspend fun process(encodedCommand: ByteArray): ByteString = processMutex.withLock {
+    public suspend fun process(encodedCommand: ByteArray): ByteString = process(encodedCommand) {}
+
+    internal suspend fun process(
+        encodedCommand: ByteArray,
+        beforeHandover: suspend () -> Unit,
+    ): ByteString = processMutex.withLock {
         if (isDeactivated()) {
             return@withLock status(NfcStatusWord.CONDITIONS_NOT_SATISFIED)
         }
@@ -64,7 +71,8 @@ public class NfcHostApduRouter internal constructor(
         if (isDeactivated()) return@withLock status(NfcStatusWord.CONDITIONS_NOT_SATISFIED)
         val response = when (application) {
             NfcHostApplication.ENGAGEMENT -> ByteString(
-                requireNotNull(engagement) { "NFC engagement application is unavailable" }.process(encodedCommand)
+                requireNotNull(engagement) { "NFC engagement application is unavailable" }
+                    .process(encodedCommand, beforeHandover)
             )
             NfcHostApplication.RETRIEVAL -> when (
                 val result = requireNotNull(retrieval) { "NFC retrieval application is unavailable" }
@@ -94,6 +102,32 @@ public class NfcHostApduRouter internal constructor(
             onApplicationSelected(selection)
         }
         response
+    }
+
+    /**
+     * Whether losing the NFC field now can be survived: at most the engagement application has
+     * been selected, and the reader has not yet committed to a handover. Readers commonly select
+     * the application, drop the field for a few milliseconds and reconnect for the real exchange,
+     * so ending the session on that first field loss makes NFC engagement fail with them.
+     */
+    internal val resumableAfterFieldLoss: Boolean
+        get() = !deactivated && engagement != null && !engagement.handoverStarted &&
+            selectedApplication.let { it == null || it == NfcHostApplication.ENGAGEMENT }
+
+    /**
+     * Clears idle per-field state before the next framework command arrives. Returns false if
+     * processing is in flight or the session can no longer resume.
+     */
+    internal fun tryResetAfterFieldLoss(): Boolean {
+        if (!processMutex.tryLock()) return false
+        return try {
+            if (!resumableAfterFieldLoss) return false
+            selectedApplication = null
+            engagement?.deactivate()
+            true
+        } finally {
+            processMutex.unlock()
+        }
     }
 
     /** Invalidates all in-flight callbacks and requires fresh application selection. */
