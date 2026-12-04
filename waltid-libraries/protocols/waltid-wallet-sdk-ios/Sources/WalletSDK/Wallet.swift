@@ -183,11 +183,16 @@ public actor Wallet {
     ///   - sessionID: Opaque identifier returned by ``startIssuance(_:)``.
     ///   - credentials: On first acceptance, omission requests one instance per offered configuration.
     /// - Returns: Browser authorization data, including the callback binding and PKCE state.
-    /// - Throws: ``WalletError/retryableAuthorization(_:)`` after a retryable PAR response,
-    ///   a lost PAR connection, or an HTTP timeout when the session retained the accepted holders.
-    ///   Retry with the same session ID and omit credentials.
+    /// - Throws: The original setup error. If ``canResumeAuthorizationSetup(sessionID:)`` returns true,
+    ///   retry with just the session ID. Start a new session to change the selection.
     public func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]? = nil) async throws -> IssuanceAuthorization {
         try await bridge.beginAuthorizationIssuance(sessionID: sessionID, credentials: credentials)
+    }
+
+    /// Whether browser setup can reuse this session's accepted holders after a failure or reopening.
+    /// A retry can still fail or the session can expire.
+    public func canResumeAuthorizationSetup(sessionID: String) async throws -> Bool {
+        try await bridge.canResumeAuthorizationSetup(sessionID: sessionID)
     }
 
     /// Continues a reviewed pre-authorized issuance session.

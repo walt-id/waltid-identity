@@ -672,7 +672,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
 
     func testRetryableBrowserSetupKeepsTheAcceptedBatch() async throws {
         let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode,
-            authorizationFailure: .retryableAuthorization("Try again"), batchSize: 2)
+            authorizationFailure: .network("Unavailable"), retainedHolders: true, batchSize: 2)
         let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         model.unlockForTests()
         try await waitUntil { model.isReady }
@@ -1256,6 +1256,7 @@ private actor TransactionCodeWalletClient: WalletClient {
     private let issuanceStartDelayNanoseconds: UInt64
     private let transactionCode: IssuanceTransactionCode?
     private var authorizationFailure: WalletError?
+    private let retainedHolders: Bool
     private var firstAcceptanceFailure: IssuanceFailure?
     private let batchSize: Int?
     private let failWithProgress: Bool
@@ -1279,6 +1280,7 @@ private actor TransactionCodeWalletClient: WalletClient {
         ),
         issuanceGrant: IssuanceGrant = .preAuthorizedCode,
         authorizationFailure: WalletError? = nil,
+        retainedHolders: Bool = false,
         firstAcceptanceFailure: IssuanceFailure? = nil,
         batchSize: Int? = nil,
         failWithProgress: Bool = false,
@@ -1291,6 +1293,7 @@ private actor TransactionCodeWalletClient: WalletClient {
         self.issuanceStartDelayNanoseconds = issuanceStartDelayNanoseconds
         self.transactionCode = transactionCode
         self.authorizationFailure = authorizationFailure
+        self.retainedHolders = retainedHolders
         self.firstAcceptanceFailure = firstAcceptanceFailure
         self.issuanceGrant = issuanceGrant
         self.batchSize = batchSize
@@ -1389,6 +1392,8 @@ private actor TransactionCodeWalletClient: WalletClient {
             )
         )
     }
+
+    func canResumeAuthorizationSetup(sessionID: String) async throws -> Bool { retainedHolders }
 
     func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization {
         receivedIssuanceSelections.append(credentials)

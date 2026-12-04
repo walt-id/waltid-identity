@@ -1430,18 +1430,24 @@ class WalletViewModel: ObservableObject {
                 }
             } catch is CancellationError {
                 return
-            } catch WalletError.retryableAuthorization(let message) {
-                guard isCurrent(request) else { return }
-                holdersAccepted = true
-                setError(WalletStatusText.failure(WalletStatusText.receiveFailed, message), tab: .receive)
             } catch {
-                if isCurrent(request) {
-                    if session.offer.grant == .authorizationCode && !awaitingSigning {
+                guard isCurrent(request) else { return }
+                if session.offer.grant == .authorizationCode && !awaitingSigning {
+                    let retained = try? await walletClient.canResumeAuthorizationSetup(sessionID: session.id)
+                    guard !Task.isCancelled, isCurrent(request), issuanceSession?.id == session.id else { return }
+                    switch retained {
+                    case true?:
+                        holdersAccepted = true
+                    case false?:
                         cancelIssuanceIfPresent()
                         offerPreview = nil
+                    case nil:
+                        // Leave an unreadable session intact.
+                        issuanceSession = nil
+                        offerPreview = nil
                     }
-                    setError(WalletStatusText.failure(WalletStatusText.receiveFailed, error), tab: .receive)
                 }
+                setError(WalletStatusText.failure(WalletStatusText.receiveFailed, error), tab: .receive)
             }
         }
     }

@@ -15,7 +15,6 @@ import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import id.walt.wallet2.stores.inmemory.InMemoryDidStore
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.*
-import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.json
@@ -100,16 +99,18 @@ class MobileWalletIssuanceOwnershipTest {
         val fixture = fixture(InMemoryIssuanceSessionStore())
         val session = fixture.wallet.startIssuance(request(authorization = true))
         val batch = listOf(selection(2))
-        assertFailsWith<RetryableAuthorizationException> { fixture.wallet.beginAuthorizationIssuance(session.id, batch) }
+        assertFalse(fixture.wallet.canResumeAuthorizationSetup(session.id))
+        val error = assertFailsWith<IllegalStateException> { fixture.wallet.beginAuthorizationIssuance(session.id, batch) }
+        assertEquals("Browser setup interrupted", error.message)
+        assertTrue(fixture.wallet.canResumeAuthorizationSetup(session.id))
         val originalKeys = (1..2).map { assertNotNull(fixture.keys.getCrypto2Key("generated-$it")) }
         fixture.wallet.close()
         val reopened = fixture.reopen()
+        assertTrue(reopened.canResumeAuthorizationSetup(session.id))
         assertFailsWith<IllegalArgumentException> { reopened.beginAuthorizationIssuance(session.id, batch) }
-        repeat(2) {
-            assertFailsWith<RetryableAuthorizationException> { reopened.beginAuthorizationIssuance(session.id) }
-        }
         val authorization = reopened.beginAuthorizationIssuance(session.id)
         assertTrue(authorization.pushedAuthorizationRequestUsed)
+        assertFalse(reopened.canResumeAuthorizationSetup(session.id))
         val callback = URLBuilder(authorization.redirectUri).apply {
             parameters.append("code", "test-code")
             parameters.append("state", authorization.state)
@@ -131,6 +132,7 @@ class MobileWalletIssuanceOwnershipTest {
         fixture.wallet = fixture.reopen()
         fixture.wallet.continuePreAuthorizedIssuance(session.id, "456")
         assertEquals(2, fixture.tokenCalls)
+        assertFalse(fixture.wallet.canResumeAuthorizationSetup(session.id))
         assertEquals(List<KeyUseAuthorizationPolicy>(2) { KeyUseAuthorizationPolicy.BiometricCurrentSet }, fixture.generatedPolicies)
         assertEquals(3, fixture.keys.listKeys().toList().size)
         assertTrue(fixture.dids.listDids().toList().isEmpty())
@@ -188,8 +190,8 @@ class MobileWalletIssuanceOwnershipTest {
             val fixture = fixture(records = records)
             val session = fixture.wallet.startIssuance(request(authorization))
             if (authorization) {
-                val failure = assertFails { fixture.wallet.beginAuthorizationIssuance(session.id, listOf(selection(2))) }
-                assertFalse(failure is RetryableAuthorizationException)
+                assertFails { fixture.wallet.beginAuthorizationIssuance(session.id, listOf(selection(2))) }
+                assertFalse(fixture.wallet.canResumeAuthorizationSetup(session.id))
             } else {
                 assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance(session.id, "123", listOf(selection(2))))
             }
@@ -235,9 +237,7 @@ class MobileWalletIssuanceOwnershipTest {
                     "/.well-known/openid-credential-issuer" -> """{"credential_issuer":"https://issuer.example","credential_endpoint":"https://issuer.example/credential","deferred_credential_endpoint":"https://issuer.example/deferred","batch_credential_issuance":{"batch_size":2},"credential_configurations_supported":{"identity":$configuration,"other":$configuration}}""" to HttpStatusCode.OK
                     "/.well-known/oauth-authorization-server" -> """{"issuer":"https://issuer.example","token_endpoint":"https://issuer.example/token","authorization_endpoint":"https://issuer.example/authorize","pushed_authorization_request_endpoint":"https://issuer.example/par","response_types_supported":["code"],"authorization_details_types_supported":["openid_credential"]}""" to HttpStatusCode.OK
                     "/par" -> when (++parCalls) {
-                        1 -> "{}" to HttpStatusCode.ServiceUnavailable
-                        2 -> throw HttpRequestTimeoutException(request.url.toString(), 1000)
-                        3 -> throw parConnectionLossForTest()
+                        1 -> error("Browser setup interrupted")
                         else -> """{"request_uri":"urn:example:par:retry","expires_in":60}""" to HttpStatusCode.Created
                     }
                     "/token" -> {
@@ -273,5 +273,3 @@ class MobileWalletIssuanceOwnershipTest {
         return fixture
     }
 }
-
-internal expect fun parConnectionLossForTest(): Exception

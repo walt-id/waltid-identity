@@ -233,6 +233,10 @@ public class WalletSdkBridge private constructor(
     ): WalletBridgeResult<WalletIssuanceBatchSession> =
         walletBridgeCall { operations.startIssuance(request) }
 
+    /** Whether this session retained its holders for another browser setup attempt. */
+    public suspend fun canResumeAuthorizationSetup(sessionId: String): WalletBridgeResult<Boolean> =
+        walletBridgeCall { operations.canResumeAuthorizationSetup(sessionId) }
+
     /** Starts the authorization-code browser request for an accepted issuance session. */
     public suspend fun beginAuthorizationIssuance(
         sessionId: String,
@@ -515,6 +519,7 @@ internal interface WalletSdkBridgeOperations {
 
     suspend fun startIssuance(request: MobileWalletIssuanceRequest): WalletIssuanceBatchSession
 
+    suspend fun canResumeAuthorizationSetup(sessionId: String): Boolean
     suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<MobileWalletCredentialSelection>?): WalletIssuanceAuthorization
 
     suspend fun continuePreAuthorizedIssuance(
@@ -662,6 +667,9 @@ internal class MobileWalletSdkBridgeOperations(
 
     override suspend fun startIssuance(request: MobileWalletIssuanceRequest): WalletIssuanceBatchSession =
         wallet.startIssuance(request)
+
+    override suspend fun canResumeAuthorizationSetup(sessionId: String): Boolean =
+        wallet.canResumeAuthorizationSetup(sessionId)
 
     override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<MobileWalletCredentialSelection>?): WalletIssuanceAuthorization =
         wallet.beginAuthorizationIssuance(sessionId, credentials)

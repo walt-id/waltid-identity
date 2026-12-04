@@ -133,6 +133,11 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
         return try value.toSwiftIssuanceSession()
     }
 
+    func canResumeAuthorizationSetup(sessionID: String) async throws -> Bool {
+        let result = try await bridge.canResumeAuthorizationSetup(sessionId: sessionID)
+        return try Self.boolValue(result, operation: "check authorization setup")
+    }
+
     func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization {
         let result = try await bridge.beginAuthorizationIssuance(sessionId: sessionID, credentials: try credentials?.map { try $0.toKMPSelection() })
         let value = try Self.successValue(
@@ -332,14 +337,18 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
 
     func deleteCredential(id: String) async throws -> Bool {
         let result = try await bridge.deleteCredential(credentialId: id)
-        let value = try Self.successAnyValue(result, operation: "delete credential")
+        return try Self.boolValue(result, operation: "delete credential")
+    }
+
+    private static func boolValue(_ result: any WalletBridgeResult, operation: String) throws -> Bool {
+        let value = try successAnyValue(result, operation: operation)
         if let flag = value as? KotlinBoolean {
             return flag.boolValue
         }
         if let flag = value as? Bool {
             return flag
         }
-        throw WalletError.internalFailure("Unexpected delete credential result type: \(type(of: value))")
+        throw WalletError.internalFailure("Unexpected \(operation) result type: \(type(of: value))")
     }
 
     func deleteLocalData() async throws {
@@ -2426,8 +2435,6 @@ private extension WalletBridgeError {
             return .invalidInput(message)
         case .network:
             return .network(message)
-        case .retryableAuthorization:
-            return .retryableAuthorization(message)
         case .issuer:
             return .issuer(message)
         case .verifier:

@@ -26,8 +26,6 @@ data class WalletDemoIssuanceSession(
     val preview: WalletDemoOfferPreview,
 )
 
-class RetryableBrowserSetup(cause: Exception) : Exception(cause.message, cause)
-
 data class WalletDemoIssuanceAuthorization(
     val url: String,
 )
