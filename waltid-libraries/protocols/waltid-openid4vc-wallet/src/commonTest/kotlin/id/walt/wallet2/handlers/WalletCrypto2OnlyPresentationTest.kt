@@ -24,7 +24,7 @@ import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
-import id.walt.wallet2.data.OptInHolderDidStore
+import id.walt.wallet2.data.HolderDidPolicy
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletDidEntry
@@ -42,6 +42,7 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -52,7 +53,7 @@ class WalletCrypto2OnlyPresentationTest {
     private val credentials = InMemoryCredentialStore()
     private val dids = InMemoryDidStore()
     private val wallet = Wallet("wallet", keyStores = listOf(keys), credentialStores = listOf(credentials),
-        defaultKeyId = "active", didStore = OptInHolderDidStore(dids))
+        defaultKeyId = "active", didStore = dids, holderDidPolicy = HolderDidPolicy.OptIn())
     private val url = Url("openid4vp://request")
     private val callback = "https://verifier.example/callback"
     private val registry = TransactionDataTypeRegistry(emptySet())
@@ -122,7 +123,7 @@ class WalletCrypto2OnlyPresentationTest {
     @Test fun optedInWalletSignsEachPresentationWithItsOwnDidAndTheIdTokenWithTheActiveKey() = runTest {
         val active = add("active", "jwk")
         val extra = add("extra", "key")
-        val automatic = wallet.copy(didStore = OptInHolderDidStore(dids) { active.second })
+        val automatic = wallet.copy(holderDidPolicy = HolderDidPolicy.OptIn { active.second })
         val result = build(automatic, listOf("active", "extra"), null, listOf("did:jwk"))
         assertEquals(active.second, claims(assertNotNull(result.idToken), active.first)["sub"]?.jsonPrimitive?.content)
         val tokens = Json.parseToJsonElement(result.vpToken).jsonObject.getValue("pid").jsonArray
@@ -136,6 +137,12 @@ class WalletCrypto2OnlyPresentationTest {
             assertEquals(did, vp["iss"]?.jsonPrimitive?.content)
             assertEquals(request.clientId, vp["aud"]?.jsonPrimitive?.content)
         }
+
+        val keyOnly = wallet.copy(holderDidPolicy = HolderDidPolicy.OptIn { null })
+        val presentation = build(keyOnly, listOf("extra"), null, listOf("urn:ietf:params:oauth:jwk-thumbprint"))
+        val token = Json.parseToJsonElement(presentation.vpToken).jsonObject.getValue("pid").jsonArray.single()
+        assertEquals(extra.second, claims(token.jsonPrimitive.content, extra.first)["iss"]?.jsonPrimitive?.content)
+
         dids.removeDid(extra.second)
         assertFailsWith<IllegalArgumentException> { build(automatic, listOf("extra"), null, listOf("did:jwk")) }
     }
@@ -143,10 +150,12 @@ class WalletCrypto2OnlyPresentationTest {
     @Test fun explicitDidAndThumbprintPreferenceAreIndependentOfTheServerDefault() = runTest {
         val (key, did) = add("active", "key", bound = false)
         val syntax = listOf("did:key", "urn:ietf:params:oauth:jwk-thumbprint")
-        assertFailsWith<IllegalArgumentException> { build(wallet, listOf("active"), null, syntax) }
-        val mobile = build(wallet, listOf("active"), did, syntax)
+        val configured = wallet.copy(defaultDidId = did, staticDid = did)
+        assertNull(configured.defaultDid())
+        assertFailsWith<IllegalArgumentException> { build(configured, listOf("active"), null, syntax) }
+        val mobile = build(configured, listOf("active"), did, syntax)
         assertNotNull(claims(assertNotNull(mobile.idToken), key)["sub_jwk"])
-        val server = build(wallet.copy(didStore = dids), listOf("active"), null, syntax)
+        val server = build(wallet.copy(holderDidPolicy = HolderDidPolicy.WalletDefault), listOf("active"), null, syntax)
         assertEquals(did, claims(assertNotNull(server.idToken), key)["sub"]?.jsonPrimitive?.content)
 
         // A matching subject alone cannot authorize the wrong signing key.

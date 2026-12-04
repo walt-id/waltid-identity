@@ -41,6 +41,7 @@ import id.walt.wallet2.status.WalletCredentialRead
  * Both OSS (in-memory) and Enterprise (MongoDB resource tree) implement the
  * same interfaces; wallet logic in this library works against them only.
  */
+@OptIn(ExperimentalVersionOverloading::class)
 data class Wallet(
     val id: String,
 
@@ -83,10 +84,13 @@ data class Wallet(
     val defaultKeyId: String? = null,
 
     /**
-     * Preferred default DID. When non-null, [defaultDid] returns this DID
-     * instead of the first DID in the store.
+     * Preferred DID under [HolderDidPolicy.WalletDefault].
      */
     val defaultDidId: String? = null,
+
+    /** Controls holder selection for issuance and presentation, independently of DID storage. */
+    @IntroducedAt("2") // Second constructor signature. Keep the published constructor and copy overloads.
+    val holderDidPolicy: HolderDidPolicy = HolderDidPolicy.WalletDefault,
 ) {
     private val credentialStatusMutex = Mutex()
     private var statusService: WalletCredentialStatusService? = null
@@ -305,14 +309,14 @@ data class Wallet(
     }
 
     /**
-     * Returns the default DID.
-     * If [defaultDidId] is set, that DID is returned.
-     * Falls back to the first DID in the store, then to [staticDid].
+     * Returns the DID eligible for automatic selection under [holderDidPolicy].
+     * An opt-in wallet must never fall back to the first stored DID.
      */
     suspend fun defaultDid(): String? =
-        defaultDidId
-            ?: didStore?.getDefaultDid()
-            ?: staticDid
+        when (val policy = holderDidPolicy) {
+            HolderDidPolicy.WalletDefault -> defaultDidId ?: didStore?.getDefaultDid() ?: staticDid
+            is HolderDidPolicy.OptIn -> policy.activeDid?.invoke()
+        }
 }
 
 internal suspend fun Wallet.resolveKeyMaterial(

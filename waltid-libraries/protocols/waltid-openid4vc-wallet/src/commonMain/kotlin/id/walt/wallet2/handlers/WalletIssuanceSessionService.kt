@@ -483,7 +483,7 @@ class WalletIssuanceSessionService(
 
     private val httpClient = httpClient ?: WebDataFetcher(WebDataFetcherId.WALLET2_ISSUANCE_HANDLER).httpClient
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
-    private val optInHolderDids = wallet.holderDidPolicy != null
+    private val optInHolderDids = wallet.holderDidPolicy is HolderDidPolicy.OptIn
     private val mutex = runtime.mutex
     private val sessions = runtime.sessions
     private val deferred = runtime.deferred

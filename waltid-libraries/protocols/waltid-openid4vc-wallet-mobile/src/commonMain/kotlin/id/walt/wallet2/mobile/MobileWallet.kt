@@ -30,7 +30,7 @@ import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.mobile.identity.SigningIdentityKeyPolicy
 import id.walt.wallet2.mobile.identity.SigningIdentityState
-import id.walt.wallet2.data.OptInHolderDidStore
+import id.walt.wallet2.data.HolderDidPolicy
 import id.walt.wallet2.data.WalletDidStore
 import id.walt.wallet2.persistence.keys.MobileWalletKeyStore
 import id.walt.wallet2.handlers.WalletIssuanceSessionStore
@@ -335,7 +335,8 @@ public class MobileWallet internal constructor(
     private val wallet = Wallet(
         id = walletId,
         keyStores = listOf(keyStore),
-        didStore = OptInHolderDidStore(didStore, automaticHolderDid),
+        didStore = didStore,
+        holderDidPolicy = HolderDidPolicy.OptIn(automaticHolderDid),
         credentialStores = listOf(credentialStore),
     ).attachIssuanceSessionState(issuanceSessionState).also { created ->
         if (managedCredentialStatus) created.configureCredentialStatusService {
