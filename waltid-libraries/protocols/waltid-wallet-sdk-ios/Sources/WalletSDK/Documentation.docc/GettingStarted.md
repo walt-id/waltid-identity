@@ -74,9 +74,11 @@ that has no matching holder DID. To create a `did:jwk` for a new identity and al
 selection, pass `signingIdentity: .init(enableHolderDid: true)` to `WalletConfiguration`.
 Opening or restoring preserves the original optional DID. Use `keyID` as the stable key reference.
 
-An offer awaiting acceptance uses the current setting. For older pending offers, select the DID
-again if needed. To correct a rejected transaction code on a retryable offer, reuse the session
-and omit `credentials`. The wallet keeps the accepted binding even after a restart.
+For a database created before holder DIDs became optional, use a fresh wallet ID. Keep the
+original wallet if you still need its credentials. There is no database migration for this change.
+
+Pending offers use the setting at acceptance. To retry a rejected transaction code, reuse the
+session and omit `credentials`. The accepted binding survives a restart.
 
 For W3C credentials with different holder DIDs, enable automatic selection and omit the single
 DID override. The wallet checks each registered subject DID against the credential’s bound key.

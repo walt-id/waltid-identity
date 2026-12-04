@@ -41,7 +41,7 @@ import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier.openid.transactiondata.DecodedTransactionData
 import id.walt.verifier.openid.transactiondata.decodeList
 import id.walt.verifier.openid.transactiondata.validateRequestTransactionData
-import id.walt.wallet2.data.OptInHolderDidStore
+import id.walt.wallet2.data.holderDidPolicy
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.HolderKeyBindingException
@@ -1374,7 +1374,7 @@ object WalletPresentationHandler {
         request: AuthorizationRequest, keyId: String?, did: String?,
         matches: Map<String, List<DcqlMatcher.DcqlMatchResult>>,
     ) {
-        if (didStore !is OptInHolderDidStore) return
+        if (holderDidPolicy == null) return
         if (request.responseType != OpenID4VPResponseType.VP_TOKEN_ID_TOKEN && matches.values.none { group ->
                 group.any { needsHolderDid(it.credential.format) }
             }) return
@@ -1393,7 +1393,7 @@ object WalletPresentationHandler {
         scaAuthorizer: WalletScaPresentationAuthorizer? = null,
         isolated: Map<String, StoredCredential> = emptyMap(),
     ): PresentationKeys {
-        val optIn = didStore as? OptInHolderDidStore
+        val optIn = holderDidPolicy
         val resolver = CredentialPresentationKeyResolver { id, credential ->
             val stored = isolated[id] ?: findCredential(id)
             val bound = stored?.holderKeyBinding != null
