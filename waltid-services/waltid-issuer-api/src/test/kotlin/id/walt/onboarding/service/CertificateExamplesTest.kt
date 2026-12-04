@@ -6,6 +6,10 @@ import id.walt.issuer.issuance.openapi.issuerapi.MdocDocs
 import id.walt.issuer.services.onboarding.OnboardingService
 import id.walt.issuer.web.controllers.onboarding.openapi.DocumentSignerDocs
 import id.walt.issuer.web.controllers.onboarding.openapi.IACADocs
+import id.walt.x509.CertificateDer
+import id.walt.x509.iso.documentsigner.parser.DocumentSignerCertificateParser
+import id.walt.x509.iso.documentsigner.validate.DocumentSignerValidator
+import id.walt.x509.iso.iaca.parser.IACACertificateParser
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonObject
 import java.security.cert.CertificateFactory
@@ -37,6 +41,19 @@ class CertificateExamplesTest {
 
         val issued = OnboardingService.onboardDocumentSigner(DocumentSignerDocs.localRequest)
         certificate(issued.certificatePEM).verify(ca.publicKey)
+    }
+
+    @Test
+    fun allFieldsExampleIssuesAValidGreekDocumentSigner() = runTest {
+        val request = DocumentSignerDocs.allFieldsRequest
+        val issued = OnboardingService.onboardDocumentSigner(request)
+        val signer = DocumentSignerCertificateParser().parse(CertificateDer(certificate(issued.certificatePEM).encoded))
+        val issuer = IACACertificateParser().parse(CertificateDer(certificate(request.iacaSigner.iacaPem).encoded))
+
+        assertEquals("GR", signer.principalName.country)
+        assertEquals("Αττική", signer.principalName.stateOrProvinceName)
+        DocumentSignerValidator().validate(signer, issuer)
+        assertEquals(issuer.issuerAlternativeName, signer.issuerAlternativeName)
     }
 
     @Test

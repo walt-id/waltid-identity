@@ -13,6 +13,12 @@ x509 {
         subject = "C=US,CN=Example IACA"
         issuerAlternativeNameUri = "https://iaca.example.com"
     }
+    iaca("onboarding-greek-iaca") {
+        subject = "C=GR,CN=Η καλυτερότερη αρχή πιστοποίησης στον κόσμο,ST=Αττική,O=Υπουργείο Μεταφορών"
+        issuerAlternativeNameUri = "https://iaca.gov.gr"
+        issuerAlternativeNameEmail = "iaca@gov.gr"
+        crlDistributionPointUri = "https://crl.gov.gr/iaca.crl"
+    }
     documentSigner("onboarding-signer") {
         issuer = "onboarding-iaca"
         subject = "C=US,CN=Example DS"

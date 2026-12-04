@@ -1,6 +1,5 @@
 package id.walt.issuer.web.controllers.onboarding.openapi
 
-import id.walt.certificate.x509.extension.IssuerAlternativeNameExtension.Companion.extensionIssuerAltName
 import id.walt.issuer.ExampleCertificate
 import id.walt.issuer.services.onboarding.models.*
 import io.github.smiley4.ktoropenapi.config.RequestConfig
@@ -18,11 +17,13 @@ object IACADocs {
             notBefore = issuer.data.validity.notBefore,
             notAfter = issuer.data.validity.notAfter,
             issuerAlternativeNameConf = IssuerAlternativeNameConfiguration(
-                uri = requireNotNull(issuer.data.extensionIssuerAltName).alternativeNames.single().value,
+                uri = issuer.issuerUri,
             ),
         ),
         certificateValidationResult = emptyList(),
     )
+
+    internal val greekIssuer = ExampleCertificate("onboarding-greek-iaca")
 
     fun requestConfig(): RequestConfig.() -> Unit = {
         body<IACAOnboardingRequest> {
@@ -74,24 +75,20 @@ object IACADocs {
             example(
                 name = "All data fields & local secp256r1 JWK signing key"
             ) {
-                value = Json.decodeFromString<IACAOnboardingRequest>(
-                    """
-                    {
-                        "certificateData": {
-                            "country": "GR",
-                            "commonName": "Η καλυτερότερη αρχή πιστοποίησης στον κόσμο",
-                            "issuerAlternativeNameConf": {
-                                "uri": "https://iaca.gov.gr",
-                                "email": "iaca@gov.gr"
-                            },
-                            "stateOrProvinceName": "Αττική",
-                            "organizationName": "Υπουργείο Μεταφορών",
-                            "notBefore": "${issuer.data.validity.notBefore}",
-                            "notAfter": "${issuer.data.validity.notAfter}",
-                            "crlDistributionPointUri": "https://crl.gov.gr/iaca.crl"
-                        }
-                    }
-                """.trimIndent()
+                value = IACAOnboardingRequest(
+                    certificateData = IACACertificateRequestData(
+                        country = greekIssuer.country,
+                        commonName = greekIssuer.commonName,
+                        issuerAlternativeNameConf = IssuerAlternativeNameConfiguration(
+                            uri = greekIssuer.issuerUri,
+                            email = greekIssuer.issuerEmail,
+                        ),
+                        stateOrProvinceName = greekIssuer.stateOrProvinceName,
+                        organizationName = greekIssuer.organizationName,
+                        notBefore = greekIssuer.data.validity.notBefore,
+                        notAfter = greekIssuer.data.validity.notAfter,
+                        crlDistributionPointUri = greekIssuer.crlUri,
+                    ),
                 )
             }
 

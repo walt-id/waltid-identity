@@ -2,6 +2,9 @@ package id.walt.issuer
 
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.dn.DistinguishedName
+import id.walt.certificate.x509.extension.CrlDistributionPointsExtension.Companion.extensionCrlDistributionPoints
+import id.walt.certificate.x509.extension.IssuerAlternativeNameExtension.Companion.extensionIssuerAltName
+import id.walt.certificate.x509.model.GeneralName.NameType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -16,6 +19,16 @@ internal class ExampleCertificate(private val name: String) {
     private val subject by lazy { DistinguishedName.ofString(data.subjectDn).rdnList.flatten() }
     val country get() = subject.single { it.type.name == "c" }.value
     val commonName get() = subject.single { it.type.name == "cn" }.value
+
+    val stateOrProvinceName get() = subject.singleOrNull { it.type.name == "st" }?.value
+    val organizationName get() = subject.singleOrNull { it.type.name == "o" }?.value
+
+    private val issuerNames get() = data.extensionIssuerAltName?.alternativeNames.orEmpty()
+    val issuerUri get() = issuerNames.single { it.type == NameType.uniformResourceIdentifier }.value
+    val issuerEmail get() = issuerNames.singleOrNull { it.type == NameType.rfc822Name }?.value
+    val crlUri get() = requireNotNull(
+        data.extensionCrlDistributionPoints?.distributionPoints?.single()?.distributionPointFullName
+    ).single().value
 
     val key by lazy {
         buildJsonObject {

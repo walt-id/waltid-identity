@@ -1,11 +1,11 @@
 package id.walt.issuer.web.controllers.onboarding.openapi
 
-import id.walt.certificate.x509.extension.CrlDistributionPointsExtension.Companion.extensionCrlDistributionPoints
 import id.walt.issuer.ExampleCertificate
 import id.walt.issuer.services.onboarding.models.*
 import io.github.smiley4.ktoropenapi.config.RequestConfig
 import io.github.smiley4.ktoropenapi.config.ResponsesConfig
 import kotlinx.serialization.json.Json
+import kotlin.time.Duration.Companion.days
 
 object DocumentSignerDocs {
     val iaCaKeyJwk = IACADocs.response.iacaKey.toString()
@@ -22,9 +22,7 @@ object DocumentSignerDocs {
             commonName = signer.commonName,
             notBefore = signer.data.validity.notBefore,
             notAfter = signer.data.validity.notAfter,
-            crlDistributionPointUri = requireNotNull(
-                signer.data.extensionCrlDistributionPoints?.distributionPoints?.single()?.distributionPointFullName
-            ).single().value,
+            crlDistributionPointUri = signer.crlUri,
         ),
         certificateValidationResult = emptyList(),
     )
@@ -36,6 +34,23 @@ object DocumentSignerDocs {
             commonName = signer.commonName,
             crlDistributionPointUri = response.certificateData.crlDistributionPointUri,
             issuerUri = issuerUri,
+        ),
+    )
+
+    private val greekIssuer = IACADocs.greekIssuer
+    internal val allFieldsRequest = DocumentSignerOnboardingRequest(
+        iacaSigner = IACASignerData(greekIssuer.key, greekIssuer.pem),
+        certificateData = DocumentSignerCertificateRequestData(
+            country = greekIssuer.country,
+            commonName = "Το καλυτερότερο παράρτημα του Υπουργείου Μεταφορών",
+            crlDistributionPointUri = "https://crl.gov.gr/ds.crl",
+            stateOrProvinceName = greekIssuer.stateOrProvinceName,
+            organizationName = greekIssuer.organizationName,
+            localityName = "Χολαργός",
+            notBefore = greekIssuer.data.validity.notBefore,
+            notAfter = greekIssuer.data.validity.notBefore + 365.days,
+            issuerUri = greekIssuer.issuerUri,
+            issuerEmailAddress = greekIssuer.issuerEmail,
         ),
     )
 
@@ -76,24 +91,7 @@ object DocumentSignerDocs {
             example(
                 name = "All data fields & local secp256r1 JWK signing key"
             ) {
-                value = Json.decodeFromString<DocumentSignerOnboardingRequest>(
-                    """
-                    {
-                        "iacaSigner": $issuer,
-                        "certificateData": {
-                            "country": "GR",
-                            "commonName": "Το καλυτερότερο παράρτημα του Υπουργείου Μεταφορών",
-                            "crlDistributionPointUri": "https://crl.gov.gr/ds.crl",
-                            "stateOrProvinceName": "Αττική",
-                            "organizationName": "Υπουργείο Μεταφορών",
-                            "localityName": "Χολαργός",
-                            "notBefore": "${signer.data.validity.notBefore}",
-                            "notAfter": "${signer.data.validity.notAfter}",
-                            "issuerUri": "$issuerUri"
-                        }
-                    }
-                """.trimIndent()
-                )
+                value = allFieldsRequest
             }
 
             example(
