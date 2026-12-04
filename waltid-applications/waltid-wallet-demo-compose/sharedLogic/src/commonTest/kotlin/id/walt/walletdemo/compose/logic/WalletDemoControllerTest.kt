@@ -35,6 +35,77 @@ private val presentationPreviewHandle = WalletDemoPresentationPreviewHandle("pre
 @OptIn(ExperimentalCoroutinesApi::class)
 class WalletDemoControllerTest {
     @Test
+    fun existingWalletKeyRepairRetainsProvider() = runTest {
+        val preset = WalletDemoProviderDescriptor("Demo", "https://provider.example", "org.demo.provider")
+        var stored: String? = null
+        var secure: String? = null
+        val prefs = WalletDemoProviderPreferences(preset, { stored }, { stored = it }, { secure }, { secure = it })
+        val confirmed = WalletDemoProviderChoice.Preset(preset.id)
+        prefs.stage(confirmed, "dummy")
+        prefs.finishSetup()
+        val pin = InMemoryDemoPinStore().apply { setPin("1234") }
+        fun option(s: String) = WalletDemoKeyChoice(s, s, "")
+        val restore = WalletDemoKeySetupOption("restore", option("backup"), option("native"), option("none"), restoring = true)
+        val base = FakeDemoWallet().apply {
+            identitySetupValue = WalletDemoIdentitySetup.Choose(listOf(restore), existingKeyUnavailable = true)
+        }
+        val wallet = object : DemoWallet by base {
+            var firstAttempt = true
+            override suspend fun chooseIdentity(choiceId: String) {
+                if (firstAttempt) {
+                    firstAttempt = false
+                    throw WalletDemoKeyOperationException("Restore cancelled")
+                }
+                base.identitySetupValue = null
+            }
+        }
+        val controller = WalletDemoController(wallet, pin, walletProviderPreferences = prefs,
+            scope = backgroundScope, dispatcher = StandardTestDispatcher(testScheduler), initialForeground = false)
+        controller.updatePin("1234")
+        runCurrent()
+        assertIs<WalletSessionState.IdentitySetup>(controller.state.value.session)
+        assertNull(controller.state.value.walletProviderSetup)
+        kotlin.test.assertFalse(controller.editWalletProvider(WalletDemoProviderChoice.None))
+        controller.chooseIdentity("restore")
+        runCurrent()
+        assertIs<WalletSessionState.IdentitySetup>(controller.state.value.session)
+        assertEquals(confirmed, prefs.load())
+        assertEquals("dummy", prefs.session(preset))
+        controller.chooseIdentity("restore")
+        runCurrent()
+        assertIs<WalletSessionState.Ready>(controller.state.value.session)
+        assertEquals(confirmed, prefs.load())
+        assertEquals("dummy", prefs.session(preset))
+    }
+
+    @Test
+    fun cancellingPendingSetupDiscardsOnlyTheStagedSession() = runTest {
+        val preset = WalletDemoProviderDescriptor("Demo", "https://provider.example", "org.demo.provider")
+        var stored: String? = null
+        var secure: String? = null
+        val preferences = WalletDemoProviderPreferences(preset, { stored }, { stored = it }, { secure }, { secure = it })
+        val choice = WalletDemoProviderChoice.Preset(preset.id)
+        preferences.stage(choice, "temporary")
+        val pin = InMemoryDemoPinStore().apply { setPin("1234") }
+        val base = FakeDemoWallet().apply { identitySetupValue = WalletDemoIdentitySetup.Pending("key", "Retry", true) }
+        val wallet = object : DemoWallet by base {
+            override suspend fun cancelIdentity(identityId: String) {
+                base.identitySetupValue = WalletDemoIdentitySetup.Choose(emptyList())
+            }
+        }
+        val controller = WalletDemoController(wallet, pin, walletProviderPreferences = preferences,
+            scope = backgroundScope, dispatcher = StandardTestDispatcher(testScheduler), initialForeground = false)
+        controller.updatePin("1234")
+        runCurrent()
+        assertEquals("temporary", preferences.session(preset))
+        controller.cancelIdentity("key")
+        runCurrent()
+        assertNull(secure)
+        assertEquals(choice, preferences.setup(preferences.load()).draft)
+        kotlin.test.assertFailsWith<IllegalStateException> { preferences.loadForIssuance(pin::hasPin) }
+    }
+
+    @Test
     fun failedKeyCreationAllowsChangingTheProviderOnRetry() = runTest {
         val preset = WalletDemoProviderDescriptor("Demo", "https://provider.example", "org.demo.wallet-provider")
         var stored: String? = null
@@ -100,7 +171,7 @@ class WalletDemoControllerTest {
         first.updatePinConfirmation("1234")
         runCurrent()
         assertIs<WalletSessionState.IdentitySetup>(first.state.value.session)
-        assertEquals(WalletDemoProviderChoice.Pending, preferences.load())
+        assertEquals(WalletDemoProviderRecord.Pending, preferences.load())
         kotlin.test.assertFailsWith<IllegalStateException> { preferences.loadForIssuance(pin::hasPin) }
         assertTrue(first.editWalletProvider(chosen))
         first.handleApplicationBackgrounded()

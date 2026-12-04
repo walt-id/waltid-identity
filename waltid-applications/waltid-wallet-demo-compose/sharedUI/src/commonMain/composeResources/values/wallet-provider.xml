@@ -3,6 +3,9 @@
     <string name="wallet_provider_none">No Wallet Provider</string>
     <string name="wallet_provider_setup_intro">Review your wallet settings. Tap a row to change it.</string>
     <string name="wallet_provider_add">Add a Wallet Provider</string>
+    <string name="wallet_provider_recovery">To replace a rejected session, open Settings → Wallet Provider.</string>
+    <string name="wallet_provider_edit">Edit Wallet Provider</string>
+    <string name="wallet_provider_replace_help">Enter a new token to replace the saved session, or remove the session to continue without one.</string>
     <string name="wallet_provider_name">Provider display name</string>
     <string name="wallet_provider_origin">Provider API origin</string>
     <string name="wallet_provider_service">Service path</string>

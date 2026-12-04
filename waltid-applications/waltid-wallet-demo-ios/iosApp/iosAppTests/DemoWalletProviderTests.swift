@@ -46,6 +46,25 @@ final class DemoWalletProviderTests: XCTestCase {
         XCTAssertFalse(moved.needsRepair)
     }
 
+    func testOnlyUnfinishedSetupCanDiscardAStagedSession() throws {
+        let first = store()
+        let choice = DemoProviderChoice.preset(try XCTUnwrap(first.preset).id)
+        first.beginSetup()
+        XCTAssertTrue(first.isSettingUp)
+        try first.stage(choice, token: "temporary")
+        XCTAssertTrue(store().isSettingUp)
+        try store().discardStagedSession()
+        XCTAssertEqual(store().choice, choice)
+        try store().finishSetup()
+        XCTAssertThrowsError(try store().connection())
+
+        try first.stage(choice, token: "confirmed")
+        try first.finishSetup()
+        XCTAssertFalse(store().isSettingUp)
+        try store().discardStagedSession()
+        XCTAssertEqual(try store().connection()?.bearerToken(), "confirmed")
+    }
+
     func testCustomSessionChangesOnTheNextReadAndStaysWithItsWallet() throws {
         let first = store()
         let second = DemoProviderStore(walletID: UUID().uuidString)

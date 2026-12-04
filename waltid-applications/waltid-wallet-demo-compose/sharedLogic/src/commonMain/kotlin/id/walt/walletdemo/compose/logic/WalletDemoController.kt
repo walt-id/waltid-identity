@@ -101,7 +101,7 @@ class WalletDemoController(
         return WalletDemoUiState(
             access = access,
             walletProviderSetup = walletProviderPreferences
-                ?.takeIf { access.auth is WalletAuthState.Setup || providerChoice != null }
+                ?.takeIf { access.auth is WalletAuthState.Setup || providerChoice?.isSetup == true }
                 ?.let { it.setup(providerChoice) },
             walletProvider = walletProviderPreferences?.providerFor(providerChoice),
             signingProtectionMode = signingProtectionMode,
@@ -239,7 +239,7 @@ class WalletDemoController(
         walletProviderMutex.withLock {
             val current = _state.value
             if (current.auth != WalletAuthState.Unlocked || current.session !is WalletSessionState.IdentitySetup ||
-                current.identityBusy || walletResetJob?.isActive == true) return@withLock false
+                current.walletProviderSetup == null || current.identityBusy || walletResetJob?.isActive == true) return@withLock false
             val preferences = checkNotNull(walletProviderPreferences)
             try {
                 preferences.edit(choice)
@@ -2279,7 +2279,7 @@ class WalletDemoController(
         _state.update { it.copy(identityProgress = "Loading signing key options…") }
         scope.launch(dispatcher) {
             try {
-                val setup = wallet.identitySetup()?.withPreferredApproval()
+                val setup = identitySetup()
                 if (_state.value.session !== session) return@launch
                 _state.update { it.copy(session = setup?.let(WalletSessionState::IdentitySetup)
                     ?: WalletSessionState.NotBootstrapped, warning = null) }
@@ -2291,6 +2291,14 @@ class WalletDemoController(
                 }
             } finally { _state.update { it.copy(identityProgress = null) } }
         }
+    }
+
+    private suspend fun identitySetup(): WalletDemoIdentitySetup? {
+        val setup = wallet.identitySetup()?.withPreferredApproval()
+        if (setup is WalletDemoIdentitySetup.Choose && _state.value.walletProviderSetup != null) {
+            walletProviderMutex.withLock { walletProviderPreferences?.discardStagedSession() }
+        }
+        return setup
     }
 
     // The platform adapter supplies its default; the app owns the persisted user preference.
@@ -2306,7 +2314,7 @@ class WalletDemoController(
                 try { action() }
                 catch (cause: CancellationException) { throw cause }
                 catch (cause: Exception) { _state.update { it.copy(warning = keyOperationFailure(cause)) } }
-                val setup = wallet.identitySetup()?.withPreferredApproval()
+                val setup = identitySetup()
                 _state.update { it.copy(session = setup?.let(WalletSessionState::IdentitySetup) ?: WalletSessionState.NotBootstrapped) }
                 if (setup == null) bootstrapIfNeeded()
             } catch (cause: CancellationException) { throw cause }
@@ -2332,7 +2340,7 @@ class WalletDemoController(
         bootstrapJob = scope.launch(dispatcher) {
             loadingStopped?.join()
             ensureCurrentLoading(generation)
-            val setup = runCatching { wallet.identitySetup()?.withPreferredApproval() }.getOrElse { error ->
+            val setup = runCatching { identitySetup() }.getOrElse { error ->
                 if (error is CancellationException) throw error
                 ensureCurrentLoading(generation)
                 _state.update {

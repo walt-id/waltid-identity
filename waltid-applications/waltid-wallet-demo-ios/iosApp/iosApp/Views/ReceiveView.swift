@@ -80,6 +80,9 @@ struct ReceiveView: View {
     private var resultContent: some View {
         WalletReviewScaffold {
             WalletTabStatusBanner(viewModel: viewModel, tab: .receive)
+            if viewModel.issuanceReceipt?.problem != nil, viewModel.providerStore?.selected != nil {
+                Text("To replace a rejected session, open Settings → Wallet Provider.")
+            }
             IssuanceResultContent(receipt: viewModel.issuanceReceipt, saved: viewModel.receivedCredentials,
                 pending: pendingCredentials,
                 busy: viewModel.isLoading, missingSavedCount: viewModel.missingReceivedCredentialIDs.count,

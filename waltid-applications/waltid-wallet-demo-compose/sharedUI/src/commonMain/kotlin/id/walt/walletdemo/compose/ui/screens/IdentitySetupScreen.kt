@@ -146,7 +146,13 @@ internal fun IdentitySetupScreen(
                                             selected.restoring -> stringResource(Res.string.setup_restore)
                                             else -> stringResource(Res.string.setup_create)
                                         },
-                                        onClick = { if (summary && canCreate) onChoose(selected.id, WalletDemoProviderDraft(providerChoice, providerToken)) else if (!summary) back() },
+                                        onClick = {
+                                            if (!summary) back()
+                                            else if (canCreate) {
+                                                onChoose(selected.id, WalletDemoProviderDraft(providerChoice, providerToken))
+                                                providerToken = ""
+                                            }
+                                        },
                                         enabled = !refreshing && (!summary || (canCreate && (!needsSession || providerToken.isNotEmpty()))), testTag = WalletUiTestTags.KeySetupContinue,
                                     ) else if (!refreshing) WalletAction(stringResource(Res.string.settings_try_again), onRefresh) else null,
                                     secondary = if (!summary) WalletAction(stringResource(Res.string.settings_back), ::back, !refreshing)
@@ -184,7 +190,7 @@ internal fun IdentitySetupScreen(
                                                 enabled = !refreshing,
                                                 modifier = Modifier.testTag("wallet.keySetupEdit.Provider"),
                                             )
-                                            if (needsSession && providerToken.isEmpty()) {
+                                            if (!refreshing && needsSession && providerToken.isEmpty()) {
                                                 SettingsNotice(stringResource(Res.string.wallet_provider_reenter), error = true)
                                             }
                                         }

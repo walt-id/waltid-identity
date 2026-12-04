@@ -206,7 +206,7 @@ For a named preset supply **all three** public values. A partial preset is unava
 | API origin | `walletProvider.baseUrl` | `WALLET_PROVIDER_BASE_URL` | `https://provider.example` |
 | Service | `walletProvider.servicePath` | `WALLET_PROVIDER_SERVICE_PATH` | `org.demo.wallet-provider` |
 
-Loopback HTTP is available for local fixtures. On iOS, scheme environment variables apply only to launches that supply them. Use persistent public settings for normal launches. Changing a display name preserves the choice. Removing a preset or changing its destination requires explicit repair in **Settings → Wallet Provider**. Local credentials remain accessible.
+Loopback HTTP is available for local fixtures. On iOS, scheme environment variables apply only to launches that supply them. Use persistent public settings for normal launches. Changing a display name preserves the choice. Removing a preset or changing its destination requires explicit repair in **Settings → Wallet Provider**. Local credentials remain accessible. Repairing an existing signing key keeps the confirmed provider and session. During initial setup, **Edit Wallet Provider** preserves the draft session when you rename a custom provider and clears it when you change the origin or service path.
 
 If authentication is required, obtain a short-lived session from the deployment. Enter the token without the `Bearer` prefix. Android keeps encrypted session data outside backups and protects it with Android Keystore. iOS uses device-only Keychain storage. Replace or remove the session in Settings. The next provider request reads the change. After a rejection, obtain a new offer. Never put a real session into the app build, test data or screenshots.
 

@@ -72,6 +72,7 @@ class WalletProviderJourneyTest {
         WalletComposeE2EHelper.sendDeepLink(context, offer())
         clickAccept()
         assertTrue(device.wait(Until.hasObject(By.textContains("Refresh the provider session")), 30_000))
+        assertTrue(device.wait(Until.hasObject(By.textContains("Settings → Wallet Provider")), 10_000))
         capture("rejected")
         WalletComposeE2EHelper.relaunchAndUnlock(context, device)
         assertEquals(0, device.credentialCardTags().size)

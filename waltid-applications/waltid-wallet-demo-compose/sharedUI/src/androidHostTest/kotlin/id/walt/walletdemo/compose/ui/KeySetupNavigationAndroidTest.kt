@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTextInput
 import id.walt.walletdemo.compose.logic.WalletDemoProviderChoice
 import id.walt.walletdemo.compose.logic.WalletDemoProviderDescriptor
@@ -33,6 +34,7 @@ import id.walt.walletdemo.compose.logic.WalletDemoIdentityDetailsState
 import id.walt.walletdemo.compose.logic.WalletDemoUiState
 import id.walt.walletdemo.compose.logic.DemoBiometricAvailability
 import id.walt.walletdemo.compose.logic.DemoBiometricKind
+import id.walt.walletdemo.compose.ui.screens.WalletProviderSetupScreen
 import id.walt.walletdemo.compose.ui.screens.SettingsScreen
 import id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen
 import kotlin.test.Test
@@ -66,6 +68,97 @@ class KeySetupNavigationAndroidTest {
             back()
             onNodeWithTag("wallet.keySetupEdit.Provider").assertTextContains("No Wallet Provider")
         }
+    }
+
+    @Test
+    fun cancelledPendingSetupRequiresFreshSessionConfirmation() = runAndroidComposeUiTest<ComponentActivity> {
+        fun choice(id: String) = WalletDemoKeyChoice(id, id, "Details for $id")
+        val selection = WalletDemoIdentitySetup.Choose(listOf(
+            WalletDemoKeySetupOption("create", choice("new"), choice("native"), choice("none"))))
+        val setup = mutableStateOf<WalletDemoIdentitySetup>(selection)
+        var submitted: String? = null
+        val preset = WalletDemoProviderDescriptor("Example", "https://provider.example", "org.demo.provider")
+        setContent {
+            IdentitySetupScreen(setup.value, null, { _, draft ->
+                submitted = draft.bearerToken
+                setup.value = WalletDemoIdentitySetup.Pending("key", "Retry", true)
+            }, {}, { setup.value = selection }, {}, providerSetup = WalletDemoProviderSetup(preset))
+        }
+        onNodeWithTag("wallet.keySetupEdit.Provider").performScrollToContent(this).performClick()
+        onNodeWithTag("wallet.provider.configured").performClick()
+        onNodeWithTag("wallet.provider.session").performTextInput("temporary")
+        onNodeWithTag("wallet.provider.continue").performClick()
+        onNodeWithTag(WalletUiTestTags.KeySetupContinue).performClick()
+        kotlin.test.assertEquals("temporary", submitted)
+        onNodeWithText("Cancel pending setup").performClick()
+        onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsNotEnabled()
+        onNodeWithTag("wallet.keySetupEdit.Provider").performScrollToContent(this).performClick()
+        onNodeWithTag("wallet.provider.continue").performClick()
+        onNodeWithTag(WalletUiTestTags.KeySetupContinue).performClick()
+        kotlin.test.assertEquals("", submitted)
+    }
+
+    @Test
+    fun repairCanOptOutAfterAFailedSave() = checkRepair(replace = false)
+
+    @Test
+    fun repairCanConfirmAReplacement() = checkRepair(replace = true)
+
+    private fun checkRepair(replace: Boolean) = runAndroidComposeUiTest<ComponentActivity> {
+        val preset = WalletDemoProviderDescriptor("Example", "https://provider.example", "org.demo.provider")
+        val state = mutableStateOf(WalletDemoUiState(walletProviderSetup = WalletDemoProviderSetup(preset)))
+        var allowSave = replace
+        setContent {
+            SettingsScreen(
+                state = state.value,
+                onShowDcApiPresentationPreviewChange = {}, onProximityTransportProfileChange = null,
+                onBack = {}, onIdentityAction = {}, onRefreshIdentityDetails = {}, onLock = {}, onResetWallet = {},
+                onRequestSigningProtectionChange = {}, onConfirmSigningProtectionChange = {}, onCancelSigningProtectionChange = {},
+                onRepairProvider = { draft ->
+                    val expected = if (replace) WalletDemoProviderChoice.Preset(preset.id) else WalletDemoProviderChoice.None
+                    check(draft.choice == expected)
+                    if (allowSave) state.value = state.value.copy(walletProviderSetup = null, walletProvider = preset.takeIf { replace })
+                    allowSave
+                },
+            )
+        }
+        onNodeWithTag("wallet.settings.provider").performScrollToContent(this).performClick()
+        onNodeWithText("Choose a Wallet Provider").performClick()
+        val save = onNodeWithTag("wallet.provider.continue")
+        if (replace) {
+            onNodeWithTag("wallet.provider.configured").performClick()
+        } else {
+            save.performClick()
+            onNodeWithText("Could not save", substring = true).assertExists()
+            allowSave = true
+        }
+        save.performClick()
+        save.assertDoesNotExist()
+        onNodeWithText("Signing key").assertExists()
+        val row = onNodeWithTag("wallet.settings.provider")
+        if (replace) row.assertTextContains(preset.displayName) else row.assertDoesNotExist()
+    }
+
+    @Test
+    fun editingCustomProviderRetainsSessionOnlyForTheSameDestination() = runAndroidComposeUiTest<ComponentActivity> {
+        val provider = WalletDemoProviderDescriptor("Example", "https://provider.example", "org.demo.provider")
+        val draft = mutableStateOf(WalletDemoProviderDraft(WalletDemoProviderChoice.Custom(provider), "temporary"))
+        setContent {
+            WalletProviderSetupScreen(WalletDemoProviderSetup(null), draft.value, {}) {
+                draft.value = it
+                true
+            }
+        }
+        onNodeWithTag("wallet.provider.edit").performScrollToContent(this).performSemanticsAction(SemanticsActions.OnClick)
+        onNodeWithTag("wallet.provider.name").performTextReplacement("Renamed")
+        onNodeWithTag("wallet.provider.saveCustom").performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        kotlin.test.assertEquals(WalletDemoProviderChoice.Custom(provider.copy(displayName = "Renamed")), draft.value.choice)
+        kotlin.test.assertEquals("temporary", draft.value.bearerToken)
+        onNodeWithTag("wallet.provider.service").performTextReplacement("org.other.provider")
+        onNodeWithTag("wallet.provider.saveCustom").performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        kotlin.test.assertEquals("", draft.value.bearerToken)
     }
 
     @Test

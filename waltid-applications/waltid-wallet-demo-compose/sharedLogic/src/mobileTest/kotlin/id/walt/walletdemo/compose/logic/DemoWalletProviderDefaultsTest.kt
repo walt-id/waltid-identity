@@ -94,7 +94,7 @@ class DemoWalletProviderDefaultsTest {
         preferences.stage(WalletDemoProviderChoice.None, "")
         preferences.finishSetup()
         assertEquals(WalletDemoProviderChoice.None, preferences.load())
-        assertNull(config.copy(walletProviderEnabled = true).toWalletProviderConnection(preferences, preferences.load()))
+        assertNull(config.copy(walletProviderEnabled = true).toWalletProviderConnection(preferences, preferences.loadForIssuance { true }))
     }
 
     @Test
@@ -112,7 +112,7 @@ class DemoWalletProviderDefaultsTest {
         assertFalse(assertNotNull(stored).contains("fixture-secret-marker"))
         val reopened = preferences()
         assertEquals(choice, reopened.loadForIssuance { false })
-        val sdkConfig = assertNotNull(config.toWalletProviderConnection(reopened, reopened.load()))
+        val sdkConfig = assertNotNull(config.toWalletProviderConnection(reopened, reopened.loadForIssuance { true }))
         assertEquals("https://custom.example", sdkConfig.config.baseUrl)
         assertEquals("fixture-secret-marker", sdkConfig.bearerToken())
         assertFalse(sdkConfig.toString().contains("fixture-secret-marker"))
