@@ -43,8 +43,7 @@ import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletKeyStoreEntry
 import id.walt.wallet2.data.resolveKeyMaterial
 import id.walt.wallet2.data.WalletCredentialStore
-import id.walt.wallet2.data.OptInHolderDidStore
-import id.walt.wallet2.data.WalletDidStore
+import id.walt.wallet2.data.HolderDidPolicy
 import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.data.WalletSessionEvent
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
@@ -1586,13 +1585,14 @@ class WalletIssuanceSessionServiceTest {
             }
         }
         val records = RecordingSessionStore()
-        fun service(store: WalletDidStore) = WalletIssuanceSessionService(
-            wallet = Wallet("test", staticKey = key, didStore = store), sessionStore = records, httpClient = client,
+        val policy = if (preferDirect) HolderDidPolicy.OptIn() else HolderDidPolicy.WalletDefault
+        fun service() = WalletIssuanceSessionService(
+            wallet = Wallet("test", staticKey = key, didStore = didStore, holderDidPolicy = policy),
+            sessionStore = records, httpClient = client,
         )
 
-        val store = if (preferDirect) OptInHolderDidStore(didStore) else didStore
-        val session = service(store).start(preAuthorizedRequest().copy(did = holderDid))
-        assertIs<WalletIssuanceOutcome.Deferred>(service(store).continuePreAuthorized(session.id))
+        val session = service().start(preAuthorizedRequest().copy(did = holderDid))
+        assertIs<WalletIssuanceOutcome.Deferred>(service().continuePreAuthorized(session.id))
     }
 
     @Test
@@ -2607,7 +2607,7 @@ class WalletIssuanceSessionServiceTest {
         }
 
         val service = WalletIssuanceSessionService(
-            wallet = Wallet("test", staticKey = JWKKey.generate(KeyType.secp256r1), didStore = OptInHolderDidStore(InMemoryDidStore())),
+            wallet = Wallet("test", staticKey = JWKKey.generate(KeyType.secp256r1), holderDidPolicy = HolderDidPolicy.OptIn()),
             httpClient = http,
         )
         val session = service.start(authRequest())
@@ -3065,14 +3065,15 @@ class WalletIssuanceSessionServiceTest {
                 else -> error("Unexpected issuance request")
             }
         }
-        fun open(store: WalletDidStore?) = WalletIssuanceSessionService(
-            Wallet("signing-recovery", keyStores = listOf(keys), credentialStores = listOf(attempt.credentials), didStore = store),
-            sessionStore = records, httpClient = http, now = { attempt.now })
         val dids = if (automaticDid) InMemoryDidStore().also {
             it.addDid(WalletDidEntry(did, registration.didDocument.toJsonObject()))
         } else null
-        attempt.open = { open(dids?.let { OptInHolderDidStore(it) }) }
-        val wallet = open(dids?.let { OptInHolderDidStore(it) { did } })
+        fun open(policy: HolderDidPolicy) = WalletIssuanceSessionService(
+            Wallet("signing-recovery", keyStores = listOf(keys), credentialStores = listOf(attempt.credentials),
+                didStore = dids, holderDidPolicy = policy),
+            sessionStore = records, httpClient = http, now = { attempt.now })
+        attempt.open = { open(if (automaticDid) HolderDidPolicy.OptIn() else HolderDidPolicy.WalletDefault) }
+        val wallet = open(if (automaticDid) HolderDidPolicy.OptIn { did } else HolderDidPolicy.WalletDefault)
         val request = if (browser) authRequest() else preAuthorizedRequest(targets)
         val session = wallet.start(request.copy(keyId = keyId, did = did.takeUnless { automaticDid }))
         val authorization = if (browser) wallet.beginAuthorization(session.id) else null

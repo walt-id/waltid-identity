@@ -41,7 +41,7 @@ import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier.openid.transactiondata.DecodedTransactionData
 import id.walt.verifier.openid.transactiondata.decodeList
 import id.walt.verifier.openid.transactiondata.validateRequestTransactionData
-import id.walt.wallet2.data.holderDidPolicy
+import id.walt.wallet2.data.HolderDidPolicy
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.HolderKeyBindingException
@@ -1374,7 +1374,7 @@ object WalletPresentationHandler {
         request: AuthorizationRequest, keyId: String?, did: String?,
         matches: Map<String, List<DcqlMatcher.DcqlMatchResult>>,
     ) {
-        if (holderDidPolicy == null) return
+        if (holderDidPolicy !is HolderDidPolicy.OptIn) return
         if (request.responseType != OpenID4VPResponseType.VP_TOKEN_ID_TOKEN && matches.values.none { group ->
                 group.any { needsHolderDid(it.credential.format) }
             }) return
@@ -1393,11 +1393,11 @@ object WalletPresentationHandler {
         scaAuthorizer: WalletScaPresentationAuthorizer? = null,
         isolated: Map<String, StoredCredential> = emptyMap(),
     ): PresentationKeys {
-        val optIn = holderDidPolicy
+        val policy = holderDidPolicy
         val resolver = CredentialPresentationKeyResolver { id, credential ->
             val stored = isolated[id] ?: findCredential(id)
             val bound = stored?.holderKeyBinding != null
-            val needsDid = optIn != null && needsHolderDid(credential.format)
+            val needsDid = policy is HolderDidPolicy.OptIn && needsHolderDid(credential.format)
             val material = when {
                 bound || WalletPresentationFormatRegistry.resolve(credential.format) == WalletPresentationFormatRegistry.SupportedFormat.MSO_MDOC ->
                     (stored?.let { resolveHolderKey(it, setOf(KeyUsage.SIGN)) }
@@ -1407,7 +1407,7 @@ object WalletPresentationHandler {
             }
             val did = if (needsDid) {
                 val subject = credential.subject?.takeIf { it.startsWith("did:") }
-                val selected = requireNotNull(requestedDid ?: optIn.presentationDid(subject, bound)) {
+                val selected = requireNotNull(requestedDid ?: policy.presentationDid(didStore, subject.takeIf { bound })) {
                     "This presentation requires a holder DID. Select one bound to the signing key."
                 }
                 val base = selected.substringBefore('#')
@@ -1419,7 +1419,7 @@ object WalletPresentationHandler {
             val key = material.requireCrypto2SigningKey()
             CredentialPresentationKey(key, did, scaAuthorizer?.forKey(key))
         }
-        if (optIn == null) return PresentationKeys(requestedDid ?: defaultDid(), resolver)
+        if (policy !is HolderDidPolicy.OptIn) return PresentationKeys(requestedDid ?: defaultDid(), resolver)
 
         // Check every required DID before the first signature. Use those same keys for submission.
         try {

@@ -500,7 +500,7 @@ class WalletIssuanceSessionService(
         ownedFetcher?.close()
     }
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
-    private val optInHolderDids = wallet.holderDidPolicy != null
+    private val optInHolderDids = wallet.holderDidPolicy is HolderDidPolicy.OptIn
     private val mutex = runtime.mutex
     private val sessions = runtime.sessions
     private val deferred = runtime.deferred
