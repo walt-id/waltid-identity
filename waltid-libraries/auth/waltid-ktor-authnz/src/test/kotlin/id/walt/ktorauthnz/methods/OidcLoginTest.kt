@@ -19,6 +19,8 @@ import id.walt.ktorauthnz.ephemeral.InMemoryExpiringStore
 import id.walt.ktorauthnz.flows.AuthFlow
 import id.walt.ktorauthnz.methods.storeddata.AuthMethodStoredData
 import id.walt.ktorauthnz.sessions.AuthSessionInformation
+import id.walt.ktorauthnz.sessions.SessionStore
+import id.walt.ktorauthnz.sessions.SessionTokenCookieHandler
 import id.walt.ktorauthnz.sessions.AuthSessionNextStepRedirectData
 import id.walt.ktorauthnz.sessions.AuthSessionStatus
 import id.walt.ktorauthnz.sessions.InMemorySessionStore
@@ -242,6 +244,60 @@ class OidcLoginTest {
         assertEquals(HttpStatusCode.OK, retried.status, retried.bodyAsText())
         assertEquals("logged_out", json.parseToJsonElement(retried.bodyAsText()).jsonObject["status"]?.jsonPrimitive?.content)
         assertFalse(KtorAuthnzManager.tokenHandler.validateToken(token))
+    }
+
+    @Test
+    fun `session read failure preserves the cookie for a retry`() = oidcTest {
+        val token = assertNotNull(login().token)
+        val sessions = KtorAuthnzManager.sessionStore
+        suspend fun logout() = client.get("/oidc-flow/oidc/logout") {
+            cookie(SessionTokenCookieHandler.cookieName, token)
+        }
+
+        KtorAuthnzManager.sessionStore = object : SessionStore by sessions {
+            override suspend fun findSessionById(sessionId: String) = super<SessionStore>.findSessionById(sessionId)
+            override suspend fun resolveSessionById(sessionId: String) = error("store unavailable")
+        }
+        val failed = try {
+            logout()
+        } finally {
+            KtorAuthnzManager.sessionStore = sessions
+        }
+        assertEquals(HttpStatusCode.ServiceUnavailable, failed.status)
+        assertTrue(failed.headers.getAll(HttpHeaders.SetCookie).isNullOrEmpty())
+        assertTrue(KtorAuthnzManager.tokenHandler.validateToken(token))
+
+        val retried = logout()
+        assertEquals(HttpStatusCode.OK, retried.status)
+        assertTrue(retried.headers.getAll(HttpHeaders.SetCookie).orEmpty().any { it.startsWith("${SessionTokenCookieHandler.cookieName}=;") })
+        assertFalse(KtorAuthnzManager.tokenHandler.validateToken(token))
+    }
+
+    @Test
+    fun `a login without local session data must be inactive before logout succeeds`() = oidcTest {
+        val token = assertNotNull(login().token)
+        val tokens = KtorAuthnzManager.tokenHandler
+        val sessionId = tokens.getTokenSessionId(token)
+        KtorAuthnzManager.sessionStore = InMemorySessionStore()
+        var active = true
+        var canRevoke = false
+        KtorAuthnzManager.tokenHandler = object : TokenHandler by tokens {
+            override suspend fun resolveTokenToSession(token: String) = super<TokenHandler>.resolveTokenToSession(token)
+            override suspend fun getTokenSessionId(token: String) = sessionId
+            override suspend fun validateToken(token: String) = active
+            override suspend fun dropToken(token: String) {
+                if (canRevoke) active = false
+            }
+        }
+        suspend fun logout() = client.get("/oidc-flow/oidc/logout") { bearerAuth(token) }
+
+        val failed = logout()
+        assertEquals(HttpStatusCode.ServiceUnavailable, failed.status)
+        assertTrue(failed.headers.getAll(HttpHeaders.SetCookie).isNullOrEmpty())
+        canRevoke = true
+        assertEquals(HttpStatusCode.OK, logout().status)
+        assertFalse(active)
+        assertEquals(HttpStatusCode.OK, logout().status)
     }
 
     @Test
