@@ -2,6 +2,7 @@ package id.waltid.openid4vci.wallet.offer
 
 import id.walt.openid4vci.offers.CROSS_DEVICE_CREDENTIAL_OFFER_URL
 import io.ktor.http.URLBuilder
+import kotlinx.serialization.SerializationException
 import kotlin.test.*
 
 class CredentialOfferParserTest {
@@ -79,11 +80,10 @@ class CredentialOfferParserTest {
 
     @Test
     fun testParseMalformedJson() {
-        val invalidJson = """{"credential_issuer":"""
-        val offerUrl = "${CROSS_DEVICE_CREDENTIAL_OFFER_URL}?credential_offer=$invalidJson"
-        assertFailsWith<IllegalArgumentException> {
-            CredentialOfferParser.parseCredentialOfferUrl(offerUrl)
-        }
+        val url = offerUrl(crossDeviceBase, "credential_offer" to """{"credential_issuer":""")
+        val error = assertFailsWith<IllegalArgumentException> { CredentialOfferParser.parseCredentialOfferUrl(url) }
+        assertEquals("Failed to parse inline credential offer", error.message)
+        assertIs<SerializationException>(error.cause)
     }
 
     @Test
@@ -129,7 +129,17 @@ class CredentialOfferParserTest {
     @Test
     fun testParseFromQueryParamsMalformedJson() {
         val url = offerUrl(sameDeviceBase, "credential_offer" to """{"credential_issuer":""")
-        assertFailsWith<IllegalArgumentException> { CredentialOfferParser.parseFromQueryParams(url) }
+        val error = assertFailsWith<IllegalArgumentException> { CredentialOfferParser.parseFromQueryParams(url) }
+        assertEquals("Failed to parse inline credential offer", error.message)
+        assertIs<SerializationException>(error.cause)
+    }
+
+    @Test
+    fun testParseFromQueryParamsMalformedReference() {
+        val url = offerUrl(sameDeviceBase, "credential_offer_uri" to "https://example.com:invalid/offer")
+        val error = assertFailsWith<IllegalArgumentException> { CredentialOfferParser.parseFromQueryParams(url) }
+        assertEquals("Invalid credential_offer_uri", error.message)
+        assertNotNull(error.cause)
     }
 
     private fun assertRejectsRepeated(base: String, url: String) {
