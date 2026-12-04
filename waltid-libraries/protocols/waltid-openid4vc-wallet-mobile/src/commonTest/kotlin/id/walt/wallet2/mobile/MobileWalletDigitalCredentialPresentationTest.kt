@@ -45,6 +45,8 @@ import id.walt.wallet2.data.HolderKeyBindingErrorCode
 import id.walt.wallet2.data.HolderKeyBindingException
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
+import id.walt.wallet2.data.WalletCredentialInventory
+import id.walt.wallet2.data.toCredentialSummary
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.data.withImportedHolderKeyBinding
@@ -672,29 +674,10 @@ class MobileWalletDigitalCredentialPresentationTest {
      *
      * It must fail at *preview*: a successful preview has already matched DCQL over the store and
      * returned the matches to the caller, so an unanswerable request would still have disclosed what
-     * the wallet holds. Every case therefore also asserts the store was read no more than by a request
-     * rejected before resolution.
+     * the wallet holds. Only the platform selection may be resolved before that check.
      */
     @Test
     fun anUnusableEncryptedResponseConfigurationIsRejectedBeforeAnyCredentialIsMatched() = runTest {
-        // What the wallet reads before looking at the request at all: the registry projection is rebuilt
-        // to map platform entry ids onto credential ids, for every request including a stale one.
-        // Measured rather than hardcoded, so this asserts ordering and not how the projection is built.
-        val readsBeforeAnyResolution = run {
-            val fixture = walletFixture(sdJwtCredential())
-            fixture.registryEntryId("pid-1")
-            fixture.forgetCredentialReads()
-            assertFailsWith<MobileWalletStaleRegistryEntryException> {
-                fixture.wallet.previewDigitalCredentialPresentation(
-                    dcApiRequest(
-                        data = sdJwtQuery(),
-                        selectedRegistryEntryIds = listOf("dc-entry-from-a-replaced-projection"),
-                    )
-                )
-            }
-            fixture.credentialReads()
-        }
-
         // Each case is a verifier configuration the wallet cannot encrypt to, paired with why.
         val unusableClientMetadata = listOf(
             "no client_metadata at all" to null,
@@ -765,7 +748,7 @@ class MobileWalletDigitalCredentialPresentationTest {
             }
 
             assertEquals(
-                readsBeforeAnyResolution,
+                listOf("pid-1"), // Only the registry lookup may read the credential.
                 fixture.credentialReads(),
                 "dc_api.jwt with $why matched credentials before rejecting the request",
             )
@@ -806,20 +789,14 @@ class MobileWalletDigitalCredentialPresentationTest {
             sdJwtCredential(id = "pid-3"),
         )
 
+        val entries = listOf(fixture.registryEntryId("pid-3"), fixture.registryEntryId("pid-1"))
+        fixture.forgetCredentialReads()
         val preview = fixture.wallet.previewDigitalCredentialPresentation(
-            dcApiRequest(
-                data = sdJwtQuery(multiple = true),
-                selectedRegistryEntryIds = listOf(
-                    fixture.registryEntryId("pid-1"),
-                    fixture.registryEntryId("pid-3"),
-                ),
-            )
+            dcApiRequest(data = sdJwtQuery(multiple = true), selectedRegistryEntryIds = entries)
         )
 
-        assertEquals(
-            setOf("pid-1", "pid-3"),
-            preview.credentialOptions.mapTo(mutableSetOf()) { it.credentialId },
-        )
+        assertEquals(listOf("pid-1", "pid-3"), preview.credentialOptions.map { it.credentialId })
+        assertEquals(setOf("pid-1", "pid-3"), fixture.credentialReads().toSet())
 
         assertFailsWith<IllegalArgumentException> {
             fixture.wallet.submitDigitalCredentialPresentation(
@@ -848,20 +825,21 @@ class MobileWalletDigitalCredentialPresentationTest {
             sdJwtCredential(id = "pid-2"),
         )
 
+        val selected = fixture.registryEntryId("pid-2")
+        fixture.forgetCredentialReads()
         val preview = fixture.wallet.previewDigitalCredentialPresentation(
-            dcApiRequest(
-                data = sdJwtQuery(),
-                selectedRegistryEntryIds = listOf(fixture.registryEntryId("pid-2")),
-            )
+            dcApiRequest(data = sdJwtQuery(), selectedRegistryEntryIds = listOf(selected))
         )
 
         assertEquals("pid-2", preview.credentialOptions.single().credentialId)
+        fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, preview.credentialOptions.selections())
 
         val response = fixture.wallet.submitDigitalCredentialPresentation(
             requestId = preview.requestId,
             selectedCredentialOptions = preview.credentialOptions.selections(),
         )
 
+        assertEquals(setOf("pid-2"), fixture.credentialReads().toSet())
         val data = Json.parseToJsonElement(response.dataJson).jsonObject
         assertTrue(
             fixture.presentationFor("pid", data).isNotBlank(),
@@ -967,11 +945,10 @@ class MobileWalletDigitalCredentialPresentationTest {
         private val registry: CapturingRegistry,
         private val credentialStore: RecordingCredentialStore,
     ) {
-        /** How many times the credential store has been read since the last [forgetCredentialReads]. */
-        fun credentialReads(): Int = credentialStore.reads
+        fun credentialReads(): List<String> = credentialStore.readIds.toList()
 
         fun forgetCredentialReads() {
-            credentialStore.reads = 0
+            credentialStore.readIds.clear()
         }
 
         fun beforeNextCredentialRead(block: suspend () -> Unit) { credentialStore.beforeNextRead = block }
@@ -1217,23 +1194,21 @@ class MobileWalletDigitalCredentialPresentationTest {
         if (!jwk["kid"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()) jwk
         else JsonObject(jwk.toMap() + ("kid" to JsonPrimitive(kid)))
 
-    /**
-     * Credential store that counts reads, so a test can assert a request was refused *before* the wallet
-     * looked at what it holds; the thrown exception alone would not distinguish that from a rejection
-     * after DCQL matching.
-     */
-    private class RecordingCredentialStore : WalletCredentialStore {
+    /** Records full reads separately from inventory access. */
+    private class RecordingCredentialStore : WalletCredentialStore, WalletCredentialInventory {
         private val credentials = mutableMapOf<String, StoredCredential>()
-        var reads: Int = 0
+        val readIds = mutableListOf<String>()
+        override suspend fun credentialSummaries() = credentials.values.map { it.toCredentialSummary() }
         var beforeNextRead: (suspend () -> Unit)? = null
 
         override suspend fun getCredential(id: String): StoredCredential? {
-            reads++
+            readIds += id
+            beforeNextRead?.also { beforeNextRead = null }?.invoke()
             return credentials[id]
         }
 
         override suspend fun listCredentials(): Flow<StoredCredential> {
-            reads++
+            readIds += credentials.keys
             beforeNextRead?.also { beforeNextRead = null }?.invoke()
             return credentials.values.toList().asFlow()
         }

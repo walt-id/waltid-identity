@@ -376,7 +376,7 @@ public class MobileWallet internal constructor(
     private val annexCEngine = MobileWalletAnnexCEngine(
         wallet = wallet,
         readerTrustEvaluator = readerTrustEvaluator,
-        registryRecords = { registryRecords() },
+        selectedRegistryCredentials = ::selectedRegistryCredentials,
     )
     private val proximityCoordinator = ProximityCoordinator(
         wallet = wallet,
@@ -979,11 +979,8 @@ public class MobileWallet internal constructor(
         require(request.protocol != MobileWalletDigitalCredentialProtocols.ISO_MDOC_ANNEX_C) {
             "ISO 18013-7 Annex C requests use the dedicated Annex C facade"
         }
-        val currentRecords = registryRecords()
-        val credentialIdsByRegistryId = currentRecords.associate { it.registryEntryId to it.credentialId }
-        val selectedCredentialIds = request.selectedRegistryEntryIds.map { registryId ->
-            credentialIdsByRegistryId[registryId] ?: throw MobileWalletStaleRegistryEntryException(registryId)
-        }.toSet()
+        val selectedCredentialIds = selectedRegistryCredentials(request.selectedRegistryEntryIds)
+            ?.mapTo(linkedSetOf()) { it.id }
 
         val result = WalletPresentationHandler.previewDcApiPresentation(
             wallet = wallet,
@@ -991,11 +988,7 @@ public class MobileWallet internal constructor(
                 protocol = request.protocol,
                 data = Json.parseToJsonElement(request.dataJson).jsonObject,
                 origin = request.verifiedOrigin,
-                // Empty means the platform supplied no credential restriction, and DCQL then matches
-                // over the whole store. Platform adapters must fail closed when a selection was
-                // expected but could not be resolved, because arriving here from a malformed
-                // selection would silently widen the candidate set.
-                eligibleCredentialIds = selectedCredentialIds.ifEmpty { null },
+                eligibleCredentialIds = selectedCredentialIds,
             ),
             transactionDataTypeRegistry = transactionDataProfiles.toTransactionDataTypeRegistry(),
             clientIdTrustConfiguration = clientIdTrustConfiguration,
@@ -1458,6 +1451,34 @@ public class MobileWallet internal constructor(
     private fun digitalCredentialRegistryId(): String =
         "waltid-${ShaUtils.calculateSha256Base64Url(wallet.id).take(24)}"
 
+    private fun registryEntryId(id: String): String =
+        "dc-${ShaUtils.calculateSha256Base64Url("${wallet.id}\u0000$id").take(32)}"
+
+    /** No platform selection permits discovery. A stale selection must never widen the request. */
+    private suspend fun selectedRegistryCredentials(entryIds: List<String>): List<StoredCredential>? {
+        if (entryIds.isEmpty()) return null
+        val ids = persistedCredentialIds?.invoke() ?: credentialStore.readCredentialSummaries().map { it.id }
+        val byEntry = ids.associateBy(::registryEntryId)
+        return entryIds.distinct().map { entry ->
+            val id = byEntry[entry] ?: throw MobileWalletStaleRegistryEntryException(entry)
+            val stored = credentialStore.getCredential(id)
+            if (stored?.id != id || stored.registryTypes().isEmpty()) throw MobileWalletStaleRegistryEntryException(entry)
+            stored
+        }
+    }
+
+    private suspend fun StoredCredential.registryTypes(): List<String> {
+        val mdoc = credential as? MdocsCredential
+        if (mdoc != null) return listOf(mdoc.docType)
+        if (credential.format !in setOf("vc+sd-jwt", "dc+sd-jwt", "sd-jwt-vc")) return emptyList()
+        val type = credential.credentialData["vct"]?.jsonPrimitive?.contentOrNull ?: return emptyList()
+        return try {
+            resolvedSdJwtVcTypes().ifEmpty { listOf(type) }
+        } catch (cause: IllegalArgumentException) {
+            emptyList()
+        }
+    }
+
     private suspend fun registryRecords(
         projection: MobileWalletRegistryProjection = MobileWalletRegistryProjection.Full,
     ): List<MobileWalletCredentialRegistryRecord> =
@@ -1466,7 +1487,7 @@ public class MobileWallet internal constructor(
             if (projection == MobileWalletRegistryProjection.MdocIdentity && credential !is MdocsCredential) {
                 return@mapNotNull null
             }
-            val registryEntryId = "dc-${ShaUtils.calculateSha256Base64Url("${wallet.id}\u0000${stored.id}").take(32)}"
+            val registryEntryId = registryEntryId(stored.id)
             if (projection == MobileWalletRegistryProjection.MdocIdentity) {
                 // IdentityDocumentServices indexes only identity and type. Do not read metadata,
                 // serialize claims, or decode images that the native adapter would discard.
@@ -1479,6 +1500,8 @@ public class MobileWallet internal constructor(
                     displayName = "",
                 ))
             }
+            val types = stored.registryTypes()
+            if (types.isEmpty()) return@mapNotNull null
             val metadata = stored.toMetadata()
             val record = when (credential) {
                 is MdocsCredential -> {
@@ -1517,9 +1540,9 @@ public class MobileWallet internal constructor(
                         cardArtFallbackPng = cardArt.fallbackPng,
                     )
                 }
-                else -> if (metadata.format in setOf("vc+sd-jwt", "dc+sd-jwt", "sd-jwt-vc")) {
+                else -> {
                     val data = credential.credentialData
-                    val type = data["vct"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val type = types.first() // Registry types are ordered from the credential to its ancestors.
                     val selectivelyDisclosablePaths = (credential as? SelectivelyDisclosableVerifiableCredential)
                         ?.disclosures
                         .orEmpty()
@@ -1556,20 +1579,9 @@ public class MobileWallet internal constructor(
                         cardArtBackgroundColor = cardArt.backgroundColor,
                         cardArtFallbackPng = cardArt.fallbackPng,
                     )
-                } else null
+                }
             }
-            record?.let { entry ->
-                val types = if (entry.format == MobileWalletDigitalCredentialFormat.SD_JWT_VC) {
-                    try {
-                        stored.resolvedSdJwtVcTypes().ifEmpty { listOf(entry.type) }
-                    } catch (cause: CancellationException) {
-                        throw cause
-                    } catch (_: IllegalArgumentException) {
-                        return@mapNotNull null
-                    }
-                } else listOf(entry.type)
-                types.map { entry.copy(type = it) }
-            }
+            types.map { record.copy(type = it) }
         }.toList().flatten()
 
     /**

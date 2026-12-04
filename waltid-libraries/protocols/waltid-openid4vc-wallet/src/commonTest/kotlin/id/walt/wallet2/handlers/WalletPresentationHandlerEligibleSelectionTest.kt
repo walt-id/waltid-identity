@@ -12,6 +12,7 @@ import id.walt.sdjwt.metadata.type.TypeMetadataFixture
 import id.walt.wallet2.consent.PaymentConsentFixture
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
+import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -47,10 +48,10 @@ class WalletPresentationHandlerEligibleSelectionTest {
         val wallet = Wallet(
             id = "eligible-selection",
             credentialStores = listOf(
-                InMemoryCredentialStore().also { store ->
-                    store.addCredential(storedCredential("pid-1"))
-                    store.addCredential(storedCredential("pid-2"))
-                },
+                object : WalletCredentialStore by InMemoryCredentialStore() {
+                    override suspend fun listCredentials() = error("A selected ID must not enumerate other stores")
+                }.also { it.addCredential(storedCredential("pid-1")) },
+                InMemoryCredentialStore().also { it.addCredential(storedCredential("pid-2")) },
             ),
         )
         val query = DcqlQuery(
