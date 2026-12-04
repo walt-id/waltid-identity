@@ -1,6 +1,7 @@
 package id.walt.openid4vci.handlers.granttypes.refreshtoken
 
 import id.walt.openid4vci.clientauth.attestation.clientAuthenticationClaims
+import id.walt.openid4vci.clientauth.attestation.readSessionClientAttestation
 import id.walt.openid4vci.DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS
 import id.walt.openid4vci.DefaultClient
 import id.walt.openid4vci.GrantType
@@ -137,6 +138,21 @@ class RefreshTokenTokenEndpoint(
                 }
             }
 
+            val storedAttestation = readSessionClientAttestation(session)
+            if (storedAttestation != null) {
+                val currentAttestation = request.authenticatedClient?.attestation
+                    ?: return AccessTokenResponseResult.Failure(
+                        resolvedRequest,
+                        OAuthError(OAuthErrorCodes.INVALID_CLIENT, "Client attestation is required for this refresh token"),
+                    )
+                if (currentAttestation.confirmationKeyThumbprint() != storedAttestation.confirmationKeyThumbprint()) {
+                    return AccessTokenResponseResult.Failure(
+                        resolvedRequest,
+                        OAuthError(OAuthErrorCodes.INVALID_GRANT, "Client attestation key mismatch for refresh token"),
+                    )
+                }
+            }
+
             val requestedScope = request.requestedScopes.ifEmpty { record.grantedScopes }
             if (!record.grantedScopes.containsAll(requestedScope)) {
                 return AccessTokenResponseResult.Failure(
@@ -211,35 +227,39 @@ class RefreshTokenTokenEndpoint(
                 ),
             )
 
-            val newRefreshToken = refreshTokenIssuer.issue(
-                RefreshTokenGenerationRequest(
-                    issuer = issuer,
-                    subject = subject,
+            val refreshToken = if (record.dpopJwkThumbprint != null || storedAttestation != null) {
+                rawRefreshToken
+            } else {
+                val newRefreshToken = refreshTokenIssuer.issue(
+                    RefreshTokenGenerationRequest(
+                        issuer = issuer,
+                        subject = subject,
+                        clientId = record.clientId,
+                        scopes = record.grantedScopes,
+                        expiresAt = record.expiresAt,
+                        sessionId = session.customAttributes["issuance_session_id"],
+                        issuedAt = now,
+                    )
+                )
+                val newRecord = DefaultRefreshTokenRecord(
+                    tokenSignature = refreshTokenIssuer.signature(newRefreshToken),
+                    accessTokenRequest = updatedRequest.sanitizeForStorage(),
+                    accessTokenSignature = accessTokenIssuer.signature(accessToken),
                     clientId = record.clientId,
-                    scopes = record.grantedScopes,
+                    grantedScopes = record.grantedScopes,
+                    grantedAudience = record.grantedAudience,
+                    session = session,
                     expiresAt = record.expiresAt,
-                    sessionId = session.customAttributes["issuance_session_id"],
-                    issuedAt = now,
+                    grantedAuthorizationDetails = record.grantedAuthorizationDetails,
+                    dpopJwkThumbprint = updatedRequest.refreshTokenDpopBinding(),
                 )
-            )
-            val newRecord = DefaultRefreshTokenRecord(
-                tokenSignature = refreshTokenIssuer.signature(newRefreshToken),
-                accessTokenRequest = updatedRequest.sanitizeForStorage(),
-                accessTokenSignature = accessTokenIssuer.signature(accessToken),
-                clientId = record.clientId,
-                grantedScopes = record.grantedScopes,
-                grantedAudience = record.grantedAudience,
-                session = session,
-                expiresAt = record.expiresAt,
-                grantedAuthorizationDetails = record.grantedAuthorizationDetails,
-                dpopJwkThumbprint = record.dpopJwkThumbprint ?: updatedRequest.refreshTokenDpopBinding(),
-            )
-
-            if (refreshTokenRepository.rotate(refreshTokenSignature, newRecord) == null) {
-                return AccessTokenResponseResult.Failure(
-                    resolvedRequest,
-                    OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh token is invalid"),
-                )
+                if (refreshTokenRepository.rotate(refreshTokenSignature, newRecord) == null) {
+                    return AccessTokenResponseResult.Failure(
+                        resolvedRequest,
+                        OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh token is invalid"),
+                    )
+                }
+                newRefreshToken
             }
 
             val expiresIn = computeRemainingSeconds(accessTokenExpiresAt)
@@ -252,7 +272,7 @@ class RefreshTokenTokenEndpoint(
                     accessToken = accessToken,
                     tokenType = updatedRequest.accessTokenType(),
                     expiresIn = expiresIn,
-                    refreshToken = newRefreshToken,
+                    refreshToken = refreshToken,
                     scope = scope,
                 ),
             )
