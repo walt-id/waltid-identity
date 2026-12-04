@@ -25,7 +25,7 @@ import id.walt.openid4vci.clientauth.isAnonymousPreAuthorizedCodeTokenRequest
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import id.walt.openid4vci.dpop.DPoPKeyBindingException
-import id.walt.openid4vci.dpop.DPoPReplayCacheFullException
+import id.walt.openid4vci.dpop.DPoPReplayStoreUnavailableException
 import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.dpop.DPoPProofVerificationRequest
@@ -477,7 +477,7 @@ class DefaultOAuth2Provider(
     }
 
     private fun dpopVerificationError(cause: Throwable, invalidProofCode: String): OAuthError =
-        if (cause is DPoPReplayCacheFullException) {
+        if (cause is DPoPReplayStoreUnavailableException) {
             OAuthError(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE, cause.message, httpStatus = 503)
         } else {
             OAuthError(invalidProofCode, cause.message ?: "Invalid DPoP proof")
@@ -1311,7 +1311,7 @@ class DefaultOAuth2Provider(
         } catch (e: DPoPKeyBindingException) {
             return OAuthError(OAuthErrorCodes.INVALID_TOKEN, e.message)
         } catch (e: Exception) {
-            return invalidDPoPProof(e.message ?: "Invalid DPoP proof")
+            return dpopVerificationError(e, OAuthErrorCodes.INVALID_DPOP_PROOF)
         }
 
         return if (verified.jwkThumbprint == boundJwkThumbprint) {
