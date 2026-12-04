@@ -52,8 +52,7 @@ final class IssuanceBridgeContractTests: XCTestCase {
             guard case let .failed(_, error, _, _) = try core.toSwiftIssuanceOutcome() else {
                 return XCTFail("Expected an issuer rejection")
             }
-            XCTAssertEqual(error.canRetryOffer, canRetry)
-            XCTAssertFalse(error.signingApprovalRequired)
+            XCTAssertEqual(error.retry, canRetry ? .offer : nil)
         }
     }
 

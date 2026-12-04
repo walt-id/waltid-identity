@@ -2,6 +2,11 @@
 
 package id.walt.wallet2.handlers
 
+import id.walt.did.dids.Crypto2DidService
+import id.walt.did.dids.DidService
+import id.walt.crypto2.keys.KeyUseAuthorizationException
+import id.walt.crypto2.keys.KeyUseAuthorizationFailure
+import id.walt.crypto2.keys.Signer
 import id.walt.wallet2.issuance.CredentialReceiptAuthority
 import id.walt.wallet2.issuance.CredentialReceiptTrust
 import id.walt.wallet2.issuance.CredentialReceiptTrustException
@@ -3038,6 +3043,9 @@ class WalletIssuanceSessionServiceTest {
         val replay = assertIs<WalletIssuanceOutcome.Failed>(attempt.open().continuePreAuthorized(attempt.id))
         assertEquals(WalletIssuanceErrorCode.INVALID_SESSION, replay.error.code)
         assertEquals(1, attempt.requests)
+        val remaining = requireNotNull(attempt.open().pendingSigning(attempt.id)).remaining.single()
+        assertEquals("second", remaining.target.credentialConfigurationId)
+        assertEquals(1, remaining.copies)
         val receipt = assertIs<WalletIssuanceOutcome.Stored>(attempt.open().retrySigning(attempt.id))
         assertEquals(original, receipt.credentialIds.first())
         assertEquals(2, receipt.credentialIds.distinct().size)
@@ -3113,7 +3121,9 @@ class WalletIssuanceSessionServiceTest {
     @Test fun exchangingTheTokenJustBeforeTheDeadlineDoesNotExtendSigning() = runTest {
         for (browser in listOf(false, true)) {
             val attempt = dismissSigning(browser = browser, secondsBeforeExchange = 599)
+            assertNotNull(attempt.open().pendingSigning(attempt.id))
             attempt.advance(1)
+            assertNull(attempt.open().pendingSigning(attempt.id))
             val expired = assertIs<WalletIssuanceOutcome.Failed>(attempt.open().retrySigning(attempt.id))
             assertEquals(WalletIssuanceErrorCode.INVALID_SESSION, expired.error.code)
             assertFalse(expired.signingApprovalRequired)

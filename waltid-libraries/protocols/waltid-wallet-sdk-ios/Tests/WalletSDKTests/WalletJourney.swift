@@ -7,6 +7,7 @@ import WalletSDK
     func setup(_ result: SigningIdentityOperationResult)
     func accept(_ offer: IssuanceOfferPreview) async -> Bool
     func code(_ requirement: IssuanceTransactionCode) async -> String
+    func saveSession(_ id: IssuanceSessionID) async throws
     func saveAuthorization(_ id: IssuanceAuthorizationID) async throws
     func browser(_ url: URL) async throws -> URL? // Dismissal returns nil.
     func received(_ outcome: IssuanceOutcome)
@@ -85,6 +86,7 @@ import WalletSDK
         ui.received(try await wallet.cancelIssuance(sessionID: session.id))
         return
     }
+    try await ui.saveSession(session.id)
     let outcome: IssuanceOutcome
     switch session.grant {
     case .preAuthorized(let grant):
@@ -114,3 +116,16 @@ private func completeSavedAuthorization(wallet: Wallet, savedID: String, callbac
     return try await wallet.completeAuthorization(id, callback: callback)
     // doc-snippet:end swift-resume-authorization
 }
+
+// doc-snippet:start swift-resume-signing
+@MainActor private func decideSigning(
+    wallet: Wallet, sessionID: IssuanceSessionID,
+    confirm: (IssuanceSigningReview) async -> Bool
+) async throws -> IssuanceOutcome? {
+    guard let review = try await wallet.pendingIssuanceSigning(sessionID) else { return nil }
+    if await confirm(review) {
+        return try await wallet.retryIssuanceSigning(sessionID: sessionID)
+    }
+    return try await wallet.declineIssuanceSigning(sessionID: sessionID)
+}
+// doc-snippet:end swift-resume-signing

@@ -6,6 +6,7 @@ import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.handlers.WalletIssuanceContinuation
 import id.walt.wallet2.handlers.WalletIssuanceOfferReview
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
+import id.walt.wallet2.handlers.WalletIssuanceSigningReview
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceEnrollment
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
 import id.walt.wallet2.mobile.credentials.CredentialWithStatus
@@ -71,6 +72,7 @@ internal interface WalletSdkBridgeOperations {
     ): List<IssuanceHolderBinding>
 
     suspend fun startIssuance(request: IssuanceRequest): WalletIssuanceOfferReview
+    suspend fun pendingIssuanceSigning(sessionId: String): WalletIssuanceSigningReview?
     suspend fun resumeIssuance(sessionId: String): WalletIssuanceOfferReview?
 
     suspend fun beginAuthorizationIssuance(sessionId: String, registration: IssuanceClientRegistration, credentials: List<IssuanceCredentialSelection>?): WalletIssuanceAuthorization
@@ -86,6 +88,10 @@ internal interface WalletSdkBridgeOperations {
         authorizationId: String,
         callbackUri: String,
     ): WalletIssuanceOutcome
+
+    suspend fun retryIssuanceSigning(sessionId: String): WalletIssuanceOutcome
+
+    suspend fun declineIssuanceSigning(sessionId: String): WalletIssuanceOutcome
 
     suspend fun cancelIssuance(sessionId: String): WalletIssuanceOutcome
 

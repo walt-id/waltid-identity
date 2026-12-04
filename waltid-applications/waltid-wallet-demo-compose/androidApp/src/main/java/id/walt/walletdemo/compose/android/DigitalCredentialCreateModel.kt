@@ -186,7 +186,7 @@ internal class DigitalCredentialCreateModel(
         }
         val outcome = mapped.withContinuations(latest, resumingId, signingReview)
         if (previous == null && outcome is WalletDemoIssuanceOutcome.Failed && !outcome.offerConsumed &&
-            (outcome.signingApprovalRequired || (session?.grant == WalletDemoIssuanceGrant.PreAuthorizedCode &&
+            (outcome.signing != null || (session?.grant == WalletDemoIssuanceGrant.PreAuthorizedCode &&
                 outcome.storedCredentialIds.isEmpty() && outcome.deferredCredentials.isEmpty()))) {
             val review = outcome.signingReviewAfter(signingReview, latest)
             preserveContinuations = review != null

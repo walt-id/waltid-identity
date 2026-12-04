@@ -6,6 +6,11 @@ struct ReviewedIssuanceOffer: Sendable {
     let offer: IssuanceOfferPreview
 }
 
+struct RestoredSigningOffer: Sendable {
+    let offer: IssuanceOfferPreview
+    let copyCounts: [String: Int]
+}
+
 struct BrowserIssuanceRequest: Sendable {
     let id: IssuanceAuthorizationID
     let request: IssuanceAuthorization
@@ -41,6 +46,9 @@ protocol WalletClient {
     func beginAuthorizationIssuance(sessionID: IssuanceSessionID, credentials: [IssuanceCredentialSelection]?) async throws -> BrowserIssuanceRequest
     func continuePreAuthorizedIssuance(sessionID: IssuanceSessionID, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome
     func completeAuthorization(_ authorizationID: IssuanceAuthorizationID, callback: URL) async throws -> IssuanceOutcome
+    func pendingIssuanceSigning(_ id: IssuanceSessionID) async throws -> RestoredSigningOffer?
+    func approveSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome
+    func declineSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome
     func cancelIssuance(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome
     func resumeDeferredIssuance(_ id: DeferredIssuanceID) async throws -> IssuanceOutcome
     func previewPresentation(request: URL) async throws -> PresentationPreviewResult
@@ -51,6 +59,9 @@ protocol WalletClient {
 }
 
 extension WalletClient {
+    func pendingIssuanceSigning(_ id: IssuanceSessionID) async throws -> RestoredSigningOffer? { nil }
+    func approveSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing approval unavailable") }
+    func declineSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing decline unavailable") }
     func reconcileBackgroundStatus(automaticChecks: Bool, resumePaused: Bool) async throws -> CredentialStatusMaintenanceEnrollment? { nil }
     func setBackgroundStatusPreference(_ preference: CredentialStatusMaintenancePreference) async throws -> CredentialStatusMaintenanceEnrollment? { nil }
     func invalidateCredentialStatusSnapshot() async throws {}
@@ -153,6 +164,15 @@ final class SDKWalletClient: WalletClient {
         try await wallet().completeAuthorization(authorizationID, callback: callback)
     }
 
+    func pendingIssuanceSigning(_ id: IssuanceSessionID) async throws -> RestoredSigningOffer? {
+        guard let review = try await wallet().pendingIssuanceSigning(id) else { return nil }
+        return RestoredSigningOffer(
+            offer: review.offer,
+            copyCounts: Dictionary(review.remaining.map { ($0.target.configurationID, $0.copies) }, uniquingKeysWith: max)
+        )
+    }
+    func approveSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { try await wallet().retryIssuanceSigning(sessionID: sessionID) }
+    func declineSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { try await wallet().declineIssuanceSigning(sessionID: sessionID) }
     func cancelIssuance(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome {
         try await wallet().cancelIssuance(sessionID: sessionID)
     }
