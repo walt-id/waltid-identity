@@ -1458,13 +1458,16 @@ public class MobileWallet internal constructor(
     private suspend fun selectedRegistryCredentials(entryIds: List<String>): List<StoredCredential>? {
         if (entryIds.isEmpty()) return null
         val ids = persistedCredentialIds?.invoke() ?: credentialStore.readCredentialSummaries().map { it.id }
-        val byEntry = ids.associateBy(::registryEntryId)
-        return entryIds.distinct().map { entry ->
-            val id = byEntry[entry] ?: throw MobileWalletStaleRegistryEntryException(entry)
+        val remaining = entryIds.toMutableSet()
+        val selected = ids.mapNotNull { id ->
+            val entry = registryEntryId(id)
+            if (!remaining.remove(entry)) return@mapNotNull null
             val stored = credentialStore.getCredential(id)
             if (stored?.id != id || stored.registryTypes().isEmpty()) throw MobileWalletStaleRegistryEntryException(entry)
             stored
         }
+        remaining.firstOrNull()?.let { throw MobileWalletStaleRegistryEntryException(it) }
+        return selected
     }
 
     private suspend fun StoredCredential.registryTypes(): List<String> {

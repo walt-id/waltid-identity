@@ -33,11 +33,12 @@ CREATE TABLE credentials (
     holder_key_binding TEXT
 );
 
+-- Keep registry IDs, full records and inventory in the same order for presentation matching.
 selectCredentialIds:
-SELECT id FROM credentials;
+SELECT id FROM credentials ORDER BY rowid;
 
 selectAllCredentials:
-SELECT * FROM credentials;
+SELECT * FROM credentials ORDER BY rowid;
 
 selectCredentialById:
 SELECT * FROM credentials WHERE id = ?;
@@ -94,7 +95,8 @@ END;
 
 selectCredentialSummaries:
 SELECT c.id, c.format, c.label, c.added_at, c.metadata, i.issuer, i.subject, i.type_metadata
-FROM credentials AS c LEFT JOIN credential_inventory AS i ON i.credential_id = c.id;
+FROM credentials AS c LEFT JOIN credential_inventory AS i ON i.credential_id = c.id
+ORDER BY c.rowid;
 
 saveCredentialInventory:
 INSERT OR REPLACE INTO credential_inventory (credential_id, issuer, subject, type_metadata)

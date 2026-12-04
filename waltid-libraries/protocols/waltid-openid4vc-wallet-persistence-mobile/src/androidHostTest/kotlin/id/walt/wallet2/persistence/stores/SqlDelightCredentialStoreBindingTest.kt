@@ -23,6 +23,18 @@ import kotlin.time.Instant
 class SqlDelightCredentialStoreBindingTest {
 
     @Test
+    fun registryIdsAndInventoryFollowCredentialOrder() {
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+            WalletPersistenceDatabase.Schema.create(driver)
+            val queries = WalletPersistenceDatabase(driver).walletPersistenceQueries
+            for (id in listOf("z", "a")) queries.insertCredential(id, "unused", "mso_mdoc", null, 0, null, null)
+            val order = queries.selectAllCredentials().executeAsList().map { it.id }
+            assertEquals(order, queries.selectCredentialIds().executeAsList())
+            assertEquals(order, queries.selectCredentialSummaries().executeAsList().map { it.id })
+        }
+    }
+
+    @Test
     fun migratedInventoryBackfillsAndInvalidatesOnReplacementWithoutChangingSignedBytes() = runTest {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             driver.execute(null, """
