@@ -2,45 +2,52 @@ package id.walt.issuer2.service
 
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.credentials.issuance.InstantClock
-import id.walt.credentials.issuance.currentIssuanceClock
-import id.walt.mdoc.issuance.MdocDataMapping.validateNamespaceMappingShape
 import id.walt.credentials.issuance.MdlAgeValidation
-import id.walt.mdoc.issuance.MdlBirthYear
-import id.walt.issuer2.service.openid4vci.IssuerTypeMetadataCatalogue
-import id.walt.sdjwt.metadata.type.validateIssuanceInput
-import id.walt.openid4vci.preauthorized.InvalidPreAuthorizedCodeLifetimeException
-
+import id.walt.credentials.issuance.currentIssuanceClock
 import id.walt.issuer2.config.Issuer2ServiceConfig
 import id.walt.issuer2.config.issuer2MdocValidityPolicy
+import id.walt.issuer2.domain.IssuanceRequest
+import id.walt.issuer2.domain.IssuanceSession
+import id.walt.issuer2.domain.IssuanceSessionStatus
 import id.walt.issuer2.models.CredentialOfferCreateRequest
 import id.walt.issuer2.models.CredentialOfferCreateResponse
+import id.walt.issuer2.models.CredentialOfferRuntimeOverrides
+import id.walt.issuer2.models.DEFAULT_ISSUANCE_SESSION_LIFETIME
 import id.walt.issuer2.models.MultiCredentialOfferCreateRequest
 import id.walt.issuer2.models.MultiCredentialOfferCreateResponse
 import id.walt.issuer2.models.asMultiCredentialOfferRequest
-import id.walt.issuer2.domain.IssuanceRequest
-import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.notifications.IssuanceNotificationService
+import id.walt.issuer2.notifications.IssuanceNotifications
 import id.walt.issuer2.notifications.IssuanceSessionEvent
+import id.walt.issuer2.service.openid4vci.IssuerTypeMetadataCatalogue
 import id.walt.issuer2.utils.JsonObjectPathMapper
-import id.walt.openid4vci.CredentialFormat
+import id.walt.mdoc.issuance.MdlBirthYear
+import id.walt.mdoc.issuance.MdocDataMapping.validateNamespaceMappingShape
 import id.walt.mdoc.issuance.MsoData
 import id.walt.mdoc.issuance.MsoDataMapping
+import id.walt.openid4vci.CredentialFormat
 import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.offers.CredentialOfferRequest
 import id.walt.openid4vci.offers.CredentialOfferValueMode
 import id.walt.openid4vci.offers.IssuerStateMode
+import id.walt.openid4vci.preauthorized.InvalidPreAuthorizedCodeLifetimeException
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeIssueRequest
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeIssuer
-import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import java.util.UUID
+import id.walt.sdjwt.metadata.type.validateIssuanceInput
+import io.ktor.http.URLBuilder
 import io.ktor.server.plugins.BadRequestException
+import java.security.MessageDigest
+import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+
+const val PRE_AUTHORIZED_INVITATION_PATH = "/activation-offer"
 
 class CredentialOfferService(
     private val profileService: CredentialProfileService,
@@ -66,10 +73,9 @@ class CredentialOfferService(
         )
     }
 
-    suspend fun createCredentialOffer(
+    private suspend fun resolveCredentials(
         request: MultiCredentialOfferCreateRequest,
-        requestId: String,
-    ): MultiCredentialOfferCreateResponse {
+    ): Pair<List<IssuanceRequest>, IssuanceNotifications?> {
         val resolvedCredentials = request.credentials.map { credential ->
             val profile = profileService.resolveProfile(credential.profileId)
             val overrides = credential.runtimeOverrides
@@ -132,10 +138,14 @@ class CredentialOfferService(
                 issuerDid = overrides?.issuerDid ?: profile.issuerDid,
                 credentialStatus = credentialStatus,
             )
-            Triple(profile, issuanceRequest, overrides?.notifications ?: profile.notifications)
+            issuanceRequest to (overrides?.notifications ?: profile.notifications)
         }
         val offeredAt = currentIssuanceClock().now()
-        for ((_, issuance, _) in resolvedCredentials) {
+        val lifetimeSeconds = request.expiresInSeconds ?: when (request.authMethod) {
+            AuthenticationMethod.PRE_AUTHORIZED -> config.preAuthorizedCode.defaultLifetimeSeconds
+            AuthenticationMethod.AUTHORIZED -> DEFAULT_ISSUANCE_SESSION_LIFETIME.inWholeSeconds
+        }
+        for ((issuance, _) in resolvedCredentials) {
             val configuration = typeMetadata.credentialConfigurations[issuance.credentialConfigurationId] ?: continue
             if (configuration.format == CredentialFormat.MSO_MDOC) {
                 val chain = issuance.x5Chain
@@ -150,7 +160,7 @@ class CredentialOfferService(
                 try {
                     issuance.mapping?.let(::validateNamespaceMappingShape)
                     val earliestSigning = maxOf(offeredAt, signerValidity.notBefore)
-                    require(request.expiresInSeconds == -1L || earliestSigning - offeredAt < request.expiresInSeconds.seconds) {
+                    require(lifetimeSeconds == -1L || earliestSigning - offeredAt < lifetimeSeconds.seconds) {
                         "Document signer must be valid before the offer expires"
                     }
                     MsoDataMapping.validateOfferValidity(
@@ -168,12 +178,19 @@ class CredentialOfferService(
                 )
             }
         }
-        val sessionId = request.sessionId ?: UUID.randomUUID().toString()
-        val notifications = resolvedCredentials.map { it.third }.distinct().singleOrNull()
-        require(resolvedCredentials.all { it.third == notifications }) {
+        val notifications = resolvedCredentials.first().second
+        require(resolvedCredentials.all { it.second == notifications }) {
             "All credentials in an issuance session must resolve to the same notification configuration"
         }
+        return resolvedCredentials.map { it.first } to notifications
+    }
 
+    suspend fun createCredentialOffer(
+        request: MultiCredentialOfferCreateRequest,
+        requestId: String,
+    ): MultiCredentialOfferCreateResponse {
+        val (issuanceRequests, notifications) = resolveCredentials(request)
+        val sessionId = request.sessionId ?: UUID.randomUUID().toString()
         val issuerStateMode = when (request.authMethod) {
             AuthenticationMethod.PRE_AUTHORIZED -> null
             AuthenticationMethod.AUTHORIZED -> request.issuerStateMode ?: if (request.deferred) IssuerStateMode.INCLUDE else IssuerStateMode.OMIT
@@ -194,8 +211,8 @@ class CredentialOfferService(
             }
         } else null
         val expiresAt = preAuthorizedCode?.expiresAt ?: authorizedOfferExpiresAt(request.expiresInSeconds)
-        val credentialConfigurationIds = resolvedCredentials
-            .map { it.second.credentialConfigurationId }
+        val credentialConfigurationIds = issuanceRequests
+            .map { it.credentialConfigurationId }
             .distinct()
         val credentialOffer = when (request.authMethod) {
             AuthenticationMethod.PRE_AUTHORIZED -> {
@@ -218,7 +235,7 @@ class CredentialOfferService(
         val session = IssuanceSession(
             sessionId = sessionId,
             authenticationMethod = request.authMethod,
-            issuanceRequests = resolvedCredentials.map { it.second },
+            issuanceRequests = issuanceRequests,
             credentialOffer = credentialOffer,
             expiresAt = expiresAt,
             notifications = notifications,
@@ -250,6 +267,79 @@ class CredentialOfferService(
         )
     }
 
+    /** Stage the validated issuance snapshot without creating a redeemable grant. */
+    suspend fun createPreAuthorizedInvitation(
+        profileId: String,
+        overrides: CredentialOfferRuntimeOverrides,
+        sessionId: String?,
+        validitySeconds: Long,
+    ): CredentialOfferCreateResponse {
+        require(validitySeconds > 0 && validitySeconds.seconds.isFinite())
+        val request = CredentialOfferCreateRequest(
+            profileId = profileId,
+            authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+            runtimeOverrides = overrides,
+            expiresInSeconds = validitySeconds,
+        )
+        val (credentials, notifications) = resolveCredentials(request.asMultiCredentialOfferRequest())
+        val invitation = sessionService.createSession(IssuanceSession(
+            sessionId = sessionId ?: UUID.randomUUID().toString(),
+            authenticationMethod = AuthenticationMethod.PRE_AUTHORIZED,
+            issuanceRequests = credentials,
+            expiresAt = Clock.System.now() + validitySeconds.seconds,
+            notifications = notifications,
+            preAuthorizedInvitationId = UUID.randomUUID().toString(),
+        ))
+        return checkNotNull(preAuthorizedInvitation(invitation))
+    }
+
+    /** Reconstruct the same reference after an interrupted creation or an idempotent retry. */
+    fun preAuthorizedInvitation(session: IssuanceSession): CredentialOfferCreateResponse? {
+        val invitationId = session.preAuthorizedInvitationId ?: return null
+        val uri = URLBuilder("${issuerBaseUrl()}$PRE_AUTHORIZED_INVITATION_PATH").apply {
+            parameters.append("id", session.sessionId)
+            parameters.append("invitation", invitationId)
+        }.buildString()
+        return CredentialOfferCreateResponse(
+            offerId = session.sessionId,
+            profileId = session.issuanceRequests.single().profileId,
+            authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+            expiresAt = session.expiresAt.toEpochMilliseconds(),
+            credentialOffer = CredentialOfferRequest(credentialOfferUri = uri).toUrl(),
+        )
+    }
+
+    suspend fun resolvePreAuthorizedInvitation(
+        sessionId: String,
+        invitationId: String,
+        codeLifetimeSeconds: Long,
+    ): CredentialOffer? {
+        suspend fun currentInvitation(): IssuanceSession? {
+            val session = sessionService.getSessionOrNull(sessionId) ?: return null
+            val expected = session.preAuthorizedInvitationId ?: return null
+            if (!MessageDigest.isEqual(expected.encodeToByteArray(), invitationId.encodeToByteArray())) return null
+            return session.takeIf { !it.isClosed && it.status == IssuanceSessionStatus.ACTIVE && it.expiresAt > Clock.System.now() }
+        }
+
+        val session = currentInvitation() ?: return null
+        session.credentialOffer?.let { return it }
+        val remaining = (session.expiresAt - Clock.System.now()).inWholeSeconds
+        if (remaining < 1) return null
+        val grant = preAuthorizedCodeIssuer.issue(PreAuthorizedCodeIssueRequest(
+            session = DefaultSession(subject = sessionId),
+            issuanceSessionId = sessionId,
+            lifetimeSeconds = minOf(codeLifetimeSeconds, config.preAuthorizedCode.defaultLifetimeSeconds, remaining),
+        ))
+        val offer = CredentialOffer.withPreAuthorizedCodeGrant(
+            credentialIssuer = issuerBaseUrl(),
+            credentialConfigurationIds = listOf(session.issuanceRequests.single().credentialConfigurationId),
+            preAuthorizedCode = grant.code,
+        )
+        // Concurrent readers can only receive the grant installed on the current session.
+        if (sessionService.publishInvitedOffer(session, offer, grant.expiresAt)) return offer
+        return currentInvitation()?.credentialOffer
+    }
+
     suspend fun getCredentialOffer(sessionId: String, requestId: String): CredentialOffer? {
         val session = sessionService.getSessionOrNull(sessionId) ?: return null
         val credentialOffer = session.credentialOffer ?: return null
@@ -270,7 +360,7 @@ class CredentialOfferService(
     private fun authorizedOfferExpiresAt(expiresInSeconds: Long?): Instant =
         when (expiresInSeconds) {
             -1L -> Instant.DISTANT_FUTURE
-            else -> Clock.System.now().plus((expiresInSeconds ?: 300L).seconds)
+            else -> Clock.System.now() + (expiresInSeconds?.seconds ?: DEFAULT_ISSUANCE_SESSION_LIFETIME)
         }
 
 }
