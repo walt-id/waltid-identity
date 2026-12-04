@@ -50,6 +50,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlin.time.Instant
+import id.walt.wallet2.handlers.RetryableAuthorizationException
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
 
 /**
@@ -581,6 +582,9 @@ public enum class WalletBridgeErrorCategory {
     /** Network communication failed. */
     network,
 
+    /** Browser setup can resume with the accepted holders. */
+    retryableAuthorization,
+
     /** Issuer-side processing failed. */
     issuer,
 
@@ -662,6 +666,7 @@ public class WalletBridgeError internal constructor(
             val presentationFailure = throwable as? UnsafePresentationErrorResponseException
             val category = when {
                 presentationFailure != null -> WalletBridgeErrorCategory.presentationValidation
+                throwable is RetryableAuthorizationException -> WalletBridgeErrorCategory.retryableAuthorization
                 throwable is CredentialStatusReviewChangedException -> WalletBridgeErrorCategory.credentialStatusReviewChanged
                 paymentFailure != null -> WalletBridgeErrorCategory.paymentConsent
                 authorizationFailure != null -> WalletBridgeErrorCategory.authorization

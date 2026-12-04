@@ -328,6 +328,10 @@ enum class WalletIssuanceContinuationStatus {
     STORAGE_OUTCOME_UNCERTAIN,
 }
 
+/** Browser setup failed, but the session retained its accepted holders. Retry without credentials. */
+class RetryableAuthorizationException(cause: Exception) :
+    Exception("Could not start authorization. Try again with the same offer.", cause)
+
 /** The released configured-only listing cannot describe every retained local-save handle. */
 class WalletIssuanceContinuationException(val continuations: List<WalletIssuanceContinuation>) : Exception(
     "Retained local-save work has no configuration metadata; use listIssuanceContinuations."
@@ -652,9 +656,8 @@ class WalletIssuanceSessionService(
             else removeSession(sessionId)
             throw error
         } catch (error: Exception) {
-            withContext(NonCancellable) {
-                rollbackAuthorizationStart(active)
-            }
+            val restored = withContext(NonCancellable) { rollbackAuthorizationStart(active) }
+            if (restored && optInHolderDids && active.selections != null) throw RetryableAuthorizationException(error)
             throw error
         }
     }
@@ -2157,7 +2160,11 @@ class WalletIssuanceSessionService(
             return
         }
         val payload = PersistedActiveSession(
-            selections = active.selections?.map { PersistedCredentialSelection(it.selection, persistBindings(it.bindings)) },
+            selections = active.selections?.map { selected ->
+                val bindings = persistBindings(selected.bindings)
+                val holders = bindings.map { CredentialHolderBinding(it.keyId, it.did) }
+                PersistedCredentialSelection(selected.selection.copy(holderBindings = holders), bindings)
+            },
             public = active.public,
             request = PersistedRequest(
                 keyId = active.keyId,
@@ -2564,20 +2571,21 @@ class WalletIssuanceSessionService(
         return failed(active.public.id, code, retry = IssuanceRetry.OFFER.takeIf { canRetry }, message = message)
     }
 
-    private suspend fun rollbackAuthorizationStart(active: ActiveSession) {
+    private suspend fun rollbackAuthorizationStart(active: ActiveSession): Boolean =
         try {
             mutex.withLock {
                 if (sessions[active.public.id] !== active ||
-                    active.state !in setOf(SessionState.PROCESSING, SessionState.AWAITING_CALLBACK)) return@withLock
+                    active.state !in setOf(SessionState.PROCESSING, SessionState.AWAITING_CALLBACK)) return@withLock false
                 active.authorization = null
                 active.state = SessionState.AWAITING_ACCEPTANCE
                 active.expiresAtEpochMilliseconds = nowEpochMilliseconds() + sessionPolicy.reviewTtl.inWholeMilliseconds
                 persistActive(active)
+                true
             }
         } catch (_: Exception) {
-            invalidateActiveSessionBestEffort(active.public.id)
+            invalidateActiveSessionBestEffort(active.public.id, expected = active)
+            false
         }
-    }
 
     private suspend fun failAndRemove(
         active: ActiveSession,

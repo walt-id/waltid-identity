@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.logic
 
+import id.walt.wallet2.handlers.RetryableAuthorizationException
 import id.walt.wallet2.mobile.MobileWallet
 import id.walt.wallet2.mobile.CredentialStatusMaintenanceEnrollment
 import id.walt.wallet2.mobile.CredentialStatusMaintenancePreference
@@ -277,9 +278,12 @@ internal class MobileDemoWallet(
         )
     ).toDemoIssuanceSession()
 
-    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization =
-        mobileWallet.beginAuthorizationIssuance(sessionId, credentials.toMobileSelections()).let {
-            WalletDemoIssuanceAuthorization(url = it.url)
+    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>?): WalletDemoIssuanceAuthorization =
+        try {
+            val authorization = mobileWallet.beginAuthorizationIssuance(sessionId, credentials?.toMobileSelections())
+            WalletDemoIssuanceAuthorization(url = authorization.url)
+        } catch (error: RetryableAuthorizationException) {
+            throw RetryableBrowserSetup(error)
         }
 
     override suspend fun approveSigning(sessionId: String): WalletDemoIssuanceOutcome =

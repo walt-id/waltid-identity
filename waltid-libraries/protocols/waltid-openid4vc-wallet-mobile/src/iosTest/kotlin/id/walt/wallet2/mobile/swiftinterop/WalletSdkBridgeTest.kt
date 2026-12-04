@@ -41,6 +41,7 @@ import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
+import id.walt.wallet2.handlers.RetryableAuthorizationException
 import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.mobile.WalletAttestationConfig
 import id.waltid.openid4vci.wallet.metadata.MetadataSigner
@@ -92,6 +93,10 @@ class WalletSdkBridgeTest {
         assertIs<WalletBridgeResult.Failure>(result)
         assertEquals(WalletBridgeErrorCategory.invalidInput, result.error.category)
         assertEquals("bad offer", result.error.message)
+
+        val retry = walletBridgeCall<String> { throw RetryableAuthorizationException(Exception("issuer details")) }
+        assertIs<WalletBridgeResult.Failure>(retry)
+        assertEquals(WalletBridgeErrorCategory.retryableAuthorization, retry.error.category)
     }
 
     @Test

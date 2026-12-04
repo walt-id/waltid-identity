@@ -50,7 +50,7 @@ interface DemoWallet {
     suspend fun startIssuance(offerUrl: String, redirectUri: String): WalletDemoIssuanceSession
     suspend fun beginAuthorizationIssuance(
         sessionId: String,
-        credentials: List<WalletDemoCredentialSelection>,
+        credentials: List<WalletDemoCredentialSelection>?,
     ): WalletDemoIssuanceAuthorization
     suspend fun continuePreAuthorizedIssuance(
         sessionId: String,

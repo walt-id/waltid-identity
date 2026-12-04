@@ -2426,6 +2426,8 @@ private extension WalletBridgeError {
             return .invalidInput(message)
         case .network:
             return .network(message)
+        case .retryableAuthorization:
+            return .retryableAuthorization(message)
         case .issuer:
             return .issuer(message)
         case .verifier:
