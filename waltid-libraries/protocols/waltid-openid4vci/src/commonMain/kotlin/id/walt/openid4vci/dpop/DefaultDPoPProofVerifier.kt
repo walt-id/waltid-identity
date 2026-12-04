@@ -153,6 +153,8 @@ class DefaultDPoPProofVerifier @JvmOverloads constructor(
             throw DPoPReplayStoreUnavailableException(cause = e)
         }
         require(recorded) { "DPoP proof has already been used" }
+        // A shared store can finish the write after its TTL has elapsed.
+        require(now() < expiresAt) { "DPoP proof is outside the accepted age window" }
         return VerifiedDPoPProof(thumbprint)
     }
 
