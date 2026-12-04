@@ -223,6 +223,11 @@ shared Keychain group resolves against a simulated `AppIdentifierPrefix`.
 
 ## Common checks
 
+The optional wallet architecture pilot flags references from shared presentation code to concrete persistence stores. It also flags the credential-examples project in the persistence module's `commonMain` API or implementation dependencies. Run it from either the Identity or unified-build root with both mobile targets enabled. The suite checks that it can find the Kotlin bridge in `iosMain`.
+
+```bash
+./gradlew :wallet-architecture-tests:test -PenableWalletArchitectureTests=true -PenableAndroidBuild=true -PenableIosBuild=true
+```
 
 Android (Preview Debug):
 
