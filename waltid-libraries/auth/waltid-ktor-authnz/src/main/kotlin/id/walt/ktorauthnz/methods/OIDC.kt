@@ -4,6 +4,8 @@ import id.walt.ktorauthnz.accounts.registerAccount
 import id.walt.ktorauthnz.utils.MetadataCache
 import id.walt.ktorauthnz.methods.sessiondata.IdentifiedSessionData
 import id.walt.ktorauthnz.exceptions.AuthSessionNotFoundException
+import id.walt.ktorauthnz.exceptions.ExpiredTokenException
+import id.walt.ktorauthnz.exceptions.InvalidTokenException
 import id.walt.ktorauthnz.auth.getEffectiveRequestAuthToken
 import kotlin.uuid.Uuid
 import id.walt.crypto.utils.JwsUtils.decodeJws
@@ -375,9 +377,33 @@ object OIDC : AuthenticationMethod("oidc") {
                 var clientId: String? = null
                 var validatedPostLogout: String? = null
 
-                if (token != null) {
+                val handler = KtorAuthnzManager.tokenHandler
+                suspend fun logoutFailed(e: Exception) {
+                    log.warn { "OIDC logout: Could not confirm logout (${e::class.simpleName})" }
+                    call.respond(
+                        HttpStatusCode.ServiceUnavailable, mapOf(
+                            "status" to "logout_failed",
+                            "message" to "Could not confirm logout. Please try again."
+                        )
+                    )
+                }
+
+                val session = try {
+                    token?.let { handler.resolveTokenToSession(it) }
+                } catch (_: InvalidTokenException) {
+                    // A signed login may outlive this replica's session data.
+                    null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logoutFailed(e)
+                    return@get
+                }
+
+                if (session != null) {
+                    // The IdP hint is optional: failing to work it out (e.g. discovery unreachable) must not skip
+                    // terminating the local session.
                     try {
-                        val session = KtorAuthnzManager.tokenHandler.resolveTokenToSession(token)
                         val oidcSessionData = session.getSessionData<OidcSessionAuthenticatedData>(this@OIDC)
 
                         // Get id_token for logout hint
@@ -402,21 +428,31 @@ object OIDC : AuthenticationMethod("oidc") {
                                 }
                                 ?: data.postLogoutRedirectUri
                         }
-
-                        // Terminate local session
-                        session.run {
-                            call.logoutAndDeleteCookie()
-                        }
-                        log.trace { "OIDC: Local session terminated" }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        log.debug { "OIDC logout: Could not resolve session: ${e.message}" }
-                        // Still delete the cookie even if session resolution fails
-                        SessionTokenCookieHandler.run { call.deleteCookie() }
+                        log.debug { "OIDC logout: Could not determine IdP end_session_endpoint: ${e::class.simpleName}" }
                     }
-                } else {
-                    // No token - just clear cookie if present
-                    SessionTokenCookieHandler.run { call.deleteCookie() }
                 }
+
+                if (token != null) {
+                    try {
+                        if (session != null) session.logout() else handler.dropToken(token)
+                        // Some stateless handlers cannot revoke a token. Confirm the outcome before clearing the cookie.
+                        val active = try {
+                            handler.validateToken(token)
+                        } catch (_: ExpiredTokenException) {
+                            false
+                        }
+                        check(!active) { "Login is still active" }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logoutFailed(e)
+                        return@get
+                    }
+                }
+                SessionTokenCookieHandler.run { call.deleteCookie() }
 
                 // Build response
                 if (endSessionEndpoint == null) {
@@ -434,8 +470,6 @@ object OIDC : AuthenticationMethod("oidc") {
                     clientId?.let { parameters.append("client_id", it) }
                     validatedPostLogout?.let { parameters.append("post_logout_redirect_uri", it) }
                 }.build()
-
-                log.trace { "OIDC: IdP end_session_endpoint: $endSessionUrl" }
 
                 call.respond(
                     HttpStatusCode.OK, mapOf(
