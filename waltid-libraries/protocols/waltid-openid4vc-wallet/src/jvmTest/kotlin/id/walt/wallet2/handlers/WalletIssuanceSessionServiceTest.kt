@@ -50,6 +50,7 @@ import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import id.walt.wallet2.stores.inmemory.InMemoryDidStore
 import id.walt.wallet2.stores.inmemory.InMemoryKeyStore
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationAssembler
+import id.waltid.openid4vci.wallet.authorization.RetryablePushedAuthorizationRequestException
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationHeaders
 import id.waltid.openid4vci.wallet.attestation.WalletAttestationProvider
 import io.ktor.client.HttpClient
@@ -143,6 +144,34 @@ class WalletIssuanceSessionServiceTest {
         assertEquals(1, tokenCalls)
         assertEquals(0, provider.calls)
         assertTrue(records.records.isEmpty())
+    }
+
+    @Test
+    fun browserAuthorizationPreservesProtectedKeyFailure() = runTest {
+        val key = crypto2SigningKey("attestation")
+        val keys = InMemoryKeyStore().also {
+            it.addCrypto2Key(object : Crypto2Key by key {
+                override val capabilities = key.capabilities.copy(signer = Signer { _, _ ->
+                    throw KeyUseAuthorizationException(KeyUseAuthorizationFailure.ProtectedKeyUnavailable, "Key unavailable")
+                })
+            })
+        }
+        val service = WalletIssuanceSessionService(
+            wallet = Wallet("test", keyStores = listOf(keys), holderDidPolicy = HolderDidPolicy.OptIn()),
+            attestationAssembler = ClientAttestationAssembler(StaticAttestationProvider()),
+            httpClient = client { request ->
+                when (request.url.toString()) {
+                    ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
+                    AS_METADATA -> jsonResponse(attestedAuthorizationServerMetadata())
+                    CHALLENGE_ENDPOINT -> jsonResponse("""{"attestation_challenge":"par-challenge"}""")
+                    else -> error("The unavailable key must prevent the pushed authorization request")
+                }
+            },
+        )
+        val session = service.start(authRequest().copy(keyId = key.id.value))
+
+        val failure = assertFailsWith<KeyUseAuthorizationException> { service.beginAuthorization(session.id) }
+        assertEquals(KeyUseAuthorizationFailure.ProtectedKeyUnavailable, failure.failure)
     }
 
     @Test
@@ -2560,10 +2589,11 @@ class WalletIssuanceSessionServiceTest {
     }
 
     @Test
-    fun transientParFailuresRestoreSessionForRetry() = runTest {
+    fun defaultPolicyPreservesRetryBehavior() = runTest {
         val responses = ArrayDeque(
             listOf(
                 HttpStatusCode.TooManyRequests,
+                HttpStatusCode.Created,
                 HttpStatusCode.ServiceUnavailable,
                 HttpStatusCode.Created,
             )
@@ -2618,7 +2648,7 @@ class WalletIssuanceSessionServiceTest {
         )
         val service = open()
         val session = service.start(authRequest())
-        repeat(2) { assertFailsWith<Exception> { service.beginAuthorization(session.id) } }
+        assertFailsWith<RetryablePushedAuthorizationRequestException> { service.beginAuthorization(session.id) }
 
         var restored: List<CredentialHolderBinding>? = null
         val authorization = open().beginAuthorization(session.id, { _, previous ->
@@ -2628,7 +2658,22 @@ class WalletIssuanceSessionServiceTest {
 
         assertEquals(listOf(CredentialHolderBinding(key.getKeyId(), verificationMethod)), restored)
         assertTrue(authorization.pushedAuthorizationRequestUsed)
+        assertEquals(2, parCalls)
+
+        // An incompatible replacement remains terminal under the default policy.
+        val next = service.start(authRequest())
+        assertFailsWith<RetryablePushedAuthorizationRequestException> { service.beginAuthorization(next.id) }
+        val invalid = WalletCredentialSelection("test-credential", holderBindings = listOf(CredentialHolderBinding(did = "did:key:wrong-method")))
+        assertFailsWith<IllegalArgumentException> { open().beginAuthorization(next.id, listOf(invalid)) }
+        assertFailsWith<IllegalStateException> { open().beginAuthorization(next.id) }
         assertEquals(3, parCalls)
+
+        val preAuthorized = service.start(preAuthorizedRequest())
+        val outcome = assertIs<WalletIssuanceOutcome.Failed>(
+            service.continuePreAuthorized(preAuthorized.id, credentials = listOf(invalid))
+        )
+        assertEquals(WalletIssuanceErrorCode.INVALID_INPUT, outcome.error.code)
+        assertEquals("The issuance continuation input is incomplete or invalid.", outcome.error.message)
     }
 
     @Test
