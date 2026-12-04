@@ -1,5 +1,7 @@
 package id.walt.openid4vp.conformance.testplans.http
 
+import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
+import id.walt.openid4vp.conformance.report.FullPlanEvidence
 import id.walt.openid4vp.conformance.testplans.httpdata.*
 import id.walt.openid4vp.conformance.testplans.runner.TestPlanRunner.Companion.baseUrlBuilderSetup
 import id.walt.openid4vp.conformance.utils.JsonUtils.fromJson
@@ -31,9 +33,20 @@ internal class SuiteReachedTerminalBeforeReady(
     "Test $testId reached terminal status $status before it was ready for presentation",
 )
 
+internal class ConformanceEvidenceRequired(
+    val testId: String,
+    val suiteStatus: String,
+    val suiteResult: String?,
+    observation: String? = null,
+) : IllegalStateException(
+    "Real result-screen evidence is required for test $testId; full-plan mode does not upload synthetic images" +
+        observation?.let { "; $it" }.orEmpty(),
+)
+
 class ConformanceInterface(
     val conformanceHost: String,
-    val conformancePort: Int
+    val conformancePort: Int,
+    client: HttpClient? = null,
 ) : AutoCloseable {
 
     companion object {
@@ -65,7 +78,7 @@ class ConformanceInterface(
 
     // Use simple HttpClient - relies on javax.net.ssl.trustStore system property
     // set in build.gradle.kts for SSL certificate trust
-    val conformanceHttp = HttpClient {
+    val conformanceHttp = client ?: HttpClient {
         followRedirects = false
 
         defaultRequest {
@@ -128,7 +141,11 @@ class ConformanceInterface(
         createTestPlanUrl: Url,
         testPlanCreationConfiguration: JsonObject
     ): CreateTestPlanResponse {
-        println("POST body: $testPlanCreationConfiguration")
+        val fullPlan = ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN
+        val server = if (fullPlan) conformanceHttp.get("/api/server").body<JsonObject>().also {
+            FullPlanEvidence.requirePinnedSuite(it)
+        } else null
+        if (!fullPlan) println("POST body: $testPlanCreationConfiguration")
         val response = conformanceHttp.post(createTestPlanUrl) {
             contentType(ContentType.Application.Json)
             setBody(testPlanCreationConfiguration)
@@ -139,7 +156,9 @@ class ConformanceInterface(
             throw IllegalStateException("Conformance suite error: $response")
         }
 
-        return response.fromJson<CreateTestPlanResponse>()
+        return response.fromJson<CreateTestPlanResponse>().also { plan ->
+            if (server != null) FullPlanEvidence.write(server, plan, createTestPlanUrl.parameters["variant"], testPlanCreationConfiguration)
+        }
     }
 
     /**
@@ -243,15 +262,18 @@ class ConformanceInterface(
      * the verifier's verification-result screenshot". Certification runs still require a human to
      * upload a real screenshot.
      */
-    suspend fun fulfillPendingImagePlaceholders(testId: String): Int =
-        getTestLog(testId)
-            .filter { it.isPendingUpload }
-            .onEach { entry ->
+    suspend fun fulfillPendingImagePlaceholders(testId: String): Int {
+        val pending = getTestLog(testId).filter { it.isPendingUpload }
+        if (ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN && pending.isNotEmpty()) {
+            val observed = getTestRunInfo(testId)
+            throw ConformanceEvidenceRequired(testId, observed.status, observed.result)
+        }
+        return pending.onEach { entry ->
                 println("Filling image placeholder '${entry.upload}' for ${entry.src} (${entry.requirements.joinToString()})")
                 uploadImagePlaceholder(testId, entry.upload!!, AUTOMATED_EVIDENCE_IMAGE)
             }
             .size
-
+    }
 
     /**
      * Cancel the test referenced by [testId] (`DELETE /api/runner/{id}`).
@@ -277,7 +299,7 @@ class ConformanceInterface(
     /**
      * Wait ([delay]) until the test referenced by [testId] reached the defined status
      * - [shouldBeWaiting] = true: wait until test is in "waiting" state
-     * - [shouldBeWaiting] = false: wait until test is no longer in "waiting" state
+     * - [shouldBeWaiting] = false: wait until test reaches FINISHED or INTERRUPTED
      *
      * With [fulfillImagePlaceholders] set, any outstanding screenshot placeholder is filled while
      * waiting - otherwise a module that ends in manual review would never leave "waiting".
@@ -312,10 +334,10 @@ class ConformanceInterface(
                     throw SuiteReachedTerminalBeforeReady(testId, testRunInfo.status)
                 }
             } else {
-                if (testRunInfo.status != "WAITING") {
+                if (testRunInfo.status in TERMINAL_STATUSES) {
                     break
                 }
-                if (fulfillImagePlaceholders) {
+                if (fulfillImagePlaceholders && testRunInfo.status == "WAITING") {
                     fulfillPendingImagePlaceholders(testId)
                 }
             }
@@ -328,7 +350,7 @@ class ConformanceInterface(
                 val awaited = if (shouldBeWaiting) {
                     "become ready for presentation (status WAITING)"
                 } else {
-                    "leave WAITING after being presented to"
+                    "reach FINISHED or INTERRUPTED after being presented to"
                 }
                 throw IllegalStateException(
                     "Waited for ${counter - 1} tries, but test $testId did not $awaited " +
