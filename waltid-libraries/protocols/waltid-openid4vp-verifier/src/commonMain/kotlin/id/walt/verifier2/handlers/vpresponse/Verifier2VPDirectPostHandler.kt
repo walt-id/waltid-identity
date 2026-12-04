@@ -448,7 +448,18 @@ object Verifier2VPDirectPostHandler {
             // wallet for the verifier's outage and forecloses the retry.
             // The engine already logged the cause with its stack trace under the errorId in e.message.
             log.warn { "Verification unavailable, responding 503: ${e.message}" }
-            call.respondTemporarilyUnavailable(verificationSession, beforeRespond)
+            call.respondTemporarilyUnavailable(verificationSession, e, beforeRespond)
+        } catch (e: Exception) {
+            // Parsing failures are client errors. Keep parser classes and submitted values out of
+            // the public response while preserving claim cleanup through the normal callback.
+            if (!processingResponse || (e !is IllegalArgumentException && e !is BadRequestException)) throw e
+            log.debug(e) { "Invalid presentation response" }
+            beforeRespond(e)
+            call.respond(HttpStatusCode.BadRequest, buildMap {
+                put("error", "invalid_request")
+                put("error_description", "Invalid presentation response")
+                verificationSession.redirects?.errorRedirectUri?.let { put("redirect_uri", it.toString()) }
+            })
         }
         // Any other exception is deliberately left to the caller. Enterprise relies on it escaping to roll the
         // session back and release the usage reservation, and the application's StatusPages answers it with a
@@ -458,7 +469,8 @@ object Verifier2VPDirectPostHandler {
 
     private suspend fun RoutingCall.respondTemporarilyUnavailable(
         verificationSession: Verification2Session,
-        beforeRespond: suspend (rejected: Boolean) -> Unit,
+        failure: Throwable,
+        beforeRespond: suspend (failure: Throwable?) -> Unit,
     ) {
         val errorBody = buildMap {
             put("error", "temporarily_unavailable")
@@ -467,7 +479,7 @@ object Verifier2VPDirectPostHandler {
             put("error_description", VERIFICATION_TEMPORARILY_UNAVAILABLE)
             verificationSession.redirects?.errorRedirectUri?.let { put("redirect_uri", it.toString()) }
         }
-        beforeRespond(true)
+        beforeRespond(failure)
         respond(HttpStatusCode.ServiceUnavailable, errorBody)
     }
 

@@ -28,7 +28,8 @@ internal class JwtVcPresentationFixture(
     }
 
     fun session(): Verification2Session {
-        val query = """{"id": "ids", "format": "jwt_vc_json", "multiple": $multiple, "meta": {"type_values": [["VerifiedID"]]}}"""
+        // The fixture uses an unresolved example DID and exercises nonce, audience and credential policies.
+        val query = """{"id": "ids", "format": "jwt_vc_json", "require_cryptographic_holder_binding": false, "multiple": $multiple, "meta": {"type_values": [["VerifiedID"]]}}"""
         val stateField = state?.let { """"state": "$it",""" } ?: ""
         return Json.decodeFromString(
             // language=JSON
