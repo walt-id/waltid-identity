@@ -800,6 +800,8 @@ class DefaultOAuth2Provider(
             )
         val parameters = try {
             decryptor.decrypt(encryptedCredentialRequest).toParametersMap()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: CredentialRequestEncryptionNotSupported) {
             return CredentialRequestResult.Failure(
                 CredentialError(CredentialErrorCodes.INVALID_CREDENTIAL_REQUEST, e.message)

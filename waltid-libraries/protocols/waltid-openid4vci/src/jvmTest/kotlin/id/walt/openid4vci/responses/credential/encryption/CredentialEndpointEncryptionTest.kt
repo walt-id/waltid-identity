@@ -20,6 +20,7 @@ import id.walt.openid4vci.responses.credential.CredentialResponseResult
 import id.walt.openid4vci.responses.credential.CredentialResponseBody
 import id.walt.openid4vci.responses.credential.IssuedCredential
 import id.walt.openid4vci.responses.credential.toJsonObject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -29,9 +30,11 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class CredentialEndpointEncryptionTest {
@@ -200,6 +203,19 @@ class CredentialEndpointEncryptionTest {
 
         assertNull(parts.header["kid"])
         assertEquals(payload, parts.payload)
+    }
+
+    @Test
+    fun `request decryption propagates cancellation`() = runBlocking {
+        val cancellation = CancellationException("request cancelled")
+        val provider = buildOAuth2Provider(createTestConfig(
+            credentialRequestDecryptor = CredentialRequestDecryptor { throw cancellation },
+        ))
+
+        val thrown = assertFailsWith<CancellationException> {
+            provider.createCredentialRequest("test-encrypted-request", DefaultSession(subject = "subject"))
+        }
+        assertSame(cancellation, thrown)
     }
 
     @Test
