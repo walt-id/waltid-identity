@@ -162,7 +162,7 @@ class ProviderCredentialAuthenticationTest {
             }
         })
         val issuer = buildOAuth2Provider(config)
-        val code = config.preAuthorizedCodeIssuer.issue(PreAuthorizedCodeIssueRequest(
+        val code = issuer.requirePreAuthorizedCodeIssuer().issue(PreAuthorizedCodeIssueRequest(
             clientId = CLIENT,
             session = DefaultSession(subject = "offer"),
         )).code

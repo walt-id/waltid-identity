@@ -282,7 +282,8 @@ class Issuer2MsoDataWalletFlowTest {
                         CredentialOfferCredential(scenario.profileId, atLimit),
                         CredentialOfferCredential(scenario.profileId, overrides),
                     ),
-                    authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                    authMethod = AuthenticationMethod.AUTHORIZED,
+                    issuerStateMode = IssuerStateMode.INCLUDE,
                     expiresInSeconds = 5.days.inWholeSeconds,
                 ))
             }
@@ -301,26 +302,27 @@ class Issuer2MsoDataWalletFlowTest {
         installIssuer2WithConfigFiles()
         val profile = ConfigManager.getConfig<Issuer2ProfilesConfig>().profiles.getValue(scenario.profileId)
         val signer = X509CertificateUtil.parseCertificatePem(assertNotNull(profile.x5Chain).first())
-        val offeredAt = signer.data.validity.notBefore - 1.days
+        val untilSignerActivation = 120.seconds
+        val offeredAt = signer.data.validity.notBefore - untilSignerActivation
         pinIssuanceClock(offeredAt)
         val client = apiClient()
-        suspend fun offer(lifetime: Long) = client.post("/issuer2/credential-offers") {
+        suspend fun offer(lifetime: Long, method: AuthenticationMethod = AuthenticationMethod.PRE_AUTHORIZED) = client.post("/issuer2/credential-offers") {
             contentType(ContentType.Application.Json)
             setBody(CredentialOfferCreateRequest(
                 profileId = scenario.profileId,
-                authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                authMethod = method,
                 expiresInSeconds = lifetime,
             ))
         }
-        for (lifetime in listOf(600L, 1.days.inWholeSeconds)) {
+        for (lifetime in listOf(60L, untilSignerActivation.inWholeSeconds)) {
             val response = offer(lifetime)
             assertEquals(HttpStatusCode.BadRequest, response.status)
             assertTrue("Document signer must be valid before the offer expires" in response.bodyAsText())
             assertTrue(client.listSessions().isEmpty())
         }
-        val overlapping = offer(1.days.inWholeSeconds + 1)
+        val overlapping = offer(untilSignerActivation.inWholeSeconds + 1)
         assertEquals(HttpStatusCode.Created, overlapping.status, overlapping.bodyAsText())
-        assertEquals(HttpStatusCode.Created, offer(-1L).status)
+        assertEquals(HttpStatusCode.Created, offer(-1L, AuthenticationMethod.AUTHORIZED).status)
 
         val wallet = Issuer2WalletFlowDriver(client)
         val resolved = wallet.resolve(overlapping.body<CredentialOfferCreateResponse>())

@@ -919,7 +919,7 @@ At the deadline, the token endpoint returns HTTP 400
 `invalid_grant` and the wallet must start a fresh authorization. Shortening the lifetime
 also limits outstanding codes. Increasing it preserves their original expiry.
 
-New issuance sessions default to 600 seconds. On an issuer-created offer, `expiresInSeconds`
+New authorization-code issuance sessions default to 600 seconds. On an issuer-created offer, `expiresInSeconds`
 sets the lifetime of the session created for that offer. Pre-authorized offers use that session directly.
 
 For an immediate authorization-code offer, set `"issuerStateMode": "INCLUDE"` when the offer’s
