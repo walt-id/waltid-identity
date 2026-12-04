@@ -2157,7 +2157,7 @@ class WalletViewModel: ObservableObject {
     ) async throws {
         if let service = try await walletClient.signingIdentityManager() {
             let model = identityScreen ?? WalletIdentityScreenModel(service: service, preferredAuthorization: signingProtection.authorizationPolicy,
-                providerStore: providerStore?.hasRecord == true ? providerStore : nil) { [weak self] in
+                providerStore: providerStore) { [weak self] in
                 guard let self else { return }
                 self.bootstrap(signingProtection: self.selectedSigningProtection)
             }

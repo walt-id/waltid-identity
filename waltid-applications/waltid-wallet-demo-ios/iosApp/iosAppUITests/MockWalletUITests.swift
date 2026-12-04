@@ -1485,6 +1485,16 @@ final class WalletIdentitySetupUITests: XCTestCase {
         ui.tapButton(identifier: "wallet.provider.saveCustom", fallbackLabel: "Done")
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertTrue(row.label.contains("Example Provider"))
+        row.tap()
+        ui.tapButton(identifier: "wallet.provider.edit", fallbackLabel: "Edit Wallet Provider")
+        let name = app.textFields["wallet.provider.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        XCTAssertEqual(name.value as? String, "Example Provider")
+        name.tap()
+        name.typeText(" updated")
+        ui.tapButton(identifier: "wallet.provider.saveCustom", fallbackLabel: "Done")
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.label.contains("updated"))
         XCTAssertEqual(app.buttons["wallet.keySetupContinue"].label, "Create signing key")
     }
 

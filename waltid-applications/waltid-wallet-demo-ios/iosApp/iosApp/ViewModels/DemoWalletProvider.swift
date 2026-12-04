@@ -73,6 +73,15 @@ struct DemoProviderStore: Sendable {
         invalidPreset = preset == nil && [name, origin, service].contains { !$0.isEmpty }
     }
 
+    // A confirmed provider belongs to the wallet even when its signing key needs repair.
+    var isSettingUp: Bool {
+        switch record {
+        case .editing, .staged: true
+        case .active: false
+        case nil: UserDefaults.standard.string(forKey: key) == "pending"
+        }
+    }
+
     var choice: DemoProviderChoice? {
         switch record {
         case .active(let choice), .staged(let choice), .editing(let choice): choice
@@ -116,6 +125,12 @@ struct DemoProviderStore: Sendable {
         try edit(choice)
         if let provider = provider(for: choice) { try updateSession(provider, token: token) }
         try save(.staged(choice))
+    }
+
+    func discardStagedSession() throws {
+        guard case .staged(let choice) = record else { return }
+        try removeSession()
+        try save(.editing(choice))
     }
 
     func finishSetup() throws {

@@ -185,7 +185,7 @@ Clean demo installs use the public walt.id demo profile endpoint for OpenID4VP t
 https://wallet2.demo.walt.id/transaction-data-profiles
 ```
 
-Override it with the `TRANSACTION_DATA_PROFILES_URL` launch environment variable or `UserDefaults` key. Wallet attestation values remain explicit overrides through `ATTESTATION_*` environment/UserDefaults values; no bearer token is defaulted.
+Override it with the `TRANSACTION_DATA_PROFILES_URL` launch environment variable or `UserDefaults` key. Only legacy wallets without a saved provider choice use direct attestation overrides from `ATTESTATION_*` environment variables or UserDefaults. There is no default bearer token.
 
 
 ## Common commands

@@ -75,7 +75,8 @@ internal fun SettingsScreen(
     closeEnabled: Boolean = true,
     showHeader: Boolean = true,
     onDismissStatusMessage: ((String) -> Unit)? = null,
-    walletProviderContent: (@Composable () -> Unit)? = null,
+    onUpdateProviderSession: suspend (String) -> Boolean = { false },
+    onRepairProvider: suspend (WalletDemoProviderDraft) -> Boolean = { false },
 ) {
     val currentState by rememberUpdatedState(state)
     val currentReaderPolicy by rememberUpdatedState(readerTrustPolicySummary)
@@ -164,7 +165,7 @@ internal fun SettingsScreen(
                                                 icon = { SettingsSymbol(Res.drawable.settings_key) })
                                             SettingsDivider()
                                         }
-                                        if (walletProviderContent != null) {
+                                        if (currentState.walletProvider != null || currentState.walletProviderSetup != null) {
                                             WalletNavigationRow(stringResource(Res.string.wallet_provider_settings),
                                                 { open(SettingsDestination.WalletProvider) }, Modifier.testTag("wallet.settings.provider"),
                                                 summary = currentState.walletProvider?.displayName ?: stringResource(Res.string.wallet_provider_repair),
@@ -217,7 +218,14 @@ internal fun SettingsScreen(
                                     }
                                 }
                                 SettingsDestination.WalletAccess -> walletAccessContent?.invoke()
-                                SettingsDestination.WalletProvider -> walletProviderContent?.invoke()
+                                SettingsDestination.WalletProvider -> {
+                                    currentState.walletProvider?.let { WalletProviderSessionSettings(it, onUpdateProviderSession) }
+                                    currentState.walletProviderSetup?.let { setup ->
+                                        WalletProviderRepair(setup) { draft ->
+                                            onRepairProvider(draft).also { saved -> if (saved) back() }
+                                        }
+                                    }
+                                }
                                 SettingsDestination.SigningKey -> {
                                     when (val details = currentState.identityDetails) {
                                         WalletDemoIdentityDetailsState.Loading -> CircularProgressIndicator()

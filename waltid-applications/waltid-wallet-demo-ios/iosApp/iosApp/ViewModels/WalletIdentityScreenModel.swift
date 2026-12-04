@@ -65,10 +65,13 @@ final class WalletIdentityScreenModel: ObservableObject {
         setupOptions.first { $0.id == selectedID }
             ?? Self.resolveSetupOption(setupOptions, approvalID: requestedApproval.id)
     }
-    let providerStore: DemoProviderStore?
+    private let providers: DemoProviderStore?
+    var providerStore: DemoProviderStore? { providers?.isSettingUp == true ? providers : nil }
     @Published var providerDraft: ProviderDraft
     var approvalUnavailable: Bool { selected.map { $0.approval.id != requestedApproval.id } ?? false }
-    var canCreate: Bool { selected != nil && !approvalUnavailable && !loadFailed && !providerDraft.needsReview }
+    var canCreate: Bool {
+        selected != nil && !approvalUnavailable && !loadFailed && (providerStore == nil || !providerDraft.needsReview)
+    }
 
     /// The fallback is display-only; continueSetup also checks the requested approval.
     static func resolveSetupOption(_ options: [SetupOption], recoveryID: String? = nil,
@@ -103,6 +106,7 @@ final class WalletIdentityScreenModel: ObservableObject {
             perform(selected.restoring ? "Restoring key…" : "Creating key…") { [self] in
                 do { try providerStore?.stage(providerDraft.choice, token: providerDraft.token) }
                 catch { throw KeyOperationError(errorDescription: "Could not save the Wallet Provider. Check the destination and session.") }
+                forgetDraftSession()
                 do {
                     try await selected.perform()
                 } catch {
@@ -111,7 +115,6 @@ final class WalletIdentityScreenModel: ObservableObject {
                     if identity != nil { onActivated() }
                     throw error
                 }
-                providerDraft.token = ""
             }
         } else { step = .summary }
     }
@@ -147,7 +150,7 @@ final class WalletIdentityScreenModel: ObservableObject {
     init(service: SigningIdentityManager, preferredAuthorization: WalletKeyUseAuthorizationPolicy,
          providerStore: DemoProviderStore? = nil, onActivated: @escaping @MainActor () -> Void) {
         self.service = service
-        self.providerStore = providerStore
+        self.providers = providerStore
         let choice = providerStore?.choice ?? .none
         providerDraft = ProviderDraft(choice: choice, needsReview: choice != .none)
         self.requestedApproval = Self.approvalChoice(preferredAuthorization)
@@ -208,6 +211,7 @@ final class WalletIdentityScreenModel: ObservableObject {
                     try await service.cancelPending(identityID: id)
                 })
             case .absent:
+                try providerStore?.discardStagedSession()
                 identity = nil
                 var unavailableReasons: [String] = []
                 for intent in [SigningIdentityIntent.withoutRecovery, .recoverable] {

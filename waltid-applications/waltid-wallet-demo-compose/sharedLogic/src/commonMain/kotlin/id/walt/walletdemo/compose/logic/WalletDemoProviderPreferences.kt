@@ -33,19 +33,24 @@ data class WalletDemoProviderDescriptor(val displayName: String, val baseUrl: St
 }
 
 @Serializable
-sealed interface WalletDemoProviderChoice {
+sealed interface WalletDemoProviderRecord {
     @Serializable @SerialName("pending")
-    data object Pending : WalletDemoProviderChoice
+    data object Pending : WalletDemoProviderRecord
 
     @Serializable @SerialName("editing")
-    data class Editing(val choice: WalletDemoProviderChoice) : WalletDemoProviderChoice
+    data class Editing(val choice: WalletDemoProviderChoice) : WalletDemoProviderRecord
 
     // Durable across a pending signing-key operation, but never usable for issuance.
     @Serializable @SerialName("staged")
-    data class Staged(val choice: WalletDemoProviderChoice) : WalletDemoProviderChoice
+    data class Staged(val choice: WalletDemoProviderChoice) : WalletDemoProviderRecord
 
-    data object Unreadable : WalletDemoProviderChoice
+    data object Unreadable : WalletDemoProviderRecord
 
+    val isSetup: Boolean get() = this == Pending || this is Editing || this is Staged
+}
+
+@Serializable
+sealed interface WalletDemoProviderChoice : WalletDemoProviderRecord {
     @Serializable @SerialName("none")
     data object None : WalletDemoProviderChoice
 
@@ -65,43 +70,44 @@ class WalletDemoProviderPreferences internal constructor(
     private val writeSession: (String?) -> Unit = {},
     private val invalidPreset: Boolean = false,
 ) {
-    internal fun load(): WalletDemoProviderChoice? = read()?.let {
+    internal fun load(): WalletDemoProviderRecord? = read()?.let {
         try {
-            Json.decodeFromString<WalletDemoProviderChoice>(it)
+            Json.decodeFromString<WalletDemoProviderRecord>(it)
         } catch (_: IllegalArgumentException) {
-            WalletDemoProviderChoice.Unreadable
+            WalletDemoProviderRecord.Unreadable
         }
     }
 
-    private fun save(choice: WalletDemoProviderChoice) = write(Json.encodeToString(choice))
+    private fun save(choice: WalletDemoProviderRecord) = write(Json.encodeToString(choice))
 
     internal fun beginSetup() {
-        if (load() == null) save(WalletDemoProviderChoice.Pending)
+        if (load() == null) save(WalletDemoProviderRecord.Pending)
     }
 
-    internal fun setup(choice: WalletDemoProviderChoice?) = WalletDemoProviderSetup(
+    internal fun setup(choice: WalletDemoProviderRecord?) = WalletDemoProviderSetup(
         preset, when (choice) {
-            is WalletDemoProviderChoice.Editing -> choice.choice
-            is WalletDemoProviderChoice.Staged -> choice.choice
+            is WalletDemoProviderRecord.Editing -> choice.choice
+            is WalletDemoProviderRecord.Staged -> choice.choice
             else -> null
         }, invalidPreset,
     )
 
-    internal fun needsRepair(choice: WalletDemoProviderChoice?): Boolean =
+    internal fun needsRepair(choice: WalletDemoProviderRecord?): Boolean =
         choice != null && choice != WalletDemoProviderChoice.None && providerFor(choice) == null
 
     internal fun loadForIssuance(hasPin: () -> Boolean): WalletDemoProviderChoice? {
         val choice = load()
-        check(choice != WalletDemoProviderChoice.Pending && choice !is WalletDemoProviderChoice.Editing &&
-            choice !is WalletDemoProviderChoice.Staged &&
-            (choice != null || hasPin())) {
+        check(choice?.isSetup != true && (choice != null || hasPin())) {
             "Open the wallet app and complete Wallet Provider setup before using this wallet."
         }
-        check(!needsRepair(choice)) { "Open Settings → Wallet Provider to confirm the destination before receiving." }
+        if (choice == null) return null
+        check(choice is WalletDemoProviderChoice && !needsRepair(choice)) {
+            "Open Settings → Wallet Provider to confirm the destination before receiving."
+        }
         return choice
     }
 
-    internal fun providerFor(choice: WalletDemoProviderChoice?): WalletDemoProviderDescriptor? = when (choice) {
+    internal fun providerFor(choice: WalletDemoProviderRecord?): WalletDemoProviderDescriptor? = when (choice) {
         is WalletDemoProviderChoice.Preset -> preset?.takeIf { it.id == choice.id }
         is WalletDemoProviderChoice.Custom -> choice.provider
         else -> null
@@ -110,7 +116,7 @@ class WalletDemoProviderPreferences internal constructor(
     // Only stage after the session write succeeds. A crash before that point requires confirmation.
     internal fun edit(choice: WalletDemoProviderChoice) {
         require(choice == WalletDemoProviderChoice.None || providerFor(choice) != null)
-        save(WalletDemoProviderChoice.Editing(choice))
+        save(WalletDemoProviderRecord.Editing(choice))
         writeSession(null)
     }
 
@@ -118,12 +124,19 @@ class WalletDemoProviderPreferences internal constructor(
         require(validWalletProviderSession(bearerToken))
         edit(choice)
         providerFor(choice)?.let { saveSession(it, bearerToken) }
-        save(WalletDemoProviderChoice.Staged(choice))
+        save(WalletDemoProviderRecord.Staged(choice))
     }
 
-    internal fun finishSetup(): WalletDemoProviderChoice? {
+    // The signing identity is absent again. Keep the public draft, but never reuse an abandoned session.
+    internal fun discardStagedSession() {
+        val staged = load() as? WalletDemoProviderRecord.Staged ?: return
+        writeSession(null)
+        save(WalletDemoProviderRecord.Editing(staged.choice))
+    }
+
+    internal fun finishSetup(): WalletDemoProviderRecord? {
         val current = load()
-        if (current !is WalletDemoProviderChoice.Staged) return current
+        if (current !is WalletDemoProviderRecord.Staged) return current
         return current.choice.also(::save)
     }
 

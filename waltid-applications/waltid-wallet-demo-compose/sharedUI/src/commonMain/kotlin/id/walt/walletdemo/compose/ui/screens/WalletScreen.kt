@@ -128,11 +128,8 @@ internal fun WalletScreen(
             walletAccessContent = { WalletAccessSettingsScreen(controller, state.access) },
             onCancelPinChange = controller::cancelPinChange,
             onDismissStatusMessage = controller::dismissCredentialStatusNotice,
-            walletProviderContent = state.walletProvider?.let { provider ->
-                { WalletProviderSessionSettings(provider, controller::updateWalletProviderSession) }
-            } ?: state.walletProviderSetup?.let { setup ->
-                { WalletProviderRepair(setup, controller::repairWalletProvider) }
-            },
+            onUpdateProviderSession = controller::updateWalletProviderSession,
+            onRepairProvider = controller::repairWalletProvider,
         )
         return
     }

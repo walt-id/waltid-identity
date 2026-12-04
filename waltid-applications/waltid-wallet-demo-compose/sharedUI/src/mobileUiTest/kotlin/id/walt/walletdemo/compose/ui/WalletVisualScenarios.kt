@@ -654,7 +654,6 @@ internal class WalletVisualScenarios(
         content {
             SettingsScreen(
                 state = WalletDemoUiState(showDcApiPresentationPreview = reviewEnabled, walletProvider = provider),
-                walletProviderContent = provider?.let { { id.walt.walletdemo.compose.ui.screens.WalletProviderSessionSettings(it) { true } } },
                 onShowDcApiPresentationPreviewChange = {}, onProximityTransportProfileChange = {},
                 onBack = {}, onIdentityAction = {}, onRefreshIdentityDetails = {}, onLock = {}, onResetWallet = {},
                 onRequestSigningProtectionChange = {}, onConfirmSigningProtectionChange = {},

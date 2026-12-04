@@ -56,12 +56,14 @@ internal fun WalletProviderSetupScreen(
             try { failed = !onConfirm(draft) } finally { saving = false }
         }
     }
-    val error = if (failed) stringResource(Res.string.wallet_provider_session_save_failed) else null
     var choice by rememberSaveable(stateSaver = providerChoiceSaver) { mutableStateOf(initial.choice) }
     var addingProvider by rememberSaveable { mutableStateOf(false) }
-    var token by remember(choice) { mutableStateOf(if (choice == initial.choice) initial.bearerToken else "") }
+    var token by remember { mutableStateOf(initial.bearerToken) }
+    fun select(next: WalletDemoProviderChoice) {
+        if (next != choice) token = ""
+        choice = next
+    }
     val preset = setup.preset
-    val available = (choice as? WalletDemoProviderChoice.Preset)?.let { it.id == preset?.id } ?: true
     fun back() {
         if (saving) return
         failed = false
@@ -69,7 +71,9 @@ internal fun WalletProviderSetupScreen(
     }
     val pages = if (addingProvider) listOf("picker", "custom") else listOf("picker")
     @Composable
-    fun Picker() {
+    fun Picker(error: String?) {
+        val editingCustom = choice is WalletDemoProviderChoice.Custom
+        val available = (choice as? WalletDemoProviderChoice.Preset)?.let { it.id == preset?.id } ?: true
         WalletAccessScaffold(
             header = {
                 Text(stringResource(Res.string.wallet_provider_setup_title), Modifier.semantics { heading() },
@@ -84,7 +88,7 @@ internal fun WalletProviderSetupScreen(
                             title = stringResource(Res.string.wallet_provider_none),
                             detail = null,
                             selected = choice == WalletDemoProviderChoice.None,
-                            onSelect = { choice = WalletDemoProviderChoice.None },
+                            onSelect = { select(WalletDemoProviderChoice.None) },
                             modifier = Modifier.testTag("wallet.provider.none"),
                         )
                         if (preset != null) {
@@ -92,21 +96,21 @@ internal fun WalletProviderSetupScreen(
                                 title = preset.displayName,
                                 detail = preset.destination,
                                 selected = choice == WalletDemoProviderChoice.Preset(preset.id),
-                                onSelect = { choice = WalletDemoProviderChoice.Preset(preset.id) },
+                                onSelect = { select(WalletDemoProviderChoice.Preset(preset.id)) },
                                 modifier = Modifier.testTag("wallet.provider.configured"),
                             )
                         }
                         val custom = initial.choice as? WalletDemoProviderChoice.Custom
                         if (custom != null) SettingsChoiceRow(
                             title = custom.provider.displayName, detail = custom.provider.destination,
-                            selected = choice == custom, onSelect = { choice = custom },
+                            selected = choice == custom, onSelect = { select(custom) },
                         )
                     }
                     if (available && choice != WalletDemoProviderChoice.None) WalletProviderSessionField(token, { token = it }, enabled = true)
                     SettingsActionRow(
-                        stringResource(Res.string.wallet_provider_add),
+                        stringResource(if (editingCustom) Res.string.wallet_provider_edit else Res.string.wallet_provider_add),
                         { addingProvider = true },
-                        Modifier.testTag("wallet.provider.add"),
+                        Modifier.testTag(if (editingCustom) "wallet.provider.edit" else "wallet.provider.add"),
                     )
                 }
             },
@@ -122,8 +126,9 @@ internal fun WalletProviderSetupScreen(
     }
     NavDisplay(pages, onBack = ::back, entryDecorators = emptyList()) { page ->
         NavEntry(page) {
-            if (page == "custom") CustomWalletProviderForm(initial, error, saving, ::confirm, ::back)
-            else Picker()
+            val error = if (failed) stringResource(Res.string.wallet_provider_session_save_failed) else null
+            if (page == "custom") CustomWalletProviderForm(WalletDemoProviderDraft(choice, token), error, saving, ::confirm, ::back)
+            else Picker(error)
         }
     }
 }
@@ -140,11 +145,11 @@ private fun CustomWalletProviderForm(
     var name by remember { mutableStateOf(previous?.displayName.orEmpty()) }
     var origin by remember { mutableStateOf(previous?.baseUrl.orEmpty()) }
     var servicePath by remember { mutableStateOf(previous?.servicePath.orEmpty()) }
-    var token by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf(if (previous == null) "" else initial.bearerToken) }
     var validationError by remember { mutableStateOf<String?>(null) }
     WalletAccessScaffold(
         header = {
-            Text(stringResource(Res.string.wallet_provider_add), Modifier.semantics { heading() },
+            Text(stringResource(if (previous == null) Res.string.wallet_provider_add else Res.string.wallet_provider_edit), Modifier.semantics { heading() },
                 style = MaterialTheme.typography.headlineMedium)
         },
         input = {
@@ -200,7 +205,8 @@ internal fun WalletProviderSessionSettings(provider: WalletDemoProviderDescripto
             }
         }
     }
-    WalletProviderSessionField(token, { token = it; saved = null }, enabled = !saving, saved = saved == true)
+    WalletProviderSessionField(token, { token = it; saved = null }, enabled = !saving, saved = saved == true,
+        help = stringResource(Res.string.wallet_provider_replace_help))
     WalletActions(
         primary = WalletAction(
             stringResource(Res.string.wallet_provider_save_session),
@@ -218,9 +224,15 @@ internal fun WalletProviderSessionSettings(provider: WalletDemoProviderDescripto
 }
 
 @Composable
-private fun WalletProviderSessionField(token: String, onChange: (String) -> Unit, enabled: Boolean, saved: Boolean = false) {
+private fun WalletProviderSessionField(
+    token: String,
+    onChange: (String) -> Unit,
+    enabled: Boolean,
+    saved: Boolean = false,
+    help: String = stringResource(Res.string.wallet_provider_session_help),
+) {
     var hadInput by rememberSaveable { mutableStateOf(token.isNotEmpty()) }
-    Text(stringResource(Res.string.wallet_provider_session_help), style = MaterialTheme.typography.bodyMedium)
+    Text(help, style = MaterialTheme.typography.bodyMedium)
     if (!saved && hadInput && token.isEmpty()) Text(stringResource(Res.string.wallet_provider_lost_input))
     OutlinedTextField(
         token, { hadInput = it.isNotEmpty(); onChange(it) }, Modifier.fillMaxWidth().testTag("wallet.provider.session"),

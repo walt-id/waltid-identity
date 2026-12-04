@@ -53,9 +53,15 @@ struct WalletProviderPicker: View {
                 if let custom { option(.custom(custom), id: "wallet.provider.custom") }
             }
             if available && draft.choice != .none { ProviderSessionField(token: $draft.token) }
-            NavigationLink("Add a Wallet Provider") {
-                CustomWalletProviderForm(initial: custom, confirm: confirm)
-            }.accessibilityIdentifier("wallet.provider.add")
+            if case .custom(let provider) = draft.choice {
+                NavigationLink("Edit Wallet Provider") {
+                    CustomWalletProviderForm(title: "Edit Wallet Provider", initial: provider, token: draft.token, confirm: confirm)
+                }.accessibilityIdentifier("wallet.provider.edit")
+            } else {
+                NavigationLink("Add a Wallet Provider") {
+                    CustomWalletProviderForm(confirm: confirm)
+                }.accessibilityIdentifier("wallet.provider.add")
+            }
         }
     }
 
@@ -73,14 +79,18 @@ struct WalletProviderPicker: View {
 }
 
 struct CustomWalletProviderForm: View {
+    let title: LocalizedStringKey
     let confirm: (ProviderDraft) throws -> Void
     @State private var name: String
     @State private var origin: String
     @State private var service: String
     @State private var token = ""
 
-    init(initial: DemoWalletProvider?, confirm: @escaping (ProviderDraft) throws -> Void) {
+    init(title: LocalizedStringKey = "Add a Wallet Provider", initial: DemoWalletProvider? = nil, token: String = "",
+         confirm: @escaping (ProviderDraft) throws -> Void) {
+        self.title = title
         self.confirm = confirm
+        _token = State(initialValue: token)
         _name = State(initialValue: initial?.name ?? "")
         _origin = State(initialValue: initial?.origin ?? "")
         _service = State(initialValue: initial?.service ?? "")
@@ -88,7 +98,7 @@ struct CustomWalletProviderForm: View {
 
     var body: some View {
         let provider = DemoWalletProvider(name: name, origin: origin, service: service)
-        ProviderSetupPage(title: "Add a Wallet Provider", identifier: "wallet.provider.saveCustom",
+        ProviderSetupPage(title: title, identifier: "wallet.provider.saveCustom",
                           enabled: provider != nil && DemoWalletProvider.validSession(token), save: {
             if let provider { try confirm(ProviderDraft(choice: .custom(provider), token: token)) }
         }) {
@@ -156,6 +166,7 @@ private struct ProviderDescription: View {
 
 private struct ProviderSessionField: View {
     @Binding var token: String
+    var help: LocalizedStringKey = "If authentication is required, get a short-lived session token from your provider. You can update it in Settings."
 
     var body: some View {
         Section {
@@ -164,7 +175,7 @@ private struct ProviderSessionField: View {
                 .accessibilityIdentifier("wallet.provider.session")
             if !DemoWalletProvider.validSession(token) { Text("Enter a valid bearer session token.").foregroundStyle(.red) }
         } header: {
-            Text("If authentication is required, get a short-lived session token from your provider. You can update it in Settings.")
+            Text(help)
                 .font(.callout).foregroundStyle(.primary).textCase(nil)
         }
     }
@@ -189,7 +200,7 @@ struct WalletProviderSettings: View {
                 }
             } else if let provider = store.selected {
                 ProviderDescription(provider: provider)
-                ProviderSessionField(token: $token)
+                ProviderSessionField(token: $token, help: "Enter a new token to replace the saved session, or remove the session to continue without one.")
                 WalletActions(
                     primary: WalletAction(String(localized: "Save session"),
                         enabled: !token.isEmpty && DemoWalletProvider.validSession(token),
