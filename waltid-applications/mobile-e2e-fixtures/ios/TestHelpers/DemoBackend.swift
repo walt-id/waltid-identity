@@ -209,8 +209,7 @@ public final class DemoBackend {
             url: endpoint,
             method: "POST",
             headers: ["Content-Type": "application/json"],
-            body: Data(try jsonString(payload).utf8),
-            retryTransientFailures: true
+            body: Data(try jsonString(payload).utf8)
         )
 
         guard let offerUrl = response["credentialOffer"] as? String, !offerUrl.isEmpty else {
@@ -418,8 +417,7 @@ public final class DemoBackend {
             url: endpoint,
             method: "POST",
             headers: ["Content-Type": "application/json"],
-            body: Data(try jsonString(payload).utf8),
-            retryTransientFailures: true
+            body: Data(try jsonString(payload).utf8)
         )
 
         guard let sessionID = response["sessionId"] as? String, !sessionID.isEmpty else {

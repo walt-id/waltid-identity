@@ -75,6 +75,17 @@ self-contained app bundle; native visual and bridge consumers also restore the
 release framework. The app build jobs have a 45-minute limit;
 the existing consumer limits below remain unchanged.
 
+For prebuilt native and Compose demos, CI retries once on a fresh simulator only
+when the unit suite passed with permitted skips, the UI bundle contains only the
+XCTest startup crash, and the same runner's Accessibility waiter timed out.
+The retry uses the same products and selectors within the original deadline.
+CI warns and archives both result bundles. Only the complete rerun goes through
+normal report verification. Missing or ambiguous evidence leaves the job failed.
+
+The shared iOS fixture client waits for an initial network route within its
+60-second resource timeout and logs waits without request data. Only opted-in
+GETs can be retried. Offer and verifier session creation POSTs run once.
+
 Functional consumers run in three jobs: native demo, Compose demo and Swift bridge.
 Bridge tests run whenever either native or Compose is selected. Matrix failures
 do not cancel siblings; every selected job must succeed for the reusable workflow

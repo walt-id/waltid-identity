@@ -19,9 +19,11 @@ public final class WalletE2EClient {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = true
         config.httpCookieAcceptPolicy = .always
+        // Wait for an initial route within the resource deadline, including for form submissions.
+        config.waitsForConnectivity = true
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 60
-        session = URLSession(configuration: config, delegate: LocalFixtureMetrics(), delegateQueue: nil)
+        session = URLSession(configuration: config, delegate: WalletE2ESessionDelegate(), delegateQueue: nil)
     }
 
     public func jsonRequest(
@@ -58,7 +60,7 @@ public final class WalletE2EClient {
         allow3xx: Bool = false,
         retryTransientFailures: Bool = false
     ) async throws -> WalletE2EHttpResponse {
-        let maxAttempts = retryTransientFailures ? 3 : 1
+        let maxAttempts = retryTransientFailures && method == "GET" ? 3 : 1
         var attempt = 1
 
         while true {
@@ -153,7 +155,11 @@ public final class WalletE2EClient {
 }
 
 // Keep fixture timing useful on CI without recording URLs, headers, bodies, or errors.
-private final class LocalFixtureMetrics: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+private final class WalletE2ESessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
+        FileHandle.standardError.write(Data("WALLET_E2E_HTTP waiting for connectivity\n".utf8))
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
         guard let url = task.originalRequest?.url, let host = url.host,
               ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host), url.port == 33335,
