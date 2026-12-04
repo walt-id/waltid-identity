@@ -1,6 +1,7 @@
 package id.walt.issuer.issuance.openapi.issuerapi
 
 import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.issuer.ExampleCertificate
 import id.walt.issuer.issuance.IssuanceRequest
 import io.github.smiley4.ktoropenapi.config.RequestConfig
 import io.github.smiley4.ktoropenapi.config.RouteConfig
@@ -11,9 +12,15 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlin.io.encoding.Base64
 
 object MdocDocs {
+    private val signer = ExampleCertificate("issuance-signer")
+    internal val exampleRoot = ExampleCertificate("issuance-iaca").pem
+
+
     fun getMdocsDocs(): RouteConfig.() -> Unit = {
         summary = "Signs a credential based on the ISO/IEC 18013-5 mDoc format and starts an OIDC credential exchange flow."
-        description = "This endpoint issues an mDoc, and returns an issuance URL"
+        description = "This endpoint issues an mDoc and returns an issuance URL. " +
+            "For the example credentials, use this demonstration root in the verifier’s trusted_root_cas field.\n\n" +
+            "```pem\n${exampleRoot.trim()}\n```"
 
         request(requestConfig())
     }
@@ -65,17 +72,7 @@ object MdocDocs {
     val mdlBaseIssuanceExample = Json.decodeFromString<IssuanceRequest>(
         """
         {
-            "issuerKey": {
-              "type": "jwk",
-              "jwk": {
-                "kty": "EC",
-                "d": "-wSIL_tMH7-mO2NAfHn03I8ZWUHNXVzckTTb96Wsc1s",
-                "crv": "P-256",
-                "kid": "sW5yv0UmZ3S0dQuUrwlR9I3foREBHHFwXhGJGqGEVf0",
-                "x": "Pzp6eVSAdXERqAp8q8OuDEhl2ILGAaoaQXTJ2sD2g5U",
-                "y": "6dwhUAzKzKUf0kNI7f40zqhMZNT0c40O_WiqSLCTNZo"
-              }
-            },
+            "issuerKey": ${signer.key},
             "credentialConfigurationId": "$MDL_VC_CONFIG_ID",
             "mdocData": {
                 "$ISO_IEC_MDL_NAMESPACE_ID": {
@@ -105,9 +102,7 @@ object MdocDocs {
                     "un_distinguishing_sign": "A"
                 }
             },
-            "x5Chain": [
-                "-----BEGIN CERTIFICATE-----\nMIICCTCCAbCgAwIBAgIUfqyiArJZoX7M61/473UAVi2/UpgwCgYIKoZIzj0EAwIwKDELMAkGA1UEBhMCQVQxGTAXBgNVBAMMEFdhbHRpZCBUZXN0IElBQ0EwHhcNMjUwNjAyMDY0MTEzWhcNMjYwOTAyMDY0MTEzWjAzMQswCQYDVQQGEwJBVDEkMCIGA1UEAwwbV2FsdGlkIFRlc3QgRG9jdW1lbnQgU2lnbmVyMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPzp6eVSAdXERqAp8q8OuDEhl2ILGAaoaQXTJ2sD2g5Xp3CFQDMrMpR/SQ0jt/jTOqExk1PRzjQ79aKpIsJM1mqOBrDCBqTAfBgNVHSMEGDAWgBTxCn2nWMrE70qXb614U14BweY2azAdBgNVHQ4EFgQUx5qkOLC4lpl1xpYZGmF9HLxtp0gwDgYDVR0PAQH/BAQDAgeAMBoGA1UdEgQTMBGGD2h0dHBzOi8vd2FsdC5pZDAVBgNVHSUBAf8ECzAJBgcogYxdBQECMCQGA1UdHwQdMBswGaAXoBWGE2h0dHBzOi8vd2FsdC5pZC9jcmwwCgYIKoZIzj0EAwIDRwAwRAIgHTap3c6yCUNhDVfZWBPMKj9dCWZbrME03kh9NJTbw1ECIAvVvuGll9O21eR16SkJHHAA1pPcovhcTvF9fz9cc66M\n-----END CERTIFICATE-----\n"
-            ],
+            "x5Chain": ${Json.encodeToString(listOf(signer.pem))},
             "mapping": {
                 "id": "<uuid>",
                 "issuanceDate": "<timestamp>",
