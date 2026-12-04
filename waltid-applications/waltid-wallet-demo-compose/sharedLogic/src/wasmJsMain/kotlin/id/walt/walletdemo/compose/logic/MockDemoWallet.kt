@@ -22,7 +22,6 @@ private class MockDemoWallet : DemoWallet {
     override suspend fun startIssuance(
         offerUrl: String,
         redirectUri: String,
-        did: String?,
     ): WalletDemoIssuanceSession = WalletDemoIssuanceSession(
         id = "mock-issuance-session",
         grant = WalletDemoIssuanceGrant.PreAuthorizedCode,
@@ -76,7 +75,7 @@ private class MockDemoWallet : DemoWallet {
     override suspend fun continuePreAuthorizedIssuance(
         sessionId: String,
         transactionCode: String?,
-        credentials: List<WalletDemoCredentialSelection>,
+        credentials: List<WalletDemoCredentialSelection>?,
     ): WalletDemoIssuanceOutcome {
         val offered = listOf(
             WalletDemoCredential(
@@ -112,7 +111,7 @@ private class MockDemoWallet : DemoWallet {
             ),
         )
         val configurations = listOf("MockCredential", "DefaultCardCredential").zip(offered).toMap()
-        val issued = credentials.flatMap { selection ->
+        val issued = requireNotNull(credentials).flatMap { selection ->
             val template = configurations.getValue(selection.credentialConfigurationId)
             val holders = when (val choice = selection.holders) {
                 is WalletDemoCredentialHolders.Existing -> choice.bindings
@@ -162,14 +161,15 @@ private class MockDemoWallet : DemoWallet {
             ),
         )
 
-    override suspend fun submitPresentation(
+    override suspend fun submitStatusReviewedPresentation(
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-        did: String?,
-        paymentConsentRevision: String?,
-    ): WalletDemoOperationResult =
-        WalletDemoOperationResult.Success("Mock presentation sent")
+        reviewedStatus: Map<String, String>, paymentConsentRevision: String?, statusReviewEpoch: Long?,
+    ): WalletDemoOperationResult {
+        credentialStatusSnapshot().requireReviewed(selectedCredentialOptions, reviewedStatus, statusReviewEpoch)
+        return WalletDemoOperationResult.Success("Mock presentation sent")
+    }
 
     override suspend fun rejectPresentation(
         previewHandle: WalletDemoPresentationPreviewHandle,

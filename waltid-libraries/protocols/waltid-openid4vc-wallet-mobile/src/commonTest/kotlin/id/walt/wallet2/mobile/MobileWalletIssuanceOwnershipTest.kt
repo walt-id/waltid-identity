@@ -64,18 +64,6 @@ class MobileWalletIssuanceOwnershipTest {
         }
     }
 
-    @Test fun acceptedDidBindingSurvivesDisablingAutomaticSelectionOnRetry() = runTest {
-        val fixture = fixture(InMemoryIssuanceSessionStore(), "did:key")
-        val holder = fixture.wallet.createIssuanceHolderKeys(1, didMethod = "key").single()
-        val session = fixture.wallet.startIssuance(request().copy(keyId = holder.keyId))
-        repeat(2) {
-            assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance(session.id, "123"))
-            fixture.automaticDid = false
-            fixture.wallet = fixture.reopen()
-        }
-        assertEquals(2, fixture.tokenCalls)
-    }
-
     @Test fun invalidSessionAndExcessCopiesDoNotGenerateKeys() = runTest {
         val fixture = fixture()
         assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance("missing", "123", listOf(selection(2))))
@@ -83,6 +71,9 @@ class MobileWalletIssuanceOwnershipTest {
         assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance(session.id, "123", listOf(selection(3))))
         assertEquals(0, fixture.created)
         assertEquals(0, fixture.tokenCalls)
+
+        fixture.wallet.continuePreAuthorizedIssuance(session.id, "123", listOf(selection(1)))
+        assertEquals(1, fixture.tokenCalls)
     }
 
     @Test fun validationFailureCleansOnlyNewKeysForBothGrants() = runTest {
@@ -101,49 +92,39 @@ class MobileWalletIssuanceOwnershipTest {
         }
     }
 
-    @Test fun rejectedTransactionCodeRetriesReuseAcceptedKeysAcrossRestartAndRejectChangedCounts() = runTest {
+    @Test fun rejectedTransactionCodeReusesGeneratedKeysAfterRestart() = runTest {
         val fixture = fixture(records = InMemoryIssuanceSessionStore())
         val session = fixture.wallet.startIssuance(request())
-        repeat(2) {
-            assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance(session.id, "123", listOf(selection(2))))
-            fixture.wallet = fixture.reopen()
-        }
-        assertEquals(2, fixture.created)
+        fixture.wallet.continuePreAuthorizedIssuance(session.id, "123", listOf(selection(2)))
+        fixture.wallet.close()
+        fixture.wallet = fixture.reopen()
+        fixture.wallet.continuePreAuthorizedIssuance(session.id, "456")
         assertEquals(2, fixture.tokenCalls)
         assertEquals(List<KeyUseAuthorizationPolicy>(2) { KeyUseAuthorizationPolicy.BiometricCurrentSet }, fixture.generatedPolicies)
         assertEquals(3, fixture.keys.listKeys().toList().size)
         assertTrue(fixture.dids.listDids().toList().isEmpty())
-        assertIs<WalletIssuanceOutcome.Failed>(fixture.wallet.continuePreAuthorizedIssuance(session.id, "123", listOf(selection(1))))
-        assertEquals(2, fixture.created)
-        assertEquals(2, fixture.tokenCalls)
     }
 
-    @Test fun retriesReuseTheAcceptedSelectionAndRejectChangesAfterRestart() = runTest {
-        for (method in listOf("jwk", "did:key")) {
-            val fixture = fixture(InMemoryIssuanceSessionStore(), method)
-            val holder = fixture.wallet.createIssuanceHolderKeys(1, didMethod = "key").single()
-            val session = fixture.wallet.startIssuance(request())
-            suspend fun retry(binding: MobileWalletHolderBinding?) = fixture.wallet.continuePreAuthorizedIssuance(
-                session.id, "123", binding?.let {
-                    listOf(MobileWalletCredentialSelection("identity", MobileWalletCredentialHolders.Existing(listOf(it))))
-                })
-            retry(holder)
-            assertEquals(1, fixture.tokenCalls)
-            fixture.wallet.close()
-            fixture.wallet = fixture.reopen()
+    @Test fun acceptedHoldersCannotBeResubmittedOrReplacedByNewKeysOfTheSameCount() = runTest {
+        val fixture = fixture(InMemoryIssuanceSessionStore(), "did:key")
+        val holder = fixture.wallet.createIssuanceHolderKeys(1, didMethod = "key").single()
+        val session = fixture.wallet.startIssuance(request())
+        val existing = MobileWalletCredentialSelection("identity", MobileWalletCredentialHolders.Existing(listOf(holder)))
+        fixture.wallet.continuePreAuthorizedIssuance(session.id, "123", listOf(existing))
+        fixture.wallet.close()
+        fixture.automaticDid = false
+        fixture.wallet = fixture.reopen()
 
-            val other = fixture.wallet.createIssuanceHolderKeys(1, didMethod = "key").single()
-            for (changed in listOf(other, holder.copy(did = other.did), holder.copy(did = null))) {
-                val failure = assertIs<WalletIssuanceOutcome.Failed>(retry(changed))
-                assertEquals(WalletIssuanceErrorCode.INVALID_INPUT, failure.error.code)
-                assertContains(failure.error.message, "Omit selections")
-            }
-            assertEquals(1, fixture.tokenCalls)
-            retry(holder)
-            assertEquals(2, fixture.tokenCalls, method)
-            retry(null)
-            assertEquals(3, fixture.tokenCalls, method)
+        for (replacement in listOf(existing, selection(1))) {
+            val failure = assertIs<WalletIssuanceOutcome.Failed>(
+                fixture.wallet.continuePreAuthorizedIssuance(session.id, "456", listOf(replacement)))
+            assertEquals(WalletIssuanceErrorCode.INVALID_INPUT, failure.error.code)
+            assertContains(failure.error.message, "Omit credentials")
         }
+        assertEquals(1, fixture.created)
+        assertEquals(1, fixture.tokenCalls)
+        fixture.wallet.continuePreAuthorizedIssuance(session.id, "456")
+        assertEquals(2, fixture.tokenCalls)
     }
 
     @Test fun cancellationDuringPreparationCleansKeysBeforeIssuerWork() = runTest {

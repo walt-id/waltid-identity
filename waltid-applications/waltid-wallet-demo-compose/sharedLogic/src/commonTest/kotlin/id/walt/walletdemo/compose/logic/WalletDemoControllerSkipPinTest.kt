@@ -190,10 +190,10 @@ private class RecordingDemoWallet : DemoWallet {
     override fun pendingAuthorizationIssuance(): WalletDemoIssuanceSession? = pendingSession
 
     override suspend fun listCredentials(): List<WalletDemoCredential> = credentials
-    override suspend fun startIssuance(offerUrl: String, redirectUri: String, did: String?) =
+    override suspend fun startIssuance(offerUrl: String, redirectUri: String) =
         error("unused")
     override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>) = error("unused")
-    override suspend fun continuePreAuthorizedIssuance(sessionId: String, transactionCode: String?, credentials: List<WalletDemoCredentialSelection>) =
+    override suspend fun continuePreAuthorizedIssuance(sessionId: String, transactionCode: String?, credentials: List<WalletDemoCredentialSelection>?) =
         error("unused")
     override suspend fun continueAuthorizationIssuance(sessionId: String, callbackUri: String): WalletDemoIssuanceOutcome {
         authorizationCallback = callbackUri
@@ -214,12 +214,11 @@ private class RecordingDemoWallet : DemoWallet {
 
     override suspend fun resumeDeferredIssuance(deferredCredentialId: String) = error("unused")
     override suspend fun previewPresentation(requestUrl: String) = error("unused")
-    override suspend fun submitPresentation(
+    override suspend fun submitStatusReviewedPresentation(
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-        did: String?,
-        paymentConsentRevision: String?,
+        reviewedStatus: Map<String, String>, paymentConsentRevision: String?, statusReviewEpoch: Long?,
     ) = error("unused")
     override suspend fun rejectPresentation(previewHandle: WalletDemoPresentationPreviewHandle) =
         error("unused")

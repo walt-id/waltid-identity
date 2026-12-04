@@ -154,9 +154,11 @@ granted by the issuer. Do not invent dataset identifiers or infer them from offe
 A failed operation can still contain stored credentials and accepted deferred targets.
 ``IssuanceFailure/targetFailure`` identifies the stopped target, processing stage and
 unattempted targets. Keep Accept available for the same offer only when
-``IssuanceFailure/canRetryOffer`` is true, for example when the user can correct a
-rejected transaction code. Losing the token response closes the offer and leaves
-the issuer's outcome unknown.
+``IssuanceFailure/canRetryOffer`` is true. For a retryable `issuerResponse`, keep
+the accepted selection fixed and pass only the session ID and corrected transaction
+code. Resubmitting credentials fails even when they match. If selection failed before
+acceptance, the user can still correct it. Losing the token response closes the offer
+and leaves the issuer's outcome unknown.
 
 ```swift
 switch result {

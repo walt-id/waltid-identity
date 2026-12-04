@@ -218,7 +218,7 @@ class DigitalCredentialCreateModelTest {
 
     @Test fun recoverableCodeFailureRetainsTheDraftAndFailedDetailsRefreshDoesNotLoseTheSavedIds() = runTest(dispatcher) {
         val client = Client()
-        client.outcome = WalletDemoIssuanceOutcome.Failed("Incorrect code")
+        client.outcome = WalletDemoIssuanceOutcome.Failed("Incorrect code", retryingCode = true)
         val model = model(client)
         model.start(Intent(), false); runCurrent()
         model.draft.transactionCode = "1234"
@@ -228,6 +228,7 @@ class DigitalCredentialCreateModelTest {
         client.outcome = WalletDemoIssuanceOutcome.Stored(listOf("saved"))
         client.credentialsFail = true
         model.accept("5678", emptyMap()); runCurrent()
+        assertNull(client.selections)
         assertEquals(1, assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state).missingSavedCount)
         client.credentialsFail = false
         model.refresh(); runCurrent()
@@ -316,7 +317,7 @@ class DigitalCredentialCreateModelTest {
         var failPreparation = false
         var closes = 0
         val readIds = mutableListOf<String>()
-        var selections = emptyList<WalletDemoCredentialSelection>()
+        var selections: List<WalletDemoCredentialSelection>? = null
         var code: String? = null
         var accepts = 0; var callbacks = 0; var resumes = 0; var cancels = 0
         var acceptGate: CompletableDeferred<Unit>? = null
@@ -324,7 +325,7 @@ class DigitalCredentialCreateModelTest {
             check(!failPreparation)
             return DigitalCredentialCreateClient.Offer("openid4vci-v1", session, WalletDemoHolderBinding("key"))
         }
-        override suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>): WalletDemoIssuanceOutcome {
+        override suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>?): WalletDemoIssuanceOutcome {
             accepts++; this.code = code; this.selections = selections
             acceptGate?.await()
             return outcome

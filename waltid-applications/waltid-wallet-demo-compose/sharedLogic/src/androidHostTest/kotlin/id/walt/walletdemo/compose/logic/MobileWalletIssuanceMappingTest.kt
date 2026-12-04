@@ -69,6 +69,8 @@ class MobileWalletIssuanceMappingTest {
             signingApprovalRequired = true,
         ).toDemoIssuanceOutcome() as WalletDemoIssuanceOutcome.Failed
 
+        assertTrue(retryable.retryingCode)
+        assertFalse(terminal.retryingCode)
         assertFalse(retryable.offerConsumed)
         assertFalse(retryable.signingApprovalRequired)
         assertTrue(terminal.offerConsumed)
