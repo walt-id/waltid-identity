@@ -49,6 +49,12 @@ struct HomeView: View {
                         }
                     }
                     .walletSheetSizing()
+                    #if DEBUG
+                    .overlay(alignment: .topTrailing) {
+                        MockOperationControl(label: "Continue mock operation", identifier: "wallet.test.completeJourneyStep",
+                                             gate: MockOperationGate.journey)
+                    }
+                    #endif
                 } else {
                     // Keep the system's large sheet while switching between camera and
                     // keyboard input; keyboard avoidance must not race content resizing.

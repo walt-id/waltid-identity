@@ -22,6 +22,7 @@ actor MockWalletClient: WalletClient {
     private var statusRefreshWait: (@Sendable () async -> Void)?
     private(set) var statusSnapshotReads = 0
     private var initialCredentialRead: (@Sendable () async -> Void)?
+    private let journeyStep: (@Sendable () async -> Void)?
     private let operationDelayNanoseconds: UInt64
     private let verifierStyle: VerifierStyle
     private let duplicatePresentationOptions: Bool
@@ -49,6 +50,7 @@ actor MockWalletClient: WalletClient {
     init(
         storedCredentials: [Credential] = [],
         initialCredentialRead: (@Sendable () async -> Void)? = nil,
+        journeyStep: (@Sendable () async -> Void)? = nil,
         operationDelayMilliseconds: UInt64 = 0,
         verifierStyle: VerifierStyle = .named,
         duplicatePresentationOptions: Bool = false,
@@ -74,6 +76,7 @@ actor MockWalletClient: WalletClient {
         self.reconcileStatus = reconcileStatus
         self.storedCredentials = storedCredentials
         self.initialCredentialRead = initialCredentialRead
+        self.journeyStep = journeyStep
         self.operationDelayNanoseconds = operationDelayMilliseconds * 1_000_000
         self.verifierStyle = verifierStyle
         self.duplicatePresentationOptions = duplicatePresentationOptions
@@ -169,6 +172,7 @@ actor MockWalletClient: WalletClient {
     func listDeferredIssuance() async throws -> [DeferredCredential] { [] }
 
     func startIssuance(_ request: IssuanceRequest) async throws -> IssuanceSession {
+        await journeyStep?()
         try await delayOperation()
         return IssuanceSession(
             id: "mock-session",
@@ -204,6 +208,7 @@ actor MockWalletClient: WalletClient {
     }
 
     func continuePreAuthorizedIssuance(sessionID: String, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome {
+        await journeyStep?()
         try await delayOperation()
         if dismissSigningOnce {
             dismissSigningOnce = false
@@ -233,6 +238,7 @@ actor MockWalletClient: WalletClient {
     }
 
     func previewPresentation(request: URL) async throws -> PresentationPreviewResult {
+        await journeyStep?()
         try await delayOperation()
         if let presentationPreviewResultOverride {
             return presentationPreviewResultOverride

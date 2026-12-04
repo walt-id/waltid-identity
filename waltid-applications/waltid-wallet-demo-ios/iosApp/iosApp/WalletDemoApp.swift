@@ -48,7 +48,7 @@ private struct WalletForegroundScene: View {
 private struct WalletForegroundRoot: View {
     @Binding var pendingURL: URL?
     #if DEBUG
-    @MainActor private static let initialCredentialReadGate = MockInitialCredentialReadGate()
+    @MainActor private static let initialCredentialReadGate = MockOperationGate()
     #endif
 
     @StateObject private var viewModel: WalletViewModel = {
@@ -64,7 +64,11 @@ private struct WalletForegroundRoot: View {
         if env["E2E_MOCK_WALLET"] == "1" {
             let delayMilliseconds = UInt64(env["E2E_MOCK_WALLET_DELAY_MS"] ?? "") ?? 0
             var initialCredentialRead: (@Sendable () async -> Void)? = nil
+            var journeyStep: (@Sendable () async -> Void)? = nil
             #if DEBUG
+            if env["E2E_MOCK_HOLD_JOURNEY"] == "1" {
+                journeyStep = { await MockOperationGate.journey.wait() }
+            }
             if env["E2E_MOCK_HOLD_INITIAL_READ"] == "1" {
                 initialCredentialRead = { await Self.initialCredentialReadGate.wait() }
             }
@@ -91,6 +95,7 @@ private struct WalletForegroundRoot: View {
                 walletClient: MockWalletClient(
                     storedCredentials: seededCredentials,
                     initialCredentialRead: initialCredentialRead,
+                    journeyStep: journeyStep,
                     operationDelayMilliseconds: delayMilliseconds,
                     verifierStyle: Self.mockVerifierStyle(environment: env),
                     duplicatePresentationOptions: env["E2E_MOCK_DUPLICATE_PRESENTATION_OPTIONS"] == "1",
@@ -142,7 +147,8 @@ private struct WalletForegroundRoot: View {
         ContentView(viewModel: viewModel)
         #if DEBUG
         .overlay(alignment: .bottom) {
-            MockInitialCredentialReadControl(gate: Self.initialCredentialReadGate)
+            MockOperationControl(label: "Complete mock credential read", identifier: "wallet.test.completeInitialRead",
+                                 gate: Self.initialCredentialReadGate)
                 .padding(.bottom, 80)
         }
         #endif
@@ -276,7 +282,9 @@ private final class NativeBackgroundStatusDelegate: NSObject, UIApplicationDeleg
 
 #if DEBUG
 @MainActor
-private final class MockInitialCredentialReadGate: ObservableObject {
+final class MockOperationGate: ObservableObject {
+    static let journey = MockOperationGate()
+
     @Published private(set) var isPending = false
     private var continuation: CheckedContinuation<Void, Never>?
 
@@ -295,14 +303,16 @@ private final class MockInitialCredentialReadGate: ObservableObject {
     }
 }
 
-private struct MockInitialCredentialReadControl: View {
-    @ObservedObject var gate: MockInitialCredentialReadGate
+struct MockOperationControl: View {
+    let label: String
+    let identifier: String
+    @ObservedObject var gate: MockOperationGate
 
     var body: some View {
         if gate.isPending {
-            Button("Complete mock credential read") { gate.complete() }
+            Button(label) { gate.complete() }
                 .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("wallet.test.completeInitialRead")
+                .accessibilityIdentifier(identifier)
         }
     }
 }
