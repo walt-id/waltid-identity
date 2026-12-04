@@ -4,16 +4,18 @@ import WalletSDK
 /// Retains the original result while individual pending operations continue.
 public struct IssuanceReceipt {
     public let issuer: IssuanceIssuerPreview?
-    public let pendingIDs: Set<String>
+    public let pendingIDs: Set<DeferredIssuanceID>
     public let problem: IssuanceFailure?
     public let detailsError: String?
+    public let pendingSigning: IssuanceOutcome?
 
-    public init(issuer: IssuanceIssuerPreview? = nil, pendingIDs: Set<String> = [], problem: IssuanceFailure? = nil,
-                detailsError: String? = nil) {
+    public init(issuer: IssuanceIssuerPreview? = nil, pendingIDs: Set<DeferredIssuanceID> = [], problem: IssuanceFailure? = nil,
+                detailsError: String? = nil, pendingSigning: IssuanceOutcome? = nil) {
         self.issuer = issuer
         self.pendingIDs = pendingIDs
         self.problem = problem
         self.detailsError = detailsError
+        self.pendingSigning = pendingSigning
     }
 }
 
@@ -31,12 +33,12 @@ extension IssuanceOutcome {
         }
     }
 
-    public func collectedDeliveryIDs(in latest: [DeferredCredential]?) -> Set<String> {
+    public func collectedDeliveryIDs(in latest: [DeferredCredential]?) -> Set<DeferredIssuanceID> {
         guard let latest, case let .failed(_, _, _, prior) = self else { return [] }
         return Set(prior.map(\.id)).subtracting(latest.map(\.id))
     }
 
-    public func withContinuations(_ latest: [DeferredCredential]?, resumingID: String? = nil,
+    public func withContinuations(_ latest: [DeferredCredential]?, resumingID: DeferredIssuanceID? = nil,
                                   signingReview: IssuanceOutcome? = nil) -> IssuanceOutcome {
         let collected = signingReview?.collectedDeliveryIDs(in: latest) ?? []
         func updated(_ items: [DeferredCredential]) -> [DeferredCredential] {
@@ -58,7 +60,7 @@ extension IssuanceOutcome {
             if !pending.isEmpty, outstanding.isEmpty, !storedIDs.isEmpty { return .stored(sessionID: sessionID, credentialIDs: storedIDs) }
             return .deferred(sessionID: sessionID, storedCredentialIDs: storedIDs, credentials: outstanding)
         case let .failed(sessionID, error, storedIDs, pending):
-            guard !error.canRetryOffer, !error.signingApprovalRequired,
+            guard error.retry == nil,
                   case let .failed(priorID, _, priorStored, priorPending) = signingReview, priorID == sessionID else {
                 return .failed(sessionID: sessionID, error: error, storedCredentialIDs: storedIDs, deferredCredentials: updated(pending))
             }

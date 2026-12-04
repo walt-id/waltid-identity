@@ -2,6 +2,7 @@ package id.walt.walletdemo.compose.android
 
 import android.app.Activity
 import android.content.Intent
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,12 +18,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.lang.ref.WeakReference
 
 /** Owns one platform request across Activity recreation; never retains an Activity or replays work. */
 internal abstract class DigitalCredentialActivityModel : ViewModel() {
-    // This scope also owns bounded local SDK cleanup after ViewModel.onCleared.
+    // This scope also owns local SDK cleanup after ViewModel.onCleared.
     protected val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var activityReference = WeakReference<FragmentActivity>(null)
     protected fun interactionActivity(): FragmentActivity? = activityReference.get()
@@ -81,7 +81,9 @@ internal abstract class DigitalCredentialActivityModel : ViewModel() {
         operation?.cancel()
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                withContext(NonCancellable) { withTimeoutOrNull(5_000) { operation?.join(); releaseRequest() } }
+                withContext(NonCancellable) { operation?.join(); releaseRequest() }
+            } catch (error: Exception) {
+                Log.w("WaltDigitalCredentials", "Provider cleanup failed (${error::class.simpleName})")
             } finally { scope.cancel() }
         }
         super.onCleared()

@@ -13,6 +13,27 @@ P-256 / `did:jwk` identity without recovery with the configured authorization. H
 ``SigningIdentityOperationResult/pending(identityID:reason:)`` and failure before continuing.
 Recovery integrations are absent by default. Alternatives require explicit selection.
 
+To customize the authorization prompt when opening the wallet:
+
+```swift
+import WalletSDK
+
+let wallet = try await Wallet(
+    configuration: WalletConfiguration(
+        walletID: "consumer-wallet",
+        keyAuthorization: .init(
+            policy: .biometricCurrentSet,
+            prompt: WalletKeyUseAuthorizationPrompt(
+                message: "Authorize wallet signing",
+                cancelText: "Cancel"
+            )
+        )
+    )
+)
+```
+
+Use ``Wallet/keyUseAuthorizationPreflight(keyType:policy:)`` to check a protected request before creating a key. [Platform requirements and policy choices](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#key-use-authorization).
+
 ### Explicit choices
 
 ```swift
@@ -43,9 +64,8 @@ Register the provider in the wallet configuration.
 import WalletSDK
 import WalletSDKKeychainRecovery
 
-let configuration = WalletConfiguration(signingIdentity: .init(
-    recoveryProviders: [KeychainIdentityRecovery(namespace: "my-wallet")]
-))
+let recovery = try KeychainIdentityRecovery(namespace: "my-wallet")
+let configuration = WalletConfiguration(signingIdentity: .init(recoveryProviders: [recovery]))
 ```
 
 Apps can replace this integration with ``IdentityRecoveryProvider``. Providers

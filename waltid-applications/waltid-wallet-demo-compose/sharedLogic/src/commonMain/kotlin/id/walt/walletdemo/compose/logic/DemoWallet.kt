@@ -54,12 +54,14 @@ interface DemoWallet {
         signingProtection: WalletDemoSigningProtection,
     ): WalletDemoSigningProtectionAvailability
     suspend fun listCredentials(): List<WalletDemoCredential>
+    suspend fun pendingSigning(sessionId: String): WalletDemoSigningReview? = null
     suspend fun approveSigning(sessionId: String): WalletDemoIssuanceOutcome = error("Signing approval unavailable")
     suspend fun declineSigning(sessionId: String): WalletDemoIssuanceOutcome = error("Signing decline unavailable")
     suspend fun listDeferredIssuance(): List<WalletDemoDeferredCredential>
     suspend fun startIssuance(offerUrl: String, redirectUri: String, did: String?): WalletDemoIssuanceSession
     suspend fun beginAuthorizationIssuance(
         sessionId: String,
+        redirectUri: String,
         credentials: List<WalletDemoCredentialSelection>,
     ): WalletDemoIssuanceAuthorization
     suspend fun continuePreAuthorizedIssuance(
@@ -67,23 +69,11 @@ interface DemoWallet {
         transactionCode: String?,
         credentials: List<WalletDemoCredentialSelection>,
     ): WalletDemoIssuanceOutcome
-    suspend fun continueAuthorizationIssuance(
-        sessionId: String,
+    suspend fun completeAuthorization(
+        authorizationId: String,
         callbackUri: String,
     ): WalletDemoIssuanceOutcome
     suspend fun cancelIssuance(sessionId: String): WalletDemoIssuanceOutcome
-    /**
-     * Posts OpenID4VCI `credential_deleted` for a credential fetched but not stored.
-     * Session-based offer decline has no `notification_id` yet and can leave this unimplemented.
-     */
-    suspend fun rejectIssuedCredential(
-        notificationId: String,
-        accessToken: String,
-        credentialIssuerBaseUrl: String? = null,
-        notificationEndpoint: String? = null,
-        eventDescription: String? = null,
-    ) {
-    }
     suspend fun resumeDeferredIssuance(deferredCredentialId: String): WalletDemoIssuanceOutcome
     suspend fun previewPresentation(requestUrl: String): WalletDemoPresentationPreviewResult
     val supportsClaimReview: Boolean get() = false
@@ -106,15 +96,18 @@ interface DemoWallet {
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
         did: String? = null,
         paymentConsentRevision: String? = null,
-    ): WalletDemoOperationResult
+    ): WalletDemoOperationResult = error("This wallet requires a retained presentation review")
     suspend fun rejectPresentation(previewHandle: WalletDemoPresentationPreviewHandle): WalletDemoOperationResult
     suspend fun discardPresentationPreview(previewHandle: WalletDemoPresentationPreviewHandle)
     suspend fun deleteCredential(credentialId: String): Boolean
     suspend fun deleteWallet()
 
     /**
-     * Web hosts persist authorization-code issuance across a full-page issuer redirect.
-     * Mobile keeps the session in memory, so the default is no pending session.
+     * Hosts persist the authorization reference across a browser redirect or app restart.
+     * Return the authorization ID for the active wallet when a redirect has survived a reload.
      */
-    fun pendingAuthorizationIssuance(): WalletDemoIssuanceSession? = null
+    fun pendingAuthorizationId(): String? = null
 }
+
+/** Erasure was refused before touching the wallet. */
+internal class DemoWalletStorageInUse(cause: Throwable) : IllegalStateException(cause.message, cause)

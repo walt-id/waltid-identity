@@ -343,7 +343,7 @@ internal fun ReceiveCredentialResultDto.toOutcome(): WalletDemoIssuanceOutcome {
     return when {
         failure != null || storageOutcome != null -> WalletDemoIssuanceOutcome.Failed(
             message = storageOutcome?.error?.message ?: "Credential issuance stopped during ${requireNotNull(failure).stage.lowercase()}",
-            storedCredentialIds = credentialIds, deferredCredentials = pending, offerConsumed = true,
+            storedCredentialIds = credentialIds, deferredCredentials = pending,
             failedTargetCount = if (failure == null) 0 else 1, notAttemptedTargetCount = failure?.notAttempted?.size ?: 0,
             kind = storageOutcome?.error?.code.toFailureKind(),
         )
@@ -360,13 +360,14 @@ internal fun DeferredIssuanceOutcomeDto.toOutcome(): WalletDemoIssuanceOutcome =
         message = error.message, storedCredentialIds = storedCredentialIds,
         failedTargetCount = if (failure == null) 0 else 1,
         notAttemptedTargetCount = failure?.notAttempted?.size ?: 0,
-        deferredCredentials = deferredCredentials.map { it.toDemoDeferred() }, offerConsumed = true,
+        deferredCredentials = deferredCredentials.map { it.toDemoDeferred() },
         kind = error.code.toFailureKind(),
     )
     DeferredIssuanceOutcomeDto.Cancelled -> WalletDemoIssuanceOutcome.Cancelled
 }
 
 private fun String?.toFailureKind() = when (this) {
+    "STORAGE" -> WalletDemoIssuanceFailureKind.Storage
     "REMOTE_OUTCOME_UNCERTAIN" -> WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain
     "STORAGE_OUTCOME_UNCERTAIN" -> WalletDemoIssuanceFailureKind.StorageOutcomeUncertain
     else -> WalletDemoIssuanceFailureKind.General

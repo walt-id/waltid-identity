@@ -1,5 +1,6 @@
 package id.walt.dcql
 
+import id.walt.dcql.models.DcqlQuery
 import id.walt.dcql.models.meta.SdJwtVcMeta
 import id.walt.dcql.jsonld.JsonLdContextDocumentSource
 import kotlinx.serialization.json.Json
@@ -19,6 +20,24 @@ class DcqlMatcherRegressionTest {
         DcqlParser.parse("""{"credentials":[{"id":"q","format":"jwt_vc_json","meta":{},"claims":$claims $sets}]}""").getOrThrow().credentials.single(),
         RawDcqlCredential("c", "jwt_vc_json", Json.parseToJsonElement(data).jsonObject),
     )
+
+    @Test
+    fun crossFormatPidExampleAcceptsBothBirthDateNamesAndRequiresTheAgeClaim() {
+        val query = DcqlQuery.DcqlQueryExamples.EXAMPLE_SDJWT_OR_ISO_PID.credentials.single { it.id == "sdjwt_pid" }
+        for ((vct, birthDate) in listOf("urn:eudi:pid:1" to "birthdate", "eu.europa.ec.eudi.pid.1" to "birth_date")) {
+            val claims = buildJsonObject {
+                put("vct", JsonPrimitive(vct))
+                put("family_name", JsonPrimitive("Meyer"))
+                put("given_name", JsonPrimitive("Alex"))
+                put(birthDate, JsonPrimitive("1990-01-01"))
+                put("issuing_country", JsonPrimitive("AT"))
+                put("age_over_18", JsonPrimitive(true))
+            }
+            val pid = RawDcqlCredential("pid", "dc+sd-jwt", claims)
+            assertTrue(DcqlMatcher.matchCredential(query, pid).isSuccess, vct)
+            assertTrue(DcqlMatcher.matchCredential(query, pid.copy(data = JsonObject(claims - "age_over_18"))).isFailure, vct)
+        }
+    }
 
     @Test
     fun copiedCredentialRetainsAncestorMatchingWithTheSameContext() {

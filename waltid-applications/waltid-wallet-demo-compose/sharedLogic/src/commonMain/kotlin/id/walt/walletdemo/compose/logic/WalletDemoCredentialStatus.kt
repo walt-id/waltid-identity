@@ -107,4 +107,6 @@ fun WalletDemoCredentialStatuses.displayStatus(credentialId: String): WalletDemo
     else retained.copy(kind = "UNAVAILABLE", issue = "UNCERTAIN", freshness = "UNKNOWN")
 }
 
-class WalletDemoStatusReviewChanged : IllegalStateException("Credential status changed. Review the updated information before sharing.")
+open class WalletDemoPresentationReviewChanged(message: String = "Presentation changed. Review the updated information before sharing.") : IllegalStateException(message)
+
+class WalletDemoStatusReviewChanged : WalletDemoPresentationReviewChanged("Credential status changed. Review the updated information before sharing.")

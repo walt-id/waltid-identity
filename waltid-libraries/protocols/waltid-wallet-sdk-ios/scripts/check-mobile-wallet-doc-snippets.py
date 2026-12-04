@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Checks that mobile wallet docs embed the compiled persistence and proximity snippets."""
+"""Compare published mobile wallet examples with the source snippets compiled by each SDK."""
 
 from __future__ import annotations
 
+import argparse
 import difflib
+import os
 import re
 import sys
 import textwrap
@@ -12,6 +14,15 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
+PROTOCOLS = REPO_ROOT / "waltid-libraries/protocols"
+KOTLIN_SDK = PROTOCOLS / "waltid-openid4vc-wallet-mobile"
+SWIFT_SDK = PROTOCOLS / "waltid-wallet-sdk-ios"
+KOTLIN_PERSISTENCE = KOTLIN_SDK / "src/commonTest/kotlin/id/walt/wallet2/mobile/WalletPersistenceSnippetsTest.kt"
+SWIFT_PERSISTENCE = SWIFT_SDK / "Tests/WalletSDKTests/WalletPersistenceSnippetsTests.swift"
+KOTLIN_PROXIMITY = KOTLIN_SDK / "src/commonTest/kotlin/id/walt/wallet2/mobile/ProximitySnippets.kt"
+SWIFT_PROXIMITY = SWIFT_SDK / "Tests/WalletSDKTests/ProximityDocumentationSnippets.swift"
+KOTLIN_JOURNEY = KOTLIN_SDK / "src/commonTest/kotlin/examples/WalletJourney.kt"
+SWIFT_JOURNEY = SWIFT_SDK / "Tests/WalletSDKTests/WalletJourney.swift"
 
 
 @dataclass(frozen=True)
@@ -19,85 +30,34 @@ class Snippet:
     name: str
     source: Path
     docs: tuple[Path, ...]
+    integration_guide: str | None = None
 
 
 SNIPPETS = (
-    Snippet(
-        "kotlin-proximity-session",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/commonTest/kotlin/id/walt/wallet2/mobile/MobileWalletProximitySnippets.kt",
-        (
-            REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/README.md",
-        ),
-    ),
-    Snippet(
-        "kotlin-proximity-preparation",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/commonTest/kotlin/id/walt/wallet2/mobile/MobileWalletProximitySnippets.kt",
-        (
-            REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/README.md",
-        ),
-    ),
-    Snippet(
-        "swift-proximity-session",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Tests/WalletSDKTests/ProximityDocumentationSnippets.swift",
-        (
-            REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/README.md",
-            REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Sources/WalletSDK/Documentation.docc/ProximityPresentation.md",
-        ),
-    ),
-    Snippet(
-        "swift-proximity-preparation",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Tests/WalletSDKTests/ProximityDocumentationSnippets.swift",
-        (
-            REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Sources/WalletSDK/Documentation.docc/ProximityPresentation.md",
-        ),
-    ),
-    Snippet(
-        "kotlin-default-persistence",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/commonTest/kotlin/id/walt/wallet2/mobile/MobileWalletPersistenceSnippetsTest.kt",
-        (REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/README.md",),
-    ),
-    Snippet(
-        "kotlin-provided-database-key",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/commonTest/kotlin/id/walt/wallet2/mobile/MobileWalletPersistenceSnippetsTest.kt",
-        (REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/README.md",),
-    ),
-    Snippet(
-        "kotlin-custom-credential-store",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/commonTest/kotlin/id/walt/wallet2/mobile/MobileWalletPersistenceSnippetsTest.kt",
-        (REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/README.md",),
-    ),
-    Snippet(
-        "kotlin-store-overrides",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/commonTest/kotlin/id/walt/wallet2/mobile/MobileWalletPersistenceSnippetsTest.kt",
-        (REPO_ROOT / "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/README.md",),
-    ),
-    Snippet(
-        "swift-provided-database-key",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Tests/WalletSDKTests/WalletPersistenceSnippetsTests.swift",
-        (
-            REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/README.md",
-            REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Sources/WalletSDK/Documentation.docc/WalletSDK.md",
-        ),
-    ),
-    Snippet(
-        "swift-custom-credential-store",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Tests/WalletSDKTests/WalletPersistenceSnippetsTests.swift",
-        (REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/README.md",),
-    ),
-    Snippet(
-        "swift-full-store-overrides",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Tests/WalletSDKTests/WalletPersistenceSnippetsTests.swift",
-        (
-            REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/README.md",
-            REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Sources/WalletSDK/Documentation.docc/WalletSDK.md",
-            REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Sources/WalletSDK/Documentation.docc/GettingStarted.md",
-        ),
-    ),
-    Snippet(
-        "swift-combined-persistence",
-        REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/Tests/WalletSDKTests/WalletPersistenceSnippetsTests.swift",
-        (REPO_ROOT / "waltid-libraries/protocols/waltid-wallet-sdk-ios/README.md",),
-    ),
+    Snippet("kotlin-open-wallet", KOTLIN_SDK / "src/androidHostTest/kotlin/examples/ReadmeQuickstart.kt", (KOTLIN_SDK / "README.md",)),
+    Snippet("swift-open-wallet", SWIFT_SDK / "Tests/WalletSDKTests/ReadmeQuickstart.swift", (SWIFT_SDK / "README.md",)),
+    Snippet("kotlin-receive-imports", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("kotlin-resume-imports", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("kotlin-receive-offer", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("swift-receive-offer", SWIFT_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("kotlin-resume-authorization", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("swift-resume-authorization", SWIFT_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("kotlin-resume-signing", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("swift-resume-signing", SWIFT_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("kotlin-review-submit", KOTLIN_JOURNEY, (), "4.present-credentials.md"),
+    Snippet("swift-review-submit", SWIFT_JOURNEY, (), "4.present-credentials.md"),
+    Snippet("kotlin-proximity-session", KOTLIN_PROXIMITY, (), "5.proximity-sharing.md"),
+    Snippet("swift-proximity-session", SWIFT_PROXIMITY, (), "5.proximity-sharing.md"),
+    Snippet("kotlin-proximity-preparation", KOTLIN_PROXIMITY, (), "5.proximity-sharing.md"),
+    Snippet("swift-proximity-preparation", SWIFT_PROXIMITY, (), "5.proximity-sharing.md"),
+    Snippet("kotlin-default-persistence", KOTLIN_PERSISTENCE, (), "7.keys-and-storage.md"),
+    Snippet("kotlin-provided-database-key", KOTLIN_PERSISTENCE, (), "7.keys-and-storage.md"),
+    Snippet("swift-provided-database-key", SWIFT_PERSISTENCE, (), "7.keys-and-storage.md"),
+    Snippet("kotlin-custom-credential-store", KOTLIN_PERSISTENCE, (), "7.keys-and-storage.md"),
+    Snippet("swift-custom-credential-store", SWIFT_PERSISTENCE, (), "7.keys-and-storage.md"),
+    Snippet("kotlin-store-overrides", KOTLIN_PERSISTENCE, (), "7.keys-and-storage.md"),
+    Snippet("swift-credential-and-did-overrides", SWIFT_PERSISTENCE, (), "7.keys-and-storage.md"),
+    Snippet("swift-combined-persistence", SWIFT_PERSISTENCE, (), "7.keys-and-storage.md"),
 )
 
 
@@ -106,7 +66,7 @@ def normalize(value: str) -> str:
 
 
 def rel(path: Path) -> str:
-    return str(path.relative_to(REPO_ROOT))
+    return os.path.relpath(path, REPO_ROOT)
 
 
 def extract_source(path: Path, name: str) -> str:
@@ -117,10 +77,10 @@ def extract_source(path: Path, name: str) -> str:
         rf"^[ \t]*// doc-snippet:end {re.escape(name)}[ \t]*$",
         re.MULTILINE | re.DOTALL,
     )
-    match = pattern.search(text)
-    if not match:
-        raise ValueError(f"{rel(path)} is missing source snippet {name}")
-    return normalize(match.group("body"))
+    bodies = pattern.findall(text)
+    if len(bodies) != 1:
+        raise ValueError(f"{rel(path)} must contain one source snippet {name}, found {len(bodies)}")
+    return normalize(bodies[0])
 
 
 def extract_doc(path: Path, name: str) -> str:
@@ -131,18 +91,18 @@ def extract_doc(path: Path, name: str) -> str:
         rf"<!-- doc-snippet:end {re.escape(name)} -->",
         re.DOTALL,
     )
-    match = marker.search(text)
-    if not match:
-        raise ValueError(f"{rel(path)} is missing doc snippet {name}")
+    bodies = marker.findall(text)
+    if len(bodies) != 1:
+        raise ValueError(f"{rel(path)} must contain one doc snippet {name}, found {len(bodies)}")
 
-    code_blocks = re.findall(r"```[A-Za-z0-9_-]*\n(?P<body>.*?)\n```", match.group("body"), re.DOTALL)
-    if len(code_blocks) != 1:
-        raise ValueError(f"{rel(path)} doc snippet {name} must contain exactly one fenced code block")
-    return normalize(code_blocks[0])
+    blocks = re.findall(r"^```([\w-]*)\n(.*?)\n```$", bodies[0], re.MULTILINE | re.DOTALL)
+    language = name.split("-", 1)[0]
+    if len(blocks) != 1 or blocks[0][0] != language:
+        raise ValueError(f"{rel(path)} doc snippet {name} must contain exactly one {language} code block")
+    return normalize(blocks[0][1])
 
 
-def compare(name: str, source_path: Path, doc_path: Path) -> str | None:
-    source = extract_source(source_path, name)
+def compare(name: str, source_path: Path, source: str, doc_path: Path) -> str | None:
     doc = extract_doc(doc_path, name)
     if source == doc:
         return None
@@ -158,16 +118,25 @@ def compare(name: str, source_path: Path, doc_path: Path) -> str | None:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--integration-guides", type=Path, metavar="DIRECTORY",
+                        help="Check the published journey examples in a waltid-docs mobile-wallet directory.")
+    guides = parser.parse_args().integration_guides
     failures = []
     for snippet in SNIPPETS:
-        for doc in snippet.docs:
-            try:
-                diff = compare(snippet.name, snippet.source, doc)
-            except ValueError as error:
-                failures.append(str(error))
+        docs = snippet.docs
+        if guides is not None:
+            if not snippet.integration_guide:
                 continue
-            if diff:
-                failures.append(diff)
+            docs = (guides / snippet.integration_guide,)
+        try:
+            source = extract_source(snippet.source, snippet.name)
+            for doc in docs:
+                diff = compare(snippet.name, snippet.source, source, doc)
+                if diff:
+                    failures.append(diff)
+        except (OSError, ValueError) as error:
+            failures.append(str(error))
 
     if failures:
         print("Mobile wallet doc snippets are out of date:", file=sys.stderr)
