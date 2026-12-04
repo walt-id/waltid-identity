@@ -1235,7 +1235,7 @@ class WalletDemoController(
     fun updateIssuanceCopies(configurationId: String, copies: Int) {
         val current = _state.value
         val preview = current.offerPreview ?: return
-        if (!current.offerReviewEnabled || preview.awaitingSigning || preview.holdersAccepted || preview.offeredCredentials.none { it.configurationId == configurationId }) return
+        if (!current.offerReviewEnabled || preview.awaitingSigning || preview.selectionLocked || preview.offeredCredentials.none { it.configurationId == configurationId }) return
         val count = copies.coerceIn(0, issuanceCopyLimit(preview, current.issuanceCopyCounts, configurationId))
         _state.compareAndSet(current, current.copy(issuanceCopyCounts = current.issuanceCopyCounts + (configurationId to count)))
     }
@@ -1256,12 +1256,31 @@ class WalletDemoController(
         if (!_state.compareAndSet(current, current.copy(operation = WalletOperationState.Receiving))) return
 
         receiveJob = scope.launch(dispatcher) {
+            suspend fun checkSetup(failure: Throwable, retrying: Boolean): Boolean {
+                val holders = wallet.holdersAfterSetupFailure(session.id, failure)
+                currentCoroutineContext().ensureActive()
+                if (issuanceSession.value != active) return false
+                if (holders == null && !issuanceSession.compareAndSet(active, null)) return false
+                val resume = retrying && holders == HolderSelection.Accepted
+                val review = holders?.let { preview.copy(holders = it) }
+                val currentRequest = updateIfCurrent(request, WalletOperationState.Receiving) {
+                    val updated = it.copy(offerPreview = review)
+                    if (resume) updated else updated.withFailedOperation(
+                        WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, failure), WalletDemoTab.Receive,
+                    )
+                }
+                if (holders == null) runCatching { wallet.cancelIssuance(session.id) }
+                return resume && currentRequest
+            }
+
+            val pending = preview.holders as? HolderSelection.CheckAgain
+            if (pending != null && !checkSetup(pending.failure, retrying = true)) return@launch
             try {
                 if (preview.awaitingSigning) {
                     completeIssuanceOutcome(ready, request, wallet.approveSigning(session.id), preview.signingReview)
                     return@launch
                 }
-                val credentials = if (preview.holdersAccepted) null else {
+                val credentials = if (preview.selectionLocked) null else {
                     preview.credentialSelections(current.issuanceCopyCounts, WalletDemoHolderBinding(ready.keyId))
                 }
                 when (session.grant) {
@@ -1280,24 +1299,13 @@ class WalletDemoController(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Throwable) {
-                val setup = session.grant == WalletDemoIssuanceGrant.AuthorizationCode && !preview.awaitingSigning
-                val retained = if (setup) runCatching { wallet.canResumeAuthorizationSetup(session.id) }.getOrNull() else null
-                currentCoroutineContext().ensureActive()
-                if (setup && issuanceSession.value != active) return@launch
-                val restart = setup && retained != true && issuanceSession.compareAndSet(active, null)
-                updateIfCurrent(request, WalletOperationState.Receiving) {
-                    val review = when {
-                        retained == true -> preview.copy(holdersAccepted = true)
-                        restart -> null
-                        else -> it.offerPreview
+                if (session.grant == WalletDemoIssuanceGrant.AuthorizationCode && !preview.awaitingSigning) {
+                    checkSetup(error, retrying = false)
+                } else {
+                    updateIfCurrent(request, WalletOperationState.Receiving) {
+                        it.withFailedOperation(WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, error), WalletDemoTab.Receive)
                     }
-                    it.copy(offerPreview = review).withFailedOperation(
-                        WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, error),
-                        WalletDemoTab.Receive,
-                    )
                 }
-                // A failed lookup leaves ownership uncertain. Only cancel a confirmed restart.
-                if (restart && retained == false) runCatching { wallet.cancelIssuance(session.id) }
             }
         }
     }

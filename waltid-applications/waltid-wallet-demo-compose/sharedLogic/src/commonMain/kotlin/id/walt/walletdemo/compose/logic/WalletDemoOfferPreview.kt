@@ -1,5 +1,24 @@
 package id.walt.walletdemo.compose.logic
 
+import kotlinx.coroutines.CancellationException
+
+sealed interface HolderSelection {
+    data object Editable : HolderSelection
+    data object Accepted : HolderSelection
+    data class CheckAgain(val failure: Throwable) : HolderSelection
+
+    companion object {
+        suspend fun afterMobileSetupFailure(failure: Throwable, canResume: suspend () -> Boolean): HolderSelection? = try {
+            if (canResume()) Accepted else null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Keep the original failure and freeze the selection until the wallet can confirm ownership.
+            CheckAgain(failure)
+        }
+    }
+}
+
 data class WalletDemoOfferPreview(
     val issuer: WalletDemoIssuerMetadata,
     val offeredCredentials: List<WalletDemoOfferedCredentialMetadata>,
@@ -7,13 +26,14 @@ data class WalletDemoOfferPreview(
     val requiresIssuerAuthentication: Boolean = false,
     val batchSize: Int? = null,
     val holderKeyBudget: Int? = null,
-    val holdersAccepted: Boolean = false,
+    val holders: HolderSelection = HolderSelection.Editable,
     val signingReview: WalletDemoIssuanceOutcome.Failed? = null,
 ) {
+    val selectionLocked: Boolean get() = holders != HolderSelection.Editable
     val awaitingSigning: Boolean get() = signingReview != null
 
     fun afterFailure(failure: WalletDemoIssuanceOutcome.Failed, signing: WalletDemoIssuanceOutcome.Failed?) =
-        copy(signingReview = signing, holdersAccepted = holdersAccepted || failure.retryingCode)
+        copy(signingReview = signing, holders = if (failure.retryingCode) HolderSelection.Accepted else holders)
 }
 
 fun initialIssuanceCopyCounts(preview: WalletDemoOfferPreview, suggestedCopies: Int = 1): Map<String, Int> {

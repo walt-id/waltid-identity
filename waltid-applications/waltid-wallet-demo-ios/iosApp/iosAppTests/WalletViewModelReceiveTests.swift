@@ -670,9 +670,9 @@ final class WalletViewModelReceiveTests: XCTestCase {
         XCTAssertTrue(viewModel.acceptOfferEnabled)
     }
 
-    func testRetryableBrowserSetupKeepsTheAcceptedBatch() async throws {
+    func testBrowserSetupRechecksUnreadableSessionBeforeReusingBatch() async throws {
         let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode,
-            authorizationFailure: .network("Unavailable"), retainedHolders: true, batchSize: 2)
+            authorizationFailure: .network("Unavailable"), retainedHolders: true, failFirstLookup: true, batchSize: 2)
         let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         model.unlockForTests()
         try await waitUntil { model.isReady }
@@ -682,12 +682,16 @@ final class WalletViewModelReceiveTests: XCTestCase {
         model.updateIssuanceCopies("ExampleCredential", 2)
         model.acceptOffer()
         try await waitUntil { model.isError }
+        XCTAssertTrue(model.statusMessage.contains("Unavailable"))
+        XCTAssertTrue(model.acceptOfferEnabled)
         model.updateIssuanceCopies("ExampleCredential", 1)
         XCTAssertEqual(model.issuanceCopyCounts["ExampleCredential"], 2)
         model.acceptOffer()
         try await waitUntil { model.authorizationRequestURL != nil }
 
         let selections = await client.receivedIssuanceSelections
+        let attempts = await client.lookupAttempts
+        XCTAssertEqual(attempts, 2)
         guard selections.count == 2 else { return XCTFail("Expected acceptance and one retry") }
         XCTAssertEqual(selections[0]?.first?.holders, .newKeys(count: 2))
         XCTAssertNil(selections[1])
@@ -1256,6 +1260,8 @@ private actor TransactionCodeWalletClient: WalletClient {
     private let issuanceStartDelayNanoseconds: UInt64
     private let transactionCode: IssuanceTransactionCode?
     private var authorizationFailure: WalletError?
+    private(set) var lookupAttempts = 0
+    private let failFirstLookup: Bool
     private let retainedHolders: Bool
     private var firstAcceptanceFailure: IssuanceFailure?
     private let batchSize: Int?
@@ -1281,6 +1287,7 @@ private actor TransactionCodeWalletClient: WalletClient {
         issuanceGrant: IssuanceGrant = .preAuthorizedCode,
         authorizationFailure: WalletError? = nil,
         retainedHolders: Bool = false,
+        failFirstLookup: Bool = false,
         firstAcceptanceFailure: IssuanceFailure? = nil,
         batchSize: Int? = nil,
         failWithProgress: Bool = false,
@@ -1294,6 +1301,7 @@ private actor TransactionCodeWalletClient: WalletClient {
         self.transactionCode = transactionCode
         self.authorizationFailure = authorizationFailure
         self.retainedHolders = retainedHolders
+        self.failFirstLookup = failFirstLookup
         self.firstAcceptanceFailure = firstAcceptanceFailure
         self.issuanceGrant = issuanceGrant
         self.batchSize = batchSize
@@ -1393,7 +1401,13 @@ private actor TransactionCodeWalletClient: WalletClient {
         )
     }
 
-    func canResumeAuthorizationSetup(sessionID: String) async throws -> Bool { retainedHolders }
+    func canResumeAuthorizationSetup(sessionID: String) async throws -> Bool {
+        lookupAttempts += 1
+        if failFirstLookup && lookupAttempts == 1 {
+            throw WalletError.invalidInput("Store unavailable")
+        }
+        return retainedHolders
+    }
 
     func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization {
         receivedIssuanceSelections.append(credentials)

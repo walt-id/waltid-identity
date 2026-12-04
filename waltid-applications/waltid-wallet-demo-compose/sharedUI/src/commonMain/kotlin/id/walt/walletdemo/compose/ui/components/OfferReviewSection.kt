@@ -64,7 +64,7 @@ internal fun OfferReviewSection(
                         issuerIdentifier = issuerIdentifier,
                         count = copies[credential.configurationId] ?: 1,
                         limit = issuanceCopyLimit(preview, copies, credential.configurationId),
-                        enabled = reviewEnabled && !preview.holdersAccepted,
+                        enabled = reviewEnabled && !preview.selectionLocked,
                         allowsSelection = preview.offeredCredentials.size > 1,
                         largeArt = preview.offeredCredentials.size == 1,
                         recordCount = signingRecords?.get(credential.configurationId) ?: 1,
