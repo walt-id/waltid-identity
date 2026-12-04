@@ -29,6 +29,7 @@ import id.walt.openid4vci.handlers.credential.SdJwtVcMetadataResolver
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeService
 import id.walt.openid4vci.clientauth.attestation.challenge.JwtAttestationChallengeService
 import id.walt.openid4vci.clientauth.ClientAuthenticationServiceConfig
+import id.walt.openid4vci.clientauth.attestation.ClientAttestationProofReplayStore
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerificationMethod
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.OAuth2ProviderConfig
@@ -112,8 +113,9 @@ data class OpenId4VciModule(
             parRepository: PARRepository,
             refreshTokenRepository: RefreshTokenRepository,
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver?,
-            credentialProofVerifier: CredentialProofVerifier,
+            credentialProofVerifier: CredentialProofVerifier = DefaultCredentialProofVerifier(),
             metadataResolver: SdJwtVcMetadataResolver,
+            proofReplayStore: ClientAttestationProofReplayStore? = null,
         ): OpenId4VciModule {
             val crypto2TokenKey = resolveCrypto2TokenKey(config)
             val signingKeyResolver = JwtSigningKeyResolver {
@@ -204,7 +206,7 @@ data class OpenId4VciModule(
                         enforcePushedAuthorizationRequests = { config.enforcePushedAuthorizationRequests },
                     ),
                     clientAuthenticationServiceConfig = createClientAuthenticationServiceConfig(
-                        config, attestationChallengeService, attestationTrustEvaluator,
+                        config, attestationChallengeService, attestationTrustEvaluator, proofReplayStore,
                     ),
                     credentialRequestDecryptor = config.credentialEncryptionKey
                         ?.let(CredentialEncryptionKeyConfig::requestDecryptor),
@@ -246,6 +248,7 @@ data class OpenId4VciModule(
             config: Issuer2ServiceConfig,
             challengeService: AttestationChallengeService?,
             trustEvaluator: TrustDecisionEvaluator?,
+            proofReplayStore: ClientAttestationProofReplayStore?,
         ): ClientAuthenticationServiceConfig {
             val clientAuthenticationConfig = config.clientAuthenticationConfig
                 ?: return ClientAuthenticationServiceConfig()
@@ -254,6 +257,7 @@ data class OpenId4VciModule(
                     challengeService = challengeService,
                     statusResolver = statusResolver,
                     trustEvaluator = trustEvaluator,
+                    proofReplayStore = proofReplayStore,
                 )
             }
         }

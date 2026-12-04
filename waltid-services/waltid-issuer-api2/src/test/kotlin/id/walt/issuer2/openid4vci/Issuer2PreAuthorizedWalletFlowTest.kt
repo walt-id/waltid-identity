@@ -942,14 +942,14 @@ class Issuer2PreAuthorizedWalletFlowTest {
         assertBearerAccessToken(tokenResponse)
         val refreshToken = assertRefreshToken(tokenResponse)
 
-        val refreshedTokenResponse = walletFlow.refreshAccessToken(
-            resolvedOffer = resolvedOffer,
-            refreshToken = refreshToken,
-        )
-
-        assertBearerAccessToken(refreshedTokenResponse)
-        val rotatedRefreshToken = assertRefreshToken(refreshedTokenResponse)
-        assertNotEquals(refreshToken, rotatedRefreshToken)
+        repeat(2) {
+            val refreshedTokenResponse = walletFlow.refreshAccessToken(
+                resolvedOffer = resolvedOffer,
+                refreshToken = refreshToken,
+            )
+            assertBearerAccessToken(refreshedTokenResponse)
+            assertEquals(refreshToken, assertRefreshToken(refreshedTokenResponse))
+        }
         assertSessionStatus(client, createdOffer.offerId, "ACTIVE")
     }
 

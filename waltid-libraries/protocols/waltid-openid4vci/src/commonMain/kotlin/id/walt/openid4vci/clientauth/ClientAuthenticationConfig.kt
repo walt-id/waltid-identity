@@ -4,6 +4,7 @@ package id.walt.openid4vci.clientauth
 
 import id.walt.openid4vci.attestation.AttestationStatusResolver
 
+import id.walt.openid4vci.clientauth.attestation.ClientAttestationProofReplayStore
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeConfig
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeService
 import id.walt.openid4vci.GrantType
@@ -48,6 +49,18 @@ data class ClientAuthenticationConfig(
         statusResolver: AttestationStatusResolver? = null,
         /** Required by the `x509-trust-registry` client attestation method; checked when an attestation is verified. */
         trustEvaluator: TrustDecisionEvaluator? = null,
+    ): ClientAuthenticationServiceConfig = toClientAuthenticationServiceConfig(
+        keyReferenceResolver, crypto2KeyReferenceResolver, challengeService, statusResolver, trustEvaluator,
+        proofReplayStore = null,
+    )
+
+    suspend fun toClientAuthenticationServiceConfig(
+        keyReferenceResolver: ClientAttestationKeyReferenceResolver? = null,
+        crypto2KeyReferenceResolver: Crypto2ClientAttestationKeyReferenceResolver? = null,
+        challengeService: AttestationChallengeService? = null,
+        statusResolver: AttestationStatusResolver? = null,
+        trustEvaluator: TrustDecisionEvaluator? = null,
+        proofReplayStore: ClientAttestationProofReplayStore?,
     ): ClientAuthenticationServiceConfig {
         val methodConfig = clientAttestationMethod()
         require((methodConfig?.challenge != null) == (challengeService != null)) {
@@ -58,6 +71,7 @@ data class ClientAuthenticationConfig(
             .toClientAttestationConfig(keyReferenceResolver, crypto2KeyReferenceResolver, statusResolver, trustEvaluator)
             .toAuthenticationMethod(
                 challengeService = challengeService,
+                proofReplayStore = proofReplayStore,
             )
 
         return ClientAuthenticationServiceConfig(

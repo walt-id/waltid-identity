@@ -5,6 +5,7 @@ import id.walt.openid4vci.attestation.*
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeService
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.crypto.utils.ShaUtils
 import id.walt.credentials.keyresolver.Crypto2JwtKeyResolver
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.Jwk
@@ -50,8 +51,26 @@ class AttestationBasedClientAuthenticationMethod(
     private val challengeService: AttestationChallengeService? = null,
     val statusPolicy: AttestationStatusPolicy = AttestationStatusPolicy(),
     private val statusResolver: AttestationStatusResolver? = null,
+    private val proofReplayStore: ClientAttestationProofReplayStore = InMemoryClientAttestationProofReplayStore(clock),
 ) : ClientAuthenticationMethod {
     private val inlineJwkResolver = Crypto2JwtKeyResolver(allowInlineJwk = true)
+
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+        attestationVerifier: ClientAttestationVerifier,
+        acceptedAttestationSigningAlgorithms: Set<String> = ClientAttestationSigningAlgorithms.SUPPORTED_JWS_ALGORITHMS,
+        acceptedPopSigningAlgorithms: Set<String> = ClientAttestationSigningAlgorithms.SUPPORTED_JWS_ALGORITHMS,
+        clock: () -> Instant = { Clock.System.now() },
+        clockSkewSeconds: Long = 60,
+        popMaxAgeSeconds: Long = 300,
+        challengeService: AttestationChallengeService? = null,
+        statusPolicy: AttestationStatusPolicy = AttestationStatusPolicy(),
+        statusResolver: AttestationStatusResolver? = null,
+    ) : this(
+        attestationVerifier, acceptedAttestationSigningAlgorithms, acceptedPopSigningAlgorithms,
+        clock, clockSkewSeconds, popMaxAgeSeconds, challengeService, statusPolicy, statusResolver,
+        InMemoryClientAttestationProofReplayStore(clock),
+    )
 
     constructor(
         trustedAttesterKeys: suspend (
@@ -100,6 +119,7 @@ class AttestationBasedClientAuthenticationMethod(
         challengeService = challengeService,
         statusPolicy = statusPolicy,
         statusResolver = statusResolver,
+        proofReplayStore = proofReplayStore,
     )
 
     @Suppress("UNUSED_PARAMETER")
@@ -250,6 +270,18 @@ class AttestationBasedClientAuthenticationMethod(
             else ClientAuthenticationResult.Failure(OAuthError(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE, error.description))
         }
         validateAttestation(attestation, clock())?.let { return failure(it) }
+        val verifiedAttestation = VerifiedClientAttestation(
+            subject = clientId,
+            confirmationJwk = confirmationJwk,
+            lifetime = VerifiedAttestationLifetime(
+                issuedAt = attestation.payload.longClaim(JwtPayloadClaims.ISSUED_AT),
+                expiresAt = attestation.payload.longClaim(JwtPayloadClaims.EXPIRATION),
+                clockSkewSeconds = clockSkewSeconds,
+            ),
+            status = status,
+        )
+        checkProofReplay(pop.payload, expectedAudience, verifiedAttestation)?.let { return it }
+
         return ClientAuthenticationResult.Authenticated(
             AuthenticatedClient(
                 id = clientId,
@@ -257,18 +289,44 @@ class AttestationBasedClientAuthenticationMethod(
                 registered = false,
                 confirmationJwk = confirmationJwk,
                 claims = attestation.payload,
-                attestation = VerifiedClientAttestation(
-                    subject = clientId,
-                    confirmationJwk = confirmationJwk,
-                    lifetime = VerifiedAttestationLifetime(
-                        issuedAt = attestation.payload.longClaim(JwtPayloadClaims.ISSUED_AT),
-                        expiresAt = attestation.payload.longClaim(JwtPayloadClaims.EXPIRATION),
-                        clockSkewSeconds = clockSkewSeconds,
-                    ),
-                    status = status,
-                ),
+                attestation = verifiedAttestation,
             ),
         )
+    }
+
+    private suspend fun checkProofReplay(
+        proof: JsonObject,
+        authorizationServerIssuer: String,
+        attestation: VerifiedClientAttestation,
+    ): ClientAuthenticationResult.Failure? {
+        val issuedAt = requireNotNull(proof.longClaim(JwtPayloadClaims.ISSUED_AT))
+        // The last accepted epoch second is inclusive.
+        val expiresAt = Instant.fromEpochSeconds(issuedAt + popMaxAgeSeconds + clockSkewSeconds + 1)
+        if (clock() >= expiresAt) return failure("Client attestation PoP has expired")
+
+        val keyThumbprint = try {
+            attestation.confirmationKeyThumbprint()
+        } catch (_: IllegalArgumentException) {
+            return failure("Client attestation confirmation key is invalid")
+        }
+        val jwtId = requireNotNull(proof.stringClaim(JwtPayloadClaims.JWT_ID))
+        val proofId = ShaUtils.calculateSha256Base64Url(
+            Json.encodeToString(listOf(authorizationServerIssuer, keyThumbprint, jwtId)),
+        )
+        val firstUse = try {
+            proofReplayStore.recordIfNew(proofId, expiresAt)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return ClientAuthenticationResult.Failure(
+                OAuthError(OAuthErrorCodes.SERVER_ERROR, "Client attestation replay protection is unavailable"),
+            )
+        }
+        return when {
+            clock() >= expiresAt -> failure("Client attestation PoP has expired")
+            !firstUse -> failure("Client attestation PoP has already been used")
+            else -> null
+        }
     }
 
     private fun validateAttestation(jwt: DecodedJwt, now: Instant): String? {

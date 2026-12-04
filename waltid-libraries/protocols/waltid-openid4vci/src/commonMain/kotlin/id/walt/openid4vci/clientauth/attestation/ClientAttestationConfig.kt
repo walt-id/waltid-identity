@@ -46,6 +46,11 @@ class ClientAttestationConfig(
 
     fun toAuthenticationMethod(
         challengeService: AttestationChallengeService? = null,
+    ): AttestationBasedClientAuthenticationMethod = toAuthenticationMethod(challengeService, null)
+
+    internal fun toAuthenticationMethod(
+        challengeService: AttestationChallengeService?,
+        proofReplayStore: ClientAttestationProofReplayStore?,
     ): AttestationBasedClientAuthenticationMethod =
         AttestationBasedClientAuthenticationMethod(
             attestationVerifier = attestationVerifier,
@@ -57,5 +62,6 @@ class ClientAttestationConfig(
             challengeService = challengeService,
             statusPolicy = statusPolicy,
             statusResolver = statusResolver,
+            proofReplayStore = proofReplayStore ?: InMemoryClientAttestationProofReplayStore(clock),
         )
 }
