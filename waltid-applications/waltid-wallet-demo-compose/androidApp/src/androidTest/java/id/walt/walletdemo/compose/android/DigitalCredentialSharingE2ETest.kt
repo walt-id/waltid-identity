@@ -18,6 +18,7 @@ import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toCoseKey
@@ -40,7 +41,6 @@ import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.mobile.MobileWallet
 import id.walt.wallet2.mobile.MobileWalletCredentialOffer
 import id.walt.wallet2.mobile.MobileWalletIssuanceRequest
-import id.walt.wallet2.mobile.identity.SigningIdentityOperationResult
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.CREDENTIAL_OPERATION_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.UI_ELEMENT_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.assertClaimValueVisibleAfterScrolling
@@ -1040,6 +1040,8 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 hasGooglePlayServices(context),
             )
 
+            WalletComposeE2EHelper.launch(context, signingProtectionMode = "disabled")
+            WalletComposeE2EHelper.unlock(UiDevice.getInstance(instrumentation))
             val created = createAndroidDemoMobileWallet(
                 context = context,
                 // This Play Store emulator cannot enforce protected signing keys; production
@@ -1049,10 +1051,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 ),
             )
             provisionedWallet = created.wallet
-            val identity = provisionedWallet.signingIdentity.initialize()
-            assertTrue("Could not initialize the fixture signing identity: $identity", identity is SigningIdentityOperationResult.Active)
             created.bootstrap(WalletDemoSigningProtection.None)
-            demoWalletConfig().signingProtectionStore(context).save(WalletDemoSigningProtection.None)
 
             provisionedWallet.credentials().forEach { credential ->
                 check(provisionedWallet.deleteCredential(credential.id)) {

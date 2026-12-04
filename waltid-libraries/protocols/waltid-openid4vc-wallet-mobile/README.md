@@ -178,18 +178,26 @@ cannot keep a pending notice from that result after it closes.
 
 ## Receiving credentials
 
-When an issuer advertises `key_attestations_required`, attach an application-supplied
+A [Wallet Provider](../../../docs/mobile-wallet-development.md#wallet-provider) can supply
+wallet-instance and proof-key attestations. Set `MobileWalletConfig.walletProvider` for a
+fixed destination. For onboarding, pass `walletProviderSource` to `MobileWalletFactory.create`.
+The wallet retains the first successful choice, including explicit opt-out. Throw while the
+choice is unresolved. A `WalletProviderConnection` reads the current session on each request.
+
+For an issuer-specific proof key route, attach an application-supplied
 `KeyAttestationProvider` using `wallet.attachKeyAttestationProvider(provider)` before
 continuing issuance. The provider receives the actual proof key, issuer nonce and
 advertised constraints. The wallet validates its signed answer before sending the proof.
-Reattach this runtime dependency after recreating a wallet; it is not persisted.
+Reattach this runtime dependency after recreating a wallet.
 Native Swift consumers configure `WalletConfiguration.keyAttestationProvider`.
 For multiple providers, attach a `KeyAttestationProviderResolver` with
 `wallet.attachKeyAttestationProviderResolver(resolver)`. Native Swift accepts a
-`KeyAttestationProviderResolver` in the same configuration property; existing fixed
+`KeyAttestationProviderResolver` in the same configuration property. Existing fixed
 providers continue to work. Resolution receives the credential issuer from metadata,
 only runs when attestation is required, and retains the selected provider and its
-verification key throughout a proof collection. Returning null rejects that issuer.
+verification key throughout a proof collection. Returning null delegates to a configured
+Wallet Provider that supports key attestation. Without one, required attestation fails.
+Throw to reject an issuer even when a Wallet Provider is configured.
 Issuer trust and evidence supporting the provider's claims remain separate requirements.
 
 Start an issuance session to resolve the offer and retain the exact reviewed

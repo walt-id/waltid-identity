@@ -195,7 +195,7 @@ internal class MobileDemoWallet(
 
     override suspend fun bootstrap(signingProtection: WalletDemoSigningProtection): WalletDemoBootstrapResult =
         (mobileWallet.signingIdentity.state() as? SigningIdentityState.Active)?.identity.let { selected ->
-            val result = requireNotNull(selected) { "Select a signing identity before opening the wallet" }
+            val result = requireNotNull(selected) { "Open the wallet app and finish setting up your signing key." }
             WalletDemoBootstrapResult(
                 keyId = result.keyId,
                 did = result.did,
@@ -481,12 +481,26 @@ private fun MobileWalletPresentationResult.toDemoOperationResult(
         is MobileWalletPresentationResult.Transmitted.Failed -> WalletDemoOperationResult.Failure(failureMessage)
     }
 
-internal fun DemoWalletConfig.toWalletProviderConfig(): id.walt.wallet2.mobile.WalletProviderConfig? =
-    if (!walletProviderEnabled) null else id.walt.wallet2.mobile.WalletProviderConfig(
-        baseUrl = walletProviderBaseUrl,
-        servicePath = walletProviderServicePath,
-        bearerToken = walletProviderBearerToken,
-    )
+internal fun DemoWalletConfig.toWalletProviderConnection(
+    preferences: WalletDemoProviderPreferences,
+    choice: WalletDemoProviderChoice?,
+): id.walt.wallet2.mobile.WalletProviderConnection? {
+    if (choice == null && walletProviderEnabled) {
+        check(walletProviderBaseUrl.isNotBlank() && walletProviderServicePath.isNotBlank()) {
+            "Complete the Wallet Provider origin and service path before receiving credentials."
+        }
+        return id.walt.wallet2.mobile.WalletProviderConnection(id.walt.wallet2.mobile.WalletProviderConfig(
+            baseUrl = walletProviderBaseUrl,
+            servicePath = walletProviderServicePath,
+            bearerToken = walletProviderBearerToken,
+        ))
+    }
+    if (choice == null || choice == WalletDemoProviderChoice.None) return null
+    val provider = checkNotNull(preferences.providerFor(choice)) { "Open Settings → Wallet Provider to confirm a new destination." }
+    return id.walt.wallet2.mobile.WalletProviderConnection(
+        id.walt.wallet2.mobile.WalletProviderConfig(baseUrl = provider.baseUrl, servicePath = provider.servicePath),
+    ) { preferences.session(provider) }
+}
 
 internal fun DemoWalletConfig.toWalletAttestationConfig(): WalletAttestationConfig? =
     attestationBaseUrl.takeIf { it.isNotBlank() }?.let {
