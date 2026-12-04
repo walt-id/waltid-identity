@@ -35,6 +35,8 @@ import id.walt.openid4vci.core.OAuth2ProviderConfig
 import id.walt.openid4vci.core.PushedAuthorizationConfig
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.dpop.DefaultDPoPProofVerifier
+import id.walt.openid4vci.dpop.DPoPProofReplayCache
+import id.walt.openid4vci.dpop.DPoPProofReplayRepository
 import id.walt.openid4vci.handlers.endpoints.authorization.AuthorizationEndpointHandlers
 import id.walt.openid4vci.handlers.endpoints.credential.CredentialEndpointHandlers
 import id.walt.openid4vci.handlers.endpoints.token.TokenEndpointHandlers
@@ -94,6 +96,7 @@ data class OpenId4VciModule(
             refreshTokenRepository: RefreshTokenRepository,
             metadataResolver: SdJwtVcMetadataResolver,
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver? = null,
+            replayRepository: DPoPProofReplayRepository = DPoPProofReplayCache(),
         ): OpenId4VciModule = create(
             config = config,
             authorizationCodeRepository = authorizationCodeRepository,
@@ -102,6 +105,7 @@ data class OpenId4VciModule(
             refreshTokenRepository = refreshTokenRepository,
             keyAttestationKeyResolver = keyAttestationKeyResolver,
             credentialProofVerifier = DefaultCredentialProofVerifier(),
+            replayRepository = replayRepository,
             metadataResolver = metadataResolver,
         )
 
@@ -114,6 +118,7 @@ data class OpenId4VciModule(
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver?,
             credentialProofVerifier: CredentialProofVerifier,
             metadataResolver: SdJwtVcMetadataResolver,
+            replayRepository: DPoPProofReplayRepository = DPoPProofReplayCache(),
         ): OpenId4VciModule {
             val crypto2TokenKey = resolveCrypto2TokenKey(config)
             val signingKeyResolver = JwtSigningKeyResolver {
@@ -212,7 +217,7 @@ data class OpenId4VciModule(
 
                     accessTokenIssuer = accessTokenIssuer,
                     accessTokenVerifier = accessTokenVerifier,
-                    dpopProofVerifier = DefaultDPoPProofVerifier(),
+                    dpopProofVerifier = DefaultDPoPProofVerifier(replayRepository),
                     requireDpop = { config.requireDpop },
 
                     refreshTokenIssuer = refreshTokenIssuer,
