@@ -237,7 +237,7 @@ class WalletApi2IssuanceOwnershipTest {
                 { wallet.continueAuthorizationIssuance(session, "https://wallet.example/callback?code=code&state=state") },
                 { wallet.resumeDeferredIssuance("deferred") },
                 { wallet.previewPresentation("request") },
-                { wallet.submitPresentation(handle, emptyList(), emptyList(), null) },
+                { wallet.submitStatusReviewedPresentation(handle, emptyList(), emptyList(), emptyMap()) },
                 { wallet.rejectPresentation(handle) },
                 { wallet.deleteCredential("credential") },
                 { wallet.deleteWallet() },
@@ -373,7 +373,7 @@ class WalletApi2IssuanceOwnershipTest {
             assertEquals("key-1", identity.keyId)
             assertEquals("did:jwk:one", identity.did)
             assertTrue(identity.publicJwk.contains("x1"))
-            val session = wallet.startIssuance("openid-credential-offer://offer", "https://wallet.example/callback", identity.did)
+            val session = wallet.startIssuance("openid-credential-offer://offer", "https://wallet.example/callback")
             assertEquals(2, session.preview.batchSize)
             assertEquals(2, session.preview.holderKeyBudget)
             assertFailsWith<IllegalArgumentException> { wallet.continuePreAuthorizedIssuance(session.id, null, copies(3)) }
@@ -503,7 +503,7 @@ class WalletApi2IssuanceOwnershipTest {
         }
         suspend fun start(authorization: Boolean = false): String {
             authorizationOffer = authorization
-            return wallet.startIssuance("openid-credential-offer://offer", "https://wallet.example/callback", "did:example:holder").id
+            return wallet.startIssuance("openid-credential-offer://offer", "https://wallet.example/callback").id
         }
     }
 }

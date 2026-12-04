@@ -261,12 +261,10 @@ internal class MobileDemoWallet(
     override suspend fun startIssuance(
         offerUrl: String,
         redirectUri: String,
-        did: String?,
     ): WalletDemoIssuanceSession = mobileWallet.startIssuance(
         MobileWalletIssuanceRequest(
             offer = MobileWalletCredentialOffer.Uri(offerUrl),
             redirectUri = redirectUri,
-            did = did,
         )
     ).toDemoIssuanceSession()
 
@@ -287,9 +285,9 @@ internal class MobileDemoWallet(
     override suspend fun continuePreAuthorizedIssuance(
         sessionId: String,
         transactionCode: String?,
-        credentials: List<WalletDemoCredentialSelection>,
+        credentials: List<WalletDemoCredentialSelection>?,
     ): WalletDemoIssuanceOutcome =
-        mobileWallet.continuePreAuthorizedIssuance(sessionId, transactionCode, credentials.toMobileSelections()).toDemoIssuanceOutcome()
+        mobileWallet.continuePreAuthorizedIssuance(sessionId, transactionCode, credentials?.toMobileSelections()).toDemoIssuanceOutcome()
 
     override suspend fun continueAuthorizationIssuance(
         sessionId: String,
@@ -347,67 +345,36 @@ internal class MobileDemoWallet(
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-        did: String?,
     ): WalletDemoPreparedClaimReview = mobileWallet.reviewPresentation(
         MobileWalletPresentationPreviewHandle(previewHandle.value),
         selectedCredentialOptions.map { MobileWalletPresentationCredentialSelection(it.queryId, it.credentialId) },
-        selectedDisclosureOptions.map { MobileWalletPresentationDisclosureSelection(it.queryId, it.credentialId, it.path) }, did,
+        selectedDisclosureOptions.map { MobileWalletPresentationDisclosureSelection(it.queryId, it.credentialId, it.path) },
     ).toDemoClaimReview()
 
     override suspend fun preparePaymentConsent(
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-        did: String?,
     ): WalletDemoPaymentConsent? = mobileWallet.preparePaymentConsent(
         MobileWalletPresentationPreviewHandle(previewHandle.value),
         selectedCredentialOptions.map { MobileWalletPresentationCredentialSelection(it.queryId, it.credentialId) },
-        selectedDisclosureOptions.map { MobileWalletPresentationDisclosureSelection(it.queryId, it.credentialId, it.path) }, did,
+        selectedDisclosureOptions.map { MobileWalletPresentationDisclosureSelection(it.queryId, it.credentialId, it.path) },
     )?.toDemoPaymentConsent()
 
     override suspend fun submitStatusReviewedPresentation(
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-        reviewedStatus: Map<String, String>, did: String?, paymentConsentRevision: String?,
+        reviewedStatus: Map<String, String>, paymentConsentRevision: String?,
         statusReviewEpoch: Long?,
     ): WalletDemoOperationResult = try {
         mobileWallet.submitStatusReviewedPresentation(
             MobileWalletPresentationPreviewHandle(previewHandle.value),
             selectedCredentialOptions.map { MobileWalletPresentationCredentialSelection(it.queryId, it.credentialId) },
             selectedDisclosureOptions.map { MobileWalletPresentationDisclosureSelection(it.queryId, it.credentialId, it.path) },
-            reviewedStatus, did = did, paymentConsentRevision = paymentConsentRevision,
+            reviewedStatus, paymentConsentRevision = paymentConsentRevision,
         ).toDemoOperationResult(WalletDisplayText.PresentationSent, WalletDisplayText.PresentationFinishedWithoutVerifierConfirmation)
     } catch (_: CredentialStatusReviewChangedException) { throw WalletDemoStatusReviewChanged() }
-
-    override suspend fun submitPresentation(
-        previewHandle: WalletDemoPresentationPreviewHandle,
-        selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
-        selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-        did: String?,
-        paymentConsentRevision: String?,
-    ): WalletDemoOperationResult =
-        mobileWallet.submitPresentation(
-            previewHandle = MobileWalletPresentationPreviewHandle(previewHandle.value),
-            selectedCredentialOptions = selectedCredentialOptions.map {
-                MobileWalletPresentationCredentialSelection(
-                    queryId = it.queryId,
-                    credentialId = it.credentialId,
-                )
-            },
-            selectedDisclosureOptions = selectedDisclosureOptions.map {
-                MobileWalletPresentationDisclosureSelection(
-                    queryId = it.queryId,
-                    credentialId = it.credentialId,
-                    path = it.path,
-                )
-            },
-            did = did,
-            paymentConsentRevision = paymentConsentRevision,
-        ).toDemoOperationResult(
-            successMessage = WalletDisplayText.PresentationSent,
-            failureMessage = WalletDisplayText.PresentationFinishedWithoutVerifierConfirmation,
-        )
 
     override suspend fun discardPresentationPreview(previewHandle: WalletDemoPresentationPreviewHandle) =
         mobileWallet.discardPresentationPreview(MobileWalletPresentationPreviewHandle(previewHandle.value))

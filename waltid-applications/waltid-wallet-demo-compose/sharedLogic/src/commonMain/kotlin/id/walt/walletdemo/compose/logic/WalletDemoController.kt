@@ -1119,7 +1119,6 @@ class WalletDemoController(
                 val session = wallet.startIssuance(
                     offerUrl = offerUrl,
                     redirectUri = issuanceRedirectUri,
-                    did = null,
                 )
                 startedSession = session
                 currentCoroutineContext().ensureActive()
@@ -1161,7 +1160,7 @@ class WalletDemoController(
     fun updateIssuanceCopies(configurationId: String, copies: Int) {
         val current = _state.value
         val preview = current.offerPreview ?: return
-        if (!current.offerReviewEnabled || preview.awaitingSigning || preview.offeredCredentials.none { it.configurationId == configurationId }) return
+        if (!current.offerReviewEnabled || preview.awaitingSigning || preview.retryingCode || preview.offeredCredentials.none { it.configurationId == configurationId }) return
         val count = copies.coerceIn(0, issuanceCopyLimit(preview, current.issuanceCopyCounts, configurationId))
         _state.compareAndSet(current, current.copy(issuanceCopyCounts = current.issuanceCopyCounts + (configurationId to count)))
     }
@@ -1187,14 +1186,15 @@ class WalletDemoController(
                     completeIssuanceOutcome(ready, request, wallet.approveSigning(session.id), preview.signingReview)
                     return@launch
                 }
-                val selections = preview.credentialSelections(current.issuanceCopyCounts, WalletDemoHolderBinding(ready.keyId))
+                fun selections() = preview.credentialSelections(current.issuanceCopyCounts, WalletDemoHolderBinding(ready.keyId))
                 when (session.grant) {
                     WalletDemoIssuanceGrant.PreAuthorizedCode -> {
                         if (!issuanceSession.compareAndSet(active, active.copy(phase = IssuancePhase.Submitted))) return@launch
-                        completeIssuanceOutcome(ready, request, wallet.continuePreAuthorizedIssuance(session.id, txCode, selections))
+                        val credentials = if (preview.retryingCode) null else selections()
+                        completeIssuanceOutcome(ready, request, wallet.continuePreAuthorizedIssuance(session.id, txCode, credentials))
                     }
                     WalletDemoIssuanceGrant.AuthorizationCode -> {
-                        val authorization = wallet.beginAuthorizationIssuance(session.id, selections)
+                        val authorization = wallet.beginAuthorizationIssuance(session.id, selections())
                         if (!issuanceSession.compareAndSet(active, active.copy(phase = IssuancePhase.AwaitingBrowserReturn))) return@launch
                         updateIfCurrent(request, WalletOperationState.Receiving) {
                             it.copy(authorizationRequestUrl = authorization.url, operation = WalletOperationState.OfferPreview)
@@ -1204,12 +1204,17 @@ class WalletDemoController(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Throwable) {
+                // Browser setup may have accepted the holders before failing. Retry from a fresh review.
+                val restart = session.grant == WalletDemoIssuanceGrant.AuthorizationCode && !preview.awaitingSigning &&
+                    issuanceSession.compareAndSet(active, null)
                 updateIfCurrent(request, WalletOperationState.Receiving) {
-                    it.withFailedOperation(
+                    val state = if (restart) it.copy(offerPreview = null) else it
+                    state.withFailedOperation(
                         WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, error),
                         WalletDemoTab.Receive,
                     )
                 }
+                if (restart) runCatching { wallet.cancelIssuance(session.id) }
             }
         }
     }
@@ -1354,7 +1359,7 @@ class WalletDemoController(
                 updateIfCurrent(request, WalletOperationState.Receiving) {
                     it.copy(
                         offerPreview = if (outcome.offerConsumed) null
-                            else it.offerPreview?.copy(signingReview = signingReview),
+                            else it.offerPreview?.afterFailure(outcome, signingReview),
                         authorizationRequestUrl = null,
                         requestDrafts = if (outcome.offerConsumed) it.requestDrafts.copy(txCode = "") else it.requestDrafts,
                         deferredCredentials = (it.deferredCredentials + outcome.deferredCredentials)
@@ -1839,7 +1844,7 @@ class WalletDemoController(
             val information = try {
                 if (!wallet.supportsClaimReview) WalletDemoClaimReview.Legacy else {
                     val prepared = wallet.reviewPresentation(preview.previewHandle, current.selectedPresentationCredentialOptions.toList(),
-                        current.selectedPresentationDisclosureOptions.toList(), did = null)
+                        current.selectedPresentationDisclosureOptions.toList())
                     val groups = withContext(Dispatchers.Default) {
                         prepared.toEffectiveSharingInformation(preview.credentialOptions, current.selectedPresentationDisclosureOptions)
                     }
@@ -1850,7 +1855,7 @@ class WalletDemoController(
             val review = try {
                 if (preview.requiresPaymentConsent && information.canConfirm)
                     wallet.preparePaymentConsent(preview.previewHandle, current.selectedPresentationCredentialOptions.toList(),
-                        current.selectedPresentationDisclosureOptions.toList(), did = null)
+                        current.selectedPresentationDisclosureOptions.toList())
                         ?.let { WalletDemoPaymentReview.Ready(it) } ?: WalletDemoPaymentReview.NotRequired
                 else WalletDemoPaymentReview.NotRequired
             } catch (cause: CancellationException) { throw cause
@@ -1909,7 +1914,6 @@ class WalletDemoController(
                     previewHandle,
                     selectedCredentialOptions,
                     selectedDisclosureOptions,
-                    did = null,
                     paymentConsentRevision = current.paymentReview.consent?.revision,
                     reviewedStatus = reviewed.credentialStatusRevisions,
                     statusReviewEpoch = submission.statusReviewEpoch,

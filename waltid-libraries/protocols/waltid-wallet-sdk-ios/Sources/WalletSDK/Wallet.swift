@@ -179,7 +179,8 @@ public actor Wallet {
     ///
     /// - Parameters:
     ///   - sessionID: Opaque identifier returned by ``startIssuance(_:)``.
-    ///   - credentials: Explicit selections and holder keys; omission requests one instance per offered configuration.
+    ///   - credentials: On first acceptance, omission requests one instance per offered configuration.
+    ///     If browser setup fails after acceptance, omit this argument to retry with the saved holders.
     /// - Returns: Browser authorization data, including the callback binding and PKCE state.
     /// - Throws: ``WalletError`` when authorization initiation cannot be completed.
     public func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]? = nil) async throws -> IssuanceAuthorization {
@@ -192,7 +193,7 @@ public actor Wallet {
     ///   - sessionID: Opaque identifier returned by ``startIssuance(_:)``.
     ///   - transactionCode: Separately delivered transaction code when required by the offer.
     ///   - credentials: Defaults to one instance per offered configuration. On a transaction-code
-    ///     retry, omit this argument to reuse the accepted selection. Start a new session to change it.
+    ///     retry, you must omit this argument. Start a new session to change holders.
     /// - Returns: A typed stored, deferred, cancelled, or failed outcome.
     /// - Throws: ``WalletError`` when the SDK bridge cannot perform the transition.
     public func continuePreAuthorizedIssuance(

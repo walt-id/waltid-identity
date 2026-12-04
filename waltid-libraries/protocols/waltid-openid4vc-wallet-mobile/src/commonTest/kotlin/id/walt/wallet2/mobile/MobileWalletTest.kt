@@ -76,6 +76,8 @@ import id.walt.wallet2.data.WalletKeyInfo
 import id.walt.wallet2.data.WalletPublicKeyMaterial
 import id.walt.wallet2.data.WalletSessionEvent
 import id.walt.wallet2.data.withImportedHolderKeyBinding
+import id.walt.wallet2.handlers.PreviewSessionException
+import id.walt.wallet2.handlers.PreviewSessionFailureReason
 import id.walt.wallet2.handlers.WalletIssuanceGrant
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceSessionRecord
@@ -2140,7 +2142,7 @@ class MobileWalletTest {
     }
 
     @Test
-    fun failedImmediatePresentationsLeaveAnOpenReviewAvailable() = runTest {
+    fun failedImmediatePresentationDiscardsItsPrivatePreview() = runTest {
         val key = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
             GenerateSoftwareKeyRequest(KeyId("holder"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)))
         val keys = InMemoryMobileWalletKeyStore().apply { addCrypto2Key(key) }
@@ -2162,13 +2164,11 @@ class MobileWalletTest {
             parameters.append("response_mode", "fragment")
             parameters.append("dcql_query", """{"credentials":[{"id":"pid","format":"jwt_vc_json","meta":{}}]}""")
         }.buildString()
-        val held = assertIs<MobileWalletPresentationPreviewResult.Ready>(wallet.previewPresentation(url)).preview
-        // Fill the preview store if the shortcut accidentally retains its private handles.
-        repeat(16) {
-            val error = assertFailsWith<IllegalArgumentException> { wallet.present(url) }
-            assertTrue(error.message.orEmpty().contains("requires a holder DID"), error.message)
-        }
-        wallet.discardPresentationPreview(held.previewHandle)
+        val preview = assertIs<MobileWalletPresentationPreviewResult.Ready>(wallet.previewPresentation(url)).preview
+        val error = assertFailsWith<IllegalArgumentException> { wallet.submitPrivatePreview(preview, null, null) }
+        assertTrue(error.message.orEmpty().contains("requires a holder DID"), error.message)
+        val discarded = assertFailsWith<PreviewSessionException> { wallet.discardPresentationPreview(preview.previewHandle) }
+        assertEquals(PreviewSessionFailureReason.DISCARDED, discarded.reason)
     }
 
     @Test

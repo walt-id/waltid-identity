@@ -60,14 +60,14 @@ internal class DigitalCredentialCreateModel(
                 completeOutcome(client.approveSigning(started.id), signingReview = review.preview.signingReview)
                 return@perform
             }
-            val selections = started.preview.credentialSelections(copies, requireNotNull(holder))
+            fun selections() = started.preview.credentialSelections(copies, requireNotNull(holder))
             when (started.grant) {
                 WalletDemoIssuanceGrant.PreAuthorizedCode -> {
                     preserveContinuations = true
-                    completeOutcome(client.accept(started.id, txCode, selections))
+                    completeOutcome(client.accept(started.id, txCode, if (review.preview.retryingCode) null else selections()))
                 }
                 WalletDemoIssuanceGrant.AuthorizationCode -> {
-                    val authorization = client.authorize(started.id, selections)
+                    val authorization = client.authorize(started.id, selections())
                     currentCoroutineContext().ensureActive()
                     DigitalCredentialCreateAuthHandoff.register(context, started.id, authorization.state, authorization.redirectUri) { uri ->
                         scope.launch { awaitCurrentOperation(); continueAuthorization(uri) }
@@ -185,7 +185,8 @@ internal class DigitalCredentialCreateModel(
                 outcome.storedCredentialIds.isEmpty() && outcome.deferredCredentials.isEmpty()))) {
             val review = outcome.signingReviewAfter(signingReview, latest)
             preserveContinuations = review != null
-            val preview = requireNotNull(session).preview.copy(signingReview = review)
+            val prior = (state as? WalletDemoOfferCreateUiState.Review)?.preview ?: requireNotNull(session).preview
+            val preview = prior.afterFailure(outcome, review)
             state = WalletDemoOfferCreateUiState.Review(preview, errorMessage = (review ?: outcome).messageWithProgress())
             return
         }

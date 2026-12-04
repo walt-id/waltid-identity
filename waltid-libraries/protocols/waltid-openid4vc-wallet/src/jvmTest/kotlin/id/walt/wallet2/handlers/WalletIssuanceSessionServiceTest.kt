@@ -2570,7 +2570,7 @@ class WalletIssuanceSessionServiceTest {
         )
         var parCalls = 0
 
-        val service = service { request ->
+        val http = client { request ->
             when (request.url.toString()) {
                 ISSUER_METADATA ->
                     jsonResponse(issuerMetadata(proofRequired = false))
@@ -2606,6 +2606,10 @@ class WalletIssuanceSessionServiceTest {
             }
         }
 
+        val service = WalletIssuanceSessionService(
+            wallet = Wallet("test", staticKey = JWKKey.generate(KeyType.secp256r1), didStore = OptInHolderDidStore(InMemoryDidStore())),
+            httpClient = http,
+        )
         val session = service.start(authRequest())
 
         assertFailsWith<Exception> {
@@ -2615,6 +2619,9 @@ class WalletIssuanceSessionServiceTest {
             service.beginAuthorization(session.id)
         }
 
+        assertFailsWith<IllegalArgumentException> {
+            service.beginAuthorization(session.id, listOf(WalletCredentialSelection("test-credential")))
+        }
         val authorization = service.beginAuthorization(session.id)
 
         assertTrue(authorization.pushedAuthorizationRequestUsed)

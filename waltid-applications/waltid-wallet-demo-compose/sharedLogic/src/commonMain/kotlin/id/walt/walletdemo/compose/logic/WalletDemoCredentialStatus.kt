@@ -82,6 +82,18 @@ data class WalletDemoCredentialStatuses(
     val pendingNotices: List<WalletDemoCredentialStatusNotice>? = null,
 ) {
     val available: Boolean get() = readState == WalletDemoStatusReadState.Available
+
+    fun requireReviewed(
+        selected: List<WalletDemoPresentationCredentialSelection>, reviewed: Map<String, String>, epoch: Long?,
+    ) {
+        if (epoch != null && epoch != reviewEpoch) throw WalletDemoStatusReviewChanged()
+        for (option in selected) {
+            val revision = reviewed[option.credentialId]
+            if (revision.isNullOrBlank() || credentials[option.credentialId]?.advisoryRevision != revision) {
+                throw WalletDemoStatusReviewChanged()
+            }
+        }
+    }
 }
 
 data class WalletDemoCredentialStatusNotice(
