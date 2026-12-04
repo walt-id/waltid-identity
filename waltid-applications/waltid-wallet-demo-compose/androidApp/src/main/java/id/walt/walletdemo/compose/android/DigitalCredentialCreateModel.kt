@@ -60,23 +60,31 @@ internal class DigitalCredentialCreateModel(
                 completeOutcome(client.approveSigning(started.id), signingReview = review.preview.signingReview)
                 return@perform
             }
-            val selections = if (review.preview.holdersAccepted) null else started.preview.credentialSelections(copies, requireNotNull(holder))
+            val selections = if (review.preview.selectionLocked) null else started.preview.credentialSelections(copies, requireNotNull(holder))
             when (started.grant) {
                 WalletDemoIssuanceGrant.PreAuthorizedCode -> {
                     preserveContinuations = true
                     completeOutcome(client.accept(started.id, txCode, selections))
                 }
                 WalletDemoIssuanceGrant.AuthorizationCode -> {
+                    suspend fun checkSetup(error: Throwable, retrying: Boolean): Boolean {
+                        val holders = HolderSelection.afterMobileSetupFailure(error) { client.canResumeAuthorizationSetup(started.id) }
+                        currentCoroutineContext().ensureActive()
+                        preserveContinuations = holders is HolderSelection.CheckAgain
+                        if (holders == null) throw error
+                        if (retrying && holders == HolderSelection.Accepted) return true
+                        state = review.copy(preview = review.preview.copy(holders = holders), errorMessage = error.message)
+                        return false
+                    }
+
+                    val pending = review.preview.holders as? HolderSelection.CheckAgain
+                    if (pending != null && !checkSetup(pending.failure, retrying = true)) return@perform
                     val authorization = try {
                         client.authorize(started.id, selections)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        val retained = runCatching { client.canResumeAuthorizationSetup(started.id) }.getOrNull()
-                        currentCoroutineContext().ensureActive()
-                        if (retained == null) preserveContinuations = true
-                        if (retained != true) throw error
-                        state = review.copy(preview = review.preview.copy(holdersAccepted = true), errorMessage = error.message)
+                        checkSetup(error, retrying = false)
                         return@perform
                     }
                     currentCoroutineContext().ensureActive()

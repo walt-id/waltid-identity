@@ -102,10 +102,11 @@ class DigitalCredentialCreateModelTest {
         client.failFirstAuthorization = true
         model.accept(null, mapOf("pid" to 0, "mdl" to 2)); runCurrent()
         assertEquals("Browser setup interrupted", assertIs<WalletDemoOfferCreateUiState.Review>(model.state).errorMessage)
-        assertTrue(assertIs<WalletDemoOfferCreateUiState.Review>(model.state).preview.holdersAccepted)
+        assertTrue(assertIs<WalletDemoOfferCreateUiState.Review>(model.state).preview.selectionLocked)
         assertEquals(listOf(WalletDemoCredentialSelection("mdl", WalletDemoCredentialHolders.NewKeys(2))), client.selections)
         model.accept(null, mapOf("pid" to 0, "mdl" to 2)); runCurrent()
         assertIs<WalletDemoOfferCreateUiState.WaitingForAuthorization>(model.state)
+        assertEquals(2, client.lookupAttempts)
         assertNull(client.selections)
         val authorization = assertNotNull(shadowOf(host.get()).nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW, authorization.action)
@@ -312,7 +313,11 @@ class DigitalCredentialCreateModelTest {
             return outcome
         }
         var failFirstAuthorization = false
-        override suspend fun canResumeAuthorizationSetup(id: String) = id == session.id
+        var lookupAttempts = 0
+        override suspend fun canResumeAuthorizationSetup(id: String): Boolean {
+            if (++lookupAttempts == 1) error("Store unavailable")
+            return id == session.id
+        }
         override suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>?): WalletIssuanceAuthorization {
             this.selections = selections
             if (failFirstAuthorization) {
