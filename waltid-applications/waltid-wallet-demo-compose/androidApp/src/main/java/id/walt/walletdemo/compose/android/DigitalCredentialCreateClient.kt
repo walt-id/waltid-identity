@@ -58,8 +58,8 @@ internal class WalletDigitalCredentialCreateClient(
         return DigitalCredentialCreateClient.Offer(input.request.protocol, session, WalletDemoHolderBinding(identity.keyId, identity.did))
     }
 
-    override suspend fun approveSigning(id: String) = wallet().retryIssuanceSigning(id).toDemoIssuanceOutcome()
-    override suspend fun declineSigning(id: String) = wallet().declineIssuanceSigning(id).toDemoIssuanceOutcome()
+    override suspend fun approveSigning(id: String) = wallet().retryIssuanceSigning(IssuanceSessionId(id)).toDemoIssuanceOutcome()
+    override suspend fun declineSigning(id: String) = wallet().declineIssuanceSigning(IssuanceSessionId(id)).toDemoIssuanceOutcome()
     override suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>) =
         (requireNotNull(wallet().resumeIssuance(IssuanceSessionId(id))) as IssuanceSession.PreAuthorized)
             .accept(code, selections.toIssuanceSelections(), clientId = "eudiw-abca").toDemoIssuanceOutcome()

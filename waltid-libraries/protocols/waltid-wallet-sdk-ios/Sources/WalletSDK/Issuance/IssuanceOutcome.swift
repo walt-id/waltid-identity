@@ -41,6 +41,30 @@ public enum IssuanceErrorCode: Equatable, Sendable {
     case `protocol`
 }
 
+/// The next action the wallet can still accept for this issuance.
+public enum IssuanceRetry: Equatable, Sendable {
+    /// Correct the input and accept the reviewed offer again.
+    case offer
+    /// Ask the holder before retrying the remaining proofs on the same session.
+    case signing
+}
+
+/// The original offer and the exact requests still awaiting signing approval.
+public struct IssuanceSigningReview: Equatable, Sendable {
+    /// Original issuer and credential metadata for display.
+    public let offer: IssuanceOfferPreview
+    /// Only these targets remain, in request order.
+    public let remaining: [PendingIssuanceTarget]
+}
+
+/// One remaining credential request and the number of holder bindings accepted for it.
+public struct PendingIssuanceTarget: Equatable, Sendable {
+    /// The granted credential request.
+    public let target: IssuanceCredentialTarget
+    /// Number of copies selected for this target.
+    public let copies: Int
+}
+
 /// Sanitized error returned by a typed issuance transition.
 public struct IssuanceFailure: Equatable, Sendable {
     /// Stable error category suitable for application control flow.
@@ -52,21 +76,21 @@ public struct IssuanceFailure: Equatable, Sendable {
     /// Failed target and unattempted targets, when failure occurred during credential processing.
     public let targetFailure: IssuanceTargetFailure?
 
-    /// Whether the caller may submit the same reviewed offer again after this transition.
-    public let canRetryOffer: Bool
+    /// Available retry, or nil when neither action can be retried.
+    public let retry: IssuanceRetry?
 
-    /// Creates a failure with the session's explicit offer retry decision.
+    /// Creates a failure with the session's retry decision.
     ///
     /// - Parameters:
     ///   - code: The category of the failed issuance transition.
     ///   - message: A public description that excludes protocol secrets.
-    ///   - canRetryOffer: Whether the caller may submit the same reviewed offer again.
     ///   - targetFailure: The failed credential target and any unattempted targets, when available.
-    public init(code: IssuanceErrorCode, message: String, canRetryOffer: Bool = false, targetFailure: IssuanceTargetFailure? = nil) {
+    ///   - retry: The action still available on this session, if any.
+    public init(code: IssuanceErrorCode, message: String, targetFailure: IssuanceTargetFailure? = nil, retry: IssuanceRetry? = nil) {
         self.code = code
         self.message = message
         self.targetFailure = targetFailure
-        self.canRetryOffer = canRetryOffer
+        self.retry = retry
     }
 }
 

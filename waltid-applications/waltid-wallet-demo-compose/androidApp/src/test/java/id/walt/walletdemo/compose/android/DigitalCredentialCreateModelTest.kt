@@ -55,7 +55,7 @@ class DigitalCredentialCreateModelTest {
         val pending = WalletDemoDeferredCredential("pending", "mdl", 5, status = WalletDemoContinuationStatus.AwaitingIssuer)
         client.pending = listOf(pending)
         client.outcome = WalletDemoIssuanceOutcome.Failed("Later target failed", listOf("saved"), listOf(pending),
-            offerConsumed = true, failedTargetCount = 1, notAttemptedTargetCount = 2)
+            failedTargetCount = 1, notAttemptedTargetCount = 2)
         client.acceptGate = CompletableDeferred()
         val first = model(client)
         first.start(Intent(), false); runCurrent()
@@ -95,7 +95,7 @@ class DigitalCredentialCreateModelTest {
         client.pending = listOf(earlier)
         client.outcome = WalletDemoIssuanceOutcome.Failed(
             "Signing was dismissed", storedCredentialIds = listOf("first"), deferredCredentials = listOf(earlier),
-            signingApprovalRequired = true, remainingSigningTargets = listOf("mdl"),
+            retry = WalletDemoIssuanceRetry.Signing("issuance-session", listOf("mdl")),
         )
         val model = model(client)
         val host = Robolectric.buildActivity(FragmentActivity::class.java).setup()
@@ -123,7 +123,7 @@ class DigitalCredentialCreateModelTest {
         assertEquals(0, client.signingApprovals)
         assertEquals(listOf(earlier), review.preview.signingReview?.deferredCredentials)
         client.pending = emptyList()
-        client.outcome = WalletDemoIssuanceOutcome.Failed("Could not read session", signingApprovalRequired = true)
+        client.outcome = WalletDemoIssuanceOutcome.Failed("Could not read session", retry = WalletDemoIssuanceRetry.Signing("issuance-session"))
         model.accept(null, emptyMap()); runCurrent()
         val stillReviewing = assertIs<WalletDemoOfferCreateUiState.Review>(model.state)
         assertEquals(listOf("mdl"), stillReviewing.preview.signingReview?.remainingSigningTargets)
@@ -131,7 +131,7 @@ class DigitalCredentialCreateModelTest {
         assertEquals(emptyList(), stillReviewing.preview.signingReview?.deferredCredentials)
         client.outcome = WalletDemoIssuanceOutcome.Stored(listOf("first", "second"))
         model.accept(null, emptyMap()); runCurrent()
-        assertEquals(1, client.callbacks)
+        assertEquals(1, client.completedAuthorizationIds.size)
         assertEquals(2, client.signingApprovals)
         assertEquals(listOf("first", "second"), assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state).receivedIds.toList())
         val resume = assertNotNull(shadowOf(host.get()).nextStartedActivity)
@@ -148,11 +148,11 @@ class DigitalCredentialCreateModelTest {
         val pending = WalletDemoDeferredCredential("earlier", "pid", 5)
         client.pending = listOf(pending, pending.copy(id = "another-session"))
         client.outcome = WalletDemoIssuanceOutcome.Failed("Signing dismissed", storedCredentialIds = listOf("saved"),
-            deferredCredentials = listOf(pending), signingApprovalRequired = true, remainingSigningTargets = listOf("mdl"))
+            deferredCredentials = listOf(pending), retry = WalletDemoIssuanceRetry.Signing("issuance-session", listOf("mdl")))
         val model = model(client)
         model.start(Intent(), false); runCurrent()
         model.accept("1234", mapOf("pid" to 1, "mdl" to 1)); runCurrent()
-        client.outcome = WalletDemoIssuanceOutcome.Failed("Session expired", offerConsumed = true)
+        client.outcome = WalletDemoIssuanceOutcome.Failed("Session expired")
         model.accept(null, emptyMap()); runCurrent()
         val receipt = assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state)
         assertEquals(listOf("saved"), receipt.receivedIds.toList())
@@ -165,13 +165,13 @@ class DigitalCredentialCreateModelTest {
         val client = Client()
         val pending = WalletDemoDeferredCredential("earlier", "pid", 5)
         client.outcome = WalletDemoIssuanceOutcome.Failed("Signing dismissed", deferredCredentials = listOf(pending),
-            signingApprovalRequired = true, remainingSigningTargets = listOf("mdl"))
+            retry = WalletDemoIssuanceRetry.Signing("issuance-session", listOf("mdl")))
         val model = model(client)
         model.start(Intent(), false); runCurrent()
         model.accept("1234", mapOf("pid" to 1, "mdl" to 1)); runCurrent()
         val review = assertIs<WalletDemoOfferCreateUiState.Review>(model.state)
         assertEquals(listOf(pending.id), review.preview.signingReview?.deferredCredentials?.map { it.id })
-        client.declineOutcome = WalletDemoIssuanceOutcome.Failed("Could not decline signing", offerConsumed = true)
+        client.declineOutcome = WalletDemoIssuanceOutcome.Failed("Could not decline signing")
         model.cancel(); runCurrent()
         val failedDecline = assertIs<WalletDemoOfferCreateUiState.Review>(model.state)
         assertEquals("Could not decline signing", failedDecline.errorMessage)
@@ -217,7 +217,7 @@ class DigitalCredentialCreateModelTest {
 
     @Test fun recoverableCodeFailureRetainsTheDraftAndFailedDetailsRefreshDoesNotLoseTheSavedIds() = runTest(dispatcher) {
         val client = Client()
-        client.outcome = WalletDemoIssuanceOutcome.Failed("Incorrect code")
+        client.outcome = WalletDemoIssuanceOutcome.Failed("Incorrect code", retry = WalletDemoIssuanceRetry.Offer)
         val model = model(client)
         model.start(Intent(), false); runCurrent()
         model.draft.transactionCode = "1234"
@@ -322,6 +322,17 @@ class DigitalCredentialCreateModelTest {
             completedAuthorizationIds += id.value
             return outcome
         }
+        var signingApprovals = 0
+        override suspend fun approveSigning(id: String): WalletDemoIssuanceOutcome {
+            signingApprovals++
+            return outcome
+        }
+        var declineOutcome: WalletDemoIssuanceOutcome = WalletDemoIssuanceOutcome.Cancelled
+        override suspend fun declineSigning(id: String): WalletDemoIssuanceOutcome {
+            signingDeclines++
+            return declineOutcome
+        }
+        var signingDeclines = 0
         override suspend fun cancel(id: String) { cancels++ }
         override suspend fun resume(id: String): WalletDemoIssuanceOutcome { resumes++; return outcome }
         override suspend fun credentials(): List<WalletDemoCredential> { check(!credentialsFail); return saved }

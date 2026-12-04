@@ -2,6 +2,23 @@ import Foundation
 #if canImport(WalletCore) && os(iOS)
 @preconcurrency import WalletCore
 
+extension Waltid_openid4vc_walletWalletIssuanceSigningReview {
+    func toSwiftSigningReview() throws -> IssuanceSigningReview {
+        IssuanceSigningReview(
+            offer: try session.offer.toSwiftIssuanceOfferPreview(
+                batchSize: session.batchSize?.intValue, displayMetadata: session.credentialDisplayMetadata
+            ),
+            remaining: try requiredBridgeArray(remaining, of: Waltid_openid4vc_walletPendingIssuanceTarget.self).map {
+                PendingIssuanceTarget(
+                    target: IssuanceCredentialTarget(configurationID: $0.target.credentialConfigurationId,
+                                                     credentialIdentifier: $0.target.credentialIdentifier),
+                    copies: Int($0.copies)
+                )
+            }
+        )
+    }
+}
+
 extension Waltid_openid4vc_walletWalletIssuanceOfferReview {
     func toSwiftOfferReview() throws -> IssuanceOfferReview {
         let identification: IssuanceClientIdentification
@@ -58,13 +75,19 @@ extension Waltid_openid4vc_walletWalletIssuanceOutcome {
         case let .cancelled(value):
             return .cancelled(sessionID: value.sessionId)
         case let .failed(value):
+            let retry: IssuanceRetry?
+            switch value.retry {
+            case .offer: retry = .offer
+            case .signing: retry = .signing
+            case nil: retry = nil
+            }
             return .failed(
                 sessionID: value.sessionId,
                 error: IssuanceFailure(
                     code: value.error.issuerTrustFailed ? .issuerTrust : value.error.code.toSwiftIssuanceErrorCode(),
                     message: value.error.message,
-                    canRetryOffer: value.error.canRetryOffer,
-                    targetFailure: try value.failure?.toSwiftTargetFailure()
+                    targetFailure: try value.failure?.toSwiftTargetFailure(),
+                    retry: retry
                 ),
                 storedCredentialIDs: try requiredBridgeArray(value.storedCredentialIds, of: String.self),
                 deferredCredentials: try requiredBridgeArray(value.deferredCredentials, of: Waltid_openid4vc_walletWalletIssuanceContinuation.self)

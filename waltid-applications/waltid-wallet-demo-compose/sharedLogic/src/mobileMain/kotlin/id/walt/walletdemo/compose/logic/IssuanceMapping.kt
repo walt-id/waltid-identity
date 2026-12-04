@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.logic
 
+import id.walt.wallet2.handlers.IssuanceRetry
 import id.walt.wallet2.handlers.WalletIssuanceOfferPreview
 import id.walt.wallet2.handlers.WalletIssuanceGrant
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
@@ -85,11 +86,13 @@ fun WalletIssuanceOutcome.toDemoIssuanceOutcome(): WalletDemoIssuanceOutcome =
             deferredCredentials = deferredCredentials.map { it.toDemoDeferredCredential() },
             failedTargetCount = if (failure == null) 0 else 1,
             notAttemptedTargetCount = failure?.notAttempted?.size ?: 0,
-            offerConsumed = !error.canRetryOffer && !signingApprovalRequired,
-            signingApprovalRequired = signingApprovalRequired,
-            remainingSigningTargets = failure?.takeIf { signingApprovalRequired }?.let { stopped ->
-                (listOf(stopped.target) + stopped.notAttempted).map { it.credentialConfigurationId }
-            }.orEmpty(),
+            retry = when (retry) {
+                null -> null
+                IssuanceRetry.OFFER -> WalletDemoIssuanceRetry.Offer
+                IssuanceRetry.SIGNING -> WalletDemoIssuanceRetry.Signing(sessionId, failure?.let { stopped ->
+                    (listOf(stopped.target) + stopped.notAttempted).map { it.credentialConfigurationId }
+                }.orEmpty())
+            },
             kind = when (error.code) {
                 WalletIssuanceErrorCode.STORAGE -> WalletDemoIssuanceFailureKind.Storage
                 WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN -> WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain

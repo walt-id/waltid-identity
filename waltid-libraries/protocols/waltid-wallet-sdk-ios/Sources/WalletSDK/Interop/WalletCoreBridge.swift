@@ -25,6 +25,9 @@ protocol WalletCoreBridge: Sendable {
     func beginAuthorizationIssuance(sessionID: String, registration: IssuanceClientRegistration, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization
     func continuePreAuthorizedIssuance(sessionID: String, clientID: String?, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome
     func completeAuthorization(_ authorizationID: String, callback: URL) async throws -> IssuanceOutcome
+    func pendingIssuanceSigning(id: IssuanceSessionID) async throws -> IssuanceSigningReview?
+    func retryIssuanceSigning(sessionID: String) async throws -> IssuanceOutcome
+    func declineIssuanceSigning(sessionID: String) async throws -> IssuanceOutcome
     func cancelIssuance(sessionID: String) async throws -> IssuanceOutcome
     func resumeDeferredIssuance(deferredCredentialID: String) async throws -> IssuanceOutcome
     func credentials() async throws -> [Credential]
@@ -109,6 +112,8 @@ struct UnavailableWalletCoreBridge: WalletCoreBridge {
     func completeAuthorization(_ authorizationID: String, callback: URL) async throws -> IssuanceOutcome {
         throw unavailableError()
     }
+
+    func pendingIssuanceSigning(id: IssuanceSessionID) async throws -> IssuanceSigningReview? { throw unavailableError() }
 
     func retryIssuanceSigning(sessionID: String) async throws -> IssuanceOutcome { throw unavailableError() }
     func declineIssuanceSigning(sessionID: String) async throws -> IssuanceOutcome { throw unavailableError() }

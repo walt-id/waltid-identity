@@ -59,7 +59,7 @@ func storedCredentials() async throws -> [Credential] {
 
 For a signing session, keep the actor open. Default biometric signing requires a physical device with Secure Enclave and enrolled biometrics. Set `NSFaceIDUsageDescription` in the host app for Face ID. [Configure a wallet and initialize its signing identity](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk).
 
-1. [Receive a credential](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials). Call `startIssuance`, show the offer and accept the selected grant. Inspect `IssuanceOutcome` for stored IDs and deferred work.
+1. [Receive a credential](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials). Call `startIssuance`, show the offer and accept the selected grant. Inspect `IssuanceOutcome` for stored IDs and deferred work. Keep the session ID. If `retry` permits signing, use `pendingIssuanceSigning` to show the remaining requests and ask for fresh approval.
 2. [Present a credential](https://docs.walt.id/community-stack/mobile-wallet/present-credentials). Call `previewPresentation`, review the holder’s selection and pass the confirmed review to `submitPresentation`. Deliver any prepared response.
 
 The [compiled Swift journey](Tests/WalletSDKTests/WalletJourney.swift) connects both flows, including browser callbacks, consent and cleanup. Browse the [hosted Swift API reference](https://ios-sdk.docs.walt.id/documentation/walletsdk/) or [generate DocC for this checkout](../../../docs/mobile-wallet-development.md#api-documentation-checks).

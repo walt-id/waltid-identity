@@ -2,9 +2,13 @@ package examples
 
 // doc-snippet:start kotlin-receive-imports
 import id.walt.wallet2.handlers.IssuanceClientIdentification
+import id.walt.wallet2.handlers.WalletIssuanceOutcome
+import id.walt.wallet2.handlers.WalletIssuanceSigningReview
+import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.issuance.CredentialOfferInput
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.IssuanceSession
+import id.walt.wallet2.mobile.issuance.IssuanceSessionId
 // doc-snippet:end kotlin-receive-imports
 // doc-snippet:start kotlin-resume-imports
 import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
@@ -13,9 +17,7 @@ import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.wallet2.consent.PreparedPaymentConsent
 import id.walt.wallet2.handlers.PresentationReviewChangedException
 import id.walt.wallet2.handlers.WalletIssuanceOfferPreview
-import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceTransactionCode
-import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletConfiguration
 import id.walt.wallet2.mobile.WalletEvent
 import id.walt.wallet2.mobile.credentials.WalletCredential
@@ -41,6 +43,7 @@ private interface Screen {
     fun setup(result: SigningIdentityOperationResult)
     suspend fun accept(offer: WalletIssuanceOfferPreview): Boolean
     suspend fun code(requirement: WalletIssuanceTransactionCode): String
+    suspend fun saveSession(id: IssuanceSessionId)
     suspend fun saveAuthorization(id: IssuanceAuthorizationId)
     suspend fun browser(url: String): String? // A closed browser returns null.
     fun received(outcome: WalletIssuanceOutcome)
@@ -114,6 +117,7 @@ private suspend fun receiveOffer(
         ui.received(wallet.cancelIssuance(session.id))
         return
     }
+    ui.saveSession(session.id)
     val outcome = when (session) {
         is IssuanceSession.PreAuthorized -> session.accept(
             transactionCode = session.transactionCode?.let { ui.code(it) },
@@ -138,3 +142,18 @@ private suspend fun completeSavedAuthorization(wallet: Wallet, savedID: String, 
     return wallet.completeAuthorization(id, callback)
     // doc-snippet:end kotlin-resume-authorization
 }
+
+// doc-snippet:start kotlin-resume-signing
+private suspend fun decideSigning(
+    wallet: Wallet,
+    sessionId: IssuanceSessionId,
+    confirm: suspend (WalletIssuanceSigningReview) -> Boolean,
+): WalletIssuanceOutcome? {
+    val review = wallet.pendingIssuanceSigning(sessionId) ?: return null
+    return if (confirm(review)) {
+        wallet.retryIssuanceSigning(sessionId)
+    } else {
+        wallet.declineIssuanceSigning(sessionId)
+    }
+}
+// doc-snippet:end kotlin-resume-signing

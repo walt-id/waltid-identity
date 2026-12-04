@@ -6,6 +6,7 @@ import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.handlers.WalletIssuanceContinuation
 import id.walt.wallet2.handlers.WalletIssuanceOfferReview
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
+import id.walt.wallet2.handlers.WalletIssuanceSigningReview
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
 import id.walt.wallet2.mobile.credentials.CredentialWithStatus
@@ -78,6 +79,9 @@ internal class DefaultWalletSdkBridgeOperations(
     override suspend fun startIssuance(request: IssuanceRequest): WalletIssuanceOfferReview =
         wallet.startIssuance(request).snapshot
 
+    override suspend fun pendingIssuanceSigning(sessionId: String): WalletIssuanceSigningReview? =
+        wallet.pendingIssuanceSigning(IssuanceSessionId(sessionId))
+
     override suspend fun resumeIssuance(sessionId: String): WalletIssuanceOfferReview? =
         wallet.resumeIssuance(IssuanceSessionId(sessionId))?.snapshot
 
@@ -97,6 +101,12 @@ internal class DefaultWalletSdkBridgeOperations(
         callbackUri: String,
     ): WalletIssuanceOutcome =
         wallet.completeAuthorization(IssuanceAuthorizationId(authorizationId), callbackUri)
+
+    override suspend fun retryIssuanceSigning(sessionId: String): WalletIssuanceOutcome =
+        wallet.retryIssuanceSigning(IssuanceSessionId(sessionId))
+
+    override suspend fun declineIssuanceSigning(sessionId: String): WalletIssuanceOutcome =
+        wallet.declineIssuanceSigning(IssuanceSessionId(sessionId))
 
     override suspend fun cancelIssuance(sessionId: String): WalletIssuanceOutcome =
         wallet.cancelIssuance(IssuanceSessionId(sessionId))
