@@ -190,6 +190,44 @@ class Issuer2MsoDataWalletFlowTest {
     }
 
     @Test
+    fun offerRejectsRoundedExpiryWhenNoFutureBoundaryIsReachable() = testApplication {
+        val scenario = Issuer2CredentialScenarios.configured.single { it.profileId == "eudiPidMdoc" }
+        val end = "2027-01-02T07:25:00Z"
+        val chain = MetadataCertificateFixture(
+            notBefore = java.time.Instant.parse("2027-01-01T00:00:00Z"),
+            notAfter = java.time.Instant.parse(end),
+        ).config().certificateChainPem
+        installIssuer2WithConfigFiles(configureProfilesConfig = { config ->
+            val profile = config.profiles.getValue(scenario.profileId).copy(x5Chain = chain, msoData = null)
+            config.copy(profiles = config.profiles + (scenario.profileId to profile))
+        })
+        var now = Instant.parse("2027-01-02T06:00:00Z")
+        application {
+            intercept(ApplicationCallPipeline.Plugins) {
+                withContext(IssuanceClock(now)) { proceed() }
+            }
+        }
+        val client = apiClient()
+        val relative = CredentialOfferRuntimeOverrides(msoData = MsoData(validUntil = "<timestamp-in:1h>"))
+        client.assertOfferRejected(scenario.profileId, relative, "must be after validFrom")
+        assertTrue(client.listSessions().isEmpty())
+
+        for (overrides in listOf(CredentialOfferRuntimeOverrides(msoData = MsoData(validUntil = end)), null)) {
+            client.createWalletFlowCredentialOffer(
+                scenario, AuthenticationMethod.PRE_AUTHORIZED, txCodeMode = Issuer2TxCodeMode.NONE,
+                runtimeOverrides = overrides,
+            )
+        }
+        // The evaluated expiry is still before midnight. Redemption can move it to the next boundary.
+        now = Instant.parse("2027-01-01T22:59:59Z")
+        client.createWalletFlowCredentialOffer(
+            scenario, AuthenticationMethod.PRE_AUTHORIZED, txCodeMode = Issuer2TxCodeMode.NONE,
+            runtimeOverrides = relative,
+        )
+        assertEquals(3, client.listSessions().size)
+    }
+
+    @Test
     fun offerRequiresAParseableMdocChainBeforeSavingASession() = testApplication {
         val scenario = Issuer2CredentialScenarios.configured.single { it.profileId == "eudiPidMdoc" }
         installIssuer2WithConfigFiles(configureProfilesConfig = { config ->

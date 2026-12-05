@@ -41,13 +41,17 @@ object MsoDataMapping {
         if (rawStart != null && !JsonCredentialMapping.isTemplate(rawStart) && from != null) {
             requireMdocValidFromAtOrAfterSigning(truncateMdocTDate(from), signed)
         }
-        if (end != null && rawEnd != null && JsonCredentialMapping.isTemplate(rawEnd)) {
+        val isExpiryTemplate = rawEnd != null && JsonCredentialMapping.isTemplate(rawEnd)
+        if (isExpiryTemplate && end != null) {
             requireMdocValidUntilAfterIssuance(end, issuedAt)
         }
-        // A relative or default expiry can move later at redemption. Only a literal sets a tighter upper bound.
-        val fixedEnd = if (rawEnd != null && !JsonCredentialMapping.isTemplate(rawEnd)) end else null
+        // A relative expiry can move later at redemption, but it cannot round past the signer's last boundary.
+        val latestEnd = when {
+            !isExpiryTemplate && end != null -> truncateMdocTDate(end)
+            end != null && policy.roundTimestampFunctions -> roundMdocTimestampDownToTwelveHours(signerValidity.notAfter)
+            else -> truncateMdocTDate(signerValidity.notAfter)
+        }
         val earliestStart = maxOf(signed, truncateMdocTDate(from ?: signed))
-        val latestEnd = truncateMdocTDate(fixedEnd ?: signerValidity.notAfter)
         requirePositiveMdocValidity(earliestStart, latestEnd)
         requireMdocValidUntilAfterIssuance(latestEnd, issuedAt)
     }
