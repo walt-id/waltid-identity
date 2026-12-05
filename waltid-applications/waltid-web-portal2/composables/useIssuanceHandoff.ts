@@ -4,11 +4,13 @@ import type { useSSE } from "./useSSE";
 export function useIssuanceHandoff(sse: ReturnType<typeof useSSE>) {
   const notice = ref<string | null>(null);
   const checking = ref(false);
+  const expired = ref(false);
   const snapshot = ref<{ id: string; url: string } | null>(null);
   let stop: (() => void) | undefined;
 
   function reset() {
     stop?.();
+    expired.value = false;
     snapshot.value = null;
     notice.value = null;
   }
@@ -35,7 +37,7 @@ export function useIssuanceHandoff(sse: ReturnType<typeof useSSE>) {
   }
 
   function recheck() {
-    if (!snapshot.value || checking.value || sse.isTerminal.value) return;
+    if (!snapshot.value || expired.value || checking.value || sse.isTerminal.value) return;
     const { id, url } = snapshot.value;
     const controller = new AbortController();
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -54,10 +56,26 @@ export function useIssuanceHandoff(sse: ReturnType<typeof useSSE>) {
         const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
         const session = response.ok ? await response.json() : null;
         if (controller.signal.aborted) return;
-        if (session?.sessionId === id &&
-            ["SUCCESSFUL", "UNSUCCESSFUL", "EXPIRED", "REJECTED_BY_USER"].includes(session.status)) {
-          sse.setTerminal(session.status, { event: "ISSUER_SESSION_CHECK", status: session.status });
-          return;
+        if (session?.sessionId === id) {
+          const { status, statusReason, failure, expiresAt } = session;
+          if (["SUCCESSFUL", "UNSUCCESSFUL", "EXPIRED", "REJECTED_BY_USER"].includes(status)) {
+            sse.setTerminal(status, {
+              event: "ISSUER_SESSION_CHECK",
+              status,
+              statusReason: typeof statusReason === "string" ? statusReason : undefined,
+              error: typeof failure?.error === "string" ? failure.error : undefined,
+              error_description: typeof failure?.error_description === "string" ? failure.error_description : undefined,
+            });
+            return;
+          }
+          // An elapsed offer deadline cannot rule out an in-flight issuance.
+          // Stop polling but leave the stream open for a definitive issuer result.
+          if ((status === "ACTIVE" || status === undefined) &&
+              typeof expiresAt === "string" && Date.parse(expiresAt) <= Date.now()) {
+            expired.value = true;
+            stop?.();
+            return;
+          }
         }
       } catch {
         // A missed snapshot leaves the stream and the bounded retry window active.
@@ -68,5 +86,5 @@ export function useIssuanceHandoff(sse: ReturnType<typeof useSSE>) {
   }
 
   const canRecheck = computed(() => snapshot.value !== null);
-  return { notice, canRecheck, checking, completed, rejected, recheck, reset };
+  return { notice, canRecheck, checking, expired, completed, rejected, recheck, reset };
 }

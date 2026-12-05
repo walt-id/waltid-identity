@@ -105,3 +105,42 @@ test("reset discards stale reads and Enterprise stays on its own event stream", 
   assert.equal(sse.isTerminal.value, false);
   assert.equal(handoff.checking.value, false);
 });
+
+test("a terminal snapshot keeps public failure details even after the offer deadline", async (t) => {
+  const { sse, handoff } = setup(t);
+  t.mock.method(globalThis, "fetch", async () => Response.json({
+    sessionId: "demo",
+    status: "UNSUCCESSFUL",
+    expiresAt: "2000-01-01T00:00:00Z",
+    statusReason: "Credential request failed",
+    failure: { error: "invalid_proof", error_description: "Proof rejected", extra: "private" },
+    credentialOffer: "private",
+  }));
+  handoff.rejected("demo", events, "NetworkError");
+  await settle();
+  assert.deepEqual(sse.events.value.at(-1)?.parsed, {
+    event: "ISSUER_SESSION_CHECK",
+    status: "UNSUCCESSFUL",
+    statusReason: "Credential request failed",
+    error: "invalid_proof",
+    error_description: "Proof rejected",
+  });
+});
+
+test("an expired active offer stops retries but a late issuer result still wins", async (t) => {
+  const { sse, handoff } = setup(t);
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({
+    sessionId: "demo", status: "ACTIVE", expiresAt: "2000-01-01T00:00:00Z",
+  }));
+  handoff.rejected("demo", events, "NetworkError");
+  await settle();
+  assert.equal(handoff.expired.value, true);
+  assert.equal(handoff.checking.value, false);
+  handoff.recheck();
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(sse.isTerminal.value, false);
+  sse.addEvent({ session: { status: "SUCCESSFUL" } });
+  assert.equal(sse.status.value, "SUCCESSFUL");
+  handoff.reset();
+  assert.equal(handoff.expired.value, false);
+});

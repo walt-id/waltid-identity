@@ -1,0 +1,32 @@
+name: Portal2
+
+on:
+  pull_request:
+    paths:
+      - 'waltid-applications/waltid-web-portal2/**'
+      - '.github/workflows/portal2.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'waltid-applications/waltid-web-portal2/**'
+      - '.github/workflows/portal2.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  portal2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: waltid-applications/waltid-web-portal2
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:proxy
