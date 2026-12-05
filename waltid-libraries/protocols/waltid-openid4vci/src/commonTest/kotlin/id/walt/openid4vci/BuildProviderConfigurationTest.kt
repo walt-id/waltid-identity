@@ -554,7 +554,6 @@ class BuildProviderConfigurationTest {
     private object NoopPushedAuthorizationHandler : PushedAuthorizationEndpointHandler {
         override suspend fun handlePushedAuthorizationEndpointRequest(
             authorizationRequest: AuthorizationRequest,
-            clientAuthentication: Map<String, String>,
         ): PushedAuthorizationResponseResult =
             PushedAuthorizationResponseResult.Failure(OAuthError("server_error"))
     }
