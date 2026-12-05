@@ -19,6 +19,7 @@ import kotlinx.serialization.cbor.CborInteger
 import kotlinx.serialization.cbor.CborMap
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
+import kotlin.text.CharacterCodingException
 
 /** Actor whose BLE role is described by an mdoc Connection Handover carrier record. */
 internal enum class NfcMdocActor { HOLDER, READER }
@@ -180,7 +181,11 @@ internal object NfcMdocCarrierCodec {
                     require(passphrase == null && data.value.isNotEmpty()) {
                         "Wi-Fi Aware carrier must contain at most one nonempty Pass-phrase Info field"
                     }
-                    val value = data.value.decodeToString(throwOnInvalidSequence = true)
+                    val value = try {
+                        data.value.decodeToString(throwOnInvalidSequence = true)
+                    } catch (malformed: CharacterCodingException) {
+                        throw IllegalArgumentException("Wi-Fi Aware carrier passphrase is not valid UTF-8", malformed)
+                    }
                     passphrase = WifiAwareProtocol.requireValidPassphrase(value)
                 }
                 WIFI_AWARE_BAND_INFO -> {

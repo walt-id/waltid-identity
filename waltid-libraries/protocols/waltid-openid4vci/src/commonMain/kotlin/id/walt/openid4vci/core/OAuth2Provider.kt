@@ -78,17 +78,15 @@ interface OAuth2Provider {
     ): AuthorizationResponseHttp
 
     // OAuth2.0 - Pushed Authorization Request Endpoint
-    suspend fun createPushedAuthorizationRequest(parameters: Map<String, List<String>>): AuthorizationRequestResult =
-        createPushedAuthorizationRequest(parameters, emptyMap())
-
+    /** Supply the trusted public [parEndpointUri] when verifying a DPoP proof. */
     suspend fun createPushedAuthorizationRequest(
         parameters: Map<String, List<String>>,
-        headers: Map<String, List<String>>,
+        headers: Map<String, List<String>> = emptyMap(),
+        parEndpointUri: String? = null,
     ): AuthorizationRequestResult
 
     suspend fun createPushedAuthorizationResponse(
         authorizationRequest: AuthorizationRequest,
-        clientAuthentication: Map<String, String> = emptyMap(),
     ): PushedAuthorizationResponseResult
 
     fun writePushedAuthorizationError(error: OAuthError): PushedAuthorizationResponseHttp
