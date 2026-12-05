@@ -6,6 +6,7 @@ import id.walt.crypto2.keys.Key as ManagedKeyMaterial
 import id.walt.wallet2.mobile.identity.*
 import id.walt.crypto2.keys.PlatformKeyFacts
 import id.walt.wallet2.persistence.keys.WalletKeyProtection
+import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.sun.net.httpserver.HttpServer
 import id.walt.crypto2.algorithms.DigestAlgorithm
@@ -83,6 +84,105 @@ import kotlin.test.assertTrue
 
 class MobileWalletFactoryTest {
     @Test
+    fun factoryClosesItsDriverOnceAndReopensOnlyToDelete() = runTest {
+        database().use { database ->
+            var opened = 0
+            var closed = 0
+            val wallet = encryptedWallet(MobileWalletConfig(), database, FakePlatformManagedKeyProvider()) {
+                opened++
+                object : SqlDriver by database.driver {
+                    override fun close() { closed++ }
+                }
+            }
+            database.queries.insertCredential("unindexed", "unreadable", "mso_mdoc", null, 0, null, null)
+            wallet.close()
+            wallet.close()
+            assertEquals(1, opened)
+            assertEquals(1, closed)
+            assertFailsWith<IllegalStateException> { wallet.credentialSummaries() }
+            wallet.deleteWallet()
+            wallet.deleteWallet()
+            assertEquals(2, opened)
+            assertEquals(2, closed)
+            assertTrue(database.queries.selectCredentialIds().executeAsList().isEmpty())
+        }
+    }
+
+    @Test
+    fun migratedMultiSelectionSkipsUnrelatedCredentialsBeforeInventoryBackfill() = runTest {
+        database().use { database ->
+            val registry = CapturingRegistry()
+            val config = MobileWalletConfig(walletId = "migrated", credentialRegistry = registry)
+            val wallet = wallet(config, database, FakePlatformManagedKeyProvider())
+            try {
+                wallet.signingIdentity.initialize()
+                val queries = database.queries
+                // Recreate the pre-inventory schema and use the real upgrade on existing rows.
+                for (event in listOf("insert", "update", "delete")) {
+                    database.driver.execute(null, "DROP TRIGGER invalidate_inventory_on_$event", 0)
+                }
+                database.driver.execute(null, "DROP TABLE credential_inventory", 0)
+                val ids = listOf("z", "a")
+                for (id in ids) {
+                    queries.insertCredential(id, SdJwtExamples.sdJwtVcSignedExample2, "dc+sd-jwt", null, 0, null, null)
+                }
+                wallet.refreshDigitalCredentialRegistration()
+                // Any attempt to decode this unselected row fails.
+                queries.insertCredential("other", "unreadable", "dc+sd-jwt", null, 0, null, null)
+                WalletPersistenceDatabase.Schema.migrate(database.driver, 4, 5)
+
+                val preview = wallet.previewDigitalCredentialPresentation(MobileWalletDigitalCredentialRequest(
+                    protocol = MobileWalletDigitalCredentialProtocols.OPENID4VP_UNSIGNED,
+                    verifiedOrigin = "https://verifier.example",
+                    selectedRegistryEntryIds = registry.records.reversed().map { it.registryEntryId },
+                    dataJson = """{"response_type":"vp_token","response_mode":"dc_api","nonce":"nonce",
+                        "dcql_query":{"credentials":[{"id":"pid","format":"dc+sd-jwt","multiple":true,
+                        "meta":{"vct_values":["https://credentials.example.com/identity_credential"]},
+                        "claims":[{"path":["family_name"]}]}]}}""",
+                ))
+                assertEquals(ids, preview.credentialOptions.map { it.credentialId })
+                val selected = ids.reversed().map { MobileWalletPresentationCredentialSelection("pid", it) }
+                val review = wallet.reviewDigitalCredentialPresentation(preview.requestId, selected)
+                assertEquals(ids, review.credentials.map { it.credentialId })
+                val response = wallet.submitDigitalCredentialPresentation(preview.requestId, selected)
+                val tokens = Json.parseToJsonElement(response.dataJson).jsonObject.getValue("vp_token").jsonObject
+                assertEquals(2, tokens.getValue("pid").jsonArray.size)
+                val unindexed = queries.selectCredentialSummaries().executeAsList().filter { it.type_metadata == null }
+                assertEquals(ids + "other", unindexed.map { it.id })
+            } finally {
+                wallet.close()
+            }
+        }
+    }
+
+    @Test
+    fun reopenedWalletCanReviewPendingOpenIdAndDigitalCredentialPreviews() = runTest {
+        database().use { database ->
+            val config = MobileWalletConfig(walletId = "pending-previews")
+            val provider = FakePlatformManagedKeyProvider()
+            val original = wallet(config, database, provider)
+            val verifier = JWKKey.generate(KeyType.secp256r1)
+            val did = DidKeyRegistrar().registerByKey(verifier, DidKeyCreateOptions()).did
+            val kid = "$did#${did.removePrefix("did:key:")}"
+            val (online, dc) = try {
+                original.signingIdentity.initialize()
+                SqlDelightCredentialStore(database.queries).addCredential(StoredCredential(
+                    id = "saved-pid",
+                    credential = CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2).second,
+                ))
+                signedPreviews(original, verifier, did, kid)
+            } finally { original.close() }
+
+            val reopened = wallet(config, database, provider)
+            try {
+                val selected = listOf(MobileWalletPresentationCredentialSelection("pid", "saved-pid"))
+                assertEquals("saved-pid", reopened.reviewPresentation(online.previewHandle, selected).credentials.single().credentialId)
+                assertEquals("saved-pid", reopened.reviewDigitalCredentialPresentation(dc.requestId, selected).credentials.single().credentialId)
+            } finally { reopened.deleteWallet() }
+        }
+    }
+
+    @Test
     fun `cold factory reopens saved identity and authenticates DID requests without creating keys`() = runTest {
         val verifier = JWKKey.generate(KeyType.secp256r1)
         val did = DidKeyRegistrar().registerByKey(verifier, DidKeyCreateOptions()).did
@@ -149,17 +249,10 @@ class MobileWalletFactoryTest {
                 assertTrue(Crypto2DidService.resolveToKeys(verifierDid).isFailure)
                 val reopened = encryptedWallet(config, database, provider)
                 // Authenticate before initialize(): resolver setup must not depend on identity work.
-                val online = assertIs<MobileWalletPresentationPreviewResult.Ready>(reopened.previewPresentation(
-                    requestUrl(clientId, signedDidRequest(verifier, verifierDid, "direct_post", kid)),
-                )).preview
+                val (online, dc) = signedPreviews(reopened, verifier, verifierDid, kid)
                 assertEquals(clientId, online.request.clientId)
                 assertEquals("saved-pid", online.credentialOptions.single().credentialId)
                 assertIs<MobileWalletRequestAuthentication.Authenticated>(online.request.requestAuthentication)
-                val dc = reopened.previewDigitalCredentialPresentation(MobileWalletDigitalCredentialRequest(
-                    protocol = MobileWalletDigitalCredentialProtocols.OPENID4VP_SIGNED,
-                    dataJson = buildJsonObject { put("request", signedDidRequest(verifier, verifierDid, "dc_api", kid)) }.toString(),
-                    verifiedOrigin = "https://verifier.example",
-                ))
                 assertEquals(clientId, dc.request.clientId)
                 assertEquals("saved-pid", dc.credentialOptions.single().credentialId)
                 assertEquals(identity, assertIs<SigningIdentityOperationResult.Active>(reopened.signingIdentity.initialize()).identity)
@@ -199,6 +292,7 @@ class MobileWalletFactoryTest {
         config: MobileWalletConfig,
         database: TestDatabase,
         provider: FakePlatformManagedKeyProvider,
+        openDriver: () -> SqlDriver = { database.driver },
     ): MobileWallet = createEncryptedSqlDelightMobileWallet(
         config = config,
         clientIdTrustConfiguration = ClientIdTrustConfiguration(),
@@ -214,9 +308,22 @@ class MobileWalletFactoryTest {
             override fun create(configuration: BleProximityTransportConfiguration): ReaderSelectedTransportProvider =
                 error("No transport needed")
         },
-        openEncryptedDriver = { _, _, _, _ -> database.driver },
+        openEncryptedDriver = { _, _, _, _ -> openDriver() },
         deleteDatabase = {},
     )
+
+    private suspend fun signedPreviews(wallet: MobileWallet, verifier: JWKKey, did: String, kid: String):
+        Pair<MobileWalletPresentationPreview, MobileWalletDigitalCredentialPreview> {
+        val online = assertIs<MobileWalletPresentationPreviewResult.Ready>(wallet.previewPresentation(
+            requestUrl("decentralized_identifier:$did", signedDidRequest(verifier, did, "direct_post", kid)),
+        )).preview
+        val dc = wallet.previewDigitalCredentialPresentation(MobileWalletDigitalCredentialRequest(
+            protocol = MobileWalletDigitalCredentialProtocols.OPENID4VP_SIGNED,
+            dataJson = buildJsonObject { put("request", signedDidRequest(verifier, did, "dc_api", kid)) }.toString(),
+            verifiedOrigin = "https://verifier.example",
+        ))
+        return online to dc
+    }
 
     private suspend fun signedDidRequest(
         key: JWKKey,

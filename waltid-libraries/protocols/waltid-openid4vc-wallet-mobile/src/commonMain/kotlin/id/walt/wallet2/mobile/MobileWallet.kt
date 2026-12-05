@@ -2,6 +2,7 @@
 
 package id.walt.wallet2.mobile
 
+import id.walt.sdjwt.SdJwtDisclosureReader
 import id.walt.wallet2.handlers.resolvedSdJwtVcTypes
 
 import id.walt.mdoc.readertrust.MdocReaderAuthenticationTrustEvaluator
@@ -26,6 +27,7 @@ import id.walt.wallet2.status.CredentialStatusRefreshResult
 import id.walt.wallet2.status.WalletCredentialReference
 import id.walt.wallet2.status.WalletCredentialStatusSnapshot
 import id.walt.wallet2.status.reviewGuard
+import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.data.WalletDidStore
@@ -99,6 +101,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -108,6 +111,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.data.credentialTypeMetadata
+import id.walt.wallet2.data.WalletCredentialSummary
+import id.walt.wallet2.data.readCredentialSummaries
 import kotlinx.coroutines.flow.flow
 
 internal object MobileDidSupport {
@@ -261,6 +267,8 @@ public class MobileWallet internal constructor(
     private val readerTrustEvaluator: ReaderTrustEvaluator = MdocReaderAuthenticationTrustEvaluator,
     private val onEvent: suspend (MobileWalletEvent) -> Unit = {},
     private val onDigitalCredentialRegistryChanged: suspend () -> Unit = {},
+    private val closePersistence: () -> Unit = {},
+    private val preparePersistenceForDeletion: suspend () -> Unit = {},
     private val deleteLocalPersistence: suspend () -> Unit = {},
     private val statusMaintenance: StatusMaintenanceEnrollmentStore? = null,
     private val managedCredentialStatus: Boolean = false,
@@ -278,6 +286,12 @@ public class MobileWallet internal constructor(
     createSigningIdentityManager: ((MobileWalletLifecycle, suspend () -> Unit) -> id.walt.wallet2.mobile.identity.SigningIdentityManager)? = null,
 ) {
     private val lifecycle = MobileWalletLifecycle()
+    private val disclosureReader = walletDisclosureReader()
+    private suspend inline fun <T> withCredentialReads(crossinline block: suspend () -> T): T = lifecycle.use {
+        val reader = disclosureReader
+        if (reader == null) block() else withContext(reader) { block() }
+    }
+
     private var localStoresCleared = false
     private val paymentConsentPolicy = PaymentConsentPolicy(
         PaymentConsentResolver(paymentCredentialIssuers, paymentMetadataHttpClient), preferredLocales,
@@ -291,6 +305,8 @@ public class MobileWallet internal constructor(
     private val registrationMutex = Mutex()
     private val lastRegistrationResult = MutableStateFlow<MobileWalletCredentialRegistrationResult?>(null)
 
+    private val ownedProviderTransport = if (walletProviderConfig != null && issuanceHttpClient == null) HttpClient() else null
+
     private val walletProviderClient: WalletProviderHttpClient? = walletProviderConfig?.let { config ->
         WalletProviderHttpClient(
             baseUrl = config.baseUrl,
@@ -298,7 +314,7 @@ public class MobileWallet internal constructor(
             bearerToken = config.bearerToken,
             hostHeader = config.hostHeader,
             composition = config.composition,
-            httpClient = issuanceHttpClient ?: HttpClient(),
+            httpClient = issuanceHttpClient ?: requireNotNull(ownedProviderTransport),
             verificationKeyFromJwt = { jwt ->
                 walletProviderVerificationKey(jwt) { pem ->
                     X509CertificateUtil.parseCertificatePem(pem)
@@ -310,20 +326,12 @@ public class MobileWallet internal constructor(
 
     private val walletProviderComposition = walletProviderConfig?.composition
 
-    private val attestationAssembler: ClientAttestationAssembler? = when {
-        walletProviderClient != null && walletProviderComposition?.includesWalletInstanceAttestation() == true ->
-            ClientAttestationAssembler(walletProviderClient)
-        attestationProvider != null -> ClientAttestationAssembler(attestationProvider)
-        attestationConfig != null -> ClientAttestationAssembler(
-            HttpWalletAttestationProvider(
-                baseUrl = attestationConfig.baseUrl,
-                attesterPath = attestationConfig.attesterPath,
-                bearerToken = attestationConfig.bearerToken,
-                hostHeader = attestationConfig.hostHeader,
-            )
-        )
-        else -> null
-    }
+    private val attestationSource = walletProviderClient?.takeIf { walletProviderComposition?.includesWalletInstanceAttestation() == true }
+        ?: attestationProvider
+    private val ownedAttestationProvider = if (attestationSource == null) attestationConfig?.let {
+        HttpWalletAttestationProvider(it.baseUrl, it.attesterPath, it.bearerToken, it.hostHeader)
+    } else null
+    private val attestationAssembler = (attestationSource ?: ownedAttestationProvider)?.let(::ClientAttestationAssembler)
 
     private val issuanceSessionState = id.walt.wallet2.handlers.WalletIssuanceSessionState(walletId, issuanceSessionStore)
 
@@ -334,7 +342,9 @@ public class MobileWallet internal constructor(
         credentialStores = listOf(credentialStore),
     ).attachIssuanceSessionState(issuanceSessionState).also { created ->
         if (managedCredentialStatus) created.configureCredentialStatusService {
-            id.walt.wallet2.status.WalletCredentialStatusService.managed(it, ::managedCredentialStatusTrustPolicy)
+            id.walt.wallet2.status.WalletCredentialStatusService.managed(
+                it, disclosureReader ?: EmptyCoroutineContext, ::managedCredentialStatusTrustPolicy,
+            )
         }
         if (walletProviderClient != null && walletProviderComposition?.includesKeyAttestation() == true) {
             created.attachKeyAttestationProvider(walletProviderClient)
@@ -366,7 +376,7 @@ public class MobileWallet internal constructor(
     private val annexCEngine = MobileWalletAnnexCEngine(
         wallet = wallet,
         readerTrustEvaluator = readerTrustEvaluator,
-        registryRecords = { registryRecords() },
+        selectedRegistryCredentials = ::selectedRegistryCredentials,
     )
     private val proximityCoordinator = ProximityCoordinator(
         wallet = wallet,
@@ -397,14 +407,17 @@ public class MobileWallet internal constructor(
         proximityCoordinator.start(configuration)
     }
 
-    private val issuanceSessions = WalletIssuanceSessionService(
-        wallet = wallet,
-        attestationAssembler = attestationAssembler,
-        metadataTrustResolver = credentialIssuerMetadataTrustResolver,
-        onEvent = ::emitSessionEvent,
-        runtimeState = issuanceSessionState,
-        httpClient = issuanceHttpClient,
-    )
+    private val issuanceService = lazy {
+        WalletIssuanceSessionService(
+            wallet = wallet,
+            attestationAssembler = attestationAssembler,
+            metadataTrustResolver = credentialIssuerMetadataTrustResolver,
+            onEvent = ::emitSessionEvent,
+            runtimeState = issuanceSessionState,
+            httpClient = issuanceHttpClient,
+        )
+    }
+    private val issuanceSessions by issuanceService
 
     private val signingIdentityManager = createSigningIdentityManager?.invoke(lifecycle, ::syncDigitalCredentialRegistration)
 
@@ -734,8 +747,20 @@ public class MobileWallet internal constructor(
      *
      * @return Credential entries, including display JSON, ordered by the underlying credential store.
      */
-    public suspend fun credentials(): List<MobileWalletCredential> = lifecycle.use {
+    public suspend fun credentials(): List<MobileWalletCredential> = withCredentialReads {
         wallet.streamAllCredentials().map { it.toMobileWalletCredential() }.toList()
+    }
+
+    /** Returns card metadata without loading signed payloads from an indexed mobile store. */
+    public suspend fun credentialSummaries(): List<WalletCredentialSummary> = lifecycle.use {
+        credentialStore.readCredentialSummaries()
+    }
+
+    /** Reads one full credential and its local status when a caller opens its details. */
+    public suspend fun credentialRead(credentialId: String): MobileWalletCredentialRead? = withCredentialReads {
+        wallet.credentialStatuses().readCredential(credentialId)?.let { read ->
+            MobileWalletCredentialRead(read.credential.toMobileWalletCredential(), read.status, read.evaluatedAt.toString())
+        }
     }
 
     private fun StoredCredential.toMobileWalletCredential(): MobileWalletCredential {
@@ -747,7 +772,7 @@ public class MobileWallet internal constructor(
     }
 
     /** Reads credentials with typed, local status metadata without rebuilding them for status updates. */
-    public suspend fun credentialReads(): List<MobileWalletCredentialRead> = lifecycle.use {
+    public suspend fun credentialReads(): List<MobileWalletCredentialRead> = withCredentialReads {
         wallet.readCredentialsWithStatus().map { read ->
             MobileWalletCredentialRead(read.credential.toMobileWalletCredential(), read.status, read.evaluatedAt.toString())
         }
@@ -770,7 +795,7 @@ public class MobileWallet internal constructor(
     }
 
     /** Current local status; no issuer request is made by this operation. */
-    public suspend fun credentialStatusSnapshot(): WalletCredentialStatusSnapshot = lifecycle.use {
+    public suspend fun credentialStatusSnapshot(): WalletCredentialStatusSnapshot = withCredentialReads {
         wallet.credentialStatuses().snapshot()
     }
 
@@ -803,8 +828,25 @@ public class MobileWallet internal constructor(
         preference: CredentialStatusMaintenancePreference,
     ): CredentialStatusMaintenanceEnrollment? = lifecycle.use { statusMaintenance?.set(preference) }
 
-    /** Closes this instance to new operations and cancels status work without deleting stored data. */
-    public suspend fun close(): Unit = lifecycle.close { wallet.closeCredentialStatusService() }
+    /**
+     * Stops this instance's work and releases its database. Stored credentials can be reopened.
+     * Pending OpenID4VP and Digital Credentials previews belong to the wallet ID in this process.
+     * A reopened instance can use an unexpired handle. On dismissal, call [discardPresentationPreview]
+     * or [discardDigitalCredentialPreview] to release the request immediately.
+     */
+    public suspend fun close(): Unit = lifecycle.close {
+        stopWalletWork()
+        closePersistence()
+    }
+
+    private suspend fun stopWalletWork() {
+        disclosureReader?.close()
+        proximityCoordinator.shutdown()
+        wallet.awaitCredentialStatusServiceClose()
+        if (issuanceService.isInitialized()) issuanceSessions.close()
+        ownedAttestationProvider?.close()
+        ownedProviderTransport?.close()
+    }
 
     /** Returns the native adapter's current runtime capability snapshot. */
     public fun digitalCredentialCapabilities(): MobileWalletDigitalCredentialCapabilities =
@@ -923,15 +965,22 @@ public class MobileWallet internal constructor(
      */
     public suspend fun previewDigitalCredentialPresentation(
         request: MobileWalletDigitalCredentialRequest,
-    ): MobileWalletDigitalCredentialPreview = lifecycle.use {
+    ): MobileWalletDigitalCredentialPreview = previewDigitalCredentialPresentation(request, compact = false)
+
+    /** Preview for a host that renders the effective claims from [reviewDigitalCredentialPresentation]. */
+    public suspend fun previewDigitalCredentialPresentationForClaimReview(
+        request: MobileWalletDigitalCredentialRequest,
+    ): MobileWalletDigitalCredentialPreview = previewDigitalCredentialPresentation(request, compact = true)
+
+    private suspend fun previewDigitalCredentialPresentation(
+        request: MobileWalletDigitalCredentialRequest,
+        compact: Boolean,
+    ): MobileWalletDigitalCredentialPreview = withCredentialReads {
         require(request.protocol != MobileWalletDigitalCredentialProtocols.ISO_MDOC_ANNEX_C) {
             "ISO 18013-7 Annex C requests use the dedicated Annex C facade"
         }
-        val currentRecords = registryRecords()
-        val credentialIdsByRegistryId = currentRecords.associate { it.registryEntryId to it.credentialId }
-        val selectedCredentialIds = request.selectedRegistryEntryIds.map { registryId ->
-            credentialIdsByRegistryId[registryId] ?: throw MobileWalletStaleRegistryEntryException(registryId)
-        }.toSet()
+        val selectedCredentialIds = selectedRegistryCredentials(request.selectedRegistryEntryIds)
+            ?.mapTo(linkedSetOf()) { it.id }
 
         val result = WalletPresentationHandler.previewDcApiPresentation(
             wallet = wallet,
@@ -939,11 +988,7 @@ public class MobileWallet internal constructor(
                 protocol = request.protocol,
                 data = Json.parseToJsonElement(request.dataJson).jsonObject,
                 origin = request.verifiedOrigin,
-                // Empty means the platform supplied no credential restriction, and DCQL then matches
-                // over the whole store. Platform adapters must fail closed when a selection was
-                // expected but could not be resolved, because arriving here from a malformed
-                // selection would silently widen the candidate set.
-                eligibleCredentialIds = selectedCredentialIds.ifEmpty { null },
+                eligibleCredentialIds = selectedCredentialIds,
             ),
             transactionDataTypeRegistry = transactionDataProfiles.toTransactionDataTypeRegistry(),
             clientIdTrustConfiguration = clientIdTrustConfiguration,
@@ -952,7 +997,7 @@ public class MobileWallet internal constructor(
         val authorizationRequest = result.resolvedRequest.authorizationRequest
         val profilesByType = transactionDataProfiles.associateBy { it.type }
 
-        return@use MobileWalletDigitalCredentialPreview(
+        return@withCredentialReads MobileWalletDigitalCredentialPreview(
             requestId = result.requestId,
             protocol = request.protocol,
             verifiedOrigin = result.resolvedRequest.origin,
@@ -970,7 +1015,7 @@ public class MobileWallet internal constructor(
                     )
                 },
             ),
-            credentialOptions = result.credentialOptions.map { it.toMobileCredentialOption() },
+            credentialOptions = result.credentialOptions.map { it.toMobileCredentialOption(compact) },
             credentialRequirements = result.credentialRequirements.map { it.toMobileCredentialRequirement() },
             readerAuthentication = MobileWalletReaderAuthentication.NOT_APPLICABLE,
             readerTrust = null,
@@ -983,7 +1028,7 @@ public class MobileWallet internal constructor(
         selectedCredentialOptions: List<MobileWalletPresentationCredentialSelection>,
         selectedDisclosureOptions: List<MobileWalletPresentationDisclosureSelection>? = null,
         did: String? = null,
-    ): PreparedPaymentConsent? = lifecycle.use {
+    ): PreparedPaymentConsent? = withCredentialReads {
         WalletPresentationHandler.prepareDcApiPaymentConsent(
             wallet, SubmitDcApiPresentationRequest(requestId,
                 selectedCredentialOptions.map { PresentationCredentialSelection(it.queryId, it.credentialId) },
@@ -1009,7 +1054,7 @@ public class MobileWallet internal constructor(
         val disclosures = selectedDisclosureOptions?.toList()
         val revisions = reviewedStatus.toMap()
         val guard = lifecycle.use { wallet.credentialStatuses().reviewGuard(credentials.mapTo(mutableSetOf()) { it.credentialId }, revisions) }
-        guard.check()
+        lifecycle.use { guard.check() }
         return withContext(guard) {
             submitDigitalCredentialPresentation(requestId, credentials, disclosures, did, paymentConsentRevision)
         }
@@ -1027,7 +1072,7 @@ public class MobileWallet internal constructor(
         selectedDisclosureOptions: List<MobileWalletPresentationDisclosureSelection>? = null,
         did: String? = null,
         paymentConsentRevision: String? = null,
-    ): MobileWalletDigitalCredentialResponse = lifecycle.use {
+    ): MobileWalletDigitalCredentialResponse = withCredentialReads {
         require(selectedCredentialOptions.isNotEmpty()) { "At least one credential must be selected after consent" }
         val response = WalletPresentationHandler.submitDcApiPresentation(
             wallet = wallet,
@@ -1047,7 +1092,7 @@ public class MobileWallet internal constructor(
             scaAuthorizer = scaAuthorizer,
             paymentConsentPolicy = paymentConsentPolicy.takeIf { paymentConsentRevision != null },
         )
-        return@use response.toMobileDigitalCredentialResponse()
+        return@withCredentialReads response.toMobileDigitalCredentialResponse()
     }
 
     /** Builds the single-field OpenID4VP DC API error object required by Appendix A. */
@@ -1075,7 +1120,7 @@ public class MobileWallet internal constructor(
         annexCEngine.annexCRequest(request)
 
     /** Previews an ISO 18013-7 Annex C request without signing or releasing credentials. */
-    public suspend fun previewAnnexCPresentation(request: MobileWalletAnnexCRequest): MobileWalletAnnexCPreview = lifecycle.use {
+    public suspend fun previewAnnexCPresentation(request: MobileWalletAnnexCRequest): MobileWalletAnnexCPreview = withCredentialReads {
         annexCEngine.preview(request)
     }
 
@@ -1086,14 +1131,14 @@ public class MobileWallet internal constructor(
         val captured = submission.copy(selectedCredentialOptions = submission.selectedCredentialOptions.toList())
         val revisions = reviewedStatus.toMap()
         val guard = lifecycle.use { wallet.credentialStatuses().reviewGuard(captured.selectedCredentialOptions.mapTo(mutableSetOf()) { it.credentialId }, revisions) }
-        guard.check()
+        lifecycle.use { guard.check() }
         return withContext(guard) { submitAnnexCPresentation(captured) }
     }
 
     /** Verifies the raw post-consent request, builds device authentication in KMP, and HPKE-encrypts the response. */
     public suspend fun submitAnnexCPresentation(
         submission: MobileWalletAnnexCSubmission,
-    ): MobileWalletDigitalCredentialResponse = lifecycle.use {
+    ): MobileWalletDigitalCredentialResponse = withCredentialReads {
         annexCEngine.submit(submission)
     }
 
@@ -1115,15 +1160,15 @@ public class MobileWallet internal constructor(
         requestUrl: String,
         did: String? = null,
         runPolicies: Boolean? = null,
-    ): MobileWalletPresentationResult = lifecycle.use {
-        val preview = when (val result = previewPresentation(requestUrl)) {
+    ): MobileWalletPresentationResult = withCredentialReads {
+        val preview = when (val result = previewPresentationForClaimReview(requestUrl)) {
             is MobileWalletPresentationPreviewResult.Invalid -> {
                 // Match the protocol shortcut: malformed transaction data remains a local failure.
                 if (result.errorCode == MobileWalletPresentationErrorCode.invalidTransactionData) {
                     discardPresentationPreview(result.previewHandle)
                     throw IllegalArgumentException(result.message)
                 }
-                return@use rejectPresentation(result.previewHandle)
+                return@withCredentialReads rejectPresentation(result.previewHandle)
             }
             is MobileWalletPresentationPreviewResult.Ready -> result.preview
         }
@@ -1132,7 +1177,7 @@ public class MobileWallet internal constructor(
                 MobileWalletPresentationCredentialSelection(option.queryId, option.credentialId)
             }
         }
-        return@use submitPresentation(preview.previewHandle, selected, did = did, runPolicies = runPolicies)
+        return@withCredentialReads submitPresentation(preview.previewHandle, selected, did = did, runPolicies = runPolicies)
     }
 
     /**
@@ -1142,7 +1187,14 @@ public class MobileWallet internal constructor(
      * [id.waltid.openid4vp.wallet.UnsafePresentationErrorResponseException], preserving the protocol
      * error and the separate response-safety failure. Resolution failures remain local exceptions.
      */
-    public suspend fun previewPresentation(requestUrl: String): MobileWalletPresentationPreviewResult = lifecycle.use {
+    public suspend fun previewPresentation(requestUrl: String): MobileWalletPresentationPreviewResult =
+        previewPresentation(requestUrl, compact = false)
+
+    /** Preview for a host that renders the effective claims from [reviewPresentation]. */
+    public suspend fun previewPresentationForClaimReview(requestUrl: String): MobileWalletPresentationPreviewResult =
+        previewPresentation(requestUrl, compact = true)
+
+    private suspend fun previewPresentation(requestUrl: String, compact: Boolean): MobileWalletPresentationPreviewResult = withCredentialReads {
         val result = WalletPresentationHandler.previewPresentationWithTrust(
             wallet = wallet,
             request = PreviewPresentationRequest(
@@ -1153,7 +1205,7 @@ public class MobileWallet internal constructor(
             onEvent = ::emitSessionEvent,
         )
 
-        return@use when (result) {
+        return@withCredentialReads when (result) {
             is PreviewPresentationResult.Invalid ->
                 MobileWalletPresentationPreviewResult.Invalid(
                     previewHandle = MobileWalletPresentationPreviewHandle(result.handle.value),
@@ -1187,7 +1239,7 @@ public class MobileWallet internal constructor(
                             responseEncryption = result.responseEncryption,
                             transactionData = transactionData,
                         ),
-                        credentialOptions = result.credentialOptions.map { it.toMobileCredentialOption() },
+                        credentialOptions = result.credentialOptions.map { it.toMobileCredentialOption(compact) },
                         credentialRequirements = result.credentialRequirements.map { it.toMobileCredentialRequirement() },
                     )
                 )
@@ -1201,7 +1253,7 @@ public class MobileWallet internal constructor(
         selectedCredentialOptions: List<MobileWalletPresentationCredentialSelection>,
         selectedDisclosureOptions: List<MobileWalletPresentationDisclosureSelection>? = null,
         did: String? = null,
-    ): MobileWalletPreparedPresentationReview = lifecycle.use {
+    ): MobileWalletPreparedPresentationReview = withCredentialReads {
         WalletPresentationHandler.reviewPresentation(wallet,
             SubmitPresentationRequest(PresentationPreviewHandle(previewHandle.value),
                 selectedCredentialOptions.map { PresentationCredentialSelection(it.queryId, it.credentialId) },
@@ -1215,7 +1267,7 @@ public class MobileWallet internal constructor(
         selectedCredentialOptions: List<MobileWalletPresentationCredentialSelection>,
         selectedDisclosureOptions: List<MobileWalletPresentationDisclosureSelection>? = null,
         did: String? = null,
-    ): MobileWalletPreparedPresentationReview = lifecycle.use {
+    ): MobileWalletPreparedPresentationReview = withCredentialReads {
         WalletPresentationHandler.reviewDcApiPresentation(wallet,
             SubmitDcApiPresentationRequest(requestId,
                 selectedCredentialOptions.map { PresentationCredentialSelection(it.queryId, it.credentialId) },
@@ -1229,7 +1281,7 @@ public class MobileWallet internal constructor(
         selectedCredentialOptions: List<MobileWalletPresentationCredentialSelection>,
         selectedDisclosureOptions: List<MobileWalletPresentationDisclosureSelection>? = null,
         did: String? = null,
-    ): PreparedPaymentConsent? = lifecycle.use {
+    ): PreparedPaymentConsent? = withCredentialReads {
         WalletPresentationHandler.preparePaymentConsent(
             wallet, SubmitPresentationRequest(PresentationPreviewHandle(previewHandle.value),
                 selectedCredentialOptions.map { PresentationCredentialSelection(it.queryId, it.credentialId) },
@@ -1250,7 +1302,7 @@ public class MobileWallet internal constructor(
         val disclosures = selectedDisclosureOptions?.toList()
         val revisions = reviewedStatus.toMap()
         val guard = lifecycle.use { wallet.credentialStatuses().reviewGuard(credentials.mapTo(mutableSetOf()) { it.credentialId }, revisions) }
-        guard.check()
+        lifecycle.use { guard.check() }
         return withContext(guard) {
             submitPresentation(previewHandle, credentials, disclosures, did, runPolicies, paymentConsentRevision)
         }
@@ -1266,7 +1318,7 @@ public class MobileWallet internal constructor(
         did: String? = null,
         runPolicies: Boolean? = null,
         paymentConsentRevision: String? = null,
-    ): MobileWalletPresentationResult = lifecycle.use {
+    ): MobileWalletPresentationResult = withCredentialReads {
         WalletPresentationHandler.submitPresentation(
             wallet = wallet,
             request = SubmitPresentationRequest(
@@ -1329,18 +1381,25 @@ public class MobileWallet internal constructor(
      * instance; other operations remain closed. Successful deletion is idempotent.
      */
     public suspend fun deleteWallet(): Unit = lifecycle.delete {
-        if (!localStoresCleared) {
-            statusMaintenance?.retire()
-            wallet.closeCredentialStatusService()
-            issuanceSessions.closeSessions()
-            proximityCoordinator.shutdown()
-            WalletPresentationHandler.clearPreviews(wallet)
-            keyStore.listKeys().toList().forEach { key -> keyStore.removeKey(key.keyId) }
-            credentialStore.listCredentials().toList().forEach { credential -> credentialStore.removeCredential(credential.id) }
-            didStore.listDids().toList().forEach { did -> didStore.removeDid(did.did) }
-            // Registry failures cannot prevent removal of the already cleared local database.
-            syncDigitalCredentialRegistration()
-            localStoresCleared = true
+        stopWalletWork()
+        try {
+            if (!localStoresCleared) {
+                preparePersistenceForDeletion()
+                statusMaintenance?.retire()
+                try {
+                    issuanceSessions.closeSessions()
+                } finally {
+                    issuanceSessions.close()
+                }
+                WalletPresentationHandler.clearPreviews(wallet)
+                keyStore.listKeys().toList().forEach { key -> keyStore.removeKey(key.keyId) }
+                orderedCredentialIds().forEach { id -> credentialStore.removeCredential(id) }
+                didStore.listDids().toList().forEach { did -> didStore.removeDid(did.did) }
+                syncDigitalCredentialRegistration()
+                localStoresCleared = true
+            }
+        } finally {
+            closePersistence()
         }
         deleteLocalPersistence()
     }
@@ -1351,7 +1410,7 @@ public class MobileWallet internal constructor(
         onEvent(mobileEvent)
     }
 
-    private fun PresentationCredentialOption.toMobileCredentialOption(): MobileWalletPresentationCredentialOption =
+    private fun PresentationCredentialOption.toMobileCredentialOption(compact: Boolean): MobileWalletPresentationCredentialOption =
         MobileWalletPresentationCredentialOption(
             queryId = queryId,
             credentialId = credentialId,
@@ -1360,7 +1419,10 @@ public class MobileWallet internal constructor(
             issuer = issuer,
             subject = subject,
             label = label,
-            credentialDataJson = credentialData.encodeJsonObject(),
+            credentialDataJson = if (compact && disclosures.any { it.requested } &&
+                format in setOf("mso_mdoc", "dc+sd-jwt", "vc+sd-jwt")) {
+                credentialData.credentialTypeMetadata().encodeJsonObject()
+            } else credentialData.encodeJsonObject(),
             disclosures = disclosures.map { disclosure ->
                 MobileWalletPresentationDisclosure(
                     path = disclosure.path,
@@ -1388,6 +1450,40 @@ public class MobileWallet internal constructor(
     private fun digitalCredentialRegistryId(): String =
         "waltid-${ShaUtils.calculateSha256Base64Url(wallet.id).take(24)}"
 
+    private fun registryEntryId(id: String): String =
+        "dc-${ShaUtils.calculateSha256Base64Url("${wallet.id}\u0000$id").take(32)}"
+
+    private suspend fun orderedCredentialIds(): List<String> =
+        if (credentialStore is WalletCredentialIdIndex) credentialStore.orderedCredentialIds()
+        else credentialStore.listCredentials().map { it.id }.toList()
+
+    /** No platform selection permits discovery. A stale selection must never widen the request. */
+    private suspend fun selectedRegistryCredentials(entryIds: List<String>): List<StoredCredential>? {
+        if (entryIds.isEmpty()) return null
+        val remaining = entryIds.toMutableSet()
+        val selected = orderedCredentialIds().mapNotNull { id ->
+            val entry = registryEntryId(id)
+            if (!remaining.remove(entry)) return@mapNotNull null
+            val stored = credentialStore.getCredential(id)
+            if (stored?.id != id || stored.registryTypes().isEmpty()) throw MobileWalletStaleRegistryEntryException(entry)
+            stored
+        }
+        remaining.firstOrNull()?.let { throw MobileWalletStaleRegistryEntryException(it) }
+        return selected
+    }
+
+    private suspend fun StoredCredential.registryTypes(): List<String> {
+        val mdoc = credential as? MdocsCredential
+        if (mdoc != null) return listOf(mdoc.docType)
+        if (credential.format !in setOf("vc+sd-jwt", "dc+sd-jwt", "sd-jwt-vc")) return emptyList()
+        val type = credential.credentialData["vct"]?.jsonPrimitive?.contentOrNull ?: return emptyList()
+        return try {
+            resolvedSdJwtVcTypes().ifEmpty { listOf(type) }
+        } catch (cause: IllegalArgumentException) {
+            emptyList()
+        }
+    }
+
     private suspend fun registryRecords(
         projection: MobileWalletRegistryProjection = MobileWalletRegistryProjection.Full,
     ): List<MobileWalletCredentialRegistryRecord> =
@@ -1396,7 +1492,7 @@ public class MobileWallet internal constructor(
             if (projection == MobileWalletRegistryProjection.MdocIdentity && credential !is MdocsCredential) {
                 return@mapNotNull null
             }
-            val registryEntryId = "dc-${ShaUtils.calculateSha256Base64Url("${wallet.id}\u0000${stored.id}").take(32)}"
+            val registryEntryId = registryEntryId(stored.id)
             if (projection == MobileWalletRegistryProjection.MdocIdentity) {
                 // IdentityDocumentServices indexes only identity and type. Do not read metadata,
                 // serialize claims, or decode images that the native adapter would discard.
@@ -1409,6 +1505,8 @@ public class MobileWallet internal constructor(
                     displayName = "",
                 ))
             }
+            val types = stored.registryTypes()
+            if (types.isEmpty()) return@mapNotNull null
             val metadata = stored.toMetadata()
             val record = when (credential) {
                 is MdocsCredential -> {
@@ -1447,9 +1545,9 @@ public class MobileWallet internal constructor(
                         cardArtFallbackPng = cardArt.fallbackPng,
                     )
                 }
-                else -> if (metadata.format in setOf("vc+sd-jwt", "dc+sd-jwt", "sd-jwt-vc")) {
+                else -> {
                     val data = credential.credentialData
-                    val type = data["vct"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val type = types.first() // Registry types are ordered from the credential to its ancestors.
                     val selectivelyDisclosablePaths = (credential as? SelectivelyDisclosableVerifiableCredential)
                         ?.disclosures
                         .orEmpty()
@@ -1486,20 +1584,9 @@ public class MobileWallet internal constructor(
                         cardArtBackgroundColor = cardArt.backgroundColor,
                         cardArtFallbackPng = cardArt.fallbackPng,
                     )
-                } else null
+                }
             }
-            record?.let { entry ->
-                val types = if (entry.format == MobileWalletDigitalCredentialFormat.SD_JWT_VC) {
-                    try {
-                        stored.resolvedSdJwtVcTypes().ifEmpty { listOf(entry.type) }
-                    } catch (cause: CancellationException) {
-                        throw cause
-                    } catch (_: IllegalArgumentException) {
-                        return@mapNotNull null
-                    }
-                } else listOf(entry.type)
-                types.map { entry.copy(type = it) }
-            }
+            types.map { record.copy(type = it) }
         }.toList().flatten()
 
     /**
@@ -1702,3 +1789,6 @@ private fun PreparedPresentationReview.toMobileReview() =
                 JsonArray(location.sourcePath).toString(),
                 JsonArray(location.receivedPath).toString(), location.sharedBy, location.alwaysCarried, location.isBinary) })
     })
+
+/** Reuse a decoded scalar for the wallet lifetime only on platforms where that reduces memory pressure. */
+internal expect fun walletDisclosureReader(): SdJwtDisclosureReader?
