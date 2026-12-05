@@ -2,24 +2,25 @@ package id.walt.openid4vci.dpop
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.Instant
 
-internal class DPoPReplayCacheFullException : IllegalStateException("DPoP proof replay cache is full")
+internal class DPoPReplayCacheFullException : DPoPReplayStoreUnavailableException("DPoP proof replay cache is full")
 
-/** Records proof identifiers for one verifier instance for as long as each proof can be accepted. */
-internal class DPoPProofReplayCache(private val capacity: Int) {
+/** Bounded replay storage for a single process. Live claims are never evicted to make room. */
+class DPoPProofReplayCache(private val capacity: Int = 100_000) : DPoPProofReplayRepository {
     private val mutex = Mutex()
-    private val expiresAtByProof = mutableMapOf<Pair<String, String>, Long>()
+    private val expiresAtByProof = mutableMapOf<String, Instant>()
     private var lastPrunedSecond = Long.MIN_VALUE
 
-    suspend fun record(thumbprint: String, jti: String, now: Long, expiresAt: Long) = mutex.withLock {
+    override suspend fun recordIfUnused(proofId: String, now: Instant, expiresAt: Instant): Boolean = mutex.withLock {
         // Proof validity uses whole seconds. A sweep per second suffices even during a burst.
-        if (now > lastPrunedSecond) {
-            expiresAtByProof.entries.removeAll { it.value < now }
-            lastPrunedSecond = now
+        if (now.epochSeconds > lastPrunedSecond) {
+            expiresAtByProof.entries.removeAll { it.value <= now }
+            lastPrunedSecond = now.epochSeconds
         }
-        val proof = thumbprint to jti
-        require(proof !in expiresAtByProof) { "DPoP token proof has already been used" }
+        if (proofId in expiresAtByProof) return@withLock false
         if (expiresAtByProof.size >= capacity) throw DPoPReplayCacheFullException()
-        expiresAtByProof[proof] = expiresAt
+        expiresAtByProof[proofId] = expiresAt
+        true
     }
 }

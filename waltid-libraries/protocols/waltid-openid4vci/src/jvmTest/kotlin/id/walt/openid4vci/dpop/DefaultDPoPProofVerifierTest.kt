@@ -14,6 +14,9 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class DefaultDPoPProofVerifierTest {
@@ -72,6 +75,32 @@ class DefaultDPoPProofVerifierTest {
                 ),
             )
         }
+    }
+
+    @Test
+    fun `only a valid bound proof consumes the jti through its last valid second`() = runTest {
+        var time = NOW
+        val store = DPoPProofReplayCache()
+        fun replica() = DefaultDPoPProofVerifier(store, now = { time })
+        val key = JWKKey.generate(KeyType.secp256r1)
+        val thumbprint = key.getPublicKey().getThumbprint()
+        suspend fun request(iat: Instant = NOW) = DPoPProofVerificationRequest(
+            createProof(key, CREDENTIAL_ENDPOINT_URI, ACCESS_TOKEN, issuedAt = iat),
+            "POST", CREDENTIAL_ENDPOINT_URI, ACCESS_TOKEN, thumbprint,
+        )
+        val original = request()
+        assertFailsWith<DPoPKeyBindingException> { replica().verify(original.copy(expectedJwkThumbprint = "another-key")) }
+        assertFailsWith<IllegalArgumentException> { replica().verify(original.copy(accessToken = "another-token")) }
+        assertEquals(thumbprint, replica().verify(original).jwkThumbprint)
+        val signedAgain = request(NOW + 1.seconds)
+        assertNotEquals(original.proofJwt, signedAgain.proofJwt)
+        time = NOW + 76.seconds - 1.nanoseconds
+        assertEquals("DPoP proof has already been used",
+            assertFailsWith<IllegalArgumentException> { replica().verify(signedAgain) }.message)
+        time = NOW + 76.seconds
+        assertEquals("DPoP proof is outside the accepted age window",
+            assertFailsWith<IllegalArgumentException> { replica().verify(original) }.message)
+        assertEquals(thumbprint, replica().verify(request(time)).jwkThumbprint)
     }
 
     @Test
@@ -150,17 +179,32 @@ class DefaultDPoPProofVerifierTest {
         }
     }
 
+    @Test
+    fun `a proof expiring during storage cannot be accepted`() = runTest {
+        var time = NOW
+        val verifier = DefaultDPoPProofVerifier(DPoPProofReplayRepository { _, _, expiresAt ->
+            time = expiresAt
+            true
+        }, now = { time })
+        val key = JWKKey.generate(KeyType.secp256r1)
+        val proof = createProof(key, CREDENTIAL_ENDPOINT_URI, ACCESS_TOKEN)
+        assertFailsWith<IllegalArgumentException> {
+            verifier.verify(DPoPProofVerificationRequest(proof, "POST", CREDENTIAL_ENDPOINT_URI, ACCESS_TOKEN))
+        }
+    }
+
     private suspend fun createProof(
         key: JWKKey,
         targetUri: String,
         accessToken: String? = null,
         method: JsonPrimitive = JsonPrimitive("POST"),
+        issuedAt: Instant = NOW,
     ): String = key.signJws(
         buildJsonObject {
             put(JwtPayloadClaims.JWT_ID, "proof-id")
             put(DPoPConstants.HTTP_METHOD_CLAIM, method)
             put(DPoPConstants.HTTP_URI_CLAIM, targetUri)
-            put(JwtPayloadClaims.ISSUED_AT, NOW.epochSeconds)
+            put(JwtPayloadClaims.ISSUED_AT, issuedAt.epochSeconds)
             accessToken?.let {
                 put(DPoPConstants.ACCESS_TOKEN_HASH_CLAIM, ShaUtils.calculateSha256Base64Url(it))
             }

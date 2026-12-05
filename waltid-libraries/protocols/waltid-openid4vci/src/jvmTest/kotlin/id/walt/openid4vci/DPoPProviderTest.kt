@@ -8,6 +8,7 @@ import id.walt.openid4vci.core.PushedAuthorizationConfig
 import id.walt.openid4vci.core.TOKEN_TYPE_DPOP
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.dpop.DPoPProofVerifier
+import id.walt.openid4vci.dpop.DPoPProofReplayRepository
 import id.walt.openid4vci.dpop.DPoPReplayCacheFullException
 import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.dpop.DPoPConstants
@@ -303,6 +304,44 @@ class DPoPProviderTest {
         assertEquals(503, tokenError.status)
         assertEquals(JsonPrimitive(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE), tokenError.payload["error"])
         assertEquals(200, provider.exchange(form).status)
+    }
+
+    @Test
+    fun `protected resources return 503 when recording a valid proof fails`() = runTest {
+        val key = JWKKey.generate(KeyType.secp256r1)
+        val thumbprint = key.getPublicKey().getThumbprint()
+        val unavailable = DPoPProofReplayRepository { _, _, _ -> error("internal backend detail") }
+        val provider = buildOAuth2Provider(createTestConfig(
+            accessTokenVerifier = object : AccessTokenVerifier {
+                override suspend fun verify(token: String, expectedIssuer: String?, expectedAudience: String?) =
+                    buildJsonObject { put(JwtPayloadClaims.CONFIRMATION, buildJsonObject {
+                        put(JwtConfirmationClaims.JWK_THUMBPRINT, thumbprint)
+                    }) }
+            },
+            dpopProofVerifier = DefaultDPoPProofVerifier(unavailable, now = { NOW }),
+        ))
+        suspend fun context(endpoint: String) = ProtectedResourceAccessTokenContext(
+            authorization = AccessTokenAuthorization(AccessTokenAuthorizationScheme.DPOP, ACCESS_TOKEN),
+            expectedIssuer = ISSUER,
+            dpopProofHeaderValues = listOf(createProof(key, endpoint, ACCESS_TOKEN)),
+            targetUri = endpoint,
+        )
+        val credential = assertIs<CredentialRequestResult.OAuthFailure>(provider.createCredentialRequest(
+            emptyMap(), accessTokenContext = context(CREDENTIAL_ENDPOINT_URI),
+        )).error
+        val deferred = assertIs<id.walt.openid4vci.deferred.DeferredCredentialRequestResult.OAuthFailure>(
+            provider.createDeferredCredentialRequest(emptyMap(), context("$ISSUER/deferred_credential")),
+        ).error
+        val notification = assertIs<NotificationRequestResult.OAuthFailure>(
+            provider.createNotificationRequest(emptyMap(), context("$ISSUER/notification")),
+        ).error
+        for (error in listOf(credential, deferred, notification)) {
+            assertEquals(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE, error.error)
+            assertEquals("DPoP proof replay store is unavailable", error.description)
+        }
+        assertEquals(503, provider.writeCredentialError(credential).status)
+        assertEquals(503, provider.writeDeferredCredentialError(deferred).status)
+        assertEquals(503, provider.writeNotificationError(notification, AccessTokenAuthorizationScheme.DPOP).status)
     }
 
     private val authorizationForm = mapOf(
