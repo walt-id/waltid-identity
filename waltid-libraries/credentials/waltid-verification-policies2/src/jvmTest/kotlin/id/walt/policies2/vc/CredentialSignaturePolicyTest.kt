@@ -41,6 +41,7 @@ import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.*
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -98,11 +99,28 @@ class CredentialSignaturePolicyTest {
     }
 
     @Test
-    fun didIssuerKeyTakesPrecedenceOverX5c() = runTest {
+    fun verifiesDidIssuerCredentialWhoseX5cLeafHoldsTheDidKey() = runTest {
         val (didKey, did) = generateDidJwkKey()
+
+        assertTrue(CredentialSignaturePolicy().verify(createDidIssuerCredentialWithX5c(did, signer = didKey, x5cKey = didKey)).isSuccess)
+    }
+
+    @Test
+    fun rejectsDidIssuerCredentialCarryingAnotherSignersX5c() = runTest {
+        val (didKey, did) = generateDidJwkKey()
+        val certifiedKey = generateSigningKey()
+
+        // A self-signed credential must not present someone else's (e.g. a trusted issuer's) chain.
+        val result = CredentialSignaturePolicy().verify(createDidIssuerCredentialWithX5c(did, signer = didKey, x5cKey = certifiedKey))
+
+        assertContains(result.exceptionOrNull()?.message.orEmpty(), "x5c leaf certificate does not hold the key")
+    }
+
+    @Test
+    fun didIssuerKeyTakesPrecedenceOverX5c() = runTest {
+        val (_, did) = generateDidJwkKey()
         val attackerKey = generateSigningKey()
 
-        assertTrue(CredentialSignaturePolicy().verify(createDidIssuerCredentialWithX5c(did, signer = didKey, x5cKey = attackerKey)).isSuccess)
         assertTrue(CredentialSignaturePolicy().verify(createDidIssuerCredentialWithX5c(did, signer = attackerKey, x5cKey = attackerKey)).isFailure)
     }
 
