@@ -13,6 +13,7 @@ import kotlin.time.Instant
 
 class ClientAttestationConfig(
     private val attestationVerifier: ClientAttestationVerifier,
+    private val proofReplayStore: ClientAttestationProofReplayStore,
     private val acceptedAttestationSigningAlgorithms: Set<String> =
         ClientAttestationSigningAlgorithms.SUPPORTED_JWS_ALGORITHMS,
     private val acceptedPopSigningAlgorithms: Set<String> =
@@ -28,6 +29,7 @@ class ClientAttestationConfig(
             header: JsonObject,
             payload: JsonObject,
         ) -> List<Key>,
+        proofReplayStore: ClientAttestationProofReplayStore,
         acceptedAttestationSigningAlgorithms: Set<String> =
             ClientAttestationSigningAlgorithms.SUPPORTED_JWS_ALGORITHMS,
         acceptedPopSigningAlgorithms: Set<String> =
@@ -37,6 +39,7 @@ class ClientAttestationConfig(
         popMaxAgeSeconds: Long = 300,
     ) : this(
         attestationVerifier = KeyBasedClientAttestationVerifier(trustedAttesterKeys),
+        proofReplayStore = proofReplayStore,
         acceptedAttestationSigningAlgorithms = acceptedAttestationSigningAlgorithms,
         acceptedPopSigningAlgorithms = acceptedPopSigningAlgorithms,
         clock = clock,
@@ -49,6 +52,7 @@ class ClientAttestationConfig(
     ): AttestationBasedClientAuthenticationMethod =
         AttestationBasedClientAuthenticationMethod(
             attestationVerifier = attestationVerifier,
+            proofReplayStore = proofReplayStore,
             acceptedAttestationSigningAlgorithms = acceptedAttestationSigningAlgorithms,
             acceptedPopSigningAlgorithms = acceptedPopSigningAlgorithms,
             clock = clock,

@@ -77,6 +77,7 @@ class AttestationBasedClientAuthenticationAlgorithmsJvmTest {
         }
         val method = AttestationBasedClientAuthenticationMethod(
             trustedAttesterKeys = { _, _ -> listOf(attesterKey.getPublicKey()) },
+            proofReplayStore = InMemoryClientAttestationProofReplayStore(),
             acceptedAttestationSigningAlgorithms = acceptedAlgorithms,
             acceptedPopSigningAlgorithms = acceptedAlgorithms,
         )

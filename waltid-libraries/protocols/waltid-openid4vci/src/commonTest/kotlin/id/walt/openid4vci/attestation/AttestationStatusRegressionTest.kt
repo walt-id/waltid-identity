@@ -181,7 +181,9 @@ class AttestationStatusRegressionTest {
         }.toString().encodeToByteArray(), holder, JwsAlgorithm.ES256, buildJsonObject { put("typ", "oauth-client-attestation-pop+jwt") })
         var fetches = 0
         val configured = AttestationBasedClientAuthenticationMethod(
-            Crypto2KeyBasedClientAttestationVerifier { _, _ -> listOf(trustedKey) }, clock = { start },
+            Crypto2KeyBasedClientAttestationVerifier { _, _ -> listOf(trustedKey) },
+            proofReplayStore = InMemoryClientAttestationProofReplayStore { start },
+            clock = { start },
             statusPolicy = AttestationStatusPolicy(requiredStatus),
             statusResolver = AttestationStatusResolver { fetches++; statusJwt ?: error("Signer context is unavailable; no fetch should be attempted") },
             challengeService = challengeService,

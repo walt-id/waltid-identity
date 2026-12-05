@@ -34,6 +34,7 @@ import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.clientauth.ClientAuthenticationMethodConfig
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders
+import id.walt.openid4vci.clientauth.attestation.InMemoryClientAttestationProofReplayStore
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeConfig
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeService
 import id.walt.openid4vci.clientauth.attestation.challenge.JwtAttestationChallengeService
@@ -562,6 +563,7 @@ class Issuer2AttestationChallengeTest {
         val module = OpenId4VciModule.create(
             config, codes, preAuthorizedCodes, InMemoryPARRepository(), InMemoryRefreshTokenRepository(),
             metadataResolver = typeMetadata,
+            proofReplayStore = InMemoryClientAttestationProofReplayStore(),
         )
         val challenges get() = assertNotNull(module.attestationChallengeService)
 

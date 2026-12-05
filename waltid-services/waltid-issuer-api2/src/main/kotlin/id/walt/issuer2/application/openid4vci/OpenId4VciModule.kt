@@ -29,6 +29,7 @@ import id.walt.openid4vci.handlers.credential.SdJwtVcMetadataResolver
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeService
 import id.walt.openid4vci.clientauth.attestation.challenge.JwtAttestationChallengeService
 import id.walt.openid4vci.clientauth.ClientAuthenticationServiceConfig
+import id.walt.openid4vci.clientauth.attestation.ClientAttestationProofReplayStore
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerificationMethod
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.OAuth2ProviderConfig
@@ -86,7 +87,7 @@ data class OpenId4VciModule(
                 ),
             ),
         )
-        fun create(
+        internal fun create(
             config: Issuer2ServiceConfig,
             authorizationCodeRepository: AuthorizationCodeRepository,
             preAuthorizedCodeRepository: PreAuthorizedCodeRepository,
@@ -94,26 +95,8 @@ data class OpenId4VciModule(
             refreshTokenRepository: RefreshTokenRepository,
             metadataResolver: SdJwtVcMetadataResolver,
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver? = null,
-        ): OpenId4VciModule = create(
-            config = config,
-            authorizationCodeRepository = authorizationCodeRepository,
-            preAuthorizedCodeRepository = preAuthorizedCodeRepository,
-            parRepository = parRepository,
-            refreshTokenRepository = refreshTokenRepository,
-            keyAttestationKeyResolver = keyAttestationKeyResolver,
-            credentialProofVerifier = DefaultCredentialProofVerifier(),
-            metadataResolver = metadataResolver,
-        )
-
-        internal fun create(
-            config: Issuer2ServiceConfig,
-            authorizationCodeRepository: AuthorizationCodeRepository,
-            preAuthorizedCodeRepository: PreAuthorizedCodeRepository,
-            parRepository: PARRepository,
-            refreshTokenRepository: RefreshTokenRepository,
-            keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver?,
-            credentialProofVerifier: CredentialProofVerifier,
-            metadataResolver: SdJwtVcMetadataResolver,
+            credentialProofVerifier: CredentialProofVerifier = DefaultCredentialProofVerifier(),
+            proofReplayStore: ClientAttestationProofReplayStore? = null,
         ): OpenId4VciModule {
             val crypto2TokenKey = resolveCrypto2TokenKey(config)
             val signingKeyResolver = JwtSigningKeyResolver {
@@ -204,7 +187,7 @@ data class OpenId4VciModule(
                         enforcePushedAuthorizationRequests = { config.enforcePushedAuthorizationRequests },
                     ),
                     clientAuthenticationServiceConfig = createClientAuthenticationServiceConfig(
-                        config, attestationChallengeService, attestationTrustEvaluator,
+                        config, attestationChallengeService, attestationTrustEvaluator, proofReplayStore,
                     ),
                     credentialRequestDecryptor = config.credentialEncryptionKey
                         ?.let(CredentialEncryptionKeyConfig::requestDecryptor),
@@ -247,6 +230,7 @@ data class OpenId4VciModule(
             config: Issuer2ServiceConfig,
             challengeService: AttestationChallengeService?,
             trustEvaluator: TrustDecisionEvaluator?,
+            proofReplayStore: ClientAttestationProofReplayStore?,
         ): ClientAuthenticationServiceConfig {
             val clientAuthenticationConfig = config.clientAuthenticationConfig
                 ?: return ClientAuthenticationServiceConfig()
@@ -255,6 +239,7 @@ data class OpenId4VciModule(
                     challengeService = challengeService,
                     statusResolver = statusResolver,
                     trustEvaluator = trustEvaluator,
+                    proofReplayStore = proofReplayStore,
                 )
             }
         }

@@ -134,7 +134,9 @@ class ProviderCredentialAuthenticationTest {
                 "refresh_token" to listOf(assertNotNull(initial.response.refreshToken))) +
                 if (anonymous) emptyMap() else mapOf("client_id" to listOf(CLIENT))
             val refreshRequest = assertIs<AccessTokenRequestResult.Success>(tokenProvider.createAccessTokenRequest(refreshParameters))
-            val freshClient = originalClient?.copy(attestation = evidence())
+            val freshClient = originalClient?.copy(
+                attestation = wia.copy(lifetime = wia.lifetime.copy(expiresAt = Clock.System.now().epochSeconds + 600)),
+            )
             assertIs<AccessTokenResponseResult.Success>(tokenProvider.createAccessTokenResponse(
                 refreshRequest.request.withIssuer(ISSUER).withAuthenticatedClient(freshClient),
             ))

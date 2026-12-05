@@ -11,6 +11,7 @@ import id.walt.openid4vci.ResponseType
 import id.walt.openid4vci.clientauth.ClientAuthenticationConfig
 import id.walt.openid4vci.clientauth.ClientAuthenticationMethodConfig
 import id.walt.openid4vci.core.OAuth2Provider
+import id.walt.openid4vci.clientauth.attestation.InMemoryClientAttestationProofReplayStore
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerificationMethod
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifierConfig
 import id.walt.openid4vci.errors.OAuthErrorCodes
@@ -192,6 +193,7 @@ class Issuer2PAREndpointTest {
             parRepository = InMemoryPARRepository(),
             refreshTokenRepository = InMemoryRefreshTokenRepository(),
             metadataResolver = typeMetadata,
+            proofReplayStore = clientAttestation?.let { InMemoryClientAttestationProofReplayStore() },
         ).oauth2Provider
     }
 

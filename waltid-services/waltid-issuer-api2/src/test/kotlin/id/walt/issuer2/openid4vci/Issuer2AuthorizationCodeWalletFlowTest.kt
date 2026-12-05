@@ -148,8 +148,7 @@ class Issuer2AuthorizationCodeWalletFlowTest {
                     refreshToken = refreshToken,
                 )
                 assertBearerAccessToken(refreshedTokenResponse)
-                val rotatedRefreshToken = assertRefreshToken(refreshedTokenResponse)
-                assertNotEquals(refreshToken, rotatedRefreshToken)
+                assertEquals(refreshToken, assertRefreshToken(refreshedTokenResponse))
                 val credentialIdentifier = assertNotNull(
                     refreshedTokenResponse.authorization_details,
                 ).single().credentialIdentifiers?.single()

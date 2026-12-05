@@ -155,7 +155,9 @@ class DeferredAttestationStatusTest {
         }.toString().encodeToByteArray(), holder, JwsAlgorithm.ES256, buildJsonObject { put("typ", "oauth-client-attestation-pop+jwt") })
         var status = token(signer, listOf(1, 0, 0, 0))
         val method = AttestationBasedClientAuthenticationMethod(
-            Crypto2KeyBasedClientAttestationVerifier { _, _ -> listOf(signer) }, clock = { time },
+            Crypto2KeyBasedClientAttestationVerifier { _, _ -> listOf(signer) },
+            proofReplayStore = InMemoryClientAttestationProofReplayStore { time },
+            clock = { time },
             statusResolver = AttestationStatusResolver { status },
         )
         suspend fun authenticate() = method.authenticate(ClientAuthenticationEndpoint.TOKEN, emptyMap(), mapOf(
