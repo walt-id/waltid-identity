@@ -138,7 +138,7 @@ let wallet = try await Wallet(
     configuration: WalletConfiguration(walletID: "consumer-wallet")
 )
 
-guard case .active(let identity) = try await wallet.signingIdentity.initialize() else {
+guard case .active = try await wallet.signingIdentity.initialize() else {
     // Show pending setup or an unavailable identity before continuing.
     return
 }
@@ -157,10 +157,14 @@ let outcome = try await wallet.continuePreAuthorizedIssuance(
 )
 let credentials = try await wallet.credentials()
 let presentation = try await wallet.present(
-    request: authorizationRequestURL,
-    did: identity.did
+    request: authorizationRequestURL
 )
 ```
+
+Initialization creates a P-256 key. Set `enableHolderDid` before first use to add a `did:jwk`.
+For additional keys, pass `didMethod` to `createIssuanceHolderKeys`. Use a fresh wallet ID if
+your development database required a DID. See [Getting started](Sources/WalletSDK/Documentation.docc/GettingStarted.md)
+for selection and retry behavior.
 
 `session.offer` provides typed issuer, credential, and transaction-code metadata
 for the app's review UI. `WalletConfiguration` uses
@@ -571,7 +575,7 @@ Licensed under the [Apache License, Version 2.0](https://github.com/walt-id/walt
 
 `wallet.signingIdentity` owns creation, backup and same-key restoration.
 Use `initialize()` for the default identity without recovery, or request complete SDK-issued
-options for explicit protection and recovery choices. The unreleased `bootstrap` API is removed. This version requires a fresh database; no compatibility migration is provided.
+options for explicit protection and recovery choices.
 
 The base `WalletSDK` product has no backup provider. Choose the
 [recovery product for your app](#choosing-swift-package-products) and register

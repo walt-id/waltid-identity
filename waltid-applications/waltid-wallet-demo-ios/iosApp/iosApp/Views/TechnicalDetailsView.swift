@@ -7,8 +7,12 @@ struct TechnicalDetailsView: View {
 
     var body: some View {
         List {
-            Section { SettingsCopyContent(title: "Wallet DID", value: viewModel.did, copyLabel: "Copy wallet DID", copyAnnouncement: String(localized: "Wallet DID copied"),
-                                          valueID: WalletAccessibilityID.settingsDid, copyID: WalletAccessibilityID.settingsDidCopy) }
+            if let did = viewModel.did {
+                Section {
+                    SettingsCopyContent(title: "Wallet DID", value: did, copyLabel: "Copy wallet DID", copyAnnouncement: String(localized: "Wallet DID copied"),
+                                        valueID: WalletAccessibilityID.settingsDid, copyID: WalletAccessibilityID.settingsDidCopy)
+                }
+            }
             Section { SettingsCopyContent(title: "Key ID", value: viewModel.keyID, copyLabel: "Copy key ID", copyAnnouncement: String(localized: "Key ID copied"),
                                           valueID: WalletAccessibilityID.settingsKeyId, copyID: WalletAccessibilityID.settingsKeyIdCopy) }
             Section { SettingsCopyContent(title: "Public key (JWK)", value: viewModel.publicJWK, copyLabel: "Copy public key as JWK", copyAnnouncement: String(localized: "Public key copied"),

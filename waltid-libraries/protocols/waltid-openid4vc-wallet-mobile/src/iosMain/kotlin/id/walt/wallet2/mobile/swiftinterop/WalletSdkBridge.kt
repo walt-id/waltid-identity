@@ -203,7 +203,7 @@ public class WalletSdkBridge private constructor(
     public suspend fun createIssuanceHolderKeys(
         count: Int,
         keyType: MobileWalletKeyType? = null,
-        didMethod: String = "key",
+        didMethod: String? = null,
         keyUseAuthorizationPolicy: WalletBridgeKeyUseAuthorizationPolicy? = null,
     ): WalletBridgeResult<List<MobileWalletHolderBinding>> = walletBridgeCall {
         operations.createIssuanceHolderKeys(count, keyType, didMethod, keyUseAuthorizationPolicy?.toCorePolicy())
@@ -221,6 +221,10 @@ public class WalletSdkBridge private constructor(
         request: MobileWalletIssuanceRequest,
     ): WalletBridgeResult<WalletIssuanceBatchSession> =
         walletBridgeCall { operations.startIssuance(request) }
+
+    /** Whether this session retained its holders for another browser setup attempt. */
+    public suspend fun canResumeAuthorizationSetup(sessionId: String): WalletBridgeResult<Boolean> =
+        walletBridgeCall { operations.canResumeAuthorizationSetup(sessionId) }
 
     /** Starts the authorization-code browser request for an accepted issuance session. */
     public suspend fun beginAuthorizationIssuance(
@@ -495,11 +499,12 @@ internal interface WalletSdkBridgeOperations {
     ): KeyUseAuthorizationSupport
 
     suspend fun createIssuanceHolderKeys(
-        count: Int, keyType: MobileWalletKeyType?, didMethod: String, policy: KeyUseAuthorizationPolicy?,
+        count: Int, keyType: MobileWalletKeyType?, didMethod: String?, policy: KeyUseAuthorizationPolicy?,
     ): List<MobileWalletHolderBinding>
 
     suspend fun startIssuance(request: MobileWalletIssuanceRequest): WalletIssuanceBatchSession
 
+    suspend fun canResumeAuthorizationSetup(sessionId: String): Boolean
     suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<MobileWalletCredentialSelection>?): WalletIssuanceAuthorization
 
     suspend fun continuePreAuthorizedIssuance(
@@ -637,11 +642,14 @@ internal class MobileWalletSdkBridgeOperations(
     ): KeyUseAuthorizationSupport = wallet.keyUseAuthorizationPreflight(keyType, policy)
 
     override suspend fun createIssuanceHolderKeys(
-        count: Int, keyType: MobileWalletKeyType?, didMethod: String, policy: KeyUseAuthorizationPolicy?,
+        count: Int, keyType: MobileWalletKeyType?, didMethod: String?, policy: KeyUseAuthorizationPolicy?,
     ): List<MobileWalletHolderBinding> = wallet.createIssuanceHolderKeys(count, keyType, didMethod, policy)
 
     override suspend fun startIssuance(request: MobileWalletIssuanceRequest): WalletIssuanceBatchSession =
         wallet.startIssuance(request)
+
+    override suspend fun canResumeAuthorizationSetup(sessionId: String): Boolean =
+        wallet.canResumeAuthorizationSetup(sessionId)
 
     override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<MobileWalletCredentialSelection>?): WalletIssuanceAuthorization =
         wallet.beginAuthorizationIssuance(sessionId, credentials)

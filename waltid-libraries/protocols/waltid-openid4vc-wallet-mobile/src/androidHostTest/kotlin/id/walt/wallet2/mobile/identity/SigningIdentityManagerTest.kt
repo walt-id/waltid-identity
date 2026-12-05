@@ -189,11 +189,24 @@ class SigningIdentityManagerTest {
             val options = assertIs<SigningIdentityCreationOptions.Available>(fixture.wallet.signingIdentity.creationOptions())
             assertEquals(SigningIdentityKeyStorage.EncryptedDatabase, options.recommended.storage)
             val created = assertIs<SigningIdentityOperationResult.Active>(fixture.wallet.signingIdentity.create(options.recommended)).identity
-            assertTrue(created.did.startsWith("did:jwk:"))
+            assertNull(created.did)
             assertFalse(created.publicJwk.contains("\"d\""))
             assertEquals(created.keyId, fixture.queries.selectActiveIdentity("default").executeAsOne().key_id)
             assertEquals(created, assertIs<SigningIdentityState.Active>(fixture.reopen().signingIdentity.state()).identity)
             assertIs<SigningIdentityOperationResult.Failed>(fixture.wallet.signingIdentity.create(options.recommended))
+        }
+    }
+
+    @Test fun `reopen rejects a changed active association or a DID belonging to another key`() = runTest {
+        Fixture().use { fixture ->
+            val identity = assertIs<SigningIdentityOperationResult.Active>(fixture.wallet.signingIdentity.initialize()).identity
+            val other = LegacyRecoveryDerivation.derive(ByteArray(32), "other").toPublicJwk(identitySpec)
+            val did = "did:jwk:" + recoveryBase64.encode(other.data.toByteArray())
+            fixture.queries.setActiveIdentity("default", identity.id, identity.keyId, did)
+            assertIs<SigningIdentityState.Unavailable>(fixture.reopen().signingIdentity.state())
+            val journal = SigningIdentityJournal("default", fixture.queries)
+            journal.write(requireNotNull(journal.read()).copy(identity = identity.copy(did = did)))
+            assertIs<SigningIdentityState.Unavailable>(fixture.reopen().signingIdentity.state())
         }
     }
 
@@ -214,15 +227,21 @@ class SigningIdentityManagerTest {
         }
     }
 
-    @Test fun `recovery preserves exact DID public key and key ID in a fresh database`() = runTest {
+    @Test fun `key-only recovery preserves the key without adding a DID even when creation opts in`() = runTest {
         Fixture().use { original ->
             val option = assertIs<SigningIdentityCreationOptions.Available>(original.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
             val expected = assertIs<SigningIdentityOperationResult.Active>(original.wallet.signingIdentity.create(option)).identity
-            Fixture(provider = original.provider).use { destination ->
+            val config = SigningIdentityConfiguration(recoveryProviders = listOf(original.provider),
+                authorization = SigningIdentityAuthorization.Explicit(KeyUseAuthorizationPolicy.None), enableHolderDid = true)
+            Fixture(config, original.provider).use { destination ->
                 val candidate = destination.wallet.signingIdentity.discoverRecovery().candidates.single()
                 val restore = destination.wallet.signingIdentity.restorationOptions(candidate).single()
                 val restored = assertIs<SigningIdentityOperationResult.Active>(destination.wallet.signingIdentity.restore(restore)).identity
-                assertEquals(expected.did, restored.did)
+                assertNull(restore.did)
+                assertEquals(expected.keyId, restore.keyId)
+                assertNull(restored.did)
+                assertTrue(destination.queries.selectAllDids().executeAsList().isEmpty())
+                assertEquals(restored, assertIs<SigningIdentityOperationResult.Active>(destination.reopen().signingIdentity.initialize()).identity)
                 assertEquals(expected.publicJwk, restored.publicJwk)
                 assertEquals(expected.keyId, restored.keyId)
                 assertEquals(expected.id, restored.id)
@@ -350,7 +369,9 @@ class SigningIdentityManagerTest {
                 assertIs<SigningIdentityCreationOptions.Available>(source.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended)).identity
             val original = recordJson.decodeFromString<RecoveryRecord>(source.provider.records.getValue(identity.id).decodeToString())
             assertIs<RecoverySecret.Exported>(original.secret)
+            val other = LegacyRecoveryDerivation.derive(ByteArray(32), "other").toPublicJwk(identitySpec)
             val invalid = listOf(
+                original.copy(did = "did:jwk:" + recoveryBase64.encode(other.data.toByteArray())),
                 original.copy(identityId = "different-record"),
                 original.copy(publicJwk = original.publicJwk.dropLast(1) + ",\"d\":\"secret\"}"),
                 original.copy(secret = RecoverySecret.Derived(recoveryBase64.encode(ByteArray(32)), "different-domain")),

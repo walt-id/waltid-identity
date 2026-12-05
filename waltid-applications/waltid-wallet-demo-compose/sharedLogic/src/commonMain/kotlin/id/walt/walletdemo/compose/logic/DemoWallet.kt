@@ -26,19 +26,9 @@ interface DemoWallet {
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
         reviewedStatus: Map<String, String>,
-        did: String? = null,
         paymentConsentRevision: String? = null,
         statusReviewEpoch: Long? = null,
-    ): WalletDemoOperationResult {
-        val snapshot = credentialStatusSnapshot()
-        if (statusReviewEpoch != null && statusReviewEpoch != snapshot.reviewEpoch) throw WalletDemoStatusReviewChanged()
-        val latest = snapshot.credentials
-        if (selectedCredentialOptions.any {
-                val revision = reviewedStatus[it.credentialId]
-                revision.isNullOrBlank() || latest[it.credentialId]?.advisoryRevision != revision
-            }) throw WalletDemoStatusReviewChanged()
-        return submitPresentation(previewHandle, selectedCredentialOptions, selectedDisclosureOptions, did, paymentConsentRevision)
-    }
+    ): WalletDemoOperationResult
 
     /** Returns null only when this wallet does not support identity management. */
     suspend fun identityDetails(): WalletDemoIdentityDetails? = null
@@ -57,15 +47,17 @@ interface DemoWallet {
     suspend fun approveSigning(sessionId: String): WalletDemoIssuanceOutcome = error("Signing approval unavailable")
     suspend fun declineSigning(sessionId: String): WalletDemoIssuanceOutcome = error("Signing decline unavailable")
     suspend fun listDeferredIssuance(): List<WalletDemoDeferredCredential>
-    suspend fun startIssuance(offerUrl: String, redirectUri: String, did: String?): WalletDemoIssuanceSession
+    suspend fun startIssuance(offerUrl: String, redirectUri: String): WalletDemoIssuanceSession
+    /** Return null to restart. Wallet API v2 can repeat the selection on the same session. */
+    suspend fun holdersAfterSetupFailure(sessionId: String, failure: Throwable): HolderSelection? = HolderSelection.Editable
     suspend fun beginAuthorizationIssuance(
         sessionId: String,
-        credentials: List<WalletDemoCredentialSelection>,
+        credentials: List<WalletDemoCredentialSelection>?,
     ): WalletDemoIssuanceAuthorization
     suspend fun continuePreAuthorizedIssuance(
         sessionId: String,
         transactionCode: String?,
-        credentials: List<WalletDemoCredentialSelection>,
+        credentials: List<WalletDemoCredentialSelection>?,
     ): WalletDemoIssuanceOutcome
     suspend fun continueAuthorizationIssuance(
         sessionId: String,
@@ -91,22 +83,13 @@ interface DemoWallet {
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-        did: String?,
     ): WalletDemoPreparedClaimReview = error("Selection-aware claim review is unavailable on this wallet")
     /** Only requested for a preview identified as an SD-JWT TS-12 payment by the mobile adapter. */
     suspend fun preparePaymentConsent(
         previewHandle: WalletDemoPresentationPreviewHandle,
         selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
         selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-        did: String?,
     ): WalletDemoPaymentConsent? = error("Payment consent is unavailable on this wallet")
-    suspend fun submitPresentation(
-        previewHandle: WalletDemoPresentationPreviewHandle,
-        selectedCredentialOptions: List<WalletDemoPresentationCredentialSelection>,
-        selectedDisclosureOptions: List<WalletDemoPresentationDisclosureSelection>,
-        did: String? = null,
-        paymentConsentRevision: String? = null,
-    ): WalletDemoOperationResult
     suspend fun rejectPresentation(previewHandle: WalletDemoPresentationPreviewHandle): WalletDemoOperationResult
     suspend fun discardPresentationPreview(previewHandle: WalletDemoPresentationPreviewHandle)
     suspend fun deleteCredential(credentialId: String): Boolean

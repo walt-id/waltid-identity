@@ -148,6 +148,13 @@ class WalletSdkBridgeTest {
     }
 
     @Test
+    fun reportsWhetherBrowserSetupCanReuseTheSession() = runTest {
+        val bridge = WalletSdkBridge.forOperations(FakeWalletSdkBridgeOperations())
+        val result = bridge.canResumeAuthorizationSetup("retained")
+        assertEquals(true, assertIs<WalletBridgeResult.Success<Boolean>>(result).value)
+    }
+
+    @Test
     fun bridgeDeletesWalletAsSuccessResult() = runTest {
         val operations = FakeWalletSdkBridgeOperations()
         val bridge = WalletSdkBridge.forOperations(operations)
@@ -747,11 +754,13 @@ class WalletSdkBridgeTest {
         ): KeyUseAuthorizationSupport = error("Not used by this test fake")
 
         override suspend fun createIssuanceHolderKeys(
-            count: Int, keyType: MobileWalletKeyType?, didMethod: String, policy: KeyUseAuthorizationPolicy?,
+            count: Int, keyType: MobileWalletKeyType?, didMethod: String?, policy: KeyUseAuthorizationPolicy?,
         ): List<MobileWalletHolderBinding> = List(count) { MobileWalletHolderBinding("holder-$it", "did:key:holder-$it") }
 
         override suspend fun startIssuance(request: MobileWalletIssuanceRequest) =
             error("Not used by this test fake")
+
+        override suspend fun canResumeAuthorizationSetup(sessionId: String) = sessionId == "retained"
 
         override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<MobileWalletCredentialSelection>?): WalletIssuanceAuthorization =
             error("Not used by this test fake")

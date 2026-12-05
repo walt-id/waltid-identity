@@ -6,7 +6,7 @@ sealed interface WalletSessionState {
     data class IdentitySetup(val setup: WalletDemoIdentitySetup) : WalletSessionState
 
     data class Ready(
-        val did: String,
+        val did: String?,
         val keyId: String,
         val publicJwk: String,
         val signingProtection: WalletDemoSigningProtection,

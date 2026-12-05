@@ -9,8 +9,10 @@ the local wallet.
 
 ### Review and Present to a Verifier
 
-Pass the verifier request URL and, when needed, the DID returned by
-``SigningIdentityManager/initialize()``.
+Pass the verifier request URL. SD-JWT VC and mdoc can use the credential’s holder key directly.
+For a DID-based presentation, use the same choice at review and submission. You can pass one
+matching DID explicitly. For credentials with different holder DIDs, enable automatic selection
+and omit the override. The wallet checks each registered subject DID against its bound key.
 
 ```swift
 let previewResult = try await wallet.previewPresentation(request: authorizationRequestURL)
@@ -34,8 +36,7 @@ case .ready(let preview):
     }
     result = try await wallet.submitPresentation(
         previewHandle: preview.previewHandle,
-        selectedCredentialOptions: preview.credentialOptions.map(\.selection),
-        did: identity.did
+        selectedCredentialOptions: preview.credentialOptions.map(\.selection)
     )
 case .invalid(let error):
     showRequestError(error)
@@ -80,8 +81,7 @@ format the stored credential view.
 let information = try await wallet.reviewPresentation(
     previewHandle: preview.previewHandle,
     selectedCredentialOptions: selectedCredentials,
-    selectedDisclosureOptions: selectedDisclosures,
-    did: identity.did
+    selectedDisclosureOptions: selectedDisclosures
 )
 // Display information.credentials; recompute whenever these choices change.
 // Prepare any payment consent sequentially on the same preview handle.
@@ -89,7 +89,6 @@ let result = try await wallet.submitPresentation(
     previewHandle: preview.previewHandle,
     selectedCredentialOptions: selectedCredentials,
     selectedDisclosureOptions: selectedDisclosures,
-    did: identity.did,
     paymentConsentRevision: paymentConsent?.revision
 )
 ```

@@ -31,7 +31,6 @@ import id.waltid.openid4vci.wallet.attestation.WalletAttestationChallengeRequest
 import id.waltid.openid4vci.wallet.attestation.WalletAttestationChallengeRequestException
 import id.waltid.openid4vci.wallet.authorization.AuthorizationRequestBuilder
 import id.waltid.openid4vci.wallet.authorization.PushedAuthorizationRequestExecutor
-import id.waltid.openid4vci.wallet.authorization.RetryablePushedAuthorizationRequestException
 import id.waltid.openid4vci.wallet.authorization.AuthorizationResponseParser
 import id.waltid.openid4vci.wallet.dpop.DPOP_HEADER
 import id.waltid.openid4vci.wallet.dpop.DPOP_NONCE_ATTEMPTS
@@ -81,6 +80,8 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+
+private typealias PrepareCredentials = suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?
 
 private val log = KotlinLogging.logger {}
 private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
@@ -481,6 +482,7 @@ class WalletIssuanceSessionService(
 
     private val httpClient = httpClient ?: WebDataFetcher(WebDataFetcherId.WALLET2_ISSUANCE_HANDLER).httpClient
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
+    private val optInHolderDids = wallet.holderDidPolicy is HolderDidPolicy.OptIn
     private val mutex = runtime.mutex
     private val sessions = runtime.sessions
     private val deferred = runtime.deferred
@@ -535,11 +537,12 @@ class WalletIssuanceSessionService(
         }
         val active = ActiveSession(
             public = publicSession,
-            request = request,
+            // Server sessions snapshot their default at start. Opt-in wallets decide at acceptance.
+            request = if (optInHolderDids || request.did != null) request
+                else request.copy(did = wallet.defaultDid()),
             resolved = resolved,
             keyMaterial = keyMaterial,
             keyId = selectedKeyId,
-            did = request.did ?: wallet.defaultDid(),
             authorization = null,
             attestationChallenge = resolved.discoveryHeaders[CLIENT_ATTESTATION_CHALLENGE],
             authorizationServerDpopNonce = resolved.discoveryHeaders[DPOP_NONCE_HEADER],
@@ -578,6 +581,22 @@ class WalletIssuanceSessionService(
         return active
     }
 
+    /** Whether browser setup can reuse this session's accepted holders without a new selection. */
+    suspend fun canResumeAuthorizationSetup(sessionId: String): Boolean {
+        val active = try {
+            loadActive(sessionId) ?: return false
+        } catch (error: IssuanceStageException) {
+            // A persisted processing marker may still belong to another wallet instance.
+            if (error.code == WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN) return false
+            throw error
+        }
+        return mutex.withLock {
+            sessions[sessionId] === active &&
+                active.public.offer.grant == WalletIssuanceGrant.AUTHORIZATION_CODE &&
+                active.state == SessionState.AWAITING_ACCEPTANCE && active.hasFixedHolders
+        }
+    }
+
     /**
      * Starts the authorization-code browser request for an accepted session.
      *
@@ -588,17 +607,18 @@ class WalletIssuanceSessionService(
 
     /** Starts authorization with the holder selections accepted by the caller. */
     suspend fun beginAuthorization(sessionId: String, credentials: List<WalletCredentialSelection>?): WalletIssuanceAuthorization =
-        beginAuthorization(sessionId, { _, _ -> credentials }, onCredentialsAccepted = {})
+        beginAuthorization(sessionId, if (credentials == null) null else { _, _ -> credentials }, onCredentialsAccepted = {})
 
     /**
-     * Prepares keys only after claiming the session. Previously accepted selections are supplied for retries.
+     * Prepares keys only after claiming the session. Opt-in wallets must omit preparation after acceptance.
+     * Other wallets receive the previous selections on retry.
      * Notifies a key-owning adapter after selection validation, before retaining keys or starting authorization.
      * Until [onCredentialsAccepted] is invoked, newly prepared keys have not entered this issuance session.
      * Once invoked, retain them even if persistence or remote work subsequently fails or is cancelled.
      */
     suspend fun beginAuthorization(
         sessionId: String,
-        prepareCredentials: suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?,
+        prepareCredentials: PrepareCredentials?,
         onCredentialsAccepted: () -> Unit,
     ): WalletIssuanceAuthorization {
         check(loadActive(sessionId)?.public?.offer?.grant == WalletIssuanceGrant.AUTHORIZATION_CODE) {
@@ -607,7 +627,7 @@ class WalletIssuanceSessionService(
         val active = beginTransition(sessionId, SessionState.AWAITING_ACCEPTANCE)
             ?: throw IllegalStateException("Issuance session is not awaiting acceptance")
         try {
-            acceptSelections(active, prepareCredentials(active.toBatchSession(), active.selections?.map { it.selection }))
+            acceptSelections(active, prepareCredentials)
             onCredentialsAccepted()
             persistActive(active)
             val authorization = buildAuthorization(active)
@@ -626,12 +646,14 @@ class WalletIssuanceSessionService(
             invalidateActiveSessionBestEffort(sessionId)
             throw error
         } catch (error: IllegalArgumentException) {
-            removeSession(sessionId)
+            if (active.hasFixedHolders && error is InvalidIssuanceHolder) {
+                rollbackAuthorizationStart(active)
+            } else {
+                removeSession(sessionId)
+            }
             throw error
         } catch (error: Exception) {
-            withContext(NonCancellable) {
-                rollbackAuthorizationStart(active)
-            }
+            rollbackAuthorizationStart(active)
             throw error
         }
     }
@@ -642,13 +664,13 @@ class WalletIssuanceSessionService(
 
     /** Continues pre-authorized issuance with the holder selections accepted by the caller. */
     suspend fun continuePreAuthorized(sessionId: String, transactionCode: String? = null, credentials: List<WalletCredentialSelection>?): WalletIssuanceOutcome =
-        continuePreAuthorized(sessionId, transactionCode, { _, _ -> credentials }, onCredentialsAccepted = {})
+        continuePreAuthorized(sessionId, transactionCode, if (credentials == null) null else { _, _ -> credentials }, onCredentialsAccepted = {})
 
     /** Transfers prepared-key ownership at the same acceptance boundary as [beginAuthorization]. */
     suspend fun continuePreAuthorized(
         sessionId: String,
         transactionCode: String?,
-        prepareCredentials: suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?,
+        prepareCredentials: PrepareCredentials?,
         onCredentialsAccepted: () -> Unit,
     ): WalletIssuanceOutcome {
         val active = try {
@@ -673,13 +695,14 @@ class WalletIssuanceSessionService(
         // Issuers now reject an unsolicited tx_code, so never forward one the offer did not ask for.
         val effectiveTransactionCode = transactionCode?.takeIf { requirement != null }
         try {
-            acceptSelections(active, prepareCredentials(active.toBatchSession(), active.selections?.map { it.selection }))
+            acceptSelections(active, prepareCredentials)
             onCredentialsAccepted()
         } catch (error: CancellationException) {
             withContext(NonCancellable) { restoreOffer(active) }
             throw error
-        } catch (_: IllegalArgumentException) {
-            return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT)
+        } catch (error: IllegalArgumentException) {
+            val message = (error as? InvalidIssuanceHolder)?.message?.takeIf { optInHolderDids }
+            return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT, message)
         } catch (_: Exception) {
             return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.CRYPTO)
         }
@@ -1465,10 +1488,24 @@ class WalletIssuanceSessionService(
             }
         }
 
-    private suspend fun acceptSelections(active: ActiveSession, credentials: List<WalletCredentialSelection>?) {
+    private val ActiveSession.hasFixedHolders: Boolean
+        get() = optInHolderDids && selections != null
+
+    private suspend fun acceptSelections(
+        active: ActiveSession,
+        prepare: PrepareCredentials?,
+    ) {
+        if (active.hasFixedHolders) {
+            if (prepare != null) throw InvalidIssuanceHolder(
+                "Omit credentials to reuse the accepted holders or start a new offer."
+            )
+            return
+        }
+        val credentials = prepare?.invoke(active.toBatchSession(), active.selections?.map { it.selection })
+        val did = active.request.did ?: if (optInHolderDids) wallet.defaultDid() else null
         active.selections = wallet.resolveCredentialSelections(credentials,
             active.resolved.offeredCredentials.map { it.credentialConfigurationId },
-            active.resolved.issuerMetadata.metadata, active.keyMaterial, active.did)
+            active.resolved.issuerMetadata.metadata, active.keyMaterial, did)
     }
 
     @Serializable
@@ -1524,12 +1561,7 @@ class WalletIssuanceSessionService(
                 attestationHeadersFactory = attestationJwt?.let { reusableAttestationJwt ->
                     { buildAttestationHeaders(active, reusableAttestationJwt) }
                 },
-                onResponseHeaders = { headers ->
-                    rememberAttestationChallenge(
-                        active,
-                        headers,
-                    )
-                },
+                onResponseHeaders = { headers -> rememberAttestationChallenge(active, headers) },
             )
             val browserUrl = URLBuilder(endpoint).apply {
                 parameters.append("client_id", request.clientId)
@@ -2027,7 +2059,6 @@ class WalletIssuanceSessionService(
             resolved = resolved,
             keyMaterial = keyMaterial,
             keyId = persisted.request.keyId,
-            did = persisted.request.did,
             authorization = authorization,
             state = persisted.state,
             pendingProof = persisted.pendingProof,
@@ -2098,11 +2129,15 @@ class WalletIssuanceSessionService(
             return
         }
         val payload = PersistedActiveSession(
-            selections = active.selections?.map { PersistedCredentialSelection(it.selection.copy(holderBindings = it.bindings.map { binding -> CredentialHolderBinding(binding.material.keyId, binding.did) }), persistBindings(it.bindings)) },
+            selections = active.selections?.map { selected ->
+                val bindings = persistBindings(selected.bindings)
+                val holders = bindings.map { CredentialHolderBinding(it.keyId, it.did) }
+                PersistedCredentialSelection(selected.selection.copy(holderBindings = holders), bindings)
+            },
             public = active.public,
             request = PersistedRequest(
                 keyId = active.keyId,
-                did = active.did,
+                did = active.request.did,
                 clientId = active.request.clientId,
                 redirectUri = active.request.redirectUri.toString(),
                 tokenRequestHeaders = active.request.tokenRequestHeaders,
@@ -2480,8 +2515,11 @@ class WalletIssuanceSessionService(
         }
     }
 
-    private suspend fun restoreOffer(active: ActiveSession): Boolean = mutex.withLock {
-        if (sessions[active.public.id] !== active || active.state != SessionState.PROCESSING) return@withLock false
+    private suspend fun restoreOffer(
+        active: ActiveSession,
+        from: Set<SessionState> = setOf(SessionState.PROCESSING),
+    ): Boolean = mutex.withLock {
+        if (sessions[active.public.id] !== active || active.state !in from) return@withLock false
         val restored = active.copy(
             state = SessionState.AWAITING_ACCEPTANCE,
             authorization = null,
@@ -2492,7 +2530,9 @@ class WalletIssuanceSessionService(
         true
     }
 
-    private suspend fun restoreOfferAfterFailure(active: ActiveSession, code: WalletIssuanceErrorCode): WalletIssuanceOutcome.Failed {
+    private suspend fun restoreOfferAfterFailure(
+        active: ActiveSession, code: WalletIssuanceErrorCode, message: String? = null,
+    ): WalletIssuanceOutcome.Failed {
         val canRetry = try {
             restoreOffer(active)
         } catch (error: CancellationException) {
@@ -2500,21 +2540,14 @@ class WalletIssuanceSessionService(
         } catch (error: Exception) {
             return failAndRemove(active, (error as? IssuanceStageException)?.code ?: WalletIssuanceErrorCode.STORAGE)
         }
-        return failed(active.public.id, code, retry = IssuanceRetry.OFFER.takeIf { canRetry })
+        return failed(active.public.id, code, retry = IssuanceRetry.OFFER.takeIf { canRetry }, message = message)
     }
 
-    private suspend fun rollbackAuthorizationStart(active: ActiveSession) {
+    private suspend fun rollbackAuthorizationStart(active: ActiveSession) = withContext<Unit>(NonCancellable) {
         try {
-            mutex.withLock {
-                if (sessions[active.public.id] !== active ||
-                    active.state !in setOf(SessionState.PROCESSING, SessionState.AWAITING_CALLBACK)) return@withLock
-                active.authorization = null
-                active.state = SessionState.AWAITING_ACCEPTANCE
-                active.expiresAtEpochMilliseconds = nowEpochMilliseconds() + sessionPolicy.reviewTtl.inWholeMilliseconds
-                persistActive(active)
-            }
+            restoreOffer(active, setOf(SessionState.PROCESSING, SessionState.AWAITING_CALLBACK))
         } catch (_: Exception) {
-            invalidateActiveSessionBestEffort(active.public.id)
+            invalidateActiveSessionBestEffort(active.public.id, expected = active)
         }
     }
 
@@ -2613,7 +2646,6 @@ class WalletIssuanceSessionService(
         val resolved: ResolvedOffer,
         var keyMaterial: WalletKeyStoreEntry,
         val keyId: String?,
-        val did: String?,
         var authorization: AuthorizationState?,
         var state: SessionState,
         var expiresAtEpochMilliseconds: Long,

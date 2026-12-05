@@ -218,19 +218,23 @@ final class MobileWalletIntegrationTests: XCTestCase {
         }
     }
 
-    func testBootstrapCreatesKeyAndDid() async throws {
+    func testBootstrapAndAdditionalKeysDefaultToNoDid() async throws {
         let wallet = try await makeWallet()
 
         let result = try await initializeSigningIdentity(wallet)
 
-        XCTAssertTrue(result.did.starts(with: "did:"), "DID should start with 'did:', got: \(result.did)")
+        XCTAssertNil(result.did)
+        let direct = try await wallet.createIssuanceHolderKeys(count: 1)
+        XCTAssertNil(try XCTUnwrap(direct.first).did)
+        let associated = try await wallet.createIssuanceHolderKeys(count: 1, didMethod: "key")
+        XCTAssertTrue(try XCTUnwrap(associated.first?.did).hasPrefix("did:key:"))
     }
 
     func testManagedEncryptedWalletBootstrapsAcrossRecreation() async throws {
         let wallet1 = try await makeWallet()
 
         let first = try await initializeSigningIdentity(wallet1)
-        XCTAssertTrue(first.did.starts(with: "did:"), "DID should start with 'did:', got: \(first.did)")
+        XCTAssertNil(first.did)
 
         let wallet2 = try await makeWallet()
         let second = try await initializeSigningIdentity(wallet2)
@@ -252,7 +256,6 @@ final class MobileWalletIntegrationTests: XCTestCase {
         let wallet2 = try await makeWallet()
         let second = try await initializeSigningIdentity(wallet2)
 
-        XCTAssertNotEqual(second.did, first.did, "Deleting local data should remove the persisted DID state")
         XCTAssertNotEqual(second.keyID, first.keyID, "Deleting local data should remove the persisted platform key reference")
     }
 
@@ -324,9 +327,9 @@ final class MobileWalletIntegrationTests: XCTestCase {
         let reopenedCredentials = try await reopenedWallet.credentials()
         let listCredentialsCalls = await store.listCredentialsCalls
 
-        XCTAssertTrue(bootstrap.did.starts(with: "did:"), "DID should start with 'did:', got: \(bootstrap.did)")
+        XCTAssertNil(bootstrap.did)
         XCTAssertTrue(credentials.isEmpty)
-        XCTAssertEqual(reopenedBootstrap.did, bootstrap.did, "Default DID store should survive wallet facade recreation")
+        XCTAssertNil(reopenedBootstrap.did)
         XCTAssertEqual(reopenedBootstrap.keyID, bootstrap.keyID, "Platform signing-key reference should survive wallet facade recreation")
         XCTAssertTrue(reopenedCredentials.isEmpty)
         // Each identity initialization refreshes the native document registry, in addition to the two
@@ -1035,7 +1038,7 @@ final class WalletIdentityRecoveryIntegrationTests: XCTestCase {
     private func ordinaryKeychainRecovery(authorization: WalletKeyUseAuthorizationPolicy) async throws {
         let provider = MemoryRecoveryFixture()
         let identityConfiguration = SigningIdentityConfiguration(authorization: .explicit(authorization),
-            keychain: .init(accessibility: .whenUnlockedDeviceOnly), recoveryProviders: [provider])
+            keychain: .init(accessibility: .whenUnlockedDeviceOnly), recoveryProviders: [provider], enableHolderDid: true)
         let original = try await Wallet(configuration: .init(walletID: "wal749-sdk-original-\(UUID())", signingIdentity: identityConfiguration))
         let originalService = await original.signingIdentity
         let destination = try await Wallet(configuration: .init(walletID: "wal749-sdk-destination-\(UUID())", signingIdentity: identityConfiguration))
@@ -1048,12 +1051,14 @@ final class WalletIdentityRecoveryIntegrationTests: XCTestCase {
             guard case .active(let created) = try await originalService.create(option) else { throw TestFailure.failed("Creation did not activate") }
             XCTAssertEqual(created.origin, .imported)
             XCTAssertEqual(created.securityLevel, .software)
-            XCTAssertTrue(created.did.hasPrefix("did:jwk:"))
+            XCTAssertTrue(try XCTUnwrap(created.did).hasPrefix("did:jwk:"))
             let destinationService = await destination.signingIdentity
             let candidates = try await destinationService.discoverRecovery().candidates
             let candidate = try XCTUnwrap(candidates.first)
             let restoreOptions = try await destinationService.restorationOptions(candidate)
             let restore = try XCTUnwrap(restoreOptions.first { $0.storage == .nativeStorage })
+            XCTAssertEqual(restore.keyID, created.keyID)
+            XCTAssertEqual(restore.did, created.did)
             guard case .active(let restored) = try await destinationService.restore(restore) else { throw TestFailure.failed("Restore did not activate") }
             XCTAssertEqual(created.id, restored.id)
             XCTAssertEqual(created.keyID, restored.keyID)

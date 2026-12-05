@@ -28,7 +28,7 @@ For local setup and platform build flags, see the [Mobile Wallet Development Gui
 
 ## Capabilities
 
-- Create, select, back up and restore an explicitly bound signing key and DID.
+- Create, select, back up and restore a signing key and its optional DID.
 - Start and continue OpenID4VCI issuance sessions.
 - List credentials stored in mobile persistence.
 - Present credentials using OpenID4VP.
@@ -54,7 +54,7 @@ Build APKs from each release bundle for the same bundletool device spec and comp
 compare the app's `StorageStats.appBytes` on the same device at first launch. Record
 wallet data and cache separately.
 
-To check an upgrade, receive a test credential with the previous minified release.
+For releases that support upgrades, receive a test credential with the previous minified release.
 Install the new release over it with the same application ID and signing key, reopen the
 wallet and present the stored credential. Clearing app data would skip the migration.
 
@@ -66,9 +66,28 @@ for that layout. The developer XCFramework download also includes the simulator 
 
 ## Signing identity and recovery
 
-Use `wallet.signingIdentity.initialize()` for the default P-256 / `did:jwk` identity,
+Use `wallet.signingIdentity.initialize()` for the default P-256 key without a holder DID,
 or request SDK-issued creation and restoration options for explicit configuration.
 Recovery providers are optional dependencies and registrations. The base SDK enables no backup.
+
+SD-JWT VC and mdoc can bind directly to the key. When an issuer accepts both, the mobile wallet
+prefers direct binding. A DID-only offer requires an existing matching DID. To create a `did:jwk`
+with a new identity and allow automatic selection, pass
+`signingIdentity = SigningIdentityConfiguration(enableHolderDid = true)` to `MobileWalletConfig`.
+Reopening or restoring preserves the original optional `identity.did`. Use `identity.keyId` as the key reference.
+
+For a database created before holder DIDs became optional, use a fresh wallet ID. Keep the
+original wallet if you still need its credentials. There is no database migration for this change.
+
+The wallet chooses the binding at acceptance and keeps it across restarts. To retry a rejected
+transaction code, pass only the session ID and corrected code. Start a new offer to change holders.
+
+For W3C credentials with different holder DIDs, enable automatic selection and omit the single
+DID override. The wallet checks each registered subject DID against the credential’s bound key.
+
+Additional keys default to no DID, including `MobileWalletCredentialHolders.NewKeys`. For a DID-bound
+batch, call `wallet.createIssuanceHolderKeys(count = 2, didMethod = "key")` and pass the returned
+bindings to `MobileWalletCredentialHolders.Existing`.
 
 See the [identity lifecycle guide](docs/identity-recovery.md) for the platform matrix, configuration,
 recovery limitations and standards boundaries, and the [versioned recovery format](docs/identity-recovery-format.md).
@@ -232,8 +251,11 @@ advertise issuance capability separately from presentation registry replacement.
 
 The session contains typed issuer, credential-configuration, and transaction-code
 metadata for review UI. After a failed acceptance, keep Accept available for the
-same offer only if `outcome.error.canRetryOffer` is true. The user can correct a
-rejected transaction code. A lost token response closes the offer.
+same offer only if `outcome.error.canRetryOffer` is true. For a retryable
+`ISSUER_RESPONSE`, keep the accepted selection fixed and pass only the session ID
+and corrected transaction code. Resubmitting credentials fails even when they match.
+If selection failed before acceptance, the user can still correct it.
+A lost token response closes the offer.
 
 After the holder dismisses post-exchange signing, `outcome.signingApprovalRequired`
 keeps the original session available for `retryIssuanceSigning(sessionId)` or
@@ -245,7 +267,11 @@ review and earlier progress. Close the signing review when the decline result is
 For an authorization-code offer, call
 `beginAuthorizationIssuance(session.id)` after the user accepts the reviewed
 offer, open the returned browser URL, and then continue with
-`continueAuthorizationIssuance`. Set `MobileWalletConfig.preferredLocales` to
+`continueAuthorizationIssuance`. If setup fails, handle the original error and check
+`canResumeAuthorizationSetup(session.id)`. When true, keep the reviewed copy counts
+and pass only the session ID on retry. The wallet reuses the accepted keys, even after reopening.
+
+Set `MobileWalletConfig.preferredLocales` to
 the app's ordered BCP 47 language preferences; platform demos pass their
 platform locale preferences.
 

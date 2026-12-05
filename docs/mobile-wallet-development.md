@@ -308,7 +308,7 @@ ANDROID_SERIAL=emulator-5554 ./gradlew -PenableAndroidBuild=true \
 ```
 
 The test clears wallet app data before setup and preserves it across the restart. It checks that the
-wallet process ended, the runner survived, credential IDs and signing DID/key ID stayed unchanged,
+wallet process ended, the runner survived, credential IDs and signing key ID stayed unchanged,
 and the exact verifier session succeeded. `androidTestFixtures/` shares the demo UI helpers between
 the in-process app tests and external tests. CI runs the test in the Android Compose demo lane and
 publishes its standard JUnit report alongside the app tests. The native and Compose iOS lanes run

@@ -25,6 +25,8 @@ import id.walt.credentials.examples.MdocsExamples
 import id.walt.credentials.examples.SdJwtExamples
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.formats.SdJwtCredential
+import id.walt.credentials.formats.W3C11
+import id.walt.credentials.signatures.JwtCredentialSignature
 import id.walt.credentials.signatures.sdjwt.SdJwtSelectiveDisclosure
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyType
@@ -74,6 +76,8 @@ import id.walt.wallet2.data.WalletKeyInfo
 import id.walt.wallet2.data.WalletPublicKeyMaterial
 import id.walt.wallet2.data.WalletSessionEvent
 import id.walt.wallet2.data.withImportedHolderKeyBinding
+import id.walt.wallet2.handlers.PreviewSessionException
+import id.walt.wallet2.handlers.PreviewSessionFailureReason
 import id.walt.wallet2.handlers.WalletIssuanceGrant
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceSessionRecord
@@ -306,11 +310,11 @@ class MobileWalletTest {
                 },
             )
             if (failThird) {
-                assertFailsWith<IllegalStateException> { wallet.createIssuanceHolderKeys(3) }
+                assertFailsWith<IllegalStateException> { wallet.createIssuanceHolderKeys(3, didMethod = "key") }
                 assertTrue(keyStore.listKeys().toList().isEmpty())
                 assertTrue(didStore.listDids().toList().isEmpty())
             } else {
-                val created = wallet.createIssuanceHolderKeys(5, keyUseAuthorizationPolicy = KeyUseAuthorizationPolicy.None)
+                val created = wallet.createIssuanceHolderKeys(5, didMethod = "key", keyUseAuthorizationPolicy = KeyUseAuthorizationPolicy.None)
                 assertEquals(5, created.map { it.keyId }.distinct().size)
                 assertEquals(5, didStore.listDids().toList().size)
                 assertTrue(policies.all { it == KeyUseAuthorizationPolicy.None })
@@ -2135,6 +2139,36 @@ class MobileWalletTest {
         }
 
         collector.cancel()
+    }
+
+    @Test
+    fun failedImmediatePresentationDiscardsItsPrivatePreview() = runTest {
+        val key = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
+            GenerateSoftwareKeyRequest(KeyId("holder"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)))
+        val keys = InMemoryMobileWalletKeyStore().apply { addCrypto2Key(key) }
+        val credentials = InMemoryCredentialStore()
+        val subject = "did:key:holder"
+        val data = buildJsonObject { put("credentialSubject", buildJsonObject { put("id", subject) }) }
+        val jwt = CompactJws.sign(data.toString().encodeToByteArray(), key, JwsAlgorithm.ES256)
+        credentials.addCredential(StoredCredential("credential", W3C11(
+            credentialData = data, issuer = "https://issuer.example", subject = subject, signed = jwt,
+            signature = JwtCredentialSignature(jwt.substringAfterLast('.'), JsonObject(emptyMap())),
+        )))
+        val wallet = MobileWallet("immediate", keys, InMemoryDidStore(), credentials)
+        val url = URLBuilder("openid4vp://authorize").apply {
+            val callback = "https://verifier.example/callback"
+            parameters.append("client_id", "redirect_uri:$callback")
+            parameters.append("redirect_uri", callback)
+            parameters.append("nonce", "nonce")
+            parameters.append("response_type", "vp_token")
+            parameters.append("response_mode", "fragment")
+            parameters.append("dcql_query", """{"credentials":[{"id":"pid","format":"jwt_vc_json","meta":{}}]}""")
+        }.buildString()
+        val preview = assertIs<MobileWalletPresentationPreviewResult.Ready>(wallet.previewPresentation(url)).preview
+        val error = assertFailsWith<IllegalArgumentException> { wallet.submitPrivatePreview(preview, null, null) }
+        assertTrue(error.message.orEmpty().contains("requires a holder DID"), error.message)
+        val discarded = assertFailsWith<PreviewSessionException> { wallet.discardPresentationPreview(preview.previewHandle) }
+        assertEquals(PreviewSessionFailureReason.DISCARDED, discarded.reason)
     }
 
     @Test

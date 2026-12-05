@@ -119,17 +119,17 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         try app.performAccessibilityAudit(for: [.elementDetection, .hitRegion, .sufficientElementDescription, .trait])
 
         ui.tapButton(identifier: "wallet.settingsTechnicalDetails", fallbackLabel: "Technical details")
-        let copy = app.buttons["wallet.settingsDidCopy"]
+        let copy = app.buttons["wallet.settingsKeyIdCopy"]
         XCTAssertTrue(copy.waitForExistence(timeout: 10))
-        XCTAssertEqual(copy.label, "Copy wallet DID")
-        XCTAssertEqual(app.buttons["wallet.settingsKeyIdCopy"].label, "Copy key ID")
+        XCTAssertEqual(copy.label, "Copy key ID")
+        XCTAssertFalse(app.buttons["wallet.settingsDidCopy"].exists)
         XCTAssertEqual(app.buttons["wallet.settingsPublicJwkCopy"].label, "Copy public key as JWK")
         // Auditing the native tree also catches unlabeled tooltip wrappers beside labeled buttons.
         try app.performAccessibilityAudit(for: [.elementDetection, .hitRegion, .sufficientElementDescription, .trait])
         copy.tap()
-        let copied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Wallet DID copied"), object: copy)
+        let copied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Key ID copied"), object: copy)
         XCTAssertEqual(XCTWaiter.wait(for: [copied], timeout: 5), .completed)
-        XCTAssertEqual(copy.label, "Copy wallet DID")
+        XCTAssertEqual(copy.label, "Copy key ID")
     }
 
     private let backend = DemoBackend.shared
@@ -477,7 +477,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         ui.completeKeySetupIfNeeded()
     }
 
-    func testBootstrapCreatesDid() async throws {
+    func testBootstrapCreatesKeyWithoutDid() async throws {
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
         ui.launch(environment: isolatedWalletEnvironment())
@@ -487,9 +487,8 @@ final class PublicDemoBackendE2ETests: XCTestCase {
 
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         app.buttons["wallet.settingsTechnicalDetails"].tap()
-        let didLabel = app.staticTexts["wallet.settingsDid"]
-        XCTAssertTrue(didLabel.waitForExistence(timeout: 10), "Bootstrapped DID label was not exposed")
-        XCTAssertTrue(didLabel.label.starts(with: "did:"), "DID should start with 'did:', got: \(didLabel.label)")
+        XCTAssertTrue(app.staticTexts["wallet.settingsKeyId"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["wallet.settingsDid"].exists)
     }
 
     func testReceiveAndPresentAgainstPublicDemoIssuer2Verifier2() async throws {
@@ -768,7 +767,7 @@ final class PublicDemoBackendE2ETests: XCTestCase {
 
 @MainActor
 final class WalletIdentitySetupUITests: XCTestCase {
-    func testBackupResetRestoreAndRestartKeepTheOriginalDid() {
+    func testBackupResetRestoreAndRestartKeepTheOriginalKey() {
         continueAfterFailure = false
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
@@ -788,9 +787,10 @@ final class WalletIdentitySetupUITests: XCTestCase {
         XCTAssertEqual(ui.waitUntilWalletReady(timeout: 30), "Wallet ready")
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         app.buttons["wallet.settingsTechnicalDetails"].tap()
-        let did = app.staticTexts["wallet.settingsDid"].label
+        let keyID = app.staticTexts["wallet.settingsKeyId"].label
+        XCTAssertFalse(app.staticTexts["wallet.settingsDid"].exists)
         ui.tapButton(identifier: "wallet.settingsBack", fallbackLabel: "Back")
-        XCTAssertTrue(did.hasPrefix("did:jwk:"))
+        XCTAssertFalse(keyID.isEmpty)
         app.buttons["wallet.settingsSigningKey"].tap()
         let receipt = app.staticTexts["Saved on this device. Delivery to another device is not confirmed."]
         for _ in 0..<5 where !receipt.isHittable { app.swipeUp() }
@@ -814,7 +814,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
             continueButtons.count == 1 && continueButtons.element.label == "Done"
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [recoveryReady], timeout: 5), .completed, app.debugDescription)
-        let restore = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", SHA256.hash(data: Data(did.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined())).firstMatch
+        let restore = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", SHA256.hash(data: Data(keyID.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined())).firstMatch
         for _ in 0..<20 {
             if restore.exists && restore.frame.minY < next.frame.minY - 120 && restore.frame.maxY > 240 { break }
             app.swipeUp()
@@ -848,7 +848,8 @@ final class WalletIdentitySetupUITests: XCTestCase {
         XCTAssertEqual(ui.waitUntilWalletReady(timeout: 30), "Wallet ready")
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         app.buttons["wallet.settingsTechnicalDetails"].tap()
-        XCTAssertEqual(app.staticTexts["wallet.settingsDid"].label, did)
+        XCTAssertEqual(app.staticTexts["wallet.settingsKeyId"].label, keyID)
+        XCTAssertFalse(app.staticTexts["wallet.settingsDid"].exists)
         ui.tapButton(identifier: "wallet.settingsBack", fallbackLabel: "Back")
         capture("restored-key", app: app)
         app.terminate()
@@ -856,7 +857,8 @@ final class WalletIdentitySetupUITests: XCTestCase {
         XCTAssertEqual(ui.waitUntilWalletReady(timeout: 30), "Wallet ready")
         ui.tapButton(identifier: "wallet.settingsButton", fallbackLabel: "Settings")
         app.buttons["wallet.settingsTechnicalDetails"].tap()
-        XCTAssertEqual(app.staticTexts["wallet.settingsDid"].label, did)
+        XCTAssertEqual(app.staticTexts["wallet.settingsKeyId"].label, keyID)
+        XCTAssertFalse(app.staticTexts["wallet.settingsDid"].exists)
         ui.tapButton(identifier: "wallet.settingsBack", fallbackLabel: "Back")
         app.buttons["wallet.settingsSigningKey"].tap()
         let delete = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Delete key backup,")).firstMatch
@@ -930,19 +932,18 @@ final class WalletIdentitySetupUITests: XCTestCase {
         ui.tapButton(identifier: "wallet.settingsBack", fallbackLabel: "Back")
         capture("settings-root", app: app)
         ui.tapButton(identifier: "wallet.settingsTechnicalDetails", fallbackLabel: "Technical details")
-        let did = app.staticTexts["wallet.settingsDid"]
-        XCTAssertTrue(did.waitForExistence(timeout: 10))
-        XCTAssertTrue(did.label.hasPrefix("did:jwk:"))
+        XCTAssertTrue(app.staticTexts["wallet.settingsKeyId"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["wallet.settingsDidCopy"].exists)
         let disclosure = app.buttons["Show public key"]
         let disclosureFrame = disclosure.frame
-        let copy = app.buttons["wallet.settingsDidCopy"]
-        ui.tapButton(identifier: "wallet.settingsDidCopy", fallbackLabel: "Copy wallet DID")
-        let copied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Wallet DID copied"), object: copy)
+        let copy = app.buttons["wallet.settingsKeyIdCopy"]
+        ui.tapButton(identifier: "wallet.settingsKeyIdCopy", fallbackLabel: "Copy key ID")
+        let copied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Key ID copied"), object: copy)
         XCTAssertEqual(XCTWaiter.wait(for: [copied], timeout: 3), .completed)
         XCTAssertEqual(disclosure.frame, disclosureFrame, "Copy feedback must not move the disclosure button")
         XCTAssertFalse(app.staticTexts["wallet.settingsPublicJwk"].exists)
         capture("technical-copy", app: app)
-        let feedbackExpired = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", "Wallet DID copied"), object: copy)
+        let feedbackExpired = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", "Key ID copied"), object: copy)
         XCTAssertEqual(XCTWaiter.wait(for: [feedbackExpired], timeout: 3), .completed)
         XCTAssertEqual(disclosure.frame, disclosureFrame, "Expiring feedback must not move the disclosure button")
         disclosure.tap()

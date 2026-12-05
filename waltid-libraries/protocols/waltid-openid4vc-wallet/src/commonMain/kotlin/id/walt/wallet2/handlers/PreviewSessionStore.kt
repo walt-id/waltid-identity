@@ -16,7 +16,6 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
 import kotlin.time.Duration.Companion.minutes
-import id.walt.wallet2.status.CredentialStatusReviewChangedException
 
 /** Why a reviewed preview session can no longer be used. */
 public enum class PreviewSessionFailureReason {
@@ -163,9 +162,10 @@ public class PreviewSessionStore<T>(
     suspend fun <R> useOnce(walletId: String, id: String, validate: (T) -> Unit = {}, block: suspend (T) -> R): R =
         use(walletId, id, consumeOnSuccess = true, consumeOnFailure = true, validate = validate, block = block)
 
-    internal suspend fun <R> useStatusReviewedOnce(walletId: String, id: String, block: suspend (T) -> R): R =
-        use(walletId, id, consumeOnSuccess = true, consumeOnFailure = true,
-            retainOnFailure = { it is CredentialStatusReviewChangedException }, block = block)
+    internal suspend fun <R> useForSubmission(
+        walletId: String, id: String, validate: (T) -> Unit, retainOnFailure: (Throwable) -> Boolean, block: suspend (T) -> R,
+    ): R = use(walletId, id, consumeOnSuccess = true, consumeOnFailure = true,
+        validate = validate, retainOnFailure = retainOnFailure, block = block)
 
     private suspend fun <R> use(
         walletId: String,

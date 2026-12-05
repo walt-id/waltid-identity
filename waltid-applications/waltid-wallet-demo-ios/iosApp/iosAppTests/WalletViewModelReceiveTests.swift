@@ -642,6 +642,8 @@ final class WalletViewModelReceiveTests: XCTestCase {
         try await waitUntil { model.receiveCompleted && !model.isLoading }
         let codes = await client.receivedTxCodes
         let starts = await client.issuanceStartCalls
+        let selections = await client.receivedIssuanceSelections
+        XCTAssertEqual(selections.map { $0 != nil }, [true, false])
         XCTAssertEqual(codes, ["wrong", "correct"])
         XCTAssertEqual(starts, 1)
     }
@@ -668,8 +670,37 @@ final class WalletViewModelReceiveTests: XCTestCase {
         XCTAssertTrue(viewModel.acceptOfferEnabled)
     }
 
-    func testAuthorizationCodeOfferOpensIssuerSignInContinuation() async throws {
-        let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode)
+    func testBrowserSetupRechecksUnreadableSessionBeforeReusingBatch() async throws {
+        let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode,
+            authorizationFailure: .network("Unavailable"), retainedHolders: true, failFirstLookup: true, batchSize: 2)
+        let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
+        model.unlockForTests()
+        try await waitUntil { model.isReady }
+        model.offerUrl = "openid-credential-offer://issuer.example"
+        model.previewOffer()
+        try await waitUntil { model.offerPreview != nil && !model.isLoading }
+        model.updateIssuanceCopies("ExampleCredential", 2)
+        model.acceptOffer()
+        try await waitUntil { model.isError }
+        XCTAssertTrue(model.statusMessage.contains("Unavailable"))
+        XCTAssertTrue(model.acceptOfferEnabled)
+        model.updateIssuanceCopies("ExampleCredential", 1)
+        XCTAssertEqual(model.issuanceCopyCounts["ExampleCredential"], 2)
+        model.acceptOffer()
+        try await waitUntil { model.authorizationRequestURL != nil }
+
+        let selections = await client.receivedIssuanceSelections
+        let attempts = await client.lookupAttempts
+        XCTAssertEqual(attempts, 2)
+        guard selections.count == 2 else { return XCTFail("Expected acceptance and one retry") }
+        XCTAssertEqual(selections[0]?.first?.holders, .newKeys(count: 2))
+        XCTAssertNil(selections[1])
+        let cancelled = await client.cancelledIssuanceSessionIDs
+        XCTAssertTrue(cancelled.isEmpty)
+    }
+
+    func testAuthorizationCodeOfferCanRestartAfterSetupFailure() async throws {
+        let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode, authorizationFailure: .invalidInput("Authorization unavailable"))
         let viewModel = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         viewModel.unlockForTests()
         try await waitUntil { viewModel.isReady }
@@ -678,6 +709,11 @@ final class WalletViewModelReceiveTests: XCTestCase {
         viewModel.previewOffer()
         try await waitUntil { viewModel.offerPreview?.grant == .authorizationCode }
 
+        viewModel.acceptOffer()
+        try await waitUntilAsync { await client.cancelledIssuanceSessionIDs.count == 1 }
+        XCTAssertNil(viewModel.offerPreview)
+        viewModel.previewOffer()
+        try await waitUntil { viewModel.offerPreview != nil && !viewModel.isLoading }
         viewModel.acceptOffer()
         try await waitUntil { viewModel.authorizationRequestURL != nil }
 
@@ -1223,6 +1259,10 @@ private actor TransactionCodeWalletClient: WalletClient {
     private var credentialIssued = false
     private let issuanceStartDelayNanoseconds: UInt64
     private let transactionCode: IssuanceTransactionCode?
+    private var authorizationFailure: WalletError?
+    private(set) var lookupAttempts = 0
+    private let failFirstLookup: Bool
+    private let retainedHolders: Bool
     private var firstAcceptanceFailure: IssuanceFailure?
     private let batchSize: Int?
     private let failWithProgress: Bool
@@ -1245,6 +1285,9 @@ private actor TransactionCodeWalletClient: WalletClient {
             descriptionText: "Enter the code from the issuer"
         ),
         issuanceGrant: IssuanceGrant = .preAuthorizedCode,
+        authorizationFailure: WalletError? = nil,
+        retainedHolders: Bool = false,
+        failFirstLookup: Bool = false,
         firstAcceptanceFailure: IssuanceFailure? = nil,
         batchSize: Int? = nil,
         failWithProgress: Bool = false,
@@ -1256,6 +1299,9 @@ private actor TransactionCodeWalletClient: WalletClient {
     ) {
         self.issuanceStartDelayNanoseconds = issuanceStartDelayNanoseconds
         self.transactionCode = transactionCode
+        self.authorizationFailure = authorizationFailure
+        self.retainedHolders = retainedHolders
+        self.failFirstLookup = failFirstLookup
         self.firstAcceptanceFailure = firstAcceptanceFailure
         self.issuanceGrant = issuanceGrant
         self.batchSize = batchSize
@@ -1355,8 +1401,20 @@ private actor TransactionCodeWalletClient: WalletClient {
         )
     }
 
+    func canResumeAuthorizationSetup(sessionID: String) async throws -> Bool {
+        lookupAttempts += 1
+        if failFirstLookup && lookupAttempts == 1 {
+            throw WalletError.invalidInput("Store unavailable")
+        }
+        return retainedHolders
+    }
+
     func beginAuthorizationIssuance(sessionID: String, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization {
         receivedIssuanceSelections.append(credentials)
+        if let authorizationFailure {
+            self.authorizationFailure = nil
+            throw authorizationFailure
+        }
         return IssuanceAuthorization(
             url: URL(string: "https://issuer.example/authorize")!,
             state: "test-state",
@@ -1447,15 +1505,14 @@ private actor TransactionCodeWalletClient: WalletClient {
     func preparePaymentConsent(
         previewHandle: PresentationPreviewHandle,
         selectedCredentialOptions: [PresentationCredentialSelection],
-        selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?
+        selectedDisclosureOptions: [PresentationDisclosureSelection]
     ) async throws -> PaymentConsent? { nil }
 
-    func submitPresentation(
+    func submitStatusReviewedPresentation(
         previewHandle: PresentationPreviewHandle,
         selectedCredentialOptions: [PresentationCredentialSelection],
         selectedDisclosureOptions: [PresentationDisclosureSelection],
-        did: String?,
+        reviewedStatus: [String: String],
         paymentConsentRevision: String?
     ) async throws -> PresentationResult {
         presentationSubmitCalls += 1

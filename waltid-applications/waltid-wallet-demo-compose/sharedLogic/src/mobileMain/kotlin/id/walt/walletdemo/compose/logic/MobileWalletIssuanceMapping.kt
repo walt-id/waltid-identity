@@ -79,6 +79,7 @@ fun WalletIssuanceOutcome.toDemoIssuanceOutcome(): WalletDemoIssuanceOutcome =
             deferredCredentials = deferredCredentials.map { it.toDemoDeferredCredential() },
             failedTargetCount = if (failure == null) 0 else 1,
             notAttemptedTargetCount = failure?.notAttempted?.size ?: 0,
+            retryingCode = error.canRetryOffer && error.code == WalletIssuanceErrorCode.ISSUER_RESPONSE,
             offerConsumed = !error.canRetryOffer && !signingApprovalRequired,
             signingApprovalRequired = signingApprovalRequired,
             remainingSigningTargets = failure?.takeIf { signingApprovalRequired }?.let { stopped ->

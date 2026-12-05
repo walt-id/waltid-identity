@@ -9,6 +9,7 @@ import id.walt.wallet2.persistence.keys.WalletKeyCreationRequest
 import kotlin.uuid.Uuid
 import id.walt.crypto2.keys.KeyUsage
 import id.walt.did.dids.Crypto2DidService
+import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidStore
@@ -197,6 +198,21 @@ internal suspend fun createEncryptedSqlDelightMobileWallet(
         config.persistence.databaseKey is MobileWalletDatabaseKey.Managed,
         config.walletId,
     )
+    // Pre-release databases with a mandatory DID can also contain implicit DID selections.
+    try {
+        val supportsOptionalDid = driver.executeQuery(
+            identifier = null,
+            sql = """SELECT 1 FROM pragma_table_info('wallet_active_identity') WHERE name = 'did' AND "notnull" = 0""",
+            mapper = { QueryResult.Value(it.next().value) },
+            parameters = 0,
+        ).value
+        check(supportsOptionalDid) {
+            "This wallet database predates optional holder DIDs. Open a fresh wallet with a different wallet ID."
+        }
+    } catch (failure: Throwable) {
+        driver.close()
+        throw failure
+    }
     val db = WalletPersistenceDatabase(driver)
 
     return createSqlDelightMobileWallet(
@@ -234,12 +250,7 @@ internal fun createSqlDelightMobileWallet(
     val keyStore = SqlDelightKeyStore(keyProvider, queries, config.walletId)
     val credentialStore = config.persistence.credentialStore ?: SqlDelightCredentialStore(queries)
     val managedStatus = config.persistence.databaseKey == MobileWalletDatabaseKey.Managed && config.persistence.credentialStore == null
-    val didStore = config.persistence.didStore?.let { delegate ->
-        object : WalletDidStore by delegate {
-            override suspend fun getDefaultDid(): String? =
-                queries.selectActiveIdentity(config.walletId).executeAsOneOrNull()?.did
-        }
-    } ?: SqlDelightDidStore(queries, config.walletId)
+    val didStore = config.persistence.didStore ?: SqlDelightDidStore(queries, config.walletId)
     val issuanceSessionStore = SqlDelightIssuanceSessionStore(queries)
     return MobileWallet(
         scaAuthorizer = NativeScaPresentationAuthorizer(keyProvider),
@@ -252,6 +263,9 @@ internal fun createSqlDelightMobileWallet(
         },
         keyStore = keyStore,
         didStore = didStore,
+        automaticHolderDid = if (config.signingIdentity.enableHolderDid) {
+            { queries.selectActiveIdentity(config.walletId).executeAsOneOrNull()?.did }
+        } else null,
         credentialStore = credentialStore,
         managedCredentialStatus = managedStatus,
         statusMaintenance = StatusMaintenanceEnrollmentStore(config.walletId, queries) {

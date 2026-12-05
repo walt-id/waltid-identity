@@ -1,8 +1,11 @@
 # Signing identities and recovery
 
-A signing identity binds a signing key to its DID and records how that key is protected and recovered.
+A signing identity tracks a signing key and its optional DID and records how that key is protected and recovered.
 
-The mobile SDK owns P-256 signing identity creation, persistence and recovery. New identities use `did:jwk`.
+The mobile SDK owns P-256 signing identity creation, persistence and recovery. By default, new identities have no DID.
+Set `SigningIdentityConfiguration(enableHolderDid = true)` to create a `did:jwk` with a new key and
+allow automatic use of the association. Changing the setting never adds or removes a stored DID.
+A restoration option exposes the original `keyId` even when its `did` is null.
 An existing `did:key` or `did:jwk` is retained exactly after matching its public key. The SDK never
 repairs missing material by generating a different key under the old identity.
 
@@ -203,11 +206,11 @@ cryptosystem or claim that an arbitrary byte store supplies these protections.
 
 The encrypted database journals preparation and backup submission before publishing the active
 identity association. Native aliases are fresh per installation/attempt; the logical key ID, exact
-DID and public key remain unchanged during recovery. Deleting one installation cannot delete the
+optional DID and public key remain unchanged during recovery. Deleting one installation cannot delete the
 other installation's native alias. Cleanup only targets the operation's owned key material.
 
 This unreleased SDK requires a fresh wallet database for existing development installations. The SDK never clears an old database automatically.
-New-format identities retain their exact key/DID association across restart and recovery.
+New-format identities retain their key and any exact DID association across restart and recovery.
 
 Set `MobileWalletIssuanceRequest.keyPolicy` (Swift: `IssuanceRequest.keyPolicy`) when a host or issuer
 profile requires `BackupAndCustodyDisabled` or `HardwareGenerated`. Before starting issuance, the SDK checks that

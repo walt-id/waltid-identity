@@ -260,7 +260,7 @@ final class WalletIdentityScreenModel: ObservableObject {
             for option in options {
                 setupOptions.append(SetupOption(
                     recovery: Selection(id: "restore:\(candidate.reference)", title: "Restore from \(Self.providerTitle(candidate.providerName))",
-                        detail: "Restore the original signing key. Credentials are not included.\nKey \(SHA256.hash(data: Data(option.did.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined())", identifier: option.did),
+                        detail: "Restore the original signing key. Credentials are not included.\nKey \(SHA256.hash(data: Data(option.keyID.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined())", identifier: option.did),
                     storage: Self.storageChoice(option.storage), approval: Self.approvalChoice(option.authorization), restoring: true) { [service] in
                         try Self.check(await service.restore(option))
                     })
