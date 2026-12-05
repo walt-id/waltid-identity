@@ -439,6 +439,26 @@ class AuthorizationEventTest {
     }
 
     @Test
+    fun `declining external consent publishes one correlated authorization failure`() = runTest {
+        val session = session("consent-denied-session", externalState = STATE)
+        val requestId = "consent-denied-callback"
+        val service = protocolService(session)
+        val (_, events) = service.processExternalCallbackAndCaptureEvents(
+            requestId = requestId,
+            authServerState = STATE,
+            idToken = null,
+            accessDenied = true,
+        )
+
+        val event = events.single()
+        assertEquals(IssuanceSessionEvent.AUTHORIZATION_REQUEST_FAILED.value, event.event)
+        assertEquals(OAuthErrorCodes.ACCESS_DENIED, event.error)
+        assertEquals(requestId, event.requestId)
+        assertEquals(session.sessionId, event.target)
+        assertEquals(session.sessionId, event.session["sessionId"]?.jsonPrimitive?.content)
+    }
+
+    @Test
     fun `overlapping approval and denial complete only once`() = runTest {
         val idToken = JWKKey.generate(KeyType.secp256r1).signJws(
             buildJsonObject { put("sub", "jane@walt.id") }.toString().encodeToByteArray(),
@@ -586,9 +606,10 @@ class AuthorizationEventTest {
         requestId: String,
         authServerState: String?,
         idToken: String?,
+        accessDenied: Boolean = false,
     ): Pair<AuthorizationResponseHttp, List<KtorSessionUpdate>> {
         val events = SseNotifier.getSseFlow(IssuanceNotificationService.ISSUER_EVENT_STREAM_TARGET)
-        val response = processExternalAuthorizationCallback(authServerState, idToken, requestId)
+        val response = processExternalAuthorizationCallback(authServerState, idToken, requestId, accessDenied)
         return response to events.replayCache.filter { it.requestId == requestId }
     }
 
