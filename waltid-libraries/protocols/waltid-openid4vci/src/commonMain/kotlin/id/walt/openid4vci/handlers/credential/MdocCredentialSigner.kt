@@ -25,8 +25,6 @@ import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 /** Generates credentials from an explicitly supplied binding. This signer rejects null bindings. */
@@ -50,7 +48,7 @@ object MdocCredentialSigner {
         issuerCertificate: List<CoseCertificate>,
         docType: String,
         validFrom: Instant? = null,
-        validUntil: Instant = Clock.System.now().plus(1.days * 365 * 10),
+        validUntil: Instant? = null,
         expectedUpdate: Instant? = null,
         status: Status? = null,
         mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>? = null,
@@ -89,7 +87,7 @@ object MdocCredentialSigner {
         issuerCertificate: List<CoseCertificate>,
         docType: String,
         validFrom: Instant? = null,
-        validUntil: Instant = Clock.System.now().plus(1.days * 365 * 10),
+        validUntil: Instant? = null,
         expectedUpdate: Instant? = null,
         status: Status? = null,
         mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>? = null,
@@ -128,7 +126,7 @@ object MdocCredentialSigner {
         issuerCertificate: List<CoseCertificate>,
         docType: String,
         validFrom: Instant?,
-        validUntil: Instant,
+        validUntil: Instant?,
         expectedUpdate: Instant?,
         status: Status?,
         mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>?,

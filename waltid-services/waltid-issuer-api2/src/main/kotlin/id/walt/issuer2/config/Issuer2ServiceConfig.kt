@@ -8,11 +8,14 @@ import id.walt.commons.config.WaltConfig
 import id.walt.crypto.keys.KeySerialization
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.mdoc.issuance.MdocValidityPolicy
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeConfig
 import id.walt.openid4vci.clientauth.ClientAuthenticationConfig
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifierConfig
 import id.walt.openid4vci.metadata.issuer.BatchCredentialIssuance
 import kotlinx.coroutines.runBlocking
+
+internal val issuer2MdocValidityPolicy = MdocValidityPolicy(roundTimestampFunctions = true)
 
 data class Issuer2ServiceConfig(
     val baseUrl: String,
@@ -36,6 +39,8 @@ data class Issuer2ServiceConfig(
     /** Requires a DPoP proof for every token request. */
     val requireDpop: Boolean = false,
     val authorizationCodeLifetimeSeconds: Long = AuthorizationCodeConfig.DEFAULT_LIFETIME_SECONDS,
+    /** Public distribution points for complete, CA-signed certificate revocation lists. */
+    val crlDistribution: CrlDistributionConfig? = null,
 ) : WaltConfig() {
     /** Preserves the full JVM constructor from before metadata signing configuration. */
     constructor(
