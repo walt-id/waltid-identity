@@ -11,6 +11,7 @@ import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
  * When a handler does not apply to the incoming request it should let the dispatcher offer the request to the next handler.
  */
 interface AuthorizationEndpointHandler {
+    /** Forward the received request when delegating so its validated DPoP binding stays attached. */
     suspend fun handleAuthorizationEndpointRequest(
         authorizationRequest: AuthorizationRequest,
         session: Session,
