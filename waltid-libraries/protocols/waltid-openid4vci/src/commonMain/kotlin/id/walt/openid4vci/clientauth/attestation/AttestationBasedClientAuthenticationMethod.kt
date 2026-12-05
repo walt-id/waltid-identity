@@ -240,7 +240,7 @@ class AttestationBasedClientAuthenticationMethod(
         val status = try {
             captureAttestationStatus(
                 attestation.payload, verifiedSignerPublicJwk,
-                statusPolicy, clock(),
+                statusPolicy, clock(), AttestationStatusClaim.CLIENT_ATTESTATION,
             )
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (cause: Exception) { return failure(cause.message ?: "Invalid client attestation status reference") }

@@ -69,23 +69,39 @@ data class AttestationStatusResult(val outcome: AttestationStatusOutcome) {
     }
 }
 
+private const val STATUS_CLAIM = "status"
+
+/**
+ * Where an attestation carries its status reference: the OpenID4VCI `status` claim (Appendices D.1 and E), or
+ * `status` inside the EUDI TS3 object that TS3 requires instead (sections 2.3.1 and 2.3.2).
+ */
+internal enum class AttestationStatusClaim(val wrapper: String) {
+    CLIENT_ATTESTATION("client_status"),
+    KEY_ATTESTATION("key_storage_status"),
+    ;
+
+    /** True when [payload] names a status reference in either place, valid or not. */
+    fun presentIn(payload: JsonObject): Boolean = STATUS_CLAIM in payload || wrapper in payload
+}
+
 /** Only call with payload and signer returned by successful attestation verification. */
 internal fun captureAttestationStatus(
     payload: JsonObject,
     signer: JsonObject?,
     policy: AttestationStatusPolicy,
     now: Instant,
+    claim: AttestationStatusClaim,
 ): VerifiedAttestationStatus {
-    val reference = payload["status"]?.let { status ->
-        val objectValue = status as? JsonObject ?: error("Attestation status must be an object")
-        val list = objectValue["status_list"] as? JsonObject ?: error("Unsupported attestation status mechanism")
-        val index = (list["idx"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
-            ?.takeIf { it >= 0 } ?: error("Attestation status idx must be a non-negative integer")
-        val uri = (list["uri"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-            ?.takeIf { it.isNotBlank() } ?: error("Attestation status uri must be a string")
-        parseAttestationStatusListUrl(uri)
-        AttestationStatusReference(uri, index)
+    val direct = payload[STATUS_CLAIM]?.let(::statusReference)
+    val wrapped = payload[claim.wrapper]?.let { wrapper ->
+        val objectValue = wrapper as? JsonObject ?: error("Attestation ${claim.wrapper} must be an object")
+        statusReference(objectValue[STATUS_CLAIM] ?: error("Attestation ${claim.wrapper} must contain status"))
     }
+    // One reference per attestation: two different entries would leave one of them unchecked.
+    if (direct != null && wrapped != null && direct != wrapped) {
+        error("Attestation status and ${claim.wrapper}.status must reference the same status list entry")
+    }
+    val reference = direct ?: wrapped
     require(!policy.requireStatusReference || reference != null) { "Attestation status reference is required" }
     require(signer == null || !Jwk.containsPrivateMaterial(signer)) { "Attester context must contain only public material" }
     return VerifiedAttestationStatus(
@@ -93,6 +109,17 @@ internal fun captureAttestationStatus(
         attesterIssuer = (payload["iss"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
         attesterPublicJwk = signer,
     )
+}
+
+private fun statusReference(status: JsonElement): AttestationStatusReference {
+    val objectValue = status as? JsonObject ?: error("Attestation status must be an object")
+    val list = objectValue["status_list"] as? JsonObject ?: error("Unsupported attestation status mechanism")
+    val index = (list["idx"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+        ?.takeIf { it >= 0 } ?: error("Attestation status idx must be a non-negative integer")
+    val uri = (list["uri"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        ?.takeIf { it.isNotBlank() } ?: error("Attestation status uri must be a string")
+    parseAttestationStatusListUrl(uri)
+    return AttestationStatusReference(uri, index)
 }
 
 internal fun parseAttestationStatusListUrl(uri: String): Url {

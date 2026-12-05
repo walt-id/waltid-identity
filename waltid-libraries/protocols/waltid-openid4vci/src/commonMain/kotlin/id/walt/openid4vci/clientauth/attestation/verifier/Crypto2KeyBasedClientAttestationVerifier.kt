@@ -4,6 +4,7 @@ import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.exportPublicJwkObject
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.Key
+import id.walt.openid4vci.attestation.AttestationStatusClaim
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
@@ -40,7 +41,7 @@ class Crypto2KeyBasedClientAttestationVerifier(
                 continue
             }
             // A profile permitting omission must not acquire a public-export requirement.
-            if ("status" !in payload) return ClientAttestationVerificationResult.Verified
+            if (!AttestationStatusClaim.CLIENT_ATTESTATION.presentIn(payload)) return ClientAttestationVerificationResult.Verified
             return try {
                 ClientAttestationVerificationResult.VerifiedWithSigner(key.exportPublicJwkObject())
             } catch (cause: CancellationException) {
