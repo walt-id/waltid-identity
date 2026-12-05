@@ -464,6 +464,11 @@ Profile and session reads and generated OpenAPI profile examples report signing 
 | `GET` | `/issuer2/sessions/{sessionId}` | Get an issuance session |
 | `GET` | `/issuer2/sessions/{sessionId}/events` | Stream issuance session updates via SSE |
 
+Both session GET responses can include `authorizationRequest.dpopBinding`. Update strict JSON
+readers before upgrading. An unbound request carries `{"type":"unbound"}`; a bound request
+also carries the public key thumbprint (`{"type":"bound","jwkThumbprint":"…"}`). Older
+sessions can omit the field.
+
 ### OpenID4VCI API
 
 | Method | Path | Description |

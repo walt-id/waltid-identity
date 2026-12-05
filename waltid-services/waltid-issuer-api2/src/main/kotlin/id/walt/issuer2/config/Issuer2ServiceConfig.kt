@@ -36,6 +36,8 @@ data class Issuer2ServiceConfig(
     val requirePkce: Boolean = false,
     /** Required when client or key attestation uses the `x509-trust-registry` verification method. */
     val attestationTrustResolver: TrustDecisionResolverConfig? = null,
+    /** Requires a DPoP proof for every token request. */
+    val requireDpop: Boolean = false,
     val authorizationCodeLifetimeSeconds: Long = AuthorizationCodeConfig.DEFAULT_LIFETIME_SECONDS,
     /** Public distribution points for complete, CA-signed certificate revocation lists. */
     val crlDistribution: CrlDistributionConfig? = null,

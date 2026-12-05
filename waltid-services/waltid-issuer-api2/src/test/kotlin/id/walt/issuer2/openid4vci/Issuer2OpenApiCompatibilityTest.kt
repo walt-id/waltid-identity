@@ -88,8 +88,10 @@ class Issuer2OpenApiCompatibilityTest {
         val challengeBody = resolve(body(challengeResponses.getValue("200").jsonObject))
         assertTrue("attestation_challenge" in challengeBody.getValue("properties").jsonObject)
         for (endpoint in listOf("par", "token")) {
-            val badRequest = paths.getValue("/openid4vci/$endpoint").jsonObject.getValue("post").jsonObject
-                .getValue("responses").jsonObject.getValue("400").jsonObject
+            val responses = paths.getValue("/openid4vci/$endpoint").jsonObject.getValue("post").jsonObject
+                .getValue("responses").jsonObject
+            assertTrue("503" in responses, "Document replay-cache capacity on $endpoint")
+            val badRequest = responses.getValue("400").jsonObject
             assertTrue("OAuth-Client-Attestation-Challenge" in badRequest.getValue("headers").jsonObject)
             assertTrue(badRequest.toString().contains("use_attestation_challenge"))
         }

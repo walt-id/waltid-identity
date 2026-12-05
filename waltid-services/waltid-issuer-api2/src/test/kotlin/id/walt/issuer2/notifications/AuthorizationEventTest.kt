@@ -458,6 +458,7 @@ class AuthorizationEventTest {
         authorizationRequest = id.walt.openid4vci.requests.authorization.DefaultAuthorizationRequest(
             client = id.walt.openid4vci.DefaultClient("demo-client", listOf("https://wallet.example/callback"), setOf("authorization_code"), setOf("code")),
             responseTypes = setOf("code"),
+            dpopBinding = id.walt.openid4vci.dpop.DPoPBinding.Unbound,
             redirectUri = "https://wallet.example/callback",
             state = "wallet-state",
             requestForm = validAuthorizationParameters(sessionId),
