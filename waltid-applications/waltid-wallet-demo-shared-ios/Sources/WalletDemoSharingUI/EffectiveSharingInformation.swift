@@ -180,6 +180,7 @@ public struct EffectivePresentationReview: Equatable {
                     nodes = try nodes.addingReviewChoice(target, choice: choice, metadata: metadata, format: option.format)
                 } else { detached.append(choice) }
             }
+            nodes.sort { reviewMetadataOrder($0.path, metadata, option.format) < reviewMetadataOrder($1.path, metadata, option.format) }
             let title = CredentialDisplayNormalizer.sharingDetails(
                 for: option, includeDisclosures: false, preferredLocales: preferredLocales
             ).cardTitle
