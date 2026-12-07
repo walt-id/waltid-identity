@@ -2,6 +2,8 @@ package id.walt.issuer2.application.openid4vci
 
 import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.attestation.*
+import id.walt.openid4vci.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.replay.ProofReplayRepository
 import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetcherId
 import id.walt.webdatafetching.WebDataFetchingConfiguration
@@ -36,8 +38,6 @@ import id.walt.openid4vci.core.OAuth2ProviderConfig
 import id.walt.openid4vci.core.PushedAuthorizationConfig
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.dpop.DefaultDPoPProofVerifier
-import id.walt.openid4vci.dpop.DPoPProofReplayRepository
-import id.walt.openid4vci.dpop.InMemoryDPoPProofReplayRepository
 import id.walt.openid4vci.handlers.endpoints.authorization.AuthorizationEndpointHandlers
 import id.walt.openid4vci.handlers.endpoints.credential.CredentialEndpointHandlers
 import id.walt.openid4vci.handlers.endpoints.token.TokenEndpointHandlers
@@ -99,7 +99,7 @@ data class OpenId4VciModule(
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver? = null,
         ): OpenId4VciModule = create(
             config, authorizationCodeRepository, preAuthorizedCodeRepository, parRepository,
-            refreshTokenRepository, metadataResolver, keyAttestationKeyResolver, InMemoryDPoPProofReplayRepository(),
+            refreshTokenRepository, metadataResolver, keyAttestationKeyResolver, InMemoryProofReplayRepository(),
         )
 
         fun create(
@@ -110,7 +110,7 @@ data class OpenId4VciModule(
             refreshTokenRepository: RefreshTokenRepository,
             metadataResolver: SdJwtVcMetadataResolver,
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver? = null,
-            replayRepository: DPoPProofReplayRepository,
+            replayRepository: ProofReplayRepository,
         ): OpenId4VciModule = create(
             config = config,
             authorizationCodeRepository = authorizationCodeRepository,
@@ -132,7 +132,7 @@ data class OpenId4VciModule(
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver?,
             credentialProofVerifier: CredentialProofVerifier,
             metadataResolver: SdJwtVcMetadataResolver,
-            replayRepository: DPoPProofReplayRepository = InMemoryDPoPProofReplayRepository(),
+            replayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
         ): OpenId4VciModule {
             val crypto2TokenKey = resolveCrypto2TokenKey(config)
             val signingKeyResolver = JwtSigningKeyResolver {
@@ -226,7 +226,7 @@ data class OpenId4VciModule(
                         enforcePushedAuthorizationRequests = { config.enforcePushedAuthorizationRequests },
                     ),
                     clientAuthenticationServiceConfig = createClientAuthenticationServiceConfig(
-                        config, attestationChallengeService, attestationTrustEvaluator,
+                        config, attestationChallengeService, attestationTrustEvaluator, replayRepository,
                     ),
                     credentialRequestDecryptor = config.credentialEncryptionKey
                         ?.let(CredentialEncryptionKeyConfig::requestDecryptor),
@@ -269,11 +269,13 @@ data class OpenId4VciModule(
             config: Issuer2ServiceConfig,
             challengeService: AttestationChallengeService?,
             trustEvaluator: TrustDecisionEvaluator?,
+            proofReplayRepository: ProofReplayRepository,
         ): ClientAuthenticationServiceConfig {
             val clientAuthenticationConfig = config.clientAuthenticationConfig
                 ?: return ClientAuthenticationServiceConfig()
             return runBlocking {
                 clientAuthenticationConfig.toClientAuthenticationServiceConfig(
+                    proofReplayRepository = proofReplayRepository,
                     challengeService = challengeService,
                     statusResolver = statusResolver,
                     trustEvaluator = trustEvaluator,
