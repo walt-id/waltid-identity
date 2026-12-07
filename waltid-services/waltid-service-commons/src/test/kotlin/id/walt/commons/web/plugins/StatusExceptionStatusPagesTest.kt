@@ -4,6 +4,7 @@ import id.walt.commons.web.ConflictException
 import id.walt.commons.web.DuplicateTargetException
 import id.walt.commons.web.WebException
 import id.walt.errors.StatusException
+import io.ktor.http.BadContentTypeFormatException
 import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,5 +30,10 @@ class StatusExceptionStatusPagesTest {
             override val status = 404
         }
         assertEquals(HttpStatusCode.NotFound, statusCodeForException(NotFoundArgument()))
+    }
+
+    @Test
+    fun `a malformed content type header is a bad request`() {
+        assertEquals(HttpStatusCode.BadRequest, statusCodeForException(BadContentTypeFormatException(";")))
     }
 }
