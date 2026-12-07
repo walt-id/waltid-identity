@@ -14,11 +14,19 @@ import okio.ByteString.Companion.toByteString
 
 /** A suspendable interface for a COSE-compatible MAC creator. */
 fun interface CoseMacCreator {
+    /**
+     * Authenticate the supplied encoded COSE MAC structure with the agreed secret and algorithm. Return the binary
+     * tag.
+     */
     suspend fun mac(data: ByteArray): ByteArray
 }
 
 /** A suspendable interface for a COSE-compatible MAC verifier. */
 fun interface CoseMacVerifier {
+    /**
+     * Check the received tag against the encoded MAC structure and agreed secret. Use a constant-time comparison.
+     * Return true only on a match.
+     */
     suspend fun verify(data: ByteArray, tag: ByteArray): Boolean
 }
 
