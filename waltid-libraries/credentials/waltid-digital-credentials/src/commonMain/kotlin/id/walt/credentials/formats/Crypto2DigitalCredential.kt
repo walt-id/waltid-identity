@@ -12,19 +12,43 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
-/** Explicit algorithm allowlists for digital-credential signature verification. */
+/**
+ * Signature algorithms the application permits. Choose them independently of the incoming token.
+ *
+ * @constructor Supply the allowed set for each format in use. Both sets start empty, so neither format
+ * is enabled by default.
+ */
 data class Crypto2VerificationAlgorithms(
+    /** Allowed JOSE algorithms for a compact JWT signature. */
     val jws: Set<JwsAlgorithm> = emptySet(),
+    /** Allowed numeric COSE algorithm identifiers for a signed CBOR object or mdoc issuer authentication. */
     val cose: Set<Int> = emptySet(),
 )
 
 /** Crypto2 key resolution and verification shared by all maintained digital-credential formats. */
 interface Crypto2DigitalCredential {
+    /**
+     * Resolve a candidate issuer key. This can contact services identified by the credential.
+     * A missing key can return null. Malformed input, unsupported schemes and failed lookup can throw.
+     * Authenticate the key independently before accepting a signature.
+     */
     suspend fun getSignerCrypto2Key(): Key?
 
-    /** Returns a public verification-only holder key, or null when the credential is not holder-bound. */
+    /**
+     * Resolves a holder key, or null when no supported binding is present. Invalid bindings can throw.
+     * Check issuer authentication and a fresh proof of possession before treating the holder as authenticated.
+     */
     suspend fun getHolderCrypto2Key(): Key?
 
+    /**
+     * Check the signed envelope against [publicKey] and [allowedAlgorithms]. A failure can be returned
+     * in the result. Missing signed input or an empty required algorithm set can also throw.
+     *
+     * JWT verification returns the verified payload. COSE and mdoc implementations return the credential's
+     * JSON view after signature verification. When constructing models yourself, establish that this view
+     * matches the signed bytes. Separately check issuer authority, validity, status, disclosed items and
+     * holder binding as required by your protocol.
+     */
     suspend fun verifyCrypto2(
         publicKey: Key,
         allowedAlgorithms: Crypto2VerificationAlgorithms,

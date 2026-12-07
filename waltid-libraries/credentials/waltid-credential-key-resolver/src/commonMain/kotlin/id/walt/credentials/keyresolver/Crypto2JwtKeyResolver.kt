@@ -17,32 +17,60 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 
+/** How the resolver obtained a candidate verification key. Apply the trust checks for that source. */
 enum class JwtKeyResolutionSource {
+    /** The resolver selected a verification method from the claimed issuer’s DID. */
     DID,
+    /** The token supplied a certificate chain. Validate its path and bind the leaf to the expected signer. */
     X5C,
+    /** The resolver looked up a JWK using the claimed HTTPS issuer’s metadata. */
     WELL_KNOWN,
+    /** The token supplied a JWK directly. Require an independent binding to the expected signer. */
     INLINE_JWK,
 }
 
+/**
+ * A candidate key and the evidence used to select it. Verify the signature and the issuer’s authority separately.
+ *
+ * @constructor Keep the source and original token hints with the selected key.
+ */
 data class ResolvedJwtVerificationKey(
+    /** Public key to try for signature verification under the application’s allowed algorithms. */
     val key: Key,
+    /** Resolution path used to obtain the verification key. */
     val source: JwtKeyResolutionSource,
+    /** Claimed JWT or W3C issuer, if present. Treat it as unverified input. */
     val signerIdentifier: String?,
+    /** Original JOSE `kid` hint, when supplied. The resolved key can have a different local ID. */
     val keyId: String?,
+    /** Original `x5c` entries in token order, signing certificate first. Empty when unavailable. */
     val certificateChain: List<String> = emptyList(),
 )
 
+/** Selects a candidate JWT verification key from unverified token data. Implementations can contact remote services. */
 fun interface Crypto2JwtVerificationKeyResolver {
+    /**
+     * Use the optional JOSE header and the decoded claims to select a key. Return null when unresolved.
+     * Check the returned source, signature and issuer before relying on the claims.
+     */
     suspend fun resolveFromJwt(jwtHeader: JsonObject?, jwtPayload: JsonObject): ResolvedJwtVerificationKey?
 }
 
 /**
- * Resolves the key that signed a JWT, in this order: DID `iss`, `x5c` header, inline `jwk` (opt-in),
- * HTTPS well-known issuer metadata.
+ * Selects the first applicable source in order. A DID issuer takes priority, followed by a header
+ * `x5c` chain, an enabled inline `jwk` and finally HTTPS issuer metadata. Limit which destinations
+ * your application allows before resolving untrusted tokens. Metadata can refer to a second key URL.
  *
  * Resolution does not establish trust in the key. A key with source [JwtKeyResolutionSource.X5C] is
  * chosen by the token itself and must be anchored, for example with
  * [id.walt.credentials.keyresolver.resolvers.X5cTrustAnchors], before it is relied on.
+ *
+ * @constructor Configure JWT key discovery and any required DID relationship.
+ * @param didResolver resolves DID verification methods. By default this uses the configured DID service.
+ * @param runtime restores certificate and JWK public keys for verification.
+ * @param allowInlineJwk enables token-supplied public keys. Disabled by default.
+ * @param didVerificationRelationship restricts DID lookup from JWTs, for example to
+ * [assertion methods](https://www.w3.org/TR/did-core/#assertion). Null leaves the relationship unrestricted.
  */
 class Crypto2JwtKeyResolver(
     private val didResolver: Crypto2DidKeyResolver = defaultDidResolver(),
@@ -51,12 +79,17 @@ class Crypto2JwtKeyResolver(
     private val didVerificationRelationship: VerificationRelationshipType? = null,
 ) : Crypto2JwtVerificationKeyResolver {
     // Keep the released three-argument JVM constructor and its default-argument bridge.
+    /** Creates a resolver without a DID relationship restriction. Inline JWK lookup requires explicit opt-in. */
     constructor(
         didResolver: Crypto2DidKeyResolver = defaultDidResolver(),
         runtime: CryptoRuntime = CryptoRuntime(defaultSoftwareKeyProviders()),
         allowInlineJwk: Boolean = false,
     ) : this(didResolver, runtime, allowInlineJwk, null)
 
+    /**
+     * Try the first applicable source. A failed lookup normally returns null without trying another source.
+     * Malformed header fields can throw and cancellation propagates. DID and metadata lookups can perform network I/O.
+     */
     override suspend fun resolveFromJwt(jwtHeader: JsonObject?, jwtPayload: JsonObject): ResolvedJwtVerificationKey? {
         val kid = jwtHeader?.get("kid")?.jsonPrimitive?.contentOrNull
         return try {
@@ -105,17 +138,22 @@ class Crypto2JwtKeyResolver(
         }
     }
 
-    /** Released generic DID-key lookup; relationship-aware callers use the three-argument overload. */
+    /** Selects one DID key without a relationship restriction. Throws if the key is missing or ambiguous. */
     suspend fun resolveFromDid(did: String, keyId: String? = null): Key =
         resolveFromDid(did, keyId, relationship = null)
 
+    /**
+     * Select one key, optionally limiting verification methods to [relationship]. Pass the relationship explicitly
+     * for this call. A missing [keyId] requires a single key. Short fragments and historical single-key aliases
+     * can match. Use [resolveFromDidStrict] when an exact method is required. Failed or ambiguous lookup throws.
+     */
     suspend fun resolveFromDid(
         did: String,
         keyId: String? = null,
         relationship: VerificationRelationshipType? = null,
     ): Key = resolveFromDid(did, keyId, relationship, requireExactKeyId = false)
 
-    /** Resolves the exact DID verification method identified by [keyId]. */
+    /** Requires one exact method after DID URL normalization. Pass [relationship] explicitly to restrict its purpose. Lookup failure throws. */
     suspend fun resolveFromDidStrict(
         did: String,
         keyId: String,
@@ -219,6 +257,7 @@ class Crypto2JwtKeyResolver(
 
 
 
+    /** Provides the default DID document resolver through the constructors. */
     companion object {
         private fun defaultDidResolver(): Crypto2DidKeyResolver = DidDocumentCrypto2KeyResolver(
             resolveDocument = { did -> DidService.resolve(did) },

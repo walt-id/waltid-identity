@@ -29,57 +29,40 @@ import id.walt.crypto2.keys.Key as Crypto2Key
 import kotlinx.serialization.ExperimentalSerializationApi
 
 /**
- * Represents the `IssuerSigned` structure within a `Document`, containing data elements attested to
- * by the issuing authority.
- *
- * This is a critical component for verifying the authenticity and integrity of the credential data.
- * It holds the namespaces with the signed data items and the `issuerAuth` COSE structure,
- * which contains the Mobile Security Object (MSO) and the issuer's signature over it.
- *
- * @see ISO/IEC 18013-5:xxxx(E), 8.3.2.1.2.3 (Device retrieval mdoc response)
- *
- * @property namespaces A map where the key is a namespace identifier (e.g., "org.iso.18013.5.1") and
- * the value is a list of all issuer-signed items for that namespace. This field is optional.
- * @property issuerAuth The `COSE_Sign1` structure that contains the MSO as its payload. The MSO holds the
- * digests of all data elements, validity information, and the device's public key. The COSE signature
- * on the MSO is the root of trust for all issuer-signed data.
+ * Disclosed issuer items and their signed MSO under [ISO/IEC 18013-5:2021](https://www.iso.org/standard/69084.html) §8.3.2.1.2.3. Verify issuer trust, the signature
+ * and each disclosed item digest before relying on a claim.
  */
 @ConsistentCopyVisibility
 @Serializable
 data class IssuerSigned private constructor(
+    /**
+     * Items grouped by namespace, or null when omitted. Keep each retained encoding for digest checks and
+     * onward disclosure.
+     */
     @SerialName("nameSpaces")
     @Serializable(with = NamespacedIssuerSignedListSerializer::class)
     val namespaces: Map<String, @Contextual IssuerSignedList>? = null,
 
+    /** COSE_Sign1 carrying the signed MSO. Its header can supply the signer certificate chain. */
     @SerialName("issuerAuth")
     val issuerAuth: CoseSign1 // MobileSecurityObject
 ) {
 
     /**
-     * A convenience function to decode the CBOR payload of the `issuerAuth` signature
-     * structure into a [MobileSecurityObject].
-     *
-     * @return The parsed [MobileSecurityObject].
-     * @throws Exception if the payload cannot be decoded.
+     * Decodes the tagged MSO payload without authenticating it. A missing or malformed payload throws
+     * IllegalArgumentException. Keep its message and cause out of logs because they can include input data.
      */
     fun decodeMobileSecurityObject() = runCatching {
         val encoded = decodeTaggedCbor(requireNotNull(issuerAuth.payload) { "MSO payload is missing" })
         require(encoded.isNotEmpty() && (encoded[0].toInt() and 0xff) shr 5 == 5) { "MSO must be a CBOR map" }
         coseCompliantCbor.decodeFromByteArray<MobileSecurityObject>(encoded)
     }.getOrElse { ex ->
-        log.trace(ex) { "Unable to parse MSO with decodeMobileSecurityObject(), MSO is: ${issuerAuth.payload?.toHexString()}" }
         throw IllegalArgumentException("Unable to parse MSO (mobile security object) of IssuerSigned: ${ex.message}", ex)
     }
 
     /**
-     * A utility function to convert the structured, CBOR-oriented `namespaces` map into a
-     * developer-friendly `JsonObject`. This is useful for application-level logic that
-     * needs to work with the credential data in a standard JSON format.
-     *
-     * Note: This relies on application-specific serializers ([MdocsCborSerializer])
-     * to handle complex data types.
-     *
-     * @return A [JsonObject] representing all data elements across all namespaces.
+     * Projects disclosed items for display using the namespace serializers. Missing namespaces produce an
+     * empty object and null conversions are omitted. Keep original bytes for verification.
      */
     fun namespacesToJson() = buildJsonObject {
         namespaces?.forEach { (namespace, issuerSignedList) ->
@@ -99,17 +82,43 @@ data class IssuerSigned private constructor(
         }
     }
 
+    /**
+     * Signer material extracted for the legacy key API. Verify the signature and trust chain separately.
+     *
+     * @constructor Pair the presented chain with the key from its first certificate. Construction does not
+     *   check that they correspond.
+     */
     @Deprecated("Use ParsedIssuerAuthCrypto2")
     data class ParsedIssuerAuth(
+        /**
+         * Presented certificate chain in header order, with each DER certificate encoded as standard
+         * Base64.
+         */
         val x5c: List<String>,
+        /** Public verification key from the first presented certificate. Extraction alone grants no trust. */
         val signerKey: Key,
     )
 
+    /**
+     * Signer material extracted for the crypto2 key API. Verify the signature and trust chain separately.
+     *
+     * @constructor Pair the presented chain with the key from its first certificate. Construction does not
+     *   check that they correspond.
+     */
     data class ParsedIssuerAuthCrypto2(
+        /**
+         * Presented certificate chain in header order, with each DER certificate encoded as standard
+         * Base64.
+         */
         val x5c: List<String>,
+        /** Public verification key from the first presented certificate. Extraction alone grants no trust. */
         val signerKey: Crypto2Key,
     )
 
+    /**
+     * Extracts the presented chain and legacy public key. New callers can use getParsedIssuerAuthCrypto2.
+     * Missing or unusable signer material can throw.
+     */
     @Deprecated("Use getParsedIssuerAuthCrypto2()")
     @OptIn(ExperimentalSerializationApi::class)
     suspend fun getParsedIssuerAuth(): ParsedIssuerAuth {
@@ -127,6 +136,11 @@ data class IssuerSigned private constructor(
         return ParsedIssuerAuth(x5c = convertedX5c, signerKey = signerKey)
     }
 
+    /**
+     * Reads the unprotected certificate chain first, falling back to the protected header when absent.
+     * Imports the first certificate’s public key. Missing, malformed or unsupported signer material can
+     * throw. Verify trust separately.
+     */
     @OptIn(ExperimentalSerializationApi::class)
     suspend fun getParsedIssuerAuthCrypto2(): ParsedIssuerAuthCrypto2 {
         val containedX5c = containedX5c()
@@ -150,18 +164,15 @@ data class IssuerSigned private constructor(
         ?: throw IllegalArgumentException("Missing x5c X509 certificate chain in Mdocs credential")
 
 
+    /** Builds the issuer portion from fresh items or from preserved encoded lists. */
     companion object {
+        /** Shared logger. Keep signed payloads and decoder errors out of diagnostics. */
         val log = KotlinLogging.logger { }
         private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
 
         /**
-         * The primary factory method for creating an [IssuerSigned] instance.
-         * Using a factory method with a private constructor ensures that the object is always
-         * instantiated in a controlled and valid state.
-         *
-         * @param namespacedItems A map of namespace identifiers to lists of [IssuerSignedItem]s.
-         * @param issuerAuth The `COSE_Sign1` structure containing the signed MSO.
-         * @return A new [IssuerSigned] instance.
+         * Encodes each supplied item and attaches the existing issuer proof. Use fromIssuerSignedLists for
+         * previously issued bytes whose encoding must survive disclosure.
          */
         fun fromIssuerSignedItems(
             namespacedItems: Map<String, List<IssuerSignedItem>>,

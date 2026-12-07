@@ -13,10 +13,11 @@ kotlin {
             implementation(identityLibs.kotlinx.coroutines.core)
 
             // HTTP
+            api(identityLibs.ktor.http) // UniformResourceIdentifier accepts Url.
             implementation(identityLibs.bundles.waltid.ktor.client)
 
             // Logging
-            implementation(identityLibs.oshai.kotlinlogging)
+            api(identityLibs.oshai.kotlinlogging) // IssuerSigned.log exposes KLogger.
 
             // Kotlinx
             implementation(identityLibs.kotlinx.datetime)

@@ -8,20 +8,18 @@ import kotlinx.serialization.cbor.ByteString
 import kotlinx.serialization.cbor.CborObjectAsArray
 
 /**
- * Represents the `OpenID4VPHandover` structure, which is the `Handover` component of a `SessionTranscript`
- * for an mdoc presentation using the final OpenID4VP 1.0 flow.
+ * The handover portion of an OpenID4VP mdoc transcript. Follow [OpenID4VP 1.0, Appendix B.2.6.1](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#appendix-B.2.6.1) for
+ * redirects or [OpenID4VP 1.0, Appendix B.2.6.2](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#appendix-B.2.6.2) for the
+ * Digital Credentials API.
  *
- * This structure is serialized as a CBOR array.
- *
- * @see OpenID for Verifiable Presentations 1.0, Appendix B.2.6.1
- *
- * @property identifier A fixed string with the value "OpenID4VPHandover" to identify the structure's type.
- * @property infoHash The SHA-256 hash of the CBOR-encoded [OpenID4VPHandoverInfo] structure.
+ * @constructor Supply the protocol label and matching digest. Construction checks the label only.
  */
 @Serializable
 @CborObjectAsArray
 data class OpenID4VPHandover(
+    /** OpenID4VPHandover for redirects or OpenID4VPDCAPIHandover for Digital Credentials API invocation. */
     val identifier: String, // "OpenID4VPHandover"
+    /** SHA-256 bytes of the corresponding CBOR handover information. Keep these bytes unchanged. */
     @ByteString
     val infoHash: ByteArray
 ) {
@@ -32,10 +30,7 @@ data class OpenID4VPHandover(
         }
     }
 
-    /**
-     * Note: `equals` and `hashCode` are manually overridden to ensure content-based equality
-     * for the `infoHash` byte array.
-     */
+    /** Compares the label and digest bytes. */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is OpenID4VPHandover) return false
@@ -46,6 +41,7 @@ data class OpenID4VPHandover(
         return true
     }
 
+    /** Combines the label with the digest contents. */
     override fun hashCode(): Int {
         var result = identifier.hashCode()
         result = 31 * result + infoHash.contentHashCode()
