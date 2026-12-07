@@ -66,6 +66,11 @@ sealed interface RevocationStatus {
     }
 }
 
+/** RFC 5280 6.3.3 uses the CRL update interval; OCSP and evidence without nextUpdate retain a maximum age. */
+internal fun RevocationStatus.Good.isFreshAt(time: Instant, maximumAge: Duration, evidenceAvailableAt: Instant = time): Boolean =
+    issuedAt <= evidenceAvailableAt && (nextUpdate?.let { it >= time } ?: true) &&
+        ((source is X509Crl && nextUpdate != null) || issuedAt >= time - maximumAge)
+
 /**
  * Resolves issuers and revocation status from a [ValidationData] pool, optionally completing it online
  * (AIA caIssuers, OCSP responders, CRL distribution points). Fetched items are added to the pool, so the pool
@@ -166,8 +171,7 @@ class ValidationDataResolver(
             if (!signer.hasOcspNoCheck) {
                 // Check a delegated responder using issuer CRLs, without recursively trusting another OCSP responder.
                 fun usable(status: RevocationStatus) = status is RevocationStatus.Good &&
-                    status.issuedAt <= produced && status.issuedAt >= produced - responderFreshness &&
-                    status.nextUpdate?.let { it >= produced } == true
+                    status.isFreshAt(produced, responderFreshness)
                 val statuses = pool.crls.mapNotNull { crlStatus(it, signer, issuer) }.toMutableList()
                 if (fetchOnline && statuses.none(::usable)) {
                     fetchCrl(signer, issuer) { it.revokedAtOrBefore(produced) || usable(it) }?.let(statuses::add)

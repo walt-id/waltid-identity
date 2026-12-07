@@ -25,7 +25,7 @@ class AdesValidationPolicy(
     /** Network access for missing issuers/OCSP/CRLs and sigD references; null = offline. */
     val transport: AdesTransport? = null,
     val fetchMissingValidationData: Boolean = transport != null,
-    /** Revocation data issued within this window before the control time is considered fresh. */
+    /** Maximum age of OCSP responses and revocation evidence without nextUpdate; CRLs use their signed update interval. */
     val revocationFreshness: Duration = 1.days,
     /**
      * EN 319 102-1 5.5.4 3b removes failing signature time-stamps and continues. When true, a present but
@@ -74,9 +74,7 @@ class CertificateChainValidator(
     /** Later evidence can establish historical status, but evidence stale before the control time cannot. */
     fun freshAt(time: Instant, evidenceAvailableAt: Instant = time): (RevocationStatus) -> Boolean = { status ->
         when (status) {
-            is RevocationStatus.Good -> status.issuedAt <= evidenceAvailableAt &&
-                status.issuedAt >= time - policy.revocationFreshness &&
-                (status.nextUpdate?.let { it >= time } ?: true)
+            is RevocationStatus.Good -> status.isFreshAt(time, policy.revocationFreshness, evidenceAvailableAt)
             is RevocationStatus.Revoked -> status.revocationTime <= time || status.issuedAt <= evidenceAvailableAt
             is RevocationStatus.Unknown -> false
         }

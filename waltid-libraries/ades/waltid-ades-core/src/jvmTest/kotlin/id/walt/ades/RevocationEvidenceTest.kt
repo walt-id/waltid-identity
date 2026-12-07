@@ -74,11 +74,14 @@ class RevocationEvidenceTest {
         val expired = pki.issue("CN=Expired Responder", pki.issuingCa, eku = KeyPurposeId.id_kp_OCSPSigning,
             ocspNoCheck = true, notBefore = pki.now - 30.days, notAfter = pki.now - 1.days)
         val checked = pki.issue("CN=Checked Responder", pki.issuingCa, eku = KeyPurposeId.id_kp_OCSPSigning, withRevocationInfo = true)
-        val staleCrl = X509Crl(pki.crl(pki.issuingCa, pki.now - 6.days))
+        val currentCrl = X509Crl(pki.crl(pki.issuingCa, pki.now - 6.days))
+        assertIs<RevocationStatus.Good>(ValidationDataResolver(ValidationData(crls = listOf(currentCrl)), null)
+            .ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate))
+        val staleCrl = X509Crl(pki.crl(pki.issuingCa, pki.now - 8.days))
         assertNull(ValidationDataResolver(ValidationData(crls = listOf(staleCrl)), null)
             .ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate))
-        assertIs<RevocationStatus.Good>(ValidationDataResolver(ValidationData(crls = listOf(staleCrl)), null)
-            .ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate, responderFreshness = 7.days))
+        assertNull(ValidationDataResolver(ValidationData(crls = listOf(staleCrl)), null)
+            .ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate, responderFreshness = 30.days))
         pki.requests.clear()
         assertIs<RevocationStatus.Good>(ValidationDataResolver(ValidationData(crls = listOf(staleCrl)), pki.transport)
             .ocspStatus(response(checked), pki.signer.certificate, pki.issuingCa.certificate))
@@ -108,6 +111,24 @@ class RevocationEvidenceTest {
             RevocationReason.KEY_COMPROMISE)))
         assertTrue(fresh(RevocationStatus.Revoked("response", pki.now - 1.hours, pki.now + 1.hours,
             RevocationReason.KEY_COMPROMISE)))
+    }
+
+    @Test
+    fun crlUpdateIntervalAllowsLongLivedEvidenceButRejectsExpiredAndFutureEvidence() = runTest {
+        val oldCrl = X509Crl(pki.crl(pki.issuingCa, pki.now - 6.days))
+        val rootCrl = X509Crl(pki.crl(pki.root, pki.now - 6.days))
+        val data = ValidationData(certificates = listOf(pki.issuingCa.certificate), crls = listOf(oldCrl, rootCrl))
+        val validator = CertificateChainValidator(ValidationDataResolver(data, null, anchors), AdesValidationPolicy(anchors))
+        assertTrue(validator.validate(pki.signer.certificate, pki.now).passed,
+            "An offline path must accept signed CRLs until their nextUpdate")
+        val fresh = validator.freshAt(pki.now)
+        assertTrue(fresh(RevocationStatus.Good(oldCrl, oldCrl.thisUpdate, oldCrl.nextUpdate)))
+        assertFalse(fresh(RevocationStatus.Good(oldCrl, pki.now - 8.days, pki.now - 1.hours)))
+        assertFalse(fresh(RevocationStatus.Good(oldCrl, pki.now + 1.hours, pki.now + 7.days)))
+        assertFalse(fresh(RevocationStatus.Good(oldCrl, pki.now - 6.days, null)))
+        assertTrue(fresh(RevocationStatus.Good(oldCrl, pki.now - 1.hours, null)))
+        assertTrue(fresh(RevocationStatus.Good(oldCrl, pki.now - 6.days, pki.now)))
+        assertFalse(validator.freshAt(pki.now + 2.days)(RevocationStatus.Good(oldCrl, oldCrl.thisUpdate, oldCrl.nextUpdate)))
     }
 
     @Test
