@@ -1,16 +1,11 @@
 package id.walt.registration
 
-import id.walt.certificate.x509.X509CertificateUtil
-import id.walt.certificate.x509.X509Certificate
-import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
 import id.walt.certificate.x509.truststore.InMemoryTrustStore
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.Base64Utils.encodeToBase64
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
@@ -51,25 +46,4 @@ class RegistrationCertificateTest {
             withStatus.validate(trusted, "registered-party", now) { require(false) { "revoked" } }
         }
     }
-}
-
-internal data class RegistrationFixture(val key: JWKKey, val root: X509Certificate, val leaf: X509Certificate, val claims: JsonObject)
-
-internal suspend fun registrationFixture(): RegistrationFixture {
-    val rootKey = JWKKey.generate(KeyType.secp256r1)
-    val root = X509CertificateUtil.createSelfSignedCertificate(rootKey) { subjectDn = "CN=Registration Root" }
-    val key = JWKKey.generate(KeyType.secp256r1)
-    val leaf = X509CertificateUtil.createCertificate(rootKey, root) {
-        subjectDn = "CN=Registrar"
-        subjectPublicKey(key)
-        extensionBasicConstraints { cA = false }
-    }
-    val now = Clock.System.now()
-    val claims = buildJsonObject {
-        put("sub", "registered-party")
-        put("entitlements", JsonArray(listOf(JsonPrimitive(RegistrationCertificate.SERVICE_PROVIDER))))
-        put("iat", (now - 1.days).epochSeconds)
-        put("exp", (now + 1.days).epochSeconds)
-    }
-    return RegistrationFixture(key, root, leaf, claims)
 }
