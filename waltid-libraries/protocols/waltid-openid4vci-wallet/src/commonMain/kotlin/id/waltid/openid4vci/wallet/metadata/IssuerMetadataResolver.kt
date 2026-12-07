@@ -38,6 +38,9 @@ data class ResolvedAuthorizationServerMetadata(val metadata: AuthorizationServer
  * A signed response is accepted only after [metadataTrustResolver] independently establishes
  * both the JWS signature and the signer's authority for the credential issuer.
  *
+ * Direct callers receive detailed resolution errors, including attempted endpoints and underlying
+ * causes. Treat them as private diagnostics. Keep them out of application logs and user messages.
+ *
  * @property httpClient HTTP client used to fetch metadata.
  * @property metadataTrustResolver Optional trust boundary for signed metadata. Without it,
  * only unsigned metadata is accepted.
@@ -70,7 +73,6 @@ class IssuerMetadataResolver(
         require(credentialIssuerUrl.isNotBlank()) { "Credential issuer URL cannot be blank" }
 
         log.info { "Resolving credential issuer metadata" }
-        log.trace { "Credential issuer URL: $credentialIssuerUrl" }
 
         val urlsToTry = if (credentialIssuerUrl.contains(CREDENTIAL_ISSUER_WELL_KNOWN_PATH)) {
             listOf(credentialIssuerUrl)
@@ -79,13 +81,10 @@ class IssuerMetadataResolver(
         }.distinct()
 
         log.debug { "Attempting to fetch metadata from ${urlsToTry.size} well-known endpoints" }
-        log.trace { "Metadata URLs to try: ${urlsToTry.joinToString()}" }
 
         val acceptLanguage = LocalizedMetadata.acceptLanguageValue(preferredLocales)
         val failures = mutableListOf<ResolveFailure>()
-        for ((index, metadataUrl) in urlsToTry.withIndex()) {
-            log.debug { "Attempt ${index + 1}/${urlsToTry.size}: Fetching from $metadataUrl" }
-
+        for (metadataUrl in urlsToTry) {
             val response: HttpResponse = try {
                 httpClient.get(metadataUrl) {
                     header(
@@ -98,7 +97,6 @@ class IssuerMetadataResolver(
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                log.warn(e) { "Network error fetching credential issuer metadata from: $metadataUrl" }
                 failures += ResolveFailure.Network(metadataUrl, e)
                 continue
             }
@@ -107,7 +105,7 @@ class IssuerMetadataResolver(
                 log.trace { "Received successful response (${response.status.value}), parsing metadata" }
                 try {
                     val body = response.bodyAsText()
-                    val metadata = when (response.contentType()?.withoutParameters()) {
+                    return when (response.contentType()?.withoutParameters()) {
                         ContentType.Application.Json -> ResolvedCredentialIssuerMetadata.Unsigned(
                             parseAndValidateMetadata(body, credentialIssuerUrl),
                         )
@@ -118,41 +116,16 @@ class IssuerMetadataResolver(
                             "Unsupported Credential Issuer Metadata content type: ${response.contentType()}",
                         )
                     }
-                    log.info {
-                        "Successfully resolved credential issuer metadata - " +
-                                "Issuer: ${metadata.metadata.credentialIssuer}, " +
-                                "Configurations: ${metadata.metadata.credentialConfigurationsSupported.size}"
-                    }
-                    log.trace {
-                        "Supported credential configurations: " +
-                            metadata.metadata.credentialConfigurationsSupported.keys.joinToString()
-                    }
-                    return metadata
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    val responseBody = runCatching { response.bodyAsText() }.getOrDefault("")
-                    log.error(e) {
-                        "Failed to parse credential issuer metadata from $metadataUrl - " +
-                                "Body preview: ${bodyPreview(responseBody)}"
-                    }
-                    failures += ResolveFailure.Parse(metadataUrl, e, bodyPreview(responseBody))
+                    failures += ResolveFailure.Parse(metadataUrl, e)
                     continue
                 }
             } else {
-                val errorBody = runCatching { response.bodyAsText() }.getOrDefault("")
-                log.debug {
-                    "Failed to fetch credential issuer metadata from $metadataUrl - " +
-                            "Status: ${response.status.value} ${response.status.description}"
-                }
-                log.trace { "Error body: $errorBody" }
-                failures += ResolveFailure.HttpStatus(metadataUrl, response.status, bodyPreview(errorBody))
+                failures += ResolveFailure.HttpStatus(metadataUrl, response.status)
             }
         }
 
-        log.error {
-            "Failed to resolve credential issuer metadata for issuer: $credentialIssuerUrl - " +
-                    "Tried ${urlsToTry.size} endpoints"
-        }
         throw resolutionException(
             "credential issuer metadata",
             credentialIssuerUrl,
@@ -265,7 +238,6 @@ class IssuerMetadataResolver(
         var attestationChallenge: String? = null
         var dpopNonce: String? = null
         for (metadataUrl in urlsToTry) {
-            log.debug { "Fetching authorization server metadata from: $metadataUrl" }
             val response: HttpResponse = try {
                 httpClient.get(metadataUrl) {
                     // Keep every fallback response visible, including its freshness headers.
@@ -274,7 +246,6 @@ class IssuerMetadataResolver(
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                log.warn(e) { "Network error fetching authorization server metadata from: $metadataUrl" }
                 failures += ResolveFailure.Network(metadataUrl, e)
                 continue
             }
@@ -288,9 +259,8 @@ class IssuerMetadataResolver(
                     response.body<AuthorizationServerMetadata>()
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    val responseBody = runCatching { response.bodyAsText() }.getOrDefault("")
-                    log.error(e) { "Failed to parse authorization server metadata from $metadataUrl. Body: $responseBody" }
-                    failures += ResolveFailure.Parse(metadataUrl, e, bodyPreview(responseBody))
+
+                    failures += ResolveFailure.Parse(metadataUrl, e)
                     continue
                 }
                 // Identity failures are terminal, not parsing failures eligible for fallback.
@@ -305,10 +275,8 @@ class IssuerMetadataResolver(
                     dpopNonce?.let { set(DPOP_NONCE_HEADER, it) }
                 })
             } else {
-                val errorBody = runCatching { response.bodyAsText() }.getOrDefault("")
-                log.debug { "Failed to fetch authorization server metadata from $metadataUrl. Status: ${response.status}" }
-                log.trace { "Error body: $errorBody" }
-                failures += ResolveFailure.HttpStatus(metadataUrl, response.status, bodyPreview(errorBody))
+
+                failures += ResolveFailure.HttpStatus(metadataUrl, response.status)
             }
         }
 
@@ -339,12 +307,10 @@ class IssuerMetadataResolver(
 
         val failures = mutableListOf<ResolveFailure>()
         for (metadataUrl in urlsToTry) {
-            log.debug { "Fetching OpenID provider metadata from: $metadataUrl" }
             val response: HttpResponse = try {
                 httpClient.get(metadataUrl)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                log.warn(e) { "Network error fetching OpenID provider metadata from: $metadataUrl" }
                 failures += ResolveFailure.Network(metadataUrl, e)
                 continue
             }
@@ -354,16 +320,13 @@ class IssuerMetadataResolver(
                     return response.body<OpenIDProviderMetadata>()
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    val responseBody = runCatching { response.bodyAsText() }.getOrDefault("")
-                    log.error(e) { "Failed to parse OpenID provider metadata from $metadataUrl. Body: $responseBody" }
-                    failures += ResolveFailure.Parse(metadataUrl, e, bodyPreview(responseBody))
+
+                    failures += ResolveFailure.Parse(metadataUrl, e)
                     continue
                 }
             } else {
-                val errorBody = runCatching { response.bodyAsText() }.getOrDefault("")
-                log.debug { "Failed to fetch OpenID provider metadata from $metadataUrl. Status: ${response.status}" }
-                log.trace { "Error body: $errorBody" }
-                failures += ResolveFailure.HttpStatus(metadataUrl, response.status, bodyPreview(errorBody))
+
+                failures += ResolveFailure.HttpStatus(metadataUrl, response.status)
             }
         }
 
@@ -404,7 +367,6 @@ class IssuerMetadataResolver(
         // an empty authorization_servers array, so this cannot currently be reached.
         val authServerUrl = credentialIssuerMetadata.authorizationServers?.firstOrNull()
             ?: credentialIssuerMetadata.credentialIssuer
-        log.info { "Attempting to use authorization server from issuer metadata: $authServerUrl" }
 
         return resolveAuthorizationServerMetadataDetailed(authServerUrl)
     }
@@ -479,10 +441,6 @@ private sealed class ResolveFailure {
     data class HttpStatus(
         override val url: String,
         val status: HttpStatusCode,
-        // Kept for callers that want it (e.g. server-side logging at the call site), but deliberately not
-        // rendered by describe() - url is attacker-influenced input, so its response body must not be
-        // echoed back into a message that ends up in a client-facing exception.
-        val bodyPreview: String,
     ) : ResolveFailure() {
         override val throwable: Throwable? = null
         override fun describe(): String = "$url → HTTP ${status.value} ${status.description}"
@@ -491,8 +449,6 @@ private sealed class ResolveFailure {
     data class Parse(
         override val url: String,
         val error: Throwable,
-        // See the comment on HttpStatus.bodyPreview - not rendered by describe() for the same reason.
-        val bodyPreview: String,
     ) : ResolveFailure() {
         override val throwable: Throwable get() = error
         override fun describe(): String {
@@ -502,11 +458,6 @@ private sealed class ResolveFailure {
         }
     }
 }
-
-private const val BODY_PREVIEW_LIMIT = 500
-
-private fun bodyPreview(body: String): String =
-    if (body.length <= BODY_PREVIEW_LIMIT) body else body.take(BODY_PREVIEW_LIMIT) + "…"
 
 /**
  * Builds a final resolution [Exception] whose message names each attempted URL, the outcome for
