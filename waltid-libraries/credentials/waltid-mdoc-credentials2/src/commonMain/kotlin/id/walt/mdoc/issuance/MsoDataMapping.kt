@@ -1,9 +1,9 @@
 package id.walt.mdoc.issuance
 
 import id.walt.certificate.x509.X509Certificate
-import id.walt.credentials.mapping.mappingDataFunctions
 import id.walt.credentials.mapping.JsonCredentialMapping
 import id.walt.credentials.mapping.MappingExpressionEvaluator
+import id.walt.credentials.mapping.mappingDataFunctions
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -18,38 +18,43 @@ object MsoDataMapping {
         "timestamp-before", "timestamp-before-seconds", "timestamp-ebsi", "timestamp-ebsi-in",
     )
 
-    /** Validate known validity bounds before approving an offer; defer other data functions to issuance. */
+    /** Check the bounds known before redemption. External data functions are evaluated only at issuance. */
     suspend fun validateOfferValidity(
         msoData: MsoData?,
         signerValidity: X509Certificate.Validity,
         earliestSigningClock: Clock,
         policy: MdocValidityPolicy,
-        enforceSignerExpiry: Boolean,
     ) {
         msoData?.requireNonBlankFields()
         val issuedAt = earliestSigningClock.now()
-        val signingValidity = policy.signingValidity(issuedAt, signerValidity)
-        val signed = signingValidity.signed
+        val signed = policy.signingValidity(issuedAt, signerValidity).signed
         val offerClock = object : Clock { override fun now() = issuedAt }
         val evaluate = MappingExpressionEvaluator(mappingDataFunctions(offerClock))::evaluate
         val rawStart = msoData?.validFrom
-        val from = resolveInstant(rawStart?.takeIf(::isOfferTimestamp), "validFrom", evaluate, policy.roundTimestampFunctions, signed)
+        val from = resolveInstant(
+            rawStart?.takeIf(::isOfferTimestamp), "validFrom", evaluate, policy.roundTimestampFunctions, signed,
+        )
         val rawEnd = msoData?.validUntil
-        val end = resolveInstant(rawEnd?.takeIf(::isOfferTimestamp), "validUntil", evaluate, roundTimestampFunctions = false)
+        val end = resolveInstant(
+            rawEnd?.takeIf(::isOfferTimestamp), "validUntil", evaluate, roundTimestampFunctions = false,
+            signerNotAfter = signerValidity.notAfter,
+        )
         if (rawStart != null && !JsonCredentialMapping.isTemplate(rawStart) && from != null) {
-            require(truncateMdocTDate(from) >= signed) { "msoData.validFrom cannot be before the MSO signed time" }
-        }
-        if (enforceSignerExpiry && end != null) require(end <= signerValidity.notAfter) {
-            "msoData.validUntil exceeds the signer certificate validity"
+            requireMdocValidFromAtOrAfterSigning(truncateMdocTDate(from), signed)
         }
         val isExpiryTemplate = rawEnd != null && JsonCredentialMapping.isTemplate(rawEnd)
-        if (isExpiryTemplate && end != null) require(end > issuedAt) { "msoData.validUntil must be after issuance" }
-        // The v1.3.x offer may contain a previously accepted explicit expiry. Revalidate the
-        // signer bound when completion supplies a replacement expiry or certificate chain.
-        val latestEnd = end?.let(::truncateMdocTDate) ?: signingValidity.validUntil
+        if (isExpiryTemplate && end != null) {
+            requireMdocValidUntilAfterIssuance(end, issuedAt)
+        }
+        // A relative expiry can move later at redemption, but it cannot round past the signer's last boundary.
+        val latestEnd = when {
+            !isExpiryTemplate && end != null -> truncateMdocTDate(end)
+            end != null && policy.roundTimestampFunctions -> roundMdocTimestampDownToTwelveHours(signerValidity.notAfter)
+            else -> truncateMdocTDate(signerValidity.notAfter)
+        }
         val earliestStart = maxOf(signed, truncateMdocTDate(from ?: signed))
-        require(latestEnd > earliestStart) { "msoData.validUntil must be after validFrom" }
-        require(latestEnd > issuedAt) { "msoData.validUntil must be after issuance" }
+        requirePositiveMdocValidity(earliestStart, latestEnd)
+        requireMdocValidUntilAfterIssuance(latestEnd, issuedAt)
     }
 
     private fun isOfferTimestamp(raw: String): Boolean =
@@ -62,14 +67,28 @@ object MsoDataMapping {
         policy: MdocValidityPolicy = MdocValidityPolicy(),
         evaluate: suspend (String) -> JsonElement,
     ): ResolvedMsoValidity {
+        return resolve(msoData, signed, fallbackValidUntil, policy, signerNotAfter = null, evaluate = evaluate)
+    }
+
+    suspend fun resolve(
+        msoData: MsoData?,
+        signed: Instant,
+        fallbackValidUntil: Instant?,
+        policy: MdocValidityPolicy,
+        signerNotAfter: Instant?,
+        issuedAt: Instant = signed,
+        evaluate: suspend (String) -> JsonElement,
+    ): ResolvedMsoValidity {
         msoData?.requireNonBlankFields()
         return MsoValidityResolver.resolve(
             signed = signed,
             validFrom = resolveInstant(msoData?.validFrom, "validFrom", evaluate, policy.roundTimestampFunctions, signed),
-            explicitValidUntil = resolveInstant(msoData?.validUntil, "validUntil", evaluate, policy.roundTimestampFunctions),
+            explicitValidUntil = resolveInstant(msoData?.validUntil, "validUntil", evaluate, policy.roundTimestampFunctions, signerNotAfter = signerNotAfter),
             expectedUpdate = resolveInstant(msoData?.expectedUpdate, "expectedUpdate", evaluate, policy.roundTimestampFunctions),
             fallbackValidUntil = fallbackValidUntil,
             requireExpectedUpdateWithinWindow = policy.requireExpectedUpdateWithinWindow,
+            signerNotAfter = signerNotAfter,
+            issuedAt = issuedAt,
         )
     }
 
@@ -79,6 +98,7 @@ object MsoDataMapping {
         evaluate: suspend (String) -> JsonElement,
         roundTimestampFunctions: Boolean,
         signed: Instant? = null,
+        signerNotAfter: Instant? = null,
     ): Instant? {
         if (raw.isNullOrBlank()) return null
         val primitive = JsonPrimitive(raw)
@@ -93,6 +113,7 @@ object MsoDataMapping {
             throw IllegalArgumentException("Invalid msoData.$fieldName data function: ${e.message}", e)
         }
         val timestamp = parseInstant(resolved, fieldName)
+        if (signerNotAfter != null) requireMdocValidUntilWithinSignerValidity(timestamp, signerNotAfter)
         if (!roundTimestampFunctions || !isTemplate) return timestamp
         val function = MappingExpressionEvaluator.functionName(raw)
         if (function !in timestampFunctions) return timestamp

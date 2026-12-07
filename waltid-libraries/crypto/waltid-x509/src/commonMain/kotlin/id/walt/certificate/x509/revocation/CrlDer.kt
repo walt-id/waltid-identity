@@ -13,14 +13,15 @@ internal data class ParsedCrl(
     val issuer: ByteString,
     val thisUpdate: Instant,
     val nextUpdate: Instant,
+    val number: ByteString,
     val authorityKeyIdentifier: ByteString,
     val revoked: Map<ByteString, RevokedSerial>,
 )
 
 internal data class RevokedSerial(val time: Instant, val reason: Int?)
 
-internal fun parseCompleteCrl(bytes: ByteString): ParsedCrl {
-    requireCrl(bytes.size in 1..2_097_152)
+internal fun parseCompleteCrl(bytes: ByteString, mdocProfile: Boolean): ParsedCrl {
+    requireCrl(bytes.size in 1..CertificateRevocationListVerifier.MAX_DER_BYTES)
     val outer = DerReader(bytes.toByteArray()).single(0x30).reader()
     val tbs = outer.read(0x30)
     val algorithm = outer.read(0x30)
@@ -46,6 +47,7 @@ internal fun parseCompleteCrl(bytes: ByteString): ParsedCrl {
             val serial = normaliseSerial(entry.read(0x02).content)
             val revokedAt = entry.readTime()
             requireCrl(revokedAt <= thisUpdate)
+            if (mdocProfile) requireCrl(entry.done, CrlFailure.UNSUPPORTED_PROFILE)
             val extensions = if (entry.done) emptyMap() else entry.read(0x30).readExtensions()
             requireCrl(entry.done)
             requireCrl("551d1d" !in extensions, CrlFailure.UNSUPPORTED_PROFILE) // certificateIssuer
@@ -81,8 +83,13 @@ internal fun parseCompleteCrl(bytes: ByteString): ParsedCrl {
     val number = extensions["551d14"] ?: throw CrlValidationException(CrlFailure.UNSUPPORTED_PROFILE)
     val crlNumber = DerReader(number.value).single(0x02).content
     validateUnsignedInteger(crlNumber, allowZero = true)
+    val signatureAlgorithm = algorithm.signatureAlgorithm()
+    if (mdocProfile) {
+        // Table B.9 allows only the mandatory AKI and CRL number extensions and ECDSA signatures.
+        requireCrl(extensions.size == 2 && signatureAlgorithm is SignatureAlgorithm.Ecdsa, CrlFailure.UNSUPPORTED_PROFILE)
+    }
     return ParsedCrl(ByteString(tbs.encoded), ByteString(signature.copyOfRange(1, signature.size)),
-        algorithm.signatureAlgorithm(), ByteString(issuer.encoded), thisUpdate, nextUpdate, ByteString(keyId), revoked)
+        signatureAlgorithm, ByteString(issuer.encoded), thisUpdate, nextUpdate, ByteString(crlNumber), ByteString(keyId), revoked)
 }
 
 internal fun normaliseSerial(bytes: ByteArray): ByteString {

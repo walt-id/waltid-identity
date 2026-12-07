@@ -27,7 +27,6 @@ import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 object MdocIssuer {
@@ -73,7 +72,7 @@ object MdocIssuer {
         docType: String,
 
         validFrom: Instant? = null,
-        validUntil: Instant = Clock.System.now().plus(1.days * 365 * 10),
+        validUntil: Instant? = null,
         expectedUpdate: Instant? = null,
         status: Status? = null,
         digestAlgorithm: String = "SHA-256",
@@ -123,7 +122,7 @@ object MdocIssuer {
         holderKey: CoseKey,
         docType: String,
         validFrom: Instant? = null,
-        validUntil: Instant = Clock.System.now().plus(1.days * 365 * 10),
+        validUntil: Instant? = null,
         expectedUpdate: Instant? = null,
         status: Status? = null,
         digestAlgorithm: String = "SHA-256",
@@ -157,7 +156,7 @@ object MdocIssuer {
         holderKey: CoseKey,
         docType: String,
         validFrom: Instant?,
-        validUntil: Instant,
+        validUntil: Instant?,
         expectedUpdate: Instant?,
         status: Status?,
         digestAlgorithm: String,
@@ -183,17 +182,15 @@ object MdocIssuer {
             })
         }
         val policy = MdocValidityPolicy(requireExpectedUpdateWithinWindow = requireExpectedUpdateWithinWindow)
-        val validityInfo = policy.recordedValidity(signedAt ?: Clock.System.now(), validFrom, validUntil, expectedUpdate)
-        try {
-            validityInfo.precheck()
-            issuerCertificate.firstOrNull()?.let { leaf ->
-                val validity = X509CertificateUtil.parseCertificateDerEncoded(ByteString(leaf.rawBytes)).data.validity
-                requireMdocSignedWithinCertificateValidity(validityInfo.signed, validity)
+        val validityInfo = try {
+            val signerValidity = issuerCertificate.firstOrNull()?.let { leaf ->
+                X509CertificateUtil.parseCertificateDerEncoded(ByteString(leaf.rawBytes)).data.validity
             }
-            if (policy.requireExpectedUpdateWithinWindow) {
-                validityInfo.requireExpectedUpdateWithinWindow()
-            }
-            requireMdlIssueDateNotAfterValidFrom(nonEmptyNamespaceItems, validityInfo.validFrom)
+            val validity = policy.recordedValidity(signedAt ?: Clock.System.now(), validFrom, validUntil, expectedUpdate, signerValidity)
+            validity.precheck()
+            if (policy.requireExpectedUpdateWithinWindow) validity.requireExpectedUpdateWithinWindow()
+            requireMdlIssueDateNotAfterValidFrom(nonEmptyNamespaceItems, validity.validFrom)
+            validity
         } catch (cause: IllegalArgumentException) {
             throw IllegalArgumentException("Could not create valid MSO for issued mdoc: ${cause.message}", cause)
         }
@@ -263,7 +260,7 @@ object MdocIssuer {
         /** The credential data to issue */
         data: MdocUniversalIssuanceData,
         validFrom: Instant? = null,
-        validUntil: Instant = Clock.System.now().plus(1.days * 365 * 10),
+        validUntil: Instant? = null,
         expectedUpdate: Instant? = null,
         status: Status? = null,
         digestAlgorithm: String = "SHA-256",
@@ -316,7 +313,7 @@ object MdocIssuer {
         docType: String,
         data: MdocUniversalIssuanceData,
         validFrom: Instant? = null,
-        validUntil: Instant = Clock.System.now().plus(1.days * 365 * 10),
+        validUntil: Instant? = null,
         expectedUpdate: Instant? = null,
         status: Status? = null,
         digestAlgorithm: String = "SHA-256",
@@ -364,7 +361,7 @@ object MdocIssuer {
 
         validFrom: Instant? = null,
 
-        validUntil: Instant = Clock.System.now().plus(1.days * 365 * 10),
+        validUntil: Instant? = null,
         expectedUpdate: Instant? = null,
         status: Status? = null,
         digestAlgorithm: String = "SHA-256",
@@ -394,7 +391,7 @@ object MdocIssuer {
         holderKey: CoseKey,
         typesafeData: MdocData,
         validFrom: Instant? = null,
-        validUntil: Instant = Clock.System.now().plus(1.days * 365 * 10),
+        validUntil: Instant? = null,
         expectedUpdate: Instant? = null,
         status: Status? = null,
         digestAlgorithm: String = "SHA-256",
