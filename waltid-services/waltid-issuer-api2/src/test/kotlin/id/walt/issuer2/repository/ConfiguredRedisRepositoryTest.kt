@@ -41,6 +41,7 @@ import id.walt.issuer2.domain.CredentialStatusConfigurationTest.Companion.w3cSta
 import id.walt.issuer2.domain.IssuanceResult
 import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.repository.openid4vci.ConfiguredAuthorizationCodeRepository
+import id.walt.issuer2.repository.openid4vci.ConfiguredDPoPProofReplayRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredPARRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredPreAuthorizedCodeRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredRefreshTokenRepository
@@ -58,6 +59,7 @@ import id.walt.openid4vci.requests.token.DefaultAccessTokenRequest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.microseconds
@@ -95,6 +97,21 @@ class ConfiguredRedisRepositoryTest {
     @Test
     fun authorizationCodesRedeemAcrossRedisBackedIssuerProcessesOnce() = runBlocking {
         checkRedisIssuerReplicas(redisContainer.host, redisContainer.firstMappedPort)
+    }
+
+    @Test
+    fun reopenedReplayRepositoryRecognizesPreviouslyRecordedKeys() = runTest {
+        configureRedisPersistence()
+        val issuer = "https://issuer.example/openid4vci"
+        val replayKey = java.util.UUID.randomUUID().toString()
+        val now = Clock.System.now()
+        val retainUntil = now + 1.minutes
+        ConfiguredDPoPProofReplayRepository(issuer).use { first ->
+            assertTrue(first.recordIfUnused(replayKey, now, retainUntil))
+        }
+        ConfiguredDPoPProofReplayRepository(issuer).use { reopened ->
+            assertFalse(reopened.recordIfUnused(replayKey, now, retainUntil))
+        }
     }
 
     @Test
