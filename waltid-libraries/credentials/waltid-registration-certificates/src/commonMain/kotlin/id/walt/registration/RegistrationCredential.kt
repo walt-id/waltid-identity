@@ -1,5 +1,6 @@
 package id.walt.registration
 
+import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.ClaimsQuery
 import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.DcqlQuery
@@ -31,7 +32,8 @@ data class RegistrationCredential(val query: CredentialQuery) {
     /** Every type and claim alternative requested must stay within one registered permission. */
     fun covers(request: CredentialQuery): Boolean {
         if (request.format != query.format || !coversMeta(request)) return false
-        val requestedClaims = request.claims ?: return false // A whole credential exceeds an attribute permission.
+        // OpenID4VP 1.0 section 6.4.1: absent claims requests mandatory data only for SD formats.
+        val requestedClaims = request.claims ?: return request.format in setOf(CredentialFormat.DC_SD_JWT, CredentialFormat.MSO_MDOC)
         if (requestedClaims.isEmpty()) return false
         return requestedClaims.all { requested -> query.claims.orEmpty().any { allowed -> coversClaim(allowed, requested) } }
     }
@@ -79,7 +81,9 @@ fun List<RegistrationCredential>.requireCovers(query: DcqlQuery) {
             else -> listOf(requested)
         }
         alternatives.all { alternative ->
-            alternative.claims?.takeIf { it.isNotEmpty() }?.all { claim ->
+            val claims = alternative.claims
+            if (claims == null) any { it.covers(alternative) }
+            else claims.takeIf { it.isNotEmpty() }?.all { claim ->
                 val values = claim.values
                 if (values == null) any { it.covers(alternative.copy(claims = listOf(claim))) }
                 else values.isNotEmpty() && values.all { value ->
