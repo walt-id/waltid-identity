@@ -1,0 +1,33 @@
+package id.walt.wallet2.mobile.digitalcredentials
+
+import id.walt.wallet2.consent.PreparedPaymentConsent
+import id.walt.wallet2.handlers.RetainedPresentationReview
+import id.walt.wallet2.handlers.SubmitDcApiPresentationRequest
+import id.walt.wallet2.mobile.presentation.ReviewedPresentationClaims
+import id.walt.wallet2.mobile.presentation.toReviewedPresentationClaims
+import id.walt.wallet2.status.WalletCredentialStatus
+
+/**
+ * One disclosure for a Digital Credentials API request. Keep the verified origin visible during
+ * app review. Submit this same object once the holder has approved it. A new review supersedes it.
+ */
+public class DigitalCredentialReview internal constructor(
+    internal val retained: RetainedPresentationReview<SubmitDcApiPresentationRequest>,
+) {
+    /** Exact claims and any additional Self-Issued ID Token identity the verifier will receive. */
+    public val claims: ReviewedPresentationClaims = retained.claims.toReviewedPresentationClaims()
+
+    /** Cached status advisories for the selected credentials. Review does not refresh them. */
+    public val statuses: List<WalletCredentialStatus> get() = retained.status.credentials
+
+    /** Payment terms and warnings to show before approval, when applicable. */
+    public val payment: PreparedPaymentConsent? get() = retained.payment
+
+    /**
+     * When true, show the disclosure and obtain a decision in the app. False permits relying on
+     * a trusted platform picker that already displayed the origin and the exact selected values.
+     * This shortcut requires a matching registration version, one unambiguous set of simple mdoc
+     * fields, and no additional identity, transaction or status warning. Apps can always ask again.
+     */
+    public val requiresAppReview: Boolean get() = retained.requiresAppReview
+}

@@ -43,6 +43,7 @@ internal fun SharingReviewSection(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         SharingRequestSections(review.request, paymentReview = paymentReview)
+        (claimReview as? WalletDemoClaimReview.Ready)?.review?.signInIdentity?.let { SignInIdentitySection(it) }
 
         if (information == null) Text("Loading credentials…", style = MaterialTheme.typography.bodyMedium)
         WalletSection(title = if (compact || review.credentialOptions.none(review::allowsCredentialSelection))
@@ -64,7 +65,9 @@ internal fun SharingReviewSection(
                 )
             }
         }
-        if (claimReview !is WalletDemoClaimReview.Legacy) EffectiveSharingInformationSection(
+        if (claimReview is WalletDemoClaimReview.Loading && !review.hasCompleteCredentialSelection(selectedCredentialOptions)) {
+            Text("Select the required credentials to review what you will share.")
+        } else if (claimReview !is WalletDemoClaimReview.Legacy) EffectiveSharingInformationSection(
             claimReview, enabled, readOnly, onToggleDisclosure, onRetryClaimReview)
         else if (information != null) SharingInformationSection(groups, selectedDisclosureOptions,
             enabled, readOnly, onToggleDisclosure)

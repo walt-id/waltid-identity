@@ -43,6 +43,7 @@ data class WalletDemoPresentationPreview(
 ) : WalletDemoPresentationRequestInfo
 
 sealed interface WalletDemoResponseEncryption {
+    data object Unreported : WalletDemoResponseEncryption
     data object NotRequired : WalletDemoResponseEncryption
 
     data class Required(

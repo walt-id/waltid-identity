@@ -26,7 +26,7 @@ import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
 import id.walt.walletdemo.compose.ui.LocalWalletSheet
 import id.walt.walletdemo.compose.ui.LocalWalletVisualPreferences
 import id.walt.walletdemo.compose.logic.*
-import id.walt.walletdemo.compose.ui.digitalCredentialsRequirements
+import id.walt.walletdemo.compose.ui.digitalCredentialsSettings
 import id.walt.walletdemo.compose.ui.SystemBackHandler
 import id.walt.walletdemo.compose.ui.WalletUiTestTags
 import id.walt.walletdemo.compose.ui.components.*
@@ -194,7 +194,7 @@ internal fun SettingsScreen(
                                             }
                                             WalletNavigationRow(stringResource(Res.string.settings_dc_api),
                                                 { open(SettingsDestination.DigitalCredentialsApi) }, Modifier.testTag(WalletUiTestTags.SettingsDigitalCredentialsApi),
-                                                summary = stringResource(if (currentState.showDcApiPresentationPreview) Res.string.settings_review_on else Res.string.settings_review_off),
+                                                summary = stringResource(if (currentState.showDcApiPresentationPreview) digitalCredentialsSettings.reviewOn else digitalCredentialsSettings.reviewOff),
                                                 icon = { SettingsSymbol(Res.drawable.settings_id_card) })
                                         }
                                     }
@@ -309,12 +309,12 @@ internal fun SettingsScreen(
                                 SettingsDestination.Server -> serverSettingsContent?.invoke()
                                 SettingsDestination.CredentialStatus -> CredentialStatusSettings(custodial = onSignOut != null)
                                 SettingsDestination.DigitalCredentialsApi -> {
-                                    WalletSection(footer = stringResource(Res.string.settings_review_description)) {
-                                        SettingsToggleRow(stringResource(Res.string.settings_skip_review), !currentState.showDcApiPresentationPreview,
+                                    WalletSection(footer = stringResource(digitalCredentialsSettings.description)) {
+                                        SettingsToggleRow(stringResource(digitalCredentialsSettings.skipReview), !currentState.showDcApiPresentationPreview,
                                             { skipReview -> onShowDcApiPresentationPreviewChange(!skipReview) },
                                             Modifier.testTag(WalletUiTestTags.SettingsShowDcApiPreview))
                                     }
-                                    SettingsNotice(stringResource(digitalCredentialsRequirements))
+                                    SettingsNotice(stringResource(digitalCredentialsSettings.requirements))
                                 }
                             }
                         }

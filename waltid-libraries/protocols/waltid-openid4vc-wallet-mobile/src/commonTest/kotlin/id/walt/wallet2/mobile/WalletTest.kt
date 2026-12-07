@@ -764,7 +764,7 @@ class WalletTest {
                 clientId = " ",
                 verifierMetadata = null,
                 requestAuthentication = PresentationRequestAuthentication.Unauthenticated,
-                responseUri = null,
+                responseUri = "https://verifier.example/response",
                 state = null,
                 nonce = null,
                 responseEncryption = PresentationResponseEncryption.NotRequired,
@@ -775,7 +775,7 @@ class WalletTest {
             clientId = "https://verifier.example",
             verifierMetadata = null,
             requestAuthentication = PresentationRequestAuthentication.Unauthenticated,
-            responseUri = null,
+            responseUri = "https://verifier.example/response",
             state = null,
             nonce = null,
             responseEncryption = PresentationResponseEncryption.NotRequired,
@@ -1005,7 +1005,11 @@ class WalletTest {
         assertTrue(fullMdoc.fields.isNotEmpty())
         assertEquals(full.first, minimal.first)
         assertEquals(
-            fullMdoc.copy(fields = emptyList(), display = RegistryEntryDisplay("")),
+            fullMdoc.copy(
+                registryEntryId = "dc-A-bY3UAfwF68v8gbeKvUxpyYMWmpqfOT",
+                fields = emptyList(),
+                display = RegistryEntryDisplay(""),
+            ),
             minimal.second.single(),
         )
         assertEquals(minimal, records(RegistryProjection.MdocIdentity))
@@ -2299,6 +2303,34 @@ class WalletTest {
         }
 
         collector.cancel()
+    }
+
+    @Test
+    fun registeredRedirectIsTheOnlyDestinationShownAndUsedForRefusal() = runTest {
+        val callback = "https://verifier.example/callback"
+        val wallet = walletWithTrust(ClientIdTrustConfiguration(
+            preRegisteredClients = mapOf("verifier" to ClientMetadata(redirectUris = listOf(callback))),
+        ))
+        val request = URLBuilder("openid4vp://authorize").apply {
+            parameters.append("client_id", "verifier")
+            parameters.append("response_type", "vp_token")
+            parameters.append("redirect_uri", callback)
+        }
+
+        // A missing nonce is reportable only when the response destination is unambiguous.
+        val invalid = assertIs<PresentationPreviewResult.Invalid>(wallet.previewPresentation(request.buildString()))
+        assertEquals(callback, invalid.request.responseUri)
+        val refusal = assertIs<PresentationResult.Prepared.OpenUrl>(wallet.rejectPresentation(invalid.previewHandle))
+        assertEquals(callback, refusal.url.substringBefore('#'))
+
+        request.parameters.append("response_uri", callback)
+        assertFailsWith<IllegalArgumentException> { wallet.previewPresentation(request.buildString()) }
+
+        // Registration of response_uri cannot authorize a competing redirect_uri.
+        request.parameters["redirect_uri"] = "https://other.example/callback"
+        assertFailsWith<IllegalArgumentException> { wallet.previewPresentation(request.buildString()) }
+        request.parameters.remove("response_uri")
+        assertFailsWith<IllegalArgumentException> { wallet.previewPresentation(request.buildString()) }
     }
 
     @Test

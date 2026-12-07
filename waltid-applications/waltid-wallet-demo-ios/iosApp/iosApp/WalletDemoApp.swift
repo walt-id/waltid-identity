@@ -106,6 +106,7 @@ private struct WalletForegroundRoot: View {
                     },
                     paymentTransaction: env["E2E_MOCK_PAYMENT"] != "none",
                     responseEncryptionRequired: env["E2E_MOCK_UNENCRYPTED_RESPONSE"] != "1",
+                    idTokenSubject: Self.mockIDTokenSubject(env["E2E_MOCK_ID_TOKEN"]),
                     mdocMetadata: env["E2E_MOCK_MDOC_METADATA"] == "1",
                     sampleCredentialDataJSON: imageCredential?.dataJSON,
                     samplePortraitDisclosureValueJSON: imageCredential?.portraitValueJSON,
@@ -190,6 +191,16 @@ private struct WalletForegroundRoot: View {
         guard let url = pendingURL else { return }
         pendingURL = nil
         viewModel.handleDeepLink(url)
+    }
+
+    private static func mockIDTokenSubject(_ syntax: String?) -> SelfIssuedIDTokenSubject? {
+        switch syntax {
+        case "did": return .did(subject: "did:example:holder", keyID: "did:example:holder#signing")
+        case "jwk":
+            return .jwkThumbprint(subject: "urn:ietf:params:oauth:jwk-thumbprint:sha-256:xx0BcA-wMohw8atYDJOe6peGModklG2wRHBlXHMvl0M",
+                publicJWK: #"{"crv":"P-256","kty":"EC","x":"axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY","y":"T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU"}"#)
+        default: return nil
+        }
     }
 
     private static func mockVerifierStyle(environment: [String: String]) -> MockWalletClient.VerifierStyle {

@@ -12,6 +12,13 @@ class WalletDemoSharingReviewAndroidTest {
     private val scenarios = WalletDemoSharingReviewTestScenarios()
 
     @Test
+    // The full-value assertions depend on real Android line breaking for long identifiers.
+    @Config(qualifiers = "en-rUS-w320dp-h568dp-notnight-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun additionalIdentityAndStatusBelongToTheConfirmedReview() =
+        scenarios.additionalIdentityAndStatusBelongToTheConfirmedReview()
+
+    @Test
     fun compactClaimChoicesKeepSelectionAndExpansionIndependent() =
         scenarios.compactClaimChoicesKeepSelectionAndExpansionIndependent()
 

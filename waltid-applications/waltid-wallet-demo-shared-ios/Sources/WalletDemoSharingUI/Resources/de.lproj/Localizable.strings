@@ -1,3 +1,17 @@
+/* Remote presentation consent */
+"The verifier says it intends to keep this information." = "Die prüfende Stelle gibt an, diese Informationen speichern zu wollen.";
+"The verifier says it does not intend to keep this information." = "Die prüfende Stelle gibt an, diese Informationen nicht speichern zu wollen.";
+"Reply destination" = "Empfängeradresse";
+"The reply has no message-level encryption." = "Die Antwort ist auf Nachrichtenebene nicht verschlüsselt.";
+"The wallet encrypts the reply for the verifier." = "Die Wallet verschlüsselt die Antwort für die prüfende Stelle.";
+"A refusal sends an error the verifier may link to this request. Closing sends no reply." = "Beim Ablehnen wird eine Fehlermeldung gesendet, die die prüfende Stelle dieser Anfrage zuordnen kann. Beim Schließen wird keine Antwort gesendet.";
+"Self-Issued ID Token" = "Selbst ausgestelltes ID-Token";
+"Sharing also sends this identifier and signing key information. The verifier can use them to recognize you across presentations." = "Beim Teilen werden auch diese Kennung und Angaben zum Signaturschlüssel gesendet. Die prüfende Stelle kann Sie damit bei weiteren Vorlagen wiedererkennen.";
+"Holder DID" = "DID des Inhabers";
+"Signing key ID" = "ID des Signaturschlüssels";
+"Key thumbprint URI" = "URI des Schlüsselfingerabdrucks";
+"Public signing key (JWK)" = "Öffentlicher Signaturschlüssel (JWK)";
+
 "Payee details" = "Empfängerdetails";
 "Payment timing" = "Zahlungszeitpunkt";
 "Payment service provider" = "Zahlungsauslösedienstleister";

@@ -30,6 +30,7 @@ data class WalletDemoSharingReview(
  *
  * @property requester Who is asking, or null when the transport proves nothing about the caller.
  * @property readerTrust Reader-authentication state, or null when the protocol has no reader auth.
+ * @property responseUri Where a remote approval or refusal will go, including redirects.
  * @property responseProtection Protection applied to the response the wallet is about to produce.
  * @property transactionData Transactions this presentation will authorize, already display-grouped.
  * @property technicalDetails Protocol-level values shown behind a disclosure for inspection.
@@ -37,6 +38,7 @@ data class WalletDemoSharingReview(
 data class WalletDemoSharingRequest(
     val requester: WalletDemoSharingRequester?,
     val readerTrust: WalletDemoReaderTrust? = null,
+    val responseUri: String? = null,
     val responseProtection: WalletDemoSharingResponseProtection = WalletDemoSharingResponseProtection.None,
     val transactionData: List<ClaimGroup> = emptyList(),
     val technicalDetails: List<WalletDemoSharingDetail> = emptyList(),
@@ -108,6 +110,9 @@ sealed interface WalletDemoReaderTrust {
 
 /** Protection applied to the response the wallet is about to produce. */
 sealed interface WalletDemoSharingResponseProtection {
+    /** A server preview can omit encryption information, especially for an invalid request. */
+    data object Unreported : WalletDemoSharingResponseProtection
+
     /** The response is returned without message-level encryption. */
     data object None : WalletDemoSharingResponseProtection
 
@@ -158,7 +163,7 @@ data class WalletDemoSharingSelection(
     /** Acknowledgment supplied only when the corresponding resolved payment has been displayed. */
     val paymentConsentRevision: String? = null,
     val credentialStatusRevisions: Map<String, String> = emptyMap(),
-)
+) : WalletDemoSharingSubmission
 
 /**
  * Applies a credential toggle.
@@ -243,7 +248,9 @@ fun WalletDemoPresentationRequestInfo.toSharingRequest(): WalletDemoSharingReque
     }?.takeIf { it.hasContent },
     // Plain OpenID4VP has no reader authentication concept, so no reader-trust section is offered.
     readerTrust = null,
+    responseUri = responseUri,
     responseProtection = when (val encryption = responseEncryption) {
+        WalletDemoResponseEncryption.Unreported -> WalletDemoSharingResponseProtection.Unreported
         WalletDemoResponseEncryption.NotRequired -> WalletDemoSharingResponseProtection.None
         is WalletDemoResponseEncryption.Required -> WalletDemoSharingResponseProtection.Encrypted(
             mechanism = WalletDemoSharingEncryptionMechanism.Jwe,
@@ -256,7 +263,6 @@ fun WalletDemoPresentationRequestInfo.toSharingRequest(): WalletDemoSharingReque
     transactionData = transactionData,
     technicalDetails = listOf(
         WalletDemoSharingDetail("Client ID", clientId),
-        WalletDemoSharingDetail("Response URI", responseUri),
         WalletDemoSharingDetail("State", state),
         WalletDemoSharingDetail("Nonce", nonce),
     ),

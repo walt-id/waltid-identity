@@ -9,10 +9,16 @@ import id.walt.wallet2.status.CredentialStatusRefreshResult
 import id.walt.wallet2.status.WalletCredentialStatus
 import id.walt.wallet2.status.WalletCredentialStatusSnapshot
 
-fun WalletCredentialStatusSnapshot.toDemoStatuses(): WalletDemoCredentialStatuses = WalletDemoCredentialStatuses(
-    credentials.groupBy { it.reference.credentialId }.mapValues { (_, records) ->
+private fun List<WalletCredentialStatus>.byCredentialId() =
+    groupBy { it.reference.credentialId }.mapValues { (_, records) ->
         records.singleOrNull()?.toDemoStatus() ?: WalletDemoCredentialStatus.Ambiguous
-    },
+    }
+
+fun List<WalletCredentialStatus>.toDemoStatuses(): WalletDemoCredentialStatuses =
+    WalletDemoCredentialStatuses(byCredentialId())
+
+fun WalletCredentialStatusSnapshot.toDemoStatuses(): WalletDemoCredentialStatuses = WalletDemoCredentialStatuses(
+    credentials.byCredentialId(),
     refreshing.mapTo(mutableSetOf()) { it.credentialId },
     nextRefreshAt?.toString(),
     pendingNotices = pendingNotices.map {

@@ -40,6 +40,7 @@ actor MockWalletClient: WalletClient {
     private(set) var submittedPaymentConsentRevisions: [String?] = []
     private let rejectionResult: PresentationResult
     private let responseEncryptionRequired: Bool
+    private let idTokenSubject: SelfIssuedIDTokenSubject?
     private let mdocMetadata: Bool
     private let sampleCredentialDataJSON: String?
     private let samplePortraitDisclosureValueJSON: String?
@@ -64,6 +65,7 @@ actor MockWalletClient: WalletClient {
         paymentTransaction: Bool = true,
         rejectionResult: PresentationResult = .transmitted(.succeeded(verifierResponseJSON: "{}")),
         responseEncryptionRequired: Bool = true,
+        idTokenSubject: SelfIssuedIDTokenSubject? = nil,
         mdocMetadata: Bool = false,
         sampleCredentialDataJSON: String? = nil,
         samplePortraitDisclosureValueJSON: String? = nil,
@@ -89,6 +91,7 @@ actor MockWalletClient: WalletClient {
         self.paymentTransaction = paymentTransaction
         self.rejectionResult = rejectionResult
         self.responseEncryptionRequired = responseEncryptionRequired
+        self.idTokenSubject = idTokenSubject
         self.mdocMetadata = mdocMetadata
         self.sampleCredentialDataJSON = sampleCredentialDataJSON
         self.samplePortraitDisclosureValueJSON = samplePortraitDisclosureValueJSON
@@ -273,6 +276,13 @@ actor MockWalletClient: WalletClient {
         if let presentationPreviewResultOverride {
             return presentationPreviewResultOverride
         }
+        if request.host == "mock-invalid" {
+            return try .invalid(.init(previewHandle: .init(value: "mock-invalid"),
+                request: .init(clientID: verifierClientID, requestAuthentication: .unauthenticated,
+                               responseEncryption: responseEncryption,
+                               responseURI: URL(string: "https://verifier.example/report?session=a%2Fb")!),
+                code: .invalidRequest, message: "Missing nonce"))
+        }
         return .ready(
             PresentationPreview(
                 previewHandle: try PresentationPreviewHandle(value: "mock-presentation-preview"),
@@ -422,6 +432,7 @@ actor MockWalletClient: WalletClient {
             requestAuthentication: .unauthenticated,
             nonce: "nonce-456",
             responseEncryption: responseEncryption,
+            responseURI: URL(string: "https://verifier.example/response")!,
             verifierMetadata: verifierName.map {
                 VerifierMetadata(
                     display: MetadataDisplay(
@@ -435,7 +446,6 @@ actor MockWalletClient: WalletClient {
                     termsOfServiceURI: "https://verifier.example/terms"
                 )
             },
-            responseURI: URL(string: "https://verifier.example/response"),
             state: "state-123",
             transactionData: paymentTransaction ? [Self.paymentAuthorizationTransactionData] : []
         )
@@ -493,12 +503,26 @@ actor MockWalletClient: WalletClient {
         """
     )
 
-    // The demo fixtures have flat, selectively disclosable claims.
     private func sampleClaims(for selection: PresentationSelection) throws -> ReviewedPresentationClaims {
         let options = duplicatePresentationOptions ? try makeDuplicateOptions() : [try makeDefaultOption()]
         let contributions = try selection.credentials.map { selected in
             guard let option = options.first(where: { $0.selection == selected }) else {
                 throw WalletError.invalidInput("Unknown sample credential")
+            }
+            if option.credential.format == "mso_mdoc" {
+                func location(_ path: String, field: String? = nil, retain: Bool? = nil) -> PresentationClaimLocation {
+                    .init(sourcePathJSON: path, receivedPathJSON: path,
+                          sharedBy: field.map { ["\"org.iso.23220.1\".\"\($0)\""] } ?? [],
+                          alwaysCarried: false, intentToRetain: retain)
+                }
+                return PresentationCredentialClaims(queryID: selected.queryID, credentialID: selected.credentialID,
+                    format: option.credential.format,
+                    claimsJSON: #"{"org.iso.23220.1":{"given_name":"Erika","family_name":"Mustermann"}}"#,
+                    wholeCredential: false, locations: [
+                        location("[]"), location(#"["org.iso.23220.1"]"#),
+                        location(#"["org.iso.23220.1","given_name"]"#, field: "given_name", retain: true),
+                        location(#"["org.iso.23220.1","family_name"]"#, field: "family_name", retain: false),
+                    ])
             }
             var values: [String: Any] = [:]
             var locations = [PresentationClaimLocation(sourcePathJSON: "[]", receivedPathJSON: "[]",
@@ -515,10 +539,17 @@ actor MockWalletClient: WalletClient {
             return PresentationCredentialClaims(queryID: selected.queryID, credentialID: selected.credentialID,
                 format: option.credential.format, claimsJSON: String(decoding: data, as: UTF8.self), wholeCredential: false, locations: locations)
         }
-        return ReviewedPresentationClaims(credentials: contributions)
+        return ReviewedPresentationClaims(credentials: contributions, idTokenSubject: idTokenSubject)
     }
 
     private func makeDefaultOption() throws -> PresentationCredentialOption {
+        if mdocMetadata {
+            return try PresentationCredentialOption(queryID: "pid", credential: CredentialSummary(Self.photoIDCredential),
+                disclosures: [
+                    .init(path: #""org.iso.23220.1"."given_name""#, valueJSON: #""Erika""#, disposition: .requiredSelective),
+                    .init(path: #""org.iso.23220.1"."family_name""#, valueJSON: #""Mustermann""#, disposition: .requiredSelective),
+                ])
+        }
         var disclosures = [
             PresentationDisclosure(
                 path: "$.given_name",

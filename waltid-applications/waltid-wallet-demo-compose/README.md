@@ -58,6 +58,20 @@ it also shows the failed and not-attempted target counts. A target can yield mul
 copies, so pending/failed counts are not credential-copy counts. Mixed deferred-resume
 outcomes refresh saved credentials and retain the remaining handles.
 
+## Sharing credentials
+
+For remote OpenID4VP requests, check the full reply destination and message encryption before
+sharing or declining. Notifying the verifier of an invalid request also sends a reply. Close or
+dismiss the request to leave without replying. A refusal or error can identify the request even
+when it carries no credentials. In the browser these details depend on the server preview.
+The browser marks encryption as unknown when the server omits it.
+
+On Android and iOS, the wallet shows what the current selection will share. For each mdoc
+element it shows whether the verifier intends to keep the information or made no statement.
+If the verifier also asks for a signed ID token, the review includes the exact identifier and
+signing key reference or public key. Reusing that identity can link presentations. Changing
+the selection or a reviewed advisory requires a fresh decision.
+
 ### Android Digital Credentials providers
 
 The create and share activities use the same compact review content as the app. A retained request
@@ -65,6 +79,17 @@ model owns the SDK session, selection and consent preparation across activity re
 returns are matched against the registered state and redirect before being claimed; an unrelated or
 duplicate callback cannot consume another request. Process restoration does not automatically replay
 an interrupted remote operation.
+
+By default the wallet asks for confirmation after Credential Manager. **Use the system picker alone
+when possible** lets an OpenID4VP request finish there when the SDK can match one unambiguous set
+of simple mdoc fields to the registered credential. This relies on the system showing the origin
+and values. Choices, extra disclosures, plans to keep data, sign-in identity, transactions,
+status warnings or an uncertain match require wallet review. Both paths submit the same SDK
+review that supplies the claims, status and payment terms. Native signing approval can still
+be required.
+
+ISO 18013-7 Annex C uses its own flow. Enabling the same preference skips its wallet review and
+status warnings.
 
 Create shows a receipt before returning to the caller. Saved credentials, pending work and failures
 remain distinct; **Refresh** reads retained state, while a pending action resumes only when the SDK
@@ -361,12 +386,12 @@ implementation, and is unrelated to Credential Manager Digital Credentials issua
 
 Android builds register with Credential Manager for:
 
-- **Presentation (`GET_CREDENTIAL`)** — OpenID4VP unsigned and ISO 18013-7 Annex C, via `DigitalCredentialProviderActivity` and the shared review in a modal sheet.
+- **Presentation (`GET_CREDENTIAL`)** — OpenID4VP and ISO 18013-7 Annex C via `DigitalCredentialProviderActivity`. See [Android Digital Credentials providers](#android-digital-credentials-providers) for review behavior.
 - **Issuance (`CREATE_CREDENTIAL`)** — OpenID4VCI (`openid4vci-v1` and historical aliases), via `DigitalCredentialCreateActivity`.
 
 Issuance uses a translucent create Activity and a Material bottom sheet for offer review, credential inclusion, supported copy counts and transaction-code entry. Both pre-authorized and authorization-code grants forward the same explicit batch selection as in-app receiving. Authorization-code offers open the external browser and return through the dedicated `walt-wallet-create://authorize` callback, keeping browser `CLEAR_TOP` flags away from the provider request stack. `DigitalCredentialCreateAuthHandoff` correlates the callback and resumes the original create Activity (or queues wallet-side recovery after process loss). Issuers that require pre-registered redirect URIs must allow `walt-wallet-create://authorize` for provider authorization-code issuance; ordinary in-app receiving retains its existing redirect. The Credential Manager create-option picker remains system-owned; the sheet is wallet fulfillment UI after the user selects this wallet.
 
-Wallet-owned receiving, sharing and recovery tasks use one modal sheet over Home. Scan and manual links advance through resolution, review and result in that sheet; external links open the app and use the same host after unlock/setup. Choices, transaction-code drafts and payment-consent revisions stay with the request owner. Long pages expand and scroll; short entry menus fit their measured content. Busy reviews block Back, swipe and outside-tap dismissal. Closing an ordinary task returns to Home. Credential Manager fulfillment remains in separate translucent provider activities, with explicit Decline and returning to the selector kept distinct; provider result handling and authorization callbacks are unchanged.
+Wallet-owned receiving, sharing and recovery tasks use one modal sheet over Home. Scan and manual links advance through resolution, review and result in that sheet; external links open the app and use the same host after unlock/setup. The request owner keeps choices, transaction-code drafts and the reviewed presentation. Long pages expand and scroll; short entry menus fit their measured content. Busy reviews block Back, swipe and outside-tap dismissal. Closing an ordinary task returns to Home. Credential Manager fulfillment remains in separate translucent provider activities, with explicit Decline and returning to the selector kept distinct; provider result handling and authorization callbacks are unchanged.
 
 ### Manual Chrome origin-trial check
 

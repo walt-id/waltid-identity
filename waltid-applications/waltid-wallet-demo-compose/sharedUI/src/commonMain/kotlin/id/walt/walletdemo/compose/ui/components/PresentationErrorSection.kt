@@ -41,7 +41,7 @@ internal fun PresentationErrorSection(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            SharingRequestSections(error.toSharingRequest())
+            SharingRequestSections(error.toSharingRequest(), reportingError = true)
             Text(error.message, style = MaterialTheme.typography.bodyMedium)
             Text(
                 "OpenID4VP error: ${error.errorCode}",
@@ -49,7 +49,7 @@ internal fun PresentationErrorSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "You can notify the verifier or dismiss the request without sending a response.",
+                "Notifying sends an error the verifier can link to this request. Dismiss to close without replying.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

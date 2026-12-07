@@ -148,23 +148,15 @@ private fun EffectiveClaim(node: SharingClaimNode, interaction: ClaimInteraction
             SharingClaimNode.Kind.Scalar -> {
                 if (choice != null) ClaimChoice(choice, interaction)
                 else if (showLabel) Text(node.label, style = MaterialTheme.typography.titleSmall)
-                node.value?.let { ClaimValue(it, node.path) }
+                ClaimValue(requireNotNull(node.value), node.path)
+                node.retentionNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
             SharingClaimNode.Kind.Object -> {
                 val body: @Composable () -> Unit = {
                     if (node.children.isEmpty() && !node.contextOnly) Text("No fields")
                     else EffectiveClaimChildren(node.children, interaction, technicalContext)
                 }
-                val status = (choice?.statusText() ?: node.reason)?.takeUnless { it == "Included" }
-                if (showLabel && node.label.isNotBlank()) MetadataDisclosure(node.label, initiallyExpanded = node.initiallyExpanded,
-                    supportingText = status,
-                    modifier = choice?.let { Modifier.testTag(WalletUiTestTags.presentationDisclosure(it.selection.id)) } ?: Modifier,
-                    leadingContent = choice?.let { { ClaimChoiceToggle(it, interaction) } }, content = body)
-                else {
-                    choice?.let { ClaimChoice(it, interaction) }
-                    if (choice == null) status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    body()
-                }
+                ClaimDetails(node, interaction, showLabel, body)
             }
             SharingClaimNode.Kind.Array -> {
                 val body: @Composable () -> Unit = {
@@ -181,18 +173,33 @@ private fun EffectiveClaim(node: SharingClaimNode, interaction: ClaimInteraction
                     } }
                     if (node.children.size > count) TextButton(onClick = { count += 25 }) { Text("Show more") }
                 }
-                val status = (choice?.statusText() ?: node.reason)?.takeUnless { it == "Included" }
-                if (showLabel && node.label.isNotBlank()) MetadataDisclosure(node.label, initiallyExpanded = node.initiallyExpanded,
-                    supportingText = status,
-                    modifier = choice?.let { Modifier.testTag(WalletUiTestTags.presentationDisclosure(it.selection.id)) } ?: Modifier,
-                    leadingContent = choice?.let { { ClaimChoiceToggle(it, interaction) } }, content = body)
-                else {
-                    choice?.let { ClaimChoice(it, interaction) }
-                    if (choice == null) status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    body()
-                }
+                ClaimDetails(node, interaction, showLabel, body)
             }
         }
         if (node.kind == SharingClaimNode.Kind.Scalar && choice == null) node.reason?.takeUnless { it == "Included" }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+@Composable
+private fun ClaimDetails(
+    node: SharingClaimNode,
+    interaction: ClaimInteraction,
+    showLabel: Boolean,
+    body: @Composable () -> Unit,
+) {
+    val choice = node.choice
+    val status = (choice?.statusText() ?: node.reason)?.takeUnless { it == "Included" }
+    if (showLabel && node.label.isNotBlank()) {
+        // Keep the retention statement visible and accessible even when the element is collapsed.
+        val details = listOfNotNull(status, node.retentionNotice).joinToString("\n").ifEmpty { null }
+        MetadataDisclosure(node.label, initiallyExpanded = node.initiallyExpanded,
+            supportingText = details,
+            modifier = choice?.let { Modifier.testTag(WalletUiTestTags.presentationDisclosure(it.selection.id)) } ?: Modifier,
+            leadingContent = choice?.let { { ClaimChoiceToggle(it, interaction) } }, content = body)
+    } else {
+        choice?.let { ClaimChoice(it, interaction) }
+        if (choice == null) status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        node.retentionNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        body()
     }
 }

@@ -6,6 +6,10 @@ class WalletDemoSharingReviewIosTest {
     private val scenarios = WalletDemoSharingReviewTestScenarios()
 
     @Test
+    fun additionalIdentityAndStatusBelongToTheConfirmedReview() =
+        scenarios.additionalIdentityAndStatusBelongToTheConfirmedReview()
+
+    @Test
     fun compactClaimChoicesKeepSelectionAndExpansionIndependent() =
         scenarios.compactClaimChoicesKeepSelectionAndExpansionIndependent()
 
