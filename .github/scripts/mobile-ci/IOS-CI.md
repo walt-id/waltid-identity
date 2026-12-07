@@ -64,11 +64,17 @@ Both archives use the standard `xcode-27` runner. Only the Compose archive
 links the Kotlin/Native shared UI. Its Gradle process uses a 12 GiB heap limit
 and one worker.
 
-Xcode resolves Swift packages before archiving. If Xcode crashes while registering
-package references, the script retries resolution once using the same DerivedData
-directory. Signing, export and upload run once. To retry a single failed app after
-the other has uploaded, select that app in **Distribute iOS TestFlight** and use
-the intended release ref and an unused build number.
+For a signed rehearsal, run **Distribute iOS TestFlight** on the intended ref
+with `export_only` checked. Both apps use the normal archive and IPA export steps.
+The workflow skips TestFlight upload. The Compose archive log shows the Gradle
+daemon arguments, worker leases and `sharedUI:linkReleaseFrameworkIosArm64` result.
+
+If WalletCore succeeded and only an archive failed, use **Re-run failed jobs**
+while the one-day WalletCore artifact is available. This reuses that framework.
+Once the artifact expires, run **Distribute iOS TestFlight** on the intended
+release ref, select only the failed app and supply an unused build number.
+Leave `export_only` unchecked to publish. This builds a fresh WalletCore and
+avoids uploading the successful app again.
 
 ## Shared app test products
 

@@ -3,6 +3,10 @@ name: Distribute iOS TestFlight
 on:
   workflow_dispatch:
     inputs:
+      export_only:
+        description: "Rehearse signing and IPA export without uploading to TestFlight"
+        type: boolean
+        default: false
       version_name:
         description: "CFBundleShortVersionString (numeric X.Y.Z)"
         required: true
@@ -18,7 +22,7 @@ on:
         type: string
         default: ""
       app:
-        description: "Which iOS app to upload"
+        description: "Which iOS app to build"
         required: true
         type: choice
         options:
@@ -48,7 +52,7 @@ on:
         type: string
         default: ''
       app:
-        description: "Which iOS app to upload"
+        description: "Which iOS app to build"
         required: false
         type: string
         default: both
@@ -209,6 +213,7 @@ jobs:
         run: bash waltid-identity/.github/scripts/mobile-ci/archive-ios-app.sh
 
       - name: Upload to TestFlight
+        if: ${{ !inputs.export_only }}
         env:
           IPA_PATH: ${{ steps.archive.outputs.ipa_path }}
           RELEASE_NOTES_FILE: ${{ runner.temp }}/testflight-release-notes.txt

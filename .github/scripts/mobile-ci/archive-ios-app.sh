@@ -140,28 +140,9 @@ else
 EOF
 fi
 
-build_dir="$(dirname "$archive_path")"
-project_args=(
-  -project iosApp.xcodeproj
-  -scheme "$scheme"
-  -derivedDataPath "$build_dir/DerivedData-$app_bundle_id"
-  -scmProvider system
-)
-
-# Xcode can abort while registering Swift package references on a cold checkout.
-# Reuse the downloaded packages once for that crash. Never retry signing or upload.
-resolve_log="$build_dir/resolve-$app_bundle_id.log"
-if ! xcodebuild -resolvePackageDependencies "${project_args[@]}" 2>&1 | tee "$resolve_log"; then
-  if ! grep -Fq 'insertObjects:atIndexes:]: count of array' "$resolve_log"; then
-    exit 1
-  fi
-  echo "::warning::Xcode crashed while resolving Swift packages. Retrying once with the same package cache."
-  xcodebuild -resolvePackageDependencies "${project_args[@]}"
-fi
-
 xcodebuild archive \
-  "${project_args[@]}" \
-  -disableAutomaticPackageResolution \
+  -project iosApp.xcodeproj \
+  -scheme "$scheme" \
   -configuration "$configuration" \
   -destination 'generic/platform=iOS' \
   -archivePath "$archive_path" \
