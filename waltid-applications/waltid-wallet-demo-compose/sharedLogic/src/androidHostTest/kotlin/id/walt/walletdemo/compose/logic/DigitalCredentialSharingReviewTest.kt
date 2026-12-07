@@ -11,7 +11,7 @@ import id.walt.wallet2.mobile.presentation.MetadataDisplay
 import id.walt.wallet2.mobile.presentation.PresentationCredentialOption
 import id.walt.wallet2.mobile.presentation.DisclosureDisposition
 import id.walt.wallet2.mobile.presentation.PresentationDisclosure
-import id.walt.wallet2.mobile.credentials.WalletCredential
+import id.walt.wallet2.mobile.credentials.CredentialSummary
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialReaderAuthentication
 import id.walt.wallet2.mobile.presentation.PresentationTransactionData
 import id.walt.wallet2.mobile.presentation.VerifierMetadata
@@ -360,7 +360,7 @@ class DigitalCredentialSharingReviewTest {
         metadataJson: String? = null,
     ): PresentationCredentialOption = PresentationCredentialOption(
         queryId = queryId,
-        credential = WalletCredential(credentialId, "mso_mdoc", "{}", issuer = "Test Issuer", label = "Driving licence", metadataJson = metadataJson),
+        credential = CredentialSummary(credentialId, "mso_mdoc", issuer = "Test Issuer", label = "Driving licence", metadataJson = metadataJson),
         disclosures = listOf(
             PresentationDisclosure(
                 path = "$MDL_NAMESPACE/given_name",

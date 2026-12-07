@@ -45,6 +45,7 @@ import id.walt.wallet2.data.HolderKeyBindingErrorCode
 import id.walt.wallet2.data.HolderKeyBindingException
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet as CoreWallet
+import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.data.withImportedHolderKeyBinding
@@ -155,13 +156,15 @@ class WalletDigitalCredentialPresentationTest {
     fun previewsAndSubmitsAnSdJwtVcRequestThroughTheDigitalCredentialsApi() = runTest {
         val fixture = walletFixture(sdJwtCredential())
 
-        val preview = fixture.wallet.previewDigitalCredentialPresentationForClaimReview(
+        val preview = fixture.wallet.previewDigitalCredentialPresentation(
             dcApiRequest(
                 data = sdJwtQuery(),
                 selectedRegistryEntryIds = listOf(fixture.registryEntryId("pid-1")),
             )
         )
 
+        val cardData = Json.parseToJsonElement(preview.credentialOptions.single().credential.typeMetadataJson).jsonObject
+        assertEquals(setOf("vct"), cardData.keys)
         assertEquals(DigitalCredentialProtocols.OPENID4VP_UNSIGNED, preview.protocol)
         assertEquals("https://verifier.example", preview.verifiedOrigin)
         // The unsigned protocol ignores the request-supplied client_id; the platform origin is the
@@ -710,24 +713,6 @@ class WalletDigitalCredentialPresentationTest {
      */
     @Test
     fun anUnusableEncryptedResponseConfigurationIsRejectedBeforeAnyCredentialIsMatched() = runTest {
-        // What the wallet reads before looking at the request at all: the registry projection is rebuilt
-        // to map platform entry ids onto credential ids, for every request including a stale one.
-        // Measured rather than hardcoded, so this asserts ordering and not how the projection is built.
-        val readsBeforeAnyResolution = run {
-            val fixture = walletFixture(sdJwtCredential())
-            fixture.registryEntryId("pid-1")
-            fixture.forgetCredentialReads()
-            assertFailsWith<StaleRegistryEntryException> {
-                fixture.wallet.previewDigitalCredentialPresentation(
-                    dcApiRequest(
-                        data = sdJwtQuery(),
-                        selectedRegistryEntryIds = listOf("dc-entry-from-a-replaced-projection"),
-                    )
-                )
-            }
-            fixture.credentialReads()
-        }
-
         // Each case is a verifier configuration the wallet cannot encrypt to, paired with why.
         val unusableClientMetadata = listOf(
             "no client_metadata at all" to null,
@@ -845,10 +830,8 @@ class WalletDigitalCredentialPresentationTest {
             dcApiRequest(data = sdJwtQuery(multiple = true), selectedRegistryEntryIds = entries)
         )
 
-        assertEquals(
-            setOf("pid-1", "pid-3"),
-            preview.credentialOptions.mapTo(mutableSetOf()) { it.credential.id },
-        )
+        assertEquals(listOf("pid-1", "pid-3"), preview.credentialOptions.map { it.credential.id })
+        assertEquals(setOf("pid-1", "pid-3"), fixture.credentialReads().toSet())
 
         assertFailsWith<IllegalArgumentException> {
             fixture.wallet.submitDigitalCredentialPresentation(
@@ -886,6 +869,7 @@ class WalletDigitalCredentialPresentationTest {
         )
 
         assertEquals("pid-2", preview.credentialOptions.single().credential.id)
+        fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(preview.credentialOptions.selections()))
 
         val response = fixture.wallet.submitDigitalCredentialPresentation(
             requestId = preview.requestId,
@@ -1273,20 +1257,6 @@ class WalletDigitalCredentialPresentationTest {
         override suspend fun removeCredential(id: String): Boolean = credentials.remove(id) != null
     }
 
-    /** Registry that keeps the last published projection so tests can read real entry ids back. */
-    private class CapturingRegistry : CredentialRegistry {
-        var records: List<RegistryEntry> = emptyList()
-        override val capabilities = UnavailableCredentialRegistry.capabilities
-
-        override suspend fun replace(
-            registryId: String,
-            records: List<RegistryEntry>,
-        ): CredentialRegistrationResult {
-            this.records = records
-            return CredentialRegistrationResult.Applied(records.size)
-        }
-    }
-
     private companion object {
         const val IMAGE_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
         val IMAGE_BYTES = IMAGE_BASE64.decodeFromBase64()
@@ -1314,15 +1284,15 @@ class WalletDigitalCredentialPresentationTest {
 }
 
 /** Registry that keeps the last published projection so tests can read real entry ids back. */
-internal class CapturingRegistry : MobileWalletCredentialRegistry {
-    var records: List<MobileWalletCredentialRegistryRecord> = emptyList()
-    override val capabilities = UnavailableMobileWalletCredentialRegistry.capabilities
+internal class CapturingRegistry : CredentialRegistry {
+    var records: List<RegistryEntry> = emptyList()
+    override val capabilities = UnavailableCredentialRegistry.capabilities
 
     override suspend fun replace(
         registryId: String,
-        records: List<MobileWalletCredentialRegistryRecord>,
-    ): MobileWalletCredentialRegistrationResult {
+        records: List<RegistryEntry>,
+    ): CredentialRegistrationResult {
         this.records = records
-        return MobileWalletCredentialRegistrationResult(available = true, registeredEntryCount = records.size)
+        return CredentialRegistrationResult.Applied(records.size)
     }
 }

@@ -6,7 +6,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Credential entry suitable for mobile UI lists and detail display.
+ * Full credential for detail display. Use [CredentialSummary] for lists and presentation choices.
  *
  * The credential content is exposed as a JSON string so Kotlin, Swift, and other
  * consumers can decode it with native platform tools without depending on Kotlinx

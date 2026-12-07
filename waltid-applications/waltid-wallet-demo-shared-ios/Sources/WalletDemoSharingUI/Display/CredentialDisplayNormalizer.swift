@@ -35,10 +35,10 @@ public enum CredentialDisplayNormalizer {
         for option: PresentationCredentialOption, includeDisclosures: Bool, preferredLocales: [String] = Locale.preferredLanguages
     ) -> CredentialDetails {
         CredentialDetails(
-            id: option.selection.id, title: option.label ?? option.format, issuer: option.issuer,
-            subject: option.subject, format: option.format, addedAt: nil,
+            id: option.selection.id, title: option.credential.label ?? option.credential.format, issuer: option.credential.issuer,
+            subject: option.credential.subject, format: option.credential.format, addedAt: nil,
             groups: includeDisclosures ? requestedDisclosureGroups(for: option, preferredLocales: preferredLocales) : [],
-            metadataJSON: option.metadataJSON, credentialDataJSON: option.credentialDataJSON, preferredLocales: preferredLocales
+            metadataJSON: option.credential.metadataJSON, credentialDataJSON: option.credential.typeMetadataJSON, preferredLocales: preferredLocales
         )
     }
 
@@ -72,10 +72,10 @@ public enum CredentialDisplayNormalizer {
 
     private static func requestedDisclosureGroups(for option: PresentationCredentialOption, preferredLocales: [String]) -> [ClaimGroup] {
         guard !option.disclosures.isEmpty else { return [] }
-        let metadata = StoredCredentialMetadataParser.claims(from: option.metadataJSON, preferredLocales: preferredLocales, format: option.format)
+        let metadata = StoredCredentialMetadataParser.claims(from: option.credential.metadataJSON, preferredLocales: preferredLocales, format: option.credential.format)
         let items = option.disclosures.enumerated().map { index, disclosure in
-            disclosureItem(disclosure, index: index, format: option.format)
-                .applyingClaimMetadata(metadata, format: option.format, expression: disclosurePathExpression(disclosure.path, format: option.format))
+            disclosureItem(disclosure, index: index, format: option.credential.format)
+                .applyingClaimMetadata(metadata, format: option.credential.format, expression: disclosurePathExpression(disclosure.path, format: option.credential.format))
         }
         return [ClaimGroup(id: "requested", title: CredentialDisplayVocabulary.requestedDisclosuresTitle, items: items)]
     }

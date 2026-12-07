@@ -272,7 +272,7 @@ internal class DigitalCredentialCreateModel(
                 if (!preserveContinuations) runCatching { client.cancel(id) }
             }
         } finally {
-            client.close()
+            withContext(NonCancellable) { client.close() }
         }
     }
 

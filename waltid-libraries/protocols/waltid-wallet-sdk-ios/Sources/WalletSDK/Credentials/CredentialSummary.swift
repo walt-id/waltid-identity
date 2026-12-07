@@ -19,8 +19,18 @@ public struct CredentialSummary: Identifiable, Equatable, Sendable {
     /// Optional issuer or wallet display metadata encoded as JSON.
     public let metadataJSON: String?
 
-    init(id: String, format: String, issuer: String?, subject: String?, label: String?, addedAt: Date?,
-         typeMetadataJSON: String, metadataJSON: String?) {
+    /// Creates a card from display metadata without loading its claims.
+    /// - Parameters:
+    ///   - id: The stored credential ID used to open the detail.
+    ///   - format: The credential format identifier.
+    ///   - issuer: The issuer identifier, if known.
+    ///   - subject: The subject identifier, if known.
+    ///   - label: The display label saved with the credential.
+    ///   - addedAt: When the wallet stored the credential.
+    ///   - typeMetadataJSON: A JSON object with format-specific type hints for the card.
+    ///   - metadataJSON: Optional issuer or wallet display metadata encoded as JSON.
+    public init(id: String, format: String, issuer: String? = nil, subject: String? = nil,
+                label: String? = nil, addedAt: Date? = nil, typeMetadataJSON: String = "{}", metadataJSON: String? = nil) {
         self.id = id
         self.format = format
         self.issuer = issuer

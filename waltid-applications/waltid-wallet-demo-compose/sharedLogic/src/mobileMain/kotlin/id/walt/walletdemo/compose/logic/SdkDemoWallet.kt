@@ -24,7 +24,6 @@ import id.walt.wallet2.mobile.presentation.PresentationDisclosureSelection
 import id.walt.wallet2.mobile.presentation.PresentationPreview
 import id.walt.wallet2.mobile.presentation.PresentationPreviewHandle
 import id.walt.wallet2.mobile.presentation.PresentationPreviewResult
-import id.walt.wallet2.mobile.presentation.PresentationRequest
 import id.walt.wallet2.mobile.presentation.PresentationResult
 import id.walt.wallet2.mobile.proximity.ProximityCapabilities
 import id.walt.wallet2.mobile.proximity.ProximityConfiguration
@@ -51,7 +50,7 @@ internal class SdkDemoWallet(
     private val isIos: Boolean = false,
     private val onRegistrationRefreshed: suspend () -> Unit = {},
     private val preferredSigningProtection: WalletDemoSigningProtection = WalletDemoSigningProtection.Biometric,
-) : ProximityDemoWallet, DemoWalletInventory {
+) : ProximityDemoWallet {
     override suspend fun proximityPresentationCapabilities(
         configuration: ProximityConfiguration,
     ): ProximityCapabilities =
@@ -261,16 +260,13 @@ internal class SdkDemoWallet(
             if (force) CredentialStatusRefreshMode.FORCE else CredentialStatusRefreshMode.IF_DUE).toDemoSummary()
 
     override suspend fun listCredentialSummaries(): List<WalletDemoCredential> =
-        mobileWallet.credentialSummaries().map { row ->
+        wallet.credentialSummaries().map { row ->
             WalletDemoCredential(id = row.id, format = row.format, issuer = row.issuer, subject = row.subject,
                 label = row.label ?: row.format, addedAt = row.addedAt, metadataJson = row.metadataJson,
                 content = CredentialContent.Inventory(row.typeMetadataJson))
         }
 
-    override suspend fun credential(id: String): WalletDemoCredential? = mobileWallet.credentialRead(id)?.credential?.toDemoCredential()
-
-    override suspend fun listCredentials(): List<WalletDemoCredential> =
-        wallet.credentials().map { it.toDemoCredential() }
+    override suspend fun credential(id: String): WalletDemoCredential? = wallet.credentialWithStatus(id)?.credential?.toDemoCredential()
 
     override suspend fun startIssuance(
         offerUrl: String,
@@ -494,7 +490,7 @@ private fun PresentationPreview.toDemoPreview(): WalletDemoPresentationPreview =
                 multiple = option.multiple,
                 label = resolveCardTitle(
                     format = option.credential.format,
-                    credentialDataJson = option.credential.credentialDataJson,
+                    credentialDataJson = option.credential.typeMetadataJson,
                     displayName = presentationDisplayName(
                         format = option.credential.format,
                         metadataJson = option.credential.metadataJson,
@@ -505,7 +501,7 @@ private fun PresentationPreview.toDemoPreview(): WalletDemoPresentationPreview =
                 issuer = option.credential.issuer,
                 subject = option.credential.subject,
                 format = option.credential.format,
-                credentialDataJson = option.credential.credentialDataJson,
+                credentialDataJson = option.credential.typeMetadataJson,
                 metadataJson = option.credential.metadataJson,
                 disclosures = option.disclosures.map { disclosure ->
                     WalletDemoPresentationDisclosure(

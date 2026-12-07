@@ -27,7 +27,7 @@ struct SharingCredentialRow: View {
                     .accessibilityIdentifier(WalletAccessibilityID.presentationCredential(option.selection.id))
             }
             .accessibilityIdentifier(WalletAccessibilityID.presentationCredentialToggle(option.selection.id))
-        if showsCredentialStatus { CredentialStatusSection(credentialID: option.credentialID, compact: true) }
+        if showsCredentialStatus { CredentialStatusSection(credentialID: option.credential.id, compact: true) }
         }
     }
 }

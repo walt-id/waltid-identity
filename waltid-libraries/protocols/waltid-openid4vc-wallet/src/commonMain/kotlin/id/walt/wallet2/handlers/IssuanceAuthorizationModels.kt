@@ -23,6 +23,8 @@ data class GenerateAuthorizationUrlRequest(
      * issuer to publish a `scope` on the configuration, and some profiles (HAIP among them) require it.
      */
     val useScope: Boolean = false,
+    /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
+    val useDpop: Boolean = false,
 ) : CredentialOfferSource {
     init {
         checkOfferSource()
@@ -49,6 +51,8 @@ data class GenerateBatchAuthorizationUrlRequest(
     val clientId: String = Wallet2DefaultClientId,
     val redirectUri: Url = Url("openid://"),
     val usePkce: Boolean = true,
+    /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
+    val useDpop: Boolean = false,
 ) : CredentialOfferSource {
     init {
         require(credentialConfigurationIds == null || (credentialConfigurationIds.isNotEmpty() &&

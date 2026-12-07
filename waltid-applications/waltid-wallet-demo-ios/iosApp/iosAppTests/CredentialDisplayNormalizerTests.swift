@@ -12,7 +12,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         let attachment = "SGVsbG8sIHdhbGxldA"
         let option = try PresentationCredentialOption(
-            queryID: "mdl", credential: .init(id: "one", format: "mso_mdoc", credentialDataJSON: "{\"\(namespace)\":{\"portrait\":\(rawPortrait)}}", issuer: nil, subject: nil, label: "Driving licence"),
+            queryID: "mdl", credential: .init(id: "one", format: "mso_mdoc", issuer: nil, subject: nil, label: "Driving licence"),
             disclosures: [PresentationDisclosure(
                 path: path,
                 valueJSON: rawPortrait,
@@ -23,8 +23,8 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
         func location(_ path: String, isBinary: Bool = false, sharedBy: [String] = []) -> PresentationClaimLocation {
             .init(sourcePathJSON: path, receivedPathJSON: path, sharedBy: sharedBy, alwaysCarried: false, isBinary: isBinary)
         }
-        let prepared = ReviewedPresentationClaims(credentials: [.init(queryID: option.queryID, credentialID: option.credentialID,
-            format: option.format,
+        let prepared = ReviewedPresentationClaims(credentials: [.init(queryID: option.queryID, credentialID: option.credential.id,
+            format: option.credential.format,
             claimsJSON: """
                 {"\(namespace)":{"portrait":"\(encoded)","attachment":"\(attachment)","text":"\(attachment)","blob":"\(encoded)","image":[137,80,78,71,4]}}
                 """,
@@ -86,14 +86,14 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
         XCTAssertEqual(second.first?.labelSource, .issuerMetadata)
         XCTAssertEqual(rows.first { $0.path.id == "name" }?.label, "Full name")
         let option = try PresentationCredentialOption(
-            queryID: "account", credential: .init(id: credential.id, format: credential.format, credentialDataJSON: credential.credentialDataJSON, issuer: nil, subject: nil, label: "Account", metadataJSON: metadata),
+            queryID: "account", credential: .init(id: credential.id, format: credential.format, issuer: nil, subject: nil, label: "Account", metadataJSON: metadata),
             disclosures: [PresentationDisclosure(path: #"["accounts",1,"iban"]"#, valueJSON: #""DE456""#, disposition: .selectable, name: "Iban")]
         )
         let details = CredentialDisplayNormalizer.sharingDetails(for: option, includeDisclosures: true, preferredLocales: ["en"])
         XCTAssertEqual(details.groups.first { $0.id == "requested" }?.items.first?.label, "Second IBAN")
         let path = try XCTUnwrap(option.disclosures.first).path
-        let prepared = ReviewedPresentationClaims(credentials: [.init(queryID: option.queryID, credentialID: option.credentialID,
-            format: option.format, claimsJSON: #"{"accounts":[{"iban":"DE456"}]}"#, wholeCredential: false, locations: [
+        let prepared = ReviewedPresentationClaims(credentials: [.init(queryID: option.queryID, credentialID: option.credential.id,
+            format: option.credential.format, claimsJSON: #"{"accounts":[{"iban":"DE456"}]}"#, wholeCredential: false, locations: [
                 .init(sourcePathJSON: "[]", receivedPathJSON: "[]", sharedBy: [], alwaysCarried: true),
                 .init(sourcePathJSON: #"["accounts"]"#, receivedPathJSON: #"["accounts"]"#, sharedBy: [], alwaysCarried: true),
                 .init(sourcePathJSON: #"["accounts",1]"#, receivedPathJSON: #"["accounts",0]"#, sharedBy: [], alwaysCarried: true),
@@ -148,7 +148,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
                     addedAt: nil
                 )
                 let option = try! PresentationCredentialOption(
-                    queryID: "mdl", credential: .init(id: "one", format: "mso_mdoc", credentialDataJSON: credential.credentialDataJSON, issuer: nil, subject: nil, label: "mDL"),
+                    queryID: "mdl", credential: .init(id: "one", format: "mso_mdoc", issuer: nil, subject: nil, label: "mDL"),
                     disclosures: [
                         PresentationDisclosure(
                             path: "org.iso.18013.5.1/\(name)",
@@ -232,7 +232,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
                 addedAt: nil
             )
             let option = try! PresentationCredentialOption(
-                queryID: "identity", credential: .init(id: "one", format: format, credentialDataJSON: credential.credentialDataJSON, issuer: nil, subject: nil, label: "Identity"),
+                queryID: "identity", credential: .init(id: "one", format: format, issuer: nil, subject: nil, label: "Identity"),
                 disclosures: disclosures.map { name, value in
                     PresentationDisclosure(
                         path: name,
@@ -306,7 +306,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
 
     private func disclosureValue(_ name: String, _ json: String, format: String = "dc+sd-jwt") -> DisplayValue? {
         let option = try! PresentationCredentialOption(
-            queryID: "identity", credential: .init(id: "one", format: format, credentialDataJSON: "{}", issuer: nil, subject: nil, label: "Identity"),
+            queryID: "identity", credential: .init(id: "one", format: format, issuer: nil, subject: nil, label: "Identity"),
             disclosures: [
                 PresentationDisclosure(
                     path: name,
@@ -326,7 +326,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
             let requested = try XCTUnwrap(row["requested"] as? Bool)
             let visible = try XCTUnwrap(row["visible"] as? Bool)
             let option = try! PresentationCredentialOption(
-                queryID: "identity", credential: .init(id: "one", format: try XCTUnwrap(row["format"] as? String), credentialDataJSON: "{}", issuer: "Issuer", subject: nil, label: "Identity"),
+                queryID: "identity", credential: .init(id: "one", format: try XCTUnwrap(row["format"] as? String), issuer: "Issuer", subject: nil, label: "Identity"),
                 disclosures: [
                     .init(
                         path: try XCTUnwrap(row["path"] as? String),
@@ -381,7 +381,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
             guard case .object = rows.first(where: { $0.path.id == path })?.value else { return XCTFail("Parent must remain visible") }
         }
         let option = try! PresentationCredentialOption(
-            queryID: "identity", credential: .init(id: credential.id, format: format, credentialDataJSON: credential.credentialDataJSON, issuer: nil, subject: nil, label: "Identity", metadataJSON: metadata),
+            queryID: "identity", credential: .init(id: credential.id, format: format, issuer: nil, subject: nil, label: "Identity", metadataJSON: metadata),
             disclosures: try strings("requestedPaths").map { PresentationDisclosure(path: $0, valueJSON: "\"Ada\"", disposition: .requiredCleartext, name: "Unhelpful fallback") }
         )
         let details = CredentialDisplayNormalizer.sharingDetails(for: option, includeDisclosures: true, preferredLocales: locales)
@@ -626,7 +626,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
         XCTAssertEqual(rows.map(\.value), [.text("Alice"), .text("Bob")])
         XCTAssertEqual(rows.map { $0.path.id }, ["people[0].name", "people[1].name"])
         let option = try PresentationCredentialOption(
-            queryID: "people", credential: .init(id: "typed", format: "dc+sd-jwt", credentialDataJSON: credential.credentialDataJSON, issuer: nil, subject: nil, label: "People", metadataJSON: metadata),
+            queryID: "people", credential: .init(id: "typed", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "People", metadataJSON: metadata),
             disclosures: [PresentationDisclosure(
                 path: #"["people",0,"name"]"#,
                 valueJSON: #""Alice""#,
@@ -652,7 +652,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
             metadataJSON: metadata
         )
         let option = try PresentationCredentialOption(
-            queryID: "job", credential: .init(id: "job-card", format: "dc+sd-jwt", credentialDataJSON: credential.credentialDataJSON, issuer: nil, subject: nil, label: "Job", metadataJSON: metadata),
+            queryID: "job", credential: .init(id: "job-card", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "Job", metadataJSON: metadata),
             disclosures: [PresentationDisclosure(
                 path: #"["jobs",0,"name"]"#,
                 valueJSON: #""Engineer""#,
@@ -1523,7 +1523,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
 
     func testRendersArbitraryDataImageRequestedDisclosure() throws {
         let option = try PresentationCredentialOption(
-            queryID: "pid", credential: .init(id: "credential-1", format: "dc+sd-jwt", credentialDataJSON: "{}", issuer: "https://issuer.example", subject: nil, label: "PID"),
+            queryID: "pid", credential: .init(id: "credential-1", format: "dc+sd-jwt", issuer: "https://issuer.example", subject: nil, label: "PID"),
             disclosures: [
                 PresentationDisclosure(
                     path: #"["$","verification_artifact"]"#,
@@ -1543,12 +1543,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
 
     func testSharingReviewShowsReadableRequestedDisclosures() throws {
         let option = try PresentationCredentialOption(
-            queryID: "pid", credential: .init(id: "credential-1", format: "dc+sd-jwt", credentialDataJSON: """
-            {
-              "given_name": "Alice",
-              "family_name": "Tester"
-            }
-            """, issuer: "https://issuer.example", subject: "did:key:holder", label: "PID"),
+            queryID: "pid", credential: .init(id: "credential-1", format: "dc+sd-jwt", issuer: "https://issuer.example", subject: "did:key:holder", label: "PID"),
             disclosures: [
                 PresentationDisclosure(
                     path: #"["$","given_name"]"#,
@@ -1585,11 +1580,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
 
     func testSharingReviewShowsNoGroupsWhenThereAreNoPreviewDisclosures() throws {
         let option = try PresentationCredentialOption(
-            queryID: "pid", credential: .init(id: "credential-1", format: "dc+sd-jwt", credentialDataJSON: """
-            {
-              "given_name": "Alice"
-            }
-            """, issuer: nil, subject: nil, label: "PID"),
+            queryID: "pid", credential: .init(id: "credential-1", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "PID"),
             disclosures: []
         )
 
@@ -1600,7 +1591,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
 
     func testPresentationCredentialOptionSurfacesStoredCardArt() throws {
         let option = try PresentationCredentialOption(
-            queryID: "pid", credential: .init(id: "credential-1", format: "dc+sd-jwt", credentialDataJSON: #"{"given_name":"Ada"}"#, issuer: "https://issuer.example", subject: "did:key:holder", label: "PID", metadataJSON: """
+            queryID: "pid", credential: .init(id: "credential-1", format: "dc+sd-jwt", issuer: "https://issuer.example", subject: "did:key:holder", label: "PID", metadataJSON: """
             {
               "credentialDisplay": [
                 {
@@ -1620,7 +1611,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
 
     func testPresentationOptionUsesStoredLabelWhenMetadataAndPayloadHaveNoTitle() throws {
         let option = try PresentationCredentialOption(
-            queryID: "pid", credential: .init(id: "credential-1", format: "mso_mdoc", credentialDataJSON: #"{"given_name":"Ada"}"#, issuer: nil, subject: nil, label: "Personal ID")
+            queryID: "pid", credential: .init(id: "credential-1", format: "mso_mdoc", issuer: nil, subject: nil, label: "Personal ID")
         )
 
         let details = CredentialDisplayNormalizer.sharingDetails(for: option, includeDisclosures: false)

@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.flow
 
 internal open class LazyDemoWallet<Wallet : DemoWallet>(
     private val createWallet: suspend () -> Wallet,
-) : DemoWallet, DemoWalletInventory {
+) : DemoWallet {
     private val mutex = Mutex()
     private var wallet: Wallet? = null
 
@@ -62,11 +62,8 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
 
     override suspend fun listCredentialSummaries() = wallet().listCredentialSummaries()
     override suspend fun credential(id: String) = wallet().credential(id)
-    override suspend fun listCredentials(): List<WalletDemoCredential> =
-        wallet().listCredentials()
-
-    override suspend fun startIssuance(offerUrl: String, redirectUri: String) =
-        wallet().startIssuance(offerUrl, redirectUri)
+    override suspend fun startIssuance(offerUrl: String, redirectUri: String, did: String?) =
+        wallet().startIssuance(offerUrl, redirectUri, did)
 
     override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>) =
         wallet().beginAuthorizationIssuance(sessionId, redirectUri, credentials)

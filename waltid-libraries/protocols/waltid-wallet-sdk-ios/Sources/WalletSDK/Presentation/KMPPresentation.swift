@@ -39,7 +39,7 @@ extension WalletCore.PresentationCredentialOption {
     func toSwiftCredentialOption() throws -> PresentationCredentialOption {
         try PresentationCredentialOption(
             queryID: queryId,
-            credential: credential.toSwiftCredential(),
+            credential: credential.toSwiftSummary(),
             multiple: multiple,
             disclosures: requiredBridgeArray(disclosures, of: WalletCore.PresentationDisclosure.self)
                 .map { $0.toSwiftDisclosure() }

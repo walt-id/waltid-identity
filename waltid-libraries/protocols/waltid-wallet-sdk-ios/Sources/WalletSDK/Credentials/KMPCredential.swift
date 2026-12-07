@@ -2,6 +2,14 @@ import Foundation
 #if canImport(WalletCore) && os(iOS)
 @preconcurrency import WalletCore
 
+extension WalletCore.CredentialSummary {
+    func toSwiftSummary() -> CredentialSummary {
+        CredentialSummary(id: id, format: format, issuer: issuer, subject: subject, label: label,
+                          addedAt: addedAt.flatMap(parseWalletISO8601Date), typeMetadataJSON: typeMetadataJson,
+                          metadataJSON: metadataJson)
+    }
+}
+
 extension WalletBridgeCredentialRead {
     func toSwiftCredential() throws -> Credential {
         // Advisory decoding cannot remove an otherwise readable credential. The status snapshot /

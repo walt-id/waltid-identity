@@ -2,7 +2,7 @@ package id.walt.wallet2.mobile.presentation
 
 import id.walt.wallet2.handlers.PresentationCredentialSelection as CorePresentationCredentialSelection
 import id.walt.wallet2.handlers.PresentationDisclosureSelection as CorePresentationDisclosureSelection
-import id.walt.wallet2.mobile.credentials.WalletCredential
+import id.walt.wallet2.mobile.credentials.CredentialSummary
 
 /**
  * The exact credential and claim choices used for review, payment consent and submission.
@@ -30,12 +30,12 @@ public class PresentationSelection(
 /**
  * A wallet credential matching one DCQL query and the disclosures available for that match.
  * @property queryId Matched credential query.
- * @property credential Credential and its stored display metadata.
+ * @property credential Card metadata for the match. Review the selection to see the effective claims.
  * @property multiple Whether the query accepts multiple credentials.
  */
 public class PresentationCredentialOption(
     public val queryId: String,
-    public val credential: WalletCredential,
+    public val credential: CredentialSummary,
     public val multiple: Boolean = false,
     disclosures: List<PresentationDisclosure> = emptyList(),
 ) {

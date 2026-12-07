@@ -9,6 +9,7 @@ import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceSigningReview
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceEnrollment
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
+import id.walt.wallet2.mobile.credentials.CredentialSummary
 import id.walt.wallet2.mobile.credentials.CredentialWithStatus
 import id.walt.wallet2.mobile.credentials.WalletCredential
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCPreview
@@ -100,7 +101,9 @@ internal interface WalletSdkBridgeOperations {
     suspend fun resumeDeferredIssuance(deferredCredentialId: String): WalletIssuanceOutcome
 
     suspend fun credentials(): List<WalletCredential>
-    suspend fun credentialReads(): List<CredentialWithStatus>
+    suspend fun credentialSummaries(): List<CredentialSummary>
+    suspend fun credentialWithStatus(credentialId: String): CredentialWithStatus?
+    suspend fun credentialsWithStatus(): List<CredentialWithStatus>
     val credentialStatuses: Flow<WalletCredentialStatusSnapshot>
     suspend fun credentialStatusSnapshot(): WalletCredentialStatusSnapshot
     suspend fun credentialStatusMaintenanceEnrollment(): CredentialStatusMaintenanceEnrollment? = null

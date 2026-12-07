@@ -515,7 +515,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
 
     private static func option(queryID: String, credentialID: String) -> PresentationCredentialOption {
         try! PresentationCredentialOption(
-            queryID: queryID, credential: .init(id: credentialID, format: "mso_mdoc", credentialDataJSON: #"{"org.iso.18013.5.1":{"family_name":"Doe"}}"#, issuer: "https://issuer.example", subject: "did:example:holder", label: "Mobile Driving Licence"),
+            queryID: queryID, credential: .init(id: credentialID, format: "mso_mdoc", issuer: "https://issuer.example", subject: "did:example:holder", label: "Mobile Driving Licence"),
             disclosures: [
                 PresentationDisclosure(
                     path: "org.iso.18013.5.1.family_name",

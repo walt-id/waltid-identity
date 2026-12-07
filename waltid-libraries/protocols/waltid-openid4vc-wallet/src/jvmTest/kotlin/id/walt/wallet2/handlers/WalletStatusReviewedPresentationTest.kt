@@ -89,7 +89,7 @@ class WalletStatusReviewedPresentationTest {
             respond(issuer.list(value), headers = headersOf(HttpHeaders.ContentType, "application/statuslist+jwt"))
         })
         val service = WalletCredentialStatusService(fixture.wallet, client, now = { at }, parentScope = this)
-        fixture.wallet.attachCredentialStatusService(service)
+        fixture.wallet.isolatePresentationPreviews().attachCredentialStatusService(service)
         val delivered = AtomicInteger()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/response") { exchange ->
@@ -131,9 +131,9 @@ class WalletStatusReviewedPresentationTest {
                     WalletPresentationHandler.submitReviewedPresentation(fixture.wallet.copy(), latest, registry, null)
                 }
                 val other = fixture.wallet.copy()
-                assertFailsWith<IllegalArgumentException> { WalletPresentationHandler.discardInstancePreview(other, preview.handle) }
-                assertFailsWith<IllegalArgumentException> { WalletPresentationHandler.rejectInstancePresentation(other, RejectPresentationRequest(preview.handle)) }
-                WalletPresentationHandler.closeInstancePreviews(other)
+                assertFailsWith<PreviewSessionException> { WalletPresentationHandler.discardPreview(other, preview.handle) }
+                assertFailsWith<PreviewSessionException> { WalletPresentationHandler.rejectPresentation(other, RejectPresentationRequest(preview.handle)) }
+                WalletPresentationHandler.clearPreviews(other)
                 latest
             } else null
             val result = async {

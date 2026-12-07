@@ -3,7 +3,8 @@ package id.walt.wallet2.mobile.digitalcredentials
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.mdoc.objects.deviceretrieval.DeviceRequest
 import id.walt.wallet2.data.StoredCredential
-import id.walt.wallet2.mobile.credentials.WalletCredential
+import id.walt.wallet2.data.toCredentialSummary
+import id.walt.wallet2.mobile.credentials.toSummary
 import id.walt.wallet2.mobile.presentation.DisclosureDisposition
 import id.walt.wallet2.mobile.presentation.PresentationCredentialOption
 import id.walt.wallet2.mobile.presentation.PresentationDisclosure
@@ -44,11 +45,9 @@ internal fun AnnexCParsedRequest.normalized(): AnnexCParsedRequest =
 internal fun StoredCredential.toAnnexCOption(
     index: Int,
     request: AnnexCDocumentRequest,
-    selectedCredentialIds: Set<String>,
 ): PresentationCredentialOption? {
     val mdoc = credential as? MdocsCredential ?: return null
     if (mdoc.docType != request.docType) return null
-    if (selectedCredentialIds.isNotEmpty() && id !in selectedCredentialIds) return null
     val disclosures = request.namespaces.flatMap { (namespace, elementNames) ->
         val namespaceData = mdoc.credentialData[namespace] as? JsonObject ?: return null
         elementNames.map { elementName ->
@@ -62,18 +61,9 @@ internal fun StoredCredential.toAnnexCOption(
             )
         }
     }
-    val metadata = toMetadata()
     return PresentationCredentialOption(
         queryId = annexCQueryId(index, request.docType),
-        credential = WalletCredential(
-            id = id,
-            format = metadata.format,
-            credentialDataJson = Json.encodeToString(JsonObject.serializer(), mdoc.credentialData),
-            issuer = metadata.issuer,
-            subject = metadata.subject,
-            label = metadata.label,
-            metadataJson = this.metadata?.let { Json.encodeToString(JsonObject.serializer(), it) },
-        ),
+        credential = toCredentialSummary().toSummary(),
         multiple = false,
         disclosures = disclosures,
     )

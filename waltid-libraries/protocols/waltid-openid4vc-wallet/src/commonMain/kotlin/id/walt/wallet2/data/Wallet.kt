@@ -97,6 +97,20 @@ data class Wallet(
     @IntroducedAt("2") // Second constructor signature. Keep the published constructor and copy overloads.
     val holderDidPolicy: HolderDidPolicy = HolderDidPolicy.WalletDefault,
 ) {
+    // Shared handlers can reconstruct a wallet for each call. A long-lived mobile handle
+    // instead owns its previews, even when another handle opens the same storage.
+    private var instancePreviews = false
+    private val previewScope = lazy {
+        if (instancePreviews) "instance:${kotlin.uuid.Uuid.random()}" else "wallet:$id"
+    }
+    internal val presentationScope: String by previewScope
+
+    /** Bind previews to this open instance. Configure before the first presentation operation. */
+    fun isolatePresentationPreviews(): Wallet = apply {
+        check(!previewScope.isInitialized()) { "Presentation ownership is already in use" }
+        instancePreviews = true
+    }
+
     private val credentialStatusMutex = Mutex()
     private var statusService: WalletCredentialStatusService? = null
     private var statusServiceFactory: ((Wallet) -> WalletCredentialStatusService)? = null

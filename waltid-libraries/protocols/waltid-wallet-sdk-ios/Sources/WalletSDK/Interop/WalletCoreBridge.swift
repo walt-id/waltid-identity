@@ -135,6 +135,9 @@ struct UnavailableWalletCoreBridge: WalletCoreBridge {
     func refreshCredentialStatuses(ids: [String]?, force: Bool) async throws -> [CredentialStatusRefreshResult] { throw unavailableError() }
     func close() async throws { }
 
+    func credentialSummaries() async throws -> [CredentialSummary] { throw unavailableError() }
+    func credential(id: String) async throws -> Credential? { throw unavailableError() }
+
     func credentials() async throws -> [Credential] {
         throw unavailableError()
     }

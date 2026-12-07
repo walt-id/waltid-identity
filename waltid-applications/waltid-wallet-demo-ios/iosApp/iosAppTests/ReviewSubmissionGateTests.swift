@@ -6,14 +6,14 @@ import WalletSDK
 final class ReviewSubmissionGateTests: XCTestCase {
     func testChangedClaimReviewInvalidatesStatusConfirmationWithTheSameSelection() throws {
         let option = try PresentationCredentialOption(
-            queryID: "identity", credential: .init(id: "card", format: "dc+sd-jwt", credentialDataJSON: #"{"name":"Ada"}"#, issuer: nil, subject: nil, label: "Identity"),
+            queryID: "identity", credential: .init(id: "card", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "Identity"),
             disclosures: []
         )
         let review = SharingReviewModel(request: .init(requester: nil), credentialOptions: [option])
         let selection = SharingSelection(credentials: [option.selection], disclosures: [])
         func key(_ claimsJSON: String) throws -> SharingSubmissionKey {
             let prepared = ReviewedPresentationClaims(credentials: [.init(queryID: option.queryID,
-                credentialID: option.credentialID, format: option.format, claimsJSON: claimsJSON, wholeCredential: false,
+                credentialID: option.credential.id, format: option.credential.format, claimsJSON: claimsJSON, wholeCredential: false,
                 locations: ["[]", #"["name"]"#].map {
                     .init(sourcePathJSON: $0, receivedPathJSON: $0, sharedBy: [], alwaysCarried: true)
                 })])

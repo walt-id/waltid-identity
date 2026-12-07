@@ -5,7 +5,9 @@ import id.walt.credentials.signatures.sdjwt.SelectivelyDisclosableVerifiableCred
 import id.walt.crypto.utils.ShaUtils
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.handlers.resolvedSdJwtVcTypes
-import kotlinx.coroutines.CancellationException
+import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.data.WalletCredentialIdIndex
+import id.walt.wallet2.data.WalletCredentialStore
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.toList
@@ -30,7 +32,7 @@ internal suspend fun Wallet.registryRecords(
         if (projection == RegistryProjection.MdocIdentity && credential !is MdocsCredential) {
             return@mapNotNull null
         }
-        val registryEntryId = "dc-${ShaUtils.calculateSha256Base64Url("${id}\u0000${stored.id}").take(32)}"
+        val registryEntryId = registryEntryId(stored.id)
         if (projection == RegistryProjection.MdocIdentity) {
             // IdentityDocumentServices indexes only identity and type. Do not read metadata,
             // serialize claims, or decode images that the native adapter would discard.
@@ -44,6 +46,8 @@ internal suspend fun Wallet.registryRecords(
             ))
         }
         val metadata = stored.toMetadata()
+        val types = stored.registryTypes()
+        if (types.isEmpty()) return@mapNotNull null
         val record = when (credential) {
             is MdocsCredential -> {
                 val display = RegistryDisplay.resolve(
@@ -77,9 +81,9 @@ internal suspend fun Wallet.registryRecords(
                     display = RegistryEntryDisplay(display.title, display.subtitle, cardArt = cardArt),
                 )
             }
-            else -> if (metadata.format in setOf("vc+sd-jwt", "dc+sd-jwt", "sd-jwt-vc")) {
+            else -> {
                 val data = credential.credentialData
-                val type = data["vct"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                val type = types.first()
                 val selectivelyDisclosablePaths = (credential as? SelectivelyDisclosableVerifiableCredential)
                     ?.disclosures
                     .orEmpty()
@@ -112,21 +116,47 @@ internal suspend fun Wallet.registryRecords(
                         },
                     display = RegistryEntryDisplay(display.title, display.subtitle, cardArt = cardArt),
                 )
-            } else null
+            }
         }
-        record?.let { entry ->
-            val types = if (entry.format == DigitalCredentialFormat.SD_JWT_VC) {
-                try {
-                    stored.resolvedSdJwtVcTypes().ifEmpty { listOf(entry.type) }
-                } catch (cause: CancellationException) {
-                    throw cause
-                } catch (_: IllegalArgumentException) {
-                    return@mapNotNull null
-                }
-            } else listOf(entry.type)
-            types.map { entry.copy(type = it) }
-        }
+        types.map { record.copy(type = it) }
     }.toList().flatten()
+
+private fun Wallet.registryEntryId(credentialId: String): String =
+    "dc-${ShaUtils.calculateSha256Base64Url("$id\u0000$credentialId").take(32)}"
+
+internal suspend fun WalletCredentialStore.orderedIds(): List<String> =
+    if (this is WalletCredentialIdIndex) orderedCredentialIds()
+    else listCredentials().map { it.id }.toList()
+
+/** No platform selection permits discovery. A stale selection must never widen the request. */
+internal suspend fun Wallet.selectedRegistryCredentials(entryIds: List<String>): List<StoredCredential>? {
+    if (entryIds.isEmpty()) return null
+    val remaining = entryIds.toMutableSet()
+    val credentialStore = credentialStores.single()
+    val selected = credentialStore.orderedIds().mapNotNull { id ->
+        val entry = registryEntryId(id)
+        if (!remaining.remove(entry)) return@mapNotNull null
+        val stored = credentialStore.getCredential(id)
+        if (stored?.id != id || receiptTrust?.permitsRegistration(stored) == false || stored.registryTypes().isEmpty()) {
+            throw StaleRegistryEntryException(entry)
+        }
+        stored
+    }
+    remaining.firstOrNull()?.let { throw StaleRegistryEntryException(it) }
+    return selected
+}
+
+private suspend fun StoredCredential.registryTypes(): List<String> {
+    val mdoc = credential as? MdocsCredential
+    if (mdoc != null) return listOf(mdoc.docType)
+    if (credential.format !in setOf("vc+sd-jwt", "dc+sd-jwt", "sd-jwt-vc")) return emptyList()
+    val type = credential.credentialData["vct"]?.jsonPrimitive?.contentOrNull ?: return emptyList()
+    return try {
+        resolvedSdJwtVcTypes().ifEmpty { listOf(type) }
+    } catch (cause: IllegalArgumentException) {
+        emptyList()
+    }
+}
 
 /**
  * Maps an SD-JWT VC claim path onto the object-key path used by registry fields.

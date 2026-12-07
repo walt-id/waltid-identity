@@ -26,6 +26,7 @@ import id.walt.mdoc.readertrust.ReaderTrustDecision
 import id.walt.mdoc.readertrust.ReaderTrustEvaluator
 import id.walt.mdoc.readertrust.ReaderTrustState
 import id.walt.wallet2.data.HolderKeyBindingException
+import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.resolveHolderKey
 import id.walt.wallet2.handlers.PreviewSessionStore
@@ -52,7 +53,7 @@ import kotlinx.serialization.json.jsonPrimitive
 internal class AnnexCPresentationEngine(
     private val wallet: Wallet,
     private val readerTrustEvaluator: ReaderTrustEvaluator,
-    private val registryRecords: suspend () -> List<RegistryEntry>,
+    private val selectedRegistryCredentials: suspend (List<String>) -> List<StoredCredential>?,
 ) {
     fun parseDeviceRequest(base64Url: String): AnnexCParsedRequest =
         decodeAndValidateDeviceRequest(base64Url).toParsedRequest()
@@ -183,14 +184,8 @@ internal class AnnexCPresentationEngine(
     private suspend fun matchWalletDocuments(
         request: ValidatedRequest,
     ): List<PresentationCredentialOption> {
-        val credentialIdsByRegistryId =
-            registryRecords().associate { it.registryEntryId to it.credentialId }
-        val selectedCredentialIds = request.selectedRegistryEntryIds.map { registryId ->
-            credentialIdsByRegistryId[registryId] ?: throw StaleRegistryEntryException(
-                registryId
-            )
-        }.toSet()
-        val storedCredentials = wallet.streamAllCredentials().toList()
+        val storedCredentials = selectedRegistryCredentials(request.selectedRegistryEntryIds)
+            ?: wallet.streamAllCredentials().toList()
         val options = request.parsedRequest.documents.flatMapIndexed { index, documentRequest ->
             val bindingFailures = mutableListOf<HolderKeyBindingException>()
             val documentOptions = storedCredentials.mapNotNull { stored ->

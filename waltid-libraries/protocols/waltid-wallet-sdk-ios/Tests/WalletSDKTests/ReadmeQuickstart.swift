@@ -1,16 +1,16 @@
 // doc-snippet:start swift-open-wallet
 import WalletSDK
 
-func storedCredentials() async throws -> [Credential] {
+func storedCards() async throws -> [CredentialSummary] {
     let wallet = try await Wallet()
-    let credentials: [Credential]
+    let cards: [CredentialSummary]
     do {
-        credentials = try await wallet.credentials()
+        cards = try await wallet.credentialSummaries()
     } catch {
         try? await Task { try await wallet.close() }.value
         throw error
     }
     try await Task { try await wallet.close() }.value
-    return credentials
+    return cards
 }
 // doc-snippet:end swift-open-wallet

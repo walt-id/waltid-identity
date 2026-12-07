@@ -17,7 +17,9 @@ private class MockDemoWallet : DemoWallet {
         signingProtection: WalletDemoSigningProtection,
     ): WalletDemoSigningProtectionAvailability = WalletDemoSigningProtectionAvailability.Available
 
-    override suspend fun listCredentials(): List<WalletDemoCredential> = credentials
+    override suspend fun credential(id: String): WalletDemoCredential? = credentials.firstOrNull { it.id == id }
+
+    override suspend fun listCredentialSummaries(): List<WalletDemoCredential> = credentials
 
     override suspend fun startIssuance(
         offerUrl: String,

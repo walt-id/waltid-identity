@@ -90,7 +90,7 @@ class WalletPresentationHandlerEligibleSelectionTest {
         val query = DcqlQuery(listOf(CredentialQuery("pid", CredentialFormat.JWT_VC_JSON, meta = NoMeta)))
 
         for (ids in listOf(null, setOf("b", "a"))) {
-            val matches = WalletPresentationHandler.selectFromStores(
+            val matches = selectFromStores(
                 wallet, query, useWalletCredentialIds = true, eligibleCredentialIds = ids,
             )
             assertEquals("a", matches.getValue("pid").single().credential.id)

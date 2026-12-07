@@ -769,10 +769,10 @@ class WalletDemoControllerTest {
         val delegate = FakeDemoWallet(credentials = listOf(sampleCredential))
         var reads = 0
         val wallet = object : DemoWallet by delegate {
-            override suspend fun listCredentials(): List<WalletDemoCredential> {
+            override suspend fun listCredentialSummaries(): List<WalletDemoCredential> {
                 reads++
                 if (reads == 1) withContext(NonCancellable) { gate.await() }
-                return delegate.listCredentials()
+                return delegate.listCredentialSummaries()
             }
         }
         val controller = unlockedControllerWith(wallet, this)
@@ -813,7 +813,7 @@ class WalletDemoControllerTest {
         var unavailable = true
         val delegate = FakeDemoWallet()
         val wallet = object : DemoWallet by delegate {
-            override suspend fun listCredentials(): List<WalletDemoCredential> {
+            override suspend fun listCredentialSummaries(): List<WalletDemoCredential> {
                 check(!unavailable) { "Credential storage unavailable" }
                 return emptyList()
             }
@@ -4621,9 +4621,9 @@ class WalletDemoControllerTest {
         val delegate = FakeDemoWallet(credentials = listOf(sampleCredential), receivedCredentialIds = listOf("cred-1"))
         var failRead = false
         val wallet = object : DemoWallet by delegate {
-            override suspend fun listCredentials(): List<WalletDemoCredential> {
+            override suspend fun listCredentialSummaries(): List<WalletDemoCredential> {
                 check(!failRead) { "Storage read unavailable" }
-                return delegate.listCredentials()
+                return delegate.listCredentialSummaries()
             }
         }
         val controller = unlockedControllerWith(wallet, this)
@@ -5285,7 +5285,9 @@ private class FakeDemoWallet(
         return signingProtectionAvailability
     }
 
-    override suspend fun listCredentials(): List<WalletDemoCredential> = credentials
+    override suspend fun credential(id: String): WalletDemoCredential? = credentials.firstOrNull { it.id == id }
+
+    override suspend fun listCredentialSummaries(): List<WalletDemoCredential> = credentials
 
     override suspend fun startIssuance(
         offerUrl: String,

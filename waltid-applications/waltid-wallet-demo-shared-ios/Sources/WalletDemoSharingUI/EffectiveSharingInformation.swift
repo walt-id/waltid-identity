@@ -69,11 +69,11 @@ public struct EffectivePresentationReview: Equatable {
         }
         let options = Dictionary(uniqueKeysWithValues: model.credentialOptions.map { ($0.selection, $0) })
         let metadataByOption = options.mapValues {
-            StoredCredentialMetadataParser.claims(from: $0.metadataJSON, preferredLocales: preferredLocales, format: $0.format)
+            StoredCredentialMetadataParser.claims(from: $0.credential.metadataJSON, preferredLocales: preferredLocales, format: $0.credential.format)
         }
         func optionFor(_ contribution: PresentationCredentialClaims) throws -> PresentationCredentialOption {
             guard let option = options[.init(queryID: contribution.queryID, credentialID: contribution.credentialID)],
-                  selection.credentials.contains(option.selection), option.format == contribution.format else { throw invalidReview("Unavailable credential option") }
+                  selection.credentials.contains(option.selection), option.credential.format == contribution.format else { throw invalidReview("Unavailable credential option") }
             return option
         }
         func path(_ raw: String, _ format: String) -> [ClaimPathExpression.Segment] {
@@ -83,9 +83,9 @@ public struct EffectivePresentationReview: Equatable {
             disclosure?.name?.presentableValue.map(CredentialDisplayVocabulary.humanizedLabel)
         }
         func label(_ raw: String, option: PresentationCredentialOption) -> String {
-            let expression = ClaimPathExpression(segments: path(raw, option.format))
+            let expression = ClaimPathExpression(segments: path(raw, option.credential.format))
             let metadata = metadataByOption[option.selection, default: []]
-            return bestClaimMetadata(metadata, expression: expression, format: option.format)?.element.name
+            return bestClaimMetadata(metadata, expression: expression, format: option.credential.format)?.element.name
                 ?? disclosureLabel(option.disclosures.first { $0.path == raw })
                 ?? expression.leafKey.map(CredentialDisplayVocabulary.humanizedLabel) ?? "Selected information"
         }
@@ -159,11 +159,11 @@ public struct EffectivePresentationReview: Equatable {
             func makeNode(_ value: CredentialDisplayJSONValue, received: [ClaimPathExpression.Segment], fallback: String) throws -> EffectiveClaimNode {
                 guard let location = locations[received] else { throw invalidReview("Effective value has no source identity") }
                 let source = try concreteReviewPath(location.sourcePathJSON)
-                let matching = option.disclosures.filter { reviewPathMatches(path($0.path, option.format), source) }
+                let matching = option.disclosures.filter { reviewPathMatches(path($0.path, option.credential.format), source) }
                 let exact = matching.filter(\.requested)
                 let own = exact.first { location.sharedBy.contains($0.path) }
                 let covered = location.sharedBy.contains { cause in
-                    let parent = path(cause, option.format)
+                    let parent = path(cause, option.credential.format)
                     return parent.count < source.count && reviewPathMatches(parent, Array(source.prefix(parent.count)))
                 }
                 let reason: String?
@@ -175,18 +175,18 @@ public struct EffectivePresentationReview: Equatable {
                 else { reason = "Also shared with selected information" }
                 let fallbackLabel = disclosureLabel(own ?? matching.first) ?? fallback
                 var node = try reviewNode(value, path: source, fallback: fallbackLabel, metadata: metadata,
-                                          format: option.format, isBinary: location.isBinary, preserveArrays: option.format == "mso_mdoc")
+                                          format: option.credential.format, isBinary: location.isBinary, preserveArrays: option.credential.format == "mso_mdoc")
                 node.contextOnly = false
                 node.alwaysShared = location.alwaysCarried
                 node.reason = node.kind != .scalar && exact.isEmpty ? nil : reason
                 node.initiallyExpanded = !location.sharedBy.isEmpty || requested.contains {
-                    let target = path($0.path, option.format)
+                    let target = path($0.path, option.credential.format)
                     return source.count <= target.count && reviewPathMatches(Array(target.prefix(source.count)), source)
                 }
                 switch value {
                 case .object(let fields) where node.kind == .object:
                     node.children = try fields.map { try makeNode($0.value, received: received + [.key($0.key)], fallback: CredentialDisplayVocabulary.humanizedLabel($0.key)) }
-                    node.children.sort { reviewMetadataOrder($0.path, metadata, option.format) < reviewMetadataOrder($1.path, metadata, option.format) }
+                    node.children.sort { reviewMetadataOrder($0.path, metadata, option.credential.format) < reviewMetadataOrder($1.path, metadata, option.credential.format) }
                 case .array(let values) where node.kind == .array:
                     node.children = try values.enumerated().map { try makeNode($0.element, received: received + [.index($0.offset)], fallback: "") }
                 default: node.children = []
@@ -196,20 +196,56 @@ public struct EffectivePresentationReview: Equatable {
             let nodes = try members.compactMap { member -> EffectiveClaimNode? in
                 let received: [ClaimPathExpression.Segment] = [.key(member.key)]
                 guard let location = locations[received] else { throw invalidReview("Missing top-level source identity") }
-                if isCredentialSummaryClaim(try concreteReviewPath(location.sourcePathJSON), format: option.format) { return nil }
+                if isCredentialSummaryClaim(try concreteReviewPath(location.sourcePathJSON), format: option.credential.format) { return nil }
                 return try makeNode(member.value, received: received, fallback: CredentialDisplayVocabulary.humanizedLabel(member.key))
+            }
+            var detached: [EffectiveClaimChoice] = []
+            for (index, disclosure) in option.disclosures.enumerated() where disclosure.selectable {
+                let key = PresentationDisclosureSelection(queryID: option.queryID, credentialID: option.credential.id, path: disclosure.path)
+                let target = path(key.path, option.credential.format)
+                if !disclosure.requested && isCredentialSummaryClaim(target, format: option.credential.format) { continue }
+                let matches = try prepared.credentials.flatMap { other -> [(PresentationCredentialClaims, PresentationClaimLocation)] in
+                    guard other.credentialID == contribution.credentialID else { return [] }
+                    return try other.locations.filter { reviewPathMatches(target, try concreteReviewPath($0.sourcePathJSON)) }.map { (other, $0) }
+                }
+                let wildcard = target.contains(.wildcard)
+                var forced: String?
+                if !wildcard {
+                    for (other, location) in matches {
+                        if location.alwaysCarried { forced = "Always included by this credential"; break }
+                        let otherOption = try optionFor(other)
+                        if let cause = location.sharedBy.first(where: { cause in
+                            let same = other.queryID == key.queryID && cause == key.path
+                            let required = otherOption.disclosures.contains { $0.path == cause && ($0.required || !$0.selectivelyDisclosable) }
+                            return !same && (!selection.disclosures.contains(key) || required)
+                        }) {
+                            forced = other.queryID == key.queryID ? "Included with \(label(cause, option: otherOption))" : "Included by another selected requirement"
+                            break
+                        }
+                    }
+                }
+                let candidate = CredentialDisplayNormalizer.disclosureItem(disclosure, index: index, format: option.credential.format)
+                    .applyingClaimMetadata(metadata, format: option.credential.format, expression: .init(segments: target))
+                let item = ClaimItem(path: candidate.path, pathComponents: candidate.pathComponents,
+                    label: label(key.path, option: option), value: candidate.value, rawValue: candidate.rawValue,
+                    roles: candidate.roles, labelSource: candidate.labelSource, displayOrder: candidate.displayOrder)
+                let choice = EffectiveClaimChoice(selection: key, item: item,
+                    selected: selection.disclosures.contains(key), included: !matches.isEmpty, forcedReason: forced)
+                if !target.isEmpty && !wildcard && (forced == nil || nodes.containsReviewPath(target)) {
+                    nodes = try nodes.addingReviewChoice(target, choice: choice, metadata: metadata, format: option.credential.format)
+                } else { detached.append(choice) }
             }
             let title = CredentialDisplayNormalizer.sharingDetails(
                 for: option, includeDisclosures: false, preferredLocales: preferredLocales
             ).cardTitle
-            rendered.append(EffectiveClaimContribution(id: option.selection.id, credentialID: option.credentialID, title: title,
-                wholeCredential: contribution.wholeCredential, separatesAlwaysShared: ["dc+sd-jwt", "vc+sd-jwt"].contains(option.format),
-                nodes: nodes, detachedChoices: []))
+            rendered.append(EffectiveClaimContribution(id: option.selection.id, credentialID: option.credential.id, title: title,
+                wholeCredential: contribution.wholeCredential, separatesAlwaysShared: ["dc+sd-jwt", "vc+sd-jwt"].contains(option.credential.format),
+                nodes: nodes, detachedChoices: detached))
         }
         // Identical values may share a view only when original/received identities also agree.
         // Keep overlapping optional controls query-specific instead of inventing a union checkbox.
         let optionalPaths = model.credentialOptions.filter { selection.credentials.contains($0.selection) }.flatMap { option in
-            option.disclosures.filter(\.selectable).map { CredentialDisplayJSONValue.array([.string(option.credentialID), .string(canonicalReviewPath(path($0.path, option.format)))]).rawJSON }
+            option.disclosures.filter(\.selectable).map { CredentialDisplayJSONValue.array([.string(option.credential.id), .string(canonicalReviewPath(path($0.path, option.credential.format)))]).rawJSON }
         }
         let collisions = Set(optionalPaths).count != optionalPaths.count
         var groups: [[Int]] = rendered.indices.map { [$0] }

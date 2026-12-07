@@ -1,7 +1,7 @@
 package id.walt.wallet2.mobile.presentation
 
+import id.walt.wallet2.data.credentialTypeMetadata
 import id.walt.wallet2.mobile.internal.encodeJsonObject
-
 import id.walt.openid4vp.clientidprefix.prefixes.ClientId
 import id.walt.openid4vp.clientidprefix.prefixes.DecentralizedIdentifier
 import id.walt.openid4vp.clientidprefix.prefixes.OpenIdFederation
@@ -16,7 +16,7 @@ import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.wallet2.handlers.PreparedPresentationReview
 import id.walt.wallet2.handlers.PresentationCredentialOption as CorePresentationCredentialOption
 import id.walt.wallet2.handlers.PresentationCredentialRequirement as CorePresentationCredentialRequirement
-import id.walt.wallet2.mobile.credentials.WalletCredential
+import id.walt.wallet2.mobile.credentials.CredentialSummary
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
@@ -31,10 +31,10 @@ import kotlinx.serialization.json.contentOrNull
 internal fun CorePresentationCredentialOption.toPresentationCredentialOption(): PresentationCredentialOption =
     PresentationCredentialOption(
         queryId = queryId,
-        credential = WalletCredential(
+        credential = CredentialSummary(
             id = credentialId,
             format = format,
-            credentialDataJson = credentialData.encodeJsonObject(),
+            typeMetadataJson = credentialData.credentialTypeMetadata().encodeJsonObject(),
             issuer = issuer,
             subject = subject,
             label = label,

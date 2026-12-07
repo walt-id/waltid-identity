@@ -119,7 +119,7 @@ private fun PresentationCredentialOption.toDemoCredentialOption(): WalletDemoPre
         multiple = multiple,
         label = resolveCardTitle(
             format = credential.format,
-            credentialDataJson = credential.credentialDataJson,
+            credentialDataJson = credential.typeMetadataJson,
             displayName = presentationDisplayName(
                 format = credential.format,
                 metadataJson = credential.metadataJson,
@@ -130,7 +130,7 @@ private fun PresentationCredentialOption.toDemoCredentialOption(): WalletDemoPre
         issuer = credential.issuer,
         subject = credential.subject,
         format = credential.format,
-        credentialDataJson = credential.credentialDataJson,
+        credentialDataJson = credential.typeMetadataJson,
         metadataJson = credential.metadataJson,
         disclosures = disclosures.map { disclosure ->
             WalletDemoPresentationDisclosure(

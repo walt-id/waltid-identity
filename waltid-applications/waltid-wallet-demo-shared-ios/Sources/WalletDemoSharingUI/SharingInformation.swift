@@ -14,7 +14,7 @@ struct SharingInformationGroup: Identifiable {
     let options: [PresentationCredentialOption]
     let details: CredentialDetails
     let fields: [SharingInformationField]
-    var id: String { options[0].credentialID }
+    var id: String { options[0].credential.id }
 }
 
 extension SharingReviewModel {
@@ -24,8 +24,8 @@ extension SharingReviewModel {
         var order: [String] = []
         var grouped: [String: [PresentationCredentialOption]] = [:]
         for option in options {
-            if grouped[option.credentialID] == nil { order.append(option.credentialID) }
-            grouped[option.credentialID, default: []].append(option)
+            if grouped[option.credential.id] == nil { order.append(option.credential.id) }
+            grouped[option.credential.id, default: []].append(option)
         }
         return order.compactMap { id in
             guard let options = grouped[id], let first = options.first,
@@ -58,9 +58,9 @@ func informationFields(option: PresentationCredentialOption, details: Credential
     return option.disclosures.enumerated().compactMap { index, disclosure in
         guard items.indices.contains(index) else { return nil }
         let item = items[index]
-        let path = disclosurePathExpression(disclosure.path, format: option.format).segments
-        if !disclosure.requested && isCredentialSummaryClaim(path, format: option.format) { return nil }
-        let key = PresentationDisclosureSelection(queryID: option.queryID, credentialID: option.credentialID, path: disclosure.path)
+        let path = disclosurePathExpression(disclosure.path, format: option.credential.format).segments
+        if !disclosure.requested && isCredentialSummaryClaim(path, format: option.credential.format) { return nil }
+        let key = PresentationDisclosureSelection(queryID: option.queryID, credentialID: option.credential.id, path: disclosure.path)
         return SharingInformationField(item: item,
             included: !disclosure.selectivelyDisclosable || disclosure.required || disclosures.contains(key),
             alwaysIncluded: !disclosure.requested,

@@ -200,7 +200,7 @@ struct WalletVisualFixtures {
         let candidates = includeAlternatives ? (multiple ? all : Array(all.prefix(2))) : (payment ? all : Array(all.prefix(1)))
         let options: [PresentationCredentialOption] = try candidates.map { item in
             try PresentationCredentialOption(
-                queryID: try text(item, "queryId"), credential: .init(id: try text(item, "credentialId"), format: try text(item, "format"), credentialDataJSON: try json(object(item, "data")), issuer: try text(item, "issuer"), subject: nil, label: try text(item, "title"), metadataJSON: try (item["backgroundColor"] as? String).map {
+                queryID: try text(item, "queryId"), credential: .init(id: try text(item, "credentialId"), format: try text(item, "format"), issuer: try text(item, "issuer"), subject: nil, label: try text(item, "title"), metadataJSON: try (item["backgroundColor"] as? String).map {
                     try json(["credentialDisplay": [["name": try text(item, "title"), "background_color": $0]]])
                 }),
                 disclosures: try array(item, "disclosures").map { claim in
