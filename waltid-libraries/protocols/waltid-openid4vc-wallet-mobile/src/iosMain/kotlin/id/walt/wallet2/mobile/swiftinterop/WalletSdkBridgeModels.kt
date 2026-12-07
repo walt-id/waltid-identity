@@ -237,6 +237,8 @@ internal fun KeyUseAuthorizationReuseTimeoutValidation.toBridgeModel():
  *   Required for OpenID4VP `x509_san_dns` and `x509_hash` clients; an empty list fails those
  *   prefixes closed. Append additional PEMs to trust more verifiers.
  * @property preRegisteredClientMetadataJson Explicit pre-registered client metadata, keyed by client ID.
+ * @property registrationTrustAnchorsPem Registrar PEM certificates, separate from access-certificate trust.
+ * @property registrationSubjects Authenticated client IDs mapped to registered semantic identifiers.
  */
 public data class WalletBridgeClientIdTrustConfiguration(
     public val x509TrustAnchorsPem: List<String> = emptyList(),
