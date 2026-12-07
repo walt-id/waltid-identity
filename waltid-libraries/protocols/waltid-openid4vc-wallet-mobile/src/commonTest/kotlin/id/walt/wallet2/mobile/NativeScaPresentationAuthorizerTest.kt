@@ -8,7 +8,7 @@ import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.crypto2.serialization.BinaryData
-import id.walt.wallet2.consent.PaymentConsentException
+import id.walt.wallet2.handlers.PresentationReviewChangedException
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialPreview
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialRequest
@@ -54,7 +54,7 @@ class NativeScaPresentationAuthorizerTest {
     }
 
     @Test
-    fun platformConfirmedDcApiStillEnforcesNativeAuthorizationAndSingleUse() = test {
+    fun paymentRequiresAppReviewAndStillEnforcesNativeAuthorizationAndSingleUse() = test {
         for (policy in listOf(KeyUseAuthorizationPolicy.BiometricCurrentSet, KeyUseAuthorizationPolicy.None)) {
             val fixture = fixture()
             fixture.provider.policy = policy
@@ -62,10 +62,10 @@ class NativeScaPresentationAuthorizerTest {
             val selections = preview.credentialOptions.map {
                 PresentationCredentialSelection(it.queryId, it.credential.id)
             }
-            suspend fun submit() = fixture.wallet.submitDigitalCredentialPresentation(
-                preview.requestId,
-                PresentationSelection(credentials = selections),
-            )
+            val review = fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(selections))
+            assertTrue(review.requiresAppReview)
+            assertNotNull(review.payment)
+            suspend fun submit() = fixture.wallet.submitDigitalCredentialPresentation(review)
             if (policy == KeyUseAuthorizationPolicy.None) {
                 assertFailsWith<KeyUseAuthorizationException> { submit() }
                 assertEquals(0, fixture.provider.inspections)
@@ -114,22 +114,18 @@ class NativeScaPresentationAuthorizerTest {
     }
 
     @Test
-    fun appReviewedDcApiRejectsAnInvalidRevisionBeforeNativeAuthorization() = test {
+    fun supersededPaymentReviewCannotReachNativeAuthorization() = test {
         val fixture = fixture()
         val preview = fixture.preview()
         val selections = preview.credentialOptions.map {
             PresentationCredentialSelection(it.queryId, it.credential.id)
         }
-        assertNotNull(fixture.wallet.prepareDigitalCredentialPaymentConsent(
-            preview.requestId,
-            PresentationSelection(credentials = selections),
-        ))
-        assertFailsWith<PaymentConsentException> {
-            fixture.wallet.submitDigitalCredentialPresentation(
-                preview.requestId,
-                PresentationSelection(credentials = selections),
-                paymentConsentRevision = "wrong",
-            )
+        val selection = PresentationSelection(selections)
+        val first = fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, selection)
+        assertNotNull(first.payment)
+        fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, selection)
+        assertFailsWith<PresentationReviewChangedException> {
+            fixture.wallet.submitDigitalCredentialPresentation(first)
         }
         assertEquals(0, fixture.provider.inspections)
         assertEquals(0, fixture.signatures)
@@ -262,15 +258,9 @@ class NativeScaPresentationAuthorizerTest {
             val selections = preview.credentialOptions.map {
                 PresentationCredentialSelection(it.queryId, it.credential.id)
             }
-            val consent = assertNotNull(wallet.prepareDigitalCredentialPaymentConsent(
-                preview.requestId,
-                PresentationSelection(credentials = selections),
-            ))
-            return wallet.submitDigitalCredentialPresentation(
-                preview.requestId,
-                PresentationSelection(credentials = selections),
-                paymentConsentRevision = consent.revision,
-            )
+            val review = wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(selections))
+            assertNotNull(review.payment)
+            return wallet.submitDigitalCredentialPresentation(review)
         }
     }
 

@@ -42,6 +42,8 @@ public struct SharingRequest: Equatable {
     public let readerTrust: SharingReaderTrust?
     /// Protection applied to the response the wallet is about to produce.
     public let responseProtection: SharingResponseProtection
+    /// Address shown before replying to a remote request. Platform and nearby requests have no such address.
+    public let responseDestination: URL?
     /// Transactions this presentation will authorize, already display-grouped.
     public let transactionData: [ClaimGroup]
     /// Protocol-level values shown behind a disclosure for inspection.
@@ -52,12 +54,14 @@ public struct SharingRequest: Equatable {
         requester: SharingRequester?,
         readerTrust: SharingReaderTrust? = nil,
         responseProtection: SharingResponseProtection = .none,
+        responseDestination: URL? = nil,
         transactionData: [ClaimGroup] = [],
         technicalDetails: [SharingDetail] = []
     ) {
         self.requester = requester
         self.readerTrust = readerTrust
         self.responseProtection = responseProtection
+        self.responseDestination = responseDestination
         self.transactionData = transactionData
         self.technicalDetails = technicalDetails
     }

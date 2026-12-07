@@ -107,9 +107,9 @@ internal fun AuthorizationRequest.toPresentationRequest(
         }
     return PresentationRequest(
         clientId = verifiedClientId,
-        verifierMetadata = clientMetadata?.toVerifierMetadata(preferredLocales),
+        verifierMetadata = resolvedAuthorizationRequest.effectiveClientMetadata?.toVerifierMetadata(preferredLocales),
         requestAuthentication = resolvedAuthorizationRequest.toPresentationRequestAuthentication(),
-        responseUri = responseUri,
+        responseUri = requireNotNull(resolvedAuthorizationRequest.client.boundResponseDestination),
         state = state,
         nonce = requireNotNull(nonce) {
             "A validated presentation request must contain nonce."
@@ -125,18 +125,19 @@ internal fun AuthorizationRequest.toPresentationRequest(
 internal fun AuthorizationRequest.toPartialPresentationRequest(
     preferredLocales: List<String>,
     resolvedAuthorizationRequest: ResolvedAuthorizationRequest,
+    responseEncryption: ResponseEncryption.Metadata?,
 ): PartialPresentationRequest {
     val verifiedClientId = requireNotNull(clientId) {
             "A reportable invalid presentation request must contain client_id."
         }
     return PartialPresentationRequest(
         clientId = verifiedClientId,
-        verifierMetadata = clientMetadata?.toVerifierMetadata(preferredLocales),
+        verifierMetadata = resolvedAuthorizationRequest.effectiveClientMetadata?.toVerifierMetadata(preferredLocales),
         requestAuthentication = resolvedAuthorizationRequest.toPresentationRequestAuthentication(),
-        responseUri = responseUri,
+        responseUri = requireNotNull(resolvedAuthorizationRequest.client.boundResponseDestination),
         state = state,
         nonce = nonce,
-        responseEncryption = null.toPresentationResponseEncryption(),
+        responseEncryption = responseEncryption.toPresentationResponseEncryption(),
     )
 }
 
@@ -167,13 +168,25 @@ internal fun WalletPresentFunctionality2.OID4VPErrorCode.toPresentationErrorCode
     WalletPresentFunctionality2.OID4VPErrorCode.WALLET_UNAVAILABLE -> PresentationErrorCode.walletUnavailable
 }
 
-internal fun PreparedPresentationReview.toReviewedPresentationClaims() =
-    ReviewedPresentationClaims(credentials.map {
-        PresentationCredentialClaims(it.queryId, it.credentialId, it.format, it.claims.toString(), it.wholeCredential,
-            it.locations.map { location -> PresentationClaimLocation(
-                JsonArray(location.sourcePath).toString(),
-                JsonArray(location.receivedPath).toString(), location.sharedBy, location.alwaysCarried, location.isBinary) })
-    })
+internal fun PreparedPresentationReview.toReviewedPresentationClaims() = ReviewedPresentationClaims(
+    credentials = credentials.mapForReview { contribution ->
+        PresentationCredentialClaims(
+            contribution.queryId, contribution.credentialId, contribution.format,
+            contribution.claims.toString(), contribution.wholeCredential,
+            locations = contribution.locations.mapForReview { location ->
+                PresentationClaimLocation(
+                    JsonArray(location.sourcePath).toString(), JsonArray(location.receivedPath).toString(),
+                    location.sharedBy, location.alwaysCarried, location.isBinary,
+                    intentToRetain = intentToRetain(contribution.queryId, location.sourcePath),
+                )
+            },
+        )
+    },
+    idTokenSubject = idTokenSubject,
+)
+
+private inline fun <T, R> List<T>.mapForReview(transform: (T) -> R): List<R> =
+    buildList(size) { this@mapForReview.mapTo(this, transform) }
 
 private fun JsonElement.displayValue(): String? =
     when (this) {

@@ -12,7 +12,6 @@ import id.walt.openid4vp.clientidprefix.prefixes.Unsupported
 import id.walt.wallet2.consent.PaymentConsentPolicy
 import id.walt.wallet2.consent.PaymentConsentResolver
 import id.walt.wallet2.consent.PaymentCredentialIssuer
-import id.walt.wallet2.consent.PreparedPaymentConsent
 import id.walt.wallet2.data.Wallet as CoreWallet
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidStore
@@ -54,6 +53,8 @@ import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialRequest
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialRequestInfo
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialResponse
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialReview
+import id.walt.wallet2.mobile.digitalcredentials.pickerCoversDisclosure
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCPresentationEngine
 import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistration
 import id.walt.wallet2.mobile.digitalcredentials.RegistryProjection
@@ -87,11 +88,9 @@ import id.walt.wallet2.mobile.presentation.PresentationPreviewResult
 import id.walt.wallet2.mobile.presentation.PresentationResult
 import id.walt.wallet2.mobile.presentation.PresentationReview
 import id.walt.wallet2.mobile.presentation.PresentationSelection
-import id.walt.wallet2.mobile.presentation.ReviewedPresentationClaims
 import id.walt.wallet2.mobile.presentation.TransactionDataProfile
 import id.walt.wallet2.mobile.presentation.toPresentationResult
 import id.walt.wallet2.mobile.presentation.toPresentationPreviewResult
-import id.walt.wallet2.mobile.presentation.toReviewedPresentationClaims
 import id.walt.wallet2.mobile.presentation.toTransactionDataTypeRegistry
 import id.walt.wallet2.mobile.proximity.ProximityCapabilities
 import id.walt.wallet2.mobile.proximity.ProximityConfiguration
@@ -119,6 +118,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -452,7 +452,9 @@ public class Wallet internal constructor(
         require(request.protocol != DigitalCredentialProtocols.ISO_MDOC_ANNEX_C) {
             "ISO 18013-7 Annex C requests use the dedicated Annex C facade"
         }
-        val selectedCredentialIds = wallet.selectedRegistryCredentials(request.selectedRegistryEntryIds)
+        val entries = request.selectedRegistryEntryIds.toList()
+        val ownerId = wallet.id
+        val selectedCredentialIds = wallet.selectedRegistryCredentials(entries, allowChangedVersion = true)
             ?.mapTo(linkedSetOf()) { it.id }
 
         val result = WalletPresentationHandler.previewDcApiPresentation(
@@ -470,22 +472,33 @@ public class Wallet internal constructor(
             transactionDataTypeRegistry = transactionDataProfiles.toTransactionDataTypeRegistry(),
             clientIdTrustConfiguration = clientIdTrustConfiguration,
             onEvent = ::emitSessionEvent,
+            pickerCoversDisclosure = entries.singleOrNull()?.let { entryId ->
+                { authorization, record, claims -> pickerCoversDisclosure(ownerId, entryId, authorization, record, claims) }
+            },
         )
         result.toDigitalCredentialPreview(request.protocol, preferredLocales, transactionDataProfiles)
     }
 
-    /** Resolves payment instructions for the chosen DC API credentials without signing. */
-    public suspend fun prepareDigitalCredentialPaymentConsent(
+    /**
+     * Reviews one selection for a retained OpenID4VP Digital Credentials request without signing.
+     * Use the platform-verified origin from the preview. Show the effective disclosure, transaction
+     * details and advisories when [DigitalCredentialReview.requiresAppReview] is true or the platform
+     * did not obtain matching consent. A change to the selection requires a new review.
+     *
+     * @param requestId Identifier returned by [previewDigitalCredentialPresentation] on this wallet.
+     * @param selection Credentials and disclosures chosen from the preview.
+     * @param did Holder DID, or null to use the wallet default.
+     */
+    public suspend fun reviewDigitalCredentialPresentation(
         requestId: String,
         selection: PresentationSelection,
         did: String? = null,
-    ): PreparedPaymentConsent? = withCredentialReads {
-        WalletPresentationHandler.prepareDcApiPaymentConsent(
-            wallet, SubmitDcApiPresentationRequest(requestId,
-                selection.coreCredentials(),
-                selection.coreDisclosures(), did = did),
+    ): DigitalCredentialReview = withCredentialReads {
+        DigitalCredentialReview(WalletPresentationHandler.retainDcApiPresentationReview(
+            wallet,
+            SubmitDcApiPresentationRequest(requestId, selection.coreCredentials(), selection.coreDisclosures(), did = did),
             paymentConsentPolicy,
-        )
+        ))
     }
 
     /** Cancels a retained DC API review, including an in-flight native authorization. */
@@ -493,50 +506,21 @@ public class Wallet internal constructor(
         WalletPresentationHandler.discardDcApiPreview(wallet, requestId)
     }
 
-
-    /** Provider reviews use cached observations; this method never starts a status request. */
-    public suspend fun submitStatusReviewedDigitalCredentialPresentation(
-        requestId: String,
-        selection: PresentationSelection,
-        reviewedStatus: Map<String, String>,
-        did: String? = null, paymentConsentRevision: String? = null,
-    ): DigitalCredentialResponse {
-        val revisions = reviewedStatus.toMap()
-        val guard = lifecycle.use { wallet.credentialStatuses().reviewGuard(selection.credentials.mapTo(mutableSetOf()) { it.credentialId }, revisions) }
-        guard.check()
-        return withContext(guard) {
-            submitDigitalCredentialPresentation(requestId, selection, did, paymentConsentRevision)
-        }
-    }
-
     /**
-     * Builds a response for a retained Digital Credentials preview. No network transport is performed.
-     * Without [paymentConsentRevision], the host is responsible for platform-confirmed payment consent.
-     * A supplied revision is checked against the prepared app review. Native SCA authorization applies
-     * to both paths.
+     * Signs the latest confirmed review and returns a response for the platform to deliver.
+     * Native key authorization can still prompt the holder. Successful preparation consumes the preview.
+     * If the disclosure or a status advisory changes, obtain a fresh review and decision.
+     *
+     * @throws id.walt.wallet2.handlers.PresentationReviewChangedException if the selection or identity
+     * changed or a newer review superseded this one.
+     * @throws id.walt.wallet2.status.CredentialStatusReviewChangedException if a selected advisory changed.
      */
     public suspend fun submitDigitalCredentialPresentation(
-        requestId: String,
-        selection: PresentationSelection,
-        did: String? = null,
-        paymentConsentRevision: String? = null,
+        review: DigitalCredentialReview,
     ): DigitalCredentialResponse = withCredentialReads {
-        require(selection.credentials.isNotEmpty()) { "At least one credential must be selected after consent" }
-        val response = WalletPresentationHandler.submitDcApiPresentation(
-            wallet = wallet,
-            request = SubmitDcApiPresentationRequest(
-                requestId = requestId,
-                selectedCredentialOptions = selection.coreCredentials(),
-                selectedDisclosureOptions = selection.coreDisclosures(),
-                did = did,
-                paymentConsentRevision = paymentConsentRevision,
-            ),
-            transactionDataTypeRegistry = transactionDataProfiles.toTransactionDataTypeRegistry(),
-            onEvent = ::emitSessionEvent,
-            scaAuthorizer = scaAuthorizer,
-            paymentConsentPolicy = paymentConsentPolicy.takeIf { paymentConsentRevision != null },
-        )
-        return@withCredentialReads response.toDigitalCredentialResponse()
+        WalletPresentationHandler.submitReviewedDcApiPresentation(
+            wallet, review.retained, transactionDataProfiles.toTransactionDataTypeRegistry(), scaAuthorizer, ::emitSessionEvent,
+        ).toDigitalCredentialResponse()
     }
 
     /** Builds the single-field OpenID4VP DC API error object required by Appendix A. */
@@ -587,8 +571,10 @@ public class Wallet internal constructor(
     }
 
     /**
-     * Resolves and previews an OpenID4VP presentation request without submitting credentials.
-     * Protocol failures with a validated response destination are returned as [PresentationPreviewResult.Invalid].
+     * Resolves an OpenID4VP request without sending a response. Show the verifier and the response
+     * destination before offering to share or refuse. A continuation URL returned later is separate.
+     * [PresentationPreviewResult.Invalid] means the wallet can prepare a protocol error for a
+     * validated destination, including encryption when requested.
      * Validation errors that cannot be answered safely throw
      * [id.waltid.openid4vp.wallet.UnsafePresentationErrorResponseException], preserving the protocol
      * error and the separate response-safety failure. Resolution failures remain local exceptions.
@@ -604,11 +590,19 @@ public class Wallet internal constructor(
             onEvent = ::emitSessionEvent,
         )
 
-        result.toPresentationPreviewResult(preferredLocales, transactionDataProfiles)
+        try {
+            result.toPresentationPreviewResult(preferredLocales, transactionDataProfiles)
+        } catch (failure: Throwable) {
+            // No handle reached the caller, so it cannot discard this request itself.
+            withContext(NonCancellable) { WalletPresentationHandler.discardPreview(wallet, result.handle) }
+            throw failure
+        }
     }
 
     /**
-     * Captures effective claims, status advisories and payment details without signing or sending a response.
+     * Captures effective claims, any additional Self-Issued ID Token identity, status advisories
+     * and payment details without signing or sending a response. Show all of them before approval.
+     * Resolving a holder DID can contact its resolver.
      * Starting a new review for the preview supersedes its previous review.
      * @param previewHandle Ready preview created by this open wallet.
      * @param selection Credentials and disclosure choices from that preview. Omitted disclosures use request-matched defaults.
@@ -637,19 +631,6 @@ public class Wallet internal constructor(
             transactionDataProfiles.toTransactionDataTypeRegistry(), scaAuthorizer, ::emitSessionEvent).toPresentationResult()
     }
 
-    /** Same selection review for a retained Digital Credentials API request. */
-    public suspend fun reviewDigitalCredentialPresentation(
-        requestId: String,
-        selection: PresentationSelection,
-        did: String? = null,
-    ): ReviewedPresentationClaims = withCredentialReads {
-        WalletPresentationHandler.reviewDcApiPresentation(wallet,
-            SubmitDcApiPresentationRequest(requestId,
-                selection.coreCredentials(),
-                selection.coreDisclosures(), did = did)
-        ).toReviewedPresentationClaims()
-    }
-
     /** Discards a reviewed presentation after local dismissal. */
     public suspend fun discardPresentationPreview(previewHandle: PresentationPreviewHandle): Unit = lifecycle.use {
         WalletPresentationHandler.discardPreview(
@@ -658,7 +639,12 @@ public class Wallet internal constructor(
         )
     }
 
-    /** Rejects a reviewed presentation request and consumes its preview handle. */
+    /**
+     * Consumes the preview and answers the verifier. A direct post sends the refusal now. A redirect
+     * returns a response for the app to deliver. Both can identify this interaction through state.
+     * For `direct_post.jwt` the wallet encrypts the entire error or fails without a plaintext retry.
+     * Use [discardPresentationPreview] when the holder wants to leave without replying.
+     */
     public suspend fun rejectPresentation(
         previewHandle: PresentationPreviewHandle,
         errorCode: PresentationErrorCode? = null,

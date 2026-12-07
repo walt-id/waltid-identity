@@ -41,6 +41,7 @@ import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.crypto2.keys.KeyUseAuthorizationUnsupportedReason
 import id.walt.wallet2.status.CredentialStatusRefreshMode
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
+import id.waltid.openid4vp.wallet.presentation.SelfIssuedIdTokenSubject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -363,7 +364,7 @@ internal class SdkDemoWallet(
             ),
             did,
         )
-        val statuses = WalletDemoCredentialStatuses(review.statuses.associate { it.reference.credentialId to it.toDemoStatus() })
+        val statuses = review.statuses.toDemoStatuses()
         return review.claims.toDemoClaimReview().copy(retained = WalletDemoRetainedPresentation(statuses, review.payment?.toDemoPaymentConsent()) {
             try {
                 wallet.submitPresentation(review).toDemoOperationResult(WalletDisplayText.PresentationSent,
@@ -616,6 +617,10 @@ fun id.walt.wallet2.mobile.presentation.ReviewedPresentationClaims.toDemoClaimRe
         WalletDemoCredentialClaims(contribution.queryId, contribution.credentialId, contribution.format,
             contribution.claimsJson, contribution.wholeCredential, contribution.locations.map { location ->
                 WalletDemoClaimLocation(location.sourcePathJson, location.receivedPathJson,
-                    location.sharedBy, location.alwaysCarried, location.isBinary)
+                    location.sharedBy, location.alwaysCarried, location.isBinary, location.intentToRetain)
             })
+    }, signInIdentity = when (val identity = idTokenSubject) {
+        is SelfIssuedIdTokenSubject.Did -> WalletDemoSignInIdentity.Did(identity.subject, identity.keyId)
+        is SelfIssuedIdTokenSubject.JwkThumbprint -> WalletDemoSignInIdentity.JwkThumbprint(identity.subject, identity.publicKeyJwk)
+        null -> null
     })

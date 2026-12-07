@@ -65,13 +65,17 @@ import id.walt.wallet2.mobile.presentation.PresentationSelection
 import id.walt.wallet2.mobile.presentation.PresentationTransactionData
 import id.walt.wallet2.mobile.presentation.TransactionDataProfile
 import id.walt.wallet2.stores.inmemory.InMemoryDidStore
+import id.walt.wallet2.handlers.PresentationReviewChangedException
+import id.waltid.openid4vp.wallet.presentation.SelfIssuedIdTokenSubject
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -115,7 +119,7 @@ class WalletDigitalCredentialPresentationTest {
     }
 
     @Test
-    fun statusReviewedSubmissionOwnsSelectionsBeforeItsFirstSuspendedRead() = runTest {
+    fun reviewedSubmissionOwnsSelectionsBeforeItsFirstSuspendedRead() = runTest {
         val fixture = walletFixture(sdJwtCredential())
         try {
             val preview = fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(data = sdJwtQuery()))
@@ -125,22 +129,16 @@ class WalletDigitalCredentialPresentationTest {
                 PresentationDisclosureSelection(option.queryId, option.credential.id, it.path)
             }.toMutableList()
             assertTrue(disclosures.isNotEmpty())
-            val reviewed = fixture.wallet.credentialStatusSnapshot().credentials.associate {
-                it.reference.credentialId to it.presentation.advisoryRevision
-            }
+            val review = fixture.wallet.reviewDigitalCredentialPresentation(
+                preview.requestId, PresentationSelection(credentials = selections, disclosures = disclosures),
+            )
             val reading = CompletableDeferred<Unit>()
             val resumeReading = CompletableDeferred<Unit>()
             fixture.beforeNextCredentialRead {
                 reading.complete(Unit)
                 resumeReading.await()
             }
-            val submitted = async {
-                fixture.wallet.submitStatusReviewedDigitalCredentialPresentation(
-                    preview.requestId,
-                    PresentationSelection(credentials = selections, disclosures = disclosures),
-                    reviewed,
-                )
-            }
+            val submitted = async { fixture.wallet.submitDigitalCredentialPresentation(review) }
             try {
                 reading.await()
                 selections.clear()
@@ -179,12 +177,11 @@ class WalletDigitalCredentialPresentationTest {
             requestId = preview.requestId,
             selection = PresentationSelection(credentials = preview.credentialOptions.selections()),
         )
-        assertFalse(review.credentials.single().wholeCredential)
-        val response = fixture.wallet.submitDigitalCredentialPresentation(
-            requestId = preview.requestId,
-            selection = PresentationSelection(credentials = preview.credentialOptions.selections()),
-        )
+        assertFalse(review.claims.credentials.single().wholeCredential)
+        val response = fixture.wallet.submitDigitalCredentialPresentation(review)
 
+        assertTrue(review.requiresAppReview, "The SD-JWT includes additional cleartext")
+        assertNull(review.claims.idTokenSubject)
         assertEquals(DigitalCredentialProtocols.OPENID4VP_UNSIGNED, response.protocol)
         val data = Json.parseToJsonElement(response.dataJson).jsonObject
         // response_mode=dc_api returns the members in cleartext for the platform to relay.
@@ -193,8 +190,8 @@ class WalletDigitalCredentialPresentationTest {
         // rather than replaying an earlier presentation.
         val presentation = fixture.presentationFor("pid", data)
         assertEquals(3, presentation.substringAfterLast('~').split('.').size, "missing KB-JWT: $presentation")
-        assertEquals(SDJwt.parse(presentation).fullPayload, Json.parseToJsonElement(review.credentials.single().claimsJson))
-        assertTrue(review.credentials.single().locations.isNotEmpty())
+        assertEquals(SDJwt.parse(presentation).fullPayload, Json.parseToJsonElement(review.claims.credentials.single().claimsJson))
+        assertTrue(review.claims.credentials.single().locations.isNotEmpty())
     }
 
     @Test
@@ -219,11 +216,9 @@ class WalletDigitalCredentialPresentationTest {
             requestId = preview.requestId,
             selection = PresentationSelection(credentials = preview.credentialOptions.selections()),
         )
-        assertFalse(review.credentials.single().wholeCredential)
-        val response = fixture.wallet.submitDigitalCredentialPresentation(
-            requestId = preview.requestId,
-            selection = PresentationSelection(credentials = preview.credentialOptions.selections()),
-        )
+        assertFalse(review.claims.credentials.single().wholeCredential)
+        assertFalse(review.requiresAppReview, "A matching picker selection covers the one requested mdoc field")
+        val response = fixture.wallet.submitDigitalCredentialPresentation(review)
 
         val data = Json.parseToJsonElement(response.dataJson).jsonObject
         assertEquals(setOf("vp_token"), data.keys)
@@ -231,7 +226,106 @@ class WalletDigitalCredentialPresentationTest {
             fixture.presentationFor("mdl", data).decodeFromBase64Url()).documents!!.single()
         val expected = buildJsonObject { put(MDOC_NAMESPACE, buildJsonObject { put("given_name", "Inga") }) }
         assertEquals(expected, document.issuerSigned.namespacesToJson())
-        assertEquals(expected, Json.parseToJsonElement(review.credentials.single().claimsJson))
+        assertEquals(expected, Json.parseToJsonElement(review.claims.credentials.single().claimsJson))
+    }
+
+    @Test
+    fun reviewPreservesWhetherTheVerifierIntendsToKeepAnMdocElement() = runTest {
+        val holder = signingKey("retention-holder")
+        val fixture = walletFixtureWithKeys(listOf(holder), arrayOf(mdocCredential(holderKey = holder)))
+        try {
+            suspend fun location(intent: Boolean?) = mdocQuery().let { query ->
+                val data = if (intent == null) query else query.replace("\"path\"", "\"intent_to_retain\":$intent,\"path\"")
+                val preview = fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(data = data))
+                val review = fixture.wallet.reviewDigitalCredentialPresentation(
+                    preview.requestId, PresentationSelection(preview.credentialOptions.selections()),
+                )
+                review.claims.credentials.single().locations.single { it.sourcePathJson == """["$MDOC_NAMESPACE","given_name"]""" }
+            }
+            assertEquals(true, location(true).intentToRetain)
+            assertEquals(false, location(false).intentToRetain)
+            assertNull(location(null).intentToRetain)
+        } finally {
+            fixture.wallet.close()
+        }
+    }
+
+    @Test
+    fun pickerOnlyRequiresTheCompleteDisplayedValueAndNoRetentionOrChoiceAmbiguity() = runTest {
+        val holder = signingKey("picker-holder")
+        suspend fun reviewNeeded(value: String, query: String = mdocQuery()): Boolean {
+            val fixture = walletFixtureWithKeys(listOf(holder), arrayOf(mdocCredential(holderKey = holder, givenName = value)))
+            try {
+                val preview = fixture.wallet.previewDigitalCredentialPresentation(
+                    dcApiRequest(data = query, selectedRegistryEntryIds = listOf(fixture.registryEntryId("mdl-1"))),
+                )
+                return fixture.wallet.reviewDigitalCredentialPresentation(
+                    preview.requestId, PresentationSelection(preview.credentialOptions.selections()),
+                ).requiresAppReview
+            } finally {
+                fixture.wallet.close()
+            }
+        }
+        assertFalse(reviewNeeded("x".repeat(128)))
+        assertTrue(reviewNeeded("x".repeat(129)))
+        assertTrue(reviewNeeded("data:text/plain,Ada"))
+        assertTrue(reviewNeeded("Ada", mdocQuery().replace("\"path\"", "\"intent_to_retain\":true,\"path\"")))
+        assertTrue(reviewNeeded("Ada", mdocQuery().replace("\"claims\"", "\"multiple\":true,\"claims\"")))
+    }
+
+    @Test
+    fun changingTheSelectedCardRequiresAppReviewAndInvalidatesAnEarlierDecision() = runTest {
+        val holder = signingKey("mdoc-holder")
+        val fixture = walletFixtureWithKeys(listOf(holder), arrayOf(mdocCredential(holderKey = holder)))
+        val entry = fixture.registryEntryId("mdl-1")
+        suspend fun review() = fixture.wallet.previewDigitalCredentialPresentation(
+            dcApiRequest(data = mdocQuery(), selectedRegistryEntryIds = listOf(entry)),
+        ).let { preview ->
+            fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(preview.credentialOptions.selections()))
+        }
+
+        val first = review()
+        assertFalse(first.requiresAppReview)
+        fixture.replaceCard(mdocCredential(holderKey = holder, givenName = "Ada"))
+        assertFailsWith<PresentationReviewChangedException> { fixture.wallet.submitDigitalCredentialPresentation(first) }
+
+        // The old picker entry still identifies this card, but it cannot authorize its new contents.
+        val replacement = review()
+        assertTrue(replacement.requiresAppReview)
+        val shown = Json.parseToJsonElement(replacement.claims.credentials.single().claimsJson).jsonObject
+        assertEquals("Ada", shown.getValue(MDOC_NAMESPACE).jsonObject.getValue("given_name").jsonPrimitive.content)
+        fixture.wallet.submitDigitalCredentialPresentation(replacement)
+    }
+
+    @Test
+    fun aCombinedRequestRequiresAppReviewAndReturnsTheReviewedIdentityForTheOrigin() = runTest {
+        val holder = signingKey("mdoc-holder")
+        val fixture = walletFixtureWithKeys(listOf(holder), arrayOf(mdocCredential(holderKey = holder)))
+        val data = buildJsonObject {
+            Json.parseToJsonElement(mdocQuery()).jsonObject.forEach { (name, value) -> put(name, value) }
+            put("response_type", "vp_token id_token")
+            put("scope", "openid")
+            put("id_token_type", "subject_signed")
+            put("client_metadata", Json.parseToJsonElement("""{
+                "subject_syntax_types_supported":["urn:ietf:params:oauth:jwk-thumbprint"],
+                "id_token_signed_response_alg":"ES256",
+                "vp_formats_supported":{"mso_mdoc":{"issuerauth_alg_values":[-7],"deviceauth_alg_values":[-7]}}
+            }"""))
+        }
+        val preview = fixture.wallet.previewDigitalCredentialPresentation(
+            dcApiRequest(data = data.toString(), selectedRegistryEntryIds = listOf(fixture.registryEntryId("mdl-1"))),
+        )
+        val review = fixture.wallet.reviewDigitalCredentialPresentation(
+            preview.requestId, PresentationSelection(preview.credentialOptions.selections()),
+        )
+        assertTrue(review.requiresAppReview)
+        val subject = assertIs<SelfIssuedIdTokenSubject.JwkThumbprint>(review.claims.idTokenSubject)
+        val response = Json.parseToJsonElement(fixture.wallet.submitDigitalCredentialPresentation(review).dataJson).jsonObject
+        val jwt = response.getValue("id_token").jsonPrimitive.content
+        val claims = Json.parseToJsonElement(jwt.split('.')[1].decodeFromBase64Url().decodeToString()).jsonObject
+        assertEquals("origin:${preview.verifiedOrigin}", claims.getValue("aud").jsonPrimitive.content)
+        assertEquals(subject.subject, claims.getValue("sub").jsonPrimitive.content)
+        assertEquals(Json.parseToJsonElement(subject.publicKeyJwk), claims.getValue("sub_jwk"))
     }
 
     @Test
@@ -263,22 +357,17 @@ class WalletDigitalCredentialPresentationTest {
                 credentials = preview.credentialOptions.selections(),
                 disclosures = emptyList(),
             ),
-        ).credentials.single()
-        val attachment = Json.parseToJsonElement(review.claimsJson).jsonObject.getValue(MDOC_NAMESPACE)
+        )
+        assertTrue(review.requiresAppReview)
+        val credential = review.claims.credentials.single()
+        val attachment = Json.parseToJsonElement(credential.claimsJson).jsonObject.getValue(MDOC_NAMESPACE)
             .jsonObject.getValue("arbitrary_attachment").jsonPrimitive
         assertContentEquals(IMAGE_BYTES, attachment.content.decodeFromBase64Url())
-        val location = review.locations.single { it.isBinary }
+        val location = credential.locations.single { it.isBinary }
         assertEquals("""["$MDOC_NAMESPACE","arbitrary_attachment"]""", location.sourcePathJson)
         assertEquals(location.sourcePathJson, location.receivedPathJson)
-        assertEquals(3, review.locations.size)
-        val response = fixture.wallet.submitDigitalCredentialPresentation(
-            requestId = preview.requestId,
-            selection = PresentationSelection(
-                credentials = preview.credentialOptions.selections(),
-                // Required mdoc claims are retained by the query.
-                disclosures = emptyList(),
-            ),
-        )
+        assertEquals(3, credential.locations.size)
+        val response = fixture.wallet.submitDigitalCredentialPresentation(review)
         val data = Json.parseToJsonElement(response.dataJson).jsonObject
         val deviceResponse = coseCompliantCbor.decodeFromByteArray<DeviceResponse>(
             fixture.presentationFor("mdl", data).decodeFromBase64Url(),
@@ -326,7 +415,7 @@ class WalletDigitalCredentialPresentationTest {
             selectedRegistryEntryIds = listOf(fixture.registryEntryId("pid-1")),
         ))
         val option = preview.credentialOptions.single()
-        val response = fixture.wallet.submitDigitalCredentialPresentation(
+        val review = fixture.wallet.reviewDigitalCredentialPresentation(
             requestId = preview.requestId,
             selection = PresentationSelection(
                 credentials = preview.credentialOptions.selections(),
@@ -335,6 +424,7 @@ class WalletDigitalCredentialPresentationTest {
             )),
             ),
         )
+        val response = fixture.wallet.submitDigitalCredentialPresentation(review)
         val data = Json.parseToJsonElement(response.dataJson).jsonObject
         val presented = SDJwt.parse(fixture.presentationFor("pid", data))
         assertEquals(imageDataUrl, presented.fullPayload["arbitrary_attachment"]?.jsonPrimitive?.content)
@@ -381,10 +471,11 @@ class WalletDigitalCredentialPresentationTest {
 
         assertEquals("dc_api.jwt", preview.request.responseMode)
 
-        val response = fixture.wallet.submitDigitalCredentialPresentation(
+        val review = fixture.wallet.reviewDigitalCredentialPresentation(
             requestId = preview.requestId,
             selection = PresentationSelection(credentials = preview.credentialOptions.selections()),
         )
+        val response = fixture.wallet.submitDigitalCredentialPresentation(review)
 
         val data = Json.parseToJsonElement(response.dataJson).jsonObject
         assertEquals(setOf("response"), data.keys)
@@ -432,10 +523,11 @@ class WalletDigitalCredentialPresentationTest {
         assertEquals("dc_api.jwt", preview.request.responseMode)
         assertEquals(DigitalCredentialReaderAuthentication.NotApplicable, preview.readerAuthentication)
 
-        val response = fixture.wallet.submitDigitalCredentialPresentation(
+        val review = fixture.wallet.reviewDigitalCredentialPresentation(
             requestId = preview.requestId,
             selection = PresentationSelection(credentials = preview.credentialOptions.selections()),
         )
+        val response = fixture.wallet.submitDigitalCredentialPresentation(review)
 
         assertEquals(DigitalCredentialProtocols.OPENID4VP_SIGNED, response.protocol)
         val data = Json.parseToJsonElement(response.dataJson).jsonObject
@@ -834,7 +926,7 @@ class WalletDigitalCredentialPresentationTest {
         assertEquals(setOf("pid-1", "pid-3"), fixture.credentialReads().toSet())
 
         assertFailsWith<IllegalArgumentException> {
-            fixture.wallet.submitDigitalCredentialPresentation(
+            fixture.wallet.reviewDigitalCredentialPresentation(
                 requestId = preview.requestId,
                 selection = PresentationSelection(
                     credentials = listOf(
@@ -869,12 +961,11 @@ class WalletDigitalCredentialPresentationTest {
         )
 
         assertEquals("pid-2", preview.credentialOptions.single().credential.id)
-        fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(preview.credentialOptions.selections()))
-
-        val response = fixture.wallet.submitDigitalCredentialPresentation(
+        val review = fixture.wallet.reviewDigitalCredentialPresentation(
             requestId = preview.requestId,
             selection = PresentationSelection(credentials = preview.credentialOptions.selections()),
         )
+        val response = fixture.wallet.submitDigitalCredentialPresentation(review)
 
         assertEquals(setOf("pid-2"), fixture.credentialReads().toSet())
         val data = Json.parseToJsonElement(response.dataJson).jsonObject
@@ -923,10 +1014,11 @@ class WalletDigitalCredentialPresentationTest {
 
         // Submission keeps the existing SD-JWT binding: the consented transaction data is hashed
         // into the KB-JWT, which is what makes the authorization non-repudiable.
-        val response = fixture.wallet.submitDigitalCredentialPresentation(
+        val review = fixture.wallet.reviewDigitalCredentialPresentation(
             requestId = preview.requestId,
             selection = PresentationSelection(credentials = preview.credentialOptions.selections()),
         )
+        val response = fixture.wallet.submitDigitalCredentialPresentation(review)
         val presentation = fixture.presentationFor("pid", Json.parseToJsonElement(response.dataJson).jsonObject)
         val kbJwtPayload = Json.parseToJsonElement(
             base64Url.decode(presentation.substringAfterLast('~').split('.')[1]).decodeToString(),
@@ -986,6 +1078,11 @@ class WalletDigitalCredentialPresentationTest {
 
         fun forgetCredentialReads() {
             credentialStore.readIds.clear()
+        }
+
+        suspend fun replaceCard(replacement: StoredCredential) {
+            val original = requireNotNull(credentialStore.getCredential(replacement.id))
+            credentialStore.addCredential(original.copy(credential = replacement.credential))
         }
 
         fun beforeNextCredentialRead(block: suspend () -> Unit) { credentialStore.beforeNextRead = block }
@@ -1176,6 +1273,7 @@ class WalletDigitalCredentialPresentationTest {
         id: String = "mdl-1",
         holderKey: Crypto2Key? = null,
         imageBytes: ByteArray? = null,
+        givenName: String = "Inga",
     ): StoredCredential {
         if (holderKey == null) {
             return StoredCredential(
@@ -1202,7 +1300,7 @@ class WalletDigitalCredentialPresentationTest {
             data = MdocIssuer.MdocUniversalIssuanceData(
                 namespaces = mapOf(
                     MDOC_NAMESPACE to buildJsonObject {
-                        put("given_name", "Inga")
+                        put("given_name", givenName)
                         if (imageBytes != null) put("arbitrary_attachment", JsonPrimitive("image"))
                     }
                 )

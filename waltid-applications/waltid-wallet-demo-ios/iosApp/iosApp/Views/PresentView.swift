@@ -165,6 +165,9 @@ struct PresentView: View {
         let reviewedClaims = viewModel.claimReview
         let context = viewModel.credentialStatusUIContext
         let handle = viewModel.presentationPreview?.previewHandle
+        let reject: () -> Void = {
+            if let handle { viewModel.rejectPresentation(handle) }
+        }
         let navigationKey = viewModel.presentationNavigationResetKey
         let refresh = viewModel.presentationStatusRefresh
         var reviewStatusUI = context
@@ -204,7 +207,7 @@ struct PresentView: View {
                 onToggleCredential: viewModel.togglePresentationCredential,
                 onToggleDisclosure: viewModel.togglePresentationDisclosure,
                 onSubmit: submit,
-                onReject: viewModel.rejectPresentation,
+                onReject: reject,
                 onCancel: closeReview,
                 compact: false,
                 showActions: false,
@@ -221,7 +224,7 @@ struct PresentView: View {
                     review: review, selection: reviewedSelection, claimReview: reviewedClaims),
                 credentialStatuses: reviewStatusUI.selectedStatuses(review: review, selection: reviewedSelection),
                 onSubmit: submit,
-                onReject: viewModel.rejectPresentation,
+                onReject: reject,
                 onCancel: closeReview,
                 paymentReview: viewModel.paymentReview,
                 isPayment: review.request.hasPaymentTransaction,

@@ -3,19 +3,25 @@ package id.walt.wallet2.mobile.digitalcredentials
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.signatures.sdjwt.SelectivelyDisclosableVerifiableCredential
 import id.walt.crypto.utils.ShaUtils
-import id.walt.wallet2.data.Wallet
-import id.walt.wallet2.handlers.resolvedSdJwtVcTypes
 import id.walt.wallet2.data.StoredCredential
+import id.walt.verifier.openid.models.authorization.AuthorizationRequest
+import id.walt.wallet2.data.Wallet
+import id.walt.wallet2.handlers.PresentationCredentialClaims
 import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.handlers.resolvedSdJwtVcTypes
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.toList
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -32,12 +38,11 @@ internal suspend fun Wallet.registryRecords(
         if (projection == RegistryProjection.MdocIdentity && credential !is MdocsCredential) {
             return@mapNotNull null
         }
-        val registryEntryId = registryEntryId(stored.id)
         if (projection == RegistryProjection.MdocIdentity) {
             // IdentityDocumentServices indexes only identity and type. Do not read metadata,
             // serialize claims, or decode images that the native adapter would discard.
             return@mapNotNull listOf(RegistryEntry(
-                registryEntryId = registryEntryId,
+                registryEntryId = stableRegistryId(id, stored.id),
                 credentialId = stored.id,
                 format = DigitalCredentialFormat.MDOC,
                 type = (credential as MdocsCredential).docType,
@@ -48,6 +53,7 @@ internal suspend fun Wallet.registryRecords(
         val metadata = stored.toMetadata()
         val types = stored.registryTypes()
         if (types.isEmpty()) return@mapNotNull null
+        val registryEntryId = versionedRegistryId(id, stored)
         val record = when (credential) {
             is MdocsCredential -> {
                 val display = RegistryDisplay.resolve(
@@ -121,29 +127,102 @@ internal suspend fun Wallet.registryRecords(
         types.map { record.copy(type = it) }
     }.toList().flatten()
 
-private fun Wallet.registryEntryId(credentialId: String): String =
-    "dc-${ShaUtils.calculateSha256Base64Url("$id\u0000$credentialId").take(32)}"
+private fun stableRegistryId(walletId: String, credentialId: String): String =
+    "dc-${ShaUtils.calculateSha256Base64Url("$walletId\u0000$credentialId").take(32)}"
+
+// AndroidX allows 64 characters. Keep the stable lookup key and bind the remaining 28 to the
+// signed material, holder and picker inputs. A store can replace all of these under the same ID.
+private const val VERSION_LENGTH = 28
+private val versionedId = Regex("""(dc-[A-Za-z0-9_-]{32})\.[A-Za-z0-9_-]{$VERSION_LENGTH}""")
+
+private fun versionedRegistryId(walletId: String, record: StoredCredential): String {
+    val credential = record.credential
+    val sdJwt = credential as? SelectivelyDisclosableVerifiableCredential
+    val version = buildJsonArray {
+        add(walletId)
+        add(record.id)
+        add(credential.format)
+        add((credential as? MdocsCredential)?.docType)
+        add(credential.signed)
+        add(sdJwt?.signedWithDisclosures)
+        add(Json.encodeToJsonElement(sdJwt?.disclosures))
+        add(credential.credentialData)
+        add(Json.encodeToJsonElement(record.holderKeyBinding))
+        add(record.label)
+        add(record.metadata ?: JsonNull)
+    }
+    val digest = ShaUtils.calculateSha256Base64Url(version.toString()).take(VERSION_LENGTH)
+    return "${stableRegistryId(walletId, record.id)}.$digest"
+}
+
+internal fun registryLookupId(entryId: String): String =
+    versionedId.matchEntire(entryId)?.groupValues?.get(1) ?: entryId
+
+/** Compare the exact record used for review. Legacy IDs can restrict selection but cannot prove its version. */
+internal fun matchesRegistrySelection(walletId: String, entryId: String, record: StoredCredential): Boolean =
+    versionedId.matches(entryId) && entryId == versionedRegistryId(walletId, record)
+
+/** The Android picker labels each mdoc element by its final path segment and shortens long values. */
+internal fun pickerCoversDisclosure(
+    walletId: String,
+    entryId: String,
+    request: AuthorizationRequest,
+    record: StoredCredential,
+    actual: PresentationCredentialClaims,
+): Boolean {
+    val query = request.dcqlQuery ?: return false
+    val card = query.credentials.singleOrNull() ?: return false
+    if (query.credentialSets != null || card.multiple || card.claimSets != null) return false
+    val requested = card.claims ?: return false
+    if (requested.isEmpty() || requested.any { it.intentToRetain == true || it.path.size != 2 }) return false
+    if (record.credential !is MdocsCredential || !matchesRegistrySelection(walletId, entryId, record)) return false
+    if (actual.wholeCredential || actual.locations.any { it.isBinary || it.sourcePath.size > 2 }) return false
+    val remaining = requested.mapTo(mutableSetOf()) { it.path }
+    if (remaining.size != requested.size) return false
+    val labels = mutableSetOf<String>()
+    for ((namespace, elements) in actual.claims) {
+        val registered = record.credential.credentialData[namespace] as? JsonObject ?: return false
+        for ((name, value) in elements as? JsonObject ?: return false) {
+            if (name.isBlank() || !labels.add(name)) return false
+            if (!remaining.remove(listOf(JsonPrimitive(namespace), JsonPrimitive(name)))) return false
+            val scalar = value.toString().registryScalar() ?: return false
+            if (registered[name] != scalar || scalar.content.isBlank() || scalar.registryDisplayValue() != scalar.content) return false
+        }
+    }
+    return remaining.isEmpty()
+}
 
 internal suspend fun WalletCredentialStore.orderedIds(): List<String> =
     if (this is WalletCredentialIdIndex) orderedCredentialIds()
     else listCredentials().map { it.id }.toList()
 
-/** No platform selection permits discovery. A stale selection must never widen the request. */
-internal suspend fun Wallet.selectedRegistryCredentials(entryIds: List<String>): List<StoredCredential>? {
+/** Only OpenID4VP can recover a changed version by requiring a fresh review in the app. */
+internal suspend fun Wallet.selectedRegistryCredentials(
+    entryIds: List<String>,
+    allowChangedVersion: Boolean = false,
+): List<StoredCredential>? {
     if (entryIds.isEmpty()) return null
-    val remaining = entryIds.toMutableSet()
+    val remaining = mutableMapOf<String, String>()
+    for (entry in entryIds) {
+        val previous = remaining.put(registryLookupId(entry), entry)
+        if (previous != null && previous != entry) throw StaleRegistryEntryException(entry)
+    }
     val credentialStore = credentialStores.single()
-    val selected = credentialStore.orderedIds().mapNotNull { id ->
-        val entry = registryEntryId(id)
-        if (!remaining.remove(entry)) return@mapNotNull null
-        val stored = credentialStore.getCredential(id)
-        if (stored?.id != id || receiptTrust?.permitsRegistration(stored) == false || stored.registryTypes().isEmpty()) {
+    val selected = mutableListOf<StoredCredential>()
+    for (credentialId in credentialStore.orderedIds()) {
+        val stable = stableRegistryId(id, credentialId)
+        val entry = remaining.remove(stable) ?: continue
+        val stored = credentialStore.getCredential(credentialId)
+        if (stored?.id != credentialId || receiptTrust?.permitsRegistration(stored) == false ||
+            stored.registryTypes().isEmpty() ||
+            (!allowChangedVersion && entry != stable && !matchesRegistrySelection(id, entry, stored))
+        ) {
             throw StaleRegistryEntryException(entry)
         }
-        stored
+        selected += stored
+        if (remaining.isEmpty()) return selected
     }
-    remaining.firstOrNull()?.let { throw StaleRegistryEntryException(it) }
-    return selected
+    throw StaleRegistryEntryException(remaining.values.first())
 }
 
 private suspend fun StoredCredential.registryTypes(): List<String> {

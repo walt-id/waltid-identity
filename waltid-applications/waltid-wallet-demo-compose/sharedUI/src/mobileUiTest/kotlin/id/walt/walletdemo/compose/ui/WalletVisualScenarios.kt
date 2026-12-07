@@ -256,7 +256,7 @@ internal class WalletVisualScenarios(
         var submitted: WalletDemoSharingSelection? = null
         content {
             WalletDemoSharingReviewScreen(review = review, title = "Share documents",
-                onSubmit = { submitted = it }, onCancel = {}, onBackAtRoot = {})
+                onSubmit = { submitted = it as WalletDemoSharingSelection }, onCancel = {}, onBackAtRoot = {})
         }
         onNodeWithTag(WalletUiTestTags.PresentationSubmitButton).assertIsDisplayed().assertIsEnabled()
         onNodeWithText("Share anyway").assertDoesNotExist()

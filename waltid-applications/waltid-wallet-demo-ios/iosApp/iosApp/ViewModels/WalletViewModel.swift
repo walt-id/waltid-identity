@@ -2003,11 +2003,10 @@ class WalletViewModel: ObservableObject {
         }
     }
 
-    func rejectPresentation() {
+    func rejectPresentation(_ previewHandle: PresentationPreviewHandle) {
+        guard presentationReviewEnabled, let presentationPreviewResult,
+              presentationPreviewResult.previewHandle == previewHandle else { return }
         resetInputFocus()
-        guard !isLoading else { return }
-        guard let presentationPreviewResult else { return }
-        let previewHandle = presentationPreviewResult.previewHandle
         let isReportingError: Bool
         if case .invalid = presentationPreviewResult {
             isReportingError = true

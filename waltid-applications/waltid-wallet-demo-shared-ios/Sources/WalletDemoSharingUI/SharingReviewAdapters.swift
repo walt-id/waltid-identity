@@ -26,10 +26,10 @@ public extension PresentationRequest {
             // offered rather than one reporting an absent reader.
             readerTrust: nil,
             responseProtection: responseEncryption.sharingResponseProtection(mechanism: .jwe),
+            responseDestination: responseURI,
             transactionData: CredentialDisplayNormalizer.transactionDataGroups(for: transactionData),
             technicalDetails: [
                 SharingDetail(label: "Client ID", value: clientID),
-                SharingDetail(label: "Response URI", value: responseURI?.absoluteString),
                 SharingDetail(label: "State", value: state),
                 SharingDetail(label: "Nonce", value: nonce),
             ]
@@ -47,10 +47,10 @@ public extension PartialPresentationRequest {
             requester: verifierMetadata?.sharingRequester(verifiedOrigin: nil),
             readerTrust: nil,
             responseProtection: responseEncryption.sharingResponseProtection(mechanism: .jwe),
+            responseDestination: responseURI,
             transactionData: [],
             technicalDetails: [
                 SharingDetail(label: "Client ID", value: clientID),
-                SharingDetail(label: "Response URI", value: responseURI?.absoluteString),
                 SharingDetail(label: "State", value: state),
                 SharingDetail(label: "Nonce", value: nonce),
             ]

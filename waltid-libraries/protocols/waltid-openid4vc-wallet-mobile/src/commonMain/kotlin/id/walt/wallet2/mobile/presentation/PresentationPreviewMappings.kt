@@ -3,8 +3,10 @@ package id.walt.wallet2.mobile.presentation
 import id.walt.wallet2.handlers.PresentationTransactionDataItem
 import id.walt.wallet2.handlers.PreviewPresentationResult
 import id.walt.wallet2.mobile.internal.encodeJsonObject
+import id.waltid.openid4vp.wallet.UnsafePresentationErrorResponseException
+import id.waltid.openid4vp.wallet.response.ResponseEncryption
 
-internal fun PreviewPresentationResult.toPresentationPreviewResult(
+internal suspend fun PreviewPresentationResult.toPresentationPreviewResult(
     preferredLocales: List<String>,
     transactionDataProfiles: List<TransactionDataProfile>,
 ): PresentationPreviewResult = when (this) {
@@ -14,6 +16,11 @@ internal fun PreviewPresentationResult.toPresentationPreviewResult(
             request = authorizationRequest.toPartialPresentationRequest(
                 preferredLocales = preferredLocales,
                 resolvedAuthorizationRequest = resolvedAuthorizationRequest,
+                responseEncryption = try {
+                    ResponseEncryption.resolveCrypto2(resolvedAuthorizationRequest)?.metadata()
+                } catch (failure: IllegalArgumentException) {
+                    throw UnsafePresentationErrorResponseException(error, failure)
+                },
             ),
             errorCode = error.code.toPresentationErrorCode(),
             message = error.message,

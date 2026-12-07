@@ -2,8 +2,9 @@
 
 The demo issues a synthetic payment card and presents one nested
 `urn:eudi:sca:payment:1` transaction using the existing TS-12 proof and native
-signing support with authoritative, localized app review when enabled. This is not a registered banking attestation, certified wallet
-or complete regulated SCA implementation.
+signing support. The app shows the authenticated payment details in the holder’s
+language before signing. The demo has no banking attestation or wallet certification
+and covers only part of a regulated SCA deployment.
 
 ## Service setup
 
@@ -46,18 +47,15 @@ remain admission controls, not the authority for payment instructions. The demos
 independently pin the issuer's public key. A different deployment requires matching
 issuer URL, VCT and key configuration. Missing trust configuration blocks authoritative app review.
 
-Shared Kotlin authenticates the credential and prepares one localized consent snapshot.
-Compose Android/iOS and SwiftUI render that model before submitting its opaque revision.
-The revision binds the request, selected credentials/disclosures, signing key and locales;
-invalid or stale revisions block app-reviewed submissions before signing. URL payments
-also reject missing revisions. Failed app-reviewed attempts require fresh review;
-URL submissions also require a new preview. The immediate
-URL presentation shortcut cannot bypass consent. Dismissal/expiry cancels in-flight work.
+Shared Kotlin authenticates the credential and prepares one localized review.
+Compose Android/iOS and SwiftUI display it and submit the same wallet-issued review
+after approval. The wallet checks the request, selected disclosures, signing key,
+status advisories and payment terms again. If the review changes, ask the holder to
+review the current details. Start a new preview if the previous attempt consumed it.
 
-Android DC-API submissions without an app-review revision rely on platform confirmation,
-including when **Show wallet review** is disabled. They do not resolve the authoritative
-display metadata. Native SCA authorization and transaction-byte binding remain enforced;
-Credential Manager's payment summary does not establish TS-12 display conformance.
+Android always opens the wallet review for this payment, even when the holder prefers
+the system picker alone. Native authorization and transaction binding still apply.
+See [presentation and consent](https://docs.walt.id/community-stack/mobile-wallet/present-credentials).
 
 This slice supports one SD-JWT authorizing credential plus ordinary disclosures:
 
@@ -192,11 +190,6 @@ Android uses Credential Manager. Compose iOS and native SwiftUI use the existing
 OpenID4VP URL/deep-link route with a `cross_device` verifier session. Apple's mdoc-only
 Identity Document provider extensions are outside this SD-JWT route.
 
-Android's **Show wallet review** setting applies to payments too. When disabled,
-the demo relies on Credential Manager confirmation and submits without an app review.
-Native SCA authorization and transaction-byte binding remain enforced; the platform
-summary does not establish complete TS-12 display compliance.
-
 ## Coverage
 
 | Existing suite | Payment coverage | Boundary |
@@ -265,7 +258,7 @@ The public payment acceptance checks intentionally fail until the independently 
 
 `paymentDemoTest` requires the public Verifier2 `payloadSchema` and all 26 English/German issuer claim labels, then issues a fresh credential for each minimal, scheduled and recurring flow. It verifies German consent, exact decimal tokens, the original encoded transaction hashes and the executed verifier policies. Separate cases require a past execution date to fail at session creation, and a deadline crossed during review or asynchronous signing to prevent response release. The signing factors in this JVM suite are simulated; this is not native-authorisation evidence.
 
-The public minimal-payment cases now expect the timing/recurrence security hint. Android coverage with preview disabled exercises the system sheet, which controls its own layout.
+The public minimal-payment cases now expect the timing/recurrence security hint. Android payments require a wallet review after the system sheet, even when the picker shortcut is enabled.
 
 Both iOS demos add `PublicDemoBackendE2ETests/testScheduledPaymentReviewAgainstPublicDemo` and `testRecurringPaymentReviewAgainstPublicDemo`. Android adds the corresponding `PublicDemoBackendE2ETest#scheduledPaymentReviewAgainstPublicDemo` and `#recurringPaymentReviewAgainstPublicDemo`. These ordinary CI tests receive fresh payment credentials, review the issuer-labelled terms, expand and collapse details, visit the payee website and return, then cancel and require the verifier's `access_denied` without a proof. Missing or undecodable logos leave no placeholder. They use future timestamps generated when the request is created, and exact monetary tokens rather than binary floating-point conversions.
 

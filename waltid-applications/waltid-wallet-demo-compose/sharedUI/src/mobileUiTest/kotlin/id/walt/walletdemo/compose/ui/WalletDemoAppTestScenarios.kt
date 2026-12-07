@@ -1008,6 +1008,7 @@ class WalletDemoAppTestScenarios(
             previewHandle = samplePresentationPreview.previewHandle,
             verifierMetadata = samplePresentationPreview.verifierMetadata,
             clientId = samplePresentationPreview.clientId,
+            responseUri = "https://errors.example/notify?request=abc",
             responseEncryption = samplePresentationPreview.responseEncryption,
             errorCode = "invalid_transaction_data",
             message = "Unsupported transaction data type",
@@ -1028,6 +1029,9 @@ class WalletDemoAppTestScenarios(
         onNodeWithTag(WalletUiTestTags.PresentationError).performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Example Verifier").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Unsupported transaction data type").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("https://errors.example/notify?request=abc").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("The wallet encrypts the reply for the verifier.").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Dismiss to close without replying.", substring = true).performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("OpenID4VP error: invalid_transaction_data").performScrollToContent(this).assertIsDisplayed()
         onNodeWithTag("wallet.presentationInput").assertDoesNotExist()
         onNodeWithTag(WalletUiTestTags.PresentationErrorNotifyButton).assertIsEnabled()
@@ -1077,6 +1081,9 @@ class WalletDemoAppTestScenarios(
         onNodeWithText("Example Verifier").performScrollToContent(this).assertIsDisplayed()
         onAllNodesWithTag(WalletUiTestTags.PresentationResponseProtectionSection).assertCountEquals(0)
         onAllNodesWithTag(WalletUiTestTags.PresentationTechnicalDetailsSection).assertCountEquals(0)
+        onNodeWithText("https://verifier.example/response").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Declining sends a refusal", substring = true).performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Additional sign-in identity").assertDoesNotExist()
         onNodeWithTag(WalletUiTestTags.presentationCredential(samplePresentationCredentialOption.selection.id), useUnmergedTree = true).performScrollToContent(this).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.presentationCredentialToggle(samplePresentationCredentialOption.selection.id)).performScrollToContent(this).assertIsDisplayed()
 
@@ -1148,7 +1155,7 @@ class WalletDemoAppTestScenarios(
         awaitSharingInformation(controller)
 
         onAllNodesWithTag(WalletUiTestTags.PresentationResponseProtectionSection).assertCountEquals(0)
-        onAllNodesWithText("Not requested").assertCountEquals(0)
+        onNodeWithText("The reply has no message-level encryption.").performScrollToContent(this).assertIsDisplayed()
         onAllNodesWithText("Key management algorithm").assertCountEquals(0)
         onAllNodesWithText("Verifier key thumbprint").assertCountEquals(0)
     }
