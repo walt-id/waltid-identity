@@ -2,11 +2,17 @@ package id.walt.walletdemo.compose.ui
 
 import android.R as AndroidR
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.view.View
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import id.walt.walletdemo.compose.logic.CredentialDetails
+import id.walt.walletdemo.compose.logic.WalletDemoCredential
+import id.walt.walletdemo.compose.logic.loadProximityCredentialDetails
+import id.walt.walletdemo.compose.logic.WalletDemoCredentialStatuses
+import id.walt.walletdemo.compose.ui.components.CredentialStatusUiContext
+import id.walt.walletdemo.compose.ui.components.LocalCredentialStatusUi
+import android.graphics.Canvas
+import androidx.compose.material3.Surface
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -36,12 +42,9 @@ import id.walt.wallet2.mobile.proximity.ProximitySharingPlan
 import id.walt.wallet2.mobile.proximity.ProximitySharingReceipt
 import id.walt.wallet2.mobile.proximity.ProximityState
 import id.walt.wallet2.mobile.proximity.ProximitySubmission
-import id.walt.walletdemo.compose.logic.WalletDemoCredentialStatuses
 import id.walt.walletdemo.compose.logic.WalletDemoProximityDocumentSelection
 import id.walt.walletdemo.compose.logic.WalletDemoProximityHostActionExecutor
 import id.walt.walletdemo.compose.logic.WalletDemoProximityUiState
-import id.walt.walletdemo.compose.ui.components.CredentialStatusUiContext
-import id.walt.walletdemo.compose.ui.components.LocalCredentialStatusUi
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertFalse

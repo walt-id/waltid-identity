@@ -2,7 +2,7 @@
 
 package id.walt.wallet2.mobile
 
-import id.walt.wallet2.mobile.credentials.WalletCredential
+import id.walt.wallet2.mobile.credentials.CredentialSummary
 import id.walt.wallet2.mobile.issuance.IssuanceSession
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialsConfiguration
 import id.walt.wallet2.mobile.issuance.IssuanceHolderBinding
@@ -733,10 +733,9 @@ class WalletTest {
         assertFailsWith<IllegalArgumentException> {
             PresentationCredentialOption(
                 queryId = " ",
-                credential = WalletCredential(
+                credential = CredentialSummary(
                     id = "credential-1",
                     format = "vc+sd-jwt",
-                    credentialDataJson = "{}",
                 ),
             )
         }
@@ -935,10 +934,9 @@ class WalletTest {
             credentialOptions = listOf(
                 PresentationCredentialOption(
                     queryId = "pid",
-                    credential = WalletCredential(
+                    credential = CredentialSummary(
                         id = "credential-1",
                         format = "vc+sd-jwt",
-                        credentialDataJson = """{"given_name":"Ada"}""",
                         issuer = "https://issuer.example",
                         subject = "did:key:subject",
                         label = "PID",
@@ -1747,6 +1745,7 @@ class WalletTest {
             managedKey = holderSigner,
         )
         val registry = RecordingMetadataRegistry()
+        val mdl = annexCBoundMdl(holderSigner, holderKeyStore)
         val wallet = Wallet(
             walletId = "annex-c-reader-auth-wallet",
             keyStore = holderKeyStore,
@@ -1771,20 +1770,20 @@ class WalletTest {
                 parsedRequest = parsedRequest,
                 verifiedOrigin = origin,
                 rawRequest = AnnexCRawRequest(SIGNED_READER_REQUEST, READER_ENCRYPTION_INFO),
-                selectedRegistryEntryIds = listOf(registry.replacements.single().second.single().registryEntryId),
+                selectedRegistryEntryIds = entries.reversed().map { it.registryEntryId },
             )
         )
 
         assertEquals(ReaderTrustDecision(ReaderTrustState.TRUSTED, displayName = "CN=Example"), assertIs<DigitalCredentialReaderAuthentication.Verified>(preview.readerAuthentication).trust)
-        assertEquals("Ada", preview.credentialOptions.single().disclosures.single().displayValue)
+        assertEquals(listOf(mdl.id, "mdl-2"), preview.credentialOptions.map { it.credential.id })
+        val selected = preview.credentialOptions.first()
+        assertEquals("Ada", selected.disclosures.single().displayValue)
         val submission = AnnexCSubmission(
             requestId = preview.requestId,
             verifiedOrigin = origin,
             deviceRequestBase64Url = SIGNED_READER_REQUEST,
             encryptionInfoBase64Url = READER_ENCRYPTION_INFO,
-            selectedCredentialOptions = preview.credentialOptions.map {
-                PresentationCredentialSelection(it.queryId, it.credential.id)
-            },
+            selectedCredentialOptions = listOf(selected.selection),
         )
         assertFailsWith<IllegalArgumentException> {
             wallet.submitAnnexCPresentation(submission.copy(verifiedOrigin = "https://other.example"))

@@ -86,7 +86,7 @@ class DigitalCredentialCreateModelTest {
         assertIs<CreateCredentialUnknownException>(PendingIntentHandler.retrieveCreateCredentialException(assertNotNull(result.data)))
         assertNull(first.takeResult())
         store.clear(); runCurrent()
-        assertEquals(1, client.closeCount)
+        assertEquals(1, client.closes)
         assertEquals(0, client.cancels) // Retained pending work must remain available in the wallet.
     }
 
@@ -289,7 +289,7 @@ class DigitalCredentialCreateModelTest {
         store.clear(); runCurrent()
         assertEquals(1, client.accepts)
         assertEquals(0, client.cancels)
-        assertEquals(1, client.closeCount)
+        assertEquals(1, client.closes)
         assertNull(model.takeResult())
     }
 
@@ -331,8 +331,6 @@ class DigitalCredentialCreateModelTest {
             acceptGate?.await()
             return outcome
         }
-        var closeCount = 0
-        override suspend fun close() { closeCount++ }
         override suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>): DigitalCredentialCreateClient.Authorization {
             this.selections = selections
             return DigitalCredentialCreateClient.Authorization(

@@ -36,26 +36,28 @@ Link `WalletSDK` in a single executable. For an app with an Identity Document Pr
 
 ## Open a wallet
 
-This first read returns the locally stored credentials (an empty array for a new wallet).
+This first read lists credential cards (an empty array for a new wallet).
 
 <!-- doc-snippet:start swift-open-wallet -->
 ```swift
 import WalletSDK
 
-func storedCredentials() async throws -> [Credential] {
+func storedCards() async throws -> [CredentialSummary] {
     let wallet = try await Wallet()
-    let credentials: [Credential]
+    let cards: [CredentialSummary]
     do {
-        credentials = try await wallet.credentials()
+        cards = try await wallet.credentialSummaries()
     } catch {
         try? await Task { try await wallet.close() }.value
         throw error
     }
     try await Task { try await wallet.close() }.value
-    return credentials
+    return cards
 }
 ```
 <!-- doc-snippet:end swift-open-wallet -->
+
+For details, call `try await wallet.credential(id: id)` while the wallet is open. A removed card returns `nil`. [Choose a read for lists, details or full exports](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk#list-credentials-and-open-a-detail).
 
 For a signing session, keep the actor open. Default biometric signing requires a physical device with Secure Enclave and enrolled biometrics. Set `NSFaceIDUsageDescription` in the host app for Face ID. [Configure a wallet and initialize its signing identity](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk).
 

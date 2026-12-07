@@ -13,7 +13,9 @@ class RetainedPresentationReview internal constructor(
     internal val owner: Wallet,
     internal val request: SubmitPresentationRequest,
     internal val guard: PresentationReviewGuard,
-)
+) {
+    internal val token = Any()
+}
 
 /** The selected credentials or holder changed while preparing to share. Review the current selection again. */
 class PresentationReviewChangedException : IllegalStateException("Presentation changed. Review the updated selection before sharing.")

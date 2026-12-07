@@ -53,7 +53,8 @@ interface DemoWallet {
     suspend fun signingProtectionAvailability(
         signingProtection: WalletDemoSigningProtection,
     ): WalletDemoSigningProtectionAvailability
-    suspend fun listCredentials(): List<WalletDemoCredential>
+    suspend fun listCredentialSummaries(): List<WalletDemoCredential>
+    suspend fun credential(id: String): WalletDemoCredential?
     suspend fun pendingSigning(sessionId: String): WalletDemoSigningReview? = null
     suspend fun approveSigning(sessionId: String): WalletDemoIssuanceOutcome = error("Signing approval unavailable")
     suspend fun declineSigning(sessionId: String): WalletDemoIssuanceOutcome = error("Signing decline unavailable")

@@ -233,7 +233,7 @@ class WalletApi2IssuanceOwnershipTest {
             val handle = WalletDemoPresentationPreviewHandle("request")
             val operations: List<suspend () -> Unit> = listOf(
                 { wallet.bootstrap(WalletDemoSigningProtection.None) },
-                { wallet.listCredentials() },
+                { wallet.listCredentialSummaries() },
                 { wallet.listDeferredIssuance() },
                 { start() },
                 { wallet.beginAuthorizationIssuance(session, BROWSER_REDIRECT_URI, copies()) },
@@ -281,7 +281,7 @@ class WalletApi2IssuanceOwnershipTest {
         withFixture {
             failWalletCreate = true
             assertFailsWith<WalletApi2Exception> { wallet.deleteWallet() }
-            assertFailsWith<IllegalStateException> { wallet.listCredentials() }
+            assertFailsWith<IllegalStateException> { wallet.listCredentialSummaries() }
             failWalletCreate = false
             wallet.deleteWallet()
             assertEquals(1, walletDeletes)

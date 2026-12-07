@@ -697,7 +697,7 @@ final class WalletIntegrationTests: XCTestCase {
         guard case let .ready(preview) = try await wallet2.previewPresentation(request: presentationURL) else {
             return XCTFail("Expected a presentation preview for the issued credential")
         }
-        let selection = try XCTUnwrap(preview.credentialOptions.first { credentialIDs.contains($0.credentialID) }).selection
+        let selection = try XCTUnwrap(preview.credentialOptions.first { credentialIDs.contains($0.credential.id) }).selection
         let review = try await wallet2.reviewPresentation(
             previewHandle: preview.previewHandle,
             selection: .init(credentials: [selection]),
@@ -739,7 +739,7 @@ final class WalletIntegrationTests: XCTestCase {
         guard case let .ready(preview) = try await wallet.previewPresentation(request: presentationURL) else {
             return XCTFail("Expected a presentation preview for the issued credential")
         }
-        let selection = try XCTUnwrap(preview.credentialOptions.first { credentialIDs.contains($0.credentialID) }).selection
+        let selection = try XCTUnwrap(preview.credentialOptions.first { credentialIDs.contains($0.credential.id) }).selection
         let review = try await wallet.reviewPresentation(
             previewHandle: preview.previewHandle,
             selection: .init(credentials: [selection]),
@@ -781,7 +781,7 @@ final class WalletIntegrationTests: XCTestCase {
             "Should preview a matching EUDI credential for \(credentialID): \(preview)"
         )
         XCTAssertTrue(
-            preview.credentialOptions.allSatisfy { credentialIDs.contains($0.credentialID) },
+            preview.credentialOptions.allSatisfy { credentialIDs.contains($0.credential.id) },
             "Preview should only offer credentials received in this test. Received: \(credentialIDs), Preview: \(preview)"
         )
         guard case .required = preview.request.responseEncryption else {
@@ -830,7 +830,7 @@ final class WalletIntegrationTests: XCTestCase {
             "Should preview at least one matching credential for \(scenario.displayName): \(preview)"
         )
         XCTAssertTrue(
-            preview.credentialOptions.allSatisfy { credentialIDs.contains($0.credentialID) },
+            preview.credentialOptions.allSatisfy { credentialIDs.contains($0.credential.id) },
             "Preview should only offer credentials received in this test. Received: \(credentialIDs), Preview: \(preview)"
         )
 
@@ -956,7 +956,7 @@ final class WalletIntegrationTests: XCTestCase {
         guard case let .ready(preview) = try await wallet.previewPresentation(request: presentationURL) else {
             return XCTFail("Expected a presentation preview for the issued credential")
         }
-        let selection = try XCTUnwrap(preview.credentialOptions.first { credentialIDs.contains($0.credentialID) }).selection
+        let selection = try XCTUnwrap(preview.credentialOptions.first { credentialIDs.contains($0.credential.id) }).selection
         let review = try await wallet.reviewPresentation(
             previewHandle: preview.previewHandle,
             selection: .init(credentials: [selection]),

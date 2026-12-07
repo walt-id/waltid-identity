@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.swiftinterop
 
+import id.walt.wallet2.mobile.credentials.CredentialSummary
 import id.walt.wallet2.mobile.presentation.PresentationReview
 import id.walt.wallet2.mobile.issuance.IssuanceClientRegistration
 import id.walt.credentials.status.CredentialStatus
@@ -773,9 +774,11 @@ class WalletSdkBridgeTest {
         override suspend fun resumeDeferredIssuance(deferredCredentialId: String) =
             error("Not used by this test fake")
 
-        override suspend fun credentialReads(): List<CredentialWithStatus> = credentials().map {
+        override suspend fun credentialsWithStatus(): List<CredentialWithStatus> = credentials().map {
             CredentialWithStatus(it, CredentialStatus.references(), Clock.System.now())
         }
+        override suspend fun credentialSummaries(): List<CredentialSummary> = emptyList()
+        override suspend fun credentialWithStatus(credentialId: String) = credentialsWithStatus().firstOrNull { it.credential.id == credentialId }
         var statusFlow: Flow<WalletCredentialStatusSnapshot> = emptyFlow()
         override val credentialStatuses: Flow<WalletCredentialStatusSnapshot>
             get() = statusFlow
@@ -838,10 +841,9 @@ class WalletSdkBridgeTest {
                 credentialOptions = listOf(
                     PresentationCredentialOption(
                         queryId = "pid",
-                        credential = WalletCredential(
+                        credential = CredentialSummary(
                             id = "credential-1",
                             format = "vc+sd-jwt",
-                            credentialDataJson = """{"given_name":"Ada"}""",
                             issuer = "https://issuer.example",
                             label = "PID",
                         ),

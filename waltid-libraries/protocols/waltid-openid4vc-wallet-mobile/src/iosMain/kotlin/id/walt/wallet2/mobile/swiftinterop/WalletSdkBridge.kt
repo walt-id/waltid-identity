@@ -8,6 +8,7 @@ import id.walt.wallet2.handlers.WalletIssuanceSigningReview
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletEvent
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
+import id.walt.wallet2.mobile.credentials.CredentialSummary
 import id.walt.wallet2.mobile.credentials.WalletCredential
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCPreview
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCRequest
@@ -73,18 +74,18 @@ public class WalletSdkBridge private constructor(
         }
 
     /** Local composed reads; no status endpoint is requested. */
-    public suspend fun credentialReads(): WalletBridgeResult<List<WalletBridgeCredentialRead>> = walletBridgeCall {
-        operations.credentialReads().map { it.toStatusBridgeRead() }
+    public suspend fun credentialsWithStatus(): WalletBridgeResult<List<WalletBridgeCredentialRead>> = walletBridgeCall {
+        operations.credentialsWithStatus().map { it.toStatusBridgeRead() }
     }
 
     /** Card inventory for Swift, including the small format-specific type hints. */
-    public suspend fun credentialSummaries(): WalletBridgeResult<List<WalletBridgeCredentialSummary>> = walletBridgeCall {
-        operations.credentialSummaries().map(::WalletBridgeCredentialSummary)
+    public suspend fun credentialSummaries(): WalletBridgeResult<List<CredentialSummary>> = walletBridgeCall {
+        operations.credentialSummaries()
     }
 
     /** Reads one full credential when present. */
-    public suspend fun credentialRead(credentialId: String): WalletBridgeResult<WalletBridgeCredentialRead?> = walletBridgeCall {
-        operations.credentialRead(credentialId)?.toStatusBridgeRead()
+    public suspend fun credentialWithStatus(credentialId: String): WalletBridgeResult<WalletBridgeCredentialRead?> = walletBridgeCall {
+        operations.credentialWithStatus(credentialId)?.toStatusBridgeRead()
     }
 
     /** Reads the current opt-in on the foreground wallet. */
@@ -299,10 +300,6 @@ public class WalletSdkBridge private constructor(
         walletBridgeCall {
             operations.previewPresentation(requestUrl = requestUrl)
         }
-
-    /** Projects option data to type hints for hosts using authoritative claim review. */
-    public suspend fun previewPresentationForClaimReview(requestUrl: String): WalletBridgeResult<MobileWalletPresentationPreviewResult> =
-        walletBridgeCall { operations.previewPresentationForClaimReview(requestUrl) }
 
     /** Prepares exact selection data through the same typed error/cancellation bridge as submission. */
     public suspend fun reviewPresentation(

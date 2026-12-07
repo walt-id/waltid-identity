@@ -14,13 +14,28 @@ import id.walt.sdjwt.metadata.type.ResolvedTypeMetadata
 import id.walt.wallet2.data.HolderKeyBindingException
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
+import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.data.resolveHolderKey
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.toList
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
+
+// A null selection means discovery. Once selected, re-read only those records for each review or submission.
+internal suspend fun Wallet.presentationCredentials(ids: Set<String>?): List<StoredCredential> =
+    if (ids == null) streamAllCredentials().toList()
+    else credentialStores.flatMap { store ->
+        // DCQL can keep only the first match. Preserve store order when several IDs are eligible.
+        val orderedIds = when {
+            ids.size <= 1 -> ids
+            store is WalletCredentialIdIndex -> store.orderedCredentialIds().filter { it in ids }
+            else -> return@flatMap store.listCredentials().filter { it.id in ids }.toList()
+        }
+        orderedIds.mapNotNull { id -> store.getCredential(id)?.also { require(it.id == id) } }
+    }
 
 /**
  * Streams credentials from wallet credential stores, converts each to a
@@ -41,9 +56,8 @@ internal suspend fun selectFromStores(
 ): Map<String, List<DcqlMatcher.DcqlMatchResult>> = selectFromSnapshot(
     wallet = wallet,
     query = query,
-    storedCredentials = wallet.streamAllCredentials().toList(),
+    storedCredentials = wallet.presentationCredentials(eligibleCredentialIds),
     useWalletCredentialIds = useWalletCredentialIds,
-    eligibleCredentialIds = eligibleCredentialIds,
     metadataHttpClient = metadataHttpClient,
 ).matches
 
@@ -77,27 +91,19 @@ internal suspend fun selectPresentableFromStores(
 /**
  * Matches one immutable credential-store snapshot so eligibility checks and consent options are
  * derived from the same stored records instead of independently re-reading mutable stores.
- *
- * When [eligibleCredentialIds] is non-null, only those stored credentials are candidates so a
- * `multiple=false` query rematches the OS-selected credential instead of collapsing to the first
- * store match.
  */
 internal suspend fun selectFromSnapshot(
     wallet: Wallet,
     query: DcqlQuery,
     storedCredentials: List<StoredCredential>,
     useWalletCredentialIds: Boolean,
-    eligibleCredentialIds: Set<String>? = null,
     metadataHttpClient: HttpClient? = null,
 ): CredentialSelection {
     if (wallet.credentialStores.isEmpty()) {
         error("Wallet has no credential stores — use presentCredentialIsolated to present inline credentials")
     }
 
-    val candidates = storedCredentials.filter { stored ->
-        eligibleCredentialIds == null || stored.id in eligibleCredentialIds
-    }
-    val resolvedCandidates = candidates.mapIndexedNotNull { idx, stored ->
+    val resolvedCandidates = storedCredentials.mapIndexedNotNull { idx, stored ->
         log.trace { "  credential[$idx]: id=${stored.id}, format=${stored.credential.format}, issuer=${stored.credential.issuer}" }
         stored.toDcqlCandidate(
             id = if (useWalletCredentialIds) stored.id else idx.toString(),
@@ -106,7 +112,7 @@ internal suspend fun selectFromSnapshot(
         )
     }
 
-    log.debug { "DCQL matching against ${candidates.size} stored credential(s), queries=${query.credentials.map { it.id }}" }
+    log.debug { "DCQL matching against ${storedCredentials.size} stored credential(s), queries=${query.credentials.map { it.id }}" }
     val matched = DcqlMatcher.findMatches(query, resolvedCandidates.map { it.credential }, resolvedCandidates.matchingContext()).getOrThrow()
     log.trace { "DCQL match result: matchedQueryIds=${matched.keys}, matchCounts=${matched.mapValues { it.value.size }}" }
     return CredentialSelection(matched, resolvedCandidates.mapNotNull { candidate ->
@@ -118,7 +124,6 @@ internal suspend fun selectHolderKeyEligibleFromSnapshot(
     wallet: Wallet,
     query: DcqlQuery,
     storedById: Map<String, StoredCredential>,
-    allowedCredentialIds: Set<String>? = null,
 ): HolderKeyEligibleMatches {
     val originalQueries = query.credentials.associateBy { it.id }
     val candidateQuery = query.copy(
@@ -129,7 +134,6 @@ internal suspend fun selectHolderKeyEligibleFromSnapshot(
         query = candidateQuery,
         storedCredentials = storedById.values.toList(),
         useWalletCredentialIds = true,
-        eligibleCredentialIds = allowedCredentialIds,
     ).matches.mapValues { (queryId, results) ->
         val originalQuery = originalQueries.getValue(queryId)
         results.map { it.copy(originalQuery = originalQuery) }
@@ -137,7 +141,6 @@ internal suspend fun selectHolderKeyEligibleFromSnapshot(
     val eligibility = wallet.holderKeyEligibleMatches(
         matched = structuralMatches,
         storedById = storedById,
-        allowedCredentialIds = allowedCredentialIds,
     )
     return eligibility.copy(
         matched = eligibility.matched.mapValues { (queryId, results) ->
@@ -209,7 +212,12 @@ internal data class CredentialSelection(
 internal data class CredentialCandidate(val credential: RawDcqlCredential, val metadata: ResolvedTypeMetadata?)
 
 internal fun List<CredentialCandidate>.matchingContext() = DcqlMatchingContext(
-    associate { it.credential to it.metadata?.types.orEmpty() },
+    buildMap {
+        for (candidate in this@matchingContext) {
+            val types = candidate.metadata?.types ?: continue
+            if (types.isNotEmpty()) put(candidate.credential, types)
+        }
+    },
 )
 
 /** An unusable stored credential cannot fail matching for the other candidates. */
@@ -253,7 +261,6 @@ private val log = KotlinLogging.logger {}
 private suspend fun Wallet.holderKeyEligibleMatches(
     matched: Map<String, List<DcqlMatcher.DcqlMatchResult>>,
     storedById: Map<String, StoredCredential>,
-    allowedCredentialIds: Set<String>? = null,
 ): HolderKeyEligibleMatches {
     val bindingFailuresByQueryId = mutableMapOf<String, MutableList<HolderKeyBindingException>>()
     val eligible = matched.mapValues { (queryId, results) ->
@@ -261,9 +268,7 @@ private suspend fun Wallet.holderKeyEligibleMatches(
             val raw = result.credential as RawDcqlCredential
             val stored = storedById[raw.id]
                 ?: error("Credential '${raw.id}' disappeared while checking holder-key eligibility")
-            if (allowedCredentialIds != null && stored.id !in allowedCredentialIds) {
-                false
-            } else if (stored.credential !is MdocsCredential) {
+            if (stored.credential !is MdocsCredential) {
                 true
             } else {
                 try {

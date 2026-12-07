@@ -146,11 +146,11 @@ final class WalletVisualTests: XCTestCase {
         let review = try fixtures.sharingReview(payment: payment)
         let status = try fixtures.credentialStatus("revoked_partial")
         let quiet = try fixtures.credentialStatus("not_provided")
-        let affected = review.credentialOptions.first?.credentialID
+        let affected = review.credentialOptions.first?.credential.id
         let context = CredentialStatusUIContext(values: Dictionary(uniqueKeysWithValues: review.credentialOptions.map {
-            ($0.credentialID, $0.credentialID == affected ? status : quiet)
+            ($0.credential.id, $0.credential.id == affected ? status : quiet)
         }),
-            storeIndices: Dictionary(uniqueKeysWithValues: review.credentialOptions.map { ($0.credentialID, 0) }))
+            storeIndices: Dictionary(uniqueKeysWithValues: review.credentialOptions.map { ($0.credential.id, 0) }))
         let screen = SharingReviewScreen(title: payment ? "Payment" : "Share documents", requestIdentity: "visual-status-review", review: review,
             selection: SharingSelection(credentials: review.defaultCredentialSelection()), selectionComplete: true,
             paymentReview: payment ? .ready(try fixtures.payment(recurring: false)) : .notRequired,

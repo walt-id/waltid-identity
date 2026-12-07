@@ -30,27 +30,29 @@ implementation(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobi
 
 ## Open a wallet
 
-This first read returns the locally stored credentials (an empty list for a new wallet). Call it from a coroutine.
+This first read lists credential cards (an empty list for a new wallet). Call it from a coroutine.
 
 <!-- doc-snippet:start kotlin-open-wallet -->
 ```kotlin
 import android.content.Context
 import id.walt.wallet2.mobile.Wallet
-import id.walt.wallet2.mobile.credentials.WalletCredential
+import id.walt.wallet2.mobile.credentials.CredentialSummary
 import id.walt.wallet2.mobile.open
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
-suspend fun storedCredentials(context: Context): List<WalletCredential> {
+suspend fun storedCards(context: Context): List<CredentialSummary> {
     val wallet = Wallet.open(context)
     try {
-        return wallet.credentials()
+        return wallet.credentialSummaries()
     } finally {
         withContext(NonCancellable) { wallet.close() }
     }
 }
 ```
 <!-- doc-snippet:end kotlin-open-wallet -->
+
+For details, call `wallet.credentialWithStatus(id)` while the wallet is open. A removed card returns `null`. [Choose a read for lists, details or full exports](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk#list-credentials-and-open-a-detail).
 
 For a signing session, keep the wallet open and pass a callback that returns the currently resumed `FragmentActivity`, e.g. `Wallet.open(context) { resumedActivity }`. Kotlin on iOS uses `Wallet.open()`. Pass the resulting handle into shared code. [Configure a wallet and initialize its signing identity](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk).
 
