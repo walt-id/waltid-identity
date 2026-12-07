@@ -3,7 +3,6 @@
 package id.walt.cose
 
 import id.walt.crypto.keys.KeyType
-import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -18,23 +17,40 @@ import kotlin.io.encoding.Base64
 /** A base interface for all top-level COSE messages. */
 interface CoseMessage
 
+/**
+ * Single-signer [COSE_Sign1](https://www.rfc-editor.org/rfc/rfc9052.html#section-4.2) message. Parsing alone
+ * never establishes authenticity.
+ *
+ * @constructor Keep the protected bytes, payload and signature exactly as transmitted. Use the signing helpers
+ * to create new messages.
+ */
 @Serializable
 @CborObjectAsArray
 data class CoseSign1(
+    /** Exact encoded protected header bytes. Preserve these for verification, including an empty byte string. */
     @ByteString val protected: ByteArray,
+    /** Headers outside the authenticated input. Check untrusted hints against local policy. */
     val unprotected: CoseHeaders,
+    /** Attached payload bytes. Null means the payload travels separately. */
     @ByteString val payload: ByteArray?,
+    /** Signature bytes over the COSE signature structure. Verify before relying on the payload. */
     @ByteString val signature: ByteArray,
 ) : CoseMessage {
 
+    /** Includes the headers, payload and signature. Keep this output out of logs. */
     override fun toString(): String {
         return "[CoseSign1: protected(hex)=${protected.toHexString()}, unprotected=$unprotected, payload(hex)=${payload?.toHexString()}, signature(hex)=${signature.toHexString()}]"
     }
 
+    /** Decodes the attached CBOR payload as T. Missing or malformed payloads fail. Verify the message separately. */
     inline fun <reified T> decodePayload(): T {
         return coseCompliantCbor.decodeFromByteArray<T>(payload!!)
     }
 
+    /**
+     * Removes a leading two-byte CBOR tag encoded as 0xd8 followed by the supplied byte. Otherwise returns the
+     * original bytes.
+     */
     fun ByteArray.stripCborTag(tag: Byte): ByteArray {
         val tagBytes = byteArrayOf(0xd8.toByte(), tag)
         return if (this.size >= 2 && this[0] == tagBytes[0] && this[1] == tagBytes[1]) {
@@ -44,6 +60,10 @@ data class CoseSign1(
         }
     }
 
+    /**
+     * Reads the attached CBOR byte string, accepting an outer tag 24, then decodes its contents as T. Missing or
+     * malformed payloads fail. Verify separately.
+     */
     inline fun <reified T> decodeIsoPayload(): T {
         // 1. Strip the outer tag (e.g., #6.24) from the payload.
         val taggedContent = payload!!.stripCborTag(24)
@@ -64,7 +84,6 @@ data class CoseSign1(
      */
     suspend fun verify(verifier: CoseVerifier, externalAad: ByteArray = byteArrayOf()): Boolean {
         val dataToVerify = buildSignatureStructure(protected, payload, externalAad)
-        log.trace { "Verifying attached COSE_Sign1 signature" }
         return verifier.verify(dataToVerify, signature)
     }
 
@@ -75,10 +94,11 @@ data class CoseSign1(
     suspend fun verifyDetached(verifier: CoseVerifier, detachedPayload: ByteArray, externalAad: ByteArray = byteArrayOf()): Boolean {
         require(payload == null) { "COSE_Sign1 payload must be null for detached signature verification." }
         val dataToVerify = buildSignatureStructure(protected, detachedPayload, externalAad)
-        log.trace { "Verifying detached COSE_Sign1 signature" }
+
         return verifier.verify(dataToVerify, signature)
     }
 
+    /** Encodes the message as a CBOR array without the outer COSE tag. */
     fun serialize() = coseCompliantCbor.encodeToByteArray(this)
 
     /**
@@ -92,8 +112,8 @@ data class CoseSign1(
         return byteArrayOf(tag) + messageBytes
     }
 
+    /** Encoding, parsing and signing operations for a single signer. */
     companion object {
-        private val log = KotlinLogging.logger { }
 
         /**
          * Decodes a CoseSign1 object from its tagged CBOR representation.
@@ -121,6 +141,10 @@ data class CoseSign1(
             return coseCompliantCbor.decodeFromByteArray(messageBytes)
         }
 
+        /**
+         * Parses hexadecimal CBOR with tag 18 or a definite four-element array. Invalid input fails. Verify the
+         * signature separately.
+         */
         fun fromTagged(cborHex: String) = fromTagged(cborHex.hexToByteArray())
 
         /** Internal To Be Signed data*/
@@ -194,6 +218,7 @@ data class CoseSign1(
         }
     }
 
+    /** Compares all fields by content, including byte arrays. */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is CoseSign1) return false
@@ -206,6 +231,7 @@ data class CoseSign1(
         return true
     }
 
+    /** Hashes field contents. Keep arrays unchanged while using this value as a map key. */
     override fun hashCode(): Int {
         var result = protected.contentHashCode()
         result = 31 * result + unprotected.hashCode()
@@ -215,13 +241,23 @@ data class CoseSign1(
     }
 }
 
+/**
+ * Single-recipient [COSE_Mac0](https://www.rfc-editor.org/rfc/rfc9052.html#section-6.2) message authenticated
+ * with a shared secret.
+ *
+ * @constructor Preserve the original protected bytes and tag. Use the MAC creation helpers for new messages.
+ */
 @Serializable
 @CborObjectAsArray
 data class CoseMac0(
+    /** Exact encoded protected header bytes. Preserve these for verification, including an empty byte string. */
     @ByteString val protected: ByteArray,
+    /** Headers outside the authenticated input. Check untrusted hints against local policy. */
     val unprotected: CoseHeaders,
+    /** Attached payload bytes. Null means the payload travels separately. */
     @ByteString val payload: ByteArray?,
-    @ByteString val tag: ByteArray, // This is the MAC tag
+    /** Authentication tag computed over the COSE MAC structure. */
+    @ByteString val tag: ByteArray,
 ) : CoseMessage {
 
     /**
@@ -254,6 +290,7 @@ data class CoseMac0(
         return byteArrayOf(tag) + messageBytes
     }
 
+    /** Parsing and MAC creation with an existing shared secret. */
     companion object {
         /**
          * Decodes a CoseMac0 object from its tagged CBOR representation.
@@ -275,6 +312,10 @@ data class CoseMac0(
             return coseCompliantCbor.decodeFromByteArray(messageBytes)
         }
 
+        /**
+         * Parses hexadecimal CBOR with tag 17 or a definite four-element array. Invalid input fails. Verify the MAC
+         * separately.
+         */
         fun fromTagged(cborHex: String) = fromTagged(cborHex.hexToByteArray())
 
         /**
@@ -321,6 +362,7 @@ data class CoseMac0(
     }
 
     // Boilerplate for correct ByteArray comparison
+    /** Compares all fields by content, including byte arrays. */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is CoseMac0) return false
@@ -331,6 +373,7 @@ data class CoseMac0(
         return true
     }
 
+    /** Hashes field contents. Keep arrays unchanged while using this value as a map key. */
     override fun hashCode(): Int {
         var result = protected.contentHashCode()
         result = 31 * result + unprotected.hashCode()
@@ -341,13 +384,23 @@ data class CoseMac0(
 }
 
 
-/** Represents a COSE Key object. Aligned with RFC 8152, Section 7. */
+/**
+ * Key parameters in [COSE_Key](https://www.rfc-editor.org/rfc/rfc9052.html#section-7) form.
+ *
+ * @constructor Supply the fields appropriate to the key type. Check key type, algorithm and usage
+ * against the protocol before relying on a received key. Omit private material from public exports.
+ */
 @Serializable
 data class CoseKey(
+    /** COSE key type number. */
     @CborLabel(1) val kty: Int,
+    /** Optional application-defined key identifier. It can help select a key but cannot establish trust. */
     @CborLabel(2) @ByteString val kid: ByteArray? = null,
+    /** Intended algorithm number, or null when unspecified. */
     @CborLabel(3) val alg: Int? = null,
+    /** Permitted operation numbers when supplied. Apply local restrictions as well. */
     @CborLabel(4) val key_ops: List<Int>? = null,
+    /** Optional base initialization vector for deriving per-message IVs. */
     @CborLabel(5) @SerialName("Base IV") @ByteString val baseIv: ByteArray? = null,
     /** for OKP and EC2 */
     @CborLabel(-1) val crv: Int? = null,
@@ -359,6 +412,7 @@ data class CoseKey(
     @CborLabel(-4) @ByteString val d: ByteArray? = null,
 ) {
 
+    /** Encoding helpers used by the key representation. */
     companion object {
         private val base64Url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
         private fun ByteArray.toBase64Url(): String = base64Url.encode(this)
@@ -370,7 +424,7 @@ data class CoseKey(
      * The conversion maps COSE integer constants to their standard JWK string equivalents
      * and Base64Url-encodes binary fields.
      *
-     * @return The [JsonObject] representation of the JWK.
+     * @return The [JsonObject] representation of the JWK, including private material when present.
      * @throws IllegalArgumentException if the COSE key type is unsupported for JWK conversion.
      */
     fun toJWK(): JsonObject = buildJsonObject {
@@ -461,6 +515,7 @@ data class CoseKey(
     }
 
 
+    /** Compares all fields by content, including byte arrays. */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is CoseKey) return false
@@ -478,6 +533,7 @@ data class CoseKey(
         return true
     }
 
+    /** Hashes field contents. Keep arrays unchanged while using this value as a map key. */
     override fun hashCode(): Int {
         var result = kty
         result = 31 * result + (alg ?: 0)
