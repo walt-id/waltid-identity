@@ -637,6 +637,9 @@ Redis or Redis Cluster backend on every replica. Keep the clocks on all replicas
 and Redis nodes within 15 seconds of one another. Issuer2 retains each proof ID
 for 15 seconds after the proof expires to cover that clock difference.
 Use Redis `maxmemory-policy noeviction` so live proof IDs survive memory pressure.
+Redis Cluster replicates writes asynchronously. After failover, the promoted replica can be missing
+a recently acknowledged proof ID, allowing the same proof to be accepted again before it expires.
+See [Redis Cluster write safety](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/#write-safety).
 In-memory mode keeps a bounded replay cache for the lifetime of the issuer process.
 Use a fresh DPoP proof for each credential request, deferred poll, and notification
 retry. A repeated proof returns `401 invalid_dpop_proof` with a DPoP challenge.
