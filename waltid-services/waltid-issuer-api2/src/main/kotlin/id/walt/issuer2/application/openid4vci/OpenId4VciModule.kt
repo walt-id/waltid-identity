@@ -35,8 +35,8 @@ import id.walt.openid4vci.core.OAuth2ProviderConfig
 import id.walt.openid4vci.core.PushedAuthorizationConfig
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.dpop.DefaultDPoPProofVerifier
-import id.walt.openid4vci.dpop.DPoPProofReplayCache
 import id.walt.openid4vci.dpop.DPoPProofReplayRepository
+import id.walt.openid4vci.dpop.InMemoryDPoPProofReplayRepository
 import id.walt.openid4vci.handlers.endpoints.authorization.AuthorizationEndpointHandlers
 import id.walt.openid4vci.handlers.endpoints.credential.CredentialEndpointHandlers
 import id.walt.openid4vci.handlers.endpoints.token.TokenEndpointHandlers
@@ -98,7 +98,7 @@ data class OpenId4VciModule(
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver? = null,
         ): OpenId4VciModule = create(
             config, authorizationCodeRepository, preAuthorizedCodeRepository, parRepository,
-            refreshTokenRepository, metadataResolver, keyAttestationKeyResolver, DPoPProofReplayCache(),
+            refreshTokenRepository, metadataResolver, keyAttestationKeyResolver, InMemoryDPoPProofReplayRepository(),
         )
 
         fun create(
@@ -131,7 +131,7 @@ data class OpenId4VciModule(
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver?,
             credentialProofVerifier: CredentialProofVerifier,
             metadataResolver: SdJwtVcMetadataResolver,
-            replayRepository: DPoPProofReplayRepository = DPoPProofReplayCache(),
+            replayRepository: DPoPProofReplayRepository = InMemoryDPoPProofReplayRepository(),
         ): OpenId4VciModule {
             val crypto2TokenKey = resolveCrypto2TokenKey(config)
             val signingKeyResolver = JwtSigningKeyResolver {
