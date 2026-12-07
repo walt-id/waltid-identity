@@ -16,6 +16,7 @@ import id.walt.openid4vci.errors.CredentialProtocolException
 import id.walt.openid4vci.metadata.issuer.*
 import id.walt.openid4vci.proofs.*
 import id.walt.openid4vci.proofs.attestation.*
+import id.walt.openid4vci.replay.InMemoryProofReplayRepository
 import id.walt.openid4vci.requests.credential.*
 import id.walt.openid4vci.requests.credential.encryption.CredentialResponseEncryptionParameters
 import id.walt.openid4vci.responses.credential.*
@@ -155,7 +156,9 @@ class DeferredAttestationStatusTest {
         }.toString().encodeToByteArray(), holder, JwsAlgorithm.ES256, buildJsonObject { put("typ", "oauth-client-attestation-pop+jwt") })
         var status = token(signer, listOf(1, 0, 0, 0))
         val method = AttestationBasedClientAuthenticationMethod(
-            Crypto2KeyBasedClientAttestationVerifier { _, _ -> listOf(signer) }, clock = { time },
+            Crypto2KeyBasedClientAttestationVerifier { _, _ -> listOf(signer) },
+            proofReplayRepository = InMemoryProofReplayRepository(),
+            clock = { time },
             statusResolver = AttestationStatusResolver { status },
         )
         suspend fun authenticate() = method.authenticate(ClientAuthenticationEndpoint.TOKEN, emptyMap(), mapOf(

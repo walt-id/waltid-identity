@@ -1,9 +1,11 @@
 package id.walt.openid4vci.clientauth.attestation
 
-import id.walt.openid4vci.attestation.VerifiedAttestationStatus
-
+import id.walt.crypto2.jose.Jwk
+import id.walt.crypto2.keys.EncodedKey
+import id.walt.crypto2.serialization.BinaryData
 import id.walt.openid4vci.Session
 import id.walt.openid4vci.attestation.VerifiedAttestationLifetime
+import id.walt.openid4vci.attestation.VerifiedAttestationStatus
 import id.walt.openid4vci.clientauth.AuthenticatedClient
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
@@ -14,7 +16,15 @@ data class VerifiedClientAttestation(
     val confirmationJwk: JsonObject,
     val lifetime: VerifiedAttestationLifetime,
     val status: VerifiedAttestationStatus? = null,
-)
+) {
+    internal suspend fun confirmationKeyThumbprint(): String =
+        Jwk.sha256Thumbprint(
+            EncodedKey.Jwk(
+                data = BinaryData(confirmationJwk.toString().encodeToByteArray()),
+                privateMaterial = false,
+            ),
+        )
+}
 
 @Serializable
 internal data class AccessTokenClientAuthentication(
@@ -44,6 +54,9 @@ internal fun Session.clientAuthenticationClaims(): Map<String, JsonElement> = bu
         customAttributes[name]?.let { put(name, Json.parseToJsonElement(it)) }
     }
 }
+
+internal fun readSessionClientAttestation(session: Session): VerifiedClientAttestation? =
+    session.customAttributes[CLIENT_ATTESTATION_CLAIM]?.let { Json.decodeFromString<VerifiedClientAttestation>(it) }
 
 /** Decode only claims returned by access-token verification. */
 internal fun JsonObject.verifiedClientAttestation(): VerifiedClientAttestation? =

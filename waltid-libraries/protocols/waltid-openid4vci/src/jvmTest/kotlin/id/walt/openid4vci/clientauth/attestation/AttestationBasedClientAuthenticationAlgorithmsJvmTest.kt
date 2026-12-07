@@ -5,6 +5,7 @@ import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.openid4vci.clientauth.ClientAuthenticationContext
 import id.walt.openid4vci.clientauth.ClientAuthenticationEndpoint
 import id.walt.openid4vci.clientauth.ClientAuthenticationResult
+import id.walt.openid4vci.replay.InMemoryProofReplayRepository
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -77,6 +78,7 @@ class AttestationBasedClientAuthenticationAlgorithmsJvmTest {
         }
         val method = AttestationBasedClientAuthenticationMethod(
             trustedAttesterKeys = { _, _ -> listOf(attesterKey.getPublicKey()) },
+            proofReplayRepository = InMemoryProofReplayRepository(),
             acceptedAttestationSigningAlgorithms = acceptedAlgorithms,
             acceptedPopSigningAlgorithms = acceptedAlgorithms,
         )

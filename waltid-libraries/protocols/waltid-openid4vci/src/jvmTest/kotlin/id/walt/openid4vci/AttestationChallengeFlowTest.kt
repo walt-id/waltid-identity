@@ -4,12 +4,16 @@ package id.walt.openid4vci
 
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.crypto.utils.ShaUtils
 import id.walt.openid4vci.clientauth.*
 import id.walt.openid4vci.clientauth.attestation.*
 import id.walt.openid4vci.clientauth.attestation.challenge.JwtAttestationChallengeService
 import id.walt.openid4vci.clientauth.attestation.verifier.*
 import id.walt.openid4vci.core.*
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeIssueRequest
+import id.walt.openid4vci.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.replay.ProofReplayNamespace
+import id.walt.openid4vci.replay.ProofReplayRepository
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.requests.token.AccessTokenRequestResult
@@ -22,6 +26,7 @@ import kotlinx.serialization.json.*
 import kotlin.test.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 class AttestationChallengeFlowTest {
@@ -49,16 +54,71 @@ class AttestationChallengeFlowTest {
         fixture.assertChallengeError(assertIs<AccessTokenRequestResult.Failure>(provider.createAccessTokenRequest(tokenParameters, fixture.headers())).error)
         // The PAR challenge is still usable, even after an error supplied a different one.
         val token = fixture.redeem(tokenParameters, challenge)
-        var refreshParameters = mapOf(
+        val refreshToken = assertNotNull(token.refreshToken)
+        val signature = fixture.config.refreshTokenIssuer.signature(refreshToken)
+        val originalRecord = assertNotNull(fixture.config.refreshTokenRepository.get(signature))
+        val refreshParameters = mapOf(
             "grant_type" to listOf(GrantType.RefreshToken.value),
-            "refresh_token" to listOf(assertNotNull(token.refreshToken)), "client_id" to listOf("wallet"),
+            "refresh_token" to listOf(refreshToken), "client_id" to listOf("wallet"),
         )
-        val refreshed = fixture.redeem(refreshParameters, challenge)
-        refreshParameters = refreshParameters + ("refresh_token" to listOf(assertNotNull(refreshed.refreshToken)))
+
+        val unauthenticatedProvider = buildOAuth2Provider(createTestConfig(
+            refreshTokenIssuer = fixture.config.refreshTokenIssuer,
+            refreshTokenVerifier = fixture.config.refreshTokenVerifier,
+            refreshTokenRepository = fixture.config.refreshTokenRepository,
+        ))
+        val missing = assertIs<AccessTokenRequestResult.Success>(
+            unauthenticatedProvider.createAccessTokenRequest(refreshParameters),
+        ).request.withIssuer(fixture.issuer)
+        assertEquals("invalid_client", assertIs<AccessTokenResponseResult.Failure>(
+            unauthenticatedProvider.createAccessTokenResponse(missing),
+        ).error.error)
+
+        val otherKey = JWKKey.generate(KeyType.secp256r1)
+        val mismatched = assertIs<AccessTokenRequestResult.Success>(
+            provider.createAccessTokenRequest(refreshParameters, fixture.headers(challenge, otherKey)),
+        ).request.withIssuer(fixture.issuer)
+        assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(
+            provider.createAccessTokenResponse(mismatched),
+        ).error.error)
+
+        repeat(2) {
+            assertEquals(refreshToken, fixture.redeem(refreshParameters, challenge).refreshToken)
+            assertEquals(originalRecord, fixture.config.refreshTokenRepository.get(signature))
+        }
         fixture.time += 301.seconds
         val expired = assertIs<AccessTokenRequestResult.Failure>(provider.createAccessTokenRequest(refreshParameters, fixture.headers(challenge)))
         val replacement = fixture.assertChallengeError(expired.error)
-        assertNotNull(fixture.redeem(refreshParameters, replacement).refreshToken)
+        assertEquals(refreshToken, fixture.redeem(refreshParameters, replacement).refreshToken)
+    }
+
+    @Test
+    fun `expired attested refresh token rejects a fresh proof`() = runTest {
+        val fixture = Fixture().apply { initialize() }
+        val session = DefaultSession(subject = "holder")
+            .withExpiresAt(TokenType.REFRESH_TOKEN, Clock.System.now() - 1.seconds)
+        val code = fixture.config.preAuthorizedCodeIssuer.issue(PreAuthorizedCodeIssueRequest(
+            clientId = "wallet", session = session,
+        )).code
+        val challenge = fixture.challenge()
+        val initial = fixture.redeem(
+            mapOf(
+                "grant_type" to listOf(GrantType.PreAuthorizedCode.value),
+                "pre-authorized_code" to listOf(code),
+                "client_id" to listOf("wallet"),
+            ),
+            challenge,
+        )
+        val parameters = mapOf(
+            "grant_type" to listOf(GrantType.RefreshToken.value),
+            "refresh_token" to listOf(assertNotNull(initial.refreshToken)), "client_id" to listOf("wallet"),
+        )
+        val request = assertIs<AccessTokenRequestResult.Success>(
+            fixture.provider.createAccessTokenRequest(parameters, fixture.headers(challenge)),
+        ).request.withIssuer(fixture.issuer)
+        assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(
+            fixture.provider.createAccessTokenResponse(request),
+        ).error.error)
     }
 
     @Test
@@ -92,27 +152,59 @@ class AttestationChallengeFlowTest {
         assertTrue(fixture.redeem(parameters, second).accessToken.isNotBlank())
     }
 
+    @Test
+    fun `replay claim lasts through the acceptance window on a slower verifier`() = runTest {
+        val fixture = Fixture()
+        val proofKey = JWKKey.generate(KeyType.secp256r1)
+        val jwtId = "refresh-proof"
+        val expectedKey = ShaUtils.calculateSha256Base64Url(
+            Json.encodeToString(listOf(fixture.issuer, proofKey.getPublicKey().getThumbprint(), jwtId)),
+        )
+        val deadlines = mutableListOf<Instant>()
+        fixture.initialize(ProofReplayRepository { namespace, replayKey, now, retainUntil ->
+            assertEquals(ProofReplayNamespace.CLIENT_ATTESTATION_POP, namespace)
+            assertEquals(expectedKey, replayKey)
+            assertEquals(fixture.time, now)
+            deadlines += retainUntil
+            true
+        })
+        val code = fixture.config.preAuthorizedCodeIssuer.issue(PreAuthorizedCodeIssueRequest(
+            clientId = "wallet",
+            session = DefaultSession(subject = "holder"),
+        )).code
+        val parameters = mapOf(
+            "grant_type" to listOf(GrantType.PreAuthorizedCode.value),
+            "pre-authorized_code" to listOf(code),
+            "client_id" to listOf("wallet"),
+        )
+
+        val headers = fixture.headers(fixture.challenge(), proofKey, jwtId)
+        assertIs<AccessTokenRequestResult.Success>(fixture.provider.createAccessTokenRequest(parameters, headers))
+
+        val proofExpiresAt = Instant.fromEpochSeconds(fixture.time.epochSeconds + 300 + 60 + 1)
+        assertEquals(proofExpiresAt + 60.seconds, deadlines.single())
+    }
+
     private class Fixture {
         var issuer = "https://issuer.example"
         var time = Clock.System.now()
         lateinit var tokenKey: JWKKey
-        lateinit var instanceKey: JWKKey
-        lateinit var attestation: String
+        private lateinit var instanceKey: JWKKey
+        private lateinit var attester: JWKKey
         val config = createTestConfig()
         lateinit var provider: OAuth2Provider
         lateinit var challenges: JwtAttestationChallengeService
 
-        suspend fun initialize() {
+        suspend fun initialize(
+            proofReplayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
+        ) {
             tokenKey = JWKKey.generate(KeyType.secp256r1)
             instanceKey = JWKKey.generate(KeyType.secp256r1)
-            val attester = JWKKey.generate(KeyType.secp256r1)
-            attestation = attester.signJws(buildJsonObject {
-                put("sub", "wallet"); put("exp", time.epochSeconds + 3600)
-                put("cnf", buildJsonObject { put("jwk", instanceKey.getPublicKey().exportJWKObject()) })
-            }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive(ClientAttestationJwtTypes.CLIENT_ATTESTATION)))
+            attester = JWKKey.generate(KeyType.secp256r1)
             challenges = JwtAttestationChallengeService(JwtSigningKeyResolver { tokenKey }, JwtVerificationKeyResolver { tokenKey.getPublicKey() }, now = { time })
             val method = AttestationBasedClientAuthenticationMethod(
                 attestationVerifier = KeyBasedClientAttestationVerifier { _, _ -> listOf(attester.getPublicKey()) },
+                proofReplayRepository = proofReplayRepository,
                 challengeService = challenges, clock = { time },
             )
             val serviceConfig = ClientAuthenticationServiceConfig(listOf(method), ClientAuthenticationEndpoint.entries.associateWith { setOf(method.name) })
@@ -126,9 +218,25 @@ class AttestationChallengeFlowTest {
 
         suspend fun challenge(): String = challenges.issue(issuer)
 
-        suspend fun headers(challenge: String? = null): Map<String, List<String>> {
-            val pop = instanceKey.signJws(buildJsonObject {
-                put("aud", issuer); put("iat", time.epochSeconds); put("jti", Uuid.random().toString())
+        suspend fun headers(
+            challenge: String? = null,
+            proofKey: JWKKey = instanceKey,
+            jwtId: String = Uuid.random().toString(),
+        ): Map<String, List<String>> {
+            val jwk = buildJsonObject {
+                proofKey.getPublicKey().exportJWKObject().forEach { (name, value) -> put(name, value) }
+                // A renewed attestation can label the same public key differently.
+                put("kid", Uuid.random().toString())
+            }
+            val attestation = attester.signJws(buildJsonObject {
+                put("sub", "wallet")
+                put("exp", time.epochSeconds + 3600)
+                putJsonObject("cnf") { put("jwk", jwk) }
+            }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive(ClientAttestationJwtTypes.CLIENT_ATTESTATION)))
+            val pop = proofKey.signJws(buildJsonObject {
+                put("aud", issuer)
+                put("iat", time.epochSeconds)
+                put("jti", jwtId)
                 challenge?.let { put("challenge", it) }
             }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive(ClientAttestationJwtTypes.CLIENT_ATTESTATION_POP)))
             return mapOf(ClientAttestationHeaders.CLIENT_ATTESTATION to listOf(attestation), ClientAttestationHeaders.CLIENT_ATTESTATION_POP to listOf(pop))

@@ -27,6 +27,7 @@ import id.walt.openid4vci.clientauth.ClientAuthenticationResult
 import id.walt.openid4vci.clientauth.attestation.AttestationBasedClientAuthenticationMethod
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationJwtTypes
+import id.walt.openid4vci.replay.InMemoryProofReplayRepository
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import kotlin.io.encoding.Base64
@@ -48,7 +49,8 @@ class X509ChainClientAttestationVerifierTest {
         val method = AttestationBasedClientAuthenticationMethod(
             attestationVerifier = X509ChainClientAttestationVerifier(
                 listOf(TRUSTED_ROOT_CERTIFICATE_PEM)
-            )
+            ),
+            proofReplayRepository = InMemoryProofReplayRepository(),
         )
 
         val result = method.authenticate(
@@ -79,7 +81,8 @@ class X509ChainClientAttestationVerifierTest {
         val method = AttestationBasedClientAuthenticationMethod(
             attestationVerifier = X509ChainClientAttestationVerifier(
                 listOf(UNTRUSTED_ROOT_CERTIFICATE_PEM),
-            )
+            ),
+            proofReplayRepository = InMemoryProofReplayRepository(),
         )
 
         val result = method.authenticate(
