@@ -20,6 +20,7 @@ import id.walt.walletdemo.compose.logic.WalletDemoSharingEncryptionMechanism
 import id.walt.walletdemo.compose.logic.WalletDemoSharingRequest
 import id.walt.walletdemo.compose.logic.WalletDemoSharingRequester
 import id.walt.walletdemo.compose.logic.WalletDemoSharingResponseProtection
+import id.walt.walletdemo.compose.logic.WalletDemoSignInIdentity
 import id.walt.walletdemo.compose.logic.isPaymentTransaction
 import id.walt.walletdemo.compose.logic.WalletDemoPaymentReview
 import id.walt.walletdemo.compose.ui.WalletUiTestTags
@@ -36,17 +37,55 @@ internal fun SharingRequestSections(
     request: WalletDemoSharingRequest,
     modifier: Modifier = Modifier,
     paymentReview: WalletDemoPaymentReview = WalletDemoPaymentReview.NotRequired,
+    reportingError: Boolean = false,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         VerifierMetadataCard(request)
+        request.responseUri?.let { destination ->
+            ReviewMetadataSection("Reply destination") {
+                Text(destination, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    when (request.responseProtection) {
+                        is WalletDemoSharingResponseProtection.Encrypted -> "The wallet encrypts the reply for the verifier."
+                        WalletDemoSharingResponseProtection.None -> "The reply has no message-level encryption."
+                        WalletDemoSharingResponseProtection.Unreported -> "The server did not say whether it encrypts the reply."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (!reportingError) Text(
+                    "Declining sends a refusal the verifier can link to this request. Close to leave without replying.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
 
         request.transactionData.filterNot { it.isPaymentTransaction }.forEach { group ->
             ClaimGroupSection(group, collapsible = false)
         }
         PaymentConsentSection(paymentReview, request.transactionData.filter { it.isPaymentTransaction })
+    }
+}
+
+@Composable
+internal fun SignInIdentitySection(identity: WalletDemoSignInIdentity) {
+    ReviewMetadataSection("Additional sign-in identity") {
+        Text(
+            "The wallet will also send a signed ID token. Verifiers can use this identity to link requests to you.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        MetadataDetailList(when (identity) {
+            is WalletDemoSignInIdentity.Did -> listOf(
+                MetadataDetailItem("Identifier (DID)", identity.subject),
+                MetadataDetailItem("Signing key ID", identity.keyId),
+            )
+            is WalletDemoSignInIdentity.JwkThumbprint -> listOf(
+                MetadataDetailItem("Public key thumbprint", identity.subject),
+                MetadataDetailItem("Public key (JWK)", identity.publicKeyJwk),
+            )
+        })
     }
 }
 
@@ -58,13 +97,11 @@ private fun VerifierMetadataCard(request: WalletDemoSharingRequest) {
     val identityName = displayName ?: fallbackName
     val verifiedOrigin = requester?.verifiedOrigin?.trim()?.takeIf { it.isNotEmpty() }
     val originIsIdentity = verifiedOrigin != null && verifiedOrigin == identityName
-    val verifiedOriginDetail = verifiedOrigin
-        ?.takeIf { !originIsIdentity }
-        ?.let { WalletDemoSharingDetail(VERIFIED_ORIGIN_LABEL, it) }
+    val originLabel = if (verifiedOrigin?.startsWith("https://", ignoreCase = true) == true)
+        "Verified website" else "Verified origin"
     val requesterDetails = requester?.details.orEmpty().filter { !it.value.isNullOrBlank() }
     val technicalDetails = request.technicalDetails.filter { !it.value.isNullOrBlank() }
-    val hasDetails = verifiedOriginDetail != null ||
-        requesterDetails.isNotEmpty() ||
+    val hasDetails = requesterDetails.isNotEmpty() ||
         request.readerTrust != null ||
         request.responseProtection != WalletDemoSharingResponseProtection.None ||
         technicalDetails.isNotEmpty()
@@ -82,18 +119,18 @@ private fun VerifierMetadataCard(request: WalletDemoSharingRequest) {
             MetadataIdentityRow(
                 display = requester?.display,
                 fallbackName = identityName ?: verifiedOrigin ?: "Verifier",
-                supportingText = VERIFIED_ORIGIN_LABEL.takeIf { originIsIdentity },
+                supportingText = originLabel.takeIf { originIsIdentity },
             )
+            if (verifiedOrigin != null && !originIsIdentity) {
+                MetadataDetailList(listOf(MetadataDetailItem(originLabel, verifiedOrigin)))
+            }
         },
         details = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.testTag(WalletUiTestTags.PresentationRequesterDetails),
             ) {
-                val identityItems = buildList {
-                    verifiedOriginDetail?.let { add(MetadataDetailItem(it.label, it.value, it.linkUri)) }
-                    requesterDetails.forEach { add(MetadataDetailItem(it.label, it.value, it.linkUri)) }
-                }
+                val identityItems = requesterDetails.map { MetadataDetailItem(it.label, it.value, it.linkUri) }
                 if (identityItems.isNotEmpty()) {
                     MetadataDetailList(identityItems)
                 }
@@ -182,8 +219,9 @@ private fun ResponseProtectionDetails(protection: WalletDemoSharingResponseProte
                     MetadataDetailItem(
                         "Message-level encryption",
                         when (protection) {
-                            WalletDemoSharingResponseProtection.None -> "Not requested"
-                            is WalletDemoSharingResponseProtection.Encrypted -> "Required"
+                            WalletDemoSharingResponseProtection.Unreported -> "Unknown"
+                            WalletDemoSharingResponseProtection.None -> "None"
+                            is WalletDemoSharingResponseProtection.Encrypted -> "Encrypted"
                         },
                     )
                 )
@@ -198,9 +236,6 @@ private fun ResponseProtectionDetails(protection: WalletDemoSharingResponseProte
         )
     }
 }
-
-/** Names the one requester claim the transport authenticated, wherever it is shown. */
-private const val VERIFIED_ORIGIN_LABEL = "Verified website"
 
 private val WalletDemoSharingEncryptionMechanism.displayName: String
     get() = when (this) {

@@ -211,7 +211,9 @@ internal fun List<PreviewTransactionDataItemDto>.toDemoTransactionDataGroups(): 
     )
 
 internal fun PreviewResponseEncryptionDto?.toDemoEncryption(): WalletDemoResponseEncryption =
-    if (this == null || !required) {
+    if (this == null) {
+        WalletDemoResponseEncryption.Unreported
+    } else if (!required) {
         WalletDemoResponseEncryption.NotRequired
     } else {
         WalletDemoResponseEncryption.Required(

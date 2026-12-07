@@ -111,7 +111,8 @@ public enum class DisclosureDisposition {
 
 /**
  * A claim shown to the holder, with the inclusion rules for this particular request.
- * @property path Wallet-issued claim path used when selecting this disclosure.
+ * @property path Opaque selection key. Pass it unchanged with the query and credential IDs. Match it
+ * against [PresentationClaimLocation.sharedBy] to see the values it carries.
  * @property valueJson Claim value encoded as JSON.
  * @property disposition Whether this claim travels with the credential or can be selected independently.
  * @property name Optional human-readable claim name.

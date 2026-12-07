@@ -300,11 +300,19 @@ class WalletNestedSdJwtPresentationTest {
         val included = submit.copy(selectedDisclosureOptions = listOf(
             PresentationDisclosureSelection(QUERY_ID, CREDENTIAL_ID, "\"nationalities\".1.\"country\"")))
         val on = WalletPresentationHandler.reviewPresentation(wallet, included)
+        val contribution = on.credentials.single()
+        val nationalities = contribution.claims.getValue("nationalities").jsonArray
+        val countryPath = listOf(JsonPrimitive("nationalities"), JsonPrimitive(0), JsonPrimitive("country"))
+        val nested = contribution.locations.single { it.receivedPath == countryPath }
+        for (rows in listOf(
+            nationalities.single().jsonObject.entries, nationalities.subList(0, 1), contribution.claims.entries,
+            nested.sourcePath, nested.receivedPath, contribution.locations, on.credentials,
+        )) {
+            runCatching { (rows as MutableCollection<*>).clear() }
+        }
         assertEquals(json("""[{"kind":"residency","country":"DE"}]"""), on.credentials.single().claims["nationalities"])
         assertFalse(on.credentials.single().wholeCredential)
-        val countryLocation = on.credentials.single().locations.single {
-            it.receivedPath == listOf(JsonPrimitive("nationalities"), JsonPrimitive(0), JsonPrimitive("country"))
-        }
+        val countryLocation = on.credentials.single().locations.single { it.receivedPath == countryPath }
         assertEquals(listOf(JsonPrimitive("nationalities"), JsonPrimitive(1), JsonPrimitive("country")), countryLocation.sourcePath)
         assertFalse(countryLocation.alwaysCarried)
         assertEquals(listOf("\"nationalities\".1.\"country\""), countryLocation.sharedBy)

@@ -14,6 +14,7 @@ import id.walt.walletdemo.compose.logic.WalletDemoPaymentConsent
 import id.walt.walletdemo.compose.logic.WalletDemoPresentationCredentialSelection
 import id.walt.walletdemo.compose.logic.WalletDemoSharingReview
 import id.walt.walletdemo.compose.logic.WalletDemoSharingSelection
+import id.walt.walletdemo.compose.logic.WalletDemoSharingSubmission
 import id.walt.walletdemo.compose.logic.WalletDemoSharingReviewController
 import id.walt.walletdemo.compose.logic.canConfirm
 import id.walt.walletdemo.compose.logic.hasCompleteCredentialSelection
@@ -44,7 +45,7 @@ import id.walt.walletdemo.compose.ui.components.CredentialStatusUiContext
 fun WalletDemoSharingReviewScreen(
     review: WalletDemoSharingReview,
     title: String,
-    onSubmit: (WalletDemoSharingSelection) -> Unit,
+    onSubmit: (WalletDemoSharingSubmission) -> Unit,
     onCancel: () -> Unit,
     onReject: (() -> Unit)? = null,
     enabled: Boolean = true,
@@ -59,12 +60,19 @@ fun WalletDemoSharingReviewScreen(
     val owner = controller ?: remember(review) { WalletDemoSharingReviewController(review, scope, prepare = preparePaymentConsent) }
     require(owner.review == review) { "The review controller belongs to another request" }
     DisposableEffect(owner) { onDispose { if (controller == null) owner.close() } }
-    val state by owner.state.collectAsState()
+    // Capture the frame that displayed the decision, even if a warning dialog delays the click.
+    val state = owner.state.collectAsState().value
     val selection = state.selection
     val paymentReview = state.payment
-    val statuses = credentialStatuses ?: LocalCredentialStatusUi.current.snapshot
+    val live = credentialStatuses ?: LocalCredentialStatusUi.current.snapshot
+    val reviewed = state.prepared?.statuses
+    // Use the reviewed advisory on selected cards. A failed live status read still blocks approval.
+    val statuses = if (reviewed == null) live else live.copy(
+        credentials = live.credentials + reviewed.credentials,
+        legacySubmission = false,
+    )
     val submit: (Map<String, String>) -> Unit = { revisions ->
-        owner.selectionForSubmission(state)?.let { onSubmit(it.copy(credentialStatusRevisions = revisions)) }
+        owner.submissionFor(state, revisions)?.let(onSubmit)
     }
     val information by rememberSharingInformation(review.credentialOptions, state.information is WalletDemoClaimReview.Legacy)
     val selectionComplete = information != null && state.information.canConfirm && review.hasCompleteCredentialSelection(selection.credentials)
@@ -72,8 +80,8 @@ fun WalletDemoSharingReviewScreen(
     CompositionLocalProvider(LocalCredentialStatusUi provides CredentialStatusUiContext(statuses,
         contextKey = LocalCredentialStatusUi.current.contextKey ?: owner)) {
     val submission = rememberSharingSubmission(
-        reviewKey = listOf(owner, review, state.information, selection.credentials, selection.disclosures),
-        credentialStatuses = selectedReviewStatuses(information, selection.credentials, statuses),
+        reviewKey = listOf(owner, state),
+        credentialStatuses = selectedReviewStatuses(information, selection.credentials, reviewed ?: statuses),
         paymentReview = paymentReview,
         isPayment = review.request.transactionData.any { it.isPaymentTransaction },
         enabled = enabled, selectionComplete = selectionComplete, onSubmit = submit,

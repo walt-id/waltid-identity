@@ -265,6 +265,9 @@ public actor Wallet {
 
     /// Resolves and previews an OpenID4VP presentation request without submitting credentials.
     ///
+    /// Both results include the response destination and message protection. Show them before
+    /// asking the holder to share or send an error. Dismissing the preview sends nothing.
+    ///
     /// - Parameter request: OpenID4VP authorization request URL received by the app.
     /// - Returns: A reviewable preview or a protocol error that can be returned after user interaction.
     /// - Throws: ``WalletError`` when the request cannot be resolved safely or a local wallet operation fails.
@@ -273,13 +276,18 @@ public actor Wallet {
     }
 
     /// Prepares the effective claims for this selection without signing or sending credentials.
-    /// Starting a new review for this preview supersedes its previous review. Display the returned claims,
-    /// status advisories and payment details before asking the holder to confirm.
+    /// Starting a new review for this preview supersedes its previous review. Show the destination,
+    /// response protection, credential claims, status advisories and payment details before asking
+    /// the holder to confirm. Include the verifier's stated ``PresentationClaimLocation/intentToRetain``
+    /// once per mdoc element when supplied.
+    /// If ``ReviewedPresentationClaims/idTokenSubject`` is present, also show the identifier and
+    /// signing key information and explain that reuse can link presentations. Resolving a DID
+    /// during review can contact its resolver.
     /// - Parameters:
     ///   - previewHandle: Handle identifying the retained, wallet-bound presentation request.
     ///   - selection: The credentials and disclosures captured for this review.
     ///   - did: Optional holder DID to use consistently with the subsequent submission.
-    /// - Returns: Effective credential claims and source/received path mappings for this selection.
+    /// - Returns: The wallet-owned review to pass to ``submitPresentation(_:)`` after approval.
     /// - Throws: A wallet error when the request, selection or credential format cannot be reviewed.
     public func reviewPresentation(
         previewHandle: PresentationPreviewHandle,
@@ -289,11 +297,11 @@ public actor Wallet {
         try await bridge.retainPresentation(previewHandle: previewHandle, selection: selection, did: did, owner: self)
     }
 
-    /// Submits only the selection and advisories captured before the holder confirmed.
+    /// Submits the confirmed disclosure, including any reviewed Self-Issued ID Token.
     /// - Parameter review: Latest review issued by this actor that the holder just confirmed.
     /// - Returns: A prepared response for host delivery or the result of transmission. Success consumes the preview.
-    /// - Throws: ``WalletError/invalidInput(_:)`` for a review from another actor. If the review or its
-    ///   selected status advisories changed, obtain a fresh review and ask the holder again.
+    /// - Throws: ``WalletError/invalidInput(_:)`` for a review from another actor. If the identity,
+    ///   credential disclosures or status advisories changed, obtain a fresh review and ask again.
     public func submitPresentation(_ review: PresentationReview) async throws -> PresentationResult {
         guard review.owner === self else { throw WalletError.invalidInput("Review belongs to another wallet") }
         return try await review.submit()
@@ -301,8 +309,10 @@ public actor Wallet {
 
     /// Rejects a reviewed presentation request and consumes its preview handle.
     ///
-    ///
-    /// The host delivers prepared denials in the same way as credential responses:
+    /// Show the preview's destination before asking permission to notify the verifier. The error
+    /// can include the request's state, which lets the verifier associate it with this interaction.
+    /// For `direct_post.jwt`, the wallet encrypts the error or fails locally. To close without
+    /// replying, use ``discardPresentationPreview(_:)``. Deliver prepared denials as follows.
     ///
     /// ```swift
     /// let result = try await wallet.rejectPresentation(

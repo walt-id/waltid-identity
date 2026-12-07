@@ -82,6 +82,67 @@ import kotlinx.coroutines.cancel
 @OptIn(ExperimentalTestApi::class)
 class WalletDemoSharingReviewTestScenarios {
 
+    fun additionalIdentityAndStatusBelongToTheConfirmedReview() = runComposeUiTest {
+        val option = credentialOption()
+        val review = WalletDemoSharingReview(WalletDemoSharingRequest(null), listOf(option))
+        val did = "did:key:z" + "A".repeat(96)
+        val thumbprint = "urn:ietf:params:oauth:jwk-thumbprint:sha-256:" + "B".repeat(43)
+        val key = """{"kty":"OKP","crv":"Ed25519","x":"${"C".repeat(43)}"}"""
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        var identity: WalletDemoSignInIdentity = WalletDemoSignInIdentity.Did(did, "$did#key-1")
+        val name = """["org.iso.18013.5.1","given_name"]"""
+        val namespace = """["org.iso.18013.5.1"]"""
+        val claims = WalletDemoCredentialClaims(option.queryId, option.credentialId, option.format,
+            """{"org.iso.18013.5.1":{"given_name":"Ada"}}""", false, listOf(
+                WalletDemoClaimLocation("[]", "[]", emptyList(), false),
+                WalletDemoClaimLocation(namespace, namespace, emptyList(), false),
+                WalletDemoClaimLocation(name, name, listOf(REQUIRED_DISCLOSURE_PATH), false, intentToRetain = true),
+            ))
+        val reviewed = WalletDemoCredentialStatuses(mapOf(option.credentialId to WalletVisualFixtures.credentialStatus("revoked_current")))
+        val live = mutableStateOf(WalletDemoCredentialStatuses(readState = WalletDemoStatusReadState.Unavailable))
+        val owner = WalletDemoSharingReviewController(review, scope, project = {
+            WalletDemoProviderReview(WalletDemoPreparedClaimReview(listOf(claims), signInIdentity = identity), reviewed, null, true) {}
+        })
+        var submitted: WalletDemoSharingSubmission? = null
+        try {
+            setContent {
+                WalletDemoSharingReviewScreen(review, "Share documents", { submitted = it }, {}, controller = owner,
+                    credentialStatuses = live.value)
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(did).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("link requests to you", substring = true).performScrollToContent(this).assertIsDisplayed()
+            fun assertFullValue(value: String) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                onNodeWithText(value).performScrollToContent(this).assertIsDisplayed()
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                val layout = layouts.single()
+                assertTrue(!layout.hasVisualOverflow, "The full sign-in value must fit (${layout.size}, ${layout.lineCount} lines)")
+                assertEquals(value.length, layout.getLineEnd(layout.lineCount - 1))
+            }
+            assertFullValue(did)
+            assertFullValue("$did#key-1")
+            onNodeWithText("The verifier intends to keep this information.").performScrollToContent(this).assertIsDisplayed()
+            onNodeWithText("Private").assertDoesNotExist()
+            onNodeWithTag(WalletDemoSharingReviewTestTags.ShareButton).assertIsNotEnabled()
+            runOnIdle { live.value = WalletDemoCredentialStatuses(mapOf(option.credentialId to WalletVisualFixtures.credentialStatus("clear"))) }
+            onNodeWithTag(WalletDemoSharingReviewTestTags.ShareButton).performClick()
+            val stale = onNodeWithTag("credential-status-confirm").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            runOnIdle {
+                identity = WalletDemoSignInIdentity.JwkThumbprint(thumbprint, key)
+                owner.retry()
+                stale()
+            }
+            assertNull(submitted)
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(thumbprint).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(did).assertDoesNotExist()
+            assertFullValue(thumbprint)
+            assertFullValue(key)
+            onNodeWithTag(WalletDemoSharingReviewTestTags.ShareButton).performClick()
+            onNodeWithTag("credential-status-confirm").performClick()
+            assertEquals(owner.state.value.prepared, submitted)
+        } finally { owner.close(); scope.cancel() }
+    }
+
     fun statusConfirmationUsesOnlyDistinctSelectedCredentialsAndCapturedRevisions() = runComposeUiTest {
         val first = credentialOption(queryId = "one", credentialId = "selected", label = "Selected licence")
         val repeated = first.copy(queryId = "two")
@@ -353,7 +414,7 @@ class WalletDemoSharingReviewTestScenarios {
             val selected = city in selection.disclosures
             fun location(path: String, carried: Boolean) = WalletDemoClaimLocation(path, path,
                 if (carried) emptyList() else listOf(cityPath), carried)
-            WalletDemoPreparedClaimReview(listOf(WalletDemoCredentialClaims(
+            val claims = WalletDemoPreparedClaimReview(listOf(WalletDemoCredentialClaims(
                 "employee", "employee-1", "dc+sd-jwt",
                 if (selected) """{"iat":1700000000,"_sd_alg":"sha-256","employee_id":"EMP-42","address":{"city":"Bengaluru","country":"IN"}}""" else """{"iat":1700000000,"_sd_alg":"sha-256","employee_id":"EMP-42"}""",
                 false, buildList {
@@ -365,12 +426,15 @@ class WalletDemoSharingReviewTestScenarios {
                         add(location("""["address","country"]""", false))
                     }
                 })))
+            WalletDemoProviderReview(claims, WalletDemoCredentialStatuses(mapOf(
+                option.credentialId to WalletVisualFixtures.credentialStatus("not_provided"),
+            )), null, true) {}
         })
-        var submitted: WalletDemoSharingSelection? = null
+        var submitted: WalletDemoSharingSubmission? = null
         try {
             setContent { WalletDemoTheme {
-                TestSharingReviewScreen(review, "Share employee credential?", onSubmit = { submitted = it },
-                    onCancel = {}, controller = owner)
+                WalletDemoSharingReviewScreen(review, "Share employee credential?", onSubmit = { submitted = it },
+                    onCancel = {}, controller = owner, credentialStatuses = WalletDemoCredentialStatuses())
             } }
             waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag(WalletUiTestTags.presentationDisclosureToggle(city.id)).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag("review-always-shared").assertHasClickAction().performScrollToContent(this).performClick()
@@ -403,7 +467,7 @@ class WalletDemoSharingReviewTestScenarios {
             onNodeWithText("IN").assertDoesNotExist()
             onNodeWithText("Not shared").performScrollToContent(this).assertIsDisplayed()
             onNodeWithTag(WalletDemoSharingReviewTestTags.ShareButton).performClick()
-            assertEquals(emptySet(), submitted?.disclosures)
+            assertEquals(owner.state.value.prepared, submitted)
         } finally { owner.close(); scope.cancel() }
     }
 
@@ -709,7 +773,6 @@ class WalletDemoSharingReviewTestScenarios {
         }
 
         onNodeWithText("Example Verifier").assertIsDisplayed()
-        onNodeWithTag(WalletUiTestTags.PresentationRequesterDetailsToggle).performClick()
         onNodeWithText("Verified website").assertIsDisplayed()
         onNodeWithText("https://verifier.example").assertIsDisplayed()
     }

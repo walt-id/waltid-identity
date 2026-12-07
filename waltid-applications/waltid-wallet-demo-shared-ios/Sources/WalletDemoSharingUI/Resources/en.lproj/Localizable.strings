@@ -1,3 +1,17 @@
+/* Remote presentation consent */
+"The verifier says it intends to keep this information." = "The verifier says it intends to keep this information.";
+"The verifier says it does not intend to keep this information." = "The verifier says it does not intend to keep this information.";
+"Reply destination" = "Reply destination";
+"The reply has no message-level encryption." = "The reply has no message-level encryption.";
+"The wallet encrypts the reply for the verifier." = "The wallet encrypts the reply for the verifier.";
+"A refusal sends an error the verifier may link to this request. Closing sends no reply." = "A refusal sends an error the verifier may link to this request. Closing sends no reply.";
+"Self-Issued ID Token" = "Self-Issued ID Token";
+"Sharing also sends this identifier and signing key information. The verifier can use them to recognize you across presentations." = "Sharing also sends this identifier and signing key information. The verifier can use them to recognize you across presentations.";
+"Holder DID" = "Holder DID";
+"Signing key ID" = "Signing key ID";
+"Key thumbprint URI" = "Key thumbprint URI";
+"Public signing key (JWK)" = "Public signing key (JWK)";
+
 "Share" = "Share";
 "Reject" = "Reject";
 "Decline" = "Decline";

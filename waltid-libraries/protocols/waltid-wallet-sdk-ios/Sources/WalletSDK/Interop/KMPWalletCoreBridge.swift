@@ -316,7 +316,9 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
             operation: "preview presentation"
         )
 
-        return try value.toSwiftPreviewResult()
+        return try await value.toSwiftPreviewResult { [self] handle in
+            _ = try? await Task { try await self.bridge.discardPresentationPreview(previewHandle: handle) }.value
+        }
     }
 
     func retainPresentation(
@@ -330,13 +332,7 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
             did: did
         )
         let value = try Self.successValue(result, as: WalletBridgePresentationReview.self, operation: "review presentation")
-        let claims = ReviewedPresentationClaims(credentials: value.claims.credentials.map { claim in
-            PresentationCredentialClaims(queryID: claim.queryId, credentialID: claim.credentialId, format: claim.format,
-                claimsJSON: claim.claimsJson, wholeCredential: claim.wholeCredential, locations: claim.locations.map {
-                    PresentationClaimLocation(sourcePathJSON: $0.sourcePathJson, receivedPathJSON: $0.receivedPathJson,
-                        sharedBy: $0.sharedBy, alwaysCarried: $0.alwaysCarried, isBinary: $0.isBinary)
-                })
-        })
+        let claims = value.claims.toSwiftClaims()
         let statuses = try decodeCredentialStatusSnapshot(value.statusJson).credentials
         return PresentationReview(claims: claims, statuses: statuses, payment: value.payment?.toSwiftPaymentConsent(), owner: owner) { [self] in
             let result = try await bridge.submitReviewedPresentation(review: value)

@@ -1,7 +1,7 @@
 import SwiftUI
 import WalletSDK
 
-/// Renders requester identity plus the technical request facts revealed by tapping that box.
+/// Shows the requester, any remote reply destination and expandable protocol details.
 ///
 /// Only the concepts ``request`` actually carries are rendered. A transport that has no reader
 /// authentication or no requester metadata gets no such section rather than a section saying the
@@ -18,6 +18,25 @@ public struct SharingRequestSections: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VerifierMetadataCard(request: request)
+
+            if let destination = request.responseDestination {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Reply destination", bundle: .module).font(.subheadline.weight(.semibold))
+                    Text(verbatim: destination.absoluteString)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("review-response-destination")
+                    if request.responseProtection == .none {
+                        Text("The reply has no message-level encryption.", bundle: .module)
+                            .font(.footnote)
+                    } else {
+                        Text("The wallet encrypts the reply for the verifier.", bundle: .module)
+                            .font(.footnote)
+                    }
+                    Text("A refusal sends an error the verifier may link to this request. Closing sends no reply.", bundle: .module)
+                        .font(.footnote)
+                }
+                .padding(.horizontal, 16)
+            }
 
             ForEach(request.transactionData.filter { !$0.isPaymentTransaction }) { group in
                 ClaimGroupView(group: group, collapsible: false)

@@ -359,36 +359,32 @@ class SharingInformationTest {
         }
     }
 
-    @Test fun effectiveConsentOrdersRootClaimsAfterOptionalInsertion() {
-        val option = option(disclosures = listOf(
-            disclosure("second", "B"),
-            disclosure("first", "A", required = false),
-        )).copy(metadataJson = """{"credentialClaims":[
-            {"path":["first"],"display":[{"name":"First"}]},
-            {"path":["second"],"display":[{"name":"Second"}]}
-        ]}""")
-        val optional = WalletDemoPresentationDisclosureSelection("pid", "one", "first")
-        for (selected in listOf(false, true, false)) {
-            val keys = listOf("unranked_z", "second", "unranked_a") + if (selected) listOf("first") else emptyList()
-            val contribution = WalletDemoCredentialClaims("pid", "one", "dc+sd-jwt",
-                if (selected) """{"unranked_z":"Z","second":"B","unranked_a":"A","first":"A"}"""
-                else """{"unranked_z":"Z","second":"B","unranked_a":"A"}""", false,
-                listOf(WalletDemoClaimLocation("[]", "[]", emptyList(), true)) + keys.map { key ->
-                    val path = """["$key"]"""
-                    val always = key.startsWith("unranked_")
-                    WalletDemoClaimLocation(path, path, if (always) emptyList() else listOf(key), always)
-                })
-            val nodes = WalletDemoPreparedClaimReview(listOf(contribution)).toEffectiveSharingInformation(
-                listOf(option), if (selected) setOf(optional) else emptySet(),
-            ).single().contributions.single().nodes
-            assertEquals(listOf("first", "second", "unranked_z", "unranked_a"), nodes.map { it.path.id })
-            assertEquals(listOf("First", "Second"), nodes.sharingSection(alwaysShared = false).map { it.label })
-            assertEquals(listOf("unranked_z", "unranked_a"), nodes.sharingSection(alwaysShared = true).map { it.path.id })
-            val first = nodes.first()
-            assertEquals(optional, first.choice?.selection)
-            assertEquals(selected, first.choice?.selected)
-            assertEquals(!selected, first.contextOnly)
+    @Test fun equalMdocValuesWithDifferentRetentionStatementsStaySeparateAndLabelOnlyTheElement() {
+        val values = """{"ns":{"address":{"city":"Vienna"}}}"""
+        val statements = listOf(true, false, null)
+        val options = statements.indices.map { index ->
+            option(query = "address-$index", disclosures = emptyList()).copy(format = "mso_mdoc", credentialDataJson = values)
         }
+        val review = WalletDemoPreparedClaimReview(options.zip(statements).map { (option, intent) ->
+            fun location(path: String, retain: Boolean? = null) =
+                WalletDemoClaimLocation(path, path, emptyList(), false, intentToRetain = retain)
+            WalletDemoCredentialClaims(option.queryId, option.credentialId, option.format, values, false, listOf(
+                location("[]"), location("""["ns"]"""),
+                location("""["ns","address"]""", intent), location("""["ns","address","city"]""", intent),
+            ))
+        })
+        val views = review.toEffectiveSharingInformation(options, emptySet()).single().contributions
+        assertEquals(listOf(
+            "The verifier intends to keep this information.",
+            "The verifier says it does not intend to keep this information.",
+            "The verifier did not say whether it will keep this information.",
+        ), views.map {
+            val namespace = it.nodes.single()
+            val address = namespace.children.single()
+            assertNull(namespace.retentionNotice)
+            assertNull(address.children.single().retentionNotice)
+            address.retentionNotice
+        })
     }
 
     @Test fun optionalObjectsKeepTypedStructureAndSourcePathsWhenOffAndOn() {

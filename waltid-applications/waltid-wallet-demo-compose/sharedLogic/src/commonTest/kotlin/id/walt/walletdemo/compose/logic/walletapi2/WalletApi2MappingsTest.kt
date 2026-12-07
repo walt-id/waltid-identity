@@ -4,6 +4,9 @@ import id.walt.walletdemo.compose.logic.WalletDeepLinkScheme
 import id.walt.walletdemo.compose.logic.incomingWalletPageLink
 import io.ktor.http.encodeURLParameter
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceGrant
+import id.walt.walletdemo.compose.logic.WalletDemoPresentationPreviewResult
+import id.walt.walletdemo.compose.logic.WalletDemoSharingResponseProtection
+import id.walt.walletdemo.compose.logic.toSharingRequest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonArray
@@ -20,6 +23,16 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class WalletApi2MappingsTest {
+    @Test
+    fun missingServerEncryptionDetailsDoNotImplyAnUnencryptedRefusal() {
+        fun protection(encryption: PreviewResponseEncryptionDto?) = assertIs<WalletDemoPresentationPreviewResult.Invalid>(
+            PresentationPreviewResponseDto(valid = false, responseEncryption = encryption).toDemoPreview("openid4vp://request")
+        ).error.toSharingRequest().responseProtection
+
+        assertEquals(WalletDemoSharingResponseProtection.Unreported, protection(null))
+        assertEquals(WalletDemoSharingResponseProtection.None, protection(PreviewResponseEncryptionDto(required = false)))
+    }
+
     @Test
     fun typedClaimMetadataReachesOfferPreview() {
         val response = walletApi2Json.decodeFromString<ResolveOfferDetailedResponseDto>(

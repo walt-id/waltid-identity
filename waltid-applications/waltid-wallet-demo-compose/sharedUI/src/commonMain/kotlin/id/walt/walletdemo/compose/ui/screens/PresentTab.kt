@@ -80,13 +80,14 @@ internal fun PresentTab(
     if (preview != null) {
         val information by rememberSharingInformation(preview.credentialOptions, state.claimReview is WalletDemoClaimReview.Legacy)
         val statuses = LocalCredentialStatusUi.current
+        val reviewedStatuses = (state.claimReview as? WalletDemoClaimReview.Ready)?.review?.retained?.statuses
         val refresh = state.presentationStatusRefresh
         val isPayment = preview.transactionData.any { it.isPaymentTransaction }
         val submission = rememberSharingSubmission(
             reviewKey = listOf(preview, state.claimReview, state.presentationNavigationResetKey,
                 state.selectedPresentationCredentialOptions, state.selectedPresentationDisclosureOptions),
             credentialStatuses = selectedReviewStatuses(information,
-                state.selectedPresentationCredentialOptions, (state.claimReview as? WalletDemoClaimReview.Ready)?.review?.retained?.statuses ?: state.credentialStatuses),
+                state.selectedPresentationCredentialOptions, reviewedStatuses ?: state.credentialStatuses),
             paymentReview = state.paymentReview, isPayment = isPayment,
             enabled = state.presentationReviewEnabled && refresh == null,
             selectionComplete = information != null && state.claimReview.canConfirm && state.presentationCredentialSelectionComplete(),
@@ -103,8 +104,11 @@ internal fun PresentTab(
                     actions.check(id, preview.previewHandle, navigationKey)
             } },
             checking = statuses.checking || refresh != null || !submission.refreshAllowed || !state.presentationReviewEnabled,
-            snapshot = statuses.snapshot.copy(refreshing = statuses.snapshot.refreshing +
-                listOfNotNull(refresh?.takeIf { it.phase == WalletDemoReviewStatusRefresh.Phase.Checking }?.credentialId)),
+            snapshot = statuses.snapshot.copy(
+                credentials = statuses.snapshot.credentials + reviewedStatuses?.credentials.orEmpty(),
+                refreshing = statuses.snapshot.refreshing +
+                    listOfNotNull(refresh?.takeIf { it.phase == WalletDemoReviewStatusRefresh.Phase.Checking }?.credentialId),
+            ),
         )) {
         ReviewScaffold(
             fillViewport = fillViewport,

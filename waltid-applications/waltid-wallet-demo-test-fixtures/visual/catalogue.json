@@ -932,7 +932,7 @@
     {
       "id": "settings.dc_api.enabled",
       "requirements": [
-        "The wallet shows credential status during Digital Credentials API review"
+        "The default keeps wallet review and credential status warnings enabled"
       ],
       "composeTest": "settingsDcApiEnabled",
       "swiftTest": "testSettingsDcApiEnabled"
@@ -940,7 +940,7 @@
     {
       "id": "settings.dc_api.disabled",
       "requirements": [
-        "Status checks are skipped; iOS still requires Share for each request"
+        "Android explains when OpenID4VP still needs wallet review and that Annex C skips status warnings. iOS skips status checks and still requires Share for each request."
       ],
       "composeTest": "settingsDcApiDisabled",
       "swiftTest": "testSettingsDcApiDisabled"

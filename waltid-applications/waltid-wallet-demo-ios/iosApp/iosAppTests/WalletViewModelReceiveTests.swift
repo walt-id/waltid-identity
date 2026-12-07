@@ -929,7 +929,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
 
         viewModel.submitPresentation()
         viewModel.submitPresentation()
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try XCTUnwrap(viewModel.presentationPreview?.previewHandle))
         try await waitUntilAsync { await client.presentationSubmitCalls == 1 }
 
         viewModel.startNewPresentationFlow()
@@ -1546,6 +1546,7 @@ private actor TransactionCodeWalletClient: WalletClient {
                     requestAuthentication: .unauthenticated,
                     nonce: "nonce-1",
                     responseEncryption: .notRequired,
+                    responseURI: URL(string: "https://verifier.example/response")!
                 ),
                 credentialOptions: [
                     try! PresentationCredentialOption(

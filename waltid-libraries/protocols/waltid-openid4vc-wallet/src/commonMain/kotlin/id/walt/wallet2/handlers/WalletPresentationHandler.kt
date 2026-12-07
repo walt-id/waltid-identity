@@ -6,7 +6,7 @@ import id.walt.errors.ClientRequestException
 import id.walt.errors.ClientStateConflictException
 
 import id.walt.credentials.formats.DigitalCredential
-import id.walt.credentials.formats.SdJwtCredential
+import id.walt.credentials.status.CredentialStatusIssue
 
 import id.walt.crypto2.keys.Key as Crypto2Key
 import id.walt.crypto2.keys.KeyUsage
@@ -26,7 +26,6 @@ import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletKeyStoreEntry
 import id.walt.wallet2.data.WalletSessionEvent
-import id.walt.wallet2.data.publicKeyThumbprint
 import id.walt.wallet2.data.resolveHolderKey
 import id.walt.wallet2.data.resolveKeyMaterial
 import id.walt.wallet2.status.WalletCredentialStatusSnapshot
@@ -55,7 +54,6 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.http.*
 import kotlin.jvm.JvmInline
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.toList
@@ -146,7 +144,9 @@ object WalletPresentationHandler {
     private data class PreviewedDcApiRequest(
         val request: ResolvedDcApiRequest,
         val allowedCredentialIds: Set<String>,
+        val pickerCoversDisclosure: ((AuthorizationRequest, StoredCredential, PresentationCredentialClaims) -> Boolean)?,
     ) {
+        var reviewToken: Any? = null
         val paymentConsent = RetainedPaymentConsent()
     }
 
@@ -344,7 +344,7 @@ object WalletPresentationHandler {
 
         onEvent(WalletSessionEvent.presentation_request_parsed)
 
-        val isolatedCredentialsById = request.credentials.mapIndexed { idx, stored -> idx.toString() to stored }.toMap()
+        val credentialsById = request.credentials.mapIndexed { idx, stored -> idx.toString() to stored }.toMap()
 
         val result = wallet.presentWithKeyMaterial(
             keyMaterial = keyMaterial,
@@ -352,7 +352,7 @@ object WalletPresentationHandler {
             isolated = isolatedCredentialsById,
             presentationRequestUrl = request.requestUrl,
             selectCredentialsForQuery = { query ->
-                val candidates = isolatedCredentialsById.mapNotNull { (id, stored) -> stored.toDcqlCandidate(id, query) }
+                val candidates = credentialsById.mapNotNull { (id, stored) -> stored.toDcqlCandidate(id, query) }
                 DcqlMatcher.match(query, candidates.map { it.credential }, candidates.matchingContext()).getOrThrow()
                     .also { onEvent(WalletSessionEvent.presentation_credentials_selected) }
             },
@@ -361,6 +361,7 @@ object WalletPresentationHandler {
             transactionDataTypeRegistry = transactionDataTypeRegistry,
             clientIdTrustConfiguration = clientIdTrustConfiguration,
             beforeCredentialsUsed = beforeCredentialsUsed,
+            credentialsById = credentialsById,
             expectedRequestObjectAudience = expectedRequestObjectAudience,
             unsignedRequestObjectPolicy = unsignedRequestObjectPolicy,
         )
@@ -641,6 +642,21 @@ object WalletPresentationHandler {
         onEvent: suspend (WalletSessionEvent) -> Unit = {},
         transactionDataTypeRegistry: TransactionDataTypeRegistry,
         clientIdTrustConfiguration: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
+    ): PreviewDcApiPresentationResult = previewDcApiPresentation(
+        wallet, request, onEvent, transactionDataTypeRegistry, clientIdTrustConfiguration, null,
+    )
+
+    /**
+     * Retains the platform selection alongside the verified request. [pickerCoversDisclosure] must check
+     * the version the platform displayed. Capture only the registration identifiers in this callback.
+     */
+    suspend fun previewDcApiPresentation(
+        wallet: Wallet,
+        request: PreviewDcApiPresentationRequest,
+        onEvent: suspend (WalletSessionEvent) -> Unit,
+        transactionDataTypeRegistry: TransactionDataTypeRegistry,
+        clientIdTrustConfiguration: ClientIdTrustConfiguration,
+        pickerCoversDisclosure: ((AuthorizationRequest, StoredCredential, PresentationCredentialClaims) -> Boolean)?,
     ): PreviewDcApiPresentationResult {
         onEvent(WalletSessionEvent.presentation_request_parsed)
         val resolvedRequest = DcApiWallet.resolveRequest(
@@ -769,11 +785,11 @@ object WalletPresentationHandler {
         require(credentialOptions.isNotEmpty() && credentialRequirements.satisfiedBy(offeredQueryIds)) {
             "The selected registry entries no longer satisfy this request"
         }
-        val requestId = rememberPreviewedDcApiRequest(
-            wallet = wallet,
+        val requestId = previewedDcApiRequests.create(wallet.presentationScope, PreviewedDcApiRequest(
             request = resolvedRequest,
             allowedCredentialIds = credentialOptions.mapTo(mutableSetOf()) { it.credentialId },
-        )
+            pickerCoversDisclosure = pickerCoversDisclosure,
+        ))
 
         return PreviewDcApiPresentationResult(
             requestId = requestId,
@@ -794,60 +810,80 @@ object WalletPresentationHandler {
     /** Captures the complete remote disclosure under one exclusive preview lease. */
     suspend fun retainPresentationReview(
         wallet: Wallet, selection: SubmitPresentationRequest, policy: PaymentConsentPolicy,
-    ): RetainedPresentationReview = previewedAuthorizationRequests.prepare(wallet.presentationScope, selection.previewHandle.value) { preview ->
+    ): RetainedPresentationReview<SubmitPresentationRequest> = previewedAuthorizationRequests.prepare(wallet.presentationScope, selection.previewHandle.value) { preview ->
         require(preview is PreviewedPresentation.Ready) { "Cannot review an invalid presentation" }
         preview.reviewToken = null
         require(selection.keyId == null || selection.keyId == preview.keyId) { "The signing key must match the preview" }
         val request = selection.copy(selectedCredentialOptions = selection.selectedCredentialOptions.toList(),
             selectedDisclosureOptions = selection.selectedDisclosureOptions?.toList())
-        val authorization = preview.resolvedAuthorizationRequest.authorizationRequest
+        retainReview(wallet, request, preview.resolvedAuthorizationRequest.requestWithEffectiveMetadata,
+            request.selectedCredentialOptions, request.selectedDisclosureOptions, preview.keyId, request.did, policy,
+            unsigned = preview.resolvedAuthorizationRequest !is ResolvedAuthorizationRequest.AuthenticatedRequestObject,
+        ).also { preview.reviewToken = it.token }
+    }
+
+    /** Captures one Digital Credentials decision. A later review supersedes this one, even if preparation fails. */
+    suspend fun retainDcApiPresentationReview(
+        wallet: Wallet, selection: SubmitDcApiPresentationRequest, policy: PaymentConsentPolicy,
+    ): RetainedPresentationReview<SubmitDcApiPresentationRequest> =
+        previewedDcApiRequests.prepare(wallet.presentationScope, selection.requestId) { preview ->
+            preview.reviewToken = null
+            val request = selection.copy(selectedCredentialOptions = selection.selectedCredentialOptions.toList(),
+                selectedDisclosureOptions = selection.selectedDisclosureOptions?.toList())
+            require(request.selectedCredentialOptions.all { it.credentialId in preview.allowedCredentialIds }) {
+                "A selected credential was not offered by the retained Digital Credentials preview"
+            }
+            val authorization = preview.request.authorizationRequest.copy(clientMetadata = preview.request.encryptionMetadata)
+            retainReview(wallet, request, authorization, request.selectedCredentialOptions, request.selectedDisclosureOptions,
+                null, request.did, policy, unsigned = preview.request.protocol == DcApiRequestProtocol.OPENID4VP_V1_UNSIGNED,
+                pickerCoversDisclosure = preview.pickerCoversDisclosure,
+            ).also { preview.reviewToken = it.token }
+        }
+
+    private suspend fun <R> retainReview(
+        wallet: Wallet,
+        request: R,
+        authorization: AuthorizationRequest,
+        credentials: List<PresentationCredentialSelection>,
+        disclosures: List<PresentationDisclosureSelection>?,
+        keyId: String?,
+        did: String?,
+        policy: PaymentConsentPolicy,
+        unsigned: Boolean,
+        pickerCoversDisclosure: ((AuthorizationRequest, StoredCredential, PresentationCredentialClaims) -> Boolean)? = null,
+    ): RetainedPresentationReview<R> {
         val query = requireNotNull(authorization.dcqlQuery)
-        suspend fun currentSelection() = selectReviewedCredentials(wallet, query, request.selectedCredentialOptions, request.selectedDisclosureOptions)
-        val selected = currentSelection()
+        suspend fun load() = presentationInputs(wallet, query, credentials, disclosures, keyId, did)
+        val inputs = load()
+        val selected = inputs.selected
         validateSelectedTransactionDataCredentials(authorization.transactionData.orEmpty(), selected.matches.keys)
-        val claims = preparePresentationReview(selected.matches)
-        val identities = selected.credentialIdentities()
-        val metadata = selected.typeMetadataSnapshots.mapValues { it.value.toString() }
-        val did = request.did ?: wallet.defaultDid()
-        val key = requireNotNull(wallet.resolveKeyMaterial(preview.keyId, setOf(KeyUsage.SIGN))) { "Reviewed signing key is unavailable" }
-        val thumbprint = key.publicKeyThumbprint()
-        val ids = request.selectedCredentialOptions.mapTo(mutableSetOf()) { it.credentialId }
+        val claims = inputs.review(authorization)
+        val checkDisclosure = inputs.retainedCheck(claims)
+        val ids = credentials.mapTo(mutableSetOf()) { it.credentialId }
         val statusService = wallet.credentialStatuses()
         val statuses = statusService.selectedStatuses(ids)
         val statusGuard = statusService.reviewGuard(ids, statuses.associate { it.reference.credentialId to it.presentation.advisoryRevision })
         statusGuard.check()
-        val payment = preview.paymentConsent.prepare(authorization, selected.matches, request.selectedCredentialOptions,
-            request.selectedDisclosureOptions, key, policy, holderDid = did,
-            requiresUnsignedRequestWarning = preview.resolvedAuthorizationRequest !is ResolvedAuthorizationRequest.AuthenticatedRequestObject,
-            typeMetadataSnapshots = selected.typeMetadataSnapshots)
-        val guard = PresentationReviewGuard {
+        val snapshot = WalletCredentialStatusSnapshot(statuses.first().evaluatedAt, statuses)
+        val consent = RetainedPaymentConsent()
+        val payment = consent.prepare(authorization, selected.matches, credentials, disclosures, inputs.key, policy,
+            holderDid = inputs.did, requiresUnsignedRequestWarning = unsigned, typeMetadataSnapshots = selected.typeMetadataSnapshots)
+        val record = inputs.records.values.singleOrNull()
+        val contribution = claims.credentials.singleOrNull()
+        val covered = pickerCoversDisclosure != null && record != null && contribution != null &&
+            claims.idTokenSubject == null && authorization.transactionData.isNullOrEmpty() &&
+            statuses.singleOrNull()?.presentation?.issue == CredentialStatusIssue.NONE &&
+            pickerCoversDisclosure(authorization, record, contribution)
+        return RetainedPresentationReview(
+            claims, snapshot, payment, wallet, request, requiresAppReview = !covered,
+        ) {
             statusGuard.check()
-            val currentKey = wallet.resolveKeyMaterial(preview.keyId, setOf(KeyUsage.SIGN))
-            if (currentKey == null || currentKey.publicKeyThumbprint() != thumbprint || (request.did ?: wallet.defaultDid()) != did)
-                throw PresentationReviewChangedException()
-            val current = try {
-                currentSelection()
-            } catch (_: IllegalArgumentException) {
-                throw PresentationReviewChangedException()
-            } catch (failure: IllegalStateException) {
-                if (failure is CancellationException) throw failure
-                throw PresentationReviewChangedException()
-            }
-            if (current.credentialIdentities() != identities || current.typeMetadataSnapshots.mapValues { it.value.toString() } != metadata ||
-                preparePresentationReview(current.matches).credentials != claims.credentials) throw PresentationReviewChangedException()
-            preview.paymentConsent.confirm(payment?.revision, authorization, current.matches, request.selectedCredentialOptions,
-                request.selectedDisclosureOptions, currentKey, policy, holderDid = did, consume = false)
+            val current = checkedPresentationInputs(::load, checkDisclosure)
+            consent.confirm(payment?.revision, authorization, current.selected.matches, credentials, disclosures,
+                current.key, policy, holderDid = current.did, consume = false)
+            current
         }
-        RetainedPresentationReview(claims, WalletCredentialStatusSnapshot(statuses.first().evaluatedAt, statuses), payment, wallet, request.copy(paymentConsentRevision = payment?.revision), guard)
-            .also { preview.reviewToken = it.token }
     }
-
-    private fun CredentialSelection.credentialIdentities(): Map<String, List<Pair<String, String>>> =
-        matches.mapValues { (_, results) -> results.map { match ->
-            val raw = match.credential as RawDcqlCredential
-            val credential = raw.originalCredential as DigitalCredential
-            raw.id to ((credential as? SdJwtCredential)?.signedWithDisclosures ?: credential.signed ?: credential.credentialData.toString())
-        } }
 
     /** Recomputes effective claims under the existing preview lease without signing or consuming it. */
     suspend fun reviewPresentation(
@@ -856,12 +892,11 @@ object WalletPresentationHandler {
     ): PreparedPresentationReview = previewedAuthorizationRequests.prepare(wallet.presentationScope, request.previewHandle.value) { preview ->
         require(preview is PreviewedPresentation.Ready) { "Cannot review an invalid presentation" }
         require(request.keyId == null || request.keyId == preview.keyId) { "The signing key must match the reviewed key" }
-        val authorization = preview.resolvedAuthorizationRequest.authorizationRequest
-        val selected = selectReviewedCredentials(wallet, requireNotNull(authorization.dcqlQuery),
-            request.selectedCredentialOptions, request.selectedDisclosureOptions)
-        validateSelectedTransactionDataCredentials(authorization.transactionData.orEmpty(), selected.matches.keys)
-        wallet.reviewHolders(authorization, preview.keyId, request.did, selected.matches)
-        preparePresentationReview(selected.matches)
+        val authorization = preview.resolvedAuthorizationRequest.requestWithEffectiveMetadata
+        val inputs = presentationInputs(wallet, requireNotNull(authorization.dcqlQuery),
+            request.selectedCredentialOptions, request.selectedDisclosureOptions, preview.keyId, request.did)
+        validateSelectedTransactionDataCredentials(authorization.transactionData.orEmpty(), inputs.selected.matches.keys)
+        inputs.review(authorization)
     }
 
     /** Selection review for a wallet-bound Digital Credentials API request; does not consume it. */
@@ -873,11 +908,10 @@ object WalletPresentationHandler {
             "A selected credential was not offered by the retained Digital Credentials preview"
         }
         val authorization = preview.request.authorizationRequest
-        val selected = selectReviewedCredentials(wallet, requireNotNull(authorization.dcqlQuery),
-            request.selectedCredentialOptions, request.selectedDisclosureOptions)
-        validateSelectedTransactionDataCredentials(authorization.transactionData.orEmpty(), selected.matches.keys)
-        wallet.reviewHolders(authorization, null, request.did, selected.matches)
-        preparePresentationReview(selected.matches)
+        val inputs = presentationInputs(wallet, requireNotNull(authorization.dcqlQuery),
+            request.selectedCredentialOptions, request.selectedDisclosureOptions, null, request.did)
+        validateSelectedTransactionDataCredentials(authorization.transactionData.orEmpty(), inputs.selected.matches.keys)
+        inputs.review(authorization.copy(clientMetadata = preview.request.encryptionMetadata))
     }
 
     /** Prepares metadata-driven consent under the retained URL preview's exclusive lease. */
@@ -889,13 +923,14 @@ object WalletPresentationHandler {
         require(preview is PreviewedPresentation.Ready) { "Cannot prepare an invalid presentation" }
         require(request.keyId == null || request.keyId == preview.keyId) { "The signing key must match the reviewed key" }
         val authorization = preview.resolvedAuthorizationRequest.authorizationRequest
-        val key = wallet.resolveKeyMaterial(preview.keyId, setOf(KeyUsage.SIGN)) ?: throw ClientStateConflictException("Reviewed signing key is unavailable")
-        val selected = selectReviewedCredentials(wallet, requireNotNull(authorization.dcqlQuery),
-            request.selectedCredentialOptions, request.selectedDisclosureOptions)
+        val inputs = presentationInputs(wallet, requireNotNull(authorization.dcqlQuery),
+            request.selectedCredentialOptions, request.selectedDisclosureOptions, preview.keyId, request.did)
+        val selected = inputs.selected
+
         validateSelectedTransactionDataCredentials(authorization.transactionData.orEmpty(), selected.matches.keys)
         preview.paymentConsent.prepare(authorization, selected.matches, request.selectedCredentialOptions,
-            request.selectedDisclosureOptions, key, policy,
-            holderDid = request.did ?: wallet.defaultDid(),
+            request.selectedDisclosureOptions, inputs.key, policy,
+            holderDid = inputs.did,
             requiresUnsignedRequestWarning = preview.resolvedAuthorizationRequest !is ResolvedAuthorizationRequest.AuthenticatedRequestObject,
             typeMetadataSnapshots = selected.typeMetadataSnapshots)
     }
@@ -910,13 +945,14 @@ object WalletPresentationHandler {
             "A selected credential was not offered by the retained Digital Credentials preview"
         }
         val authorization = preview.request.authorizationRequest
-        val key = wallet.resolveKeyMaterial(null, setOf(KeyUsage.SIGN)) ?: throw WalletSigningKeyUnavailableException("Signing key is unavailable")
-        val selected = selectReviewedCredentials(wallet, requireNotNull(authorization.dcqlQuery),
-            request.selectedCredentialOptions, request.selectedDisclosureOptions)
+        val inputs = presentationInputs(wallet, requireNotNull(authorization.dcqlQuery),
+            request.selectedCredentialOptions, request.selectedDisclosureOptions, null, request.did)
+        val selected = inputs.selected
+
         validateSelectedTransactionDataCredentials(authorization.transactionData.orEmpty(), selected.matches.keys)
         preview.paymentConsent.prepare(authorization, selected.matches, request.selectedCredentialOptions,
-            request.selectedDisclosureOptions, key, policy,
-            holderDid = request.did ?: wallet.defaultDid(),
+            request.selectedDisclosureOptions, inputs.key, policy,
+            holderDid = inputs.did,
             requiresUnsignedRequestWarning = preview.request.protocol == DcApiRequestProtocol.OPENID4VP_V1_UNSIGNED,
             typeMetadataSnapshots = selected.typeMetadataSnapshots)
     }
@@ -926,22 +962,28 @@ object WalletPresentationHandler {
         previewedDcApiRequests.discard(wallet.presentationScope, requestId)
     }
 
-    private suspend fun selectReviewedCredentials(
+    private suspend fun presentationInputs(
         wallet: Wallet,
         query: DcqlQuery,
         credentials: List<PresentationCredentialSelection>,
         disclosures: List<PresentationDisclosureSelection>?,
-    ): CredentialSelection {
+        keyId: String?,
+        did: String?,
+    ): PresentationInputs {
         credentials.requireValidPresentationCredentialSelection()
         val requirements = query.requiredCredentialRequirements()
         require(requirements.satisfiedBy(credentials.mapTo(mutableSetOf()) { it.queryId })) {
             "Selected credentials do not satisfy the presentation requirements"
         }
         val ids = credentials.mapTo(linkedSetOf()) { it.credentialId }
-        val selection = selectFromSnapshot(wallet, query, wallet.presentationCredentials(ids), useWalletCredentialIds = true)
+        val records = wallet.presentationCredentials(ids)
+        val byId = records.associateBy { it.id }
+        require(byId.size == records.size) { "A selected credential ID is ambiguous across stores" }
+        val selection = selectFromSnapshot(wallet, query, records, useWalletCredentialIds = true)
         val selected = selection.matches.selectCredentialOptions(credentials, disclosures)
         require(requirements.satisfiedBy(selected.keys)) { "Selected credentials no longer match the presentation requirements" }
-        return selection.copy(matches = selected)
+        val key = requireNotNull(wallet.resolveKeyMaterial(keyId, setOf(KeyUsage.SIGN))) { "Presentation signing key is unavailable" }
+        return PresentationInputs(key, did ?: wallet.defaultDid(), selection.copy(matches = selected), byId)
     }
 
     suspend fun submitPresentation(
@@ -989,7 +1031,7 @@ object WalletPresentationHandler {
 
     /** Submits precisely the wallet-issued review with freshness checks before signing and delivery. */
     suspend fun submitReviewedPresentation(
-        wallet: Wallet, review: RetainedPresentationReview,
+        wallet: Wallet, review: RetainedPresentationReview<SubmitPresentationRequest>,
         transactionDataTypeRegistry: TransactionDataTypeRegistry, scaAuthorizer: WalletScaPresentationAuthorizer?,
         onEvent: suspend (WalletSessionEvent) -> Unit = {},
     ): WalletPresentResult {
@@ -1002,7 +1044,7 @@ object WalletPresentationHandler {
     private suspend fun submitResolvedPresentation(
         wallet: Wallet, request: SubmitPresentationRequest, onEvent: suspend (WalletSessionEvent) -> Unit,
         transactionDataTypeRegistry: TransactionDataTypeRegistry, scaAuthorizer: WalletScaPresentationAuthorizer?,
-        paymentConsentPolicy: PaymentConsentPolicy?, review: RetainedPresentationReview?,
+        paymentConsentPolicy: PaymentConsentPolicy?, review: RetainedPresentationReview<SubmitPresentationRequest>?,
     ): WalletPresentResult {
         request.selectedCredentialOptions.requireValidPresentationCredentialSelection()
         val statusReviewed = currentCoroutineContext()[PresentationReviewGuard] != null
@@ -1014,14 +1056,11 @@ object WalletPresentationHandler {
                 require(cached is PreviewedPresentation.Ready) { "Cannot submit an invalid presentation request; reject it or dismiss it locally" }
             }, block = block)
         return execute { preview ->
-            review?.guard?.check()
             val ready = preview as? PreviewedPresentation.Ready
                 ?: error("Unexpected presentation preview state")
             require(request.keyId == null || request.keyId == ready.keyId) { "The signing key must match the reviewed key" }
             val resolvedAuthorizationRequest = ready.resolvedAuthorizationRequest
-            // Sign with exactly the key the request was validated against during preview.
-            val keyMaterial = wallet.resolveKeyMaterial(ready.keyId, setOf(KeyUsage.SIGN))
-                ?: throw ClientStateConflictException("Key '${ready.keyId}' selected while previewing is no longer available")
+
             val selectedQueryIds = request.selectedCredentialOptions.mapTo(mutableSetOf()) { it.queryId }
             validateSelectedTransactionDataCredentials(
                 resolvedAuthorizationRequest.authorizationRequest.transactionData.orEmpty(),
@@ -1030,8 +1069,13 @@ object WalletPresentationHandler {
 
             onEvent(WalletSessionEvent.presentation_request_parsed)
 
-            val selected = selectReviewedCredentials(wallet, requireNotNull(resolvedAuthorizationRequest.authorizationRequest.dcqlQuery),
-                request.selectedCredentialOptions, request.selectedDisclosureOptions)
+            // Check the values handed to the signer. A second store lookup could return a different record.
+            val inputs = review?.checkedInputs?.invoke() ?: presentationInputs(wallet,
+                checkNotNull(resolvedAuthorizationRequest.authorizationRequest.dcqlQuery) { "Ready presentation has no DCQL query" }, request.selectedCredentialOptions,
+                request.selectedDisclosureOptions, ready.keyId, request.did)
+            val selected = inputs.selected
+            val keyMaterial = inputs.key
+            val did = inputs.did
             paymentConsentPolicy?.let { policy ->
                 ready.paymentConsent.confirm(request.paymentConsentRevision, resolvedAuthorizationRequest.authorizationRequest,
                     selected.matches, request.selectedCredentialOptions, request.selectedDisclosureOptions, keyMaterial, policy,
@@ -1043,6 +1087,7 @@ object WalletPresentationHandler {
                 requestedDid = request.did,
                 presentationRequestUrl = preview.requestUrl,
                 resolvedAuthorizationRequest = resolvedAuthorizationRequest,
+                credentialsById = inputs.records,
                 selectCredentialsForQuery = {
                     onEvent(WalletSessionEvent.presentation_credentials_selected)
                     selected.matches
@@ -1070,7 +1115,6 @@ object WalletPresentationHandler {
                 "The error code for an invalid presentation request is determined by the wallet"
             }
         }
-        val authorizationRequest = preview.resolvedAuthorizationRequest.authorizationRequest
         val detectedError = (preview as? PreviewedPresentation.Invalid)?.error
         val errorCode = detectedError?.code?.code ?: request.errorCode
             ?: WalletPresentFunctionality2.OID4VPErrorCode.ACCESS_DENIED.code
@@ -1078,7 +1122,7 @@ object WalletPresentationHandler {
         onEvent(WalletSessionEvent.presentation_request_parsed)
 
         val result = WalletPresentFunctionality2.walletRejectHandling(
-            authorizationRequest = authorizationRequest,
+            authorizationRequest = preview.resolvedAuthorizationRequest.requestWithEffectiveMetadata,
             error = errorCode,
             errorDescription = request.errorDescription.takeIf { detectedError == null },
         )
@@ -1110,7 +1154,7 @@ object WalletPresentationHandler {
         val errorCode = request.errorCode
             ?: WalletPresentFunctionality2.OID4VPErrorCode.ACCESS_DENIED.code
         val result = WalletPresentFunctionality2.walletRejectHandling(
-            authorizationRequest = resolvedAuthorizationRequest.authorizationRequest,
+            authorizationRequest = resolvedAuthorizationRequest.requestWithEffectiveMetadata,
             error = errorCode,
             errorDescription = request.errorDescription,
         )
@@ -1129,104 +1173,65 @@ object WalletPresentationHandler {
         resolvedAuthorizationRequest: ResolvedAuthorizationRequest? = null,
         clientIdTrustConfiguration: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
         beforeCredentialsUsed: suspend (Int) -> Unit = {},
+        credentialsById: Map<String, StoredCredential> = emptyMap(),
         expectedRequestObjectAudience: String = AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE,
         unsignedRequestObjectPolicy: AuthorizationRequestResolver.UnsignedRequestObjectPolicy =
             AuthorizationRequestResolver.UnsignedRequestObjectPolicy.ALLOW_UNSIGNED,
         scaAuthorizer: WalletScaPresentationAuthorizer? = null,
-    ): Result<WalletPresentResult> = WalletPresentFunctionality2.walletPresentHandlingWithKey(
-        holderKey = keyMaterial.legacyKey,
-        holderCrypto2Key = keyMaterial.crypto2Key,
-        resolveHolders = { request, matches ->
-            presentationKeys(keyMaterial, requestedDid, request, matches, scaAuthorizer, isolated)
-        },
-        presentationRequestUrl = presentationRequestUrl,
-        selectCredentialsForQuery = selectCredentialsForQuery,
-        holderPoliciesToRun = holderPoliciesToRun,
-        runPolicies = runPolicies,
-        transactionDataTypeRegistry = transactionDataTypeRegistry,
-        legacyFallbackCallback = null,
-        resolvedAuthorizationRequest = resolvedAuthorizationRequest,
-        clientIdTrustConfiguration = clientIdTrustConfiguration,
-        beforeCredentialsUsed = beforeCredentialsUsed,
-        expectedRequestObjectAudience = expectedRequestObjectAudience,
-        unsignedRequestObjectPolicy = unsignedRequestObjectPolicy,
-        scaAuthorizer = keyMaterial.crypto2Key?.let { scaAuthorizer?.forKey(it) },
-    )
-
-    private class InvalidHolderSelection(cause: IllegalArgumentException) : IllegalArgumentException(cause.message, cause)
-
-    private suspend fun Wallet.reviewHolders(
-        request: AuthorizationRequest, keyId: String?, did: String?,
-        matches: Map<String, List<DcqlMatcher.DcqlMatchResult>>,
-    ) {
-        if (holderDidPolicy !is HolderDidPolicy.OptIn) return
-        if (request.responseType != OpenID4VPResponseType.VP_TOKEN_ID_TOKEN && matches.values.none { group ->
-                group.any { needsHolderDid(it.credential.format) }
-            }) return
-        val key = resolveKeyMaterial(keyId, setOf(KeyUsage.SIGN))
-            ?: throw ClientStateConflictException("Reviewed signing key is unavailable")
-        presentationKeys(key, did, request, matches)
+    ): Result<WalletPresentResult> = memoizedSelection(selectCredentialsForQuery).let { selectOnce ->
+        keyMaterial.crypto2Key?.let { crypto2Key ->
+            WalletPresentFunctionality2.walletPresentHandling(
+                holderKey = crypto2Key,
+                holderDid = holderDid,
+                presentationRequestUrl = presentationRequestUrl,
+                selectCredentialsForQuery = selectOnce,
+                holderPoliciesToRun = holderPoliciesToRun,
+                runPolicies = runPolicies,
+                transactionDataTypeRegistry = transactionDataTypeRegistry,
+                resolvedAuthorizationRequest = resolvedAuthorizationRequest,
+                clientIdTrustConfiguration = clientIdTrustConfiguration,
+                beforeCredentialsUsed = beforeCredentialsUsed,
+                expectedRequestObjectAudience = expectedRequestObjectAudience,
+                unsignedRequestObjectPolicy = unsignedRequestObjectPolicy,
+                scaAuthorizer = scaAuthorizer?.let { authorizer ->
+                    authorizer.forKey(crypto2Key)
+                },
+                credentialHolderKeyResolver = wallet.credentialHolderKeyResolver(credentialsById, scaAuthorizer),
+            )
+        } ?: WalletPresentFunctionality2.walletPresentHandling(
+            holderKey = requireNotNull(keyMaterial.legacyKey) {
+                "Key '${keyMaterial.keyId}' has no usable signing representation"
+            },
+            holderDid = holderDid,
+            presentationRequestUrl = presentationRequestUrl,
+            selectCredentialsForQuery = selectOnce,
+            holderPoliciesToRun = holderPoliciesToRun,
+            runPolicies = runPolicies,
+            transactionDataTypeRegistry = transactionDataTypeRegistry,
+            resolvedAuthorizationRequest = resolvedAuthorizationRequest,
+            holderCrypto2Key = null,
+            clientIdTrustConfiguration = clientIdTrustConfiguration,
+            beforeCredentialsUsed = beforeCredentialsUsed,
+            expectedRequestObjectAudience = expectedRequestObjectAudience,
+            unsignedRequestObjectPolicy = unsignedRequestObjectPolicy,
+            credentialHolderKeyResolver = wallet.credentialHolderKeyResolver(credentialsById),
+            scaAuthorizer = null,
+        )
     }
 
-    private fun needsHolderDid(format: String): Boolean =
-        WalletPresentationFormatRegistry.resolve(format) == WalletPresentationFormatRegistry.SupportedFormat.JWT_VC_JSON
-
-    private suspend fun Wallet.presentationKeys(
-        defaultKey: WalletKeyStoreEntry,
-        requestedDid: String?,
-        request: AuthorizationRequest,
-        matches: Map<String, List<DcqlMatcher.DcqlMatchResult>>,
+    private fun Wallet.credentialHolderKeyResolver(
+        credentialsById: Map<String, StoredCredential> = emptyMap(),
         scaAuthorizer: WalletScaPresentationAuthorizer? = null,
-        isolated: Map<String, StoredCredential> = emptyMap(),
-    ): PresentationKeys {
-        val policy = holderDidPolicy
-        val resolver = CredentialPresentationKeyResolver { id, credential ->
-            val stored = isolated[id] ?: findCredential(id)
-            val bound = stored?.holderKeyBinding != null
-            val needsDid = policy is HolderDidPolicy.OptIn && needsHolderDid(credential.format)
-            val material = when {
-                bound || WalletPresentationFormatRegistry.resolve(credential.format) == WalletPresentationFormatRegistry.SupportedFormat.MSO_MDOC ->
-                    (stored?.let { resolveHolderKey(it, setOf(KeyUsage.SIGN)) }
-                        ?: resolveHolderKey(id, setOf(KeyUsage.SIGN))).keyMaterial
-                needsDid -> defaultKey
-                else -> return@CredentialPresentationKeyResolver null
-            }
-            val did = if (needsDid) {
-                val subject = credential.subject?.takeIf { it.startsWith("did:") }
-                val selected = requireNotNull(requestedDid ?: policy.presentationDid(didStore, subject.takeIf { bound })) {
-                    "This presentation requires a holder DID. Select one bound to the signing key."
-                }
-                val base = selected.substringBefore('#')
-                require((subject == null || subject == base) && matchingDidMethod(selected, material) != null) {
-                    "Select a holder DID matching the credential and its signing key"
-                }
-                base
-            } else credential.subject
-            val key = material.requireCrypto2SigningKey()
-            CredentialPresentationKey(key, did, scaAuthorizer?.forKey(key))
-        }
-        if (policy !is HolderDidPolicy.OptIn) return PresentationKeys(requestedDid ?: defaultDid(), resolver)
-
-        // Check every required DID before the first signature. Use those same keys for submission.
-        try {
-            val did = if (request.responseType == OpenID4VPResponseType.VP_TOKEN_ID_TOKEN) {
-                SelfIssuedIdTokenBuilder.subjectDid(request, requestedDid ?: defaultDid(), preferThumbprint = true)?.let {
-                    require(matchingDidMethod(it, defaultKey) != null) { "Select a holder DID matching the ID token signing key" }
-                    it.substringBefore('#')
-                }
-            } else null
-            val keys = mutableMapOf<String, CredentialPresentationKey>()
-            for (match in matches.values.flatten()) {
-                val raw = match.credential as RawDcqlCredential
-                if (needsHolderDid(raw.format) && raw.id !in keys) {
-                    keys[raw.id] = checkNotNull(resolver.resolve(raw.id, raw.originalCredential as DigitalCredential))
-                }
-            }
-            return PresentationKeys(did, CredentialPresentationKeyResolver { id, credential ->
-                keys[id] ?: resolver.resolve(id, credential)
-            })
-        } catch (e: IllegalArgumentException) {
-            throw InvalidHolderSelection(e)
+    ): CredentialPresentationKeyResolver = CredentialPresentationKeyResolver { credentialId, credential ->
+        val stored = credentialsById[credentialId] ?: findCredential(credentialId)
+        if (stored?.holderKeyBinding == null && WalletPresentationFormatRegistry.resolve(credential.format) !=
+            WalletPresentationFormatRegistry.SupportedFormat.MSO_MDOC) null else {
+            val key = (stored?.let { resolveHolderKey(it, setOf(KeyUsage.SIGN)) }
+                ?: resolveHolderKey(credentialId, setOf(KeyUsage.SIGN))).keyMaterial.requireCrypto2SigningKey()
+            CredentialPresentationKey(key, credential.subject,
+                scaAuthorizer?.let { authorizer ->
+                    authorizer.forKey(key)
+                })
         }
     }
 
@@ -1254,21 +1259,42 @@ object WalletPresentationHandler {
         transactionDataTypeRegistry: TransactionDataTypeRegistry,
         scaAuthorizer: WalletScaPresentationAuthorizer?,
         paymentConsentPolicy: PaymentConsentPolicy? = null,
+    ): DcApiCredentialResponse = submitResolvedDcApiPresentation(
+        wallet, request, onEvent, transactionDataTypeRegistry, scaAuthorizer, paymentConsentPolicy, null,
+    )
+
+    /** Checks the wallet-issued review under the request lease and returns the response for platform handoff. */
+    suspend fun submitReviewedDcApiPresentation(
+        wallet: Wallet,
+        review: RetainedPresentationReview<SubmitDcApiPresentationRequest>,
+        transactionDataTypeRegistry: TransactionDataTypeRegistry,
+        scaAuthorizer: WalletScaPresentationAuthorizer?,
+        onEvent: suspend (WalletSessionEvent) -> Unit = {},
+    ): DcApiCredentialResponse {
+        require(review.owner === wallet) { "Review belongs to another wallet instance" }
+        return withContext(review.guard) {
+            submitResolvedDcApiPresentation(wallet, review.request, onEvent, transactionDataTypeRegistry, scaAuthorizer, null, review)
+        }
+    }
+
+    private suspend fun submitResolvedDcApiPresentation(
+        wallet: Wallet,
+        request: SubmitDcApiPresentationRequest,
+        onEvent: suspend (WalletSessionEvent) -> Unit,
+        transactionDataTypeRegistry: TransactionDataTypeRegistry,
+        scaAuthorizer: WalletScaPresentationAuthorizer?,
+        paymentConsentPolicy: PaymentConsentPolicy?,
+        review: RetainedPresentationReview<SubmitDcApiPresentationRequest>?,
     ): DcApiCredentialResponse {
         request.selectedCredentialOptions.requireValidPresentationCredentialSelection()
         return previewedDcApiRequests.usePreparedRetainingOnFailure(wallet.presentationScope, request.requestId) { previewedRequest ->
+            if (review != null && previewedRequest.reviewToken !== review.token) throw PresentationReviewChangedException()
             require(request.selectedCredentialOptions.all { it.credentialId in previewedRequest.allowedCredentialIds }) {
                 "A selected credential was not offered by the retained Digital Credentials preview"
             }
             val resolvedRequest = previewedRequest.request
             val authorizationRequest = resolvedRequest.authorizationRequest
-            // The Digital Credentials API is a crypto2-only surface: it ships no v1 key path, so a
-            // wallet whose key material has no crypto2 representation cannot present through it.
-            val keyMaterial = wallet.resolveKeyMaterial(null, setOf(KeyUsage.SIGN))
-                ?: throw WalletSigningKeyUnavailableException("No key available: wallet has no keyStores and no staticKey")
-            val holderKey = requireNotNull(keyMaterial.crypto2Key) {
-                "Key '${keyMaterial.keyId}' has no crypto2 signing representation"
-            }
+
             val selectedQueryIds = request.selectedCredentialOptions.mapTo(mutableSetOf()) { it.queryId }
             validateSelectedTransactionDataCredentials(
                 authorizationRequest.transactionData.orEmpty(),
@@ -1276,8 +1302,12 @@ object WalletPresentationHandler {
             )
             onEvent(WalletSessionEvent.presentation_request_parsed)
 
-            val selected = selectReviewedCredentials(wallet, requireNotNull(authorizationRequest.dcqlQuery),
-                request.selectedCredentialOptions, request.selectedDisclosureOptions)
+            val inputs = review?.checkedInputs?.invoke() ?: presentationInputs(wallet, requireNotNull(authorizationRequest.dcqlQuery),
+                request.selectedCredentialOptions, request.selectedDisclosureOptions, null, request.did)
+            val selected = inputs.selected
+            val keyMaterial = inputs.key
+            val holderKey = requireNotNull(keyMaterial.crypto2Key) { "Digital Credentials requires a crypto2 signing key" }
+            val did = inputs.did
             paymentConsentPolicy?.let { policy ->
                 previewedRequest.paymentConsent.confirm(request.paymentConsentRevision, authorizationRequest,
                     selected.matches, request.selectedCredentialOptions, request.selectedDisclosureOptions, keyMaterial, policy,
@@ -1298,7 +1328,7 @@ object WalletPresentationHandler {
                 scaAuthorizer = scaAuthorizer?.let { authorizer ->
                     authorizer.forKey(holderKey)
                 },
-                credentialHolderKeyResolver = holders.credentials,
+                credentialHolderKeyResolver = wallet.credentialHolderKeyResolver(inputs.records, scaAuthorizer),
             ).getOrElse { error ->
                 onEvent(WalletSessionEvent.presentation_failed)
                 throw error
@@ -1590,10 +1620,10 @@ object WalletPresentationHandler {
             )
         }
         val idToken = if (crypto2Key != null) {
-            WalletPresentFunctionality2.buildIdToken(authorizationRequest, crypto2Key, holders.did)
+            WalletPresentFunctionality2.buildIdToken(resolvedAuthorizationRequest.requestWithEffectiveMetadata, crypto2Key, did)
         } else {
             WalletPresentFunctionality2.buildIdToken(
-                authorizationRequest,
+                resolvedAuthorizationRequest.requestWithEffectiveMetadata,
                 requireNotNull(keyMaterial.legacyKey),
                 holders.did,
             )
@@ -1760,11 +1790,6 @@ object WalletPresentationHandler {
         previewedDcApiRequests.clearWallet(wallet.presentationScope)
     }
 
-    private suspend fun rememberPreviewedDcApiRequest(
-        wallet: Wallet,
-        request: ResolvedDcApiRequest,
-        allowedCredentialIds: Set<String>,
-    ): String = previewedDcApiRequests.create(wallet.presentationScope, PreviewedDcApiRequest(request, allowedCredentialIds))
 }
 
 

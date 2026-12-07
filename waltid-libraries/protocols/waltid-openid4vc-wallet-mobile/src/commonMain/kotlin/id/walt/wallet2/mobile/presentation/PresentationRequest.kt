@@ -12,8 +12,10 @@ import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialRequestInfo
  * @property clientId Required OpenID4VP `client_id` value identifying the verifier.
  * @property requestAuthentication Authentication established for the Authorization Request or its Request Object.
  * @property responseEncryption Response-encryption state selected for this request.
- * @property verifierMetadata Typed verifier metadata supplied by the OpenID4VP client, when available.
- * @property responseUri Verifier response URI to which the wallet would submit the presentation or error, when provided.
+ * @property verifierMetadata Effective verifier metadata, including registration data when applicable.
+ * @property responseUri Destination for the wallet response. For direct post this is `response_uri`.
+ * For redirects it is the resolved `redirect_uri`, before response parameters are added.
+ * Show this address when asking the holder to reply.
  * @property state OpenID4VP state value supplied by the verifier, when provided.
  * @property nonce OpenID4VP nonce value supplied by the verifier, when provided. May be null if the missing nonce is the validation error.
  */
@@ -22,11 +24,12 @@ public data class PartialPresentationRequest(
     val requestAuthentication: PresentationRequestAuthentication,
     val responseEncryption: PresentationResponseEncryption,
     val verifierMetadata: VerifierMetadata? = null,
-    val responseUri: String? = null,
+    val responseUri: String,
     val state: String? = null,
     val nonce: String? = null,
 ) {
     init {
+        require(responseUri.isNotBlank()) { "A presentation response destination must not be blank." }
         require(clientId.isNotBlank()) {
             "A reportable presentation request client ID must not be blank."
         }
@@ -71,8 +74,10 @@ public class PresentationCredentialRequirement(options: List<List<String>>) {
  * @property requestAuthentication Authentication established for the Authorization Request or its Request Object.
  * @property nonce Required OpenID4VP nonce value supplied by the verifier.
  * @property responseEncryption Response-encryption state selected for this request.
- * @property verifierMetadata Typed verifier metadata supplied by the OpenID4VP client, when available.
- * @property responseUri Verifier response URI to which the wallet will submit the presentation, when provided.
+ * @property verifierMetadata Effective verifier metadata, including registration data when applicable.
+ * @property responseUri Destination for the wallet response. For direct post this is `response_uri`.
+ * For redirects it is the resolved `redirect_uri`, before response parameters are added.
+ * Show this address when asking the holder to reply.
  * @property state OpenID4VP state value supplied by the verifier, when provided.
  * @property responseMode Serialized OpenID4VP response mode requested by the verifier.
  * @property transactionData Decoded transaction data items requested by the verifier.
@@ -83,12 +88,13 @@ public data class PresentationRequest(
     val nonce: String,
     val responseEncryption: PresentationResponseEncryption,
     val verifierMetadata: VerifierMetadata? = null,
-    val responseUri: String? = null,
+    val responseUri: String,
     val state: String? = null,
     val responseMode: String? = null,
     val transactionData: List<PresentationTransactionData> = emptyList(),
 ) {
     init {
+        require(responseUri.isNotBlank()) { "A presentation response destination must not be blank." }
         require(clientId.isNotBlank()) { "A presentation request client ID must not be blank." }
         require(nonce.isNotBlank()) { "A presentation request nonce must not be blank." }
     }

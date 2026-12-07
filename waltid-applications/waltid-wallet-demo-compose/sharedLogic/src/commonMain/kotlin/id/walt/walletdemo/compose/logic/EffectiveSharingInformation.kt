@@ -17,6 +17,7 @@ data class SharingClaimNode(
     val contextOnly: Boolean = false,
     val alwaysShared: Boolean = false,
     val arrayUsesCards: Boolean = children.any { it.kind != Kind.Scalar },
+    val retentionNotice: String? = null,
 ) {
     val sourceArrayIndex: Int?
         get() = (ClaimPathExpression.parse(path.id).segments.lastOrNull() as? ClaimPathExpression.Segment.Index)?.value
@@ -152,6 +153,14 @@ fun WalletDemoPreparedClaimReview.toEffectiveSharingInformation(
                     else -> value.reviewDisplayValue(path, option.format)
                 }
                 val kind = value.reviewKind(decoded)
+                // The verifier's statement covers an entire namespace element, including its children.
+                val retention = if (option.format == "mso_mdoc" && source.segments.size == 2) {
+                    when (location.intentToRetain) {
+                        true -> "The verifier intends to keep this information."
+                        false -> "The verifier says it does not intend to keep this information."
+                        null -> "The verifier did not say whether it will keep this information."
+                    }
+                } else null
                 val children = when (kind) {
                     SharingClaimNode.Kind.Object -> (value as JsonObject).entries.map { (key, child) ->
                         node(child, received + JsonPrimitive(key), CredentialDisplayVocabulary.humanizedClaimLabel(key))
@@ -163,7 +172,7 @@ fun WalletDemoPreparedClaimReview.toEffectiveSharingInformation(
                     reason = if (kind != SharingClaimNode.Kind.Scalar && exact.isEmpty()) null else reason,
                     additional = additional, technical = CredentialDisplayVocabulary.groupKind(path, option.format) == ClaimGroupKind.Technical,
                     initiallyExpanded = requested.any { source.isAncestorOf(it) } || causes.isNotEmpty(),
-                    alwaysShared = location.alwaysCarried)
+                    alwaysShared = location.alwaysCarried, retentionNotice = retention)
             }
             val root = Json.parseToJsonElement(contribution.claimsJson).jsonObject
             val nodes = root.entries.mapNotNull { (key, value) ->
@@ -174,7 +183,7 @@ fun WalletDemoPreparedClaimReview.toEffectiveSharingInformation(
             SharingClaimContribution(contribution.queryId, nodes, contribution.wholeCredential,
                 separatesAlwaysShared = option.format in setOf("dc+sd-jwt", "vc+sd-jwt"))
         }
-        // Equal contributions may share a view only when both values and original identities agree.
+        // Combine equal values only if their source identities and retention statements also agree.
         // Different partial arrays remain separate; received index zero is never a deduplication key.
         val collidingChoices = choices.groupBy { choice ->
             val option = optionById.getValue(WalletDemoPresentationCredentialSelection(choice.selection.queryId, credentialId))
@@ -182,7 +191,7 @@ fun WalletDemoPreparedClaimReview.toEffectiveSharingInformation(
         }.values.any { it.size > 1 }
         val merged = if (collidingChoices || rendered.size < 2) rendered else rendered.zip(contributions).groupBy { (_, raw) ->
             Json.parseToJsonElement(raw.claimsJson) to raw.locations.associate {
-                concreteClaimPath(it.receivedPathJson) to (concreteClaimPath(it.sourcePathJson) to it.isBinary)
+                concreteClaimPath(it.receivedPathJson) to Triple(concreteClaimPath(it.sourcePathJson), it.isBinary, it.intentToRetain)
             }
         }.values.map { matching ->
             val views = matching.map { it.first }

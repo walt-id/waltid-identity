@@ -48,6 +48,7 @@ import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier.openid.transactiondata.resolveHashAlgorithm
 import id.waltid.openid4vp.wallet.WalletCrypto2KeyAdapter
 import id.waltid.openid4vp.wallet.WalletPresentationFormatRegistry
+import id.waltid.openid4vp.wallet.httpDestination
 import id.waltid.openid4vp.wallet.supportedPresentationAlgorithms
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -333,12 +334,7 @@ object MdocPresenter {
         log.debug { "Handling mso_mdoc credential" }
 
         val mdocsCredential = digitalCredential as MdocsCredential
-        val responseUri = when (authorizationRequest.responseMode) {
-            OpenID4VPResponseMode.DIRECT_POST, OpenID4VPResponseMode.DIRECT_POST_JWT ->
-                authorizationRequest.responseUri
-            OpenID4VPResponseMode.DC_API, OpenID4VPResponseMode.DC_API_JWT -> null
-            else -> authorizationRequest.redirectUri
-        }
+        val responseUri = authorizationRequest.httpDestination()
 
         val document: Document = mdocsCredential.document
         val issuerSigned: IssuerSigned = document.issuerSigned

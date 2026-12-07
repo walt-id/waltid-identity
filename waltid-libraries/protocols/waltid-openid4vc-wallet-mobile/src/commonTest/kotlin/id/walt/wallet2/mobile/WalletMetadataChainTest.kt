@@ -137,12 +137,9 @@ class WalletMetadataChainTest {
                 preview.requestId,
                 PresentationSelection(credentials = selections),
             )
-            val reviewed = review.credentials.single()
+            val reviewed = review.claims.credentials.single()
             assertEquals(selected.credential.id, reviewed.credentialId)
-            val response = reopened.submitDigitalCredentialPresentation(
-                preview.requestId,
-                PresentationSelection(credentials = selections),
-            )
+            val response = reopened.submitDigitalCredentialPresentation(review)
             val presentation = Json.parseToJsonElement(response.dataJson).jsonObject.getValue("vp_token")
                 .jsonObject.getValue("account").jsonArray.single().jsonPrimitive.content
             assertEquals(SDJwt.parse(presentation).fullPayload, Json.parseToJsonElement(reviewed.claimsJson))

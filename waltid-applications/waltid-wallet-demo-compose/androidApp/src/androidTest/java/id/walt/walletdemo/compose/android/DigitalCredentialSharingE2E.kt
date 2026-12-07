@@ -125,48 +125,30 @@ internal abstract class DigitalCredentialSharingE2E {
     protected suspend fun Fixture.shareWithoutWalletReview(
         request: DigitalCredentialRequestHandle,
         candidateText: String,
-    ): DigitalCredential {
-        val response = completeWithoutWalletReview(request, candidateText).getOrThrow()
-        return requireNotNull(response.credential as? DigitalCredential) {
-            "Caller did not receive a digital credential: ${response.credential}"
-        }
-    }
-
-    /** Also returns submission failures so native authorization can be checked without an app review. */
-    protected suspend fun Fixture.completeWithoutWalletReview(
-        request: DigitalCredentialRequestHandle,
-        candidateText: String,
-        expectedProviderFailure: String? = null,
-        onCredentialManagerPrompt: ((UiDevice) -> Unit)? = null,
-    ): Result<GetCredentialResponse> {
-        val deadline = System.currentTimeMillis() + CREDENTIAL_OPERATION_TIMEOUT
-        val picker = Picker(device, candidateText, onCredentialManagerPrompt)
-        var failureDismissed = false
-
-        while (!request.isComplete && System.currentTimeMillis() < deadline) {
-            assertFalse("Wallet review appeared while preview was disabled", walletReviewVisible())
-            if (expectedProviderFailure != null && !failureDismissed &&
-                device.hasObject(By.pkg(context.packageName).text("Unable to share"))
-            ) {
-                dismissProviderFailure(request, expectedProviderFailure)
-                failureDismissed = true
-            } else {
-                picker.advance()
+    ): Pair<DigitalCredential, List<String>> {
+        val pickerText = mutableListOf<String>()
+        fun recordPicker() {
+            pickerText += device.findObjects(By.pkg(CREDENTIAL_SELECTOR_PACKAGE)).mapNotNull { node ->
+                runCatching { node.text?.takeIf { !node.visibleBounds.isEmpty } }.getOrNull()
             }
+        }
+        val picker = Picker(device, candidateText) { recordPicker() }
+        val deadline = SystemClock.elapsedRealtime() + CREDENTIAL_OPERATION_TIMEOUT
+        while (!request.isComplete && SystemClock.elapsedRealtime() < deadline) {
+            assertFalse("Unexpected wallet review for the simple picker request", walletReviewVisible())
+            picker.advance()
             delay(CLEANUP_POLL_MILLIS)
         }
-
+        picker.assertPromptChecked()
         if (!request.isComplete) {
             fail(
                 "Credential Manager did not complete without a wallet review.\n" +
                     pickerDiagnostic(request, candidateText, picker.candidateSelected),
             )
         }
-        assertFalse("Wallet review appeared while preview was disabled", walletReviewVisible())
-        assertEquals("Provider failure must remain visible until dismissed", expectedProviderFailure != null, failureDismissed)
-
-        picker.assertPromptChecked()
-        return request.await()
+        assertFalse("Unexpected wallet review for the simple picker request", walletReviewVisible())
+        val credential = request.await().getOrThrow().credential
+        return requireNotNull(credential as? DigitalCredential) { "Caller did not receive a digital credential" } to pickerText
     }
 
     protected fun Fixture.dismissProviderFailure(request: DigitalCredentialRequestHandle, expectedMessage: String) {

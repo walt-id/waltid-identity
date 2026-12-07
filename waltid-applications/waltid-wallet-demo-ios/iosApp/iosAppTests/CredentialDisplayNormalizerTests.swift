@@ -1753,6 +1753,7 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
             requestAuthentication: .unauthenticated,
             nonce: "nonce-1",
             responseEncryption: .notRequired,
+            responseURI: URL(string: "https://verifier.example/response")!,
             transactionData: [
                 try PresentationTransactionData(
                     type: "org.waltid.transaction-data.payment-authorization",

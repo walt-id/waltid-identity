@@ -1,6 +1,7 @@
 package id.walt.wallet2.mobile
 
 import com.sun.net.httpserver.HttpServer
+import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
@@ -8,6 +9,7 @@ import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.crypto2.serialization.BinaryData
+import id.walt.sdjwt.SDJwt
 import id.walt.wallet2.mobile.presentation.PresentationCredentialSelection
 import id.walt.wallet2.mobile.presentation.PresentationPreviewResult
 import id.walt.wallet2.mobile.presentation.PresentationSelection
@@ -15,6 +17,7 @@ import id.walt.wallet2.persistence.keys.*
 import io.ktor.http.URLBuilder
 import java.net.InetSocketAddress
 import java.net.URLDecoder
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.*
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +53,7 @@ class NativeScaDirectPostTest {
             override suspend fun restoreManagedKey(stored: StoredKey.Managed): PlatformManagedKeyRestoration = error("Unused")
             override suspend fun deleteManagedKey(stored: StoredKey.Managed): Unit = error("Unused")
         }
-        val fixture = scaWalletFixture(key, provider)
+        val fixture = scaWalletFixture(key, provider, includeAddress = true)
         val received = AtomicReference<Map<String, String>>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/response") { exchange ->
@@ -81,16 +84,43 @@ class NativeScaDirectPostTest {
                 preview.previewHandle,
                 PresentationSelection(credentials = selections),
             )
-            assertNotNull(review.payment)
+            val address = review.claims.credentials.single { it.queryId == "address" }
+            val location = address.locations.single { it.sourcePathJson == """["address","city"]""" }
+            val fields = assertNotNull(review.payment).payment.fields
+            val payee = fields.single { it.path == listOf("payee", "name") }
+            // Mutation can fail or affect only a detached copy, as with statuses.
+            for (rows in listOf(payee.path, fields, location.sharedBy, address.locations, review.claims.credentials, review.statuses)) {
+                runCatching { (rows as MutableList<*>).clear() }
+            }
+
+            assertEquals(setOf("synthetic-address", "synthetic-sca"), review.statuses.map { it.reference.credentialId }.toSet())
+            val reviewedAddress = review.claims.credentials.single { it.queryId == "address" }
+            assertEquals(setOf("\"address\".\"city\"", "\"address\".\"country\""), reviewedAddress.locations.single {
+                it.sourcePathJson == """["address","city"]"""
+            }.sharedBy.toSet())
+            assertEquals(mapOf(
+                listOf("transaction_id") to "synthetic", listOf("amount") to "12.5", listOf("currency") to "EUR",
+                listOf("payee", "name") to "Synthetic shop", listOf("payee", "id") to "synthetic",
+            ), assertNotNull(review.payment).payment.fields.associate { it.path to it.value })
+
             fixture.wallet.submitPresentation(review)
-            val vp = Json.parseToJsonElement(assertNotNull(received.get())["vp_token"]!!)
-                .jsonObject.getValue("payment").jsonArray.single().jsonPrimitive.content
+            val posted = Json.parseToJsonElement(assertNotNull(received.get()).getValue("vp_token")).jsonObject
+            fun token(query: String) = posted.getValue(query).jsonArray.single().jsonPrimitive.content
+            val vp = token("payment")
             val proof = CompactJws.verify(vp.substringAfterLast('~'), key, JwsAlgorithm.ES256)
             val claims = Json.parseToJsonElement(proof.payload.decodeToString()).jsonObject
             assertEquals("redirect_uri:$endpoint", claims["aud"]?.jsonPrimitive?.content)
             assertEquals("direct_post", claims["response_mode"]?.jsonPrimitive?.content)
             assertEquals(2, claims["amr"]?.jsonArray?.size)
             assertFalse(claims["jti"]?.jsonPrimitive?.content.isNullOrBlank())
+            val transaction = fixture.request.getValue("transaction_data").jsonArray.single().jsonPrimitive.content
+            val hash = MessageDigest.getInstance("SHA-256").digest(transaction.encodeToByteArray()).encodeToBase64Url()
+            assertEquals(buildJsonArray { add(hash) }, claims["transaction_data_hashes"])
+            assertEquals(setOf("address", "payment"), posted.keys)
+            assertEquals(posted.keys, review.claims.credentials.map { it.queryId }.toSet())
+            review.claims.credentials.forEach {
+                assertEquals(SDJwt.parse(token(it.queryId)).fullPayload, Json.parseToJsonElement(it.claimsJson))
+            }
         } finally { server.stop(0) }
     } }
 }

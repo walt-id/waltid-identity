@@ -45,19 +45,15 @@ internal data class ScaWalletFixture(val wallet: Wallet, val request: JsonObject
         val selections = preview.credentialOptions.map {
             PresentationCredentialSelection(it.queryId, it.credential.id)
         }
-        val consent = requireNotNull(wallet.prepareDigitalCredentialPaymentConsent(
-            preview.requestId,
-            PresentationSelection(credentials = selections),
-        ))
-        return wallet.submitDigitalCredentialPresentation(
-            preview.requestId,
-            PresentationSelection(credentials = selections),
-            paymentConsentRevision = consent.revision,
-        )
+        val review = wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(selections))
+        requireNotNull(review.payment)
+        return wallet.submitDigitalCredentialPresentation(review)
     }
 }
 
-internal suspend fun scaWalletFixture(key: Key, provider: PlatformManagedKeyProvider): ScaWalletFixture {
+internal suspend fun scaWalletFixture(
+    key: Key, provider: PlatformManagedKeyProvider, includeAddress: Boolean = false,
+): ScaWalletFixture {
     val issuer = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
         GenerateSoftwareKeyRequest(KeyId("synthetic-issuer"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)),
     )
@@ -112,7 +108,9 @@ internal suspend fun scaWalletFixture(key: Key, provider: PlatformManagedKeyProv
         put("masked_iban", "DE**1234")
     }, SDMap(mapOf("masked_iban" to SDField(sd = true))))
     val signer = Crypto2AsyncJWTCryptoProvider(mapOf("issuer" to Crypto2SdJwtKey(issuer, JwsAlgorithm.ES256)))
-    val credential = SDJwt.createFromSignedJwt(signer.sign(payload.undisclosedPayload, "issuer", "dc+sd-jwt", emptyMap()), payload)
+    suspend fun issue(payload: SDPayload) = CredentialParser.detectAndParse(
+        SDJwt.createFromSignedJwt(signer.sign(payload.undisclosedPayload, "issuer", "dc+sd-jwt", emptyMap()), payload).toString(),
+    ).second
     val transaction = """{"type":"urn:eudi:sca:payment:1","credential_ids":["payment"],"transaction_data_hashes_alg":["sha-256"],"payload":{"transaction_id":"synthetic","amount":12.5,"currency":"EUR","payee":{"name":"Synthetic shop","id":"synthetic"}}}"""
         .encodeToByteArray().encodeToBase64Url()
     val request = buildJsonObject {
@@ -124,6 +122,13 @@ internal suspend fun scaWalletFixture(key: Key, provider: PlatformManagedKeyProv
                 put("meta", buildJsonObject { put("vct_values", buildJsonArray { add(parentVct) }) })
                 put("claims", buildJsonArray { add(buildJsonObject { put("path", buildJsonArray { add("masked_iban") }) }) })
             })
+            if (includeAddress) add(buildJsonObject {
+                put("id", "address"); put("format", "dc+sd-jwt")
+                putJsonObject("meta") { putJsonArray("vct_values") { add("urn:test:address") } }
+                putJsonArray("claims") {
+                    for (part in listOf("city", "country")) addJsonObject { putJsonArray("path") { add("address"); add(part) } }
+                }
+            })
         }) })
     }
     val backingStore = InMemoryKeyStore().also { it.addCrypto2Key(key) }
@@ -134,8 +139,17 @@ internal suspend fun scaWalletFixture(key: Key, provider: PlatformManagedKeyProv
             }
     }
     val credentials = InMemoryCredentialStore().also {
-        it.addCredential(StoredCredential("synthetic-sca", CredentialParser.detectAndParse(credential.toString()).second,
+        it.addCredential(StoredCredential("synthetic-sca", issue(payload),
             metadata = buildJsonObject { put("sdJwtVcTypeMetadata", metadataSnapshot) }))
+        if (includeAddress) {
+            // Both selected leaves travel in one disclosure.
+            val address = SDPayload.createSDPayload(buildJsonObject {
+                put("iss", "https://issuer.example"); put("vct", "urn:test:address")
+                put("cnf", payload.undisclosedPayload.getValue("cnf"))
+                putJsonObject("address") { put("city", "Vienna"); put("country", "AT") }
+            }, SDMap(mapOf("address" to SDField(sd = true))))
+            it.addCredential(StoredCredential("synthetic-address", issue(address)))
+        }
     }
     val wallet = Wallet(
         walletId = "synthetic-sca-wallet", keyStore = keys, didStore = InMemoryDidStore(), credentialStore = credentials,

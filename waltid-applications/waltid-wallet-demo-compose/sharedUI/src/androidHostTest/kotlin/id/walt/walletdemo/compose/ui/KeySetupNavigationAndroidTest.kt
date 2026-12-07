@@ -339,7 +339,10 @@ class KeySetupNavigationAndroidTest {
         onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).assertIsOff().performClick().assertIsOn()
         restoration.emulateSaveAndRestore()
         onNodeWithTag(WalletUiTestTags.SettingsShowDcApiPreview).assertIsOn()
+        onNodeWithText("only simple requests can finish in the picker", substring = true).assertIsDisplayed()
+        onNodeWithText("skips wallet review and status warnings", substring = true).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.SettingsBack).performClick()
+        onNodeWithText("Review in the wallet when needed").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Signing key").performScrollToContent(this).performClick()
         runOnUiThread { state.value = state.value.copy(identityError = "Backup provider unavailable") }
         onNodeWithText("Backup provider unavailable").performScrollToContent(this).assertIsDisplayed()

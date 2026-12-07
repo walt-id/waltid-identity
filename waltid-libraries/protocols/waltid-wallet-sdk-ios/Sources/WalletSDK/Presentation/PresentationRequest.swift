@@ -16,8 +16,9 @@ public struct PartialPresentationRequest: Equatable, Sendable {
     /// Authentication established for the authorization request or its Request Object.
     public let requestAuthentication: PresentationRequestAuthentication
 
-    /// Response URI used for direct-post responses when available.
-    public let responseURI: URL?
+    /// Destination of an error response, including a redirect or form submission.
+    /// Show this address before asking whether to notify the verifier.
+    public let responseURI: URL
 
     /// OpenID state value when available.
     public let state: String?
@@ -25,7 +26,7 @@ public struct PartialPresentationRequest: Equatable, Sendable {
     /// OpenID nonce value when available.
     public let nonce: String?
 
-    /// Response-encryption state selected for the request when available.
+    /// Message protection selected for the error response.
     public let responseEncryption: PresentationResponseEncryption
 
     /// Creates partial presentation request context.
@@ -33,17 +34,17 @@ public struct PartialPresentationRequest: Equatable, Sendable {
     /// - Parameters:
     ///   - clientID: Validated OpenID4VP client identifier from the request.
     ///   - requestAuthentication: Authentication facts established while resolving the request.
+    ///   - responseEncryption: Message protection for the error response.
+    ///   - responseURI: Destination of the error response.
     ///   - verifierMetadata: Typed metadata supplied by the verifier when available.
-    ///   - responseURI: Response URI to which the wallet would submit the presentation or error, when provided.
     ///   - state: OpenID state value from the request, when provided.
     ///   - nonce: OpenID nonce value from the request, when provided. May be nil if the missing nonce is the validation error.
-    ///   - responseEncryption: Response-encryption state selected for the request.
     public init(
         clientID: String,
         requestAuthentication: PresentationRequestAuthentication,
         responseEncryption: PresentationResponseEncryption,
+        responseURI: URL,
         verifierMetadata: VerifierMetadata? = nil,
-        responseURI: URL? = nil,
         state: String? = nil,
         nonce: String? = nil
     ) throws {
@@ -64,12 +65,12 @@ public struct PartialPresentationRequest: Equatable, Sendable {
     }
 }
 
-/// Response encryption selected for an OpenID4VP presentation request.
+/// Message protection for a presentation or refusal, independent of transport security and verifier trust.
 public enum PresentationResponseEncryption: Equatable, Sendable {
-    /// The reviewed request does not require an encrypted authorization response.
+    /// The wallet sends the response without message-level encryption.
     case notRequired
 
-    /// The reviewed request requires an encrypted authorization response.
+    /// The wallet must encrypt the response, including an error, to the selected verifier key.
     case required(ResponseEncryptionDetails)
 }
 
@@ -151,8 +152,9 @@ public struct PresentationRequest: Equatable, Sendable {
     /// Authentication established for the authorization request or its Request Object.
     public let requestAuthentication: PresentationRequestAuthentication
 
-    /// Response URI used for direct-post responses when available.
-    public let responseURI: URL?
+    /// Destination for approval or refusal, including a redirect or form submission.
+    /// Show this address before asking the holder to respond.
+    public let responseURI: URL
 
     /// OpenID state value.
     public let state: String?
@@ -176,8 +178,8 @@ public struct PresentationRequest: Equatable, Sendable {
     ///   - requestAuthentication: Authentication facts established while resolving the request.
     ///   - nonce: OpenID nonce value from the request.
     ///   - responseEncryption: Response-encryption state selected for the request.
+    ///   - responseURI: Destination for approval or refusal.
     ///   - verifierMetadata: Typed metadata supplied by the verifier.
-    ///   - responseURI: Direct-post response URI when available.
     ///   - state: OpenID state value from the request.
     ///   - responseMode: Serialized OpenID4VP response mode requested by the verifier.
     ///   - transactionData: Decoded transaction data attached to the request.
@@ -186,8 +188,8 @@ public struct PresentationRequest: Equatable, Sendable {
         requestAuthentication: PresentationRequestAuthentication,
         nonce: String,
         responseEncryption: PresentationResponseEncryption,
+        responseURI: URL,
         verifierMetadata: VerifierMetadata? = nil,
-        responseURI: URL? = nil,
         state: String? = nil,
         responseMode: String? = nil,
         transactionData: [PresentationTransactionData] = []

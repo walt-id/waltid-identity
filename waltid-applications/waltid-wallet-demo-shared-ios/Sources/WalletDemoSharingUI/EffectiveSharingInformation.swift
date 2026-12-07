@@ -29,6 +29,7 @@ struct EffectiveClaimNode: Equatable, Identifiable {
     var technical: Bool
     var initiallyExpanded: Bool
     var choice: EffectiveClaimChoice? = nil
+    var retentionNotice: Bool?
     var id: ClaimItemPath { displayPath.itemPath }
     var displayPath: DisplayClaimPath { effectiveDisplayPath(path) }
     var usesCards: Bool { children.contains { $0.kind != .scalar } }
@@ -59,10 +60,12 @@ struct EffectiveClaimContribution: Equatable, Identifiable {
 /// Layout is applied only to SDK-effective values. Off choices are explicitly holder-known candidates.
 public struct EffectivePresentationReview: Equatable {
     let contributions: [EffectiveClaimContribution]
+    let idTokenSubject: SelfIssuedIDTokenSubject?
 
     public init(prepared: ReviewedPresentationClaims, model: SharingReviewModel,
                 selection: SharingSelection,
                 preferredLocales: [String] = Locale.preferredLanguages) throws {
+        idTokenSubject = prepared.idTokenSubject
         guard prepared.credentials.count == selection.credentials.count,
               Set(prepared.credentials.map { PresentationCredentialSelection(queryID: $0.queryID, credentialID: $0.credentialID) }) == selection.credentials else {
             throw invalidReview("Effective review does not match selected credentials")
@@ -178,6 +181,10 @@ public struct EffectivePresentationReview: Equatable {
                                           format: option.credential.format, isBinary: location.isBinary, preserveArrays: option.credential.format == "mso_mdoc")
                 node.contextOnly = false
                 node.alwaysShared = location.alwaysCarried
+                // Nested values inherit the element's intent. Show it once at the element boundary.
+                if let intent = location.intentToRetain, locations[Array(received.dropLast())]?.intentToRetain != intent {
+                    node.retentionNotice = intent
+                }
                 node.reason = node.kind != .scalar && exact.isEmpty ? nil : reason
                 node.initiallyExpanded = !location.sharedBy.isEmpty || requested.contains {
                     let target = path($0.path, option.credential.format)
@@ -190,6 +197,10 @@ public struct EffectivePresentationReview: Equatable {
                 case .array(let values) where node.kind == .array:
                     node.children = try values.enumerated().map { try makeNode($0.element, received: received + [.index($0.offset)], fallback: "") }
                 default: node.children = []
+                }
+                if node.retentionNotice != nil || node.children.contains(where: { $0.retentionNotice != nil }) {
+                    node.technical = false
+                    node.initiallyExpanded = true
                 }
                 return node
             }
@@ -257,7 +268,8 @@ public struct EffectivePresentationReview: Equatable {
                     let source = try concreteReviewPath(location.sourcePathJSON)
                     let received = try concreteReviewPath(location.receivedPathJSON)
                     return CredentialDisplayJSONValue.array([
-                        .string(canonicalReviewPath(source)), .string(canonicalReviewPath(received)), .bool(location.isBinary)
+                        .string(canonicalReviewPath(source)), .string(canonicalReviewPath(received)), .bool(location.isBinary),
+                        location.intentToRetain.map(CredentialDisplayJSONValue.bool) ?? .null
                     ]).rawJSON
                 }.sorted()
                 let key = [raw.credentialID, raw.format, raw.claimsJSON] + identity

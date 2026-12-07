@@ -10,11 +10,17 @@ import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.IssuanceSession
 import id.walt.wallet2.mobile.issuance.IssuanceSessionId
 // doc-snippet:end kotlin-receive-imports
+// doc-snippet:start kotlin-delivery-imports
+import id.walt.wallet2.handlers.WalletIssuanceContinuationStatus
+import id.walt.wallet2.mobile.issuance.DeferredIssuanceId
+import id.walt.wallet2.mobile.issuance.IssuanceCredentialSelection
+import id.walt.wallet2.mobile.issuance.IssuanceHolders
+import id.walt.wallet2.mobile.issuance.deferredId
+// doc-snippet:end kotlin-delivery-imports
 // doc-snippet:start kotlin-resume-imports
 import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
 // doc-snippet:end kotlin-resume-imports
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
-import id.walt.wallet2.consent.PreparedPaymentConsent
 import id.walt.wallet2.handlers.PresentationReviewChangedException
 import id.walt.wallet2.handlers.WalletIssuanceOfferPreview
 import id.walt.wallet2.handlers.WalletIssuanceTransactionCode
@@ -26,11 +32,11 @@ import id.walt.wallet2.mobile.issuance.IssuanceClientRegistration
 import id.walt.wallet2.mobile.presentation.PresentationConfiguration
 import id.walt.wallet2.mobile.presentation.PresentationPreview
 import id.walt.wallet2.mobile.presentation.PresentationPreviewResult
+import id.walt.wallet2.mobile.presentation.PresentationRequest
 import id.walt.wallet2.mobile.presentation.PresentationResult
+import id.walt.wallet2.mobile.presentation.PresentationReview
 import id.walt.wallet2.mobile.presentation.PresentationSelection
-import id.walt.wallet2.mobile.presentation.ReviewedPresentationClaims
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
-import id.walt.wallet2.status.WalletCredentialStatus
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -46,10 +52,12 @@ private interface Screen {
     suspend fun saveSession(id: IssuanceSessionId)
     suspend fun saveAuthorization(id: IssuanceAuthorizationId)
     suspend fun browser(url: String): String? // A closed browser returns null.
-    fun received(outcome: WalletIssuanceOutcome)
+    suspend fun recordDelivery(stored: List<String>, pending: List<DeferredIssuanceId>)
+    fun show(outcome: WalletIssuanceOutcome)
     fun stored(credentials: List<WalletCredential>)
     suspend fun choose(preview: PresentationPreview): PresentationSelection
-    suspend fun confirm(claims: ReviewedPresentationClaims, statuses: List<WalletCredentialStatus>, payment: PreparedPaymentConsent?): Boolean
+    // Show the destination, disclosures (including any ID token subject), advisories and payment.
+    suspend fun confirm(request: PresentationRequest, review: PresentationReview): Boolean
     fun deliver(result: PresentationResult)
     fun reviewChanged()
 }
@@ -92,7 +100,7 @@ private suspend fun walletJourney(openWallet: suspend (WalletConfiguration) -> W
                     // doc-snippet:start kotlin-review-submit
                     val selection = ui.choose(preview)
                     val review = wallet.reviewPresentation(handle, selection)
-                    if (ui.confirm(review.claims, review.statuses, review.payment)) {
+                    if (ui.confirm(preview.request, review)) {
                         ui.deliver(wallet.submitPresentation(review))
                     } else {
                         wallet.discardPresentationPreview(handle)
@@ -113,11 +121,11 @@ private suspend fun receiveOffer(
 ) {
     // doc-snippet:start kotlin-receive-offer
     val session = wallet.startIssuance(IssuanceRequest(CredentialOfferInput.Uri(offerUrl)))
+    ui.saveSession(session.id)
     if (!ui.accept(session.offer)) {
         ui.received(wallet.cancelIssuance(session.id))
         return
     }
-    ui.saveSession(session.id)
     val outcome = when (session) {
         is IssuanceSession.PreAuthorized -> session.accept(
             transactionCode = session.transactionCode?.let { ui.code(it) },
@@ -134,6 +142,46 @@ private suspend fun receiveOffer(
     ui.received(outcome)
     // doc-snippet:end kotlin-receive-offer
 }
+
+// doc-snippet:start kotlin-select-copies
+private fun twoCopies(configurationId: String) = listOf(
+    IssuanceCredentialSelection(
+        credentialConfigurationId = configurationId,
+        holders = IssuanceHolders.NewKeys(count = 2),
+    ),
+)
+// doc-snippet:end kotlin-select-copies
+
+// doc-snippet:start kotlin-record-delivery
+private suspend fun Screen.received(outcome: WalletIssuanceOutcome) {
+    when (outcome) {
+        is WalletIssuanceOutcome.Stored -> recordDelivery(outcome.credentialIds, emptyList())
+        is WalletIssuanceOutcome.Deferred -> recordDelivery(
+            outcome.storedCredentialIds, outcome.credentials.map { it.deferredId },
+        )
+        is WalletIssuanceOutcome.Failed -> recordDelivery(
+            outcome.storedCredentialIds, outcome.deferredCredentials.map { it.deferredId },
+        )
+        is WalletIssuanceOutcome.Cancelled -> Unit
+    }
+    show(outcome)
+}
+// doc-snippet:end kotlin-record-delivery
+
+// doc-snippet:start kotlin-resume-delivery
+private suspend fun resumeDelivery(wallet: Wallet, id: DeferredIssuanceId, ui: Screen) {
+    val item = wallet.listDeferredIssuance().firstOrNull { it.deferredId == id } ?: return
+    when (item.status) {
+        WalletIssuanceContinuationStatus.AWAITING_ISSUER,
+        WalletIssuanceContinuationStatus.AWAITING_LOCAL_SAVE -> {
+            ui.received(wallet.resumeDeferredIssuance(id))
+        }
+        WalletIssuanceContinuationStatus.UNRESOLVED,
+        WalletIssuanceContinuationStatus.REMOTE_OUTCOME_UNCERTAIN,
+        WalletIssuanceContinuationStatus.STORAGE_OUTCOME_UNCERTAIN -> return
+    }
+}
+// doc-snippet:end kotlin-resume-delivery
 
 // Called by the application's redirect handler after opening the same wallet.
 private suspend fun completeSavedAuthorization(wallet: Wallet, savedID: String, callback: String): WalletIssuanceOutcome {

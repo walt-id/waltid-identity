@@ -1,40 +1,53 @@
 package id.walt.walletdemo.compose.logic
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Annex C takes a selection. OpenID4VP takes the exact review that produced the displayed values. */
+sealed interface WalletDemoSharingSubmission
+
+class WalletDemoProviderReview(
+    val claims: WalletDemoPreparedClaimReview,
+    val statuses: WalletDemoCredentialStatuses,
+    val payment: WalletDemoPaymentConsent?,
+    val requiresAppReview: Boolean,
+    val submit: suspend () -> Unit,
+) : WalletDemoSharingSubmission
 
 /** Request-owned selection and consent. Hosts may be recreated without preparing another request. */
 class WalletDemoSharingReviewController(
     val review: WalletDemoSharingReview,
     private val scope: CoroutineScope,
-    private val project: (suspend (WalletDemoSharingSelection) -> WalletDemoPreparedClaimReview?)? = null,
+    private val project: (suspend (WalletDemoSharingSelection) -> WalletDemoProviderReview)? = null,
     private val prepare: (suspend (WalletDemoSharingSelection) -> WalletDemoPaymentConsent?)? = null,
 ) {
     data class State(
         val selection: WalletDemoSharingSelection,
         val payment: WalletDemoPaymentReview,
         val information: WalletDemoClaimReview = WalletDemoClaimReview.Legacy,
+        val prepared: WalletDemoProviderReview? = null,
     )
 
-    private val mutableState = MutableStateFlow(State(
-        WalletDemoSharingSelection(credentials = review.defaultCredentialSelection()),
-        if (prepare == null) WalletDemoPaymentReview.NotRequired else WalletDemoPaymentReview.Loading,
-        if (project == null) WalletDemoClaimReview.Legacy else WalletDemoClaimReview.Loading(),
-    ))
+    private val reviewingPayment = prepare != null || (project != null && review.request.transactionData.any { it.isPaymentTransaction })
+    private val mutableState = MutableStateFlow(loading(WalletDemoSharingSelection(credentials = review.defaultCredentialSelection())))
     val state = mutableState.asStateFlow()
     private var preparation: Job? = null
     private var generation = 0
     private var closed = false
 
-    init { refreshConsent() }
+    init {
+        require(project == null || prepare == null) { "A provider review already includes any payment consent" }
+        refreshConsent()
+    }
 
     fun toggleCredential(selection: WalletDemoPresentationCredentialSelection) {
         if (closed) return
@@ -52,20 +65,36 @@ class WalletDemoSharingReviewController(
         updateSelection(state.value.selection.toggleDisclosure(selection))
     }
 
-    /** UI callers must supply the rendered state: a stale click must never approve newer choices. */
-    fun selectionForSubmission(reviewedState: State = state.value): WalletDemoSharingSelection? {
-        val current = state.value
-        if (closed || current != reviewedState || !review.hasCompleteCredentialSelection(current.selection.credentials) || !current.payment.canConfirm || !current.information.canConfirm) return null
-        return current.selection.copy(paymentConsentRevision = current.payment.consent?.revision)
+    /** Only the initial platform decision can skip the sheet. A failure or incomplete choice needs the UI. */
+    suspend fun pickerSubmission(): WalletDemoProviderReview? {
+        val initial = state.first {
+            it.information !is WalletDemoClaimReview.Loading || !review.hasCompleteCredentialSelection(it.selection.credentials)
+        }
+        return (submissionFor(initial) as? WalletDemoProviderReview)?.takeUnless { it.requiresAppReview }
+    }
+
+    /** A stale click must never approve a newer review, even when the selection stayed the same. */
+    fun submissionFor(rendered: State, revisions: Map<String, String> = emptyMap()): WalletDemoSharingSubmission? {
+        if (closed || state.value !== rendered || !review.hasCompleteCredentialSelection(rendered.selection.credentials) ||
+            !rendered.payment.canConfirm || !rendered.information.canConfirm) return null
+        if (project != null) return rendered.prepared
+        return rendered.selection.copy(paymentConsentRevision = rendered.payment.consent?.revision, credentialStatusRevisions = revisions)
+    }
+
+    fun refreshChangedStatuses(snapshot: WalletDemoCredentialStatuses): Boolean {
+        val reviewed = state.value.prepared?.statuses ?: return false
+        val changed = reviewed.credentials.any { (id, status) ->
+            val latest = snapshot.credentials[id]
+            latest?.storeIndex != status.storeIndex || latest?.advisoryRevision != status.advisoryRevision
+        }
+        if (!changed) return false
+        retry()
+        return true
     }
 
     fun retry() {
         if (closed) return
-        val current = state.value
-        mutableState.value = current.copy(
-            information = if (project == null) WalletDemoClaimReview.Legacy else WalletDemoClaimReview.Loading(current.information.previousReady),
-            payment = if (prepare == null) WalletDemoPaymentReview.NotRequired else WalletDemoPaymentReview.Loading,
-        )
+        mutableState.value = loading(state.value.selection, state.value.information.previousReady)
         refreshConsent()
     }
 
@@ -77,42 +106,47 @@ class WalletDemoSharingReviewController(
 
     private fun updateSelection(selection: WalletDemoSharingSelection) {
         if (selection == state.value.selection) return
-        mutableState.value = State(selection, if (prepare == null) WalletDemoPaymentReview.NotRequired else WalletDemoPaymentReview.Loading,
-            if (project == null) WalletDemoClaimReview.Legacy else WalletDemoClaimReview.Loading(state.value.information.previousReady))
+        mutableState.value = loading(selection, state.value.information.previousReady)
         refreshConsent()
     }
+
+    private fun loading(selection: WalletDemoSharingSelection, previous: WalletDemoClaimReview.Ready? = null) = State(
+        selection,
+        if (reviewingPayment) WalletDemoPaymentReview.Loading else WalletDemoPaymentReview.NotRequired,
+        if (project == null) WalletDemoClaimReview.Legacy else WalletDemoClaimReview.Loading(previous),
+    )
 
     private fun refreshConsent() {
         val revision = ++generation
         preparation?.cancel()
-        val resolve = prepare
-        if (resolve == null && project == null) return
+        if (prepare == null && project == null) return
         val selection = state.value.selection
         if (!review.hasCompleteCredentialSelection(selection.credentials)) return
         preparation = scope.launch {
-            // Both SDK preparations share one request lease. Keep them sequential.
-            val information = try {
-                project?.invoke(selection)?.let { prepared ->
+            val next = try {
+                if (project == null) State(selection, prepare?.invoke(selection).toPaymentReview())
+                else {
+                    val prepared = project(selection)
                     val groups = withContext(Dispatchers.Default) {
-                        prepared.toEffectiveSharingInformation(review.credentialOptions, selection.disclosures)
+                        prepared.claims.toEffectiveSharingInformation(review.credentialOptions, selection.disclosures)
                     }
-                    WalletDemoClaimReview.Ready(prepared, groups)
-                } ?: WalletDemoClaimReview.Legacy
+                    State(selection, prepared.payment.toPaymentReview(), WalletDemoClaimReview.Ready(prepared.claims, groups), prepared)
+                }
             } catch (cause: CancellationException) {
                 throw cause
             } catch (cause: Exception) {
-                WalletDemoClaimReview.Failed(cause.message ?: "Couldn't update the information to share.")
-            }
-            val payment = try {
-                if (!information.canConfirm) WalletDemoPaymentReview.NotRequired
-                else resolve?.invoke(selection)?.let { WalletDemoPaymentReview.Ready(it) } ?: WalletDemoPaymentReview.NotRequired
-            } catch (cause: CancellationException) {
-                throw cause
-            } catch (cause: Exception) {
-                WalletDemoPaymentReview.Blocked(cause.message ?: "Payment instructions are unavailable.")
+                if (project == null) State(selection, WalletDemoPaymentReview.Blocked(cause.message ?: "Payment instructions are unavailable."))
+                else State(
+                    selection,
+                    if (reviewingPayment) WalletDemoPaymentReview.Blocked("Payment details are unavailable.") else WalletDemoPaymentReview.NotRequired,
+                    WalletDemoClaimReview.Failed(cause.message ?: "Couldn't update the information to share."),
+                )
             }
             currentCoroutineContext().ensureActive()
-            if (!closed && generation == revision) mutableState.value = State(selection, payment, information)
+            if (!closed && generation == revision) mutableState.value = next
         }
     }
+
+    private fun WalletDemoPaymentConsent?.toPaymentReview() =
+        this?.let { WalletDemoPaymentReview.Ready(it) } ?: WalletDemoPaymentReview.NotRequired
 }

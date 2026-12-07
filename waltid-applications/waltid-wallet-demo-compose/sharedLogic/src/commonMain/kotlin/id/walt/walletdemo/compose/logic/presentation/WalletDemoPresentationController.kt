@@ -206,7 +206,9 @@ internal class WalletDemoPresentationController(
             val review = try {
                 val retained = (information as? WalletDemoClaimReview.Ready)?.review?.retained
                 if (retained != null) retained.payment?.let { WalletDemoPaymentReview.Ready(it) } ?: WalletDemoPaymentReview.NotRequired
-                else if (preview.requiresPaymentConsent && information.canConfirm)
+                else if (preview.requiresPaymentConsent && !information.canConfirm)
+                    WalletDemoPaymentReview.Blocked("Payment details are unavailable.")
+                else if (preview.requiresPaymentConsent)
                     wallet.preparePaymentConsent(preview.previewHandle, current.selectedPresentationCredentialOptions.toList(),
                         current.selectedPresentationDisclosureOptions.toList(), did)
                         ?.let { WalletDemoPaymentReview.Ready(it) } ?: WalletDemoPaymentReview.NotRequired

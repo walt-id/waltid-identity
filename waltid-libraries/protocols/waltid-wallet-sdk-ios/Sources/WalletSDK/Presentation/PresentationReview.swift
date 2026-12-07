@@ -2,7 +2,7 @@ import Foundation
 
 /// A wallet-issued disclosure decision. Show the claims, status advisories and any authenticated payment before submitting.
 public final class PresentationReview: Sendable {
-    /// The complete effective disclosures for the selected credentials.
+    /// The credential disclosures and any additional Self-Issued ID Token identity.
     public let claims: ReviewedPresentationClaims
     /// The local advisories captured for the selected credentials.
     public let statuses: [CredentialStatusRecord]
@@ -21,16 +21,51 @@ public final class PresentationReview: Sendable {
     }
 }
 
-/// Effective credential claims for one selected query, prepared without signing or transport.
+/// Effective disclosures across the selected queries, prepared without signing or transport.
 public struct ReviewedPresentationClaims: Equatable, Sendable {
     /// Effective contributions kept separate for each selected query and credential.
     public let credentials: [PresentationCredentialClaims]
 
-    /// Creates a read-only review of the selected credential contributions.
-    /// - Parameter credentials: Effective claims and provenance for each contribution.
-    public init(credentials: [PresentationCredentialClaims]) {
+    /// Additional identity sent alongside the credentials, or `nil` for a presentation alone.
+    /// Show the identifier and key information before consent. Reuse can link presentations.
+    public let idTokenSubject: SelfIssuedIDTokenSubject?
+
+    /// Creates a read-only description of the disclosures.
+    /// - Parameters:
+    ///   - credentials: Effective claims and provenance for each contribution.
+    ///   - idTokenSubject: Identity disclosed by a combined presentation and Self-Issued ID Token.
+    public init(credentials: [PresentationCredentialClaims], idTokenSubject: SelfIssuedIDTokenSubject? = nil) {
         self.credentials = credentials
+        self.idTokenSubject = idTokenSubject
     }
+}
+
+/// Identity the verifier receives in a Self-Issued ID Token.
+///
+/// In both cases, `subject` is the exact identifier sent as issuer (`iss`) and subject (`sub`).
+/// The verifier can use the identifier or signing key to recognize the holder across presentations.
+/// Read the associated values for display. The diagnostic description hides them.
+///
+/// ```swift
+/// switch review.claims.idTokenSubject {
+/// case let .did(subject, keyID):
+///     showIdentifier(subject, signingKeyID: keyID)
+/// case let .jwkThumbprint(subject, publicJWK):
+///     showIdentifier(subject, publicKeyJSON: publicJWK)
+/// case nil:
+///     break
+/// }
+/// ```
+public enum SelfIssuedIDTokenSubject: Equatable, Sendable, CustomStringConvertible {
+    /// The holder DID and the signing key reference sent in the `kid` header.
+    /// Some DIDs, including `did:jwk`, also encode the public key.
+    case did(subject: String, keyID: String)
+
+    /// The SHA-256 JWK thumbprint URI and the public key JSON sent in `sub_jwk`.
+    case jwkThumbprint(subject: String, publicJWK: String)
+
+    /// Omits identifying values from diagnostics.
+    public var description: String { "SelfIssuedIDTokenSubject(<redacted>)" }
 }
 
 /// Keep query contributions separate: received array positions are not stored claim identities.
@@ -76,6 +111,11 @@ public struct PresentationClaimLocation: Equatable, Sendable {
     public let alwaysCarried: Bool
     /// Whether this value is an mdoc CBOR byte string, represented by one base64url string in the review.
     public let isBinary: Bool
+    /// The verifier's stated intention to retain the mdoc element containing this value.
+    /// `false` means the verifier says it does not intend to keep it. `nil` means no intention
+    /// was supplied or the claim is outside an mdoc element. The wallet cannot enforce this statement.
+    /// Show the intention once per element, including when the element contains nested values.
+    public let intentToRetain: Bool?
 
     /// Creates the provenance mapping for one effective claim value.
     /// - Parameters:
@@ -84,9 +124,11 @@ public struct PresentationClaimLocation: Equatable, Sendable {
     ///   - sharedBy: Original selection identifiers carrying the value, rather than received paths.
     ///   - alwaysCarried: Whether the value is carried independently of selective-disclosure choices.
     ///   - isBinary: Whether the received path identifies one binary value.
+    ///   - intentToRetain: The verifier's stated retention intent for this mdoc element, if supplied.
     public init(sourcePathJSON: String, receivedPathJSON: String, sharedBy: [String], alwaysCarried: Bool,
-                isBinary: Bool = false) {
+                isBinary: Bool = false, intentToRetain: Bool? = nil) {
         self.sourcePathJSON = sourcePathJSON; self.receivedPathJSON = receivedPathJSON
         self.sharedBy = sharedBy; self.alwaysCarried = alwaysCarried; self.isBinary = isBinary
+        self.intentToRetain = intentToRetain
     }
 }

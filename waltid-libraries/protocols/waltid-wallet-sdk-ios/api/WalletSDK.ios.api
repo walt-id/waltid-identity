@@ -707,11 +707,11 @@ public struct PartialPresentationRequest : Equatable, Sendable {
     public let clientID: String
     public let verifierMetadata: WalletSDK.VerifierMetadata?
     public let requestAuthentication: WalletSDK.PresentationRequestAuthentication
-    public let responseURI: URL?
+    public let responseURI: URL
     public let state: String?
     public let nonce: String?
     public let responseEncryption: WalletSDK.PresentationResponseEncryption
-    public init(clientID: String, requestAuthentication: WalletSDK.PresentationRequestAuthentication, responseEncryption: WalletSDK.PresentationResponseEncryption, verifierMetadata: WalletSDK.VerifierMetadata? = nil, responseURI: URL? = nil, state: String? = nil, nonce: String? = nil) throws
+    public init(clientID: String, requestAuthentication: WalletSDK.PresentationRequestAuthentication, responseEncryption: WalletSDK.PresentationResponseEncryption, responseURI: URL, verifierMetadata: WalletSDK.VerifierMetadata? = nil, state: String? = nil, nonce: String? = nil) throws
 }
 public struct PaymentConsent : Equatable, Sendable {
     public let revision: String
@@ -776,7 +776,8 @@ public struct PresentationClaimLocation : Equatable, Sendable {
     public let sharedBy: [String]
     public let alwaysCarried: Bool
     public let isBinary: Bool
-    public init(sourcePathJSON: String, receivedPathJSON: String, sharedBy: [String], alwaysCarried: Bool, isBinary: Bool = false)
+    public let intentToRetain: Bool?
+    public init(sourcePathJSON: String, receivedPathJSON: String, sharedBy: [String], alwaysCarried: Bool, isBinary: Bool = false, intentToRetain: Bool? = nil)
 }
 public enum PresentationClientIDScheme : Equatable, Sendable {
     case preRegistered
@@ -876,13 +877,13 @@ public struct PresentationRequest : Equatable, Sendable {
     public let clientID: String
     public let verifierMetadata: WalletSDK.VerifierMetadata?
     public let requestAuthentication: WalletSDK.PresentationRequestAuthentication
-    public let responseURI: URL?
+    public let responseURI: URL
     public let state: String?
     public let nonce: String
     public let responseEncryption: WalletSDK.PresentationResponseEncryption
     public let responseMode: String?
     public let transactionData: [WalletSDK.PresentationTransactionData]
-    public init(clientID: String, requestAuthentication: WalletSDK.PresentationRequestAuthentication, nonce: String, responseEncryption: WalletSDK.PresentationResponseEncryption, verifierMetadata: WalletSDK.VerifierMetadata? = nil, responseURI: URL? = nil, state: String? = nil, responseMode: String? = nil, transactionData: [WalletSDK.PresentationTransactionData] = []) throws
+    public init(clientID: String, requestAuthentication: WalletSDK.PresentationRequestAuthentication, nonce: String, responseEncryption: WalletSDK.PresentationResponseEncryption, responseURI: URL, verifierMetadata: WalletSDK.VerifierMetadata? = nil, state: String? = nil, responseMode: String? = nil, transactionData: [WalletSDK.PresentationTransactionData] = []) throws
 }
 public enum PresentationRequestAuthentication : Equatable, Sendable {
     case unauthenticated
@@ -1589,7 +1590,13 @@ public struct ResponseEncryptionDetails : Equatable, Sendable {
 }
 public struct ReviewedPresentationClaims : Equatable, Sendable {
     public let credentials: [WalletSDK.PresentationCredentialClaims]
-    public init(credentials: [WalletSDK.PresentationCredentialClaims])
+    public let idTokenSubject: WalletSDK.SelfIssuedIDTokenSubject?
+    public init(credentials: [WalletSDK.PresentationCredentialClaims], idTokenSubject: WalletSDK.SelfIssuedIDTokenSubject? = nil)
+}
+public enum SelfIssuedIDTokenSubject : Equatable, Sendable, CustomStringConvertible {
+    case did(subject: String, keyID: String)
+    case jwkThumbprint(subject: String, publicJWK: String)
+    public var description: String { get }
 }
 public struct SignedMetadataProvenance : Equatable, Sendable {
     public let compactJWT: String

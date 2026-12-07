@@ -84,6 +84,12 @@ object PresentationRequestValidator {
             return PresentationRequestValidationResult.Invalid(error)
         }
 
+        if (transport == PresentationValidationTransport.Http && request.hasForbiddenRedirect()) {
+            return invalid(
+                WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST,
+                "A direct post request must omit redirect_uri",
+            )
+        }
         if (request.nonce.isNullOrBlank()) {
             return invalid(
                 WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST,
@@ -225,42 +231,16 @@ object PresentationRequestValidator {
         }
     }
 
-    internal fun requireUsableResponse(resolved: ResolvedAuthorizationRequest) {
+    private fun requireUsableResponse(resolved: ResolvedAuthorizationRequest) {
         val request = resolved.authorizationRequest
         require(!request.clientId.isNullOrBlank()) {
             "Authorization Request client_id is required"
         }
-        when (request.walletResponseMode()) {
-            OpenID4VPResponseMode.FRAGMENT,
-            OpenID4VPResponseMode.QUERY,
-            OpenID4VPResponseMode.FORM_POST,
-            -> {
-                val callback = request.requireCallback()
-                if (resolved.client.responseDestinationAuthenticated) {
-                    require(callback == resolved.client.boundResponseDestination) {
-                        "Authorization Request redirect_uri differs from the authenticated destination"
-                    }
-                }
+        val destination = request.requireHttpDestination(request.requireWalletResponseMode())
+        if (resolved.client.responseDestinationAuthenticated) {
+            require(destination == resolved.client.boundResponseDestination) {
+                "Authorization Request destination differs from the authenticated destination"
             }
-
-            OpenID4VPResponseMode.DIRECT_POST,
-            OpenID4VPResponseMode.DIRECT_POST_JWT,
-            -> {
-                require(!request.responseUri.isNullOrBlank()) {
-                    "Authorization Request response_uri is required; an error response cannot be sent safely"
-                }
-                require(request.redirectUri == null) {
-                    "redirect_uri must not be present with response_mode=${request.responseMode}"
-                }
-            }
-
-            OpenID4VPResponseMode.DC_API,
-            OpenID4VPResponseMode.DC_API_JWT,
-            -> throw UnsupportedOperationException("Digital Credentials API response modes are not supported by this wallet flow")
-
-            null -> throw IllegalArgumentException(
-                "Authorization Request response mode cannot be determined; an error response cannot be sent safely",
-            )
         }
     }
 
@@ -279,3 +259,32 @@ internal fun AuthorizationRequest.walletResponseMode(): OpenID4VPResponseMode? =
         OpenID4VPResponseType.CODE -> OpenID4VPResponseMode.QUERY
         null -> null
     }
+
+internal fun AuthorizationRequest.requireWalletResponseMode(): OpenID4VPResponseMode =
+    requireNotNull(walletResponseMode()) { "Authorization Request response mode cannot be determined" }
+
+internal fun AuthorizationRequest.hasForbiddenRedirect(): Boolean =
+    responseMode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES && redirectUri != null
+
+// OpenID4VP 1.0 §8.2 permits only an invalid_request reply to a bound direct post
+// destination when redirect_uri is also present. Redirect flows have no such fallback.
+internal fun AuthorizationRequest.httpDestination(mode: OpenID4VPResponseMode? = walletResponseMode()): String? {
+    if (mode in OpenID4VPResponseMode.DC_API_RESPONSES) return null
+    if (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) return responseUri
+    require(responseUri == null || redirectUri == null) {
+        "Authorization Request cannot contain both response_uri and redirect_uri"
+    }
+    return redirectUri
+}
+
+internal fun AuthorizationRequest.requireHttpDestination(mode: OpenID4VPResponseMode): String {
+    if (mode in OpenID4VPResponseMode.DC_API_RESPONSES) {
+        throw UnsupportedOperationException("Digital Credentials API response modes are not supported by this wallet flow")
+    }
+    val destination = httpDestination(mode)
+    require(!destination.isNullOrBlank()) {
+        val parameter = if (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) "response_uri" else "redirect_uri"
+        "Authorization Request $parameter is required; an error response cannot be sent safely"
+    }
+    return destination
+}

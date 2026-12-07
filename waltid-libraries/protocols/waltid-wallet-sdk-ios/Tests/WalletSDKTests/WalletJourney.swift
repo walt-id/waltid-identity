@@ -10,10 +10,11 @@ import WalletSDK
     func saveSession(_ id: IssuanceSessionID) async throws
     func saveAuthorization(_ id: IssuanceAuthorizationID) async throws
     func browser(_ url: URL) async throws -> URL? // Dismissal returns nil.
-    func received(_ outcome: IssuanceOutcome)
+    func recordDelivery(stored: [String], pending: [DeferredIssuanceID]) async throws
+    func show(_ outcome: IssuanceOutcome)
     func stored(_ credentials: [Credential])
     func choose(_ preview: PresentationPreview) async -> PresentationSelection
-    func confirm(_ claims: ReviewedPresentationClaims, _ warnings: [CredentialStatusRecord], _ payment: PaymentConsent?) async -> Bool
+    func confirm(_ request: PresentationRequest, _ review: PresentationReview) async -> Bool
     func deliver(_ result: PresentationResult)
     func reviewChanged()
 }
@@ -60,7 +61,10 @@ import WalletSDK
                 // doc-snippet:start swift-review-submit
                 let selection = await ui.choose(preview)
                 let review = try await wallet.reviewPresentation(previewHandle: handle, selection: selection)
-                if await ui.confirm(review.claims, review.statuses, review.payment) {
+                // Show the destination, protection, claims, warnings and payment. Include the verifier's
+                // stated intentToRetain for each mdoc element. If review.claims.idTokenSubject is present,
+                // show the identifier and key and explain how reuse can link presentations.
+                if await ui.confirm(preview.request, review) {
                     ui.deliver(try await wallet.submitPresentation(review))
                 } else {
                     try await wallet.discardPresentationPreview(handle)
@@ -82,11 +86,11 @@ import WalletSDK
                                     ui: any JourneyScreen) async throws {
     // doc-snippet:start swift-receive-offer
     let session = try await wallet.startIssuance(.init(offer: offerURL))
+    try await ui.saveSession(session.id)
     guard await ui.accept(session.offer) else {
-        ui.received(try await wallet.cancelIssuance(sessionID: session.id))
+        try await ui.received(wallet.cancelIssuance(sessionID: session.id))
         return
     }
-    try await ui.saveSession(session.id)
     let outcome: IssuanceOutcome
     switch session.grant {
     case .preAuthorized(let grant):
@@ -103,9 +107,44 @@ import WalletSDK
             outcome = try await wallet.cancelIssuance(sessionID: session.id)
         }
     }
-    ui.received(outcome)
+    try await ui.received(outcome)
     // doc-snippet:end swift-receive-offer
 }
+
+// doc-snippet:start swift-select-copies
+private func twoCopies(configurationID: String) throws -> [IssuanceCredentialSelection] {
+    [try IssuanceCredentialSelection(configurationID: configurationID, holders: .newKeys(count: 2))]
+}
+// doc-snippet:end swift-select-copies
+
+// doc-snippet:start swift-record-delivery
+private extension JourneyScreen {
+    func received(_ outcome: IssuanceOutcome) async throws {
+        switch outcome {
+        case .stored(_, let ids):
+            try await recordDelivery(stored: ids, pending: [])
+        case .deferred(_, let ids, let pending), .failed(_, _, let ids, let pending):
+            try await recordDelivery(stored: ids, pending: pending.map(\.id))
+        case .cancelled:
+            break
+        }
+        show(outcome)
+    }
+}
+// doc-snippet:end swift-record-delivery
+
+// doc-snippet:start swift-resume-delivery
+@MainActor private func resumeDelivery(wallet: Wallet, id: DeferredIssuanceID, ui: any JourneyScreen) async throws {
+    let pending = try await wallet.listDeferredIssuance()
+    guard let item = pending.first(where: { $0.id == id }) else { return }
+    switch item.status {
+    case .awaitingIssuer, .awaitingLocalSave:
+        try await ui.received(wallet.resumeDeferredIssuance(id))
+    case .unresolved, .remoteOutcomeUncertain, .storageOutcomeUncertain:
+        return
+    }
+}
+// doc-snippet:end swift-resume-delivery
 
 // Called by the application's redirect handler after opening the same wallet.
 private func completeSavedAuthorization(wallet: Wallet, savedID: String, callback: URL) async throws -> IssuanceOutcome {
