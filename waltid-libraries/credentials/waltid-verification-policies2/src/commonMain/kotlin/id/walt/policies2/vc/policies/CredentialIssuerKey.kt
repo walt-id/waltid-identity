@@ -72,7 +72,8 @@ internal suspend fun DigitalCredential.resolveIssuerKey(): CredentialIssuerKey {
 private suspend fun ResolvedJwtVerificationKey.toIssuerKey(x5c: JsonElement?): CredentialIssuerKey {
     if (source == JwtKeyResolutionSource.X5C) return CredentialIssuerKey(key, certificateChain)
     if (x5c != null) {
-        require(x5c is JsonArray && x5cLeafHoldsKey(x5c, key)) {
+        require(x5c is JsonArray) { "The x5c header must be an array of certificates" }
+        require(x5cLeafHoldsKey(x5c, key)) {
             "The x5c leaf certificate does not hold the key that signed the credential (resolved from ${source.name})"
         }
     }
