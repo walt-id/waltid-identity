@@ -3,9 +3,10 @@ package id.walt.commons.testing
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.ShaUtils
-import id.walt.openid4vci.dpop.DPoPProofReplayRepository
 import id.walt.openid4vci.dpop.DPoPProofVerificationRequest
 import id.walt.openid4vci.dpop.DefaultDPoPProofVerifier
+import id.walt.openid4vci.replay.ProofReplayNamespace
+import id.walt.openid4vci.replay.ProofReplayRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -24,12 +25,33 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
+/** Concurrent requests can claim the same identifier once per proof type across both replicas. */
+suspend fun checkProofReplayNamespaces(first: ProofReplayRepository, second: ProofReplayRepository) = coroutineScope {
+    val id = Uuid.random().toString()
+    val now = Clock.System.now()
+    val start = CompletableDeferred<Unit>()
+    val claims = ProofReplayNamespace.entries.associateWith { namespace ->
+        List(8) { index ->
+            val repository = if (index % 2 == 0) first else second
+            async(Dispatchers.Default) {
+                start.await()
+                repository.recordIfUnused(namespace, id, now, now + 60.seconds)
+            }
+        }
+    }
+    start.complete(Unit)
+    for ((namespace, attempts) in claims) {
+        assertEquals(1, attempts.awaitAll().count { it }, namespace.name)
+    }
+}
+
 /** Exercise independent verifiers against the same physical replay store. */
-suspend fun checkDPoPReplayAcrossReplicas(
-    first: DPoPProofReplayRepository,
-    second: DPoPProofReplayRepository,
-    newRepository: () -> DPoPProofReplayRepository,
+suspend fun checkProofReplayAcrossReplicas(
+    first: ProofReplayRepository,
+    second: ProofReplayRepository,
+    newRepository: () -> ProofReplayRepository,
 ) {
+    checkProofReplayNamespaces(first, second)
     val key = JWKKey.generate(KeyType.secp256r1)
     val publicKey = key.getPublicKey()
     val jwk = publicKey.exportJWKObject()
@@ -81,8 +103,8 @@ suspend fun checkDPoPReplayAcrossReplicas(
     val boundaryReplayKey = Uuid.random().toString()
     val now = Clock.System.now()
     val retainUntil = Instant.fromEpochSeconds(now.epochSeconds + 2)
-    assertEquals(true, first.recordIfUnused(boundaryReplayKey, now, retainUntil))
-    assertEquals(false, second.recordIfUnused(boundaryReplayKey, retainUntil - 1.nanoseconds, retainUntil + 1.seconds))
+    assertEquals(true, first.recordIfUnused(ProofReplayNamespace.DPOP, boundaryReplayKey, now, retainUntil))
+    assertEquals(false, second.recordIfUnused(ProofReplayNamespace.DPOP, boundaryReplayKey, retainUntil - 1.nanoseconds, retainUntil + 1.seconds))
     delay(retainUntil - Clock.System.now() + 50.milliseconds)
-    assertEquals(true, second.recordIfUnused(boundaryReplayKey, Clock.System.now(), retainUntil + 10.seconds))
+    assertEquals(true, second.recordIfUnused(ProofReplayNamespace.DPOP, boundaryReplayKey, Clock.System.now(), retainUntil + 10.seconds))
 }

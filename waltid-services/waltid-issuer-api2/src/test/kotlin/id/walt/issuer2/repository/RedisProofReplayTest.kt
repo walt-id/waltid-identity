@@ -1,7 +1,8 @@
 package id.walt.issuer2.repository
 
-import id.walt.commons.testing.checkDPoPReplayAcrossReplicas
-import id.walt.issuer2.repository.openid4vci.redisDPoPProofReplayRepository
+import id.walt.commons.testing.checkProofReplayAcrossReplicas
+import id.walt.issuer2.repository.openid4vci.redisProofReplayRepository
+import id.walt.openid4vci.replay.ProofReplayNamespace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -20,7 +21,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
 @Tag("redis")
-class RedisDPoPProofReplayTest {
+class RedisProofReplayTest {
     @Test
     fun standalone() = runBlocking {
         container().use { redis ->
@@ -50,16 +51,16 @@ class RedisDPoPProofReplayTest {
     private suspend fun checkReplicas(client: () -> UnifiedJedis) {
         val issuer = "https://issuer.example/openid4vci"
         client().use { first ->
-            val repository = redisDPoPProofReplayRepository(first, issuer)
+            val repository = redisProofReplayRepository(first, issuer)
             client().use { second ->
-                val replica = redisDPoPProofReplayRepository(second, issuer)
+                val replica = redisProofReplayRepository(second, issuer)
                 client().use { third ->
-                    checkDPoPReplayAcrossReplicas(repository, replica) { redisDPoPProofReplayRepository(third, issuer) }
+                    checkProofReplayAcrossReplicas(repository, replica) { redisProofReplayRepository(third, issuer) }
                 }
                 val now = Clock.System.now()
-                val otherIssuer = redisDPoPProofReplayRepository(second, "https://other.example/openid4vci")
-                assertTrue(repository.recordIfUnused("scope-check", now, now + 60.seconds))
-                assertTrue(otherIssuer.recordIfUnused("scope-check", now, now + 60.seconds))
+                val otherIssuer = redisProofReplayRepository(second, "https://other.example/openid4vci")
+                assertTrue(repository.recordIfUnused(ProofReplayNamespace.DPOP, "scope-check", now, now + 60.seconds))
+                assertTrue(otherIssuer.recordIfUnused(ProofReplayNamespace.DPOP, "scope-check", now, now + 60.seconds))
             }
         }
     }

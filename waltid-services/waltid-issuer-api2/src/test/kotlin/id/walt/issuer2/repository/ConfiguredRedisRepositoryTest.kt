@@ -1,6 +1,7 @@
 package id.walt.issuer2.repository
 
 import id.walt.openid4vci.deferred.*
+import id.walt.openid4vci.replay.ProofReplayNamespace
 import id.walt.openid4vci.requests.credential.AcceptedCredentialRequest
 import id.walt.openid4vci.requests.credential.DefaultCredentialRequest
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
@@ -41,7 +42,7 @@ import id.walt.issuer2.domain.CredentialStatusConfigurationTest.Companion.w3cSta
 import id.walt.issuer2.domain.IssuanceResult
 import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.repository.openid4vci.ConfiguredAuthorizationCodeRepository
-import id.walt.issuer2.repository.openid4vci.ConfiguredDPoPProofReplayRepository
+import id.walt.issuer2.repository.openid4vci.ConfiguredProofReplayRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredPARRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredPreAuthorizedCodeRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredRefreshTokenRepository
@@ -106,11 +107,11 @@ class ConfiguredRedisRepositoryTest {
         val replayKey = java.util.UUID.randomUUID().toString()
         val now = Clock.System.now()
         val retainUntil = now + 1.minutes
-        ConfiguredDPoPProofReplayRepository(issuer).use { first ->
-            assertTrue(first.recordIfUnused(replayKey, now, retainUntil))
+        ConfiguredProofReplayRepository(issuer).use { first ->
+            assertTrue(first.recordIfUnused(ProofReplayNamespace.DPOP, replayKey, now, retainUntil))
         }
-        ConfiguredDPoPProofReplayRepository(issuer).use { reopened ->
-            assertFalse(reopened.recordIfUnused(replayKey, now, retainUntil))
+        ConfiguredProofReplayRepository(issuer).use { reopened ->
+            assertFalse(reopened.recordIfUnused(ProofReplayNamespace.DPOP, replayKey, now, retainUntil))
         }
     }
 
