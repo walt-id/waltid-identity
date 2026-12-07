@@ -39,6 +39,11 @@ import id.walt.openid4vci.offers.TxCode
 import id.walt.mdoc.issuance.MsoData
 import id.walt.sdjwt.SDMap
 import id.waltid.openid4vci.wallet.offer.CredentialOfferParser
+import io.klogging.Level
+import io.klogging.config.ANSI_INFO
+import io.klogging.config.loggingConfiguration
+import io.klogging.rendering.RENDER_SIMPLE
+import io.klogging.sending.SendString
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
@@ -973,6 +978,59 @@ class Issuer2CredentialOfferEndpointTest {
         return client.get("${url.encodedPath}$query").also {
             assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText())
         }.body()
+    }
+    
+    @Test
+    fun shouldNotLogRedeemableOfferData() = testApplication {
+        installIssuer2WithConfigFiles()
+        val client = apiClient()
+        client.listProfiles()
+
+        val captured = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        loggingConfiguration(append = true) {
+            sink("test-log-capture", RENDER_SIMPLE, SendString { captured += it })
+            // INFO is what production emits; lower levels are a separate decision (session ids in debug lines).
+            logging { fromMinLevel(Level.INFO) { toSink("test-log-capture") } }
+        }
+        try {
+            val secrets = mutableListOf<String>()
+            for (valueMode in CredentialOfferValueMode.entries) {
+                val response = client.createCredentialOffer(
+                    CredentialOfferCreateRequest(
+                        profileId = OPEN_BADGE_PROFILE_ID,
+                        authMethod = AuthenticationMethod.PRE_AUTHORIZED,
+                        valueMode = valueMode,
+                        txCode = TX_CODE,
+                        txCodeValue = TX_CODE_VALUE,
+                    )
+                )
+                // Redeeming by reference is what a wallet does, and its request must not log the reference either.
+                val preAuthorizedCode = response.resolveOffer(client).grants?.preAuthorizedCode?.preAuthorizedCode
+                secrets += listOf(response.credentialOffer, response.offerId, assertNotNull(preAuthorizedCode))
+            }
+
+            // Wait for creation and by-reference retrieval: both access logs are asynchronous.
+            fun creationLogs() = captured.count { "Created: POST /issuer2/credential-offers" in it }
+            fun retrievalLogs() = captured.count { "OK: GET /openid4vci/credential-offer in " in it }
+            val deadline = Clock.System.now() + 10.seconds
+            while ((creationLogs() < 2 || retrievalLogs() < 1) && Clock.System.now() < deadline) {
+                kotlinx.coroutines.delay(50)
+            }
+            assertEquals(2, creationLogs(), "Expected both creation access logs")
+            assertEquals(1, retrievalLogs(), "Expected the by-reference retrieval access log")
+
+            val logs = captured.joinToString("\n")
+            for (secret in secrets + TX_CODE_VALUE) {
+                val leaked = secret in logs
+                assertFalse(leaked, "Redeemable offer data appeared in production logs")
+            }
+            for (marker in listOf("openid-credential-offer", "credential_offer", "pre-authorized_code")) {
+                val leaked = marker in logs
+                assertFalse(leaked, "Offer payload appeared in production logs")
+            }
+        } finally {
+            loggingConfiguration { ANSI_INFO(this) }
+        }
     }
 
     private fun ApplicationTestBuilder.installIssuer2WithConfigFiles(
