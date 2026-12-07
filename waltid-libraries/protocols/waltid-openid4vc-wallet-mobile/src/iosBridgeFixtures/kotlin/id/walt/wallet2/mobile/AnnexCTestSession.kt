@@ -27,6 +27,7 @@ public class AnnexCTestSession {
     public val encryptionInfo: String = READER_ENCRYPTION_INFO
 
     /** Pass the Swift wallet configuration through the ordinary bridge policy conversion. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     public suspend fun openWallet(configuration: WalletBridgeConfiguration): Wallet {
         val key = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
             GenerateSoftwareKeyRequest(
