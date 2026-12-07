@@ -96,7 +96,20 @@ data class OpenId4VciModule(
             refreshTokenRepository: RefreshTokenRepository,
             metadataResolver: SdJwtVcMetadataResolver,
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver? = null,
-            replayRepository: DPoPProofReplayRepository = DPoPProofReplayCache(),
+        ): OpenId4VciModule = create(
+            config, authorizationCodeRepository, preAuthorizedCodeRepository, parRepository,
+            refreshTokenRepository, metadataResolver, keyAttestationKeyResolver, DPoPProofReplayCache(),
+        )
+
+        fun create(
+            config: Issuer2ServiceConfig,
+            authorizationCodeRepository: AuthorizationCodeRepository,
+            preAuthorizedCodeRepository: PreAuthorizedCodeRepository,
+            parRepository: PARRepository,
+            refreshTokenRepository: RefreshTokenRepository,
+            metadataResolver: SdJwtVcMetadataResolver,
+            keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver? = null,
+            replayRepository: DPoPProofReplayRepository,
         ): OpenId4VciModule = create(
             config = config,
             authorizationCodeRepository = authorizationCodeRepository,
