@@ -22,6 +22,7 @@ kotlin {
             implementation(kotlin("test"))
             implementation(identityLibs.kotlinx.coroutines.test)
         }
+        commonTest { kotlin.srcDir("src/commonTestFixtures/kotlin") }
         jvmMain.dependencies {
             implementation(identityLibs.ktor.client.cio)
         }
