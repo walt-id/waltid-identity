@@ -4,7 +4,6 @@ import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateTrustStore
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.crypto.keys.Key
-import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64
 import id.walt.crypto2.jose.CompactJws
 import id.walt.dcql.models.DcqlQuery
@@ -46,8 +45,8 @@ class RegistrationCertificate private constructor(
 
     /** Signature validation alone does not establish registrar trust or check revocation. */
     suspend fun verifySignature() {
-        val key = JWKKey.importFromDerCertificate(certificateChain.first().encodedDer.toByteArray()).getOrThrow()
-        require(key.verifyJws(jwt).isSuccess) { "Registration certificate signature is invalid" }
+        val key = certificateChain.first().restoreSubjectPublicKey(X509CertificateUtil.services.cryptoRuntime)
+        CompactJws.verify(jwt, key, CompactJws.decodeUnverified(jwt).algorithm)
     }
 
     /**
