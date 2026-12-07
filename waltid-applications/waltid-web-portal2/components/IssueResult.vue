@@ -58,13 +58,13 @@ const walletUrl = config.public.walletUrl as string;
         <p v-else-if="sse.isTerminal.value" class="font-semibold text-red-800">
           Issuance did not complete ({{ sse.status.value }}).
         </p>
-        <p v-else-if="handoff.expired.value">
-          The offer has expired. Issuance is unconfirmed. Check your wallet before starting another offer.
-        </p>
         <p v-else-if="handoff.checking.value">Checking issuance with the issuer…</p>
         <p v-else-if="!handoff.canRecheck.value">Issuance is unconfirmed. Watch the issuer event log for updates.</p>
         <template v-else>
-          <p>Issuance is unconfirmed. Check this session again before starting another offer.</p>
+          <p v-if="handoff.deadlinePassed.value">
+            The offer may have expired. Automatic checks have stopped. Check again for the issuer’s final result.
+          </p>
+          <p v-else>Issuance is unconfirmed. Check this session again before starting another offer.</p>
           <button type="button" class="btn btn-secondary justify-self-start" @click="handoff.recheck()">
             Check issuance again
           </button>

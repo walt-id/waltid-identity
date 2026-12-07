@@ -4,13 +4,13 @@ import type { useSSE } from "./useSSE";
 export function useIssuanceHandoff(sse: ReturnType<typeof useSSE>) {
   const notice = ref<string | null>(null);
   const checking = ref(false);
-  const expired = ref(false);
+  const deadlinePassed = ref(false);
   const snapshot = ref<{ id: string; url: string } | null>(null);
   let stop: (() => void) | undefined;
 
   function reset() {
     stop?.();
-    expired.value = false;
+    deadlinePassed.value = false;
     snapshot.value = null;
     notice.value = null;
   }
@@ -37,7 +37,7 @@ export function useIssuanceHandoff(sse: ReturnType<typeof useSSE>) {
   }
 
   function recheck() {
-    if (!snapshot.value || expired.value || checking.value || sse.isTerminal.value) return;
+    if (!snapshot.value || checking.value || sse.isTerminal.value) return;
     const { id, url } = snapshot.value;
     const controller = new AbortController();
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -68,23 +68,23 @@ export function useIssuanceHandoff(sse: ReturnType<typeof useSSE>) {
             });
             return;
           }
-          // An elapsed offer deadline cannot rule out an in-flight issuance.
-          // Stop polling but leave the stream open for a definitive issuer result.
+          // The browser clock can be ahead. Only the issuer can confirm the outcome.
           if ((status === "ACTIVE" || status === undefined) &&
               typeof expiresAt === "string" && Date.parse(expiresAt) <= Date.now()) {
-            expired.value = true;
-            stop?.();
-            return;
+            deadlinePassed.value = true;
           }
         }
       } catch {
-        // A missed snapshot leaves the stream and the bounded retry window active.
+        // A failed read leaves the outcome unknown.
       }
-      if (!controller.signal.aborted) retry = setTimeout(poll, 2_000);
+      if (controller.signal.aborted) return;
+      // After apparent expiry each manual check gets one read, even on failure.
+      if (deadlinePassed.value) stop?.();
+      else retry = setTimeout(poll, 2_000);
     }
     void poll();
   }
 
-  const canRecheck = computed(() => snapshot.value !== null);
-  return { notice, canRecheck, checking, expired, completed, rejected, recheck, reset };
+  const canRecheck = computed(() => snapshot.value !== null && !sse.isTerminal.value);
+  return { notice, canRecheck, checking, deadlinePassed, completed, rejected, recheck, reset };
 }

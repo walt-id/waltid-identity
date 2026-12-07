@@ -134,13 +134,40 @@ test("an expired active offer stops retries but a late issuer result still wins"
   }));
   handoff.rejected("demo", events, "NetworkError");
   await settle();
-  assert.equal(handoff.expired.value, true);
+  assert.equal(handoff.deadlinePassed.value, true);
   assert.equal(handoff.checking.value, false);
-  handoff.recheck();
   assert.equal(fetch.mock.callCount(), 1);
   assert.equal(sse.isTerminal.value, false);
   sse.addEvent({ session: { status: "SUCCESSFUL" } });
   assert.equal(sse.status.value, "SUCCESSFUL");
   handoff.reset();
-  assert.equal(handoff.expired.value, false);
+  assert.equal(handoff.deadlinePassed.value, false);
+});
+
+test("apparent expiry allows one read per click until the issuer confirms the outcome", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { sse, handoff } = setup(t);
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({
+    sessionId: "demo", status: "ACTIVE", expiresAt: "2000-01-01T00:00:00Z",
+  }));
+  handoff.rejected("demo", events, "NetworkError");
+  await settle();
+
+  // A failed manual read must leave recovery available without restarting polling.
+  fetch.mock.mockImplementationOnce(async () => Response.error());
+  handoff.recheck();
+  handoff.recheck();
+  await settle();
+  t.mock.timers.tick(2000);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(handoff.checking.value, false);
+  assert.equal(handoff.canRecheck.value, true);
+
+  fetch.mock.mockImplementation(async () => Response.json({ sessionId: "demo", status: "SUCCESSFUL" }));
+  handoff.recheck();
+  await settle();
+  assert.equal(sse.status.value, "SUCCESSFUL");
+  assert.equal(handoff.canRecheck.value, false);
+  handoff.recheck();
+  assert.equal(fetch.mock.callCount(), 3);
 });

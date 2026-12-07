@@ -72,7 +72,7 @@ For Community issuers, Portal2 also checks the same session every two seconds fo
 
 - A final issuer status takes precedence. If polling finishes first, the result log includes the available status reason and protocol error.
 - If the outcome is still unknown, **Check issuance again** repeats the lookup without creating another offer.
-- If the session shows that the offer deadline has passed, Portal2 stops polling and keeps listening for a late issuer result.
+- If the browser clock is past the offer deadline, Portal2 stops automatic polling and keeps listening for issuer events. Each click on **Check issuance again** fetches the session once, even if the event stream is unavailable.
 
 ### Credential Verification Flow
 
