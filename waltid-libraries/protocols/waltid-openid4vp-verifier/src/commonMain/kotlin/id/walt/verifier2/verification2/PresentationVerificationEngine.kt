@@ -57,6 +57,7 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -570,7 +571,22 @@ object PresentationVerificationEngine {
             // presentation while an isolated mdoc verification is 1.4ms, so most of it is elsewhere in
             // these phases and this is what says where.
             val phaseStart = TimeSource.Monotonic.markNow()
-            val parsedPresentations = parseAllPresentations(vpTokenContents, session)
+            val parsedPresentations = try {
+                parseAllPresentations(vpTokenContents, session)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A presentation the wallet sent that cannot be parsed (e.g. an SD-JWT failing RFC 9901 §7.1
+                // processing) is the wallet's fault: record why, instead of an internal verification error.
+                if (e.isInfrastructureFailure()) throw e
+                val reason = "Presentation could not be parsed: ${e.message ?: e::class.simpleName}"
+                log.warn { "Rejecting vp_token for session ${session.id}: $reason" }
+                session.updateSession(SessionEvent.presentation_validation_available) {
+                    failure = SessionFailure.PresentationValidation(reason = reason, failedPolicies = emptyMap())
+                }
+                session.failSession(SessionEvent.presentation_validation_failed)
+                throw PresentationRejectionException(reason, e)
+            }
             val afterParse = phaseStart.elapsedNow()
 
             // Do not persist or publish selectively disclosable mdoc claims until disclosure limits pass.

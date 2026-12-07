@@ -212,6 +212,17 @@ class SDJwtTest {
             assertFalse(payload.verifyDisclosures())
         }
 
+        // Through the public verify API, and with no disclosures to resolve.
+        val noDisclosures = SDJwt.parse(
+            "${encode(buildJsonObject { put("alg", "none") })}.${encode(buildJsonObject { put("_sd_alg", "sha-384"); put("value", "a") })}.c2ln~"
+        )
+        val verified = noDisclosures.verify(object : JWTCryptoProvider {
+            override fun sign(payload: JsonObject, keyID: String?, typ: String, headers: Map<String, Any>): String = error("unused")
+            override fun verify(jwt: String, keyID: String?) = JwtVerificationResult(true)
+        })
+        assertTrue(verified.signatureVerified)
+        assertFalse(verified.disclosuresVerified)
+
         // An omitted _sd_alg defaults to sha-256 (RFC 9901 §4.1.1).
         for (algorithm in listOf(JsonPrimitive("sha-256"), null)) {
             assertEquals("a", parsed(algorithm).fullPayload.getValue("value").jsonPrimitive.content)
