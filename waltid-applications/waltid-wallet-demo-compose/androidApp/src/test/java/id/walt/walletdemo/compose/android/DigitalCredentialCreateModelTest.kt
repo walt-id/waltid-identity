@@ -75,6 +75,7 @@ class DigitalCredentialCreateModelTest {
         client.acceptGate!!.complete(Unit); runCurrent()
         val receipt = assertIs<WalletDemoOfferCreateUiState.Receipt>(recreated.state)
         assertEquals(listOf("saved"), receipt.saved.map { it.id })
+        assertEquals(listOf("saved"), client.readIds)
         assertEquals(listOf("pending"), receipt.pending.map { it.id })
         assertEquals(2, receipt.receipt.problem?.notAttemptedTargetCount)
         assertNull(recreated.takeResult())
@@ -84,6 +85,7 @@ class DigitalCredentialCreateModelTest {
         assertIs<CreateCredentialUnknownException>(PendingIntentHandler.retrieveCreateCredentialException(assertNotNull(result.data)))
         assertNull(first.takeResult())
         store.clear(); runCurrent()
+        assertEquals(1, client.closes)
         assertEquals(0, client.cancels) // Retained pending work must remain available in the wallet.
     }
 
@@ -138,6 +140,7 @@ class DigitalCredentialCreateModelTest {
         assertNull(shadowOf(host.get()).nextStartedActivity)
         model.done(); assertNotNull(model.takeResult())
         store.clear(); runCurrent()
+        assertEquals(1, client.closes)
         host.pause().stop().destroy()
     }
 
@@ -203,7 +206,7 @@ class DigitalCredentialCreateModelTest {
         client.pending = listOf(pending.copy(status = WalletDemoContinuationStatus.AwaitingLocalSave))
         model.refresh(); runCurrent()
         client.outcome = WalletDemoIssuanceOutcome.Stored(listOf("second"))
-        client.saved += credential("second")
+        client.saved += savedCredential("second")
         client.pending = emptyList()
         model.resume("pending"); runCurrent()
         val receipt = assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state)
@@ -246,9 +249,11 @@ class DigitalCredentialCreateModelTest {
         assertEquals(2, initial.missingSavedCount)
         assertTrue(initial.pending.isEmpty())
 
+        client.readIds.clear()
         client.credentialsFail = false
-        client.saved = listOf(credential("first"), credential("unrelated"))
+        client.saved = listOf(savedCredential("first"), savedCredential("unrelated"))
         model.refresh(); runCurrent()
+        assertEquals(listOf("first", "second"), client.readIds)
         val partial = assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state)
         assertEquals(initial.receivedIds, partial.receivedIds)
         assertEquals(listOf("first"), partial.saved.map { it.id })
@@ -263,7 +268,7 @@ class DigitalCredentialCreateModelTest {
         assertNotNull(failedRefresh.refreshError)
 
         client.credentialsFail = false
-        client.saved += credential("second")
+        client.saved += savedCredential("second")
         model.refresh(); runCurrent()
         val complete = assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state)
         assertEquals(initial.receivedIds, complete.receivedIds)
@@ -283,7 +288,20 @@ class DigitalCredentialCreateModelTest {
         store.clear(); runCurrent()
         assertEquals(1, client.accepts)
         assertEquals(0, client.cancels)
+        assertEquals(1, client.closes)
         assertNull(model.takeResult())
+    }
+
+    @Test fun failedPreparationStillReleasesTheClientWithoutCancellingAnUnknownSession() = runTest(dispatcher) {
+        val client = Client().apply { failPreparation = true }
+        val model = model(client)
+        model.start(Intent(), false)
+        runCurrent()
+        assertIs<WalletDemoOfferCreateUiState.Failure>(model.state)
+        store.clear()
+        runCurrent()
+        assertEquals(1, client.closes)
+        assertEquals(0, client.cancels)
     }
 
     private class Client(grant: WalletDemoIssuanceGrant = WalletDemoIssuanceGrant.PreAuthorizedCode) : DigitalCredentialCreateClient {
@@ -292,14 +310,20 @@ class DigitalCredentialCreateModelTest {
                 WalletDemoOfferedCredentialMetadata(it, "mso_mdoc", null, null, null, emptyList())
             }, transactionCode = null, batchSize = 3))
         var outcome: WalletDemoIssuanceOutcome = WalletDemoIssuanceOutcome.Stored(listOf("saved"))
-        var saved = listOf(credential("saved"))
+        var saved = listOf(savedCredential("saved"))
         var pending = emptyList<WalletDemoDeferredCredential>()
         var credentialsFail = false
+        var failPreparation = false
+        var closes = 0
+        val readIds = mutableListOf<String>()
         var selections = emptyList<WalletDemoCredentialSelection>()
         var code: String? = null
         var accepts = 0; var callbacks = 0; var resumes = 0; var cancels = 0
         var acceptGate: CompletableDeferred<Unit>? = null
-        override suspend fun prepare(intent: Intent) = DigitalCredentialCreateClient.Offer("openid4vci-v1", session, WalletDemoHolderBinding("key"))
+        override suspend fun prepare(intent: Intent): DigitalCredentialCreateClient.Offer {
+            check(!failPreparation)
+            return DigitalCredentialCreateClient.Offer("openid4vci-v1", session, WalletDemoHolderBinding("key"))
+        }
         override suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>): WalletDemoIssuanceOutcome {
             accepts++; this.code = code; this.selections = selections
             acceptGate?.await()
@@ -323,11 +347,16 @@ class DigitalCredentialCreateModelTest {
         var signingDeclines = 0
         override suspend fun cancel(id: String) { cancels++ }
         override suspend fun resume(id: String): WalletDemoIssuanceOutcome { resumes++; return outcome }
-        override suspend fun credentials(): List<WalletDemoCredential> { check(!credentialsFail); return saved }
+        override suspend fun credential(id: String): WalletDemoCredential? {
+            readIds += id
+            check(!credentialsFail)
+            return saved.firstOrNull { it.id == id }
+        }
+        override suspend fun close() { closes++ }
         override suspend fun continuations() = pending
     }
 
     private companion object {
-        fun credential(id: String) = WalletDemoCredential(id, "mso_mdoc", "Issuer", label = "Driving licence", addedAt = "2026-01-01", credentialDataJson = "{}")
+        fun savedCredential(id: String) = WalletDemoCredential(id, "mso_mdoc", "Issuer", label = "Driving licence", addedAt = "2026-01-01", credentialDataJson = "{}")
     }
 }

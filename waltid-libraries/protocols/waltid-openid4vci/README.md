@@ -172,8 +172,25 @@ a Boolean: change `true` to `{ true }`, or `false` to `{ false }`. Service confi
 files still use Booleans. The default reference lifetime is 90 seconds and the prefix is
 `urn:ietf:params:oauth:request_uri:`. Applications configure HTTP routes and discovery metadata.
 
-`createPushedAuthorizationRequest()` authenticates and validates the parameters.
-`createPushedAuthorizationResponse()` stores the typed request and returns a `request_uri`.
+`createPushedAuthorizationRequest(parameters, headers, parEndpointUri)` authenticates and validates
+the request. Custom `OAuth2Provider` implementations must update their override to accept
+`parEndpointUri: String?`. Callers can omit the headers and URI for proof-free requests.
+When verifying a DPoP proof, use the trusted public PAR endpoint URI as the expected target.
+`createPushedAuthorizationResponse(validatedRequest)` stores the request and returns a `request_uri`.
+For custom Kotlin integrations, remove the separate `clientAuthentication` parameter from
+overrides and call sites for `OAuth2Provider.createPushedAuthorizationResponse` and
+`PushedAuthorizationEndpointHandler.handlePushedAuthorizationEndpointRequest`, then rebuild.
+PAR still authenticates the client. The validated request carries the result in
+`authorizationRequest.authenticatedClient`, which is null when the client was unauthenticated.
+
+If you need to inspect fields on a custom request model, use
+`authorizationRequest.originalRequest()`. When forwarding, pass the received
+`authorizationRequest` so its validated DPoP binding stays attached.
+
+- A custom provider that wraps another provider calls
+  `underlyingProvider.createPushedAuthorizationResponse(authorizationRequest)`.
+- A custom handler that wraps another handler calls
+  `underlyingHandler.handlePushedAuthorizationEndpointRequest(authorizationRequest)`.
 `createAuthorizationRequest()` enforces PAR policy, checks client binding, consumes the
 reference, and revalidates the stored parameters. Extra browser authorization parameters
 are ignored.

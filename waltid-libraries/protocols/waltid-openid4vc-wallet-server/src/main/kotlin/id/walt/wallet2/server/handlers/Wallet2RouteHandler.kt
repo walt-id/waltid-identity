@@ -1108,7 +1108,13 @@ object Wallet2RouteHandler {
                             "Authorizes the first offered configuration; useScope selects scope-based authorization. " +
                             "The caller must redirect to this URL and capture the returned code. " +
                             "The response includes continuation data for later token and credential requests."
-                request { pathParameter<String>("walletId"); body<GenerateAuthorizationUrlRequest>() }
+                request {
+                    pathParameter<String>("walletId")
+                    body<GenerateAuthorizationUrlRequest> {
+                        description = "Set useDpop=true to bind required PAR to the default wallet signing key when it supports an advertised DPoP algorithm."
+                        example("Authorization with DPoP") { value = Wallet2RequestExamples.AUTHORIZE_DPOP }
+                    }
+                }
                 response { HttpStatusCode.OK to { body<GenerateAuthorizationUrlResult>() } }
             }) {
                 // Wallet-aware overload: PAR is a client-authenticated endpoint, so the
@@ -1131,7 +1137,9 @@ object Wallet2RouteHandler {
                             "The caller must redirect to this URL and capture the returned code. " +
                             "The response includes continuation data for later token and credential requests."
                 request { pathParameter<String>("walletId"); body<GenerateBatchAuthorizationUrlRequest> {
+                    description = "Set useDpop=true to bind required PAR to the default wallet signing key when it supports an advertised DPoP algorithm."
                     example("Multiple configurations without an offer") { value = Wallet2RequestExamples.AUTHORIZE_WITHOUT_OFFER }
+                    example("Multiple configurations with DPoP") { value = Wallet2RequestExamples.AUTHORIZE_WITHOUT_OFFER.copy(useDpop = true) }
                 } }
                 response { HttpStatusCode.OK to { body<GenerateBatchAuthorizationUrlResult>() } }
             }) {
@@ -1154,8 +1162,15 @@ object Wallet2RouteHandler {
                         "Exchanges the authorization code for an access token. " +
                                 "credentialIssuerBaseUrl is used to resolve authorization server metadata. " +
                                 "If attestation is configured and supported by the issuer, the wallet key is used " +
-                                "to create token endpoint client authentication headers. " + MANUAL_TOKEN_ATTESTATION_DESCRIPTION
-                    request { pathParameter<String>("walletId"); body<ExchangeCodeRequest>() }
+                                "to create token endpoint client authentication headers. " + MANUAL_TOKEN_ATTESTATION_DESCRIPTION +
+                                " For a DPoP-bound code, send a fresh proof for the issuer's token endpoint in tokenRequestHeaders.DPoP, signed with the PAR key. " +
+                                "An issuer configured to require DPoP also requires a proof for unbound codes."
+                    request {
+                        pathParameter<String>("walletId")
+                        body<ExchangeCodeRequest> {
+                            example("Code exchange with a DPoP proof") { value = Wallet2RequestExamples.EXCHANGE_CODE_DPOP }
+                        }
+                    }
                     response {
                         HttpStatusCode.OK to { if (batch) body<RequestTokenDetailedResult>() else body<RequestTokenResult>() }
                         HttpStatusCode.BadRequest to { description = "Malformed manual attestation headers or token request rejected" }
@@ -1265,7 +1280,9 @@ object Wallet2RouteHandler {
                 request {
                     pathParameter<String>("walletId")
                     body<ReceiveAuthorizedCredentialRequest> {
-                        description = "Completes issuance for one credential configuration using the wallet holder key."
+                        description = "Completes issuance for one credential configuration using the wallet holder key. " +
+                                "Set useDpop=true for a bound code or when the issuer requires DPoP. For PAR binding, also enable it at authorization and keep the PAR signing key."
+                        example("Receive with DPoP") { value = Wallet2RequestExamples.RECEIVE_AUTHORIZED_DPOP }
                     }
                 }
                 response {
@@ -1306,8 +1323,10 @@ object Wallet2RouteHandler {
                 request {
                     pathParameter<String>("walletId")
                     body<ReceiveAuthorizedCredentialsRequest> {
-                        description = Wallet2RequestExamples.BATCH_DESCRIPTION
+                        description = Wallet2RequestExamples.BATCH_DESCRIPTION +
+                                " Set useDpop=true for a bound code or when the issuer requires DPoP. For PAR binding, also enable it at authorization and keep the PAR signing key."
                         example("Batch after authorization") { value = Wallet2RequestExamples.RECEIVE_AUTHORIZED_BATCH }
+                        example("Batch receive with DPoP") { value = Wallet2RequestExamples.RECEIVE_AUTHORIZED_BATCH.copy(useDpop = true) }
                     }
                 }
                 response {
