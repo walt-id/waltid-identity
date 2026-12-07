@@ -54,6 +54,23 @@ isolated simulator fixture with one Gradle worker. They verify the release again
 afterwards to ensure the fixture build did not replace it. Gradle builds the fixture
 on each runner; Swift tests and result collection always execute.
 
+## TestFlight archives
+
+Promotion and manual TestFlight runs use the same Xcode 27.2 toolchain and
+WalletCore producer as mobile CI. Both apps restore the verified framework from
+that run. Keep the TestFlight Xcode pin aligned when updating the producer.
+
+The native archive uses the standard runner. Only the Compose archive uses the
+[billable `xcode-27-xlarge` runner](https://docs.github.com/en/actions/reference/runners/larger-runners).
+Its Kotlin/Native release link runs inside Gradle with a 12 GiB heap limit and
+one worker. The repository must have access to that runner before promotion.
+
+Xcode resolves Swift packages before archiving. If Xcode crashes while registering
+package references, the script retries resolution once using the same DerivedData
+directory. Signing, export and upload run once. To retry a single failed app after
+the other has uploaded, select that app in **Distribute iOS TestFlight** and use
+the intended release ref and an unused build number.
+
 ## Shared app test products
 
 Two build jobs prepare the selected native and Compose Debug test targets with

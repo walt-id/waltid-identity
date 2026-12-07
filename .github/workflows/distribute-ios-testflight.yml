@@ -53,79 +53,55 @@ on:
         type: string
         default: both
 
-env:
-  XCODE_DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-
 permissions:
   contents: read
   pull-requests: read
 
 jobs:
   wallet-core:
-    name: assemble-wallet-core
-    runs-on: macos-26
-    steps:
-      - name: Checkout all repos with ref fallback
-        uses: walt-id/waltid-identity/.github/actions/checkout-repos@d689d1e773d6918cc42299b3cf9563a9ebce3ca0
-        with:
-          token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
-          ref: ${{ github.head_ref || github.ref_name }}
-          resolved-refs: ${{ inputs.checkout-refs }}
-
-      - name: Select Xcode
-        run: |
-          sudo xcode-select -s "$XCODE_DEVELOPER_DIR"
-          xcodebuild -version
-
-      - name: Configure gradle
-        uses: ./waltid-identity/.github/actions/gradle-setup-action
-
-      - name: Configure iOS build environment
-        uses: ./waltid-identity/.github/actions/ios-build-setup
-        with:
-          gradle-properties-path: waltid-identity/gradle.properties
-
-      - name: Assemble WalletCore XCFramework
-        working-directory: waltid-identity
-        env:
-          CI: "true"
-          MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
-          MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
-        run: ./gradlew :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:assembleWalletCoreReleaseXCFramework --no-daemon --console=plain --warning-mode=summary
-
-      - name: Upload WalletCore XCFramework
-        uses: actions/upload-artifact@v7
-        with:
-          name: wallet-core-xcframework
-          path: waltid-identity/waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/build/XCFrameworks/release/WalletCore.xcframework
-          if-no-files-found: error
+    uses: ./.github/workflows/wallet-core-framework.yml
+    secrets: inherit
+    with:
+      checkout-refs: ${{ inputs.checkout-refs }}
 
   testflight:
     name: testflight-${{ matrix.app }}
     needs: wallet-core
-    runs-on: macos-26
+    # Only Compose links the Kotlin/Native shared UI during archive.
+    runs-on: ${{ matrix.app == 'compose' && 'xcode-27-xlarge' || 'xcode-27' }}
+    env:
+      # The WalletCore restore checks this against the producer's Xcode build.
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     strategy:
       fail-fast: false
       matrix:
         app: ${{ fromJSON(inputs.app == 'both' && '["compose","native"]' || format('["{0}"]', inputs.app)) }}
     steps:
       - name: Checkout all repos with ref fallback
-        uses: walt-id/waltid-identity/.github/actions/checkout-repos@d689d1e773d6918cc42299b3cf9563a9ebce3ca0
+        uses: walt-id/waltid-identity/.github/actions/checkout-repos@cba255efcba637f429422c132ccaf46b13b9572b
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
           ref: ${{ github.head_ref || github.ref_name }}
-          resolved-refs: ${{ inputs.checkout-refs }}
+          resolved-refs: ${{ needs.wallet-core.outputs.checkout-refs }}
 
-      - name: Select Xcode
-        run: |
-          sudo xcode-select -s "$XCODE_DEVELOPER_DIR"
-          xcodebuild -version
+      - name: Configure Gradle for the Compose release link
+        if: matrix.app == 'compose'
+        uses: ./waltid-identity/.github/actions/set-properties
+        with:
+          file: waltid-identity/gradle.properties
+          properties: |
+            org.gradle.jvmargs=-Xmx12g -XX:+UseG1GC -Dfile.encoding=UTF-8
+            org.gradle.workers.max=1
 
       - name: Download WalletCore XCFramework
         uses: actions/download-artifact@v8
         with:
-          name: wallet-core-xcframework
-          path: waltid-identity/waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/build/XCFrameworks/release/WalletCore.xcframework
+          name: ${{ needs.wallet-core.outputs.artifact-name }}
+          path: ${{ runner.temp }}/wallet-core-artifact
+
+      - name: Verify and restore WalletCore
+        working-directory: waltid-identity
+        run: python3 .github/scripts/mobile-ci/wallet-core-artifact.py restore --artifact-dir "$RUNNER_TEMP/wallet-core-artifact"
 
       - name: Resolve app settings
         id: settings
