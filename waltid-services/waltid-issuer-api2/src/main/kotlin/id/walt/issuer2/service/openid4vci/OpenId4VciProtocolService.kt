@@ -25,6 +25,7 @@ import id.walt.issuer2.domain.CredentialStatusIssuanceOperation
 import id.walt.issuer2.repository.CredentialStatusConsumptionRepository
 import id.walt.issuer2.repository.CredentialStatusCapacityException
 import id.walt.issuer2.repository.CredentialStatusOperationException
+import id.walt.issuer2.models.DEFAULT_ISSUANCE_SESSION_LIFETIME
 import id.walt.issuer2.notifications.IssuanceNotificationService
 import id.walt.issuer2.notifications.IssuanceSessionEvent
 import id.walt.issuer2.service.CredentialProfileService
@@ -46,9 +47,8 @@ import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.handlers.endpoints.credential.Crypto2CredentialSigningKey
 import id.walt.openid4vci.handlers.endpoints.credential.CredentialIssuanceInput
 import id.walt.openid4vci.handlers.endpoints.credential.CredentialIssuanceInputProvider
-import id.walt.openid4vci.mdoc.MsoValidityResolver
-import id.walt.credentials.issuance.InstantClock
 import id.walt.credentials.issuance.IssuanceClock
+import id.walt.credentials.issuance.MdlAgeValidation
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.requests.authorization.AuthorizationRequest
 import id.walt.openid4vci.requests.authorization.toDefaultAuthorizationRequest
@@ -105,6 +105,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.http.parseQueryString
 import io.ktor.server.plugins.NotFoundException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -119,7 +120,6 @@ import kotlinx.serialization.json.put
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.minutes
 
 private val logger = KotlinLogging.logger {}
 
@@ -133,8 +133,6 @@ private fun NotificationEvent.toIssuanceSessionEvent(): IssuanceSessionEvent = w
     NotificationEvent.CREDENTIAL_FAILURE -> IssuanceSessionEvent.WALLET_CREDENTIAL_FAILURE
     NotificationEvent.CREDENTIAL_DELETED -> IssuanceSessionEvent.WALLET_CREDENTIAL_DELETED
 }
-
-private val AUTHORIZATION_CODE_SESSION_LIFETIME = 5.minutes
 
 internal suspend fun restoreSessionIssuerCrypto2Key(
     issuanceRequest: IssuanceRequest,
@@ -201,7 +199,11 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
     ): PushedAuthorizationResponseHttp {
         val parRequest = when (
             val requestResult = try {
-                oauth2Provider.createPushedAuthorizationRequest(parameters, headers)
+                oauth2Provider.createPushedAuthorizationRequest(
+                    parameters = parameters,
+                    headers = headers,
+                    parEndpointUri = endpointUri("par"),
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -372,6 +374,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                     issuanceSession.copy(
                         authorizationRequest = authorizationRequest.toDefaultAuthorizationRequest(),
                         externalAuthorizationState = null,
+                        externalLoginStarted = false,
                     )
                 )
             }
@@ -421,7 +424,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
     ) {
         val session = try {
             val session = resolveExternalLoginSession(requireNotNull(authorizationRequestEnvelope))
-            require(session.externalAuthorizationState == null) { "Login reference has already been used" }
+            require(!session.externalLoginStarted && session.externalAuthorizationState == null) { "Login reference has already been used" }
             session
         } catch (e: CancellationException) {
             throw e
@@ -446,11 +449,9 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                 ?.let { parseQueryParameters(it)["state"]?.singleOrNull() }
                 ?: throw IllegalArgumentException("Missing state in external authorization request")
 
-            sessionService.saveSession(
-                session.copy(
-                    externalAuthorizationState = externalState,
-                )
-            )
+            require(sessionService.startExternalLogin(session, externalState)) {
+                "Login reference has already been used or the session has changed"
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -470,6 +471,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         authServerState: String?,
         idToken: String?,
         requestId: String,
+        accessDenied: Boolean = false,
     ): AuthorizationResponseHttp {
         val resolvedAuthServerState = authServerState?.takeIf { it.isNotBlank() } ?: run {
             val authorizationError = OAuthError(
@@ -544,6 +546,23 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             return oauth2Provider.writeAuthorizationError(authorizationRequest, authorizationError)
         }
 
+        if (!sessionService.consumeExternalAuthorizationState(session)) {
+            return oauth2Provider.writeAuthorizationError(
+                OAuthError(OAuthErrorCodes.INVALID_REQUEST, "External authorization session changed"),
+            )
+        }
+
+        if (accessDenied) {
+            val authorizationError = OAuthError(OAuthErrorCodes.ACCESS_DENIED)
+            notificationService.notify(
+                requestId = requestId,
+                session = session,
+                event = IssuanceSessionEvent.AUTHORIZATION_REQUEST_FAILED,
+                error = authorizationError.error,
+            )
+            return oauth2Provider.writeAuthorizationError(authorizationRequest, authorizationError)
+        }
+
         val resolvedIdToken = idToken?.takeIf { it.isNotBlank() } ?: run {
             val authorizationError = OAuthError(
                 OAuthErrorCodes.INVALID_REQUEST,
@@ -563,8 +582,8 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             resolvedIdToken.decodeJws().payload
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            logger.warn(e) { "Could not decode external id_token for issuance session ${session.sessionId}" }
+        } catch (_: Exception) {
+            logger.warn { "Could not decode external id_token for issuance session ${session.sessionId}" }
             val authorizationError = OAuthError(
                 OAuthErrorCodes.SERVER_ERROR,
                 "Could not process the external identity token",
@@ -585,7 +604,9 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                     credentialData = issuanceRequest.idTokenClaimsMapping?.let { claimsMapping ->
                         JsonObjectPathMapper.fromSourceToDestinationJsonPathsMap(
                             source = idTokenClaims,
-                            destination = issuanceRequest.credentialData,
+                            destination = profileService.claimsDestination(
+                                issuanceRequest.credentialConfigurationId, issuanceRequest.credentialData, claimsMapping,
+                            ),
                             jsonPathMapConfig = claimsMapping,
                         )
                     } ?: issuanceRequest.credentialData
@@ -593,8 +614,8 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            logger.warn(e) { "Could not map id_token claims for issuance session ${session.sessionId}" }
+        } catch (_: Exception) {
+            logger.warn { "Could not map id_token claims for issuance session ${session.sessionId}" }
             val authorizationError = OAuthError(
                 OAuthErrorCodes.SERVER_ERROR,
                 "Could not map external identity claims to credential data",
@@ -613,10 +634,12 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             issuanceRequests = issuanceRequests,
             authorizationClaims = idTokenClaims,
             externalAuthorizationState = null,
+            externalLoginStarted = true,
         )
 
         return createAuthorizationResponse(
             issuanceSession = updatedSession,
+            pendingExternalSession = session,
             authorizationRequest = authorizationRequest,
             claims = idTokenClaims,
             requestId = requestId,
@@ -718,10 +741,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
 
             is AccessTokenResponseResult.Success -> {
                 val failureEvent = tokenRequestFailureEvent(result.request.grantTypes)
-                val sessionId = result.request.session?.subject?.takeIf { it.isNotBlank() }
-                if (sessionId == null) {
-                    val error = OAuthError(OAuthErrorCodes.SERVER_ERROR, "Token request has no issuance session")
-                    val response = oauth2Provider.writeAccessTokenError(result.request, error)
+                suspend fun sessionFailure(error: OAuthError): AccessTokenResponseHttp {
                     notificationService.notify(
                         requestId = requestId,
                         session = null,
@@ -729,28 +749,21 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                         error = error.error,
                         errorDescription = error.description,
                     )
-                    return response
+                    return oauth2Provider.writeAccessTokenError(result.request, error)
                 }
 
+                val sessionId = result.request.session?.subject?.takeIf { it.isNotBlank() }
+                    ?: return sessionFailure(OAuthError(OAuthErrorCodes.SERVER_ERROR, "Token request has no issuance session"))
                 val session = try {
                     sessionService.getSessionOrNull(sessionId)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     logger.warn(e) { "Could not load issuance session $sessionId for token success" }
-                    null
+                    return sessionFailure(OAuthError(OAuthErrorCodes.SERVER_ERROR, "Issuance session is unavailable"))
                 }
                 if (session == null) {
-                    val error = OAuthError(OAuthErrorCodes.SERVER_ERROR, "Issuance session is unavailable")
-                    val response = oauth2Provider.writeAccessTokenError(result.request, error)
-                    notificationService.notify(
-                        requestId = requestId,
-                        session = null,
-                        event = failureEvent,
-                        error = error.error,
-                        errorDescription = error.description,
-                    )
-                    return response
+                    return sessionFailure(InvalidTokenCredentialAuthorization.inactiveSessionError)
                 }
 
                 val event = tokenRequestEvent(result.request.grantTypes, succeeded = true)
@@ -809,7 +822,11 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         val sessionId = requireNotNull(accessTokenRequest.session?.subject?.takeIf(String::isNotBlank)) {
             "Token request has no issuance session"
         }
-        val session = sessionService.getSession(sessionId)
+        val session = sessionService.getSessionOrNull(sessionId)
+            ?: throw InvalidTokenCredentialAuthorization.expiredSession(accessTokenRequest)
+        if (GrantType.AuthorizationCode.value in accessTokenRequest.grantTypes && session.expiresAt <= Clock.System.now()) {
+            throw InvalidTokenCredentialAuthorization.expiredSession(accessTokenRequest)
+        }
         if (session.isClosed && !(session.deferredStatus == DeferredStatus.DENIED && refreshGrant != null)) {
             throw InvalidTokenCredentialAuthorization(
                 accessTokenRequest,
@@ -1322,6 +1339,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         var claimFinalized = false
         var committedProofKeyJwks: List<JsonObject>? = null
         try {
+            val issuedAt = currentCoroutineContext()[IssuanceClock]?.clock?.now() ?: Clock.System.now()
             val issuerKey = KeyManager.resolveSerializedKey(issuanceRequest.issuerKey)
             val crypto2IssuerKey = restoreSessionIssuerCrypto2Key(issuanceRequest, crypto2Runtime)
             val x5Chain = issuanceRequest.x5Chain?.map { X509CertificateUtil.parseCertificatePem(it) }
@@ -1332,19 +1350,9 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             var statusOperation: CredentialStatusIssuanceOperation? = null
             var statusHolderKeys = emptyList<String>()
             var proofPublicKeyJwks: List<JsonObject>? = null
-            val issuedAt = Clock.System.now()
-            val resolvedMsoValidity = if (configuration.format == CredentialFormat.MSO_MDOC) {
-                MsoValidityResolver.resolve(
-                    issuanceRequest.msoData,
-                    signed = issuedAt,
-                    clock = InstantClock(issuedAt),
-                )
-            } else {
-                require(issuanceRequest.msoData == null || issuanceRequest.msoData.isEmpty()) {
-                    "msoData is only supported for mso_mdoc credentials"
-                }
-                null
-            }
+            require(configuration.format == CredentialFormat.MSO_MDOC ||
+                issuanceRequest.msoData == null || issuanceRequest.msoData.isEmpty()
+            ) { "msoData is only supported for mso_mdoc credentials" }
 
             val issuanceInputData = object : CredentialIssuanceInputProvider {
                 override suspend fun prepare(bindings: List<VerifiedCredentialBinding>): CredentialResponseResult? {
@@ -1393,7 +1401,12 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                             val value = CredentialStatusConfiguration.credentialValue(group, configuration.format)
                             if (configuration.format == CredentialFormat.MSO_MDOC) {
                                 val status = MdocStatus(statusList = CredentialStatusConfiguration.tokenStatusList(value))
-                                CredentialIssuanceInput(issuanceRequest.credentialData, status)
+                                CredentialIssuanceInput(
+                                    credentialData = issuanceRequest.credentialData,
+                                    credentialStatus = status,
+                                    msoData = issuanceRequest.msoData,
+                                    mdlBirthYear = issuanceRequest.mdlBirthYear,
+                                )
                             } else {
                                 createCredentialIssuanceInput(issuanceRequest, configuration.format, value)
                             }
@@ -1415,9 +1428,6 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                         x5Chain = x5Chain,
                         mDocNameSpacesDataMappingConfig = issuanceRequest.mDocNameSpacesDataMappingConfig,
                         authorizedTransactionDataTypes = issuanceRequest.authorizedTransactionDataTypes,
-                        validFrom = resolvedMsoValidity?.validFrom,
-                        validUntil = resolvedMsoValidity?.validUntil,
-                        expectedUpdate = resolvedMsoValidity?.expectedUpdate,
                         proofValidationContext = proofValidationContext,
                         notificationId = notificationId,
                     )
@@ -1433,9 +1443,6 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                         x5Chain = x5Chain,
                         mDocNameSpacesDataMappingConfig = issuanceRequest.mDocNameSpacesDataMappingConfig,
                         authorizedTransactionDataTypes = issuanceRequest.authorizedTransactionDataTypes,
-                        validFrom = resolvedMsoValidity?.validFrom,
-                        validUntil = resolvedMsoValidity?.validUntil,
-                        expectedUpdate = resolvedMsoValidity?.expectedUpdate,
                         proofValidationContext = proofValidationContext,
                         notificationId = notificationId,
                     )
@@ -1800,6 +1807,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
 
     private suspend fun createAuthorizationResponse(
         issuanceSession: IssuanceSession,
+        pendingExternalSession: IssuanceSession,
         authorizationRequest: AuthorizationRequest,
         claims: JsonObject?,
         requestId: String,
@@ -1807,35 +1815,27 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         val requestWithIssuer = authorizationRequest.withIssuer(metadataService.issuerBaseUrl())
         val oauthSession = DefaultSession(subject = issuanceSession.sessionId)
 
-        val authorizationResponse = try {
-            when (val result = oauth2Provider.createAuthorizationResponse(requestWithIssuer, oauthSession)) {
-                is AuthorizationResponseResult.Success -> result.response
-                is AuthorizationResponseResult.Failure -> {
-                    notificationService.notify(
-                        requestId = requestId,
-                        session = issuanceSession,
-                        event = IssuanceSessionEvent.AUTHORIZATION_REQUEST_FAILED,
-                        error = result.error.error,
-                        errorDescription = result.error.description,
-                    )
-                    return oauth2Provider.writeAuthorizationError(
-                        requestWithIssuer,
-                        result.error,
-                    )
-                }
-            }
+        val authorizationResult = try {
+            oauth2Provider.createAuthorizationResponse(requestWithIssuer, oauthSession)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val authorizationError = e.toAuthorizationError()
-            notificationService.notify(
-                requestId = requestId,
-                session = issuanceSession,
-                event = IssuanceSessionEvent.AUTHORIZATION_REQUEST_FAILED,
-                error = authorizationError.error,
-                errorDescription = authorizationError.description,
-            )
-            return oauth2Provider.writeAuthorizationError(requestWithIssuer, authorizationError)
+            AuthorizationResponseResult.Failure(e.toAuthorizationError())
+        }
+
+        val authorizationResponse = when (authorizationResult) {
+            is AuthorizationResponseResult.Success -> authorizationResult.response
+            is AuthorizationResponseResult.Failure -> {
+                sessionService.restoreExternalAuthorizationState(pendingExternalSession)
+                notificationService.notify(
+                    requestId = requestId,
+                    session = issuanceSession,
+                    event = IssuanceSessionEvent.AUTHORIZATION_REQUEST_FAILED,
+                    error = authorizationResult.error.error,
+                    errorDescription = authorizationResult.error.description,
+                )
+                return oauth2Provider.writeAuthorizationError(requestWithIssuer, authorizationResult.error)
+            }
         }
 
         val updatedSession = issuanceSession.copy(
@@ -1915,7 +1915,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                 authenticationMethod = AuthenticationMethod.AUTHORIZED,
                 issuanceRequests = profiles.map(::createIssuanceRequest),
                 authorizationRequest = authorizationRequest.toDefaultAuthorizationRequest(),
-                expiresAt = Clock.System.now() + AUTHORIZATION_CODE_SESSION_LIFETIME,
+                expiresAt = Clock.System.now() + DEFAULT_ISSUANCE_SESSION_LIFETIME,
                 notifications = notifications,
             )
         )
@@ -1934,6 +1934,9 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             mDocNameSpacesDataMappingConfig = mDocNameSpacesDataMappingConfig,
             authorizedTransactionDataTypes = authorizedTransactionDataTypes,
             msoData = msoData,
+            mdlBirthYear = if (profileService.isMdl(credentialConfigurationId)) {
+                MdlAgeValidation.birthYearOrigin(credentialData, null, mapping, idTokenClaimsMapping.orEmpty().values)
+            } else null,
             x5Chain = x5Chain,
             issuerDid = issuerDid,
             credentialStatus = profileService.statusForIssuance(profile),
@@ -2203,8 +2206,12 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             CredentialFormat.SD_JWT_VC -> JsonObject(request.credentialData + ("status" to status))
             else -> request.credentialData
         }
-        return CredentialIssuanceInput(data,
-            if (format == CredentialFormat.MSO_MDOC && status != null) parseSharedMdocStatus(status) else null)
+        return CredentialIssuanceInput(
+            credentialData = data,
+            credentialStatus = if (format == CredentialFormat.MSO_MDOC && status != null) parseSharedMdocStatus(status) else null,
+            msoData = request.msoData,
+            mdlBirthYear = request.mdlBirthYear,
+        )
     }
 
     private fun CredentialError.isRetryableProofFailure(): Boolean =

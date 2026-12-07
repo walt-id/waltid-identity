@@ -38,11 +38,10 @@ dependencies {
     implementation(identityLibs.ktor.serialization.kotlinx.json)
     implementation(identityLibs.kotlinx.coroutines.core)
     implementation(identityLibs.kotlinx.datetime)
-    implementation(identityLibs.jsonpathkt)
-    implementation(identityLibs.jaywayjsonpath)
 
     implementation(identityLibs.hoplite.core)
     implementation(identityLibs.hoplite.hocon)
+    implementation(identityLibs.typesafe.config)
 
     implementation(identityLibs.oshai.kotlinlogging)
     implementation(identityLibs.slf4j.julbridge)
@@ -65,6 +64,8 @@ dependencies {
     implementation(project(":waltid-libraries:web:waltid-ktor-notifications"))
     api(project(":waltid-libraries:waltid-did"))
 
+    testImplementation(project(":waltid-services:waltid-service-commons-test"))
+    testImplementation(identityLibs.ktor.client.cio)
     testImplementation(kotlin("test"))
     testImplementation(project(":waltid-libraries:credentials:waltid-status-list"))
     testImplementation(identityLibs.kotlinx.coroutines.test)

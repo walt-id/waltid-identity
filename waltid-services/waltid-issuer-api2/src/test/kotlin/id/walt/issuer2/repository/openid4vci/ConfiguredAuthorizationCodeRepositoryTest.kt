@@ -1,6 +1,7 @@
 package id.walt.issuer2.repository.openid4vci
 
 import id.walt.openid4vci.DefaultSession
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.pkce.PkceBinding
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
@@ -8,6 +9,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -25,6 +29,25 @@ class ConfiguredAuthorizationCodeRepositoryTest {
             val record = testRecord().copy(pkceBinding = binding)
             repository.save(record)
             assertEquals(binding, repository.consume(record.code)?.pkceBinding)
+        }
+    }
+
+    @Test
+    fun dpopBindingSurvivesRepositoryAndJsonRoundTrips() = runTest {
+        val repository = ConfiguredAuthorizationCodeRepository()
+        for (binding in listOf(
+            DPoPBinding.Unbound,
+            DPoPBinding.Bound("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
+        )) {
+            val record = testRecord().copy(dpopBinding = binding)
+            repository.save(record)
+            assertEquals(binding, repository.consume(record.code)?.dpopBinding)
+
+            val encoded = Json.encodeToJsonElement(DefaultAuthorizationCodeRecord.serializer(), record).jsonObject
+            assertEquals(record, Json.decodeFromJsonElement(DefaultAuthorizationCodeRecord.serializer(), encoded))
+            assertNull(Json.decodeFromJsonElement(
+                DefaultAuthorizationCodeRecord.serializer(), JsonObject(encoded - "dpopBinding"),
+            ).dpopBinding)
         }
     }
 
@@ -59,7 +82,9 @@ class ConfiguredAuthorizationCodeRepositoryTest {
     }
 
     private fun testRecord() = DefaultAuthorizationCodeRecord(
-        pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+        pkceBinding = PkceBinding.NotUsed,
+        dpopBinding = DPoPBinding.Unbound,
+        issuedAt = kotlin.time.Clock.System.now(),
         code = "auth-code-${Clock.System.now().toEpochMilliseconds()}",
         clientId = "wallet-client",
         redirectUri = "https://wallet.example/callback",

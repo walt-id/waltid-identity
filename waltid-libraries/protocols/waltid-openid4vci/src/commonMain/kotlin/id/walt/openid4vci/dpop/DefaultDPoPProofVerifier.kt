@@ -13,8 +13,6 @@ import id.walt.openid4vci.tokens.jwt.JwtHeaderParams
 import id.walt.openid4vci.tokens.jwt.JwtPayloadClaims
 import io.ktor.http.*
 import kotlinx.serialization.json.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -25,10 +23,7 @@ class DefaultDPoPProofVerifier(
     private val now: () -> Instant = { Clock.System.now() },
 ) : DPoPProofVerifier {
 
-    // Token proofs must not be reusable for another refresh in the same verifier lifetime.
-    // Keep identifiers until the proof can no longer pass the age check (including skew).
-    private val tokenProofMutex = Mutex()
-    private val tokenProofs = mutableMapOf<Pair<String, String>, Long>()
+    private val replayCache = DPoPProofReplayCache(MAX_REPLAY_ENTRIES)
 
     private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
 
@@ -134,12 +129,12 @@ class DefaultDPoPProofVerifier(
         }
 
         if (request.accessToken == null) {
-            tokenProofMutex.withLock {
-                tokenProofs.entries.removeAll { it.value < currentTime }
-                val proofId = thumbprint to jti
-                require(proofId !in tokenProofs) { "DPoP token proof has already been used" }
-                tokenProofs[proofId] = issuedAt + proofMaxAgeSeconds + clockSkewSeconds
-            }
+            replayCache.record(
+                thumbprint = thumbprint,
+                jti = jti,
+                now = currentTime,
+                expiresAt = issuedAt + proofMaxAgeSeconds + clockSkewSeconds,
+            )
         }
         return VerifiedDPoPProof(thumbprint)
     }
@@ -208,6 +203,7 @@ class DefaultDPoPProofVerifier(
         const val DEFAULT_PROOF_MAX_AGE_SECONDS = 60L
         const val DEFAULT_CLOCK_SKEW_SECONDS = 15L
         const val MAX_JTI_LENGTH = 256
+        const val MAX_REPLAY_ENTRIES = 100_000
         const val JWK_USE = "use"
         const val JWK_SIGNATURE_USE = "sig"
         const val JWK_KEY_OPERATIONS = "key_ops"

@@ -1,24 +1,26 @@
 <script setup lang="ts">
 import type { useIssuerSession } from "~/composables/useIssuerSession";
 
-defineProps<{
+const props = defineProps<{
   session: ReturnType<typeof useIssuerSession>;
 }>();
 
+const result = computed(() => props.session.result.value);
 const config = useRuntimeConfig();
 const walletUrl = config.public.walletUrl as string;
 </script>
 
 <template>
-  <div class="grid gap-4">
-    <template v-if="session.result.value">
+  <div class="grid grid-cols-1 gap-4">
+    <template v-if="result">
       <QrDisplay
         v-if="
-          session.result.value.flowType === 'qr' &&
-          session.result.value.credentialOffer
+          result.flowType === 'qr' &&
+          result.credentialOffer
         "
-        :value="session.result.value.credentialOffer"
+        :value="result.credentialOffer"
         :wallet-url="walletUrl"
+        :copies="result.suggestedCopies"
       />
 
       <div
@@ -27,7 +29,7 @@ const walletUrl = config.public.walletUrl as string;
       >
         <p class="font-semibold">Digital Credentials API issuance</p>
         <p class="mt-1">
-          Session <code>{{ session.result.value.sessionId }}</code> was started
+          Session <code class="break-all">{{ result.sessionId }}</code> was started
           via the browser Digital Credentials API
           (<code>openid4vci-v1</code>).
         </p>
@@ -38,6 +40,17 @@ const walletUrl = config.public.walletUrl as string;
           failure is shown below and does not replace issuer SSE status.
         </p>
       </div>
+
+      <section v-if="result.approval" class="grid justify-items-start gap-2 text-sm">
+        <h3 class="font-semibold">Deferred issuance</h3>
+        <p aria-live="polite">{{ result.approval.status === "approved"
+          ? "Approved. The wallet can now collect the credential."
+          : "Claim the offer in the wallet, then approve it here. The wallet can collect it on its next poll." }}</p>
+        <button v-if="result.approval.status !== 'approved'" class="btn btn-secondary" :disabled="result.approval.status === 'sending'" @click="session.approve()">
+          Approve issuance
+        </button>
+        <p v-if="result.approval.status === 'failed'" role="alert" class="text-red-600">Approval failed. Check that the offer is still active and retry.</p>
+      </section>
 
       <div
         v-if="session.browserHandoffNotice.value"
@@ -52,12 +65,12 @@ const walletUrl = config.public.walletUrl as string;
       </div>
 
       <div
-        v-if="session.result.value.txCodeValue"
+        v-if="result.txCodeValue"
         class="p-3 rounded-lg bg-amber-50 border border-amber-200 text-sm"
       >
         <span class="font-semibold text-amber-800">PIN: </span>
         <code class="font-mono text-amber-900">{{
-          session.result.value.txCodeValue
+          result.txCodeValue
         }}</code>
       </div>
     </template>

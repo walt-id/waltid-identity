@@ -34,6 +34,16 @@ fun incomingWalletPageLink(pageUrl: String): String? {
     }
 }
 
+data class WalletBatchSuggestion(val offerUrl: String, val copies: Int)
+
+fun incomingWalletBatchSuggestion(pageUrl: String): WalletBatchSuggestion? {
+    val offer = incomingWalletPageLink(pageUrl) ?: return null
+    if (WalletDeepLinkScheme.parse(offer) != WalletDeepLinkScheme.CredentialOffer) return null
+    val copies = Url(pageUrl).parameters["copies"]?.toIntOrNull() ?: return null
+    // Larger batches can still be selected explicitly during review.
+    return WalletBatchSuggestion(offer, copies).takeIf { copies in 2..10 }
+}
+
 internal object WalletDisplayText {
     const val ReviewPresentationRequest = "Review presentation request"
     const val ReviewPresentationError = "Review presentation error"
@@ -125,5 +135,5 @@ private fun issuanceProgressSummary(saved: Int, pending: Int, failed: Int = 0, n
     "Saved credentials: $saved. Pending targets: $pending." +
         if (failed > 0) " Failed targets: $failed. Not attempted: $notAttempted." else ""
 
-internal fun WalletDemoIssuanceOutcome.Failed.messageWithProgress(): String =
+fun WalletDemoIssuanceOutcome.Failed.messageWithProgress(): String =
     partialProgressSummary()?.let { "$message\n$it" } ?: message

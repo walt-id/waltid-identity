@@ -3,6 +3,7 @@ package id.walt.issuer2.repository.openid4vci
 import id.walt.commons.persistence.ConfiguredPersistence
 import kotlinx.serialization.json.*
 import id.walt.openid4vci.DefaultClient
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.repository.par.DefaultPARRecord
 import id.walt.openid4vci.repository.par.DuplicatePARRecordException
 import id.walt.openid4vci.requests.authorization.DefaultAuthorizationRequest
@@ -78,6 +79,7 @@ class ConfiguredPARRepositoryTest {
                 client = DefaultClient("wallet-client", listOf("https://wallet.example/callback"), setOf("authorization_code"), setOf("code")),
                 responseTypes = setOf("code"), redirectUri = "https://wallet.example/callback", state = null,
                 requestedScopes = setOf("openid"),
+                dpopBinding = DPoPBinding.Bound("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
                 requestForm = mapOf(
                     "client_id" to listOf("wallet-client"),
                     "response_type" to listOf("code"),

@@ -1,5 +1,6 @@
 package id.walt.issuer2.models
 
+import id.walt.mdoc.issuance.MdlBirthYear
 import id.walt.issuer2.domain.IssuanceSessionStatus
 import id.walt.issuer2.repository.IssuanceSessionStorageCodec
 import id.walt.issuer2.repository.fixtures.PreBatchIssuanceSession
@@ -7,6 +8,7 @@ import id.walt.issuer2.testsupport.decodePublicSession
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.requests.notification.IssuedCredentialNotification
 import id.walt.openid4vci.requests.notification.NotificationEvent
+import kotlinx.serialization.descriptors.elementNames
 import kotlinx.serialization.json.*
 import org.junit.jupiter.api.Test
 import kotlin.test.*
@@ -16,11 +18,29 @@ class PublicIssuanceSessionTest {
     private val redactedIssuerKey = buildJsonObject { put("type", "redacted") }
 
     @Test
+    fun `external login flag stays private after authorization state is cleared`() {
+        val original = IssuanceSessionStorageCodec.decode(Json.encodeToString(baseline()))
+        val single = original.copy(externalAuthorizationState = null, externalLoginStarted = true)
+        val batch = single.copy(issuanceRequests = single.issuanceRequests + single.issuanceRequests.single().copy(credentialIdentifier = "B"))
+        for (session in listOf(single, batch)) {
+            val restored = IssuanceSessionStorageCodec.decode(Json.encodeToString(session))
+            assertNull(restored.externalAuthorizationState)
+            assertTrue(restored.externalLoginStarted)
+            for (json in listOf(Json, Json { encodeDefaults = true })) {
+                assertFalse("externalLoginStarted" in restored.toPublicJson(json))
+            }
+        }
+        assertFalse("externalLoginStarted" in singleIssuanceSessionDescriptor.elementNames)
+        assertFalse("externalLoginStarted" in multiIssuanceSessionDescriptor.elementNames)
+    }
+
+    @Test
     fun preallocatedInventoryAndPreparedResponsesArePrivateInBothSessionViews() {
         val original = IssuanceSessionStorageCodec.decode(Json.encodeToString(baseline()))
         val request = original.issuanceRequests.single().copy(
             issuerKey = buildJsonObject { put("kid", "private-issuer-key") },
             credentialStatus = JsonArray(listOf(JsonArray(listOf(buildJsonObject { put("unused", "private-status") })))),
+            mdlBirthYear = MdlBirthYear.Inherited,
         )
         val state = id.walt.issuer2.domain.CredentialStatusIssuanceState(
             leaseId = "private-lease",
@@ -37,6 +57,7 @@ class PublicIssuanceSessionTest {
             val public = session.toPublicJson().toString()
             assertFalse(public.contains("private-"))
             assertFalse(public.contains("credentialStatusIssuance"))
+            assertFalse(public.contains("mdlBirthYear"))
         }
         assertTrue((0 until singleIssuanceSessionDescriptor.elementsCount).none {
             singleIssuanceSessionDescriptor.getElementName(it) == "credentialStatusIssuance"
@@ -125,11 +146,12 @@ class PublicIssuanceSessionTest {
                 add("deferredState")
                 add("issuanceClaimId")
                 add("credentialStatusIssuance")
+                add("externalLoginStarted")
                 if (batch.deferredStatus == null) add("deferredStatus")
             }) + mapOf(
                 "issuanceResults" to buildJsonObject { put("configuration", publicResult) },
                 "issuanceRequests" to JsonArray(internal.getValue("issuanceRequests").jsonArray.map {
-                    JsonObject(it.jsonObject + ("issuerKey" to redactedIssuerKey))
+                    JsonObject(it.jsonObject - "mdlBirthYear" + ("issuerKey" to redactedIssuerKey))
                 }),
             ))
             assertEquals(batch, IssuanceSessionStorageCodec.decode(internal.toString()))

@@ -20,6 +20,7 @@ import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.attestation.AttestationStatusPolicy
 import id.walt.openid4vci.clientauth.*
 import id.walt.openid4vci.clientauth.attestation.verifier.*
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.metadata.issuer.BatchCredentialIssuance
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.offers.IssuerStateMode
@@ -170,6 +171,8 @@ class DeferredAttestationStatusWebhookTest {
                     code, clientId, "https://wallet.example/callback", setOf(configurationId), emptySet(),
                     DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to session.expiresAt)), session.expiresAt,
                     pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+                    dpopBinding = DPoPBinding.Unbound,
+                    issuedAt = Clock.System.now(),
                 ))
             }
             val tokenParameters = Parameters.build {
