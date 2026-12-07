@@ -53,18 +53,21 @@ public struct ProximityRICALProviderTrustAnchor: Sendable, Equatable {
 /// Immutable active-RICAL result from an application-owned provider boundary.
 public struct ProximityRICALProviderResult: Sendable, Equatable {
     /// Supplies exact untagged COSE_Sign1 bytes.
+    /// - Parameter signedRICAL: Signed list for the evaluator to verify. Empty data throws ``WalletError/invalidInput(_:)``.
     public static func available(signedRICAL: Data) throws -> Self {
         try requireProximityInput(!signedRICAL.isEmpty)
         return Self(storage: .available(signedRICAL: signedRICAL))
     }
 
     /// No active list is available.
+    /// - Parameter reason: Why the provider has no list. A blank reason throws ``WalletError/invalidInput(_:)``.
     public static func unavailable(reason: String) throws -> Self {
         try requireProximityInput(isProximityNonBlank(reason))
         return Self(storage: .unavailable(reason: reason))
     }
 
     /// The application detected conflicting active-list state.
+    /// - Parameter reason: Which lists conflict. A blank reason throws ``WalletError/invalidInput(_:)``.
     public static func conflict(reason: String) throws -> Self {
         try requireProximityInput(isProximityNonBlank(reason))
         return Self(storage: .conflict(reason: reason))
