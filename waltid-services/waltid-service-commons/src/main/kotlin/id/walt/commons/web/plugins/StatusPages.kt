@@ -39,6 +39,8 @@ internal fun statusCodeForException(cause: Throwable): HttpStatusCode = when (ca
     // IOException rather than BadRequestException, so without this branch a malformed body reaches the
     // catch-all below and is reported as 500, blaming the server for the caller's payload.
     is ContentTransformationException -> HttpStatusCode.BadRequest
+    // A malformed Content-Type header (e.g. `Content-Type: ;`) is the caller's mistake, not a server error.
+    is BadContentTypeFormatException -> HttpStatusCode.BadRequest
     is IllegalStateException -> HttpStatusCode.InternalServerError
     is JedisException -> HttpStatusCode.InternalServerError
     else -> HttpStatusCode.InternalServerError
