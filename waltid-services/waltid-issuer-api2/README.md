@@ -634,11 +634,12 @@ nodes = [{ host = "127.0.0.1", port = 6379 }]
 
 For DPoP replay protection across replicas, configure the same issuer base URL and
 Redis or Redis Cluster backend on every replica. Keep the clocks on all replicas
-and Redis nodes within 15 seconds of one another. Issuer2 retains each proof ID
+and Redis nodes within 15 seconds of one another. Issuer2 derives a replay key from
+the verified DPoP key thumbprint and the proof's `jti`. It retains the record
 for 15 seconds after the proof expires to cover that clock difference.
-Use Redis `maxmemory-policy noeviction` so live proof IDs survive memory pressure.
+Use Redis `maxmemory-policy noeviction` so live replay records survive memory pressure.
 Redis Cluster replicates writes asynchronously. After failover, the promoted replica can be missing
-a recently acknowledged proof ID, allowing the same proof to be accepted again before it expires.
+a recently acknowledged replay record, allowing the same proof to be accepted again before it expires.
 If single use must survive a promotion, gate DPoP requests at ingress with HTTP 503 before
 switching primaries. Reopen traffic once every proof accepted by the former primary has
 expired on all issuer replicas, accounting for clock skew.
