@@ -11,16 +11,11 @@ import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
 
 /**
- * Secure default: a verified signature alone never makes a reader trusted.
+ * Checks the ISO reader certificate profile, validity and supplied chain order.
+ * With independent anchors the evaluator also requires an acceptable path to one of them.
+ * Without anchors it still reports profile errors but cannot establish trust. No revocation check runs.
  *
- * Without a [trustStore] (or with an empty one) only the reader authentication certificate itself can
- * be checked (ISO/IEC 18013-5 reader-authentication profile and validity). Findings that need a trust
- * anchor — issuer signatures, authority key identifiers and the chain-length rule — are skipped, and the outcome is always
- * untrusted; only the reason tells a profile-conforming reader apart from a non-conforming one.
- *
- * With a non-empty [trustStore] its certificates are used as trust anchors: a reader whose chain
- * validates against one of them is [ReaderTrustState.TRUSTED]. The reader-supplied chain never
- * becomes a trust anchor by itself.
+ * @constructor Use `clock` for certificate validity and `trustStore` for independent Reader CA anchors.
  */
 open class MdocReaderAuthenticationTrustEvaluator(
     clock: Clock = Clock.System,
@@ -29,6 +24,11 @@ open class MdocReaderAuthenticationTrustEvaluator(
 
     private val mdocReaderAuthenticationX509CertificateUtil = mdocReaderAuthentication(clock)
 
+    /**
+     * Evaluates the chain after request verification. Returns untrusted on missing evidence, parse failure or
+     * any validation failure. Use [validateReaderCertificateChain] for typed path results. Cancellation
+     * propagates.
+     */
     override suspend fun evaluate(evidence: ReaderAuthenticationEvidence): ReaderTrustDecision {
         val chainDer = evidence.certificateChainDer
         if (chainDer.isEmpty()) return untrusted(NO_POLICY_REASON)
@@ -48,8 +48,10 @@ open class MdocReaderAuthenticationTrustEvaluator(
     }
 
     /**
-     * Validates a parsed reader chain (leaf first) against [trustStore], which defaults to the one this
-     * evaluator was created with. A `null` or empty store checks only the reader certificate itself.
+     * Validates a parsed reader chain (leaf first) against `trustStore`, which defaults to the one this
+     * evaluator was created with. Use a nonempty chain.
+     * With no anchors, issuer-dependent failures are excluded and the result cannot be trusted.
+     * No network or status check runs. Cancellation propagates.
      */
     suspend fun validateReaderCertificateChain(
         chain: List<X509Certificate>,

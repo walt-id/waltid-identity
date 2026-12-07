@@ -48,6 +48,9 @@ data class DirectSerializedKey(
 /**
  * Provider-backed key. Operations, export formats and failures depend on the backend. Use the public handle when
  * sharing verification material.
+ *
+ * @constructor Initializes the base of a provider-specific handle. The provider supplies the key material
+ * and implements its supported operations.
  */
 @JsExport
 @OptIn(ExperimentalSerializationApi::class, ExperimentalJsExport::class)

@@ -23,27 +23,38 @@ import kotlinx.serialization.json.JsonObject
 internal const val MSO_MDOC_FORMAT = "mso_mdoc"
 private const val VC_MDOCS_SERIAL_NAME = "vc-mdocs"
 
+/**
+ * An ISO mobile document with a JSON view of its data. Use [document] for the original issuer-signed
+ * items and [documentMso] for their expected digests and device binding.
+ *
+ * @constructor Keep the projection and document type consistent with the supplied signed representation.
+ * Construction and deserialization do not authenticate them.
+ */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable(with = MdocsCredential.MdocsCredentialSerializer::class)
 @SerialName(VC_MDOCS_SERIAL_NAME)
 data class MdocsCredential(
+    /** JSON projection for reading document data. It can contain personal attributes. */
     override val credentialData: JsonObject,
 
-    /** raw, base64url-encoded DeviceResponse / Document string */
+    /** Original base64url document or device response. Required for decoding and verification. */
     override val signed: String?,
 
     /** The document type, e.g., "org.iso.18013.5.1.mDL". */
     val docType: String,
 
-    // The signature is implicit within the COSE structures of the mdoc.
+    /** Optional extracted signer information. The authoritative COSE object is inside [document]. */
     override val signature: CredentialSignature? = null,
 
+    /** Optional issuer label. Authenticate the document signer separately. */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     override var issuer: String? = null,
 
+    /** Optional subject label, independent of the device key. */
     @EncodeDefault
     override var subject: String? = null,
 ) : DigitalCredential() {
+    /** OpenID format identifier `mso_mdoc`. */
     override val format: String = MSO_MDOC_FORMAT
 
     /**
@@ -59,25 +70,31 @@ data class MdocsCredential(
         //val issuerKey = issuerDidResolver.resolveToKey(issuerVirtualDid).getOrThrow()
         return signature.signerKey
     }*/
+    /** Reads the extracted COSE signer key. Throws if that metadata is missing. */
     @Deprecated("Use getSignerCrypto2Key()")
     override suspend fun getSignerKey(): Key {
         require(signature is CoseCredentialSignature) { "Invalid signature for Mdocs credential" }
         return signature.signerKey.key
     }
 
+    /** Imports the device key from the Mobile Security Object using the older key API. */
     @Deprecated("Use getHolderCrypto2Key()")
     override suspend fun getHolderKey(): Key =
         JWKKey.importJWK(documentMso.deviceKeyInfo.deviceKey.toJWK().toString()).getOrThrow()
 
+    /** Imports the device key from [documentMso]. Check issuer authentication and device possession separately. */
     override suspend fun getHolderCrypto2Key(): Crypto2Key =
         MdocCrypto.coseKeyToCrypto2Key(documentMso.deviceKeyInfo.deviceKey)
 
+    /** Extracts the document signer key from issuer authentication. Invalid input throws. Validate the certificate path separately. */
     override suspend fun getSignerCrypto2Key(): Crypto2Key = document.issuerSigned.getParsedIssuerAuthCrypto2().signerKey
 
+    /** Issuer signature helpers for decoded mobile documents. */
     companion object {
         private val log = KotlinLogging.logger { }
         private val issuerDidResolver = DidJwkResolver()
 
+        /** Checks the issuer signature with the supplied key and throws on failure. Item digests require separate validation. */
         @Deprecated("Use the shared crypto2 mdoc issuer-authentication verification API")
         suspend fun verifyMdocSignature(document: Document, issuerKey: Key) {
             log.trace { "Verifying issuerAuth signature with issuer key..." }
@@ -94,24 +111,30 @@ data class MdocsCredential(
 
     }
 
+    /** Decodes the retained signed document on first access. Missing or malformed data throws. */
     val document by lazy { parseToDocument() }
+    /** Decodes the Mobile Security Object on first access. Check its signature, validity and item digests before relying on it. */
     val documentMso by lazy {
         msoExtractionTestHook?.invoke(this) ?: document.issuerSigned.decodeMobileSecurityObject()
     }
 
     private fun parseToDocument(): Document {
         requireNotNull(signed) { "No signed in Mdocs credential" }
-        log.trace { "Signed is: $signed" }
-
         return MdocParser.parseToDocument(signed)
     }
 
+    /** Checks issuer authentication with the supplied key and returns the stored JSON view. */
     @Deprecated("Use verifyCrypto2(publicKey, allowedAlgorithms)")
     override suspend fun verify(publicKey: Key): Result<JsonElement> {
         return runCatching { verifyMdocSignature(document, publicKey) }
             .map { credentialData }
     }
 
+    /**
+     * Checks the `issuerAuth` signature with the supplied public key and permitted COSE algorithms.
+     * Returns [credentialData] on success. This projection can be supplied independently. Validate
+     * the issuer chain, MSO validity, each issuer-signed item digest and any required device proof separately.
+     */
     override suspend fun verifyCrypto2(
         publicKey: Crypto2Key,
         allowedAlgorithms: Crypto2VerificationAlgorithms,
@@ -123,12 +146,14 @@ data class MdocsCredential(
         credentialData
     }
 
+    /** Checks issuer authentication with the embedded signer key. This leaves issuer authority and item digests unchecked. */
     @Deprecated("Use getSignerCrypto2Key() and verifyCrypto2() with an explicit algorithm allowlist")
     suspend fun verify(): Result<JsonElement> {
         val signerKey = getSignerKey()
         return verify(signerKey)
     }
 
+    /** Stores the document and JSON projection with an optional decoded Mobile Security Object for readers. */
     object MdocsCredentialSerializer : KSerializer<MdocsCredential> {
 
         @Serializable
@@ -146,8 +171,10 @@ data class MdocsCredential(
             val mso: MobileSecurityObject?
         )
 
+        /** Descriptor for the `vc-mdocs` representation, including its optional decoded security object. */
         override val descriptor: SerialDescriptor = MdocsCredentialDataTransferObject.serializer().descriptor
 
+        /** Writes the supplied view. If the Mobile Security Object cannot be decoded, its serialized value is null. */
         override fun serialize(encoder: Encoder, value: MdocsCredential) {
             val mso = msoExtractionTestHook?.invoke(value) ?: runCatching {
                 value.parseToDocument().issuerSigned.decodeMobileSecurityObject()
@@ -167,6 +194,7 @@ data class MdocsCredential(
             encoder.encodeSerializableValue(MdocsCredentialDataTransferObject.serializer(), dataTransferObject)
         }
 
+        /** Restores the supplied fields. Later access to [MdocsCredential.documentMso] decodes the signed document again. */
         override fun deserialize(decoder: Decoder): MdocsCredential {
             val dataTransferObject = decoder.decodeSerializableValue(MdocsCredentialDataTransferObject.serializer())
 
