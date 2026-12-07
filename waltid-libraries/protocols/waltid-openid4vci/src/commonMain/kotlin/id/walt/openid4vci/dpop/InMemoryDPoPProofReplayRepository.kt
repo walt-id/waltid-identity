@@ -7,7 +7,7 @@ import kotlin.time.Instant
 internal class DPoPReplayCacheFullException : DPoPReplayStoreUnavailableException("DPoP proof replay cache is full")
 
 /** Bounded replay storage for a single process. Live claims are never evicted to make room. */
-class DPoPProofReplayCache(private val capacity: Int = 100_000) : DPoPProofReplayRepository {
+class InMemoryDPoPProofReplayRepository(private val capacity: Int = 100_000) : DPoPProofReplayRepository {
     private val mutex = Mutex()
     private val expiresAtByProof = mutableMapOf<String, Instant>()
     private var lastPrunedSecond = Long.MIN_VALUE

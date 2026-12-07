@@ -32,7 +32,7 @@ class DefaultDPoPProofVerifier @JvmOverloads constructor(
         proofMaxAgeSeconds: Long = DEFAULT_PROOF_MAX_AGE_SECONDS,
         clockSkewSeconds: Long = DEFAULT_CLOCK_SKEW_SECONDS,
         now: () -> Instant = { Clock.System.now() },
-    ) : this(DPoPProofReplayCache(), proofMaxAgeSeconds, clockSkewSeconds, now)
+    ) : this(InMemoryDPoPProofReplayRepository(), proofMaxAgeSeconds, clockSkewSeconds, now)
 
     private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
 
