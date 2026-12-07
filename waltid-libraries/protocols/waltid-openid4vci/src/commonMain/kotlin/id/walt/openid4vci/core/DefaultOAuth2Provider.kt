@@ -25,7 +25,7 @@ import id.walt.openid4vci.clientauth.isAnonymousPreAuthorizedCodeTokenRequest
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import id.walt.openid4vci.dpop.DPoPKeyBindingException
-import id.walt.openid4vci.dpop.DPoPProofReplayRepositoryUnavailableException
+import id.walt.openid4vci.dpop.DPoPReplayUnavailableException
 import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.dpop.DPoPProofVerificationRequest
@@ -477,7 +477,7 @@ class DefaultOAuth2Provider(
     }
 
     private fun dpopVerificationError(cause: Throwable, invalidProofCode: String): OAuthError =
-        if (cause is DPoPProofReplayRepositoryUnavailableException) {
+        if (cause is DPoPReplayUnavailableException) {
             OAuthError(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE, cause.message, httpStatus = 503)
         } else {
             OAuthError(invalidProofCode, cause.message ?: "Invalid DPoP proof")

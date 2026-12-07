@@ -7,14 +7,15 @@ import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.PushedAuthorizationConfig
 import id.walt.openid4vci.core.TOKEN_TYPE_DPOP
 import id.walt.openid4vci.core.buildOAuth2Provider
-import id.walt.openid4vci.dpop.DPoPProofReplayRepository
 import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.dpop.DefaultDPoPProofVerifier
-import id.walt.openid4vci.dpop.InMemoryDPoPProofReplayRepository
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.pkce.PkceBinding
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeIssueRequest
+import id.walt.openid4vci.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.replay.ProofReplayNamespace
+import id.walt.openid4vci.replay.ProofReplayRepository
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.repository.par.DefaultPARRecord
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
@@ -288,8 +289,8 @@ class DPoPProviderTest {
     @Test
     fun `a full replay repository returns a retryable error for PAR and token requests`() = runTest {
         val key = JWKKey.generate(KeyType.secp256r1)
-        val repository = InMemoryDPoPProofReplayRepository(capacity = 1)
-        assertTrue(repository.recordIfUnused("occupied", NOW, NOW + 1.minutes))
+        val repository = InMemoryProofReplayRepository(capacity = 1)
+        assertTrue(repository.recordIfUnused(ProofReplayNamespace.DPOP, "occupied", NOW, NOW + 1.minutes))
         val provider = buildOAuth2Provider(createTestConfig(
             dpopProofVerifier = DefaultDPoPProofVerifier(repository, now = { NOW }),
         ).copy(pushedAuthorizationConfig = PushedAuthorizationConfig(InMemoryPARRepository())))
@@ -314,7 +315,7 @@ class DPoPProviderTest {
     fun `protected resources return 503 when recording a valid proof fails`() = runTest {
         val key = JWKKey.generate(KeyType.secp256r1)
         val thumbprint = key.getPublicKey().getThumbprint()
-        val unavailable = DPoPProofReplayRepository { _, _, _ -> error("internal backend detail") }
+        val unavailable = ProofReplayRepository { _, _, _, _ -> error("internal backend detail") }
         val provider = buildOAuth2Provider(createTestConfig(
             accessTokenVerifier = object : AccessTokenVerifier {
                 override suspend fun verify(token: String, expectedIssuer: String?, expectedAudience: String?) =

@@ -9,6 +9,10 @@ import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.crypto2.serialization.BinaryData
+import id.walt.openid4vci.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.replay.ProofReplayCapacityExceededException
+import id.walt.openid4vci.replay.ProofReplayNamespace
+import id.walt.openid4vci.replay.ProofReplayRepository
 import id.walt.openid4vci.tokens.jwt.JwtHeaderParams
 import id.walt.openid4vci.tokens.jwt.JwtPayloadClaims
 import io.ktor.http.*
@@ -20,7 +24,7 @@ import kotlin.time.Instant
 
 /** Default RFC 9449 DPoP proof verifier supporting ES256 with P-256 keys. */
 class DefaultDPoPProofVerifier(
-    private val replayRepository: DPoPProofReplayRepository,
+    private val replayRepository: ProofReplayRepository,
     private val proofMaxAgeSeconds: Long = DEFAULT_PROOF_MAX_AGE_SECONDS,
     private val clockSkewSeconds: Long = DEFAULT_CLOCK_SKEW_SECONDS,
     private val now: () -> Instant = { Clock.System.now() },
@@ -30,10 +34,10 @@ class DefaultDPoPProofVerifier(
         proofMaxAgeSeconds: Long = DEFAULT_PROOF_MAX_AGE_SECONDS,
         clockSkewSeconds: Long = DEFAULT_CLOCK_SKEW_SECONDS,
         now: () -> Instant = { Clock.System.now() },
-    ) : this(InMemoryDPoPProofReplayRepository(), proofMaxAgeSeconds, clockSkewSeconds, now)
+    ) : this(InMemoryProofReplayRepository(), proofMaxAgeSeconds, clockSkewSeconds, now)
 
     // Preserve the published no-argument JVM constructor.
-    constructor() : this(InMemoryDPoPProofReplayRepository())
+    constructor() : this(InMemoryProofReplayRepository())
 
     private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
 
@@ -148,13 +152,13 @@ class DefaultDPoPProofVerifier(
         // A faster replica or database clock can expire a claim while a slower verifier still accepts the proof.
         val retainUntil = proofExpiresAt + REPLAY_RETENTION_MARGIN
         val recorded = try {
-            replayRepository.recordIfUnused(replayKey, currentTime, retainUntil)
+            replayRepository.recordIfUnused(ProofReplayNamespace.DPOP, replayKey, currentTime, retainUntil)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: DPoPProofReplayRepositoryUnavailableException) {
-            throw e
+        } catch (e: ProofReplayCapacityExceededException) {
+            throw DPoPReplayUnavailableException("DPoP proof replay cache is full", e)
         } catch (e: Exception) {
-            throw DPoPProofReplayRepositoryUnavailableException(cause = e)
+            throw DPoPReplayUnavailableException(cause = e)
         }
         require(recorded) { "DPoP proof has already been used" }
         // A shared store can finish the write after the proof itself has expired.
@@ -233,3 +237,8 @@ class DefaultDPoPProofVerifier(
         const val JWK_VERIFY_OPERATION = "verify"
     }
 }
+
+internal class DPoPReplayUnavailableException(
+    message: String = "DPoP proof replay store is unavailable",
+    cause: Throwable? = null,
+) : IllegalStateException(message, cause)
