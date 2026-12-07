@@ -30,7 +30,7 @@ class RegistrationCertificateTest {
         assertFailsWith<IllegalArgumentException> { registration.validate(trusted, "registered-party", now + 2.days) }
         assertFailsWith<IllegalArgumentException> { registration.validate(trusted, "registered-party", now - 2.days) }
         assertFailsWith<IllegalArgumentException> {
-            RegistrationCertificate.generate(claims, JWKKey.generate(KeyType.secp256r1), chain)
+            RegistrationCertificate.generate(claims, JWKKey.generate(KeyType.Ed25519), chain)
         }
         val altered = jwt.split('.').let { parts -> parts[0] + "." + parts[1] + "." + (if (parts[2][0] == 'A') 'B' else 'A') + parts[2].drop(1) }
         assertFailsWith<IllegalArgumentException> { RegistrationCertificate.parse(altered).verifySignature() }
