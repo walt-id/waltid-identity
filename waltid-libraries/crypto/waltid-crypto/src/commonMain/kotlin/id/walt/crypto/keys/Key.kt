@@ -17,30 +17,52 @@ import love.forte.plugin.suspendtrans.annotation.JvmBlocking
 import kotlin.js.ExperimentalJsExport
 import kotlin.js.JsExport
 
+/** Encodes the backend-specific key object. Protect it as it can contain private key material. */
 object DirectKeySerializer : KSerializer<DirectSerializedKey> {
 
+    /** The wire representation is a JSON object. */
     override val descriptor: SerialDescriptor = JsonObject.serializer().descriptor
+    /**
+     * Resolves a serialized key synchronously. Use only trusted records. Invalid data or an unavailable backend can
+     * fail resolution.
+     */
     override fun deserialize(decoder: Decoder): DirectSerializedKey =
         DirectSerializedKey(resolveSerializedKeyBlocking(decoder.decodeSerializableValue(JsonObject.serializer())))
 
+    /** Writes the backend’s JSON representation, which may contain private data. */
     override fun serialize(encoder: Encoder, value: DirectSerializedKey) =
         encoder.encodeSerializableValue(JsonElement.serializer(), KeySerialization.serializeKeyToJson(value.key))
 }
 
+/**
+ * Wraps a key for direct JSON serialization.
+ *
+ * @constructor Pass an existing key. Restrict access to the serialized record.
+ */
 @Serializable(with = DirectKeySerializer::class)
-data class DirectSerializedKey(val key: Key)
+data class DirectSerializedKey(
+    /** Handle to encode or the handle resolved on decoding. */
+    val key: Key,
+)
 
+/**
+ * Provider-backed key. Operations, export formats and failures depend on the backend. Use the public handle when
+ * sharing verification material.
+ */
 @JsExport
 @OptIn(ExperimentalSerializationApi::class, ExperimentalJsExport::class)
 @Serializable
 @JsonClassDiscriminator("type")
 abstract class Key {
 
+    /** Key family and default JOSE mapping. */
     abstract val keyType: KeyType
     //abstract val metadata: KeyMetadata
 
+    /** Whether this handle provides private-key operations. Export can still be restricted. */
     abstract val hasPrivateKey: Boolean
 
+    /** Returns the identifier used by this backend. Its scope depends on the provider. */
     @JvmBlocking
     @JvmAsync
     @JsPromise
@@ -48,6 +70,10 @@ abstract class Key {
     @Throws(Exception::class)
     abstract suspend fun getKeyId(): String
 
+    /**
+     * Returns the backend’s key thumbprint. Match the algorithm and encoding required by the protocol before
+     * comparing it.
+     */
     @JvmBlocking
     @JvmAsync
     @JsPromise
@@ -56,10 +82,7 @@ abstract class Key {
     abstract suspend fun getThumbprint(): String
 
 
-    /**
-     * export this key as a JWK if possible (check documentation if this algorithm / key type is supported by the JWK spec)
-     * @return JWK
-     */
+    /** Exports JSON Web Key text if supported. Obtain the public handle first to avoid sharing private fields. */
     @JvmBlocking
     @JvmAsync
     @JsPromise
@@ -67,6 +90,7 @@ abstract class Key {
     @Throws(Exception::class)
     abstract suspend fun exportJWK(): String
 
+    /** Formats the exported JWK as indented JSON. The result can include private fields. */
     @JvmBlocking
     @JvmAsync
     @JsPromise
@@ -75,6 +99,7 @@ abstract class Key {
     open suspend fun exportJWKPretty(): String = prettyJson.encodeToString(Json.parseToJsonElement(exportJWK()))
 
 
+    /** Returns the exported JWK as a JSON object. It can include private material. Unsupported exports can throw. */
     @JvmBlocking
     @JvmAsync
     @JsPromise
@@ -82,11 +107,7 @@ abstract class Key {
     @Throws(Exception::class)
     abstract suspend fun exportJWKObject(): JsonObject
 
-    /**
-     * export this key as a PEM if supported
-     * yoy can validate at: https://8gwifi.org/PemParserFunctions.jsp various formats
-     * @return encoded PEM
-     */
+    /** Exports PEM text if supported. Private exports must stay secret. */
     @JvmBlocking
     @JvmAsync
     @JsPromise
@@ -95,10 +116,8 @@ abstract class Key {
     abstract suspend fun exportPEM(): String
 
     /**
-     * signs a message using this private key (with the algorithm this key is based on)
-     * @exception IllegalArgumentException when this is not a private key
-     * @param plaintext data to be signed
-     * @return raw signature
+     * Signs the original bytes with private-key access. The optional algorithm override and returned signature
+     * representation are backend-specific. Unsupported operations can throw.
      */
     @JvmBlocking
     @JvmAsync
@@ -108,10 +127,8 @@ abstract class Key {
     abstract suspend fun signRaw(plaintext: ByteArray, customSignatureAlgorithm: String? = null): Any
 
     /**
-     * signs a message using this private key (with the algorithm this key is based on)
-     * @exception IllegalArgumentException when this is not a private key
-     * @param plaintext data to be signed
-     * @return JWS
+     * Signs the payload bytes and returns a JWS. Supply any additional JOSE headers the protocol requires. Missing
+     * key access or unsupported algorithms can fail.
      */
     @JvmBlocking
     @JvmAsync
@@ -121,9 +138,9 @@ abstract class Key {
     abstract suspend fun signJws(plaintext: ByteArray, headers: Map<String, JsonElement> = emptyMap()): String
 
     /**
-     * verifies a signed message using this public key
-     * @param signed signed
-     * @return Result wrapping the plaintext; Result failure when the signature fails
+     * Verifies the signature. Supply the original bytes for a detached signature and match the sender’s algorithm
+     * when overriding the default. Inspect the result before using the returned message. Malformed input or provider
+     * errors can also throw.
      */
     @JvmBlocking
     @JvmAsync
@@ -136,6 +153,10 @@ abstract class Key {
         customSignatureAlgorithm: String? = null
     ): Result<ByteArray>
 
+    /**
+     * Checks the JWS signature and returns the JSON payload on success. Establish trust in this key and validate
+     * application claims separately. Handle verification failure and parsing exceptions.
+     */
     @JvmBlocking
     @JvmAsync
     @JsPromise
@@ -143,22 +164,7 @@ abstract class Key {
     @Throws(Exception::class)
     abstract suspend fun verifyJws(signedJws: String): Result<JsonElement>
 
-    /*/**
-     * encrypts a message using this public key (with the algorithm this key is based on)
-     * @exception IllegalArgumentException when this is not a private key, when this algorithm does not support encryption
-     * @param plaintext data to be encrypted
-     * @return encrypted (type dependent on key)
-     */
-    abstract suspend fun encrypt(plaintext: ByteArray): Any
-
-    /**
-     * decrypts an encrypted message using this private key
-     * @param encrypted encrypted
-     * @return Result wrapping the plaintext; Result failure when the decryption fails
-     */
-    abstract suspend fun decrypt(encrypted: ByteArray): Result<ByteArray>
-     */
-
+    /** Returns the public counterpart for verification or export. */
     @JvmBlocking
     @JvmAsync
     @JsPromise
@@ -166,6 +172,10 @@ abstract class Key {
     @Throws(Exception::class)
     abstract suspend fun getPublicKey(): Key
 
+    /**
+     * Returns public bytes in the provider’s representation. Check the format before passing them to another
+     * provider.
+     */
     @JvmBlocking
     @JvmAsync
     @JsPromise
@@ -173,6 +183,7 @@ abstract class Key {
     @Throws(Exception::class)
     abstract suspend fun getPublicKeyRepresentation(): ByteArray
 
+    /** Reads provider-specific metadata. May need network access. */
     @JvmBlocking
     @JvmAsync
     @JsPromise
@@ -181,6 +192,10 @@ abstract class Key {
     abstract suspend fun getMeta(): KeyMeta
 
 
+    /**
+     * Requests deletion and returns the backend’s success indication. Check provider semantics before assuming final
+     * deletion. Other copies may remain.
+     */
     @JvmBlocking
     @JvmAsync
     @JsPromise
@@ -194,8 +209,10 @@ abstract class Key {
     @JsPromise
     @JsExport.Ignore
 
+    /** The base implementation reports key type and private access. Avoid logging provider representations. */
     override fun toString() = "[walt.id crypto ${if (hasPrivateKey) "private" else "public"} $keyType key]"
 
+    /** Initializes backend resources when required. The base implementation does nothing. */
     @JvmBlocking
     @JvmAsync
     @JsPromise
@@ -203,6 +220,10 @@ abstract class Key {
     open suspend fun init() {
     }
 
+    /**
+     * The default compares type and serialized representation. Handles to the same public material can compare
+     * differently.
+     */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is Key) return false
@@ -210,6 +231,7 @@ abstract class Key {
         return KeySerialization.serializeKeyToJson(this) == KeySerialization.serializeKeyToJson(other)
     }
 
+    /** The default hashes key type and serialized representation. Avoid mutating keys used in hashed collections. */
     override fun hashCode(): Int =
         31 * keyType.hashCode() + KeySerialization.serializeKeyToJson(this).hashCode()
 

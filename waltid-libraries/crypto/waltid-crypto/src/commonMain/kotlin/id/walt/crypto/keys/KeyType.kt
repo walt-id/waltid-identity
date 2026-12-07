@@ -7,14 +7,20 @@ import org.kotlincrypto.hash.sha2.SHA512
 import kotlin.js.ExperimentalJsExport
 import kotlin.js.JsExport
 
-/*
- * ECC vs ECDSA vs EdDSA vs ECDH
- */
-
+/** Key families and their default JOSE mappings. Check the protocol and provider before selecting an algorithm. */
 @OptIn(ExperimentalJsExport::class)
 @JsExport
 @Serializable
-enum class KeyType(val jwsAlg: String, val jwkKty: String, val jwkCurve: String?, val oid: String) {
+enum class KeyType(
+    /** Default JWS algorithm identifier used for this type. */
+    val jwsAlg: String,
+    /** JSON Web Key type (`kty`). */
+    val jwkKty: String,
+    /** JSON Web Key curve (`crv`), or null for RSA. */
+    val jwkCurve: String?,
+    /** Object identifier mapped by this library. RSA entries identify the corresponding signature algorithm. */
+    val oid: String,
+) {
     // EdDSA
     /** EdDSA + Curve25519 */
     Ed25519(jwsAlg = "EdDSA", jwkKty = "OKP", jwkCurve = "Ed25519", oid = "1.3.101.112"),
@@ -53,7 +59,9 @@ enum class KeyType(val jwsAlg: String, val jwkKty: String, val jwkCurve: String?
     /** RS256 */
     // WARNING: do not remove this enum name. There might be old keys existing with it.
     RSA(jwsAlg = "RS256", jwkKty = "RSA", jwkCurve = null, oid = "1.2.840.113549.1.1.11"),
+    /** RSA with a 3072-bit modulus and RS384 as the default JWS mapping. */
     RSA3072(jwsAlg = "RS384", jwkKty = "RSA", jwkCurve = null, oid = "1.2.840.113549.1.1.12"),
+    /** RSA with a 4096-bit modulus and RS512 as the default JWS mapping. */
     RSA4096(jwsAlg = "RS512", jwkKty = "RSA", jwkCurve = null, oid = "1.2.840.113549.1.1.13")
 
     // TODO: Ed448(jwsAlg = "Ed448", oid = null)
