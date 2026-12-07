@@ -16,6 +16,8 @@ import io.ktor.http.HttpHeaders
 import kotlinx.serialization.json.JsonObject
 
 object OpenId4VciRoutesDocs {
+    internal const val DPOP_UNAVAILABLE = "DPoP replay protection is temporarily unavailable. Retry with a fresh proof."
+
     // RFC 7636 Appendix B; examples only. Wallets generate a fresh verifier for each authorization.
     const val PKCE_VERIFIER_EXAMPLE = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
     val pkceAuthorizationExample: Map<String, List<String>> = mapOf(
@@ -200,7 +202,7 @@ object OpenId4VciRoutesDocs {
                 }
             }
             HttpStatusCode.ServiceUnavailable to {
-                description = "DPoP replay protection is temporarily at capacity. Retry later with a fresh proof."
+                description = DPOP_UNAVAILABLE
                 body<OAuthError>()
             }
             HttpStatusCode.InternalServerError to {
@@ -274,7 +276,7 @@ object OpenId4VciRoutesDocs {
                 body<OAuthError>()
             }
             HttpStatusCode.ServiceUnavailable to {
-                description = "DPoP replay protection is temporarily at capacity. Retry later with a fresh proof."
+                description = DPOP_UNAVAILABLE
                 body<OAuthError>()
             }
             HttpStatusCode.InternalServerError to {
@@ -444,6 +446,10 @@ object OpenId4VciRoutesDocs {
                 description = "Credential processing failed"
                 body<OAuthError>()
             }
+            HttpStatusCode.ServiceUnavailable to {
+                description = DPOP_UNAVAILABLE
+                body<OAuthError>()
+            }
         }
     }
 
@@ -477,6 +483,10 @@ object OpenId4VciRoutesDocs {
             }
             HttpStatusCode.Unauthorized to {
                 description = "Access token is missing or invalid. The response body is an OAuth error and WWW-Authenticate challenges with the presented scheme, Bearer or DPoP."
+                body<OAuthError>()
+            }
+            HttpStatusCode.ServiceUnavailable to {
+                description = DPOP_UNAVAILABLE
                 body<OAuthError>()
             }
         }

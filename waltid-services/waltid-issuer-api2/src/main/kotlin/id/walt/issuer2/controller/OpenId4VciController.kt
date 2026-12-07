@@ -304,6 +304,10 @@ class OpenId4VciController(
                             body<id.walt.openid4vci.errors.CredentialError>()
                         }
                         HttpStatusCode.Unauthorized to { body<id.walt.openid4vci.errors.OAuthError>() }
+                        HttpStatusCode.ServiceUnavailable to {
+                            description = OpenId4VciRoutesDocs.DPOP_UNAVAILABLE
+                            body<id.walt.openid4vci.errors.OAuthError>()
+                        }
                     }
                 }) {
                     val response = protocolService.processDeferredCredentialRequest(

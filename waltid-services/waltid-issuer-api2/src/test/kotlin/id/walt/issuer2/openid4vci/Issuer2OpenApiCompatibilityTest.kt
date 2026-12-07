@@ -90,10 +90,14 @@ class Issuer2OpenApiCompatibilityTest {
         for (endpoint in listOf("par", "token")) {
             val responses = paths.getValue("/openid4vci/$endpoint").jsonObject.getValue("post").jsonObject
                 .getValue("responses").jsonObject
-            assertTrue("503" in responses, "Document replay-cache capacity on $endpoint")
             val badRequest = responses.getValue("400").jsonObject
             assertTrue("OAuth-Client-Attestation-Challenge" in badRequest.getValue("headers").jsonObject)
             assertTrue(badRequest.toString().contains("use_attestation_challenge"))
+        }
+        for (endpoint in listOf("par", "token", "credential", "deferred_credential", "notification")) {
+            val responses = paths.getValue("/openid4vci/$endpoint").jsonObject.getValue("post").jsonObject.getValue("responses").jsonObject
+            val unavailable = resolve(body(responses.getValue("503").jsonObject))
+            assertTrue("error" in unavailable.getValue("properties").jsonObject, endpoint)
         }
         val offer = paths.getValue("/issuer2/credential-offers").jsonObject.getValue("post").jsonObject
         val requests = resolve(body(offer.getValue("requestBody").jsonObject)).getValue("anyOf").jsonArray.map(::resolve)
