@@ -398,6 +398,8 @@ class WalletSdkBridgeTest {
                 ),
                 clientIdTrustConfiguration = WalletBridgeClientIdTrustConfiguration(
                     x509TrustAnchorsPem = listOf(validTrustAnchorPem),
+                    registrationTrustAnchorsPem = listOf(validTrustAnchorPem),
+                    registrationSubjects = mapOf("demo-verifier" to "registered-party"),
                     preRegisteredClientMetadataJson = mapOf(
                         "demo-verifier" to """{"jwks":{"keys":[{"kty":"EC","crv":"P-256","x":"x","y":"y"}]}}""",
                     ),
@@ -415,6 +417,7 @@ class WalletSdkBridgeTest {
 
         assertIs<WalletBridgeResult.Success<WalletSdkBridge>>(result)
         assertEquals("consumer-wallet", capturedConfig?.walletId)
+        assertEquals("registered-party", capturedTrustConfiguration?.registrationCertificates?.subjects?.get("demo-verifier"))
         assertEquals(
             MobileWalletPersistence(),
             capturedConfig?.persistence,
