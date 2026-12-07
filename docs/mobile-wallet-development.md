@@ -278,6 +278,54 @@ Run public-backend tests serially on iOS. The tests depend on public network
 services, so a transient simulator networking failure should be retried before
 treating it as a product regression.
 
+### Local memory checks
+
+Use synthetic credentials and a fixed credential count. In one process, repeat
+open, present or cancel, and dismiss at least 20 times. To check SDK teardown,
+close and reopen the wallet in the consumer between iterations. Record the
+revision, build, device and OS, and whether status observation and background
+maintenance are enabled.
+
+On Android, set `ANDROID_SERIAL` to the target from `adb devices -l` and enable
+LeakCanary in the local debug demo:
+
+```bash
+ANDROID_SERIAL="$ANDROID_SERIAL" ./gradlew -PenableAndroidBuild=true -PwalletLeakCanary=true \
+  :waltid-applications:waltid-wallet-demo-compose:androidApp:installPreviewDebug
+```
+
+Filter Logcat for `LeakCanary` and inspect the retaining path after dismissal.
+The demo automatically watches Android lifecycle objects. To watch a specific
+wallet or session, use `AppWatcher.objectWatcher.expectWeaklyReachable` after
+closing it in the local debug consumer. [LeakCanary guide](https://square.github.io/leakcanary/getting_started/)
+
+For footprint comparisons, use optimized builds with LeakCanary off. With the
+same PID, sample `adb -s "$ANDROID_SERIAL" shell dumpsys meminfo "$APP_PID"` before
+the flow, at the same points during it, and after a fixed settling interval.
+Compare total PSS across runs on the same device. Use Android Studio allocation
+recording or Perfetto in a separate run to attribute temporary buffers.
+[Android memory tools](https://developer.android.com/tools/dumpsys#meminfo)
+
+On iOS, use Xcode’s Debug Memory Graph after dismissal to follow retaining
+references. For allocation attribution, use **Product → Profile** with
+Allocations and VM Tracker, and mark generations before the flow and after
+dismissal. Record peak and settled physical footprint in separate optimized
+runs. [Apple memory profiling guide](https://developer.apple.com/documentation/xcode/gathering-information-about-memory-use)
+
+To measure the SDK’s incremental footprint, build the same release host twice,
+with and without the wallet SDK. Keep the UI, compiler and shrinker settings,
+sampler and device fixed. Start each run in a fresh process. For each SDK run,
+replay its checkpoint times in the host-only build, then wait the same interval
+after the last close (1.6 seconds in the reference workload). Subtract the
+host-only peak and settled readings from the corresponding SDK readings for
+each pair before taking the median. On Android use total PSS and on iOS use
+the Mach footprint high-water mark for peak and current footprint for settled.
+
+Measure repeated open, list, consent, approve or cancel, and close separately
+from a run that receives and stores a credential, opens its details and renders
+its portrait. Record the credential format, status state, cycle count, sample
+frequency and whether issuance or image decoding took place in each workload.
+
 ### Live review galleries
 
 `mobile-e2e-fixtures/wallet-gallery-drivers.json` registers the basic public-demo
