@@ -1,7 +1,5 @@
 package id.walt.openid4vci.dpop
 
-import kotlin.jvm.JvmOverloads
-
 /**
  * Inputs needed to verify one RFC 9449 DPoP proof. [targetUri] must come from
  * trusted server configuration, not from a client-controlled forwarding header.
@@ -15,7 +13,6 @@ data class DPoPProofVerificationRequest(
     val expectedJwkThumbprint: String?,
 ) {
     // Keep the published constructor and copy overloads, including Kotlin's default-argument bridges.
-    @JvmOverloads
     constructor(proofJwt: String, method: String, targetUri: String, accessToken: String? = null) :
         this(proofJwt, method, targetUri, accessToken, null)
 
