@@ -7,6 +7,7 @@ import id.walt.commons.featureflag.FeatureManager
 import id.walt.commons.featureflag.OptionalFeature
 import id.walt.commons.featureflag.ServiceFeatureCatalog
 import id.walt.commons.web.plugins.configureStatusPages
+import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.DcqlQuery
@@ -14,6 +15,7 @@ import id.walt.dcql.models.meta.NoMeta
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier2.data.CrossDeviceFlowSetup
 import id.walt.verifier2.data.GeneralFlowConfig
+import id.walt.verifier2.data.SessionFailure
 import id.walt.verifier2.data.Verification2Session
 import id.walt.verifier2.data.VerificationSessionSetup
 import id.walt.verifier2.data.VerificationSessionUsage
@@ -42,6 +44,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
 class SessionUsageHttpTest {
@@ -122,6 +125,49 @@ class SessionUsageHttpTest {
             }
             assertEquals(HttpStatusCode.OK, http.get("/verification-session/$id/info").status)
         }
+    }
+
+    @Test
+    fun `only a valid encrypted wallet error claims a strict session`() = testApplication {
+        val http = service()
+        val setup: VerificationSessionSetup = CrossDeviceFlowSetup(core = GeneralFlowConfig(
+            clientId = "redirect_uri",
+            encryptedResponse = true,
+            sessionUsage = VerificationSessionUsage.SINGLE_ATTEMPT,
+        ))
+        val id = http.post("/verification-session/create") { contentType(ContentType.Application.Json); setBody(setup) }
+            .body<VerificationSessionCreationResponse>().sessionId
+        val request = http.get("/verification-session/$id/request").body<AuthorizationRequest>()
+        val state = requireNotNull(request.state)
+        val jwk = requireNotNull(request.clientMetadata?.jwks).keys.single()
+        val key = JWKKey.importJWK(jwk.toString()).getOrThrow()
+        suspend fun encrypted(json: String) = "response=" + key.encryptJwe(json.encodeToByteArray(), "A128GCM")
+        suspend fun submit(form: String) = http.post("/verification-session/$id/response") {
+            contentType(ContentType.Application.FormUrlEncoded)
+            setBody(form)
+        }.status
+
+        val refusal = encrypted("""{"error":"access_denied","state":"$state"}""")
+        val tag = refusal.substringAfterLast('.')
+        val badTag = (if (tag.first() == 'A') "B" else "A") + tag.drop(1)
+        for ((reason, form) in listOf(
+            "wrong inner state" to (encrypted("""{"error":"access_denied","state":"other"}""") + "&state=$state"),
+            "missing state" to encrypted("""{"error":"access_denied"}"""),
+            "non-string error" to encrypted("""{"error":false,"state":"$state"}"""),
+            "empty error" to encrypted("""{"error":"","state":"$state"}"""),
+            "invalid error characters" to encrypted("""{"error":"access_denied\n","state":"$state"}"""),
+            "invalid description" to encrypted("""{"error":"access_denied","error_description":{},"state":"$state"}"""),
+            "mixed inner result" to encrypted("""{"error":"access_denied","vp_token":{},"state":"$state"}"""),
+            "mixed outer result" to "$refusal&error=access_denied&state=$state",
+            "duplicate envelope" to "$refusal&$refusal",
+            "invalid authentication tag" to refusal.replaceAfterLast('.', badTag),
+        )) {
+            assertEquals(HttpStatusCode.BadRequest, submit(form), reason)
+            assertFalse(stored(id).attempted, reason)
+        }
+        assertEquals(HttpStatusCode.OK, submit(refusal))
+        assertEquals("access_denied", assertIs<SessionFailure.WalletErrorResponse>(stored(id).failure).error)
+        assertEquals(HttpStatusCode.Conflict, submit(refusal))
     }
 
     @Test
