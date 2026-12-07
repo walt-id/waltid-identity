@@ -1,0 +1,45 @@
+package id.walt.credentials.status
+
+import id.walt.crypto.keys.Key
+import id.walt.crypto2.jose.CompactJws
+import id.walt.policies2.vc.policies.status.StatusListContent
+import id.walt.statuslist.token.IetfStatusListToken
+import io.ktor.client.HttpClient
+import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.Json
+import kotlin.time.Clock
+
+/**
+ * Evaluates a generic JWT's IETF status reference with an already authenticated issuer key.
+ * Uses the wallet transport's HTTPS, redirect, credential stripping and size limits. No signer is
+ * discovered from the returned token: this path authorizes only the referenced JWT's own signer.
+ */
+suspend fun requireClearJwtStatus(
+    status: JsonObject,
+    issuerKey: Key,
+    client: HttpClient,
+    limits: CredentialStatusLimits = CredentialStatusLimits(),
+) = coroutineScope {
+    require(status.keys == setOf("status_list")) { "Unsupported JWT status mechanism" }
+    val reference = requireNotNull(status["status_list"] as? JsonObject) { "Missing status_list reference" }
+    val uri = requireNotNull((reference["uri"] as? JsonPrimitive)?.takeIf { it.isString }?.content) { "Invalid status-list URI" }
+    val index = requireNotNull((reference["idx"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull) { "Invalid status-list index" }
+    require(index >= 0) { "Status-list index cannot be negative" }
+    val transport = StatusListTransport(client, this, { Clock.System.now() }, limits)
+    try {
+        val resource = transport.fetch(StatusListRequest(uri, StatusListRepresentation.TOKEN_JWT), force = true)
+        val jwt = requireNotNull(resource.content as? StatusListContent.Text) { "A JWT status list is required" }.content
+        require(issuerKey.verifyJws(jwt).isSuccess) { "Status list is not signed by the authenticated JWT issuer" }
+        val decoded = CompactJws.decodeUnverified(jwt)
+        val payload = Json.parseToJsonElement(decoded.payload.decodeToString(throwOnInvalidSequence = true)).jsonObject
+        val token = IetfStatusListToken.fromJwt(decoded.protectedHeader, payload, uri, limits.maxExpandedBytes)
+        require(token.validity.isValidAt(Clock.System.now(), resource.retrievedAt)) { "Status list is outside its validity interval" }
+        require(token.readStatus(index) == 0u) { "JWT status is not clear" }
+    } finally {
+        transport.close()
+    }
+}
