@@ -13,6 +13,8 @@ import id.walt.credentials.CredentialParser
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.signatures.sdjwt.SelectivelyDisclosableVerifiableCredential
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
+import id.walt.openid4vp.clientidprefix.toRegistrationTrust
+import id.walt.registration.RegistrationCertificateTrustSettings
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.WalletCredentialStore
@@ -239,6 +241,8 @@ internal fun KeyUseAuthorizationReuseTimeoutValidation.toBridgeModel():
 public data class WalletBridgeClientIdTrustConfiguration(
     public val x509TrustAnchorsPem: List<String> = emptyList(),
     public val preRegisteredClientMetadataJson: Map<String, String> = emptyMap(),
+    public val registrationTrustAnchorsPem: List<String> = emptyList(),
+    public val registrationSubjects: Map<String, String> = emptyMap(),
 )
 
 internal fun WalletBridgeClientIdTrustConfiguration.toClientIdTrustConfiguration(): ClientIdTrustConfiguration =
@@ -248,6 +252,9 @@ internal fun WalletBridgeClientIdTrustConfiguration.toClientIdTrustConfiguration
             ClientMetadata.fromJson(metadataJson).getOrElse { cause ->
                 throw IllegalArgumentException("Malformed pre-registered client metadata for '$clientId'", cause)
             }
+        },
+        registrationCertificates = registrationTrustAnchorsPem.takeIf { it.isNotEmpty() }?.let {
+            RegistrationCertificateTrustSettings(it, registrationSubjects).toRegistrationTrust()
         },
     )
 
