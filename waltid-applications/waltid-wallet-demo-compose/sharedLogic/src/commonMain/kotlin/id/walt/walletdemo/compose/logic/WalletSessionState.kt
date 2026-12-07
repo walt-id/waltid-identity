@@ -11,6 +11,7 @@ sealed interface WalletSessionState {
         val publicJwk: String,
         val signingProtection: WalletDemoSigningProtection,
         val credentials: List<WalletDemoCredential>,
+        val credentialRevision: Long = 0,
     ) : WalletSessionState
 
     data class Failed(
