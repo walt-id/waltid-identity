@@ -13,19 +13,29 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
-/** One actual presentation contribution. Different queries may send different partial arrays. */
+/**
+ * One actual presentation contribution. Different queries may send different partial arrays.
+ *
+ * @constructor Keep a single contribution together, including its original and received locations.
+ */
 data class PresentationCredentialClaims(
+    /** DCQL credential query ID. Pair it with the wallet credential ID. */
     val queryId: String,
+    /** Wallet-local credential ID. The same credential can match several queries. */
     val credentialId: String,
+    /** Wire format of this contribution. */
     val format: String,
     /** Effective JSON values. Locations identify binary leaves and map received positions to stored ones. */
     val claims: JsonObject,
+    /** True when the response includes the whole credential. Show this even if the verifier requested only part. */
     val wholeCredential: Boolean,
+    /** Source and received paths, binary markers and the disclosure tokens responsible for each value. */
     val locations: List<PresentationClaimLocation>,
 )
 
 /** Effective claims for the current selection, prepared without signing or submitting. */
 class PreparedPresentationReview internal constructor(
+    /** What the verifier can read, separately for each selected query and credential pair. */
     val credentials: List<PresentationCredentialClaims>,
     /** Additional holder identity shared with the verifier, or null when no Self-Issued ID Token is included. */
     val idTokenSubject: SelfIssuedIdTokenSubject?,

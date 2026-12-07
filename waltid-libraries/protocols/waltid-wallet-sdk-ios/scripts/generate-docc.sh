@@ -6,4 +6,4 @@ archive="${1:-$scripts/../build/docc/WalletSDK.doccarchive}"
 [[ "$archive" = /* ]] || archive="$PWD/$archive"
 
 source "$scripts/build-ios-public-module.sh"
-python3 "$scripts/wallet_docc.py" "$archive" "${swift_args[@]}"
+python3 "$scripts/wallet_docc.py" "$archive" "${modules[@]}" -- "${swift_args[@]}"

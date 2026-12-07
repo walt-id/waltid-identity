@@ -1,12 +1,20 @@
 package id.walt.wallet2.mobile.issuance
 
 import id.walt.wallet2.handlers.WalletDeferredIssuanceReference
+import id.walt.wallet2.mobile.Wallet
 
 /**
- * Wallet-local reference for polling a retained deferred credential after reopening the wallet.
- * @property value Opaque reference to persist with the identity of its owning wallet.
+ * Wallet-local reference for polling a deferred credential or retrying a pending local save.
+ *
+ * @constructor Restore a nonblank reference saved with its wallet. Only retained work can be resumed.
  */
-public data class DeferredIssuanceId(public val value: String) {
+public data class DeferredIssuanceId(
+    /**
+     * Private reference for [Wallet.resumeDeferredIssuance] in the same account. Recover pending IDs with
+     * [Wallet.listDeferredIssuance] after reopening.
+     */
+    public val value: String,
+) {
     init { require(value.isNotBlank()) { "Deferred issuance ID must contain a value" } }
 
     /** Omits the durable reference from diagnostics. */

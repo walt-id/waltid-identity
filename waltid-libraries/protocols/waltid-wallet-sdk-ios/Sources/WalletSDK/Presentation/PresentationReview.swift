@@ -1,24 +1,47 @@
 import Foundation
 
-/// A wallet-issued disclosure decision. Show the claims, status advisories and any authenticated payment before submitting.
+/// A wallet-issued disclosure decision. Show the claims, status advisories and every transaction before submitting.
 public final class PresentationReview: Sendable {
     /// The credential disclosures and any additional Self-Issued ID Token identity.
     public let claims: ReviewedPresentationClaims
     /// The local advisories captured for the selected credentials.
     public let statuses: [CredentialStatusRecord]
-    /// Authenticated payment instructions when the reviewed request requires them.
-    public let payment: PaymentConsent?
+    /// All transactions in request order, each paired with the selected authorizing credential.
+    /// Show every item alongside the disclosures and submit this same review after approval.
+    public let transactions: [ReviewedTransaction]
     let owner: Wallet
     let submit: @Sendable () async throws -> PresentationResult
 
-    init(claims: ReviewedPresentationClaims, statuses: [CredentialStatusRecord], payment: PaymentConsent?,
+    init(claims: ReviewedPresentationClaims, statuses: [CredentialStatusRecord], transactions: [ReviewedTransaction],
          owner: Wallet, submit: @escaping @Sendable () async throws -> PresentationResult) {
         self.claims = claims
         self.statuses = statuses
-        self.payment = payment
+        self.transactions = transactions
         self.owner = owner
         self.submit = submit
     }
+}
+
+/// One transaction bound by the selected credential. The wallet hashes the received base64url string.
+public struct ReviewedTransaction: Equatable, Sendable {
+    /// Registered wire type. Use it to select the renderer for custom details.
+    public let type: String
+    /// Wallet-configured title. For issuer-directed payments use the authenticated instructions.
+    public let displayName: String
+    /// The one selected option that authorizes this item. Match both IDs to the displayed credential.
+    public let authorizer: PresentationCredentialSelection
+    /// Validated type-specific fields. Display every detail for a custom transaction. Keep exact
+    /// numeric values. For issuer-directed payments, use the placements in ``payment`` instead.
+    public let detailsJSON: String
+    /// Authenticated instructions for an SD-JWT payment. Show the mandatory warning and ask for
+    /// explicit confirmation when the request is unsigned. Other transactions have no such instructions.
+    public let payment: PaymentConsent?
+    /// True for an explicitly enabled mdoc payment. Show every detail with wallet-owned labels.
+    /// The verifier can verify the device-signed hash. Fresh biometrics are enforced locally and
+    /// the mdoc carries no authentication-method evidence or SD-JWT issuer instructions.
+    public let isMdocPayment: Bool
+    /// For either payment format, warn about the unsigned request and obtain explicit confirmation.
+    public let requiresUnsignedRequestWarning: Bool
 }
 
 /// Effective disclosures across the selected queries, prepared without signing or transport.

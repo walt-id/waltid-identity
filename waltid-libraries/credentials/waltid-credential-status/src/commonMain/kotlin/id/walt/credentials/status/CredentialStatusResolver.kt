@@ -82,18 +82,33 @@ import kotlin.time.Duration
 
 /** Extra issuer authorization can be supplied without changing the status protocol implementation. */
 fun interface CredentialStatusReferenceAuthorizer {
+    /**
+     * Return true to permit the authenticated credential’s status references under additional host policy.
+     * False blocks list retrieval.
+     */
     suspend fun authorize(credential: DigitalCredential): Boolean
 }
 
-/** Metadata plus the storage restriction of the response that produced it. */
+/**
+ * Per-reference evaluation with storage restrictions.
+ *
+ * @constructor Keep the restricted IDs together with the exact metadata they qualify.
+ */
 data class CredentialStatusResolution(
+    /** Discovery and individual check results, including unsupported methods and failures. */
     val metadata: CredentialStatus,
+    /** Exclude these reference IDs and any retained observations derived from them from durable storage. */
     val nonPersistentReferenceIds: Set<String> = emptySet(),
 )
 
 /**
- * Authenticated status evaluation shared with the verifier policy. Creation and [discover] are local;
- * only [resolve] performs network I/O. Use a separate instance per wallet/trust configuration.
+ * Authenticated status checks shared by wallets and verification policies. [discover] is local. [resolve] may
+ * fetch lists. Use one instance per wallet and trust configuration.
+ *
+ * @constructor Supply an isolated `client` with safe egress and no sensitive logging or external response
+ * caching. The caller owns that client and the `scope` for shared work. `now` and `limits` bound checks and
+ * freshness. `referenceAuthorizer` can require extra issuer approval. `signerAuthorizer` can admit an
+ * additional signer where the profile permits it. It cannot override an explicit MSO trust point.
  */
 class CredentialStatusResolver(
     client: HttpClient,
@@ -183,6 +198,13 @@ class CredentialStatusResolver(
     private suspend fun canonicalCredential(credential: DigitalCredential): DigitalCredential =
         credential.signed?.let { CredentialParser.detectAndParse(it).second } ?: credential
 
+    /**
+     * Authenticate the signed references and eligible list signers, then evaluate bounded list values. [force]
+     * requests revalidation while respecting throttling. An optional [session] must be open and belong to
+     * this resolver. Calls within one session can reuse its earlier responses, including during a forced
+     * check. Start a new session and force every call in it when earlier responses have been superseded.
+     * Inspect per-reference failures and storage restrictions. Cancellation propagates.
+     */
     suspend fun resolve(credential: DigitalCredential, force: Boolean = false, session: CredentialStatusRefreshSession? = null): CredentialStatusResolution {
         session?.enter(transport)
         return try {
@@ -248,9 +270,16 @@ class CredentialStatusResolver(
         return CredentialStatusResolution(CredentialStatus.references(results.values.toList()), notPersistent)
     }
 
-    /** A bounded batch revalidates each list/representation once, even with an immediate response. */
+    /**
+     * Create a bounded batch for sharing matching list responses, including restricted bytes during that batch
+     * only. Close it in a finally block.
+     */
     fun newRefreshSession(): CredentialStatusRefreshSession = transport.refreshSession()
 
+    /**
+     * Cancel shared fetches and clear resolver caches and rate limits. End active sessions separately.
+     * Persisted wallet evidence is unaffected.
+     */
     suspend fun clear() {
         transport.clear()
         decodedMutex.withLock { decoded.clear() }

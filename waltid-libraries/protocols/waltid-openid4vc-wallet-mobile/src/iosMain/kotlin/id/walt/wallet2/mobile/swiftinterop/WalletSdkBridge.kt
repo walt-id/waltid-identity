@@ -2,6 +2,7 @@ package id.walt.wallet2.mobile.swiftinterop
 
 import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.handlers.WalletIssuanceContinuation
+import id.walt.wallet2.handlers.WalletIssuanceReceipt
 import id.walt.wallet2.handlers.WalletIssuanceOfferReview
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceSigningReview
@@ -41,10 +42,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
 
 /**
- * iOS-facing bridge around [Wallet] operations.
+ * Implementation of the Swift adapter. This package changes with the matching Swift sources.
+ * Kotlin applications should open [Wallet]. Swift applications should import
+ * [WalletSDK](https://ios-sdk.docs.walt.id/documentation/walletsdk/).
  *
- * The bridge keeps errors and results explicit for Swift callers while preserving the small
- * cross-platform wallet API shape.
+ * The adapter transports explicit results and failures across the Objective-C boundary.
  */
 public class WalletSdkBridge private constructor(
     private val operations: WalletSdkBridgeOperations,
@@ -157,7 +159,7 @@ public class WalletSdkBridge private constructor(
         walletBridgeCall { operations.signingIdentity.resumePending(identityId) }
 
     /** Cancels pending local setup without deleting an already submitted provider record. */
-    public suspend fun cancelPendingSigningIdentity(identityId: String): WalletBridgeResult<Unit> =
+    public suspend fun cancelPendingSigningIdentity(identityId: String): WalletBridgeResult<IdentityBackupReference?> =
         walletBridgeCall { operations.signingIdentity.cancelPending(identityId) }
 
     /** Offers backup only for an existing exportable key or retained recovery secret. */
@@ -205,7 +207,10 @@ public class WalletSdkBridge private constructor(
     ): WalletBridgeResult<WalletBridgeKeyPreflight> =
         walletBridgeCall { operations.keyUseAuthorizationPreflight(keyType, policy.toCorePolicy()).toBridgeModel() }
 
-    /** Resolves an offer and starts its bound OpenID4VCI issuance session. */
+    /**
+     * Resolves the offer before retaining a review. Caller cancellation propagates through the
+     * suspend bridge. Ordinary failures use [WalletBridgeResult.Failure].
+     */
     public suspend fun startIssuance(
         request: IssuanceRequest,
     ): WalletBridgeResult<WalletIssuanceOfferReview> =
@@ -251,15 +256,23 @@ public class WalletSdkBridge private constructor(
     public suspend fun declineIssuanceSigning(sessionId: String): WalletBridgeResult<WalletIssuanceOutcome> =
         walletBridgeCall { operations.declineIssuanceSigning(sessionId) }
 
-    /** Cancels one active issuance session and discards its continuation material. */
+    /** Cancels an offer or browser decision. Pending deliveries and signing decisions survive. */
     public suspend fun cancelIssuance(
         sessionId: String,
     ): WalletBridgeResult<WalletIssuanceOutcome> =
         walletBridgeCall { operations.cancelIssuance(sessionId) }
 
+    /** Reads wallet-local results for the supplied session without resuming any work. */
+    public suspend fun recentIssuanceResults(sessionId: String): WalletBridgeResult<List<WalletIssuanceReceipt>> =
+        walletBridgeCall { operations.recentIssuanceResults(sessionId) }
+
     /** Lists retained deferred handles without polling or exposing protocol secrets. */
     public suspend fun listDeferredIssuance(): WalletBridgeResult<List<WalletIssuanceContinuation>> =
         walletBridgeCall { operations.listDeferredIssuance() }
+
+    /** Permanently discards one idle delivery, including credentials awaiting local storage. */
+    public suspend fun discardDeferredIssuance(deferredCredentialId: String): WalletBridgeResult<Unit> =
+        walletBridgeCall { operations.discardDeferredIssuance(deferredCredentialId) }
 
     /** Resumes one deferred credential issuance result. */
     public suspend fun resumeDeferredIssuance(
@@ -350,6 +363,10 @@ public class WalletSdkBridge private constructor(
     public suspend fun refreshDigitalCredentialRegistration(): WalletBridgeResult<CredentialRegistrationResult> =
         walletBridgeCall { operations.refreshDigitalCredentialRegistration() }
 
+    /** Stops this handle from publishing and requests an empty projection for the host to reconcile. */
+    public suspend fun withdrawDigitalCredentialRegistration(): WalletBridgeResult<CredentialRegistrationResult> =
+        walletBridgeCall { operations.withdrawDigitalCredentialRegistration() }
+
     /** Returns the current iOS IdentityDocumentServices capability snapshot. */
     public fun digitalCredentialCapabilities(): DigitalCredentialCapabilities =
         operations.digitalCredentialCapabilities()
@@ -359,6 +376,10 @@ public class WalletSdkBridge private constructor(
         request: AnnexCRequest,
     ): WalletBridgeResult<AnnexCPreview> =
         walletBridgeCall { operations.previewAnnexCPresentation(request) }
+
+    /** Cancels one retained Annex C preview locally. Dismiss the platform request separately. */
+    public suspend fun discardAnnexCPreview(requestId: String): WalletBridgeResult<Unit> =
+        walletBridgeCall { operations.discardAnnexCPreview(requestId) }
 
     /** Verifies the post-consent raw request and builds the encrypted Annex C response. */
     public suspend fun submitStatusReviewedAnnexCPresentation(

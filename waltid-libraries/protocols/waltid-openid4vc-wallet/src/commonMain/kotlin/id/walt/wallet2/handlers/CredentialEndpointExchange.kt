@@ -55,7 +55,7 @@ internal suspend fun exchangeCredentialWithNonceRetry(
     onProofGenerated: suspend () -> Unit = {},
     dpop: DpopRequestContext? = null,
     issuerMetadata: CredentialIssuerMetadata? = null,
-    onStage: (CredentialIssuanceStage) -> Unit = {},
+    onStage: suspend (CredentialIssuanceStage) -> Unit = {},
 ): CredentialEndpointExchange {
     suspend fun fetchWithFreshProof(): CredentialEndpointExchange {
         val proofs = buildProof?.let {
@@ -83,7 +83,7 @@ internal suspend fun requestCredential(
     httpClient: HttpClient,
     dpop: DpopRequestContext? = null,
     issuerMetadata: CredentialIssuerMetadata? = null,
-    onStage: (CredentialIssuanceStage) -> Unit = {},
+    onStage: suspend (CredentialIssuanceStage) -> Unit = {},
 ): CredentialEndpointExchange {
     val credentialRequestJson = CredentialRequestBuilder.build(
         CredentialIssuanceTarget(request.credentialConfigurationId, request.credentialIdentifier), request.effectiveProofs?.jwt)
@@ -104,7 +104,7 @@ internal suspend fun HttpClient.requestCredentialResponse(
     prepared: PreparedCredentialRequest,
     dpop: DpopRequestContext?,
     expectedTransactionId: String? = null,
-    onStage: (CredentialIssuanceStage) -> Unit = {},
+    onStage: suspend (CredentialIssuanceStage) -> Unit = {},
 ): CredentialResponse {
     val scheme = if (dpop != null) "DPoP" else "Bearer"
     var dpopNonce: String? = dpop?.nonce
@@ -141,6 +141,7 @@ internal suspend fun HttpClient.requestCredentialResponse(
         if (
             attempt == 0 &&
             proof != null &&
+            response.status == HttpStatusCode.Unauthorized &&
             oauthError == USE_DPOP_NONCE &&
             !suppliedNonce.isNullOrBlank()
         ) {
@@ -167,7 +168,10 @@ internal suspend fun HttpClient.requestCredentialResponse(
         }
         throw CredentialEndpointException(
             statusCode = response.status.value,
-            credentialError = credentialError,
+            credentialError = credentialError ?: when (response.status) {
+                HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden -> oauthError?.let { CredentialError(it) }
+                else -> null
+            },
         )
     }
     error("DPoP nonce retry exhausted for the credential endpoint")

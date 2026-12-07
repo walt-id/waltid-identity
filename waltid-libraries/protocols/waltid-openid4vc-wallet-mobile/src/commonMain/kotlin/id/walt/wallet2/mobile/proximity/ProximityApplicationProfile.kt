@@ -5,13 +5,15 @@ import kotlin.io.encoding.Base64
 /**
  * One candidate made available to an application-profile adapter.
  *
- * @property credentialId Stable wallet-local credential identifier.
- * @property docType Credential mdoc document type.
- * @property label Display-safe credential label when available.
+ * @constructor Identify an eligible credential by its nonblank wallet ID and mdoc type. Omit the label when
+ * unknown.
  */
 public data class ProximityApplicationCredential(
+    /** Stable wallet-local credential identifier. */
     public val credentialId: String,
+    /** Credential mdoc document type. */
     public val docType: String,
+    /** Display-safe credential label when available. */
     public val label: String?,
 ) {
     init {
@@ -22,15 +24,17 @@ public data class ProximityApplicationCredential(
 /**
  * Exact request and compatible candidates supplied to a versioned application profile.
  *
- * @property credentials Compatible metadata-only credential candidates.
- * @property requestedDocuments Dependency-free parsed document request facts.
- * @property readerAuthentication Display-safe authentication and trust facts for the request.
+ * @constructor Pair the encoded request with distinct credential IDs and a nonempty set of indexed documents.
+ * Each authentication statement must have a unique position within its scope.
  */
 public data class ProximityApplicationProfileInput(
     /** Exact DeviceRequest bytes, encoded as unpadded Base64URL. */
     public val deviceRequestBase64Url: String,
+    /** Compatible metadata-only credential candidates. */
     public val credentials: List<ProximityApplicationCredential>,
+    /** Dependency-free parsed document request facts. */
     public val requestedDocuments: List<ProximityApplicationDocumentRequest>,
+    /** Display-safe authentication and trust facts for the request. */
     public val readerAuthentication: List<ProximityReaderAuthentication>,
 ) {
     init {
@@ -50,13 +54,15 @@ public data class ProximityApplicationProfileInput(
 /**
  * Dependency-free parsed request facts supplied to application-profile adapters.
  *
- * @property requestIndex Zero-based document request index.
- * @property docType Requested mdoc document type.
- * @property requestedElements Requested issuer-signed elements and retention intent.
+ * @constructor Preserve the zero-based request index and nonblank document type. Include at least one distinct
+ * namespace and element pair.
  */
 public data class ProximityApplicationDocumentRequest(
+    /** Zero-based document request index. */
     public val requestIndex: Int,
+    /** Requested mdoc document type. */
     public val docType: String,
+    /** Requested issuer-signed elements and retention intent. */
     public val requestedElements: List<ProximityRequestedElement>,
 ) {
     init {
@@ -68,13 +74,14 @@ public data class ProximityApplicationDocumentRequest(
 /**
  * One locally validated, display-safe application authorization value.
  *
- * @property id Stable detail identifier within the application profile.
- * @property label Display-safe detail label.
- * @property value Display-safe detail value.
+ * @constructor Supply a nonblank identifier, label and display value that the holder can review.
  */
 public data class ProximityApplicationAuthorizationDetail(
+    /** Stable detail identifier within the application profile. */
     public val id: String,
+    /** Display-safe detail label. */
     public val label: String,
+    /** Display-safe detail value. */
     public val value: String,
 ) {
     init {
@@ -85,13 +92,15 @@ public data class ProximityApplicationAuthorizationDetail(
 /**
  * Generic device-signed value proposed by a recognized application profile.
  *
- * @property credentialId Credential to which the device-signed value is bound.
- * @property namespace Device namespace containing the value.
- * @property elementIdentifier Element identifier within [namespace].
+ * @constructor Identify the credential, namespace and element with nonblank values. Encode the CBOR value as
+ * unpadded Base64URL.
  */
 public data class ProximityDeviceSignedElement(
+    /** Credential to which the device-signed value is bound. */
     public val credentialId: String,
+    /** Device namespace containing the value. */
     public val namespace: String,
+    /** Element identifier within [namespace][ProximityDeviceSignedElement.namespace]. */
     public val elementIdentifier: String,
     /** Exact encoded CBOR value as unpadded Base64URL. */
     public val valueCborBase64Url: String,
@@ -108,19 +117,21 @@ public data class ProximityDeviceSignedElement(
 /**
  * Validated output of one recognized, versioned wallet application profile.
  *
- * @property profileId Identifier of the profile that produced the authorization.
- * @property displayTitle Display-safe title for holder review.
- * @property details Display-safe authorization details.
- * @property compatibleCredentialIds Credentials for which this authorization remains valid.
- * @property deviceSignedElements Profile-proposed device-signed values, bound to compatible credentials.
+ * @constructor Bind the nonblank profile ID and title to distinct review details and eligible credentials with a
+ * SHA-256 digest. Device-signed elements must target those credentials.
  */
 public data class ProximityApplicationAuthorization(
+    /** Identifier of the profile that produced the authorization. */
     public val profileId: String,
+    /** Display-safe title for holder review. */
     public val displayTitle: String,
+    /** Display-safe authorization details. */
     public val details: List<ProximityApplicationAuthorizationDetail>,
+    /** Credentials for which this authorization remains valid. */
     public val compatibleCredentialIds: Set<String>,
     /** Profile-owned exact result digest, encoded as unpadded Base64URL SHA-256 bytes. */
     public val resultBindingDigestBase64Url: String,
+    /** Profile-proposed device-signed values, bound to compatible credentials. */
     public val deviceSignedElements: List<ProximityDeviceSignedElement> = emptyList(),
 ) {
     init {
@@ -143,7 +154,12 @@ public sealed interface ProximityApplicationProfileResult {
     /** This profile does not recognize the request. */
     public data object NotRecognized : ProximityApplicationProfileResult
 
-    /** This profile recognized the request and produced a locally validated result. */
+    /**
+     * This profile recognized the request and produced a locally validated result.
+     *
+     * @constructor Return the validated authorization for holder review. Recognition alone does not authorize
+     * disclosure.
+     */
     public data class Recognized(
         /** Validated authorization produced by the profile. */
         public val authorization: ProximityApplicationAuthorization,
@@ -152,6 +168,9 @@ public sealed interface ProximityApplicationProfileResult {
     /**
      * This profile recognized the request but rejected invalid or unsupported application data.
      * [reason] must be safe to expose to the wallet UI.
+     *
+     * @constructor Supply a nonblank reason when the profile recognizes a request but cannot safely authorize
+     * it.
      */
     public data class Rejected(
         /** Display-safe rejection reason. */
@@ -166,13 +185,23 @@ public interface ProximityApplicationProfile {
     /** Stable, versioned profile identifier. */
     public val id: String
 
-    /** Recognizes and validates application semantics in the exact [input]. */
+    /**
+     * Inspect the supplied request before holder approval. Return `NotRecognized` only when this
+     * profile does not apply. Reject invalid or unsupported data that belongs to the profile.
+     * For a match, return the validated display details and response binding for this exact input.
+     * The wallet rejects competing matches.
+     */
     public suspend fun evaluate(
         input: ProximityApplicationProfileInput,
     ): ProximityApplicationProfileResult
 }
 
-/** Ordered registry requiring at most one profile to recognize a request. */
+/**
+ * Ordered registry requiring at most one profile to recognize a request.
+ *
+ * @constructor Captures the profile order and unique nonblank IDs. The app supplies the evaluators. At most one
+ * profile may recognize each request.
+ */
 public class ProximityApplicationProfileRegistry(
     profiles: List<ProximityApplicationProfile>,
 ) {

@@ -1,9 +1,11 @@
 import Foundation
 import WalletSDK
 
+private let managedPrefix = "walt-demo.mdoc."
+
 /// One mdoc credential the wallet wants Apple to offer.
 public struct DesiredRegistration: Equatable, Hashable, Sendable {
-    /// `MobileDocumentRegistration.documentIdentifier`; the wallet's stable per-credential ID.
+    /// `MobileDocumentRegistration.documentIdentifier`; the demo prefix plus the opaque wallet ID for this card.
     public let documentIdentifier: String
     /// ISO mdoc doctype to register.
     public let documentType: String
@@ -85,8 +87,9 @@ public func reconciliationPlan(
         registrable.map { ($0.documentIdentifier, $0) },
         uniquingKeysWith: { first, _ in first }
     )
+    // Only the host knows which Apple registrations it owns. SDK identifiers are opaque.
     let existingByIdentifier = Dictionary(
-        existing.map { ($0.documentIdentifier, $0) },
+        existing.filter { $0.documentIdentifier.hasPrefix(managedPrefix) }.map { ($0.documentIdentifier, $0) },
         uniquingKeysWith: { first, _ in first }
     )
 
@@ -123,7 +126,7 @@ public func desiredRegistrations(
         throw IdentityDocumentSupportFailure.unreadableDesiredRegistrations(reason)
     case .published(_, let registrations):
         return registrations.map {
-            DesiredRegistration(documentIdentifier: $0.documentIdentifier, documentType: $0.documentType)
+            DesiredRegistration(documentIdentifier: managedPrefix + $0.documentIdentifier, documentType: $0.documentType)
         }
     }
 }

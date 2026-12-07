@@ -49,6 +49,9 @@ private fun SharingInformationContent(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ClaimValueRow(field.item)
+                    field.annexCElement?.let { element ->
+                        Text(element, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     if (field.alwaysIncluded || field.optionalSelections.isNotEmpty()) Text(
                         when { !field.included -> "Not shared"; field.alwaysIncluded -> "Always included by this credential"; else -> "Optional" },
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

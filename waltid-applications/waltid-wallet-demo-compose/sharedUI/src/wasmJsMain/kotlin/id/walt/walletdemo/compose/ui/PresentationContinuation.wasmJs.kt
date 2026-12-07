@@ -9,10 +9,12 @@ import org.w3c.dom.HTMLFormElement
 @Composable
 internal actual fun PlatformFormPostEffect(
     html: String,
+    deliverBefore: kotlin.time.Instant?,
     onCompleted: () -> Unit,
     onFailed: (String) -> Unit,
 ) {
-    LaunchedEffect(html) {
+    LaunchedEffect(html, deliverBefore) {
+        if (deliveryExpired(deliverBefore, onFailed)) return@LaunchedEffect
         runCatching {
             val holder = document.createElement("div") as HTMLElement
             holder.style.display = "none"

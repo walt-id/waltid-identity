@@ -17,13 +17,6 @@ struct BrowserIssuanceRequest: Sendable {
 }
 
 
-extension IssuanceOutcome {
-    var consumesBrowserAuthorization: Bool {
-        if case let .failed(_, error, _, _) = self { return error.code != .storage }
-        return true
-    }
-}
-
 protocol WalletClient {
     func reviewPresentation(_ handle: PresentationPreviewHandle, selection: PresentationSelection, did: String?) async throws -> DemoPresentationReview
     func credentialStatusUpdates() async throws -> AsyncThrowingStream<CredentialStatusSnapshot, Error>
@@ -81,7 +74,8 @@ final class SDKWalletClient: WalletClient {
     func reviewPresentation(_ handle: PresentationPreviewHandle, selection: PresentationSelection, did: String?) async throws -> DemoPresentationReview {
         let wallet = try await wallet()
         let review = try await wallet.reviewPresentation(previewHandle: handle, selection: selection, did: did)
-        return DemoPresentationReview(claims: review.claims, statuses: review.statuses, payment: review.payment) {
+        return DemoPresentationReview(claims: review.claims, statuses: review.statuses,
+                                      transactions: review.transactions) {
             try await wallet.submitPresentation(review)
         }
     }
@@ -100,7 +94,7 @@ final class SDKWalletClient: WalletClient {
     func signingProtectionAvailability(
         _ signingProtection: WalletDemoSigningProtection
     ) async throws -> WalletDemoSigningProtectionAvailability {
-        switch try await wallet().keyUseAuthorizationPreflight(policy: signingProtection.authorizationPolicy) {
+        switch try await wallet().keyUseAuthorizationPreflight(policy: .explicit(signingProtection.authorizationPolicy)) {
         case .supported: .available
         case .unsupported(.biometricNotEnrolled): .biometricNotEnrolled
         case .unsupported(.deviceCredentialNotSet): .deviceCredentialNotSet
@@ -152,7 +146,7 @@ final class SDKWalletClient: WalletClient {
             throw WalletError.invalidInput("Pre-authorized offer is no longer available")
         }
         return try await offer.accept(transactionCode: transactionCode, credentials: credentials,
-                                      clientID: offer.clientIdentification == .clientIDRequired ? "eudiw-abca" : nil)
+                                      clientID: offer.requiresClientID(credentials: credentials) ? "eudiw-abca" : nil)
     }
 
     func completeAuthorization(_ authorizationID: IssuanceAuthorizationID, callback: URL) async throws -> IssuanceOutcome {

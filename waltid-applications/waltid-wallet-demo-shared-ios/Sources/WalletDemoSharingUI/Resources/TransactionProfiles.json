@@ -1,0 +1,24 @@
+{
+  "org.waltid.transaction-data.payment-authorization": {
+    "title": "Payment Authorization",
+    "type": "object",
+    "required": ["amount", "currency"],
+    "properties": {"merchant_name": {"type": "string", "pattern": "\\S"}, "payee": {"type": "string", "pattern": "\\S"}, "amount": {"type": "string", "pattern": "^[0-9]+([.][0-9]+)?$"}, "currency": {"type": "string", "pattern": "^[A-Z]{3}$"}, "reference": {"type": "string", "pattern": "\\S"}},
+    "additionalProperties": false,
+    "oneOf": [{"required": ["merchant_name"]}, {"required": ["payee"]}]
+  },
+  "org.waltid.transaction-data.account-access": {
+    "title": "Account Access",
+    "type": "object",
+    "required": ["account_identifier", "access_scope"],
+    "properties": {"account_identifier": {"type": "string", "pattern": "\\S"}, "access_scope": {"type": "string", "pattern": "\\S"}},
+    "additionalProperties": false
+  },
+  "payment_card": {
+    "title": "Payment Card",
+    "type": "object",
+    "required": ["merchant_name", "amount"],
+    "properties": {"merchant_name": {"type": "string", "pattern": "\\S"}, "amount": {"type": "string", "pattern": "^[0-9]+([.][0-9]+)?$"}, "currency": {"type": "string", "pattern": "^[A-Z]{3}$"}},
+    "additionalProperties": false
+  }
+}

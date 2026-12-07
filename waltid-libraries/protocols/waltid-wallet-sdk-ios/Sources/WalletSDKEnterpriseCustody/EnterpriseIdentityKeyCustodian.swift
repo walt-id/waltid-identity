@@ -5,18 +5,18 @@ import WalletSDK
 /// Optional Enterprise KMS import integration. It gives the KMS an additional private-key copy;
 /// it does not preserve a recovery record, configure remote signing, or synchronize credentials.
 public actor EnterpriseIdentityKeyCustodian: IdentityKeyCustodian {
-    /// Stable integration identifier.
+    /// Stable custody ID. Use a different ID for each KMS resource and account.
     public nonisolated let id: String
     /// Destination label shown before explicit selection.
     public nonisolated let displayName: String
     /// Configures an explicit HTTPS KMS destination. The authorizer receives a body-free request.
     /// - Parameters:
     ///   - kmsResourceURL: Resource URL such as `https://enterprise.example/v1/org.kms`.
-    ///   - id: Stable integration identifier.
+    ///   - id: Stable custody ID. Use a different ID for each KMS resource and account.
     ///   - displayName: Destination label shown before selection.
     ///   - configuration: Host TLS and timeout settings; redirects are always refused.
     ///   - authorize: Adds authentication without changing the destination URL or method.
-    public init(kmsResourceURL: URL, id: String = "enterprise-kms", displayName: String = "Enterprise KMS",
+    public init(kmsResourceURL: URL, id: String, displayName: String = "Enterprise KMS",
                 configuration: URLSessionConfiguration = .ephemeral,
                 authorize: @escaping @Sendable (URLRequest) async throws -> URLRequest) throws {
         guard kmsResourceURL.scheme?.lowercased() == "https", kmsResourceURL.host?.isEmpty == false,
@@ -35,7 +35,7 @@ public actor EnterpriseIdentityKeyCustodian: IdentityKeyCustodian {
         self.configuration = configuration
         self.authorize = authorize
     }
-    /// Imports idempotently under the identity's stable key ID. The SDK verifies the returned public key.
+    /// Imports under the stable key ID and verifies the public key. Reconcile a conflict or lost reply there before retrying.
     /// - Parameters:
     ///   - identity: Original identity and stable key ID.
     ///   - privateJWK: Secret P-256 JWK; never logged or returned in the receipt.

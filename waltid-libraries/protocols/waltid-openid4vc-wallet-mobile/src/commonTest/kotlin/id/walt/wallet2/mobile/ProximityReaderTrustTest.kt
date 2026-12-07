@@ -11,6 +11,14 @@ import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.ex
 import id.walt.certificate.x509.extension.KeyUsageExtension
 import id.walt.certificate.x509.extension.KeyUsageExtension.Companion.extensionKeyUsage
 import id.walt.certificate.x509.extension.SubjectKeyIdentifierExtension.Companion.extensionSubjectKeyIdentifier
+import id.walt.certificate.x509.extension.CertificatePoliciesExtension.Companion.extensionCertificatePolicies
+import id.walt.cose.Cose
+import id.walt.cose.CoseCertificate
+import id.walt.cose.CoseHeaders
+import id.walt.cose.CoseSign1
+import id.walt.cose.coseCompliantCbor
+import id.walt.cose.toCoseSigner
+import kotlinx.serialization.encodeToByteArray
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.algorithms.DigestAlgorithm
 import id.walt.crypto2.algorithms.EcdsaSignatureEncoding
@@ -29,6 +37,7 @@ import id.walt.mdoc.proximity.X509RicalReaderPathValidator
 import id.walt.mdoc.readertrust.ReaderAuthenticationEvidence
 import id.walt.mdoc.readertrust.ReaderAuthenticationScope
 import id.walt.wallet2.mobile.proximity.trust.ProximityCertificateRevocationResult
+import id.walt.wallet2.mobile.proximity.ProximityProfile
 import id.walt.wallet2.mobile.proximity.ProximityConfiguration
 import id.walt.wallet2.mobile.proximity.trust.ProximityConfiguredReaderTrustEvaluator
 import id.walt.wallet2.mobile.proximity.ProximityReaderAuthenticationScope
@@ -230,7 +239,8 @@ class ProximityReaderTrustTest {
                 assertEquals(ProximityReaderTrustState.ValidButUntrusted, first.state)
                 assertEquals(ProximityReaderRevocationState.Good, second.revocation)
                 assertEquals(ProximityReaderTrustState.Trusted, second.state)
-                assertEquals("Configured reader authority", second.displayName)
+                assertEquals("Example reader", second.displayName)
+                assertEquals("Configured reader authority", second.authorityName)
                 assertEquals(2, calls)
             }
         }
@@ -291,7 +301,8 @@ class ProximityReaderTrustTest {
         assertEquals(ProximityReaderCertificatePathState.Valid, decision.certificatePath)
         assertEquals(ProximityReaderRevocationState.NotChecked, decision.revocation)
         assertEquals(ProximityRicalState.Matched, decision.rical)
-        assertEquals("Fixture reader authority", decision.displayName)
+        assertEquals("Fixture Reader", decision.displayName)
+        assertEquals("Fixture reader authority", decision.authorityName)
         assertEquals(1, signerRevocationChecks)
 
         val revokedSigner = ricalEvaluator {
@@ -336,6 +347,14 @@ class ProximityReaderTrustTest {
                         ),
                         rical,
                     )
+                    val reversed = X509RicalReaderPathValidator().validate(
+                        ReaderAuthenticationEvidence(
+                            ReaderAuthenticationScope.WholeRequest,
+                            certificateChainDer = listOf(subCa, reader).map { ByteString(it.encodedDer.toByteArray()) },
+                        ),
+                        rical,
+                    )
+                    assertIs<RicalReaderPathResult.NoMatch>(reversed)
                     val valid = assertIs<RicalReaderPathResult.Valid>(result)
                     assertEquals(subCaInfo, valid.authority)
                     assertEquals(
@@ -506,7 +525,18 @@ class ProximityReaderTrustTest {
 
         assertEquals(ProximityReaderTrustImportKind.TrustBundle, preview.kind)
         assertEquals(1, preview.ricalProviders.size)
-        assertTrue(preview.ricalProviders.single().establishesReaderTrust)
+        val provider = preview.ricalProviders.single()
+        assertTrue(provider.establishesReaderTrust)
+        assertEquals(setOf("1.2.3.4"), provider.acceptedSignerCertificatePolicyOids)
+        assertEquals(setOf(provider.type), provider.acceptedTypes)
+        assertEquals(listOf("8E:FC:B7:52:17:C7:D9:66:FF:EA:2B:8C:EB:F1:B4:D4:13:0D:36:A4:DD:89:B8:04:A7:DC:23:B1:5D:52:B3:A8"), provider.providerRootFingerprints)
+        val reopened = ProximityReaderTrustSettingsCodec.decode(
+            ProximityReaderTrustSettingsCodec.encode(preview.resultingSettings)
+        )
+        val expired = ProximityConfiguredReaderTrustEvaluator(
+            requireNotNull(reopened.trustConfiguration()), OffsetClock(Instant.parse("2028-01-01T00:00:00Z"))
+        ).evaluate(ProximityReaderEvidence(ProximityReaderAuthenticationScope.WholeRequest, listOf(RICAL_READER_LEAF)))
+        assertEquals(ProximityReaderTrustState.ValidButUntrusted, expired.state)
         assertContains(preview.policyEffect, "Only readers trusted")
 
         assertContains(
@@ -530,6 +560,32 @@ class ProximityReaderTrustTest {
             }.message.orEmpty(),
             "Certificate is expired",
         )
+    }
+
+    @Test
+    fun `preview owns nested settings and the file limit does not truncate the aggregate store`() = runTest {
+        withCertificates { certificates ->
+            val source = ProximityReaderTrustSettingsCodec.prepareImport(
+                "list.json", ricalBundleJson().encodeToByteArray(), ProximityReaderTrustSettings(),
+                OffsetClock(Instant.parse("2026-09-02T00:00:00Z")),
+            ).resultingSettings.ricalProviders.single()
+            val types = mutableSetOf("original", "second")
+            val base = ProximityReaderTrustSettings(ricalProviders = listOf(source.copy(acceptedTypes = types)))
+            val preview = ProximityReaderTrustSettingsCodec.prepareImport(
+                "reader.der", certificates.root.encodedDer.toByteArray(), base
+            )
+            types.clear()
+            (preview.resultingSettings.ricalProviders.single().acceptedTypes as MutableSet).clear()
+            val reviewed = preview.resultingSettings
+            assertEquals(setOf("original", "second"), reviewed.ricalProviders.single().acceptedTypes)
+            val aggregate = reviewed.copy(trustAnchors = listOf(reviewed.trustAnchors.single().copy(
+                displayName = "a".repeat(ProximityReaderTrustSettingsCodec.MaximumImportBytes)
+            )))
+            val encoded = ProximityReaderTrustSettingsCodec.encode(aggregate)
+            assertTrue(encoded.length > ProximityReaderTrustSettingsCodec.MaximumImportBytes)
+            assertEquals(aggregate, ProximityReaderTrustSettingsCodec.decode(encoded))
+            assertFailsWith<IllegalArgumentException> { ProximityReaderTrustSettingsCodec.decode("""{"version":1}""") }
+        }
     }
 
     @Test
@@ -589,6 +645,137 @@ class ProximityReaderTrustTest {
                 reset.readerTrustEvaluator.evaluate(certificates.evidence()).state,
             )
             assertNotSame(trusted.readerTrustEvaluator, reset.readerTrustEvaluator)
+        }
+    }
+
+    @Test
+    fun `signed RICAL accepts only the profiled first signer once and in chain order`() = runTest {
+        val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
+        try {
+            val rootKey = runtime.testKey("provider")
+            val signerKey = runtime.testKey("signer")
+            val root = createRoot(rootKey, "Provider root")
+            val signer = X509CertificateUtil.createCertificate(rootKey, root, certificateAlgorithm) {
+                subjectDn = "C=AT,O=Example,CN=List signer"
+                subjectPublicKey(signerKey)
+                extensionSubjectKeyIdentifier()
+                extensionKeyUsage {
+                    critical = true
+                    addKeyUsage(KeyUsageExtension.KeyUsage.nonRepudiation)
+                }
+                extensionCrlDistributionPoints { addUriDistributionPoint("https://provider.example/crl") }
+                extensionCertificatePolicies { addPolicy("1.2.3.4") }
+            }
+            val readerRootKey = runtime.testKey("reader-root")
+            val readerRoot = createRoot(readerRootKey, "Reader root")
+            val leaf = createReader(readerRootKey, readerRoot, runtime.testKey("reader"), MdocReaderAuthenticationEkuOid)
+            val evidence = ProximityReaderEvidence(ProximityReaderAuthenticationScope.WholeRequest, listOf(leaf.base64Url()))
+            val payload = coseCompliantCbor.encodeToByteArray(Rical(
+                version = "1.0", provider = "test-provider", date = Clock.System.now() - 1.days,
+                notAfter = Clock.System.now() + 1.days,
+                certificateInfos = listOf(readerRoot.ricalInfo(true, "Reader authority")),
+                type = "org.iso.18013.5.1.reader_authentication",
+            ))
+            suspend fun sign(key: Key, vararg chain: X509Certificate): String {
+                val message = CoseSign1.createAndSign(
+                    CoseHeaders(algorithm = Cose.Algorithm.ES256, x5chain = chain.map { CoseCertificate(it.encodedDer.toByteArray()) }),
+                    CoseHeaders(), payload, key.toCoseSigner(-7)
+                )
+                return Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(message.serialize())
+            }
+            suspend fun importList(signed: String) = ProximityReaderTrustSettingsCodec.prepareImport(
+                "bundle.json", ricalBundleJson().replace(RICAL_PROVIDER_ROOT, root.base64Url())
+                    .replace(SIGNED_RICAL, signed).encodeToByteArray(), ProximityReaderTrustSettings(),
+            )
+            val ordered = sign(signerKey, signer, root)
+            val preview = importList(ordered)
+            val roots = preview.ricalProviders.single().providerRootFingerprints
+            assertTrue(roots != ProximityReaderTrustSettingsCodec.prepareImport(
+                "other.json", ricalBundleJson().encodeToByteArray(), ProximityReaderTrustSettings(),
+                OffsetClock(Instant.parse("2026-09-02T00:00:00Z")),
+            ).ricalProviders.single().providerRootFingerprints)
+            val checked = mutableListOf<List<String>>()
+            val settings = preview.resultingSettings
+            suspend fun evaluate(signed: String) = ProximityConfiguredReaderTrustEvaluator(requireNotNull(
+                settings.copy(ricalProviders = listOf(settings.ricalProviders.single().copy(signedRicalBase64Url = signed)))
+                    .trustConfiguration(signerRevocationPolicy = ProximityRicalSignerRevocationPolicy.Check {
+                        checked.add(it.certificateChainDerBase64Url)
+                        ProximityCertificateRevocationResult.Good
+                    })
+            )).evaluate(evidence)
+            assertEquals(ProximityReaderTrustState.Trusted, evaluate(ordered).state)
+            for (invalid in listOf(sign(rootKey, signer, root), sign(rootKey, root, signer), sign(signerKey, signer, root, signer))) {
+                assertEquals(ProximityRicalState.Invalid, evaluate(invalid).rical)
+                assertContains(assertFailsWith<IllegalArgumentException> { importList(invalid) }.message.orEmpty(), "RICAL signature")
+            }
+            assertEquals(listOf(listOf(signer.base64Url(), root.base64Url())), checked)
+
+            val reopened = ProximityReaderTrustSettingsCodec.decode(ProximityReaderTrustSettingsCodec.encode(settings))
+            val expired = ProximityConfiguredReaderTrustEvaluator(
+                requireNotNull(reopened.trustConfiguration()), OffsetClock(Clock.System.now() + 2.days),
+            ).evaluate(evidence)
+            assertEquals(ProximityRicalState.Invalid, expired.rical)
+            assertContains(expired.reason.orEmpty(), "fresh")
+            val signerOffline = ProximityConfiguredReaderTrustEvaluator(requireNotNull(settings.trustConfiguration(
+                signerRevocationPolicy = ProximityRicalSignerRevocationPolicy.Check {
+                    ProximityCertificateRevocationResult.Indeterminate("Offline")
+                }
+            ))).evaluate(evidence)
+            assertEquals(ProximityRicalState.Invalid, signerOffline.rical)
+            assertEquals(ProximityReaderRevocationState.NotChecked, signerOffline.revocation)
+            assertEquals(ProximityReaderTrustState.ValidButUntrusted, signerOffline.state)
+
+            var readerChecks = 0
+            val revoked = ProximityConfiguredReaderTrustEvaluator(requireNotNull(settings.trustConfiguration(
+                revocationPolicy = ProximityReaderRevocationPolicy.Check {
+                    readerChecks++
+                    ProximityCertificateRevocationResult.Revoked()
+                }
+            ))).evaluate(evidence)
+            assertEquals(ProximityReaderTrustState.Revoked, revoked.state)
+            assertEquals(ProximityRicalState.Matched, revoked.rical)
+            assertEquals(1, readerChecks)
+            val direct = ProximityConfiguredReaderTrustEvaluator(requireNotNull(settings.copy(
+                trustAnchors = listOf(ProximityStoredReaderTrustAnchor(readerRoot.base64Url(), "Direct CA"))
+            ).trustConfiguration(signerRevocationPolicy = ProximityRicalSignerRevocationPolicy.Check {
+                checked.add(it.certificateChainDerBase64Url)
+                ProximityCertificateRevocationResult.Indeterminate("Offline")
+            }))).evaluate(evidence)
+            assertEquals(ProximityRicalState.NotEvaluated, direct.rical)
+            assertEquals("Direct CA", direct.authorityName)
+            assertEquals(1, checked.size)
+        } finally {
+            runtime.close()
+        }
+    }
+
+    @Test
+    fun `stored settings cannot silently replace deployment trust`() = runTest {
+        withCertificates { certificates ->
+            val deployment = ProximityConfiguration(
+                readerPolicy = ProximityReaderPolicy.RequireTrusted,
+                readerTrustEvaluator = evaluator(certificates.root, ProximityCertificateRevocationResult.Revoked()),
+            )
+            val stored = ProximityReaderTrustSettings(
+                ProximityReaderPolicy.RequireTrusted,
+                listOf(ProximityStoredReaderTrustAnchor(certificates.root.base64Url(), "Reader CA")),
+            )
+            assertEquals(ProximityReaderTrustState.Revoked, deployment.readerTrustEvaluator.evaluate(certificates.evidence()).state)
+            assertFailsWith<IllegalArgumentException> { stored.applyTo(deployment) }
+            val empty = ProximityReaderTrustSettings()
+            assertFailsWith<IllegalArgumentException> { empty.applyTo(deployment) }
+            assertFailsWith<IllegalArgumentException> {
+                empty.applyTo(ProximityConfiguration(readerPolicy = ProximityReaderPolicy.RequireTrusted))
+            }
+            assertFailsWith<IllegalArgumentException> {
+                empty.applyTo(ProximityConfiguration(profile = ProximityProfile.EudiArf3Fcaf202608), replaceReaderPolicy = true)
+            }
+            val replaced = stored.applyTo(deployment, replaceReaderPolicy = true)
+            assertEquals(ProximityReaderRevocationState.NotChecked, replaced.readerTrustEvaluator.evaluate(certificates.evidence()).revocation)
+            val managed = ProximityConfiguredReaderTrustEvaluator(requireNotNull(stored.trustConfiguration(
+                revocationPolicy = ProximityReaderRevocationPolicy.Check { ProximityCertificateRevocationResult.Revoked() }
+            )))
+            assertEquals(ProximityReaderTrustState.Revoked, managed.evaluate(certificates.evidence()).state)
         }
     }
 

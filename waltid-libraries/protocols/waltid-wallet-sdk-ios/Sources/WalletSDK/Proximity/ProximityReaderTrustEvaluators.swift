@@ -2,7 +2,8 @@ import Foundation
 #if canImport(WalletCore) && os(iOS)
 @preconcurrency import WalletCore
 
-/// Swift-native facade for the shared ISO reader-certificate and RICAL trust evaluator.
+/// iOS reader-certificate and RICAL policy backed by WalletCore.
+/// See [Require a trusted reader and current status](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#require-a-trusted-reader-and-current-status).
 public final class ProximityConfiguredReaderTrustEvaluator:
     ProximityReaderTrustEvaluator,
     KMPBackedProximityReaderTrustEvaluator,
@@ -16,10 +17,23 @@ public final class ProximityConfiguredReaderTrustEvaluator:
         )
     }
 
+    /// Applies direct anchors first, then ordered lists until a path matches. A failed signer
+    /// check disqualifies only that list. Reader checks apply to the selected path.
+    /// - Parameter evidence: Evidence from an already verified request signature.
+    /// - Returns: Independent path, status and trust facts. This call grants no consent.
+    /// - Throws: Cancellation or an error if WalletCore cannot project the result.
     public func evaluate(
         _ evidence: ProximityReaderEvidence
     ) async throws -> ProximityReaderTrustDecision {
-        try await evaluator.evaluate(evidence: evidence.toKMPEvidence()).toSwiftDecision()
+        try Task.checkCancellation()
+        do {
+            let result = try await evaluator.evaluate(evidence: evidence.toKMPEvidence())
+            try Task.checkCancellation()
+            return try result.toSwiftDecision()
+        } catch {
+            try Task.checkCancellation()
+            throw error
+        }
     }
 
     private let evaluator: WalletCore.ProximityConfiguredReaderTrustEvaluator
@@ -29,7 +43,7 @@ public final class ProximityConfiguredReaderTrustEvaluator:
     }
 }
 
-/// Swift-native access to shared direct complete-CRL verification.
+/// iOS verification of direct complete X.509 v2 CRLs through WalletCore.
 ///
 /// The application supplies issuer lookup certificates, selects the checked path scope, and owns
 /// transport/cache policy. Lookup certificates do not establish trust. Unsupported CRL forms and
@@ -68,7 +82,10 @@ public final class ProximityCRLRevocationEvaluator: ProximityReaderRevocationEva
         }
     }
 
-    /// Verifies the configured certificate scope using current complete CRLs.
+    /// Checks raw evidence in the reader-only or through-authorities scope. For `.validatedPath`,
+    /// this call returns indeterminate without fetching, including through a forwarding wrapper.
+    /// Install the evaluator directly in `revocationPolicy` for that scope.
+    /// - Throws: Cancellation or a bridge failure. Ordinary fetch failures leave status unknown.
     /// - Parameter evidence: Authenticated reader evidence for one request scope.
     /// - Returns: Good, revoked or indeterminate status, independently of certificate-path trust.
     public func evaluate(_ evidence: ProximityReaderEvidence) async throws -> ProximityCertificateRevocationResult {

@@ -3,6 +3,7 @@ package id.walt.wallet2.mobile.proximity
 import id.walt.mdoc.proximity.MdocConsentDecision
 import id.walt.mdoc.proximity.MdocConsentHandler
 import id.walt.mdoc.proximity.MdocConsentPrompt
+import id.walt.mdoc.proximity.MdocResponseObserver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
@@ -18,7 +19,7 @@ internal class ProximitySessionOwner(
     private val prerequisiteRetry: Channel<Unit>,
     private val approval: ProximityApproval = ProximityApproval.AskEachTime,
     private val canReviewWhileConnected: () -> Boolean = { true },
-) : MdocConsentHandler {
+) : MdocConsentHandler, MdocResponseObserver {
     suspend fun attach(processor: ProximityRequestProcessor) = mutex.withLock {
         check(this.processor == null)
         if (current.isTerminal) {
@@ -30,7 +31,9 @@ internal class ProximitySessionOwner(
 
     suspend fun publish(next: ProximityState) = mutex.withLock {
         val projected = if (next is ProximityState.Completed) {
-            preparationRequired ?: preparationError?.let { ProximityState.Failed(it) } ?: next.copy(receipt = receipt?.invoke())
+            preparationRequired ?: preparationError?.let { ProximityState.Failed(it) } ?: next.copy(
+                receipt = delivery.receipts.lastOrNull()?.takeUnless { next.declined },
+            )
         } else next
         publishLocked(projected)
     }
@@ -50,7 +53,7 @@ internal class ProximitySessionOwner(
             if (current.isTerminal) throw CancellationException("The proximity session is terminal")
             check(pending == null) { "A previous proximity review is still awaiting a decision" }
             mutableSharingPlan.value = plan
-            receipt = null // A receipt belongs to this request, never to an earlier continued exchange.
+            receipt = null
             val prepared = (approval as? ProximityApproval.Prepared)?.sharing
             val reason = if (prepared != null) ProximityReviewReason.PreparedSharingChanged else ProximityReviewReason.RequestReceived
             if (prepared != null && !preparedDecisionFinished) {
@@ -69,7 +72,7 @@ internal class ProximitySessionOwner(
                         publishLocked(ProximityState.Failed(it))
                         return MdocConsentDecision.Deny(prompt.bindingToken)
                     }
-                    receipt = { ProximitySharingReceipt(review, submission, ProximityApprovalTiming.BeforeConnection) }
+                    receipt = { ProximitySharingReceipt(prepared.review, submission, ProximityApprovalTiming.BeforeConnection) }
                     check(publishLocked(ProximityState.AuthorizingHolderKey(requestProcessor.holderAuthorization(review.reviewId))))
                     return MdocConsentDecision.Approve(prompt.bindingToken)
                 }
@@ -148,9 +151,7 @@ internal class ProximitySessionOwner(
                             }
                             val authorization = processor.holderAuthorization(id)
                             val approvedReview = processor.review(waiting.prompt)
-                            receipt = if (owned.submission.disclosesRequestedPortrait(approvedReview)) {
-                                { ProximitySharingReceipt(approvedReview, owned.submission, ProximityApprovalTiming.DuringConnection) }
-                            } else null // The response builder suppresses data after portrait denial; do not report selected fields as sent.
+                            receipt = { ProximitySharingReceipt(approvedReview, owned.submission, ProximityApprovalTiming.DuringConnection) }
                             check(publishLocked(ProximityState.AuthorizingHolderKey(authorization)))
                             MdocConsentDecision.Approve(waiting.prompt.bindingToken)
                         }
@@ -196,6 +197,20 @@ internal class ProximitySessionOwner(
     private var preparedDecisionFinished = approval !is ProximityApproval.Prepared
 
     private var receipt: (() -> ProximitySharingReceipt)? = null
+    private val transfers = MutableStateFlow(ProximityDelivery(emptyList(), null))
+    val delivery: ProximityDelivery get() = transfers.value
+
+    // The engine calls these between the accepted decision and the next request, including
+    // when cancellation races a write. Never infer delivery from the conflated state stream.
+    override fun sending(exchange: Int) {
+        transfers.value = ProximityDelivery(delivery.receipts, exchange)
+    }
+
+    override fun sent(exchange: Int) {
+        check(delivery.unconfirmedExchange == exchange)
+        transfers.value = ProximityDelivery(delivery.receipts + checkNotNull(receipt).invoke(), null)
+        receipt = null
+    }
 
     private suspend fun publishLocked(next: ProximityState): Boolean {
         if (current.isTerminal || next.position() < current.position()) return false

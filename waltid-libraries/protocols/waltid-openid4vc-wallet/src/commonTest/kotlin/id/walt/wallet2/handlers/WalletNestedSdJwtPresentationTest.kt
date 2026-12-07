@@ -158,7 +158,12 @@ class WalletNestedSdJwtPresentationTest {
     // ---------------------------------------------------------------------------------------------------------
 
     /** What the verifier rebuilds from the presentation, and the consent rows the wallet showed for it. */
-    private class Presented(val verifierView: JsonObject, val preview: List<PresentationDisclosure>, val selectedClaims: JsonObject) {
+    private class Presented(
+        val verifierView: JsonObject,
+        val preview: List<PresentationDisclosure>,
+        val selectedClaims: JsonObject,
+        val choices: List<List<String>>,
+    ) {
         fun previewValue(path: String): JsonElement? = preview.single { it.path == path }.value
         fun previewName(path: String): String? = preview.single { it.path == path }.name
     }
@@ -260,7 +265,9 @@ class WalletNestedSdJwtPresentationTest {
         // Rebuilt by the SD-JWT library, which also rejects disclosures not reachable from the payload
         val verifierView = SDJwt.parse(presentation).fullPayload
         assertEquals(verifierView, selectedClaims, "Selection projection must equal the actual presented claims")
-        return Presented(verifierView, ready.credentialOptions.single().disclosures, selectedClaims)
+        val option = ready.credentialOptions.single()
+        return Presented(verifierView, option.disclosures, selectedClaims,
+            option.disclosureChoices(requireNotNull(request.dcqlQuery).credentials.single()))
     }
 
     private suspend fun isRejected(request: AuthorizationRequest): Boolean =
@@ -654,6 +661,83 @@ class WalletNestedSdJwtPresentationTest {
     }
 
     @Test
+    fun disjointAlternativesDiscloseOneCompleteChoice() = runTest {
+        val request = request(
+            claim("nationalities", 2).withId("nationality"),
+            claim("address", "locality").withId("city"),
+            claimSets = """[["nationality"], ["city"]]""",
+        )
+        val country = """"nationalities".2"""
+        val city = """"address"."locality""""
+        val default = present(request)
+        assertEquals(listOf(listOf(country), listOf(city)), default.choices)
+        val first = default.verifierView
+        assertEquals(json("""["FR"]"""), first["nationalities"])
+        assertFalse("address" in first)
+        val second = present(request, listOf(city)).verifierView
+        assertEquals(json("""{"locality":"Vienna"}"""), second["address"])
+        assertFalse("nationalities" in second)
+        for (paths in listOf(emptyList(), listOf(country, city))) {
+            val failure = assertFailsWith<IllegalArgumentException> { present(request, paths) }
+            assertTrue(failure.message.orEmpty().contains("claim"), failure.message)
+        }
+    }
+
+    @Test
+    fun conflictingDuplicateFilterDropsItsWholeAlternativeButKeepsIndependentChoices() = runTest {
+        val request = request(
+            """{"id":"first","path":["nationalities",null],"values":["IN"]}""",
+            """{"id":"duplicate","path":["nationalities",null],"values":["FR"]}""",
+            claim("address", "locality").withId("city"),
+            claim("address", "street").withId("street"),
+            claimSets = """[["duplicate","street"],["first"],["city"]]""",
+        )
+        val country = """"nationalities".null"""
+        val city = """"address"."locality""""
+        val preferred = present(request)
+        assertEquals(listOf(listOf(country), listOf(city)), preferred.choices)
+        assertEquals(json("""["IN"]"""), preferred.verifierView["nationalities"])
+        assertFalse("address" in preferred.verifierView)
+        assertFalse(preferred.preview.any { it.name == "street" })
+        assertEquals(json("""{"locality":"Vienna"}"""), present(request, listOf(city)).verifierView["address"])
+    }
+
+    @Test
+    fun overlappingSingleReturnQueriesCanUseDifferentCards() = runTest {
+        val base = request(claim("nationalities", 0))
+        val query = requireNotNull(base.dcqlQuery)
+        val request = base.copy(dcqlQuery = query.copy(credentials = query.credentials + query.credentials.single().copy(id = "other")))
+        val second = CredentialParser.detectAndParse(sdJwt {
+            payload { putJsonArray("nationalities") { add(element("AT")) } }
+        }).second
+        val wallet = wallet(sdJwt, alsoStored = listOf(StoredCredential("second", second)))
+        val registry = TransactionDataTypeRegistry(emptySet())
+        val key = requireNotNull(wallet.resolveKeyMaterial(null, setOf(KeyUsage.SIGN)))
+        val preview = assertIs<PreviewPresentationResult.Ready>(WalletPresentationHandler.previewPresentation(
+            wallet, PreviewPresentationRequest(REQUEST_URL), { key },
+            {}, registry, resolverFor(request),
+        ))
+        val options = preview.credentialOptions.groupBy({ it.queryId }, { it.credentialId })
+        assertEquals(listOf(CREDENTIAL_ID, "second"), options[QUERY_ID])
+        assertEquals(options[QUERY_ID], options["other"])
+        val chosen = listOf(PresentationCredentialSelection(QUERY_ID, "second"), PresentationCredentialSelection("other", CREDENTIAL_ID))
+        assertFailsWith<IllegalArgumentException> {
+            WalletPresentationHandler.reviewPresentation(wallet, SubmitPresentationRequest(preview.handle,
+                chosen + PresentationCredentialSelection(QUERY_ID, CREDENTIAL_ID)))
+        }
+        val review = WalletPresentationHandler.reviewPresentation(wallet, SubmitPresentationRequest(preview.handle, chosen))
+        val built = WalletPresentationHandler.buildVpToken(wallet,
+            BuildVpTokenRequest(REQUEST_URL, chosen), resolveAuthorizationRequest = resolverFor(request))
+        val tokens = Json.parseToJsonElement(built.vpToken).jsonObject
+        for ((id, expected) in mapOf(QUERY_ID to "AT", "other" to "IN")) {
+            val token = tokens.getValue(id).jsonArray.single().jsonPrimitive.content
+            val received = SDJwt.parse(token).fullPayload
+            assertEquals(buildJsonArray { add(expected) }, received["nationalities"])
+            assertEquals(received, review.credentials.single { it.queryId == id }.claims)
+        }
+    }
+
+    @Test
     fun optionalClaimIsPresentedOnlyWhenTheUserSelectsIt() = runTest {
         // request: ["given_name"] required, ["nationalities", 2] optional (claim_sets [["name"], ["name", "fr"]])
         val request = request(
@@ -667,6 +751,7 @@ class WalletNestedSdJwtPresentationTest {
         // sent:    no disclosures
         // sees:    no nationalities
         val withheld = present(request, selectedOptionalPaths = emptyList())
+        assertEquals(listOf(emptyList(), listOf(optionalPath)), withheld.choices)
         assertTrue(withheld.preview.single { it.path == optionalPath }.selectable)
         assertFalse("nationalities" in withheld.verifierView)
 

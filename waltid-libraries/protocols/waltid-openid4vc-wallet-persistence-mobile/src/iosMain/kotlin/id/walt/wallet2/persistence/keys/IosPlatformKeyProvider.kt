@@ -28,7 +28,11 @@ import id.walt.crypto2.signum.SignumKeyPolicyMismatchException
 import id.walt.crypto2.signum.SignumManagedKeyProvider
 import platform.Foundation.NSProcessInfo
 
-/** Managed-key provider backed by iOS Keychain and Secure Enclave. */
+/**
+ * Managed-key provider backed by iOS Keychain and Secure Enclave.
+ *
+ * @constructor Use the current app's Keychain access and platform authentication facilities.
+ */
 public class IosPlatformKeyProvider : PlatformManagedKeyProvider {
     override suspend fun preflight(requirements: WalletKeyRequirements): KeyUseAuthorizationSupport {
         val signumPolicy = requirements.nativePolicy()

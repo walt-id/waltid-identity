@@ -15,6 +15,7 @@ import id.waltid.openid4vp.wallet.presentation.ScaPresentation
  * The caller retains responsibility for consent and the action's lifetime.
  */
 fun interface WalletScaPresentationAuthorizer {
+    /** Authorize this exact proof and report only methods established for this signing attempt. Throw to stop. */
     suspend fun authorize(key: Key, presentation: ScaPresentation): ScaAuthenticationMethods
 
     /** Authorizes and signs this proof using the resolved holder key, within one native lifetime. */

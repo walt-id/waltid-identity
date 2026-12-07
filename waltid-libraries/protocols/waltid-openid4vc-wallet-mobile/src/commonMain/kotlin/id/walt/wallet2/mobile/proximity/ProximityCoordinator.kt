@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -141,7 +142,7 @@ internal class ProximityCoordinator(
                 nfcV2RetrievalSelected,
                 nfcHostPlatformAdapter != null,
                 nfcAvailability,
-            ),
+            ).copy(profilePermitted = owned.profile != ProximityProfile.Iso1801352021),
             wifiAwareRetrieval = wifiAwareCapability(
                 selected = wifiAwareSelected,
                 implemented = wifiAwareTransportFactory != null,
@@ -207,15 +208,14 @@ private class ProximitySessionImpl(
     override suspend fun dispatch(action: ProximityAction): ProximityActionResult {
         val result = owner.dispatch(action)
         if (action is ProximityAction.Cancel && result is ProximityActionResult.Accepted) {
-            (configuration.approval as? ProximityApproval.Prepared)?.sharing?.revoke()
-            sessionJob.cancelAndJoin()
+            close()
         }
         return result
     }
-    override suspend fun close() {
+    override suspend fun close(): Unit = withContext(NonCancellable) {
         owner.cancel()
         (configuration.approval as? ProximityApproval.Prepared)?.sharing?.revoke()
-        if (::sessionJob.isInitialized) sessionJob.cancelAndJoin()
+        sessionJob.cancelAndJoin()
     }
     private val lifecycleJob = SupervisorJob()
     private val scope = CoroutineScope(lifecycleJob + sessionDispatcher)
@@ -231,6 +231,7 @@ private class ProximitySessionImpl(
     override val state: StateFlow<ProximityState> = owner.state
 
     override val sharingPlan: ProximitySharingPlan? get() = owner.sharingPlan
+    override val delivery: ProximityDelivery get() = owner.delivery
 
     private lateinit var sessionJob: Job
 
@@ -265,21 +266,26 @@ private class ProximitySessionImpl(
                     owner.publish(ProximityState.Failed(it))
                     return
                 }
+                val worker = currentCoroutineContext().job
                 expiryJob = scope.launch {
                     delay(prepared.remaining)
                     if (owner.invalidatePrepared(approvalError("prepared_sharing_expired", "Prepared sharing expired. Approve again before connecting."))) {
-                        sessionJob.cancel()
+                        worker.cancel()
                     }
                 }
                 revocationJob = scope.launch {
                     prepared.revoked.first { it }
                     if (owner.invalidatePrepared(approvalError("prepared_sharing_cancelled", "Prepared sharing was cancelled."))) {
-                        sessionJob.cancel()
+                        worker.cancel()
                     }
                 }
             }
             var prerequisites = initialCapabilities
             while (!prerequisites.mayStart) {
+                prerequisites.permanentFailure?.let {
+                    owner.publish(ProximityState.Failed(it))
+                    return
+                }
                 owner.publish(ProximityState.CheckingPrerequisites(prerequisites))
                 prerequisiteRetry.receive()
                 prerequisites = capabilityCheck()
@@ -613,21 +619,24 @@ private fun unavailableCapability(
     code: String,
     message: String,
     remediationActions: List<ProximityRemediationAction> = emptyList(),
-): ProximityTransportCapability = ProximityTransportCapability(
-    implemented = implemented,
-    profilePermitted = true,
+): ProximityTransportCapability {
+    val actions = if (implemented) remediationActions else emptyList()
+    val retry = actions.any { it != ProximityRemediationAction.UseSupportedDevice }
+    return ProximityTransportCapability(
+        implemented = implemented,
+        profilePermitted = true,
         selected = selected,
-    runtime = if (!implemented) ProximityRuntimeObservation.NotChecked else
-        ProximityRuntimeObservation.Unavailable(
+        runtime = ProximityRuntimeObservation.Unavailable(
             error = ProximityError(
                 category = ProximityErrorCategory.Capability,
                 code = code,
                 message = message,
-                recovery = if (remediationActions.isNotEmpty()) ProximityRecovery.RetryPrerequisites else ProximityRecovery.None,
+                recovery = if (retry) ProximityRecovery.RetryPrerequisites else ProximityRecovery.None,
             ),
-            remediationActions = remediationActions,
+            remediationActions = actions,
         ),
-)
+    )
+}
 
 private fun ProximityProfile.toEngineProfile(): MdocProximityProfile = when (this) {
     ProximityProfile.Iso1801352021 -> MdocProximityProfile.ISO_18013_5_2021

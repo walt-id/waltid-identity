@@ -37,17 +37,31 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import org.kotlincrypto.hash.sha2.SHA256
 
-/** Limits are local policy, not issuer freshness promises. */
+/**
+ * Local resource and freshness policy. Authenticated expiry and HTTP policy can shorten reuse.
+ *
+ * @constructor Durations must be positive. Construction rejects values outside the documented ranges.
+ */
 data class CredentialStatusLimits(
+    /** Fallback interval when no explicit lifetime is supplied. */
     val fallbackFreshness: Duration = 15.minutes,
+    /** Upper bound on observation freshness even for longer issuer lifetimes. */
     val maximumFreshness: Duration = 60.minutes,
+    /** Budget for an individual list request. */
     val requestTimeout: Duration = 10.seconds,
+    /** Maximum downloaded bytes per response, from 1 byte through 16 MiB. */
     val maxResponseBytes: Int = 2 * 1024 * 1024,
+    /** Maximum expanded list size, from 1 byte through 64 MiB. */
     val maxExpandedBytes: Int = 8 * 1024 * 1024,
+    /** Cache byte budget, at least [maxResponseBytes][CredentialStatusLimits.maxResponseBytes] and at most 64 MiB. */
     val maxCachedBytes: Int = 16 * 1024 * 1024,
+    /** Maximum cached list count, from 1 through 256. */
     val maxCachedLists: Int = 64,
+    /** Parallel resolution and download limit, from 1 through 16. */
     val concurrency: Int = 4,
+    /** Time budget per credential and lifetime bound for a refresh session, at most five minutes. */
     val resolutionTimeout: Duration = 30.seconds,
+    /** Discovery limit per credential, from 1 through 256. */
     val maxReferencesPerCredential: Int = 64,
 ) {
     init {
@@ -103,7 +117,11 @@ internal class StatusListTransport(
         val cacheControl: String?,
         val expires: String?,
     )
-    private class Flight(val result: Deferred<Result<StatusListResource>>, var owners: Int = 0)
+    private class Flight(
+        val session: CredentialStatusRefreshSession?,
+        val result: Deferred<Result<StatusListResource>>,
+        var owners: Int = 0,
+    )
 
     private val mutex = Mutex()
     private val cache = linkedMapOf<StatusListRequest, Cached>()
@@ -114,45 +132,54 @@ internal class StatusListTransport(
 
     suspend fun fetch(request: StatusListRequest, force: Boolean, session: CredentialStatusRefreshSession? = null): StatusListResource {
         requireStatusEndpoint(request.uri)
-        val flight = mutex.withLock {
-            require(session == null || session.owner === this) { "Refresh session belongs to another resolver" }
-            session?.cached(request)?.let { return it.getOrThrow() }
-            val at = now()
-            rateLimits.entries.removeAll { it.value <= at }
-            rateLimits[request.uri]?.let { fail(CheckFailure.RateLimited(it)) }
-            val stored = cache[request]
-            if (!force && stored != null && !stored.revalidate &&
-                at >= stored.resource.retrievedAt && at < stored.resource.freshUntil
-            ) return stored.resource
-            overflowRetryAt?.takeIf { it > at }?.let { fail(CheckFailure.RateLimited(it)) }
-            overflowRetryAt = null
-            flights.getOrPut(request) {
-                Flight(scope.async(start = CoroutineStart.LAZY) {
-                    runStatusCheck {
-                    permits.withPermit {
-                        withTimeoutOrNull(limits.requestTimeout) { download(request) }
-                            ?: fail(CheckFailure.Reason.TIMEOUT)
-                    }
-                    }
-                })
-            }.also { it.owners++ }
-        }
-        flight.result.start()
-        return try {
-            flight.result.await().getOrThrow().also { resource -> mutex.withLock { session?.remember(request, Result.success(resource)) } }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            mutex.withLock { session?.remember(request, Result.failure(failure)) }
-            throw failure
-        } finally {
-            withContext(NonCancellable) { mutex.withLock {
-                flight.owners--
-                if (flight.owners == 0 && flights[request] === flight) {
-                    flights.remove(request)
-                    if (!flight.result.isCompleted) flight.result.cancel()
+        while (true) {
+            val flight = mutex.withLock {
+                require(session == null || session.owner === this) { "Refresh session belongs to another resolver" }
+                session?.cached(request)?.let { return it.getOrThrow() }
+                val at = now()
+                rateLimits.entries.removeAll { it.value <= at }
+                rateLimits[request.uri]?.let { fail(CheckFailure.RateLimited(it)) }
+                val stored = cache[request]
+                if (!force && stored != null && !stored.revalidate &&
+                    at >= stored.resource.retrievedAt && at < stored.resource.freshUntil
+                ) return stored.resource
+                overflowRetryAt?.takeIf { it > at }?.let { fail(CheckFailure.RateLimited(it)) }
+                overflowRetryAt = null
+                flights.getOrPut(request) {
+                    Flight(session, scope.async(start = CoroutineStart.LAZY) {
+                        runStatusCheck {
+                            permits.withPermit {
+                                withTimeoutOrNull(limits.requestTimeout) { download(request) }
+                                    ?: fail(CheckFailure.Reason.TIMEOUT)
+                            }
+                        }
+                    })
+                }.also { it.owners++ }
+            }
+            flight.result.start()
+            try {
+                // Forced batches can follow a storage clear. Finish any older request before
+                // revalidating so its response cannot be reused or overwrite the new cache.
+                if (force && session != null && flight.session !== session) {
+                    flight.result.join()
+                    mutex.withLock { if (flights[request] === flight) flights.remove(request) }
+                    continue
                 }
-            } }
+                return flight.result.await().getOrThrow().also { resource -> mutex.withLock { session?.remember(request, Result.success(resource)) } }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                mutex.withLock { session?.remember(request, Result.failure(failure)) }
+                throw failure
+            } finally {
+                withContext(NonCancellable) { mutex.withLock {
+                    flight.owners--
+                    if (flight.owners == 0 && flights[request] === flight) {
+                        flights.remove(request)
+                        if (!flight.result.isCompleted) flight.result.cancel()
+                    }
+                } }
+            }
         }
     }
 

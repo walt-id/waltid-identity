@@ -161,7 +161,7 @@ object CredentialDisplayNormalizer {
                 }
             }
 
-            ClaimGroup(id = "transaction:$index", title = title, items = claimItems, transactionType = item.type)
+            ClaimGroup(id = "transaction:$index", title = title, items = claimItems, transactionType = item.type, authorizer = item.authorizer)
         }
     }
 

@@ -18,6 +18,7 @@ data class ClaimGroup(
     val items: List<ClaimItem>,
     val initiallyExpanded: Boolean = true,
     val transactionType: String? = null,
+    val authorizer: WalletDemoPresentationCredentialSelection? = null,
 )
 
 class ClaimItemPath private constructor(

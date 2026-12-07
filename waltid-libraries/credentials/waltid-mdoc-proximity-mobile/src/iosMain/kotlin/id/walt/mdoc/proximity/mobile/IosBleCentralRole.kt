@@ -347,10 +347,7 @@ internal class IosCentralGattSession(
     private suspend fun awaitPoweredOn() {
         var state = central.state
         while (state == CBCentralManagerStateUnknown) state = awaitEvent<IosCentralEvent.State>().value
-        if (state != CBCentralManagerStatePoweredOn) throw iosTransportFailure(
-            "ble_powered_off",
-            "CoreBluetooth is unavailable in state $state",
-        )
+        requireBluetoothAvailable(state)
     }
 
     private suspend inline fun <reified T : IosCentralEvent> awaitEvent(
@@ -363,12 +360,7 @@ internal class IosCentralGattSession(
                 is IosCentralEvent.Disconnected -> throw event.error?.asFailure("The BLE reader disconnected")
                     ?: iosTransportFailure("ble_disconnected", "The BLE reader disconnected")
                 is T -> if (predicate(event)) return event
-                is IosCentralEvent.State -> if (event.value != CBCentralManagerStatePoweredOn) {
-                    throw iosTransportFailure(
-                        "ble_powered_off",
-                        "CoreBluetooth became unavailable in state ${event.value}",
-                    )
-                }
+                is IosCentralEvent.State -> requireBluetoothAvailable(event.value)
                 else -> (event as? IosCentralEvent.L2cap)?.channel?.closeStreams()
             }
         }

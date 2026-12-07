@@ -11,7 +11,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import platform.CoreBluetooth.CBCentralManager
 import platform.CoreBluetooth.CBCentralManagerDelegateProtocol
+import platform.CoreBluetooth.CBCentralManagerStatePoweredOff
 import platform.CoreBluetooth.CBCentralManagerStatePoweredOn
+import platform.CoreBluetooth.CBCentralManagerStateUnauthorized
+import platform.CoreBluetooth.CBCentralManagerStateUnsupported
 import platform.CoreBluetooth.CBCentralManagerStateUnknown
 import platform.CoreBluetooth.CBManagerAuthorizationAllowedAlways
 import platform.CoreBluetooth.CBManagerAuthorizationDenied
@@ -34,7 +37,11 @@ internal class IosBleProximityTransportProvider(
     IosBlePlatformAdapter(),
 )
 
-/** iOS BLE preflight and provider factory. */
+/**
+ * iOS BLE preflight and provider factory.
+ *
+ * @constructor Create a provider factory without starting Bluetooth discovery. Check availability after obtaining permission.
+ */
 public class IosBleProximityTransportFactory : BleProximityTransportFactory {
     /** Checks CoreBluetooth authorization and runtime state without preparing BLE roles. */
     override suspend fun capability(roles: BleMdocRoleSelection): BleProximityAvailability =
@@ -54,14 +61,7 @@ internal class IosBlePlatformAdapter : BlePlatformAdapter {
                         "ble_state_unknown",
                         "CoreBluetooth did not report its state",
                     )
-                if (state == CBCentralManagerStatePoweredOn) {
-                    BleProximityAvailability.Available
-                } else {
-                    BleProximityAvailability.Unavailable(
-                        "ble_powered_off",
-                        "CoreBluetooth is unavailable in state $state",
-                    )
-                }
+                bluetoothUnavailable(state) ?: BleProximityAvailability.Available
             }
             CBManagerAuthorizationNotDetermined -> BleProximityAvailability.Unavailable(
                 "ble_permission_not_determined",
@@ -98,6 +98,19 @@ internal class IosBlePlatformAdapter : BlePlatformAdapter {
     ): BlePreparedPlatformRole = withContext(Dispatchers.Main) {
         IosBlePeripheralRole.create(serviceUuid, preferL2cap, sessionScope)
     }
+}
+
+// Central and peripheral managers use the same CBManagerState values.
+internal fun bluetoothUnavailable(state: Long): BleProximityAvailability.Unavailable? = when (state) {
+    CBCentralManagerStatePoweredOn -> null
+    CBCentralManagerStatePoweredOff -> BleProximityAvailability.Unavailable("ble_powered_off", "Bluetooth is turned off")
+    CBCentralManagerStateUnsupported -> BleProximityAvailability.Unavailable("ble_unsupported", "Bluetooth is unsupported on this device")
+    CBCentralManagerStateUnauthorized -> BleProximityAvailability.Unavailable("ble_permission_denied", "Bluetooth access is denied")
+    else -> BleProximityAvailability.Unavailable("ble_state_unknown", "Bluetooth is changing state. Try again.")
+}
+
+internal fun requireBluetoothAvailable(state: Long) {
+    bluetoothUnavailable(state)?.let { throw iosTransportFailure(it.code, it.message) }
 }
 
 private class IosBluetoothStateProbe {

@@ -49,8 +49,10 @@ call `sharing.revoke()` and `session.close()` on cancellation or genuine backgro
 and exempt only the lifecycle transition owned by the active Core NFC sheet.
 Every retry requires a fresh deliberate approval; repeated exchanges cannot use
 one prepared approval. `remainingSeconds` is suitable for a ready-screen countdown.
-`Completed.receipt` records the most recent locally completed approved selection
-and its approval timing; it neither authorizes reuse nor confirms reader verification.
+`Completed.receipt` covers the final exchange only. Inspect `session.delivery` after
+closing, even on decline, cancellation or failure. Earlier responses may have
+left the device. Check any unconfirmed exchange with the reader before retrying.
+A local receipt cannot authorize reuse or establish reader acceptance.
 
 Kotlin and Swift proximity types use the `Proximity` prefix.
 `ProximityRetrievalOptions` selects conventional retrieval bearers and defaults to BLE.
@@ -125,8 +127,11 @@ Only the ordered session owner publishes state, so delayed observations cannot
 replace a newer review or a terminal state. Error `recovery` distinguishes
 prerequisite retry in an active session from starting a new session after failure.
 
-Review approval uses only the credential and element choices in the displayed
-review. The SDK revalidates credential, holder key, reader
+Use `review.issuerClaimsJson` for the values shown during approval. Filter by the
+selected credential, namespace and actual offered field for each request.
+Show the required fields, all applicable profile contributions and the issuer
+authentication and device proof that accompany the response. The SDK
+revalidates credential, holder key, reader
 trust, status, disclosure, and application-profile state before sending.
 Multiple reader-authentication statements retain their independent
 `authenticationIndex`, and holder-key authorization is reported per document
@@ -139,29 +144,10 @@ the mandatory 2.4 GHz NAN baseline. NCS-PK-2WDH-128, optional 5 GHz advertisemen
 and physical independent-reader qualification remain explicit follow-ups; this
 transport adds no server-retrieval or internet path.
 
-Reader authentication validity does not establish reader trust. To require a
-trusted reader, provision Reader CA certificates out of band and pass the shared
-evaluator explicitly:
-
-```kotlin
-val readerTrust = ProximityConfiguredReaderTrustEvaluator(
-    ProximityReaderTrustConfiguration(
-        trustAnchors = listOf(
-            ProximityReaderTrustAnchor(
-                certificateDerBase64Url = readerCaDerBase64Url,
-                displayName = "Example reader authority",
-            )
-        ),
-        revocationPolicy = ProximityReaderRevocationPolicy.Check(
-            applicationRevocationEvaluator
-        ),
-    )
-)
-val configuration = ProximityConfiguration(
-    readerPolicy = ProximityReaderPolicy.RequireTrusted,
-    readerTrustEvaluator = readerTrust,
-)
-```
+For the complete Kotlin and Swift setup, offline decisions and rotation, see
+[Require a trusted reader and current status](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#require-a-trusted-reader-and-current-status).
+Use `ProximityReview.trustedReaderName` for a single trusted recipient. If absent, show each
+statement's scope, request-local `readerIndex` and trust. The authority label identifies the CA.
 
 The SDK performs certificate profile, time, and explicit-anchor path validation,
 but performs no hidden network lookup and ships no reader trust list. A root sent
@@ -171,23 +157,8 @@ provider roots, signer policy, revocation, and constraint boundaries. Demo apps
 can pass a named test anchor through the same configuration constructor, but
 test anchors must not become production defaults.
 
-For CRL checking, configure the shared verifier with public certificates from the
-reader's issuer path and application-owned transport:
-
-```kotlin
-val applicationRevocationEvaluator = ProximityCrlRevocationEvaluator(
-    issuerCertificatesDerBase64Url = listOf(readerCaDerBase64Url),
-    scope = ProximityCrlScope.ValidatedPath,
-    fetcher = ProximityCrlFetcher { url, maximumBytes ->
-        // Apply application destination, redirect, timeout, and byte-limit policy.
-        // Return Available with unpadded Base64URL DER, or Unavailable.
-        applicationCrlClient.fetch(url, maximumBytes)
-    },
-)
-```
-
-Install this evaluator as `ProximityReaderTrustConfiguration.revocationPolicy =
-ProximityReaderRevocationPolicy.Check(applicationRevocationEvaluator)`. `ValidatedPath`
+Install `ProximityCrlRevocationEvaluator` directly in `ProximityReaderRevocationPolicy.Check`.
+A wrapper receives only raw evidence. `ValidatedPath`
 checks the reader and non-anchor intermediates on the exact validated direct or RICAL
 path, stopping at its selected configured anchor. Calling this scope with raw evidence
 alone returns `Indeterminate`. The explicit `ReaderCertificateAndIssuingAuthorities`
@@ -206,12 +177,16 @@ between evaluations. The default revocation policy remains `NotChecked`; demo
 trust settings do not configure a CRL client. OCSP needs a separate request and
 signed-response verifier and is not implemented by this evaluator.
 
-Configuration snapshots detach collection data while retaining provider/evaluator service
-references. Providers and revocation sources are queried at evaluation time. Persisted
-settings decoding checks structure; import checks current CA usage and RICAL material;
-session evaluation establishes current trust. `applyTo` replaces the supplied trust evaluator,
-so applications needing CRL/IACA/custom policy must configure that evaluator after applying
-holder-managed settings. Imports do not add network services or infer issuer roles.
+A configured evaluator copies collection data and retains live provider references.
+Direct anchors take precedence. The first matching list controls the result even for evidence-only
+policy. An inconclusive required signer check disqualifies that list. Inconclusive reader status
+withholds trust and may still allow permissive review. Verified reader-path revocation blocks disclosure.
+
+For managed wallets, constrain the permitted sources, then build `settings.trustConfiguration`
+with the live reader and signer checks and any direct IACA issuer pin. Reject an empty result.
+Install the evaluator and set `RequireTrusted` explicitly. `applyTo` installs only stored material.
+It rejects an existing evaluator or weaker threshold unless `replaceReaderPolicy = true` discards
+the existing policy. Profile requirements always apply.
 
 Wallet applications that let holders manage this policy can persist a canonical
 `ProximityReaderTrustSettings` snapshot. Use
@@ -249,15 +224,17 @@ unpadded Base64URL and unknown fields are rejected:
 }
 ```
 
-Read one immutable settings snapshot when a new session starts and apply it with
-`ProximityReaderTrustSettings.applyTo`. Settings changed during a
-session therefore affect only the next session. The demo wallets expose this as
-**Settings → Credential Sharing → Reader Authentication** and store only the
-canonical public configuration in app-private storage.
+Check the proposed CA and list signer root fingerprints, types and signer policy independently.
+After explicit confirmation, atomically compare the account and revision with the reviewed base
+before saving the proposal. Restart review on conflict. Bound aggregate storage separately.
+Reopening checks structure and parseability. Import checks new material at import time. Session
+evaluation checks current trust. Block new sessions after a load failure until reload or explicit reset.
+End active sharing and discard approvals if removal must apply immediately. The demos expose
+**Settings → Credential Sharing → Reader Authentication** and use app-private storage.
 
-Only one proximity session may be active per wallet. Always call `close()` when
-the journey leaves the screen; closing and cancellation are idempotent and every
-new session creates fresh engagement identifiers and ephemeral key material.
+Only one proximity session may be active per wallet. Await `close()` on exit
+and before restarting or switching accounts, including after a terminal state.
+Each new session creates fresh engagement identifiers and ephemeral key material.
 
 An unmatched request ends in `ProximityState.NoData` without holder
 consent or key authorization. Its `exchange` identifies the final request;

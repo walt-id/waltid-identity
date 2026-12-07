@@ -21,7 +21,7 @@ public struct ProximityReaderTrustAnchor: Sendable, Equatable {
 
 /// Immutable result from an application-owned certificate-status source.
 public struct ProximityCertificateRevocationResult: Sendable, Equatable {
-    /// The configured source established that the certificate is not revoked.
+    /// Current evidence cleared every certificate in the selected scope. Other scopes remain independent.
     public static let good = Self(storage: .good)
 
     /// The configured source established that the certificate is revoked.
@@ -49,7 +49,9 @@ public struct ProximityCertificateRevocationResult: Sendable, Equatable {
 
 /// Application boundary for OCSP, CRL, or another reader-certificate status source.
 public protocol ProximityReaderRevocationEvaluator: Sendable {
-    /// Evaluates current revocation status for a verified reader chain.
+    /// Checks the reader after a direct or list match. Calls can repeat before consent and delivery.
+    /// Bound I/O, report uncertainty as indeterminate and propagate cancellation.
+    /// Only the built-in CRL evaluator installed directly receives the validated path.
     /// - Parameter evidence: Verified reader evidence for one authentication scope.
     /// - Returns: The configured source's immutable certificate-status result.
     func evaluate(_ evidence: ProximityReaderEvidence) async throws -> ProximityCertificateRevocationResult
@@ -59,7 +61,8 @@ public protocol ProximityReaderRevocationEvaluator: Sendable {
 public enum ProximityCRLScope: Sendable, Equatable {
     /// Check the reader certificate against its direct issuer's CRL.
     case readerCertificate
-    /// Check certificates below the configured anchor through the configured reader-trust evaluator.
+    /// Check the reader and intermediates below the selected anchor. Install the built-in evaluator
+    /// directly. Raw evidence or a forwarding wrapper yields indeterminate without a fetch.
     case validatedPath
     /// Also check issuing authorities, including the terminal self-signed authority.
     case readerCertificateAndIssuingAuthorities
@@ -76,7 +79,9 @@ public enum ProximityCRLFetchResult: Sendable, Equatable {
 
 /// Application-owned HTTP transport for explicitly configured CRL evaluation.
 public protocol ProximityCRLFetcher: Sendable {
-    /// Retrieves a complete DER CRL under application timeout, redirect and destination policy.
+    /// Treat certificate URLs as untrusted. Restrict destinations, redirects, time and bytes while reading.
+    /// Calls may repeat before consent. Return unavailable on fetch failure and propagate cancellation.
+    /// The app owns caching and network privacy.
     /// - Parameters:
     ///   - url: HTTP or HTTPS distribution-point URL from a reader-path certificate.
     ///   - maximumBytes: Maximum permitted response size before Base64 encoding.
@@ -92,13 +97,17 @@ public enum ProximityReaderRevocationPolicy: Sendable {
     case check(any ProximityReaderRevocationEvaluator)
 }
 
-/// Swift-native immutable configuration for the shared standards reader-trust evaluator.
+/// Reader policy. See [Require a trusted reader and current status](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#require-a-trusted-reader-and-current-status).
+/// Direct anchors take precedence over ordered lists. The first matching path controls the result,
+/// including an evidence-only match or subsequent failed reader status check.
 public struct ProximityReaderTrustConfiguration: Sendable {
     /// Explicit application-provisioned Reader CA trust anchors.
     public let trustAnchors: [ProximityReaderTrustAnchor]
     /// Ordered application-configured RICAL provider policies.
     public let ricalProviders: [ProximityRICALConfiguration]
-    /// Revocation behavior for reader chains trusted by direct Reader CA anchors.
+    /// Reader status on the selected direct or list-derived path. The default permits trust with
+    /// unchecked status. Required indeterminate status withholds trust.
+    /// Verified revocation blocks either disclosure policy. List signer status is independent.
     public let revocationPolicy: ProximityReaderRevocationPolicy
 
     /// Optional application-identified IACA direct issuer required on the validated path.
@@ -110,7 +119,7 @@ public struct ProximityReaderTrustConfiguration: Sendable {
     /// - Parameters:
     ///   - trustAnchors: Explicit Reader CA trust anchors.
     ///   - ricalProviders: Ordered RICAL provider policies.
-    ///   - revocationPolicy: Revocation behavior for directly anchored reader chains.
+    ///   - revocationPolicy: Reader status on the selected direct or list-derived path.
     ///   - requiredIACAIssuerCertificateDER: Optional exact IACA direct issuer; also requires issuer contact in the reader certificate.
     public init(
         trustAnchors: [ProximityReaderTrustAnchor] = [],

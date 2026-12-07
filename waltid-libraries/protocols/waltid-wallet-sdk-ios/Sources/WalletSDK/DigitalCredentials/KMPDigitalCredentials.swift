@@ -2,15 +2,28 @@ import Foundation
 #if canImport(WalletCore) && os(iOS)
 @preconcurrency import WalletCore
 
+extension AnnexCReaderPolicy {
+    func toKMP() -> WalletCore.AnnexCReaderPolicy {
+        switch self {
+        case let .requireTrusted(evaluator):
+            return WalletCore.AnnexCReaderPolicy.RequireTrusted(evaluator: evaluator.toKMPReaderEvaluator())
+        case let .allowUntrusted(evaluator):
+            return WalletCore.AnnexCReaderPolicy.AllowUntrusted(evaluator: evaluator?.toKMPReaderEvaluator())
+        }
+    }
+}
+
 extension AnnexCParsedRequest {
     func toKMPParsedRequest() -> WalletCore.AnnexCParsedRequest {
         WalletCore.AnnexCParsedRequest(
             documents: documents.map {
                 WalletCore.AnnexCDocumentRequest(
                     docType: $0.documentType,
-                    namespaces: $0.namespaces
+                    intentToRetain: $0.intentToRetain.mapValues { $0.mapValues { KotlinBoolean(bool: $0) } },
+                    mandatory: $0.mandatory
                 )
-            }
+            },
+            readerCertificateChains: readerCertificateChains.map { $0.map { $0.base64URLEncodedString() } }
         )
     }
 }
@@ -40,15 +53,28 @@ extension WalletCore.DigitalCredentialCapabilities {
 
 extension WalletCore.AnnexCPreview {
     func toSwiftPreview() throws -> AnnexCPresentationPreview {
-        AnnexCPresentationPreview(
+        guard let chains = parsedRequest.readerCertificateChains else {
+            throw WalletError.internalFailure("Missing platform reader certificate information")
+        }
+        return AnnexCPresentationPreview(
             requestID: requestId,
             verifiedOrigin: verifiedOrigin,
             parsedRequest: AnnexCParsedRequest(
                 documents: try requiredBridgeArray(parsedRequest.documents, of: WalletCore.AnnexCDocumentRequest.self).map {
-                    AnnexCDocumentRequest(documentType: $0.docType, namespaces: $0.namespaces)
-                }
+                    AnnexCDocumentRequest(
+                        documentType: $0.docType,
+                        intentToRetain: $0.intentToRetain.mapValues { $0.mapValues { $0.boolValue } },
+                        mandatory: $0.mandatory
+                    )
+                },
+                readerCertificateChains: try requiredBridgeArray(
+                    chains, of: [String].self
+                ).map { try $0.map { try decodedBase64URL($0, context: "reader certificate") } }
             ),
             credentialOptions: try requiredBridgeArray(credentialOptions, of: WalletCore.PresentationCredentialOption.self).map { try $0.toSwiftCredentialOption() },
+            credentialRequirements: try requiredBridgeArray(
+                credentialRequirements, of: WalletCore.PresentationCredentialRequirement.self
+            ).map { try $0.toSwiftCredentialRequirement() },
             readerTrust: try readerAuthentication.toSwiftReaderTrust()
         )
     }

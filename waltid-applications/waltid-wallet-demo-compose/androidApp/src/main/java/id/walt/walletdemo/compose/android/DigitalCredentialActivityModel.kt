@@ -39,16 +39,16 @@ internal abstract class DigitalCredentialActivityModel : ViewModel() {
         if (activityReference.get() === activity) activityReference.clear()
     }
 
-    fun start(intent: Intent, restored: Boolean) {
+    fun start(restored: Boolean) {
         if (started || released) return
         started = true
         // A new ViewModel with saved Activity state means process restoration, not rotation. The
         // SDK may have consumed the request already. Recovery belongs to retained SDK continuations.
         if (restored) {
-            showFailure(IllegalStateException("This request was interrupted. Open the wallet to check saved and pending credentials before starting again."))
+            showFailure(IllegalStateException("This request was interrupted. Check with the requester and check saved or pending credentials before starting again."))
             return
         }
-        perform { prepare(intent) }
+        perform { prepare() }
     }
 
     protected fun perform(action: suspend () -> Unit) {
@@ -69,7 +69,7 @@ internal abstract class DigitalCredentialActivityModel : ViewModel() {
 
     fun takeResult(): Result? = result?.takeUnless { delivered }?.also { delivered = true }
 
-    protected abstract suspend fun prepare(intent: Intent)
+    protected abstract suspend fun prepare()
     protected abstract fun showFailure(cause: Exception)
     protected abstract suspend fun releaseRequest()
 

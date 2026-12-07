@@ -1,6 +1,8 @@
 package id.walt.wallet2.mobile
 
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.channelFlow
@@ -53,16 +55,18 @@ internal class WalletLifecycle {
      * Busy rejection is nondestructive. Once admitted, deletion permanently closes operations,
      * survives caller cancellation, and can be retried after a cleanup failure.
      */
-    suspend fun delete(admit: suspend () -> Unit = {}, cleanup: suspend () -> Unit) = deletionMutex.withLock {
+    suspend fun delete(admit: suspend () -> AutoCloseable? = { null }, cleanup: suspend () -> Unit) = deletionMutex.withLock {
         if (deleted) return@withLock
-        mutex.withLock {
+        val permit = mutex.withLock {
             if (activeOperations != 0) throw WalletStorageInUseException("Cannot delete wallet data while an operation is in progress")
-            admit()
-            closed.value = true
+            currentCoroutineContext().ensureActive()
+            admit().also { closed.value = true }
         }
-        withContext(NonCancellable) {
-            cleanup()
-            deleted = true
+        permit.use {
+            withContext(NonCancellable) {
+                cleanup()
+                deleted = true
+            }
         }
     }
     private val mutex = Mutex()

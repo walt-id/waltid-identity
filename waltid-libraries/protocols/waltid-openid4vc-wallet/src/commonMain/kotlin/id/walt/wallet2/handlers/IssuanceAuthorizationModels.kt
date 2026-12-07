@@ -4,12 +4,22 @@ import io.ktor.http.Url
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
+/**
+ * Single-configuration browser request for a caller managing its own redirect and token exchange.
+ *
+ * @constructor Supply one offer source and the registered client settings.
+ */
 @Serializable
 data class GenerateAuthorizationUrlRequest(
+    /** Credential offer URL, possibly containing a redeemable code. Leave absent for inline input. */
     override val offerUrl: Url? = null,
+    /** Complete inline offer object. Leave absent when passing a URL. */
     override val offerJson: JsonObject? = null,
+    /** Wallet OAuth client ID for this authorization server. Use the deployment's registration. */
     val clientId: String = Wallet2DefaultClientId,
+    /** Exact return URI registered for this client. Keep the original spelling through token exchange. */
     val redirectUri: Url = Url("openid://"),
+    /** Generate a verifier and send its challenge. Keep enabled for native applications. */
     val usePkce: Boolean = true,
     /**
      * Request the credential by OAuth `scope` instead of `authorization_details`.
@@ -27,25 +37,47 @@ data class GenerateAuthorizationUrlRequest(
     }
 }
 
+/**
+ * Isolated browser handoff. Save state and verifier securely before opening the URL.
+ *
+ * @constructor Keep the request, selected configuration and callback secrets together.
+ */
 @Serializable
 data class GenerateAuthorizationUrlResult(
+    /** Open this private request in the system browser after persisting callback correlation. */
     val authorizationUrl: Url,
+    /** Opaque correlation value. Require an exact match on the original registered redirect. */
     val state: String,
+    /** Private PKCE verifier. Keep it for the token exchange whenever PKCE was used. */
     val codeVerifier: String? = null,
+    /** Issuer metadata key identifying the credential configuration. */
     val credentialConfigurationId: String,
+    /** Original issuer identifier for discovery, including any tenant path. */
     val credentialIssuerBaseUrl: String,
+    /** Advertised endpoint for obtaining a fresh proof nonce, when present. */
     val nonceEndpoint: Url? = null,
 )
 
+/**
+ * Isolated [browser authorization](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-5) for selected configurations. The caller owns callback checks and PKCE storage.
+ *
+ * @constructor Supply one offer source, or an issuer and distinct configuration IDs.
+ */
 @Serializable
 data class GenerateBatchAuthorizationUrlRequest(
     /** Wallet-initiated issuance without an offer. Mutually exclusive with offerUrl/offerJson. */
     val credentialIssuer: String? = null,
+    /** Distinct selections. Required for wallet-initiated authorization. Omit with an offer to select its configurations. */
     val credentialConfigurationIds: List<String>? = null,
+    /** Credential offer URL, possibly containing a redeemable code. Leave absent for inline input. */
     override val offerUrl: Url? = null,
+    /** Complete inline offer object. Leave absent when passing a URL. */
     override val offerJson: JsonObject? = null,
+    /** Wallet OAuth client ID for this authorization server. Use the deployment's registration. */
     val clientId: String = Wallet2DefaultClientId,
+    /** Exact return URI registered for this client. Keep the original spelling through token exchange. */
     val redirectUri: Url = Url("openid://"),
+    /** Generate a verifier and send its challenge. Keep enabled for native applications. */
     val usePkce: Boolean = true,
     /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
     val useDpop: Boolean = false,
@@ -63,13 +95,24 @@ data class GenerateBatchAuthorizationUrlRequest(
     }
 }
 
+/**
+ * Browser handoff for several requested configurations. The eventual token can narrow the grant.
+ *
+ * @constructor Keep the protected callback state with the exact configuration selection.
+ */
 @Serializable
 data class GenerateBatchAuthorizationUrlResult(
+    /** Open this private request in the system browser after persisting callback correlation. */
     val authorizationUrl: Url,
+    /** Opaque correlation value. Require an exact match on the original registered redirect. */
     val state: String,
+    /** Private PKCE verifier. Keep it for the token exchange whenever PKCE was used. */
     val codeVerifier: String? = null,
+    /** Configuration IDs from the issuer metadata, before any narrowing by the token grant. */
     val credentialConfigurationIds: List<String>,
+    /** Original issuer identifier for discovery, including any tenant path. */
     val credentialIssuerBaseUrl: String,
+    /** Advertised endpoint for obtaining a fresh proof nonce, when present. */
     val nonceEndpoint: Url? = null,
 ) {
     init {
@@ -78,13 +121,22 @@ data class GenerateBatchAuthorizationUrlResult(
     }
 }
 
+/**
+ * Inputs for an isolated [token exchange](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6). Validate the browser return before constructing this request.
+ *
+ * @constructor Use the one-time code, original verifier and the same client registration as the browser request.
+ */
 @Serializable
 data class ExchangeCodeRequest(
+    /** One-time code from the checked authorization response. Never log or blindly replay it. */
     val code: String,
     /** Used to resolve AS metadata, including token endpoint, issuer, and token auth methods. */
     val credentialIssuerBaseUrl: String,
+    /** Private PKCE verifier. Keep it for the token exchange whenever PKCE was used. */
     val codeVerifier: String? = null,
+    /** Wallet OAuth client ID for this authorization server. Use the deployment's registration. */
     val clientId: String = Wallet2DefaultClientId,
+    /** Exact return URI registered for this client. Keep the original spelling through token exchange. */
     val redirectUri: Url = Url("openid://"),
     /** Manual client authentication; see [ReceiveCredentialRequest.tokenRequestHeaders]. */
     val tokenRequestHeaders: Map<String, String> = emptyMap(),
@@ -96,6 +148,8 @@ data class ExchangeCodeRequest(
  *
  * A pre-authorized grant the issuer allows anonymously does not throw. That grant can be
  * redeemed without a wallet instance attestation.
+ *
+ * @constructor Report the missing wallet-instance provider without including grant or attestation secrets.
  */
 public class WalletInstanceAttestationRequiredException(
     message: String = "This issuer requires a wallet instance attestation, and no wallet provider is configured",

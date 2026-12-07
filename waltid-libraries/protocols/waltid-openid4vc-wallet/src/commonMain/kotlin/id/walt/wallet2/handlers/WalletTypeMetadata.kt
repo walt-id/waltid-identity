@@ -109,6 +109,10 @@ private fun concretePaths(root: JsonElement, path: JsonArray): List<List<JsonEle
     return matches.map { it.first }
 }
 
-/** Type identifiers from a pinned persisted snapshot, revalidated without network access. */
+/**
+ * Revalidate the pinned SD-JWT VC type chain offline and return its identifiers. An empty list means no
+ * applicable, usable pinned chain was available. It does not establish or exclude a type relationship. Invalid
+ * signed input or a stored projection that disagrees with it can throw.
+ */
 suspend fun StoredCredential.resolvedSdJwtVcTypes(): List<String> =
     resolveTypeMetadata(fetchIfMissing = false)?.types.orEmpty().toList()

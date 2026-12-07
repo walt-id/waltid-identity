@@ -1,6 +1,7 @@
 package id.walt.verifier.openid.transactiondata
 
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.crypto.utils.jsonHasDuplicateMembers
 import id.walt.verifier.openid.models.authorization.TransactionDataItem
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -16,7 +17,6 @@ private val knownParameterNames = setOf(
 
 private val json = Json {
     ignoreUnknownKeys = true
-    isLenient = true
     encodeDefaults = false
 }
 
@@ -31,7 +31,9 @@ data class DecodedTransactionData(
 )
 
 fun decode(encoded: String): DecodedTransactionData {
-    val rawJson = json.parseToJsonElement(encoded.decodeFromBase64Url().decodeToString()).jsonObject
+    val text = encoded.decodeFromBase64Url().decodeToString(throwOnInvalidSequence = true)
+    require(!jsonHasDuplicateMembers(text)) { "Duplicate transaction_data member" }
+    val rawJson = json.parseToJsonElement(text).jsonObject
     val transactionData = json.decodeFromJsonElement(TransactionDataItem.serializer(), rawJson)
 
     return DecodedTransactionData(

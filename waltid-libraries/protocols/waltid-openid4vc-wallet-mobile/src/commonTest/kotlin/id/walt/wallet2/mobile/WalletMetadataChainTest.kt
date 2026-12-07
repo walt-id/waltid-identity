@@ -120,6 +120,9 @@ class WalletMetadataChainTest {
                 Json.decodeFromString<List<StoredCredential>>(serialized).forEach { target.addCredential(it) }
             }
             val reopened = wallet(restored)
+            val row = reopened.credentialSummaries().single { it.id != "legacy-invalid-reference" }
+            assertEquals(metadata.display.single().name, row.display().title)
+            assertTrue(row.claimLabels().any { it.pathJson == """["accounts",0,"iban"]""" })
             assertTrue(reopened.refreshDigitalCredentialRegistration().available)
             assertEquals(setOf(leaf, parent, "https://types.example/sca"), publishedRecords.map { it.type }.toSet())
             assertEquals(1, publishedRecords.map { it.registryEntryId }.distinct().size)

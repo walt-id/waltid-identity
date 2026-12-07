@@ -65,10 +65,10 @@ public extension PartialPresentationRequest {
 /// and disclosure components every other transport uses, which is what makes them comparable.
 public extension AnnexCPresentationPreview {
     /// The review the user is shown for this Annex C presentation request.
-    func sharingReview() throws -> SharingReviewModel {
+    func sharingReview() -> SharingReviewModel {
         try SharingReviewModel(
             request: SharingRequest(
-                // Annex C proves an origin and nothing else about the caller, so the origin both
+                // The platform authenticates the website origin before consent. The origin both
                 // heads the section and stays labelled as the verified fact it is.
                 requester: SharingRequester(
                     fallbackName: verifiedOrigin,
@@ -94,12 +94,7 @@ public extension AnnexCPresentationPreview {
                 ]
             ),
             credentialOptions: credentialOptions,
-            // Annex C requests every listed document, so each requested document is its own
-            // requirement and Share stays disabled until one credential is chosen for each.
-            credentialRequirements: credentialOptions
-                .map(\.queryID)
-                .distinctPreservingOrder()
-                .map { try PresentationCredentialRequirement(options: [[$0]]) }
+            credentialRequirements: credentialRequirements
         )
     }
 
@@ -157,13 +152,5 @@ private extension PresentationResponseEncryption {
                 verifierKeyThumbprint: details.verifierKeyThumbprint
             )
         }
-    }
-}
-
-private extension Array where Element: Hashable {
-    /// Deduplicates while keeping request order, so requirements read in the order asked.
-    func distinctPreservingOrder() -> [Element] {
-        var seen: Set<Element> = []
-        return filter { seen.insert($0).inserted }
     }
 }

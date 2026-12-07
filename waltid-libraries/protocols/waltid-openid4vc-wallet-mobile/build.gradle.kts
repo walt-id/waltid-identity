@@ -1,5 +1,9 @@
-@file:OptIn(ExperimentalAbiValidation::class)
+@file:OptIn(
+    ExperimentalAbiValidation::class,
+    org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class,
+)
 
+import app.cash.sqldelight.gradle.SqlDelightTask
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
 import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
@@ -14,9 +18,20 @@ plugins {
     id("waltid.mobile.library")
     id("waltid.mobile.sdk.documentation")
     alias(identityLibs.plugins.skie)
+    alias(identityLibs.plugins.sqldelight)
 }
 
 group = "id.walt.protocols"
+
+// The native Swift adapter needs these Objective-C exports. They stay in the checked KLIB ABI.
+dokka {
+    dokkaSourceSets.configureEach {
+        perPackageOption {
+            matchingRegex.set("""id\.walt\.wallet2\.mobile\.swiftinterop(\..*)?""")
+            suppress.set(true)
+        }
+    }
+}
 
 waltidMobile {
     androidNamespace.set("id.walt.wallet2.mobile")
@@ -50,6 +65,21 @@ kotlin {
     }
 
     if (enableIosBuild) {
+        swiftPMDependencies {
+            iosMinimumDeploymentTarget.set("15.4")
+            swiftPackage(
+                url = url("https://github.com/sqlcipher/SQLCipher.swift.git"),
+                version = exact(identityLibs.versions.sqlcipher.swift.get()),
+                products = listOf(
+                    product(
+                        "SQLCipher",
+                        platforms = setOf(iOS()),
+                        importedClangModules = setOf("SQLCipher"),
+                    ),
+                ),
+            )
+        }
+
         val walletCoreXcFramework = XCFramework("WalletCore")
 
         targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
@@ -74,6 +104,7 @@ kotlin {
             implementation(identityLibs.signum.indispensable)
             api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet"))
             api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile"))
+            implementation(identityLibs.sqldelight.runtime)
             api(project(":waltid-libraries:waltid-did"))
             implementation(project(":waltid-libraries:credentials:waltid-mdoc-proximity"))
             api(project(":waltid-libraries:credentials:waltid-mdoc-reader-trust"))
@@ -105,6 +136,8 @@ kotlin {
             androidMain.dependencies {
                 api(identityLibs.androidx.fragment)
                 implementation(identityLibs.ktor.client.okhttp)
+                implementation(identityLibs.sqldelight.android.driver)
+                implementation(identityLibs.sqlcipher.android)
                 implementation(identityLibs.androidx.credentials.registry.mdoc)
                 implementation(identityLibs.androidx.credentials.registry.openid)
                 implementation(identityLibs.androidx.credentials.registry.sdjwtvc)
@@ -120,19 +153,16 @@ kotlin {
                     implementation(kotlin("test"))
                     implementation(identityLibs.junit)
                     implementation(identityLibs.robolectric)
+                    implementation(identityLibs.sqldelight.sqlite.driver)
                     // Independent reader oracle; never part of the published wallet runtime.
                     implementation(identityLibs.multipaz.jvm)
-                }
-            }
-            named("androidHostTest") {
-                dependencies {
-                    implementation(identityLibs.sqldelight.sqlite.driver)
                 }
             }
         }
         if (enableIosBuild) {
             iosMain.dependencies {
                 implementation(identityLibs.ktor.client.darwin)
+                implementation(identityLibs.sqldelight.native.driver)
                 implementation(identityLibs.signum.indispensable)
                 implementation(identityLibs.signum.supreme)
             }
@@ -210,6 +240,7 @@ kotlin {
                 defaultSourceSet {
                     dependsOn(iosProductionSources)
                     kotlin.srcDir("src/iosBridgeFixtures/kotlin")
+                    kotlin.srcDir("src/scaTestFixtures/kotlin")
                     kotlin.srcDir("src/issuanceTestFixtures/kotlin")
                     dependencies { implementation(identityLibs.ktor.client.mock) }
                 }
@@ -225,6 +256,42 @@ kotlin {
         tasks.named<XCFrameworkTask>("assembleWalletCoreBridgeFixturesReleaseXCFramework") {
             baseName = providers.provider { "WalletCore" }
             outputDir = layout.buildDirectory.dir("bridge-fixtures/XCFrameworks").get().asFile
+        }
+    }
+}
+
+sqldelight {
+    linkSqlite.set(false)
+
+    databases {
+        create("WalletPersistenceDatabase") {
+            packageName.set("id.walt.wallet2.persistence.db")
+        }
+    }
+}
+
+// SQLDelight 2.4 emits public declarations even for a private schema. Kotlin/Native
+// consumers can import transitive implementation dependencies, so narrow the
+// generated top-level types in the producing task before caching its output.
+tasks.withType<SqlDelightTask>().configureEach {
+    doLast {
+        val files = outputs.files.asFileTree.matching { include("**/*.kt") }
+        val required = setOf("WalletPersistenceDatabase", "WalletPersistenceDatabaseImpl", "WalletPersistenceQueries")
+        check(files.map { it.nameWithoutExtension }.containsAll(required)) { "Missing generated wallet database files" }
+        for (file in files) {
+            val name = file.nameWithoutExtension
+            val source = file.readText()
+            val narrowed = if (name == "WalletPersistenceDatabaseImpl") {
+                check("private class $name(" in source) { "Expected a private SQLDelight implementation in $file" }
+                source
+            } else {
+                val type = listOf("class $name(", "data class $name(", "interface $name : ")
+                    .singleOrNull { "\npublic $it" in source }
+                    ?: error("Unexpected SQLDelight declaration in $file")
+                source.replaceFirst("\npublic $type", "\ninternal $type")
+            }
+            check(narrowed.lineSequence().none { it.startsWith("public ") }) { "Public SQLDelight declaration in $file" }
+            if (narrowed != source) file.writeText(narrowed)
         }
     }
 }
@@ -280,4 +347,9 @@ if (enableAndroidBuild) {
     apply(from = fixture.file("sources.gradle.kts"))
     val demoKeyAttestationSources = extra["demoKeyAttestationSources"]
     kotlin.sourceSets.named("androidDeviceTest") { kotlin.srcDirs(demoKeyAttestationSources) }
+
+    extra["demoApplications"] = fixture.dir("../..")
+    apply(from = fixture.file("../transaction-data/sources.gradle.kts"))
+    val transactionSources = extra["demoTransactionSources"]
+    kotlin.sourceSets.named("androidDeviceTest") { kotlin.srcDirs(transactionSources) }
 }

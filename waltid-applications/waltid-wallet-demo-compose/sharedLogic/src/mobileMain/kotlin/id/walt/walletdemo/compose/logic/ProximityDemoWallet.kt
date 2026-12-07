@@ -40,9 +40,7 @@ internal class LazyProximityDemoWallet(
 
     override suspend fun completeAuthorization(authorizationId: String, callbackUri: String) =
         super.completeAuthorization(authorizationId, callbackUri).also {
-            // A failure to load the SDK session leaves its continuation in storage.
-            val storageFailure = it is WalletDemoIssuanceOutcome.Failed && it.kind == WalletDemoIssuanceFailureKind.Storage
-            if (!storageFailure && pendingAuthorizationId() == authorizationId) writeAuthorization(null)
+            if (!it.retainsBrowserAuthorization && pendingAuthorizationId() == authorizationId) writeAuthorization(null)
         }
 
     override suspend fun cancelIssuance(sessionId: String) = super.cancelIssuance(sessionId).also {

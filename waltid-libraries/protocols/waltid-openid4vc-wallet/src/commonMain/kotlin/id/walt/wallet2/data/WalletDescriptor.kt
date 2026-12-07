@@ -4,16 +4,15 @@ import id.walt.crypto2.keys.StoredKey
 import kotlinx.serialization.Serializable
 
 /**
- * Serializable description of a wallet's configuration — store IDs and
- * static fallbacks. This is what gets persisted; the live [Wallet] object
- * (with runtime store instances) is assembled from this by the store
- * implementation at load time.
+ * Persistent configuration used to assemble a shared wallet from registered stores.
+ * Protect the descriptor as key material when it contains static keys.
  *
- * Separating configuration from runtime assembly means persistent
- * implementations never receive un-serializable interface instances.
+ * @constructor Supply stable store IDs in lookup order. Changing the order can invalidate
+ * saved holder-key references.
  */
 @Serializable
 data class WalletDescriptor(
+    /** Stable identifier of the wallet that owns these store selections. */
     val id: String,
 
     /** IDs of key stores attached to this wallet (ordered; first match wins on lookup). */
@@ -46,6 +45,6 @@ data class WalletDescriptor(
      */
     val defaultDidId: String? = null,
 
-    /** Native crypto2 sidecar for [serializedStaticKey]. */
+    /** Native crypto2 sidecar for [serializedStaticKey][WalletDescriptor.serializedStaticKey]. */
     val crypto2StaticKey: StoredKey? = null,
 )

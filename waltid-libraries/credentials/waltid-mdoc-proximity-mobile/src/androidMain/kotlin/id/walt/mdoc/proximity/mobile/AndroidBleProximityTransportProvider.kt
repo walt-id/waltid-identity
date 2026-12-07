@@ -27,7 +27,11 @@ internal class AndroidBleProximityTransportProvider(
     AndroidBlePlatformAdapter(context.applicationContext, configuration.roles.selection),
 )
 
-/** Android BLE preflight and provider factory. */
+/**
+ * Android BLE preflight and provider factory.
+ *
+ * @constructor Supply a context for permission and Bluetooth service checks. Construction starts no scan or advertisement.
+ */
 public class AndroidBleProximityTransportFactory(context: Context) : BleProximityTransportFactory {
     private val applicationContext: Context = context.applicationContext
 

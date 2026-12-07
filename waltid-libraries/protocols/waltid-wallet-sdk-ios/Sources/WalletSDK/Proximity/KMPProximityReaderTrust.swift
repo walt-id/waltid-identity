@@ -220,7 +220,8 @@ extension WalletCore.ProximityReaderTrustDecision {
             revocation: revocation.toSwiftRevocation(),
             rical: rical.toSwiftRICAL(),
             displayName: displayName,
-            reason: reason
+            reason: reason,
+            authorityName: authorityName
         )
     }
 }
@@ -242,7 +243,8 @@ final class KMPProximityReaderTrustEvaluatorAdapter:
             revocation: decision.revocation.toKMPState(),
             rical: decision.rical.toKMPState(),
             displayName: decision.displayName,
-            reason: decision.reason
+            reason: decision.reason,
+            authorityName: decision.authorityName
         )
     }
 

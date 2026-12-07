@@ -47,24 +47,19 @@ public struct DeferredIssuanceID: RawRepresentable, Hashable, Codable, Sendable,
     }
 }
 
-/// Identification required to accept a pre-authorized offer.
-public enum IssuanceClientIdentification: Sendable {
-    /// The server accepts this wallet without a client identifier.
-    case anonymousAllowed
-    /// The host supplies an identifier registered at the selected server.
-    case clientIDRequired
-}
-
 /// A browser offer reviewed in this wallet.
 public struct AuthorizationCodeOffer: Sendable {
-    /// Verified authorization server identifier used to choose the app’s registration.
+    /// Identifier matched against discovery. Check your issuer and server allowlist independently.
+    /// Stop before acceptance if no registration matches the exact identifier.
     public let authorizationServer: String
 
     /// Accepts the offer and prepares a browser request and its durable callback reference.
-    /// Save its authorization ID with the wallet ID before launching the browser.
+    /// Before launching the system browser, save the wallet, session and authorization IDs under
+    /// the returned state in protected storage. A shared redirect requires `iss` on success and error.
     /// - Parameters:
     ///   - registration: Client identifier and exact redirect registered at the selected server.
-    ///   - credentials: Offered configurations and holder bindings accepted by the holder, or nil for the default selection.
+    ///   - credentials: Target and key choices. Omit for the first default selection. On retry,
+    ///     omit to reuse the accepted bindings or repeat exactly the same choices.
     public func beginAuthorization(using registration: IssuanceClientRegistration,
                                    credentials: [IssuanceCredentialSelection]? = nil) async throws -> PendingIssuanceAuthorization {
         try await wallet.beginAuthorization(id, registration: registration, credentials: credentials)
@@ -76,18 +71,29 @@ public struct AuthorizationCodeOffer: Sendable {
 
 /// A pre-authorized offer and the inputs required by its selected authorization server.
 public struct PreAuthorizedOffer: Sendable {
-    /// Verified server identifier for choosing a registration.
+    /// Identifier matched against discovery. Use your own allowlist when choosing a registration.
     public let authorizationServer: String
-    /// Effective identification requirement for this wallet and server.
-    public let clientIdentification: IssuanceClientIdentification
+    /// Whether the app must supply its wallet OAuth client ID when accepting. Pass the same
+    /// credentials as for acceptance, or omit them for the default or already accepted choices.
+    /// Reopen after a failure to account for an ID the wallet has retained. A Wallet Provider can
+    /// need the ID for an attested key even when the token request stays anonymous and the proof omits `iss`.
+    ///
+    /// - Parameter credentials: The selections you will pass when accepting. Use nil for the session defaults.
+    /// - Returns: Whether at least one selected operation still needs an app-supplied client ID.
+    public func requiresClientID(credentials: [IssuanceCredentialSelection]? = nil) -> Bool {
+        credentials?.contains { clientIDRequiredFor.contains($0.configurationID) } ?? !clientIDRequiredFor.isEmpty
+    }
+
+    let clientIDRequiredFor: Set<String>
     /// Input requested by the credential issuer when the holder needs a separate code.
     public let transactionCode: IssuanceTransactionCode?
 
     /// Accepts the offer after the holder reviews the credentials and supplies any requested inputs.
     /// - Parameters:
     ///   - transactionCode: Holder-entered code for an offer with a transaction-code prompt.
-    ///   - credentials: Offered configurations and holder bindings accepted by the holder, or nil for the default selection.
-    ///   - clientID: Registered client identifier when identification is required.
+    ///   - credentials: Target and key choices. Omit for the first default selection. On retry,
+    ///     omit to reuse the accepted bindings or repeat exactly the same choices.
+    ///   - clientID: Wallet OAuth client ID when ``requiresClientID(credentials:)`` returns true.
     /// - Returns: The issuance outcome, including stored IDs and deferred targets even on partial failure.
     public func accept(transactionCode: String? = nil, credentials: [IssuanceCredentialSelection]? = nil,
                        clientID: String? = nil) async throws -> IssuanceOutcome {
@@ -112,6 +118,11 @@ public struct IssuanceSession: Sendable {
     public let id: IssuanceSessionID
     /// Issuer and credential information to show before acceptance.
     public let offer: IssuanceOfferPreview
+    /// Locked choices when this offer was loaded, or `nil` while choices are still open.
+    /// Resume after a retryable failure to refresh them. Omit credentials on retry to reuse
+    /// the exact bindings. A repeated new-key choice reuses the prepared keys. Start another
+    /// offer to change choices or request fresh keys.
+    public let acceptedCredentials: [IssuanceCredentialSelection]?
     /// The grant selected by discovery and its available operation.
     public let grant: IssuanceGrantSession
 
@@ -121,11 +132,12 @@ public struct IssuanceSession: Sendable {
         }
         self.id = id
         offer = review.offer
+        acceptedCredentials = review.acceptedCredentials
         switch offer.grant {
         case .authorizationCode:
             grant = .authorizationCode(.init(authorizationServer: review.authorizationServer, id: id, wallet: wallet))
         case .preAuthorizedCode:
-            grant = .preAuthorized(.init(authorizationServer: review.authorizationServer, clientIdentification: review.clientIdentification,
+            grant = .preAuthorized(.init(authorizationServer: review.authorizationServer, clientIDRequiredFor: review.clientIDRequiredFor,
                                          transactionCode: offer.transactionCode, id: id, wallet: wallet))
         }
     }
@@ -133,7 +145,7 @@ public struct IssuanceSession: Sendable {
 
 /// A browser request paired with the callback continuation that created it.
 public struct PendingIssuanceAuthorization: Sendable {
-    /// Durable callback reference for a reopened wallet.
+    /// Durable callback reference for the original wallet. The return expires ten minutes after preparation.
     public let id: IssuanceAuthorizationID
     /// Browser URL, PKCE challenge and expected redirect.
     public let request: IssuanceAuthorization
@@ -163,6 +175,28 @@ public enum IssuanceContinuationStatus: Equatable, Sendable {
 
 /// Issuance continuation awaiting issuer processing or local credential storage.
 public struct DeferredCredential: Equatable, Sendable {
+    /// Snapshot from the open wallet when it listed this delivery.
+    public struct Retention: Equatable, Sendable {
+        /// Original offer for matching the saved review. Isolated requests can have no offer.
+        public let sessionID: IssuanceSessionID?
+
+        /// False when the latest progress exists only in memory. Keep this wallet open and retry there.
+        public let persisted: Bool
+
+        /// Records the offer owner and whether its current progress reached the wallet store.
+        ///
+        /// - Parameters:
+        ///   - sessionID: Original offer, or nil for a delivery without one.
+        ///   - persisted: Whether the configured store accepted the latest progress.
+        public init(sessionID: IssuanceSessionID?, persisted: Bool) {
+            self.sessionID = sessionID
+            self.persisted = persisted
+        }
+    }
+
+    /// Current owner and checkpoint. Call ``Wallet/listDeferredIssuance()`` to obtain a fresh observation.
+    public let retention: Retention?
+
     /// Opaque identifier used to resume this deferred operation.
     public let id: DeferredIssuanceID
 
@@ -189,9 +223,11 @@ public struct DeferredCredential: Equatable, Sendable {
     ///   - intervalSeconds: Issuer-recommended polling interval.
     ///   - credentialIdentifier: Optional issuer-granted dataset identifier.
     ///   - status: Current retained state of the continuation.
+    ///   - retention: Wallet observation from the latest listing, when available.
     ///   - displayMetadataJSON: Optional issuer display metadata, without credential values or protocol secrets.
     public init(id: DeferredIssuanceID, credentialConfigurationID: String? = nil, intervalSeconds: Int64? = nil, credentialIdentifier: String? = nil,
-                status: IssuanceContinuationStatus = .unresolved, displayMetadataJSON: String? = nil) {
+                status: IssuanceContinuationStatus = .unresolved, displayMetadataJSON: String? = nil, retention: Retention? = nil) {
+        self.retention = retention
         self.id = id
         self.credentialConfigurationID = credentialConfigurationID
         self.intervalSeconds = intervalSeconds
@@ -205,5 +241,6 @@ struct IssuanceOfferReview: Sendable {
     let id: String
     let offer: IssuanceOfferPreview
     let authorizationServer: String
-    let clientIdentification: IssuanceClientIdentification
+    let clientIDRequiredFor: Set<String>
+    let acceptedCredentials: [IssuanceCredentialSelection]?
 }

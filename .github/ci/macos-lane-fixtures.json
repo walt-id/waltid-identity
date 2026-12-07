@@ -66,7 +66,7 @@
       "files": [
         "waltid-libraries/protocols/waltid-openid4vc-wallet/src/commonMain/kotlin/id/walt/wallet2/handlers/WalletPresentationHandler.kt"
       ],
-      "lanes": ["ios-simulator", "native", "visual-android", "visual-compose", "visual-native", "visual-browser"]
+      "lanes": ["ios-simulator", "native", "sdk-docs", "visual-android", "visual-compose", "visual-native", "visual-browser"]
     },
     {
       "name": "native demo change selects native and Enterprise",

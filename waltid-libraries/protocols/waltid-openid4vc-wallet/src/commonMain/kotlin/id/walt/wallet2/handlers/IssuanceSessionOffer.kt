@@ -6,6 +6,7 @@ import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadata
 import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
 import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.wallet2.handlers.WalletIssuanceSessionService.ActiveSession
+import id.waltid.openid4vci.wallet.metadata.AuthorizationServerIssuerMismatchException
 import id.waltid.openid4vci.wallet.metadata.CredentialIssuerMetadataTrustResolver
 import id.waltid.openid4vci.wallet.metadata.IssuerMetadataResolver
 import id.waltid.openid4vci.wallet.metadata.LocalizedMetadata
@@ -15,6 +16,9 @@ import id.waltid.openid4vci.wallet.offer.CredentialOfferParser
 import id.waltid.openid4vci.wallet.offer.CredentialOfferResolver
 import io.ktor.client.HttpClient
 import io.ktor.http.Headers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
 
@@ -31,15 +35,18 @@ internal suspend fun WalletIssuanceOfferRequest.resolveSessionOffer(
     httpClient: HttpClient,
     metadataTrustResolver: CredentialIssuerMetadataTrustResolver?,
     preferredLocales: List<String>,
+    endpoints: IssuanceEndpointPolicy? = null,
 ): ResolvedSessionOffer {
     val offer = when {
         credentialIssuer != null -> null
-        offerJson != null -> {
-            val inline = offerJsonFormat.decodeFromJsonElement<CredentialOffer>(offerJson)
-            CredentialOfferResolver(httpClient).resolveCredentialOffer(inline, null)
+        offerJson != null -> discover("Invalid inline credential offer") {
+            offerJsonFormat.decodeFromJsonElement<CredentialOffer>(offerJson)
         }
         else -> {
-            val parsed = CredentialOfferParser.parseCredentialOfferUrl(getEffectiveOfferString())
+            val parsed = discover("Invalid credential offer URL") {
+                CredentialOfferParser.parseCredentialOfferUrl(getEffectiveOfferString())
+            }
+            parsed.credentialOfferUri?.let { endpoints?.endpoint(it) }
             CredentialOfferResolver(httpClient).resolveCredentialOffer(parsed.credentialOffer, parsed.credentialOfferUri)
         }
     }
@@ -48,17 +55,39 @@ internal suspend fun WalletIssuanceOfferRequest.resolveSessionOffer(
     // Unrecognized offer parameters are caller-controlled and must not select network
     // endpoints for issuance.
     val issuer = credentialIssuer ?: requireNotNull(offer).credentialIssuer
-    val issuerMetadata = resolver.resolveCredentialIssuerMetadata(
-        credentialIssuerUrl = issuer,
-        preferredLocales = preferredLocales,
-    )
+    endpoints?.identifier(issuer)
+    val issuerMetadata = discover("Could not resolve credential issuer metadata") {
+        resolver.resolveCredentialIssuerMetadata(issuer, preferredLocales)
+    }
     require(issuerMetadata.metadata.credentialIssuer == issuer) {
         "Credential issuer metadata identifier does not match the offer"
     }
-    val (grant, asResolution) = resolver.resolveIssuanceGrant(offer, issuerMetadata.metadata)
-    val offered = issuerMetadata.metadata.resolveSessionCredentials(offer, credentialConfigurationIds)
+    endpoints?.check(issuerMetadata.metadata)
+    val (grant, asResolution) = discover("Could not resolve the issuance grant and authorization server") {
+        resolver.resolveIssuanceGrant(offer, issuerMetadata.metadata, endpoints = endpoints)
+    }
+    val offered = discover("Unsupported credential configuration") {
+        issuerMetadata.metadata.resolveSessionCredentials(offer, credentialConfigurationIds)
+    }
+    currentCoroutineContext().ensureActive()
     require(offered.isNotEmpty()) { "Credential offer resolved no supported credentials" }
     return ResolvedSessionOffer(offer, issuerMetadata, asResolution.metadata, offered, grant, asResolution.headers)
+}
+
+// Direct parser and metadata clients receive detailed diagnostics. Session failures cross the
+// app and Swift boundaries, so keep only the failure category and a wallet-owned explanation.
+private inline fun <T> discover(message: String, block: () -> T): T = try {
+    block()
+} catch (error: CancellationException) {
+    throw error
+} catch (error: AuthorizationServerIssuerMismatchException) {
+    throw error
+} catch (_: IllegalArgumentException) {
+    throw IllegalArgumentException(message)
+} catch (_: IllegalStateException) {
+    throw IllegalStateException(message)
+} catch (_: Exception) {
+    throw Exception(message)
 }
 
 internal fun PersistedActiveSession.restoreOffer(json: Json): ResolvedSessionOffer {
@@ -111,17 +140,32 @@ internal fun ResolvedSessionOffer.toPreview(preferredLocales: List<String>): Wal
     )
 }
 
-internal fun ActiveSession.toOfferReview(hasAttestation: Boolean) = WalletIssuanceOfferReview(
-    toBatchSession(), resolved.authorizationServerMetadata.issuer, clientIdentification(hasAttestation),
-)
+internal fun ActiveSession.requiresKeyAttestation(id: String): Boolean =
+    resolved.issuerMetadata.metadata.credentialConfigurationsSupported.getValue(id)
+        .proofTypesSupported?.get("jwt")?.keyAttestationsRequired != null
 
-internal fun ActiveSession.clientIdentification(hasAttestation: Boolean): IssuanceClientIdentification {
+internal fun ActiveSession.toOfferReview(hasAttestation: Boolean, providerRequiresClientId: Boolean): WalletIssuanceOfferReview {
+    val accepted = acceptedCredentials()
+    val targets = accepted?.map { it.selection.credentialConfigurationId }
+        ?: resolved.offeredCredentials.map { it.credentialConfigurationId }
+    val needsClientId = when {
+        clientId != null -> emptySet()
+        tokenRequiresClientId(hasAttestation) -> targets.toSet()
+        providerRequiresClientId -> targets.filterTo(mutableSetOf(), ::requiresKeyAttestation)
+        else -> emptySet()
+    }
+    return WalletIssuanceOfferReview(
+        toBatchSession(), resolved.authorizationServerMetadata.issuer, needsClientId, accepted,
+        requiredHolderKeyId = keyMaterial.keyId.takeIf { request.requiredKeyPolicy != null },
+    )
+}
+
+internal fun ActiveSession.tokenRequiresClientId(hasAttestation: Boolean): Boolean {
     val metadata = resolved.authorizationServerMetadata
-    val identified = resolved.grant == WalletIssuanceGrant.AUTHORIZATION_CODE ||
+    return resolved.grant == WalletIssuanceGrant.AUTHORIZATION_CODE ||
         metadata.preAuthorizedGrantAnonymousAccessSupported != true || request.tokenRequestHeaders.isNotEmpty() ||
         (hasAttestation && metadata.tokenEndpointAuthMethodsSupported
             ?.contains(ClientAuthenticationMethods.ATTEST_JWT_CLIENT_AUTH) == true)
-    return if (identified) IssuanceClientIdentification.CLIENT_ID_REQUIRED else IssuanceClientIdentification.ANONYMOUS_ALLOWED
 }
 
 internal fun ActiveSession.toBatchSession(): WalletIssuanceBatchSession = WalletIssuanceBatchSession(

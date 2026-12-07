@@ -38,6 +38,13 @@ import id.walt.walletdemo.compose.ui.resources.proximity_verifier
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
+internal fun ProximityReview.readerLabel(): String = trustedReaderName ?: stringResource(
+    if (readerAuthentication.mapNotNull { it.readerIndex }.distinct().size > 1)
+        Res.string.proximity_multiple_reader_identities
+    else Res.string.proximity_reader_identity_unavailable
+)
+
+@Composable
 internal fun ProximityReaderMetadataCard(
     review: ProximityReview,
     credentialDetailsById: Map<String, CredentialDetails>,
@@ -64,14 +71,7 @@ internal fun ProximityReaderMetadataCard(
     }
 
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val displayNames = suppliedAuthentications.mapNotNull { authentication ->
-        authentication.displayName?.trim()?.takeIf(String::isNotEmpty)
-    }.distinct()
-    val displayName = when (displayNames.size) {
-        0 -> stringResource(Res.string.proximity_reader_identity_unavailable)
-        1 -> displayNames.single()
-        else -> stringResource(Res.string.proximity_multiple_reader_identities)
-    }
+    val displayName = review.readerLabel()
     val supportingText = when (review.readerAuthenticationSummary) {
         ProximityReaderAuthenticationSummary.Absent -> ProximityReaderAuthenticationValidity.Absent.displayName()
         ProximityReaderAuthenticationSummary.Malformed -> ProximityReaderAuthenticationValidity.Malformed.displayName()
@@ -79,7 +79,10 @@ internal fun ProximityReaderMetadataCard(
         ProximityReaderAuthenticationSummary.Revoked -> ProximityReaderTrustState.Revoked.displayName()
         ProximityReaderAuthenticationSummary.Partial -> stringResource(Res.string.proximity_reader_authentication_partial)
         ProximityReaderAuthenticationSummary.ValidButUntrusted -> ProximityReaderTrustState.ValidButUntrusted.displayName()
-        ProximityReaderAuthenticationSummary.Trusted -> ProximityReaderTrustState.Trusted.displayName()
+        ProximityReaderAuthenticationSummary.Trusted ->
+            if (suppliedAuthentications.any { it.trust != ProximityReaderTrustState.Trusted }) {
+                stringResource(Res.string.proximity_reader_mixed_trust)
+            } else ProximityReaderTrustState.Trusted.displayName()
     }
 
     ExpandableMetadataCard(
@@ -127,6 +130,12 @@ private fun ReaderAuthenticationContent(
         authentication.displayName ?: stringResource(Res.string.proximity_reader_identity_unavailable),
         fontWeight = FontWeight.SemiBold,
     )
+    authentication.authorityName?.let {
+        Text(stringResource(Res.string.proximity_reader_authority, it))
+    }
+    authentication.readerIndex?.let {
+        Text(stringResource(Res.string.proximity_signing_certificate, it + 1))
+    }
     MetadataDetailList(
         listOf(
             MetadataDetailItem(

@@ -41,14 +41,14 @@ class RegistryRecordsTest {
     }
 
     @Test
-    fun aLegacyIdIdentifiesTheCardButCannotProveItsVersion() = runTest {
+    fun aPathOnlyIdIdentifiesTheCardButCannotProveItsVersion() = runTest {
         val store = InMemoryCredentialStore()
         val wallet = CoreWallet(id = "registry-wallet", credentialStores = listOf(store))
         val card = registryMdoc("Ada")
         store.addCredential(card)
-        val legacy = "dc-kvvhi0Yw1AFaKZoHYXahfxWjZ_Blm1X3"
-        assertEquals(listOf(card), wallet.selectedRegistryCredentials(listOf(legacy), allowChangedVersion = true))
-        assertFalse(matchesRegistrySelection(wallet.id, legacy, card))
+        val pathOnly = "dc-kvvhi0Yw1AFaKZoHYXahfxWjZ_Blm1X3"
+        assertEquals(listOf(card), wallet.selectedRegistryCredentials(listOf(pathOnly), allowChangedVersion = true))
+        assertFalse(matchesRegistrySelection(wallet.id, pathOnly, card))
         val malformed = wallet.registryRecords(emptyList()).single().registryEntryId.dropLast(1)
         val failure = assertFailsWith<StaleRegistryEntryException> {
             wallet.selectedRegistryCredentials(listOf(malformed), allowChangedVersion = true)

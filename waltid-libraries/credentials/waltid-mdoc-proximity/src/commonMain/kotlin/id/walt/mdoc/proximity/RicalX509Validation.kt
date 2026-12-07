@@ -16,7 +16,9 @@ import id.walt.mdoc.readertrust.ReaderAuthenticationEvidence
 
 /**
  * Concrete RICAL (Reader Identity Certificate Authority List) COSE-signature,
- * signer-profile, and explicit-provider-root validator.
+ * signer-profile and explicit-provider-root validator. Add signer status separately if required.
+ *
+ * @constructor Supply nonempty permitted certificate policy OIDs and a clock for certificate validity.
  */
 class X509RicalSignatureValidator(
     acceptedCertificatePolicyOids: Collection<String>,
@@ -31,6 +33,10 @@ class X509RicalSignatureValidator(
         require(this.acceptedCertificatePolicyOids.none(String::isBlank))
     }
 
+    /**
+     * Verifies the exact payload using the first protected certificate after validating its ordered path.
+     * Accepts ES256, ES384 and ES512. Returns false on validation failure and propagates cancellation.
+     */
     override suspend fun validate(
         signed: SignedRical,
         trustedProviderRootsDer: List<ByteString>,
@@ -64,12 +70,19 @@ class X509RicalSignatureValidator(
 
 /**
  * Validates a reader path against the complete active RICAL and selects only its bottom-most
- * matching CertificateInfo for constraint evaluation.
+ * matching certificate entry for constraint evaluation. No revocation check runs.
+ *
+ * @constructor Use `clock` for certificate validity.
  */
 class X509RicalReaderPathValidator(clock: Clock = Clock.System) : RicalReaderPathValidator {
 
     private val mdocAuthenticationCertificateUtil = mdocReaderAuthentication(clock)
 
+    /**
+     * Checks the reader profile and a completed path to the highest applicable listed anchor. Requires
+     * authenticated list material and previously verified request evidence. Malformed DER can throw.
+     * Cancellation propagates.
+     */
     override suspend fun validate(
         reader: ReaderAuthenticationEvidence,
         rical: Rical,
@@ -117,14 +130,13 @@ class X509RicalReaderPathValidator(clock: Clock = Clock.System) : RicalReaderPat
  * Builds the path from the reader leaf up to the highest RICAL trust anchor. Issuers are looked up by
  * subject DN (disambiguated by AKI/SKI when several certificates share a DN), first among the reader-provided certificates, then among the RICAL certificates.
  *
- * @param chain provided by the reader (any order, must form a single path)
+ * @param chain original reader chain, starting with the actual request signing certificate
  * @return path without trust anchor, leaf first (provided reader certificates plus intermediate certificates
  * from the RICAL), and the trust anchor
  * @throws IllegalArgumentException if the chain is empty or ambiguous, or does not lead to a RICAL trust anchor
  */
-internal fun Rical.pathForChain(chain: Collection<X509Certificate>): Pair<List<X509Certificate>, X509Certificate> {
-    val readerCertificates = chain.distinctBy { it.encodedDer }
-    require(readerCertificates.isNotEmpty()) { "Reader certificate chain is empty" }
+internal fun Rical.pathForChain(chain: List<X509Certificate>): Pair<List<X509Certificate>, X509Certificate> {
+    require(chain.isNotEmpty()) { "Reader certificate chain is empty" }
 
     val ricalCertificates = certificateInfos.map {
         it to X509CertificateUtil.parseCertificateDerEncoded(ByteString(it.certificateDer.toByteArray()))
@@ -132,14 +144,8 @@ internal fun Rical.pathForChain(chain: Collection<X509Certificate>): Pair<List<X
     val anchorDers =
         ricalCertificates.filter { it.first.isTrustAnchor }.map { it.second.encodedDer }.toSet()
 
-    val issuerDns = readerCertificates.map { it.data.issuerDn }.toSet()
-    val leaf = readerCertificates.filter { it.data.subjectDn !in issuerDns }.singleOrNull()
-        ?: readerCertificates.singleOrNull()
-        ?: throw IllegalArgumentException("Reader certificate chain does not form a single path")
-
-    val candidates =
-        (readerCertificates + ricalCertificates.map { it.second }).distinctBy { it.encodedDer }
-    val path = mutableListOf(leaf)
+    val candidates = (chain + ricalCertificates.map { it.second }).distinctBy { it.encodedDer }
+    val path = mutableListOf(chain.first())
     while (true) {
         val current = path.last()
         if (current.data.subjectDn == current.data.issuerDn) break
@@ -161,8 +167,12 @@ internal fun Rical.pathForChain(chain: Collection<X509Certificate>): Pair<List<X
         path.add(issuer)
     }
 
+    // A path builder must never substitute a different signing leaf or silently discard supplied certificates.
+    require(chain.map { it.encodedDer } == path.take(chain.size).map { it.encodedDer }) {
+        "Reader certificates must form one leaf-first chain without duplicates"
+    }
     val anchorIndex = path.indexOfLast { it.encodedDer in anchorDers }
-    require(anchorIndex >= 0) { "Reader certificate chain does not lead to a RICAL trust anchor" }
+    require(anchorIndex > 0) { "Reader certificate chain does not lead to a RICAL trust anchor" }
     return path.take(anchorIndex) to path[anchorIndex]
 }
 

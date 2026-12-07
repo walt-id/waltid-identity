@@ -16,23 +16,38 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Inputs shared by every engagement source prepared for one holder session. */
+/**
+ * Inputs shared by every engagement source prepared for one holder session.
+ *
+ * @constructor Use one session's key, matching profile decisions and protocol limits.
+ */
 data class MdocEngagementPreparationContext(
+    /** Ephemeral holder key for the engagement. Keep its private material inside the session. */
     val eDeviceKey: Key,
+    /** Selected profile, key encoding and engagement parameters. */
     val engagementContext: EngagementContext,
+    /** Feature and curve choices to advertise. */
     val capabilities: MdocSessionCapabilities,
+    /** Size and count budgets to enforce while preparing the engagement. */
     val limits: MdocProximityLimits,
 )
 
-/** Display-safe facts available before a reader has selected an engagement path. */
+/**
+ * Display-safe facts available before a reader has selected an engagement path.
+ *
+ * @constructor Supply disjoint available and unavailable bearer sets. A present QR payload must be nonblank.
+ */
 class MdocEngagementReadiness(
+    /** Exact text to encode into a QR image, or null without QR engagement. */
     val qrPayload: String?,
     availableTransports: Set<ProximityTransportKind>,
     unavailableTransports: Map<ProximityTransportKind, ProximityError>,
 ) {
     private val available = availableTransports.toSet()
     private val unavailable = unavailableTransports.toMap()
+    /** Bearers the holder can currently offer. The reader still has to select one. */
     val availableTransports: Set<ProximityTransportKind> get() = available.toSet()
+    /** Failed bearer preparations, keyed by transport. */
     val unavailableTransports: Map<ProximityTransportKind, ProximityError> get() = unavailable.toMap()
     init {
         require(qrPayload == null || qrPayload.isNotBlank()) { "A QR payload must not be blank" }
@@ -42,11 +57,19 @@ class MdocEngagementReadiness(
     }
 }
 
-/** Exact protocol material and live bearer selected by one completed engagement. */
+/**
+ * Exact protocol material and live bearer selected by one completed engagement.
+ *
+ * @constructor Pair the nonempty original engagement with its matching handover, connection and ephemeral key.
+ */
 data class MdocEngagedConnection(
+    /** How the reader obtained this engagement. */
     val engagementMode: MdocEngagementMode,
+    /** Exact encoded DeviceEngagement to bind into the transcript. */
     val deviceEngagement: ByteString,
+    /** Handover belonging to this route, including any required original NFC bytes. */
     val sessionHandover: MdocSessionHandover,
+    /** Live bearer carrying session messages. */
     val connection: ProximityConnection,
     /** Private key corresponding to the exact selected DeviceEngagement. Owned by the session. */
     val eDeviceKey: Key,
@@ -66,6 +89,7 @@ data class MdocEngagedConnection(
 interface PreparedMdocEngagement {
     /** Nonempty subset of source modes that were successfully prepared. */
     val modes: Set<MdocEngagementMode>
+    /** Prepared payload and bearer availability for this source. */
     val readiness: MdocEngagementReadiness
 
     /** Waits until this engagement path produces an exact handover and a connected bearer. */
@@ -77,20 +101,25 @@ interface PreparedMdocEngagement {
 
 /** Prepares one independent engagement path. Platform adapters remain behind implementations. */
 interface MdocEngagementSource {
+    /** Engagement modes this source owns exclusively during preparation. */
     val modes: Set<MdocEngagementMode>
 
+    /** Arm this source in the supplied session scope. Release partial resources on failure. */
     suspend fun prepare(
         context: MdocEngagementPreparationContext,
         sessionScope: CoroutineScope,
     ): PreparedMdocEngagement
 }
 
+/** Successfully armed sources for one session. Close the surviving source after use. */
 class PreparedMdocEngagements internal constructor(
     sources: List<PreparedMdocEngagement>,
+    /** Combined readiness suitable for presenting the available engagements. */
     val readiness: MdocEngagementReadiness,
 ) {
     private val ownedSources = sources.toList()
     private val sourceModes = ownedSources.map { it to it.modes.toSet() }
+    /** Prepared sources with disjoint engagement modes. */
     val sources: List<PreparedMdocEngagement> get() = ownedSources.toList()
     internal fun owns(source: PreparedMdocEngagement, mode: MdocEngagementMode): Boolean =
         sourceModes.any { (candidate, modes) -> candidate === source && mode in modes }
@@ -102,13 +131,25 @@ class PreparedMdocEngagements internal constructor(
     }
 }
 
+/**
+ * The selected route after competing engagement paths have been closed.
+ *
+ * @constructor Keep the winning source together with the connection it produced.
+ */
 data class WinningMdocEngagement(
+    /** Owner to close when the session ends. */
     val source: PreparedMdocEngagement,
+    /** Selected connection and transcript material. */
     val engaged: MdocEngagedConnection,
 )
 
-/** Owns the QR-versus-NFC race and deterministic loser cleanup. */
+/**
+ * Owns the QR-versus-NFC race and deterministic loser cleanup.
+ *
+ * @constructor Create a coordinator for competing independent QR and NFC sources.
+ */
 class MdocEngagementCoordinator {
+    /** Arm sources with disjoint modes. Returns usable paths when some preparations fail. */
     suspend fun prepare(
         sources: List<MdocEngagementSource>,
         context: MdocEngagementPreparationContext,
@@ -165,6 +206,7 @@ class MdocEngagementCoordinator {
         }
     }
 
+    /** Wait for a successful connection, close competing sources and return the owner to close after use. */
     suspend fun awaitWinner(prepared: PreparedMdocEngagements): WinningMdocEngagement = supervisorScope {
         val results = Channel<Pair<PreparedMdocEngagement, Result<MdocEngagedConnection>>>(prepared.sources.size)
         val jobs = prepared.sources.map { source ->
@@ -236,15 +278,21 @@ class MdocEngagementCoordinator {
     }
 }
 
-/** Existing QR engagement expressed through the same source boundary used by NFC. */
+/**
+ * Existing QR engagement expressed through the same source boundary used by NFC.
+ *
+ * @constructor Supply session transport providers. Preparation advertises only successfully armed methods.
+ */
 class QrMdocEngagementSource(
     transportProviders: List<ProximityTransportProvider>,
     private val transportCoordinator: TransportCoordinator = TransportCoordinator(),
     private val engagementFactory: MdocDeviceEngagementFactory = MdocDeviceEngagementFactory(),
 ) : MdocEngagementSource {
     private val transportProviders = transportProviders.toList()
+    /** Offers only QR engagement, independently of the selected bearer. */
     override val modes: Set<MdocEngagementMode> = setOf(MdocEngagementMode.Qr)
 
+    /** Prepares transports and builds a QR payload bound to their exact advertised methods. */
     override suspend fun prepare(
         context: MdocEngagementPreparationContext,
         sessionScope: CoroutineScope,

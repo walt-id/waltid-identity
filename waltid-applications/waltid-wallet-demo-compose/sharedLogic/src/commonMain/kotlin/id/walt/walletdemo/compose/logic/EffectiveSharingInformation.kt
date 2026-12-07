@@ -87,7 +87,7 @@ fun WalletDemoPreparedClaimReview.toEffectiveSharingInformation(
         }
         val choices = selectedOptions.flatMap { option ->
             option.disclosures.mapIndexedNotNull { index, disclosure ->
-                if (!disclosure.selectable) return@mapIndexedNotNull null
+                if (!disclosure.selectable || option.groupedChoices) return@mapIndexedNotNull null
                 val selection = WalletDemoPresentationDisclosureSelection(option.queryId, credentialId, disclosure.path)
                 val pattern = reviewedDisclosurePathExpression(selection.path, option.format)
                 if (!disclosure.requested && isCredentialSummaryClaim(pattern.segments, option.format)) return@mapIndexedNotNull null

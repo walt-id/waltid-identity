@@ -13,6 +13,7 @@ class CredentialStatusReviewState internal constructor(
     entries: List<CredentialStatusReviewEntry>,
 ) {
     internal val entries = entries.toList()
+    /** Number of session records retained for this review. Durable evidence is reread separately. */
     val recordCount: Int get() = entries.size
 }
 

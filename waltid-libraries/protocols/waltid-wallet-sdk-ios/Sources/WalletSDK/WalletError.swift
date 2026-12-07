@@ -1,6 +1,10 @@
 import Foundation
 
-/// Errors thrown by the public Swift wallet SDK facade.
+/// Wallet failures that apps can handle by case.
+///
+/// Use the case to select a localized message. Associated text can contain private diagnostics.
+/// Catch `CancellationError` separately for interrupted tasks. Declining a retained issuance offer
+/// returns an ``IssuanceOutcome``.
 public enum WalletError: Error, Equatable, Sendable {
     /// The selected credential status warning changed after it was rendered.
     case credentialStatusReviewChanged
@@ -16,8 +20,21 @@ public enum WalletError: Error, Equatable, Sendable {
     ///   - responseSafetyFailure: The reason the error response was not sent.
     case presentationValidation(code: PresentationErrorCode, message: String, responseSafetyFailure: String)
 
-    /// Local wallet storage failed.
-    case storage(String)
+    /// The wallet found stored data without its matching managed key. Preserve the data and check
+    /// the container, Keychain access group and entitlements before starting recovery.
+    case databaseKeyMissing(String)
+
+    /// The SDK recognized a database layout it cannot migrate. Preserve the original installation
+    /// and use a fresh wallet ID. A driver can also refuse a newer database as an unlock failure.
+    case unsupportedDatabaseVersion(String)
+
+    /// The wallet could not read its database. Check access and the original key. This error alone
+    /// cannot distinguish an incorrect key from a damaged or temporarily unavailable file.
+    case databaseUnlockFailed(String)
+
+    /// The wallet could not configure encrypted storage or protect its key. Check platform access
+    /// and the SQLCipher installation before retrying.
+    case encryptionConfigurationFailed(String)
 
     /// Retry when active operations finish or overlapping wallets have closed.
     case storageInUse(String)
@@ -25,11 +42,11 @@ public enum WalletError: Error, Equatable, Sendable {
     /// A protected wallet-key request failed for a stable, actionable reason.
     case keyUseAuthorization(WalletKeyUseAuthorizationFailure)
 
+    /// Recovery inspection or deletion failed. Use the typed reason and reread state before retrying.
+    case signingIdentity(SigningIdentityFailure)
+
     /// Payment review or authorization failed for a stable reason.
     case paymentConsent(PaymentConsentFailure, message: String)
-
-    /// The operation was cancelled.
-    case cancelled
 
     /// The SDK encountered an unexpected internal failure.
     case internalFailure(String)
@@ -60,11 +77,14 @@ public enum PaymentConsentFailure: Equatable, Sendable {
 }
 
 extension WalletError: LocalizedError {
-    /// A localized, user-readable description of the wallet error.
+    /// Diagnostic text that can include protocol or host details. Keep it out of logs and support records.
     public var errorDescription: String? {
         switch self {
         case .invalidInput(let message),
-             .storage(let message),
+             .databaseKeyMissing(let message),
+             .unsupportedDatabaseVersion(let message),
+             .databaseUnlockFailed(let message),
+             .encryptionConfigurationFailed(let message),
              .storageInUse(let message),
              .internalFailure(let message):
             return message
@@ -72,14 +92,14 @@ extension WalletError: LocalizedError {
             return "\(code.errorCode): \(message). Error response was not sent: \(responseSafetyFailure)"
         case .paymentConsent(_, let message):
             return message
+        case .signingIdentity(let failure):
+            return "Signing identity operation failed (\(failure))"
         case .keyUseAuthorization(let failure):
             return "Wallet key authorization failed: \(failure)"
         case .presentationReviewChanged:
             return "Presentation changed. Review the updated selection before sharing."
         case .credentialStatusReviewChanged:
             return "Credential status changed. Review the updated information before sharing."
-        case .cancelled:
-            return "The wallet operation was cancelled."
         }
     }
 

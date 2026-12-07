@@ -69,8 +69,7 @@ internal fun ProximitySharingReceiptContent(
 
 @Composable
 internal fun ProximityDisclosureSummary(review: ProximityReview, submission: ProximitySubmission, credentialDetailsById: Map<String, CredentialDetails>, initiallyExpanded: Boolean = false) {
-    val names = review.readerAuthentication.mapNotNull { it.displayName }.distinct()
-    Text(names.joinToString().ifBlank { stringResource(Res.string.proximity_reader_identity_unavailable) },
+    Text(review.readerLabel(),
         fontWeight = FontWeight.SemiBold)
     MetadataDisclosure(title = stringResource(Res.string.proximity_data_to_share), initiallyExpanded = initiallyExpanded) {
         submission.documents.forEach { selected ->
@@ -91,5 +90,6 @@ internal fun ProximityDisclosureSummary(review: ProximityReview, submission: Pro
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
         }
+        ProximityProofDetails(review, submission.documents.map { it.credentialId })
     }
 }

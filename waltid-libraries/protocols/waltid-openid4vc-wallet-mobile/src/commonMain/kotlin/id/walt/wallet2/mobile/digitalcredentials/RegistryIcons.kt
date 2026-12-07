@@ -2,6 +2,7 @@ package id.walt.wallet2.mobile.digitalcredentials
 
 import id.walt.credentials.display.CssColors
 import id.walt.credentials.display.DisplayLocales
+import id.walt.wallet2.mobile.credentials.displayObjects
 import kotlin.io.encoding.Base64
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -61,11 +62,6 @@ internal const val RegistryIconFetchTimeoutMs = 5_000L
 internal fun isHttpsUrl(value: String): Boolean =
     value.trim().startsWith("https://", ignoreCase = true)
 
-internal fun JsonObject?.selectDisplay(
-    key: String,
-    preferredLocales: List<String>,
-): JsonObject? = DisplayLocales.select(displayObjects(key), preferredLocales) { it.locale() }
-
 internal fun isImageBytes(bytes: ByteArray): Boolean {
     if (bytes.size !in 8..MaxRegistryIconBytes) return false
     return bytes.isPng() || bytes.isJpeg()
@@ -94,13 +90,6 @@ internal fun solidColorPng(rgb: Int, size: Int = 32): ByteArray {
     ihdr[9] = 2
     return buildPng(ihdr, zlibStore(raw))
 }
-
-private fun JsonObject?.displayObjects(key: String): List<JsonObject> =
-    when (val element = this?.get(key)) {
-        is JsonArray -> element.mapNotNull { it as? JsonObject }
-        is JsonObject -> listOf(element)
-        else -> emptyList()
-    }
 
 private fun JsonObject.locale(): String? =
     this["locale"]?.jsonPrimitive?.contentOrNull

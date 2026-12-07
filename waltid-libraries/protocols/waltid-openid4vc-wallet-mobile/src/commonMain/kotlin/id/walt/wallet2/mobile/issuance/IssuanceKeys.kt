@@ -7,7 +7,8 @@ import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.data.WalletDidStore
 import id.walt.wallet2.handlers.CredentialHolderBinding
 import id.walt.wallet2.handlers.WalletCredentialSelection
-import id.walt.wallet2.handlers.WalletIssuanceBatchSession
+import id.walt.wallet2.handlers.WalletIssuanceOfferReview
+import id.walt.wallet2.handlers.WalletIssuanceOfferReview.PreparedCredential
 import id.walt.wallet2.handlers.WalletIssuanceOfferRequest
 import id.walt.wallet2.mobile.identity.WalletDidSupport
 import id.walt.wallet2.mobile.identity.WalletKeyType
@@ -15,6 +16,7 @@ import id.walt.wallet2.mobile.identity.SigningIdentityKeyPolicy
 import id.walt.wallet2.mobile.identity.SigningIdentityManager
 import id.walt.wallet2.mobile.identity.SigningIdentityState
 import id.walt.wallet2.persistence.keys.PolicyAwareWalletKeyStore
+import io.ktor.http.URLParserException
 import io.ktor.http.Url
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -38,25 +40,36 @@ internal class IssuanceKeys(
         check(signingIdentityManager == null || active == null || identity != null) { "The wallet requires an active signing identity" }
         val selectedKeyId = keyId ?: identity?.keyId ?: keyStore.getDefaultKeyMaterial()?.keyId
             ?: error("No holder key is available for credential issuance")
-        if (keyPolicy != SigningIdentityKeyPolicy.GeneralPurpose) {
-            requireNotNull(signingIdentityManager) { "Restricted holder-key policy requires a managed signing identity" }
-                .requireKeyPolicy(selectedKeyId, keyPolicy)
-        }
+        val restriction = keyPolicy.takeUnless { it == SigningIdentityKeyPolicy.GeneralPurpose }?.name
         val selectedDid = did ?: identity?.did ?: didStore.getDefaultDid()
-        return when (offer) {
-            is CredentialOfferInput.Uri -> WalletIssuanceOfferRequest(
-                offerUrl = Url(offer.value.trim()),
-                offerJson = null,
-                keyId = selectedKeyId,
-                did = selectedDid,
-            )
-            is CredentialOfferInput.InlineJson -> WalletIssuanceOfferRequest(
-                offerUrl = null,
-                offerJson = Json.parseToJsonElement(offer.value).jsonObject,
-                keyId = selectedKeyId,
-                did = selectedDid,
-            )
+        // URL and JSON parser diagnostics can contain the entire offer.
+        return try {
+            when (offer) {
+                is CredentialOfferInput.Uri -> WalletIssuanceOfferRequest(
+                    offerUrl = Url(offer.value.trim()),
+                    offerJson = null,
+                    keyId = selectedKeyId,
+                    did = selectedDid,
+                    requiredKeyPolicy = restriction,
+                )
+                is CredentialOfferInput.InlineJson -> WalletIssuanceOfferRequest(
+                    offerUrl = null,
+                    offerJson = Json.parseToJsonElement(offer.value).jsonObject,
+                    keyId = selectedKeyId,
+                    did = selectedDid,
+                    requiredKeyPolicy = restriction,
+                )
+            }
+        } catch (_: URLParserException) {
+            throw IllegalArgumentException("Invalid credential offer URL")
+        } catch (_: IllegalArgumentException) {
+            throw IllegalArgumentException("Invalid credential offer")
         }
+    }
+
+    suspend fun checkPolicy(keyId: String, policy: String) {
+        requireNotNull(signingIdentityManager) { "Restricted holder-key policy requires a managed signing identity" }
+            .requireKeyPolicy(keyId, SigningIdentityKeyPolicy.valueOf(policy))
     }
 
     suspend fun create(
@@ -66,13 +79,23 @@ internal class IssuanceKeys(
         keyUseAuthorizationPolicy: KeyUseAuthorizationPolicy? = null,
     ): List<IssuanceHolderBinding> {
         require(count >= 1) { "At least one holder key must be requested" }
+        return signingIdentityManager?.withActiveIdentity { identity ->
+            generate(count, keyType, didMethod, keyUseAuthorizationPolicy ?: identity.authorization)
+        } ?: generate(count, keyType, didMethod, keyUseAuthorizationPolicy ?: defaultKeyUseAuthorizationPolicy)
+    }
+
+    private suspend fun generate(
+        count: Int,
+        keyType: WalletKeyType?,
+        didMethod: String,
+        policy: KeyUseAuthorizationPolicy,
+    ): List<IssuanceHolderBinding> {
         WalletDidSupport.ensureInitialized()
         val created = mutableListOf<IssuanceHolderBinding>()
         try {
             repeat(count) {
                 currentCoroutineContext().ensureActive()
-                val key = generateAndPersistHolderKey(keyType ?: WalletKeyType.secp256r1,
-                    keyUseAuthorizationPolicy ?: defaultKeyUseAuthorizationPolicy)
+                val key = generateAndPersistHolderKey(keyType ?: WalletKeyType.secp256r1, policy)
                 created += IssuanceHolderBinding(key.id.value)
                 currentCoroutineContext().ensureActive()
                 val registered = Crypto2DidService.registerByKey(didMethod, key)
@@ -90,7 +113,7 @@ internal class IssuanceKeys(
     suspend fun <T> withSelections(
         credentials: List<IssuanceCredentialSelection>?,
         operation: suspend (
-            suspend (WalletIssuanceBatchSession, List<WalletCredentialSelection>?) -> List<WalletCredentialSelection>?,
+            suspend (WalletIssuanceOfferReview) -> List<PreparedCredential>?,
             () -> Unit,
         ) -> T,
     ): T {
@@ -99,45 +122,38 @@ internal class IssuanceKeys(
         var accepted = false
         var failure: Throwable? = null
         try {
-            return operation({ session, previous ->
-                if (requested == null) previous else requested.map { selection ->
-                    require(session.offer.credentials.any { it.configurationId == selection.credentialConfigurationId }) { "Credential configuration was not offered" }
-                    val previousSelection = previous?.singleOrNull {
-                        it.credentialConfigurationId == selection.credentialConfigurationId && it.credentialIdentifier == selection.credentialIdentifier
+            return operation({ review ->
+                val session = review.session
+                val previous = review.acceptedCredentials
+                if (previous != null) {
+                    require(requested == null || requested == previous.map { it.toMobileSelection() }) {
+                        "Cannot change accepted holders. Start a new issuance session."
                     }
+                    null
+                } else requested?.map { selection ->
+                    require(session.offer.credentials.any { it.configurationId == selection.credentialConfigurationId }) { "Credential configuration was not offered" }
                     val holders = selection.holders
                     val count = when (holders) {
                         is IssuanceHolders.Existing -> holders.bindings.size
                         is IssuanceHolders.NewKeys -> holders.count
                     }
                     require(count in 1..(session.batchSize ?: 1)) { "Requested copies exceed the issuer's batch limit" }
-                    if (previous != null) {
-                        require(previousSelection != null && previousSelection.holderBindings.size == count) {
-                            "Cannot change holder selections after acceptance; start a new issuance session"
+                    review.requiredHolderKeyId?.let { keyId ->
+                        require(holders is IssuanceHolders.Existing && holders.bindings.all { it.keyId == keyId }) {
+                            "The required key policy limits issuance to the selected identity"
                         }
-                        if (holders is IssuanceHolders.Existing) require(
-                            previousSelection.holderBindings == holders.bindings.map { CredentialHolderBinding(it.keyId, it.did) }
-                        ) { "Cannot change holder selections after acceptance; start a new issuance session" }
-                        previousSelection
-                    } else {
-                        val bindings = when (holders) {
-                            is IssuanceHolders.Existing -> holders.bindings
-                            is IssuanceHolders.NewKeys -> {
-                                val active = signingIdentityManager?.state()
-                                val identity = (active as? SigningIdentityState.Active)?.identity
-                                check(active == null || identity != null) { "The wallet requires an active signing identity" }
-                                create(holders.count,
-                                    keyUseAuthorizationPolicy = identity?.authorization,
-                                ).also { generated += it }
-                            }
-                        }
+                    }
+                    val bindings = when (holders) {
+                        is IssuanceHolders.Existing -> holders.bindings
+                        is IssuanceHolders.NewKeys -> create(holders.count).also { generated += it }
+                    }
+                    PreparedCredential(
                         WalletCredentialSelection(
                             selection.credentialConfigurationId, selection.credentialIdentifier,
                             bindings.map { CredentialHolderBinding(it.keyId, it.did) },
-                        )
-                    }
-                }.also {
-                    require(previous == null || it.size == previous.size) { "Cannot change holder selections after acceptance; start a new issuance session" }
+                        ),
+                        generatedForOffer = holders is IssuanceHolders.NewKeys,
+                    )
                 }
             }, { accepted = true })
         } catch (cause: Throwable) {
@@ -163,3 +179,10 @@ internal class IssuanceKeys(
             if (cause == null) failure?.let { throw it }
         }
 }
+
+internal fun PreparedCredential.toMobileSelection() = IssuanceCredentialSelection(
+    selection.credentialConfigurationId,
+    if (generatedForOffer) IssuanceHolders.NewKeys(selection.holderBindings.size)
+    else IssuanceHolders.Existing(selection.holderBindings.map { IssuanceHolderBinding(requireNotNull(it.keyId), it.did) }),
+    selection.credentialIdentifier,
+)

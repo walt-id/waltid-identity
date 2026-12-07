@@ -18,7 +18,6 @@ sealed interface WalletDemoSharingSubmission
 class WalletDemoProviderReview(
     val claims: WalletDemoPreparedClaimReview,
     val statuses: WalletDemoCredentialStatuses,
-    val payment: WalletDemoPaymentConsent?,
     val requiresAppReview: Boolean,
     val submit: suspend () -> Unit,
 ) : WalletDemoSharingSubmission
@@ -38,7 +37,9 @@ class WalletDemoSharingReviewController(
     )
 
     private val reviewingPayment = prepare != null || (project != null && review.request.transactionData.any { it.isPaymentTransaction })
-    private val mutableState = MutableStateFlow(loading(WalletDemoSharingSelection(credentials = review.defaultCredentialSelection())))
+    private val mutableState = MutableStateFlow(loading(review.defaultCredentialSelection().let { credentials ->
+        WalletDemoSharingSelection(credentials, review.credentialOptions.initialDisclosures(credentials))
+    }))
     val state = mutableState.asStateFlow()
     private var preparation: Job? = null
     private var generation = 0
@@ -55,14 +56,11 @@ class WalletDemoSharingReviewController(
         updateSelection(state.value.selection.toggleCredential(selection, option))
     }
 
-    fun toggleDisclosure(selection: WalletDemoPresentationDisclosureSelection) {
+    fun toggleDisclosures(changes: Set<WalletDemoPresentationDisclosureSelection>) {
         if (closed) return
-        val option = review.credentialOptions.firstOrNull {
-            it.queryId == selection.queryId && it.credentialId == selection.credentialId
-        } ?: return
-        if (option.selection !in state.value.selection.credentials) return
-        if (option.disclosures.none { it.path == selection.path && it.selectable }) return
-        updateSelection(state.value.selection.toggleDisclosure(selection))
+        val current = state.value.selection
+        val next = current.toggleDisclosures(changes, review.credentialOptions)
+        if (next != current) updateSelection(next)
     }
 
     /** Only the initial platform decision can skip the sheet. A failure or incomplete choice needs the UI. */
@@ -130,7 +128,7 @@ class WalletDemoSharingReviewController(
                     val groups = withContext(Dispatchers.Default) {
                         prepared.claims.toEffectiveSharingInformation(review.credentialOptions, selection.disclosures)
                     }
-                    State(selection, prepared.payment.toPaymentReview(), WalletDemoClaimReview.Ready(prepared.claims, groups), prepared)
+                    State(selection, prepared.claims.payment, WalletDemoClaimReview.Ready(prepared.claims, groups), prepared)
                 }
             } catch (cause: CancellationException) {
                 throw cause

@@ -45,15 +45,21 @@ import java.net.Inet6Address
 import java.net.ServerSocket
 import java.net.Socket
 
-/** Android Wi-Fi Aware preflight and holder-publisher factory. */
+/**
+ * Android Wi-Fi Aware preflight and holder-publisher factory.
+ *
+ * @constructor Supply a context for permission and Wi-Fi Aware service checks. Construction does not attach to the radio.
+ */
 public class AndroidWifiAwareProximityTransportFactory(
     context: Context,
 ) : WifiAwareProximityTransportFactory {
     private val applicationContext: Context = context.applicationContext
 
+    /** Checks permissions, hardware, cipher support and current resources without publishing. */
     override suspend fun capability(): WifiAwareProximityAvailability =
         AndroidWifiAwarePlatformAdapter(applicationContext).capability()
 
+    /** Creates the holder publisher for this transaction. Discovery starts during preparation. */
     override fun create(
         configuration: WifiAwareProximityTransportConfiguration,
     ): ReaderSelectedTransportProvider = DefaultWifiAwareProximityTransportProvider(

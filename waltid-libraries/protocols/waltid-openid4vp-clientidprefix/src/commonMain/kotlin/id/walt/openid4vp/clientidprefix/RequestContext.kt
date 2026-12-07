@@ -30,23 +30,34 @@ data class RequestContext(
     ) : this(clientId, clientMetadataString?.let { ClientMetadata.fromJson(it).getOrThrow() }, requestObjectJws, redirectUri, responseUri)
 }
 
+/**
+ * Wallet trust inputs for [OpenID4VP Client Identifier Prefixes](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-5.9).
+ * Configuring a certificate authority does not restrict all requests to that authority. DID resolution,
+ * registered clients and unsigned redirect-bound requests have separate rules. Check the authenticated
+ * identity and response destination against the app's policy before sharing or replying.
+ *
+ * @constructor Supply independently trusted keys, registrations or registry policy for the methods in use.
+ */
 data class ClientIdTrustConfiguration(
     /**
      * Wallet-controlled X.509 trust store for a `verifier_attestation` signed with `x5c`, and for
-     * `x509_hash` / `x509_san_dns` Request Objects while [x509TrustRegistry] is not set. Callers typically
-     * wrap PEM pins in [InMemoryTrustStore]. With neither this nor [x509TrustRegistry], the x509 prefixes
+     * `x509_hash` / `x509_san_dns` Request Objects while [x509TrustRegistry][ClientIdTrustConfiguration.x509TrustRegistry] is not set. Callers typically
+     * wrap PEM pins in [InMemoryTrustStore]. With neither this nor [x509TrustRegistry][ClientIdTrustConfiguration.x509TrustRegistry], the x509 prefixes
      * fail closed.
      */
     val x509TrustAnchors: X509CertificateTrustStore? = null,
+    /** Exact issuer identifiers allowed to attest verifiers. Empty rejects verifier attestations. */
     val trustedVerifierAttestationIssuers: Set<String> = emptySet(),
+    /** Trusted metadata by exact client ID. Supply signing keys for signed requests and allowed destinations for unsigned ones. */
     val preRegisteredClients: Map<String, ClientMetadata> = emptyMap(),
     /**
      * Decides `x509_hash` / `x509_san_dns` trust through a trust registry. When set, those prefixes ignore
-     * [x509TrustAnchors], so a registry denial never falls through to a pinned anchor. A
-     * `verifier_attestation` `x5c` chain is still checked only against [x509TrustAnchors].
+     * [x509TrustAnchors][ClientIdTrustConfiguration.x509TrustAnchors], so a registry denial never falls through to a pinned anchor. A
+     * `verifier_attestation` `x5c` chain is still checked only against [x509TrustAnchors][ClientIdTrustConfiguration.x509TrustAnchors].
      */
     val x509TrustRegistry: ClientIdX509TrustRegistry? = null,
 ) {
+    /** Constructs the original anchor-based configuration with no registry evaluator. */
     @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
     constructor(
         x509TrustAnchors: X509CertificateTrustStore? = null,
@@ -54,6 +65,7 @@ data class ClientIdTrustConfiguration(
         preRegisteredClients: Map<String, ClientMetadata> = emptyMap(),
     ) : this(x509TrustAnchors, trustedVerifierAttestationIssuers, preRegisteredClients, x509TrustRegistry = null)
 
+    /** Copies the original trust fields while retaining the current registry evaluator. */
     @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
     fun copy(
         x509TrustAnchors: X509CertificateTrustStore? = this.x509TrustAnchors,
@@ -62,6 +74,7 @@ data class ClientIdTrustConfiguration(
     ): ClientIdTrustConfiguration =
         ClientIdTrustConfiguration(x509TrustAnchors, trustedVerifierAttestationIssuers, preRegisteredClients, x509TrustRegistry)
 
+    /** Configured certificate anchors, or an empty store when none were supplied. */
     val x509TrustStore: X509CertificateTrustStore
         get() = x509TrustAnchors ?: InMemoryTrustStore()
 
@@ -79,33 +92,35 @@ data class ClientIdTrustConfiguration(
  * The wallet still checks the leaf certificate profile, the request signature and the binding of the
  * certificate to the client id itself. Only then it asks [evaluator] whether the whole `x5c` chain is
  * trusted for [TrustPurpose.WALLET_PRESENTATION_AUTH_REQUEST], under [TrustRequirement.RegistryFresh]:
- * `TRUSTED` for one of [expectedEntityTypes], from an accepted, `FRESH` source.
+ * `TRUSTED` for one of [expectedEntityTypes][ClientIdX509TrustRegistry.expectedEntityTypes], from an accepted, `FRESH` source.
  *
- * @property evaluator owns the path validation. The wallet orders `x5c` only by issuer and subject names
- *   and, where present, key identifiers; the one signature it verifies is the request's, against the leaf key.
- *   Before answering `TRUSTED`, an evaluator must cryptographically validate the path from the leaf (the first
- *   `x5c` certificate) to a certificate listed in an accepted source, and report that listing as the matched
- *   entity. The wallet then checks its entity type, the source's freshness and its acceptance. The walt.id
- *   Trust Registry's `resolve/certificate-chain` validates the path with PKIX.
- * @property expectedEntityTypes the registry roles a verifier's chain may match. They come from the
- *   wallet's configuration, never from the request. Copied at construction into a set that rejects changes,
- *   so neither the caller nor another wallet can change them afterwards.
- * @property requireAuthenticatedSource additionally require an `AUTHENTICATED` trust source.
+ * @constructor Configure the evaluator and the accepted roles from wallet policy.
  */
 class ClientIdX509TrustRegistry(
+    /**
+     * Validates the certificate path and reports the matched registry listing. The wallet orders
+     * the chain by issuer, subject and available key identifiers and verifies the request signature
+     * with the leaf key. Before reporting `TRUSTED`, validate the cryptographic path from that leaf
+     * to a certificate in an accepted source. The walt.id Trust Registry supports PKIX validation
+     * through `resolve/certificate-chain`.
+     */
     val evaluator: TrustDecisionEvaluator,
     expectedEntityTypes: Set<TrustedEntityType> = RELYING_PARTY_ENTITY_TYPES,
+    /** If true, accept listings only from authenticated sources. Freshness and acceptance still apply. */
     val requireAuthenticatedSource: Boolean = false,
 ) {
+    /** Immutable snapshot of the registry roles permitted for the verifier chain. */
     val expectedEntityTypes: Set<TrustedEntityType> = expectedEntityTypes.toReadOnlySet()
 
     init {
         require(this.expectedEntityTypes.isNotEmpty()) { "expectedEntityTypes must name at least one entity type" }
     }
 
+    /** Describes the allowed roles and source requirement without printing evaluator internals. */
     override fun toString(): String =
         "ClientIdX509TrustRegistry(expectedEntityTypes=$expectedEntityTypes, requireAuthenticatedSource=$requireAuthenticatedSource)"
 
+    /** Default roles for relying-party certificate decisions. */
     companion object {
         /** A relying party listed itself, or by the provider of its access certificate. Rejects changes. */
         val RELYING_PARTY_ENTITY_TYPES: Set<TrustedEntityType> = setOf(

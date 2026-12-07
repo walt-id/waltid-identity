@@ -22,6 +22,18 @@ class SharingInformationTest {
         assertTrue(review.credentialOptions.map { it.toSharingInformation() }.informationToShare(emptySet(), emptySet()).isEmpty())
     }
 
+    @Test fun annexCShowsBothValuesWhenDotsFallOnOppositeSidesOfTheNamespaceBoundary() {
+        val card = option(disclosures = listOf(
+            disclosure("""["org.example","person.name"]""", "Ada").copy(intentToRetain = true),
+            disclosure("""["org.example.person","name"]""", "Grace").copy(intentToRetain = false),
+        )).copy(format = "mso_mdoc")
+        val fields = listOf(card.toSharingInformation()).informationToShare(setOf(card.selection), emptySet()).single().fields
+        assertEquals(
+            mapOf("org.example / person.name" to "Ada", "org.example.person / name" to "Grace"),
+            fields.associate { requireNotNull(it.annexCElement) to requireNotNull(it.item.rawValue).trim('"') },
+        )
+    }
+
     @Test fun sameCredentialUnionIsShownOnceAndRequiredDisclosureCannotBeDeselectedThroughAnotherQuery() {
         val required = option(query = "name", disclosures = listOf(disclosure("given_name", "Ada")))
         val optional = option(query = "optional-name", disclosures = listOf(disclosure("birth_date", "1815-12-10"),

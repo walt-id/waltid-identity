@@ -5,6 +5,7 @@ import id.walt.wallet2.mobile.WalletConfiguration
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.open
 import id.walt.wallet2.mobile.digitalcredentials.WalletAppGroupAccess
+import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationTarget
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialsConfiguration
 import id.walt.wallet2.mobile.identity.WalletKeyAuthorization
 import id.walt.wallet2.mobile.issuance.IssuanceConfiguration
@@ -58,6 +59,7 @@ fun createIosDemoWallet(
                         platform = id.walt.crypto2.keys.PlatformKeyConfiguration.IosKeychain(accessGroup = crossProcessAccess.keychainAccessGroup),
                     ),
                     issuance = IssuanceConfiguration(
+                        developmentHttpOrigins = config.developmentHttpOrigins,
                         attestation = config.toWalletAttestationConfig(),
                         walletProvider = config.toWalletProviderConfig(),
                         keyAttestationProviderResolver = DemoKeyAttestationProviders(),
@@ -68,6 +70,7 @@ fun createIosDemoWallet(
                         paymentCredentialIssuers = config.paymentCredentialIssuers(),
                     ),
                     digitalCredentials = DigitalCredentialsConfiguration(
+                        registry = CredentialRegistrationTarget.Platform,
                         crossProcessAccess = crossProcessAccess,
                         onRegistrationChanged = onDigitalCredentialRegistryChanged,
                     ),

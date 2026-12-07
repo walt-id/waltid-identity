@@ -33,19 +33,15 @@ import id.walt.wallet2.status.WalletCredentialRead
 /**
  * Represents a wallet instance composed of its storage backends.
  *
- * Supports:
- * - Multiple key stores (e.g. software key store + HSM)
- * - Multiple credential stores (e.g. separate stores per credential type)
- * - One optional DID store
- * - staticKey / staticDid fallbacks for store-less / isolated-only wallets
+ * Use this shared engine when the host owns stores and protocol state. Android and iOS apps
+ * usually start with the [mobile wallet](https://docs.walt.id/community-stack/mobile-wallet/getting-started),
+ * which manages local storage, review and signing across operations.
  *
- * The OSS default (POST /wallet with empty body) auto-creates one in-memory
- * store of each type. The multi-store fields are only needed for advanced use.
- *
- * Both OSS (in-memory) and Enterprise (MongoDB resource tree) implement the
- * same interfaces; wallet logic in this library works against them only.
+ * @constructor Choose ordered stores and any static fallbacks. Keep key-store order stable once
+ * credentials have been bound. The host owns the stores.
  */
 data class Wallet(
+    /** Stable identifier of this wallet within the host. */
     val id: String,
 
     /**
@@ -63,7 +59,7 @@ data class Wallet(
 
     /**
      * Credential stores for this wallet. New credentials are written to the
-     * first store; reads aggregate across all stores.
+     * first store. ID lookup takes the first match. Listing merges all stores concurrently.
      * Maps to CredentialStoreServiceReference dependencies in the Enterprise.
      */
     val credentialStores: List<WalletCredentialStore> = emptyList(),
@@ -110,20 +106,30 @@ data class Wallet(
     private var statusService: WalletCredentialStatusService? = null
     private var statusServiceFactory: ((Wallet) -> WalletCredentialStatusService)? = null
 
-    /** Configures lazy status service construction before the wallet is used. */
+    /**
+     * Set a factory once, before concurrent use or the first status read. It must return a service for
+     * this wallet. Choose its HTTP client, authorizers and trust identity there. End status work with
+     * [awaitCredentialStatusServiceClose] before releasing storage or a caller-owned client.
+     */
     fun configureCredentialStatusService(create: (Wallet) -> WalletCredentialStatusService): Wallet = apply {
         check(statusService == null && statusServiceFactory == null) { "Status service is already configured" }
         statusServiceFactory = create
     }
 
-    /** Configures status ownership without changing the published wallet constructor. */
+    /**
+     * Attach an already configured [service] before use. It must belong to this exact wallet and cannot
+     * replace an active service. The wallet uses it for reads, reviews and shutdown.
+     */
     fun attachCredentialStatusService(service: WalletCredentialStatusService): Wallet = apply {
         require(service.wallet === this) { "Status service belongs to a different wallet instance" }
         check(statusService == null || statusService === service) { "Status service is already configured" }
         statusService = service
     }
 
-    /** Local metadata is initialized lazily; obtaining the service never checks an issuer endpoint. */
+    /**
+     * Get this wallet’s shared service, creating it on first access. The default uses built-in checks and
+     * treats restored evidence as historical. Obtaining the service does not contact an issuer.
+     */
     suspend fun credentialStatuses(): WalletCredentialStatusService = credentialStatusMutex.withLock {
         statusService ?: (statusServiceFactory?.invoke(this) ?: WalletCredentialStatusService(this)).also { statusService = it }
     }
@@ -131,17 +137,17 @@ data class Wallet(
     /** Cancels status work and observation without initializing an unused status service. */
     fun closeCredentialStatusService() { statusService?.close() }
 
-    /** Waits for status reads and checks before their backing storage is closed. */
+    /** Cancel and join owned status work. Also finish caller-owned reads before closing their storage. */
     suspend fun awaitCredentialStatusServiceClose() { statusService?.closeAndJoin() }
 
-    /** Notifies an existing observer after direct writes to a custom store; no network or lazy initialization. */
+    /** Signal existing observers after an external store write. They reread asynchronously without issuer requests. */
     fun notifyCredentialStatusInventoryChanged() { statusService?.notifyCredentialInventoryChanged() }
 
-    /** Read parsed credentials together with local status observations. */
+    /** Read full credentials in store order with locally evaluated observations. Storage failures propagate. */
     suspend fun readCredentialsWithStatus(): List<WalletCredentialRead> =
         credentialStatuses().readCredentials()
 
-    /** Read one wallet-owned credential with the same status semantics as collection reads. */
+    /** Read the first matching local record with its status. Returns null on a miss and propagates read failures. */
     suspend fun readCredentialWithStatus(id: String): WalletCredentialRead? =
         credentialStatuses().readCredential(id)
 
@@ -206,6 +212,7 @@ data class Wallet(
     }
 
     internal fun hasKeyAttestationProvider(): Boolean = keyAttestationSource != null
+    internal fun hasKeyAttestationResolver(): Boolean = keyAttestationSource is KeyAttestationSource.Routed
 
     private var issuanceTrustResolver: (suspend () -> WalletIssuanceTrust?)? = null
 
@@ -273,6 +280,7 @@ data class Wallet(
                 require(usages.all(key.usages::contains)) { "Wallet crypto2 static key does not permit requested usages" }
             }
 
+    /** An explicit ID must resolve or this call throws. Without an ID, returns the default key for the requested usages, possibly null. */
     suspend fun resolveCrypto2Key(
         keyId: String? = null,
         usages: Set<KeyUsage> = emptySet(),
@@ -292,6 +300,7 @@ data class Wallet(
             ?: keyStores.firstNotNullOfOrNull { it.getDefaultKey() }
             ?: staticKey
 
+    /** Tries the configured default ID, each store default in order, then the attached static key. Returns null if absent. Usage and provider errors propagate. */
     suspend fun defaultCrypto2Key(usages: Set<KeyUsage> = emptySet()): Crypto2Key? =
         defaultKeyId?.let { findCrypto2Key(it, usages) }
             ?: keyStores.firstNotNullOfOrNull { it.getDefaultCrypto2Key(usages) }
@@ -341,11 +350,15 @@ data class Wallet(
         return if (staticKeyInfo != null) storeKeys + staticKeyInfo else storeKeys
     }
 
-    /** Streams all credentials across all credential stores, in store order. */
+    /**
+     * Merges the configured stores concurrently. Each store keeps its own emission order, but
+     * entries from a later store can arrive first. Duplicate IDs remain in the stream. Use
+     * [findCredential] when store precedence matters. No configured stores yields an empty flow.
+     */
     suspend fun streamAllCredentials(): Flow<StoredCredential> =
         credentialStores.map { it.listCredentials() }.merge()
 
-    /** Finds a credential by wallet-assigned ID across all credential stores. */
+    /** Returns the first match in configured store order, or null if no store has the ID. */
     suspend fun findCredential(id: String): StoredCredential? =
         credentialStores.firstNotNullOfOrNull { it.getCredential(id) }
 

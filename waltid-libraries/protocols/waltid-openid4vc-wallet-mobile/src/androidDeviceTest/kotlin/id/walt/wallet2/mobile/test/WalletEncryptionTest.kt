@@ -23,13 +23,18 @@ import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKeyProvider
 import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import id.walt.wallet2.persistence.stores.DriverFactory
+import id.walt.wallet2.persistence.stores.checkPreviewIsRefused
 import java.io.File
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.runBlocking
@@ -39,6 +44,101 @@ class WalletEncryptionTest {
 
     private val context: Context
         get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun previewSchemaIsLeftUntouched() {
+        val factory = DriverFactory(context)
+        val name = "preview_schema_${java.util.UUID.randomUUID()}"
+        val key = DatabaseEncryptionKey(name, ByteArray(32) { it.toByte() })
+        try {
+            var original: ByteArray? = null
+            val file = File(context.noBackupFilesDir, "$name.db")
+            checkPreviewIsRefused {
+                if (file.exists()) original = file.readBytes()
+                factory.createEncryptedDriver(name, key)
+            }
+            assertContentEquals(requireNotNull(original), file.readBytes())
+        } finally {
+            factory.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun emptyProviderCannotCreateAPlaintextWallet() = runBlocking {
+        val id = "empty-provider-test"
+        val name = "wallet_$id"
+        val provider = object : DatabaseEncryptionKeyProvider {
+            override suspend fun getOrCreateKey(walletId: String, databaseName: String) =
+                DatabaseEncryptionKey("empty", byteArrayOf())
+            override suspend fun deleteKey(walletId: String, databaseName: String) = Unit
+        }
+        val config = WalletConfiguration(
+            walletId = id,
+            persistence = WalletPersistence(databaseKeySource = DatabaseKeySource.Provided(provider)),
+        )
+        deleteDatabaseFiles("$name.db")
+        try {
+            assertFailsWith<IllegalArgumentException> { Wallet.open(context, config).close() }
+            assertFalse(databaseFiles("$name.db").any(File::exists))
+        } finally {
+            deleteDatabaseFiles("$name.db")
+        }
+    }
+
+    @Test
+    fun concurrentManagedOpensKeepTheKeyThatEncryptedTheDatabase() = runBlocking {
+        val id = "concurrent-key-test"
+        val name = "wallet_$id"
+        val config = WalletConfiguration(
+            walletId = id,
+            keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),
+        )
+        val provider = AndroidDatabaseEncryptionKeyProvider(context)
+        deleteDatabaseFiles("$name.db")
+        provider.deleteKey(id, name)
+        try {
+            val start = CyclicBarrier(2)
+            val peer = async(Dispatchers.IO) {
+                start.await(15, TimeUnit.SECONDS)
+                Wallet.open(context, config).close()
+            }
+            start.await(15, TimeUnit.SECONDS)
+            val first = Wallet.open(context, config)
+            val identity = try {
+                first.signingIdentity.initialize().activeIdentity()
+            } finally {
+                first.close()
+            }
+            peer.await()
+            val reopened = Wallet.open(context, config)
+            assertEquals(identity, reopened.signingIdentity.initialize().activeIdentity())
+            reopened.deleteLocalData()
+        } finally {
+            deleteDatabaseFiles("$name.db")
+            provider.deleteKey(id, name)
+        }
+    }
+
+    @Test
+    fun missingManagedKeyNeverReplacesTheLostKeyOfAnExistingDatabase() = runBlocking {
+        val id = "missing-managed-key-test"
+        val name = "wallet_$id"
+        val provider = AndroidDatabaseEncryptionKeyProvider(context)
+        val config = WalletConfiguration(walletId = id)
+        deleteDatabaseFiles("$name.db")
+        try {
+            Wallet.open(context, config).close()
+            val database = databaseFiles("$name.db").single { it.isFile && it.name == "$name.db" }
+            val bytes = database.readBytes()
+            provider.deleteKey(id, name)
+            assertFailsWith<WalletPersistenceException.DatabaseKeyMissing> { Wallet.open(context, config).close() }
+            assertNull(provider.readExistingKey(id, name))
+            assertContentEquals(bytes, database.readBytes())
+        } finally {
+            deleteDatabaseFiles("$name.db")
+            provider.deleteKey(id, name)
+        }
+    }
 
     @Test
     fun managedAndroidDatabaseKeyIsReusedAndDeleted() = runBlocking {
@@ -64,11 +164,19 @@ class WalletEncryptionTest {
     fun managedAndroidDatabaseKeyCreationFailsWhenKeyCannotBePersisted() = runBlocking {
         val walletId = "android-encryption-key-persist-failure-test"
 
-        assertFailsWith<WalletPersistenceException.EncryptionConfigurationFailed> {
-            AndroidDatabaseEncryptionKeyProvider(FailingPreferencesContext(context))
-                .getOrCreateKey(walletId, "wallet_$walletId")
+        val name = "wallet_$walletId"
+        val provider = AndroidDatabaseEncryptionKeyProvider(context)
+        provider.deleteKey(walletId, name)
+        try {
+            assertFailsWith<WalletPersistenceException.EncryptionConfigurationFailed> {
+                AndroidDatabaseEncryptionKeyProvider(FailingPreferencesContext(context)).getOrCreateKey(walletId, name)
+            }
+            assertNull(provider.readExistingKey(walletId, name))
+            val key = provider.getOrCreateKey(walletId, name)
+            assertEquals(key, AndroidDatabaseEncryptionKeyProvider(context).readExistingKey(walletId, name))
+        } finally {
+            provider.deleteKey(walletId, name)
         }
-        Unit
     }
 
     @Test
@@ -112,7 +220,7 @@ class WalletEncryptionTest {
     fun encryptedAndroidDatabasePreservesNullableCredentialFields() {
         val databaseName = "wallet_android_encryption_null_fields_test"
         val factory = DriverFactory(context)
-        factory.deleteDatabase(databaseName)
+        factory.deleteDatabase(databaseName, isDeviceLocal = false)
         val driver = factory.createEncryptedDriver(
             databaseName = databaseName,
             encryptionKey = DatabaseEncryptionKey(
@@ -140,7 +248,7 @@ class WalletEncryptionTest {
             assertNull(credential.holder_key_binding)
         } finally {
             driver.close()
-            factory.deleteDatabase(databaseName)
+            factory.deleteDatabase(databaseName, isDeviceLocal = false)
         }
     }
 
@@ -180,7 +288,35 @@ class WalletEncryptionTest {
             )
         }
 
-        context.deleteDatabase("$databaseName.db")
+        val reopened = DriverFactory(context).createEncryptedDriver(
+            databaseName, rightKey, isDeviceLocal = false, walletId = databaseName,
+        )
+        try {
+            assertEquals("did:example:right-key", WalletPersistenceDatabase(reopened)
+                .walletPersistenceQueries.selectAllDids().executeAsOne().did)
+        } finally {
+            reopened.close()
+            context.deleteDatabase("$databaseName.db")
+        }
+    }
+
+    @Test
+    fun incompleteSidecarDeletionMustBeReportedAndRetryable() {
+        val name = "wallet_blocked_sidecar"
+        val sidecar = File(context.noBackupFilesDir, "$name.db-journal")
+        val blocker = File(sidecar, "in-use")
+        sidecar.mkdirs()
+        blocker.writeText("synthetic")
+        try {
+            assertTrue(runCatching { DriverFactory(context).deleteDatabase(name) }.isFailure)
+            assertTrue(blocker.isFile)
+            blocker.delete()
+            sidecar.delete()
+            DriverFactory(context).deleteDatabase(name)
+        } finally {
+            blocker.delete()
+            sidecar.delete()
+        }
     }
 
     @Test
@@ -199,7 +335,8 @@ class WalletEncryptionTest {
                 keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),
             )
         )
-        assertTrue(databaseFiles(databaseFileName).any { it.exists() }, "Encrypted wallet DB should exist before deletion")
+        assertTrue(File(context.noBackupFilesDir, databaseFileName).isFile, "Managed wallet must exclude the database from device backup")
+        assertFalse(context.getDatabasePath(databaseFileName).exists())
 
         wallet.deleteLocalData()
 
@@ -256,7 +393,7 @@ class WalletEncryptionTest {
         val config = WalletConfiguration(
             walletId = walletId,
             persistence = WalletPersistence(
-                credentialStore = credentialStore,
+                credentialStore = { credentialStore },
             ),
             keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),
         )
@@ -276,8 +413,8 @@ class WalletEncryptionTest {
         assertEquals(bootstrap.did, reopenedBootstrap.did, "Default DID store should survive wallet recreation")
         assertEquals(bootstrap.keyId, reopenedBootstrap.keyId, "Platform signing-key reference should survive wallet recreation")
         assertEquals(emptyList(), reopenedCredentials)
-        // Both initializations refresh credential registration, in addition to the two explicit reads.
-        assertEquals(4, credentialStore.listCredentialsCalls)
+        // Registration is off. Only the two explicit reads should enumerate this custom store.
+        assertEquals(2, credentialStore.listCredentialsCalls)
 
         reopenedWallet.deleteLocalData()
         deleteDatabaseFiles(databaseFileName)
@@ -343,37 +480,26 @@ class WalletEncryptionTest {
     private class FailingPreferencesContext(base: Context) : ContextWrapper(base) {
         override fun getApplicationContext(): Context = this
 
-        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences =
-            FailingSharedPreferences
-    }
+        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences {
+            val prefs = super.getSharedPreferences(name, mode)
+            return object : SharedPreferences by prefs {
+                override fun edit(): SharedPreferences.Editor {
+                    val editor = prefs.edit()
+                    return object : SharedPreferences.Editor by editor {
+                        override fun putString(key: String?, value: String?): SharedPreferences.Editor {
+                            editor.putString(key, value)
+                            return this
+                        }
 
-    private object FailingSharedPreferences : SharedPreferences {
-        override fun getString(key: String?, defValue: String?): String? = null
-
-        override fun edit(): SharedPreferences.Editor = FailingEditor
-
-        override fun getAll(): MutableMap<String, *> = mutableMapOf<String, Any>()
-        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = defValues
-        override fun getInt(key: String?, defValue: Int): Int = defValue
-        override fun getLong(key: String?, defValue: Long): Long = defValue
-        override fun getFloat(key: String?, defValue: Float): Float = defValue
-        override fun getBoolean(key: String?, defValue: Boolean): Boolean = defValue
-        override fun contains(key: String?): Boolean = false
-        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
-        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
-    }
-
-    private object FailingEditor : SharedPreferences.Editor {
-        override fun putString(key: String?, value: String?): SharedPreferences.Editor = this
-        override fun putStringSet(key: String?, values: MutableSet<String>?): SharedPreferences.Editor = this
-        override fun putInt(key: String?, value: Int): SharedPreferences.Editor = this
-        override fun putLong(key: String?, value: Long): SharedPreferences.Editor = this
-        override fun putFloat(key: String?, value: Float): SharedPreferences.Editor = this
-        override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor = this
-        override fun remove(key: String?): SharedPreferences.Editor = this
-        override fun clear(): SharedPreferences.Editor = this
-        override fun commit(): Boolean = false
-        override fun apply() = Unit
+                        override fun commit(): Boolean {
+                            // SharedPreferences publishes to memory even when the caller sees a failed commit.
+                            editor.commit()
+                            return false
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

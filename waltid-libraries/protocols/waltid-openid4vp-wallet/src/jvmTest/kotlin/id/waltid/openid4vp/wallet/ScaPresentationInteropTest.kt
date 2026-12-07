@@ -276,8 +276,12 @@ class ScaPresentationInteropTest {
     @Test
     fun `SCA transaction for another query never authorizes this credential`() = runTest {
         val fixture = fixture(transactionQueryId = "different_query")
-        val payload = verify(fixture, present(fixture, ScaPresentationAuthorizer { error("Wrong credential binding") }))
-        for (name in listOf("amr", "jti", "response_mode", "transaction_data_hashes")) assertFalse(name in payload)
+        // No selected match answers different_query, so even the unrelated credential must remain unsigned.
+        val failure = assertFailsWith<IllegalArgumentException> {
+            present(fixture, ScaPresentationAuthorizer { error("Wrong credential binding") })
+        }
+        assertTrue(failure.message.orEmpty().contains("exactly one selected credential"))
+        assertEquals(0, fixture.signatures)
     }
 
     @Test

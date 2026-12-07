@@ -118,11 +118,18 @@ public enum WalletLocalRecoveryMaterialRetention: Sendable {
 }
 
 /// Inheritance is explicit so `.none` can never be confused with Swift Optional.none.
-public enum SigningIdentityAuthorization: Sendable {
+public enum WalletKeyAuthorizationChoice: Sendable {
     /// Inherits the wallet default signing authorization.
     case walletDefault
-    /// Uses the supplied signing authorization for newly created identities.
+    /// Uses the supplied policy for this request. Existing keys retain their original protection.
     case explicit(WalletKeyUseAuthorizationPolicy)
+
+    func resolved(default policy: WalletKeyUseAuthorizationPolicy) -> WalletKeyUseAuthorizationPolicy {
+        switch self {
+        case .walletDefault: policy
+        case .explicit(let selected): selected
+        }
+    }
 }
 
 /// Minimum evidence required before backup-dependent activation or disposal of local recovery material.
@@ -137,12 +144,14 @@ public enum WalletRecoveryConfirmation: Sendable {
 public struct SigningIdentityConfiguration: Sendable {
     /// Retention of the additional local recovery record.
     public var localRecoveryMaterial: WalletLocalRecoveryMaterialRetention
-    /// Minimum backup-delivery evidence required for activation and local-record disposal.
+    /// Minimum evidence for successful backup and activation during recoverable setup.
+    /// A verified restore can activate immediately. When provider confirmation is required,
+    /// the wallet keeps the extra encrypted copy until a later backup supplies that evidence.
     public var recoveryConfirmation: WalletRecoveryConfirmation
     /// Constraints applied to identity creation and recovery.
     public var policy: SigningIdentityKeyPolicy
     /// The wallet default is inherited unless an explicit policy is selected.
-    public var authorization: SigningIdentityAuthorization
+    public var authorization: WalletKeyAuthorizationChoice
     /// Additional policies offered for explicit selection; initialization never selects a weaker alternative.
     public var alternativeAuthorizations: [WalletKeyUseAuthorizationPolicy]
     /// Nil retains the platform provider defaults.
@@ -164,7 +173,7 @@ public struct SigningIdentityConfiguration: Sendable {
     public init(policy: SigningIdentityKeyPolicy = .generalPurpose,
                 recoveryConfirmation: WalletRecoveryConfirmation = .localAcceptance,
                 localRecoveryMaterial: WalletLocalRecoveryMaterialRetention = .retain,
-                authorization: SigningIdentityAuthorization = .walletDefault,
+                authorization: WalletKeyAuthorizationChoice = .walletDefault,
                 alternativeAuthorizations: [WalletKeyUseAuthorizationPolicy] = [],
                 keychain: KeychainConfiguration? = nil,
                 recoveryProviders: [any IdentityRecoveryProvider] = [],

@@ -6,7 +6,7 @@ fun createIosDemoReaderTrustSettingsStore(appGroupIdentifier: String): DemoReade
     require(appGroupIdentifier.isNotEmpty()) { "Reader trust settings require an App Group" }
     val defaults = NSUserDefaults(suiteName = appGroupIdentifier)
     return PersistentDemoReaderTrustSettingsStore(
-        read = { defaults.stringForKey(READER_TRUST_SETTINGS_KEY) },
+        read = { defaults.objectForKey(READER_TRUST_SETTINGS_KEY) as String? },
         write = { encoded -> defaults.setObject(encoded, forKey = READER_TRUST_SETTINGS_KEY) },
     )
 }

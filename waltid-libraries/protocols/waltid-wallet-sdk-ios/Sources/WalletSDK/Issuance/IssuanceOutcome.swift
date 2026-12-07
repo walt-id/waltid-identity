@@ -1,11 +1,52 @@
 import Foundation
 
+/// Last recorded grant or delivery result. Use it to reconcile interrupted work after reopening the wallet.
+public struct IssuanceReceipt: Equatable, Sendable, CustomStringConvertible {
+    /// Last step reached by this operation.
+    public enum Stage: Sendable {
+        /// Redeeming a grant. A missing reply can still consume a single-use code.
+        case token
+        /// Preparing a proof or requesting a credential.
+        case credential
+        /// Collecting an earlier delivery from the issuer.
+        case collection
+        /// Saving credentials into this wallet.
+        case storage
+    }
+
+    /// What the wallet can establish about the last step.
+    public enum Status: Sendable {
+        /// Work may still be running or its effect is unknown. Check with the issuer before another exchange.
+        case unconfirmed
+        /// The step failed. Check current session or delivery state for retry options.
+        case failed
+        /// A decision or delivery remained outstanding. Check the current list before resuming.
+        case pending
+        /// The wallet confirmed storage. The holder may since have removed the cards.
+        case stored
+    }
+
+    /// ID of a separately resumed delivery. Nil for the grant and its immediate deliveries.
+    public let deliveryID: DeferredIssuanceID?
+    /// Last step recorded by the wallet.
+    public let stage: Stage
+    /// Last observed outcome of this operation.
+    public let status: Status
+    /// IDs confirmed stored, including earlier successes in a partial batch.
+    public let storedCredentialIDs: [String]
+    /// Local deliveries outstanding at that step. They may since have completed.
+    public let pendingDeliveryIDs: [DeferredIssuanceID]
+
+    /// Diagnostic description that omits all identifiers.
+    public var description: String { "IssuanceReceipt(stage: \(stage), status: \(status))" }
+}
+
 /// Stable category for a sanitized issuance failure.
 public enum IssuanceErrorCode: Equatable, Sendable {
     /// The session identifier is unknown, expired, or already consumed.
     case invalidSession
 
-    /// The authorization callback failed session or redirect validation.
+    /// Discard this unrelated reply. The original browser authorization remains available until expiry.
     case invalidCallback
 
     /// Required application input is missing or invalid.
@@ -28,10 +69,10 @@ public enum IssuanceErrorCode: Equatable, Sendable {
     /// The issued credential did not match a configured receipt authority.
     case issuerTrust
 
-    /// A transport failure prevented issuer communication.
+    /// A transport failed. Check retained work and recent results before starting another exchange.
     case network
 
-    /// A remote request is running or its response was lost; automatic retry is unsafe.
+    /// The issuer may have processed the request. Reconcile before another exchange.
     case remoteOutcomeUncertain
 
     /// A local save is running or stopped without releasing ownership; automatic takeover is unsafe.
@@ -49,7 +90,8 @@ public enum IssuanceErrorCode: Equatable, Sendable {
 
 /// The next action the wallet can still accept for this issuance.
 public enum IssuanceRetry: Equatable, Sendable {
-    /// Correct the input and accept the reviewed offer again.
+    /// Reopen the offer and reuse any accepted choices. A retry can still fail. For example,
+    /// `invalid_grant` can mean the grant expired even when the transaction code is correct.
     case offer
     /// Ask the holder before retrying the remaining proofs on the same session.
     case signing
@@ -100,19 +142,43 @@ public struct IssuanceFailure: Equatable, Sendable {
     }
 }
 
+/// One card confirmed saved during issuance.
+public struct IssuedCredential: Equatable, Sendable, CustomStringConvertible {
+    /// Wallet inventory ID. Match cards by this value even when a batch arrives out of order.
+    public let id: String
+
+    /// Requested configuration and granted dataset, when known. Protect this association if you need it
+    /// after handling the result. The wallet's 24-hour history retains only local IDs and progress.
+    public let target: IssuanceCredentialTarget?
+
+    /// Describes a saved card and its known request, for example in a test wallet.
+    ///
+    /// - Parameters:
+    ///   - id: Wallet-local identifier of the stored credential.
+    ///   - target: The original selection, or nil if the association is unavailable.
+    public init(id: String, target: IssuanceCredentialTarget? = nil) {
+        self.id = id
+        self.target = target
+    }
+
+    /// Omits wallet and dataset identifiers.
+    public var description: String { "IssuedCredential(<redacted>)" }
+}
+
 /// Immediate, deferred, cancelled, or failed result of one issuance transition.
+/// See [receiving credentials](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials).
 ///
 /// Inspect every target, including progress returned with a failure.
 ///
 /// ```swift
 /// switch result {
-/// case let .stored(_, ids):
-///     showStoredCredentials(ids)
-/// case let .deferred(_, storedIDs, pending):
-///     showStoredCredentials(storedIDs)
+/// case let .stored(_, stored):
+///     showStoredCredentials(stored)
+/// case let .deferred(_, stored, pending):
+///     showStoredCredentials(stored)
 ///     showDeferredCredentials(pending)
-/// case let .failed(_, failure, storedIDs, pending):
-///     showStoredCredentials(storedIDs)
+/// case let .failed(_, failure, stored, pending):
+///     showStoredCredentials(stored)
 ///     showDeferredCredentials(pending)
 ///     showIssuanceError(failure)
 /// case .cancelled:
@@ -121,14 +187,15 @@ public struct IssuanceFailure: Equatable, Sendable {
 /// ```
 public enum IssuanceOutcome: Equatable, Sendable {
     /// All returned credentials were stored successfully.
-    case stored(sessionID: String, credentialIDs: [String])
+    case stored(sessionID: IssuanceSessionID, stored: [IssuedCredential])
 
     /// At least one credential is awaiting issuer processing.
-    case deferred(sessionID: String, storedCredentialIDs: [String], credentials: [DeferredCredential])
+    case deferred(sessionID: IssuanceSessionID, stored: [IssuedCredential], credentials: [DeferredCredential])
 
     /// The user or authorization server cancelled the issuance session.
-    case cancelled(sessionID: String)
+    case cancelled(sessionID: IssuanceSessionID)
 
     /// The transition failed with a sanitized error and any credentials stored before the failure.
-    case failed(sessionID: String, error: IssuanceFailure, storedCredentialIDs: [String], deferredCredentials: [DeferredCredential])
+    /// The offer ID is absent when a failed delivery lookup could not establish its owner.
+    case failed(sessionID: IssuanceSessionID?, error: IssuanceFailure, stored: [IssuedCredential], deferredCredentials: [DeferredCredential])
 }

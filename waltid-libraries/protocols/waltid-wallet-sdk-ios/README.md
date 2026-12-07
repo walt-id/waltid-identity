@@ -18,7 +18,7 @@
   </p>
 </div>
 
-Use `import WalletSDK` in a native iOS app to receive and present credentials. The package wraps the Kotlin core in a Swift actor and exposes Swift models and async operations.
+Start with the [mobile wallet guides](https://docs.walt.id/community-stack/mobile-wallet/getting-started) and the [Swift API reference](https://ios-sdk.docs.walt.id/documentation/walletsdk/). Import `WalletSDK` for the wallet actor, Swift types and error handling. `WalletCore` is the implementation dependency for this checkout.
 
 ## Add the SDK
 
@@ -57,16 +57,7 @@ func storedCards() async throws -> [CredentialSummary] {
 ```
 <!-- doc-snippet:end swift-open-wallet -->
 
-For details, call `try await wallet.credential(id: id)` while the wallet is open. A removed card returns `nil`. [Choose a read for lists, details or full exports](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk#list-credentials-and-open-a-detail).
-
-For a signing session, keep the actor open. Default biometric signing requires a physical device with Secure Enclave and enrolled biometrics. Set `NSFaceIDUsageDescription` in the host app for Face ID. [Configure a wallet and initialize its signing identity](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk).
-
-1. [Receive a credential](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials). Call `startIssuance`, show the offer and accept the selected grant. Inspect `IssuanceOutcome` for stored IDs and deferred work. Keep the session ID. If `retry` permits signing, use `pendingIssuanceSigning` to show the remaining requests and ask for fresh approval.
-2. [Present a credential](https://docs.walt.id/community-stack/mobile-wallet/present-credentials). Call `previewPresentation`, review the holder’s selection and pass the confirmed review to `submitPresentation`. Deliver any prepared response.
-
-The [compiled Swift journey](Tests/WalletSDKTests/WalletJourney.swift) connects both flows, including browser callbacks, consent and cleanup. Browse the [hosted Swift API reference](https://ios-sdk.docs.walt.id/documentation/walletsdk/) or [generate DocC for this checkout](../../../docs/mobile-wallet-development.md#api-documentation-checks).
-
-For the contracts in this checkout, see the [Wallet actor](Sources/WalletSDK/Wallet.swift), [issuance grants](Sources/WalletSDK/Issuance/IssuanceSession.swift) and [presentation results](Sources/WalletSDK/Presentation/PresentationResult.swift).
+For signing, [configure the wallet and its identity](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk). Follow the [issuance](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials) and [presentation](https://docs.walt.id/community-stack/mobile-wallet/present-credentials) guides alongside the [compiled Swift example](Tests/WalletSDKTests/WalletJourney.swift). It covers browser callbacks, consent and cleanup.
 
 ## Contributing
 

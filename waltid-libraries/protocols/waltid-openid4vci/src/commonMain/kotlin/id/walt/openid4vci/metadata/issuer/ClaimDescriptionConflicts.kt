@@ -21,7 +21,7 @@ data class ClaimDescriptionConflict(val paths: List<List<JsonElement>>, val reas
  * means for it.
  */
 fun CredentialConfiguration.claimDescriptionConflicts(): List<ClaimDescriptionConflict> =
-    credentialMetadata?.claims.orEmpty().conflicts(mdoc = format == CredentialFormat.MSO_MDOC)
+    credentialMetadata?.claims.orEmpty().claimDescriptionConflicts(format)
 
 /**
  * The claim descriptions a wallet may process: all of them, or none when any conflict, since Appendix B.3 says
@@ -37,11 +37,15 @@ fun CredentialConfiguration.claimDescriptionsToProcess(
 }
 
 /**
- * Paths are merged into a tree, so two paths share nodes up to their first differing segment and part there into
- * sibling children. Siblings must describe one kind of value: an object (string keys) or an array (indexes or the
- * wildcard, but not both). An mdoc map may also take integer keys, so only the wildcard excludes everything else.
+ * Checks detached claim descriptions, such as those stored with a credential. Ignore the entire
+ * set of labels if the result is nonempty. [format] determines whether integer map keys are allowed.
+ *
+ * [OpenID4VCI claim descriptions](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#appendix-B.3)
+ * require compatible paths. Siblings must describe one object or array. A wildcard excludes individual
+ * indexes at that level. An mdoc map may also take integer keys.
  */
-private fun List<ClaimDescription>.conflicts(mdoc: Boolean): List<ClaimDescriptionConflict> {
+fun List<ClaimDescription>.claimDescriptionConflicts(format: CredentialFormat): List<ClaimDescriptionConflict> {
+    val mdoc = format == CredentialFormat.MSO_MDOC
     val conflicts = mutableListOf<ClaimDescriptionConflict>()
     val root = ClaimPathNode()
     for (description in this) {
@@ -56,7 +60,14 @@ private fun List<ClaimDescription>.conflicts(mdoc: Boolean): List<ClaimDescripti
         if (described == null) node.describedBy = path
         else conflicts += ClaimDescriptionConflict(listOf(described, path), "the same claim is described more than once")
     }
-    root.collectSiblingConflicts(mdoc, conflicts)
+    // A flat JSON path can be much deeper than the call stack. Keep document order.
+    val pending = ArrayDeque<ClaimPathNode>()
+    pending.addLast(root)
+    while (pending.isNotEmpty()) {
+        val node = pending.removeLast()
+        node.collectSiblingConflicts(mdoc, conflicts)
+        pending.addAll(node.children.values.reversed())
+    }
     return conflicts
 }
 
@@ -83,7 +94,6 @@ private class ClaimPathNode {
             }
             into += ClaimDescriptionConflict(byKind.values.map { firstPathThrough.getValue(it.first()) }, reason)
         }
-        children.values.forEach { it.collectSiblingConflicts(mdoc, into) }
     }
 }
 

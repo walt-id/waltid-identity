@@ -20,67 +20,78 @@ struct ReaderTrustSettingsView: View {
 
     var body: some View {
         List {
-            Section {
-                policyChoice(
-                    .allowAnonymousOrUntrusted,
-                    title: "Allow anonymous or untrusted readers",
-                    detail: "Anonymous or untrusted readers may request credentials. Their authentication status is shown during review."
-                )
-                .accessibilityIdentifier(WalletAccessibilityID.readerTrustAllowUntrusted)
-                policyChoice(
-                    .requireTrusted,
-                    title: "Require trusted readers",
-                    detail: "Only trusted readers can proceed to review. Evidence-only RICAL providers do not establish trust."
-                )
-                .accessibilityIdentifier(WalletAccessibilityID.readerTrustRequireTrusted)
-                if controller.settings.readerPolicy == .requireTrusted,
-                   controller.settings.trustAnchors.isEmpty,
-                   !controller.settings.ricalProviders.contains(where: \.establishesReaderTrust) {
-                    Text("No reader CAs or trust-establishing RICAL providers are configured. All readers will be rejected.")
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+            if controller.loading {
+                WalletProgressRow("Loading reader settings…")
+            } else if controller.needsRecovery {
+                Section {
+                    Text("Nearby sharing is blocked. Reload the saved reader settings or reset them to allow anonymous readers.")
+                    Button("Try again", action: controller.reload)
+                        .disabled(controller.importInProgress)
                 }
-            } header: {
-                Text("Reader policy")
-                    .accessibilityIdentifier(WalletAccessibilityID.readerTrustPolicy)
-            }
+            } else {
+                Section {
+                    policyChoice(
+                        .allowAnonymousOrUntrusted,
+                        title: "Allow anonymous or untrusted readers",
+                        detail: "Anonymous or untrusted readers may request credentials. Their authentication status is shown during review."
+                    )
+                    .accessibilityIdentifier(WalletAccessibilityID.readerTrustAllowUntrusted)
+                    policyChoice(
+                        .requireTrusted,
+                        title: "Require trusted readers",
+                        detail: "Only trusted readers can proceed to review. Evidence-only RICAL providers do not establish trust."
+                    )
+                    .accessibilityIdentifier(WalletAccessibilityID.readerTrustRequireTrusted)
+                    if controller.settings.readerPolicy == .requireTrusted,
+                       controller.settings.trustAnchors.isEmpty,
+                       !controller.settings.ricalProviders.contains(where: \.establishesReaderTrust) {
+                        Text("No reader CAs or trust-establishing RICAL providers are configured. All readers will be rejected.")
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("Reader policy")
+                        .accessibilityIdentifier(WalletAccessibilityID.readerTrustPolicy)
+                }
 
-            Section("Reader CAs") {
-                if controller.settings.trustAnchors.isEmpty { Text("No reader CAs configured").foregroundStyle(.secondary) }
-                ForEach(controller.settings.trustAnchors) { anchor in
-                    configuredMaterialRow(title: anchor.displayName, detail: "Reader CA") {
-                        removal = Removal(name: anchor.displayName, readerCA: true, action: { controller.removeReaderAuthority(id: anchor.id) })
+                Section("Reader CAs") {
+                    if controller.settings.trustAnchors.isEmpty { Text("No reader CAs configured").foregroundStyle(.secondary) }
+                    ForEach(controller.settings.trustAnchors) { anchor in
+                        configuredMaterialRow(title: anchor.displayName, detail: "Reader CA") {
+                            removal = Removal(name: anchor.displayName, readerCA: true, action: { controller.removeReaderAuthority(id: anchor.id) })
+                        }
+                    }
+                }
+                Section("RICAL providers") {
+                    if controller.settings.ricalProviders.isEmpty { Text("No RICAL providers configured").foregroundStyle(.secondary) }
+                    ForEach(controller.settings.ricalProviders) { provider in
+                        configuredMaterialRow(title: provider.providerID, detail: provider.establishesReaderTrust
+                            ? "RICAL provider · Establishes reader trust" : "RICAL provider · Evidence only") {
+                                removal = Removal(name: provider.providerID, readerCA: false, action: { controller.removeRICALProvider(id: provider.id) })
+                            }
+                    }
+                }
+
+                Section("Import") {
+                    Button { importing = true } label: { Label("Import trust material", systemImage: "square.and.arrow.down") }
+                        .disabled(controller.importInProgress || controller.loading)
+                        .accessibilityIdentifier(WalletAccessibilityID.readerTrustImport)
+                    Text("Import a reader CA certificate in DER or PEM format, or a versioned walt.id JSON trust bundle. Private keys and PKCS#12 files are not supported.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if controller.importInProgress {
+                        WalletProgressRow("Importing trust material…")
+                            .accessibilityIdentifier(WalletAccessibilityID.readerTrustImportProgress)
                     }
                 }
             }
-            Section("RICAL providers") {
-                if controller.settings.ricalProviders.isEmpty { Text("No RICAL providers configured").foregroundStyle(.secondary) }
-                ForEach(controller.settings.ricalProviders) { provider in
-                    configuredMaterialRow(title: provider.providerID, detail: provider.establishesReaderTrust
-                        ? "RICAL provider · Establishes reader trust" : "RICAL provider · Evidence only") {
-                            removal = Removal(name: provider.providerID, readerCA: false, action: { controller.removeRICALProvider(id: provider.id) })
-                        }
-                }
-            }
 
-            Section("Import") {
-                Button { importing = true } label: { Label("Import trust material", systemImage: "square.and.arrow.down") }
-                    .disabled(controller.importInProgress || controller.loading)
-                    .accessibilityIdentifier(WalletAccessibilityID.readerTrustImport)
-                Text("Import a reader CA certificate in DER or PEM format, or a versioned walt.id JSON trust bundle. Private keys and PKCS#12 files are not supported.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                if controller.importInProgress {
-                    WalletProgressRow("Importing trust material…")
-                        .accessibilityIdentifier(WalletAccessibilityID.readerTrustImportProgress)
-                }
-            }
-
-            if !controller.settings.trustAnchors.isEmpty ||
+            if controller.needsRecovery || !controller.settings.trustAnchors.isEmpty ||
                 !controller.settings.ricalProviders.isEmpty ||
                 controller.settings.readerPolicy != .allowAnonymousOrUntrusted {
                 Section {
                     Button(role: .destructive) { confirmReset = true } label: { Label("Reset reader trust", systemImage: "arrow.counterclockwise") }
+                        .disabled(controller.importInProgress || controller.loading)
                         .accessibilityIdentifier(WalletAccessibilityID.readerTrustReset)
                 }
             }

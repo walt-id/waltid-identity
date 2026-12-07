@@ -42,8 +42,6 @@ internal object WalletDemoSharingReviewFixtures {
                         type = "org.waltid.transaction-data.payment-authorization",
                         displayName = "Payment Authorization",
                         credentialQueryIds = listOf("pid"),
-                        supportedFields = listOf("merchant_name", "amount", "currency"),
-                        rawJson = """{"merchant_name":"ACME Corp","amount":"42.00","currency":"EUR"}""",
                         detailsJson = """{"merchant_name":"ACME Corp","amount":"42.00","currency":"EUR"}""",
                     ),
                 )

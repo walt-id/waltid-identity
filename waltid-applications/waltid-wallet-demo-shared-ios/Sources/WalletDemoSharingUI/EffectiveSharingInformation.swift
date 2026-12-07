@@ -61,11 +61,13 @@ struct EffectiveClaimContribution: Equatable, Identifiable {
 public struct EffectivePresentationReview: Equatable {
     let contributions: [EffectiveClaimContribution]
     let idTokenSubject: SelfIssuedIDTokenSubject?
+    let transactions: [ClaimGroup]?
 
     public init(prepared: ReviewedPresentationClaims, model: SharingReviewModel,
-                selection: SharingSelection,
+                selection: SharingSelection, transactions: [ReviewedTransaction]? = nil,
                 preferredLocales: [String] = Locale.preferredLanguages) throws {
         idTokenSubject = prepared.idTokenSubject
+        self.transactions = transactions.map(CredentialDisplayNormalizer.reviewedTransactions)
         guard prepared.credentials.count == selection.credentials.count,
               Set(prepared.credentials.map { PresentationCredentialSelection(queryID: $0.queryID, credentialID: $0.credentialID) }) == selection.credentials else {
             throw invalidReview("Effective review does not match selected credentials")
@@ -211,7 +213,7 @@ public struct EffectivePresentationReview: Equatable {
                 return try makeNode(member.value, received: received, fallback: CredentialDisplayVocabulary.humanizedLabel(member.key))
             }
             var detached: [EffectiveClaimChoice] = []
-            for (index, disclosure) in option.disclosures.enumerated() where disclosure.selectable {
+            for (index, disclosure) in option.disclosures.enumerated() where disclosure.selectable && !option.groupedChoices {
                 let key = PresentationDisclosureSelection(queryID: option.queryID, credentialID: option.credential.id, path: disclosure.path)
                 let target = path(key.path, option.credential.format)
                 if !disclosure.requested && isCredentialSummaryClaim(target, format: option.credential.format) { continue }

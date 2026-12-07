@@ -1,6 +1,6 @@
 import Foundation
 
-/// Independent issuer verification material, configured outside the credential and its metadata.
+/// Independent SD-JWT payment issuer verification material, configured outside the credential and its metadata.
 public struct WalletPaymentCredentialIssuer: Equatable, Sendable {
     /// Expected signed issuer identifier.
     public let issuer: String
@@ -18,19 +18,19 @@ public struct WalletPaymentCredentialIssuer: Equatable, Sendable {
     }
 }
 
-/// One immutable, localized payment review prepared and validated by the shared wallet core.
+/// Localized SD-JWT payment instructions. Mdoc payments use the wallet’s own labels.
 public struct PaymentConsent: Equatable, Sendable {
-    /// Opaque acknowledgment to pass only after displaying this review.
+    /// Opaque identifier for this set of instructions. Submit the enclosing review after consent.
     public let revision: String
     /// Coherent language selected for all instructions.
     public let locale: String
-    /// Issuer title; use wallet-owned wording when absent.
+    /// Issuer title. Use wallet wording when absent.
     public let title: String?
     /// Optional issuer security hint. It never replaces wallet-owned warnings.
     public let securityHint: String?
     /// Prescribed affirmative action.
     public let affirmativeAction: String
-    /// Prescribed denial action; use wallet-owned wording when absent.
+    /// Prescribed denial action. Use wallet wording when absent.
     public let denialAction: String?
     /// Show an unsigned-request warning alongside explicit confirmation.
     public let requiresUnsignedRequestWarning: Bool
@@ -44,7 +44,7 @@ public struct PaymentConsentField: Equatable, Sendable {
     public let label: String
     /// Optional localized description.
     public let description: String?
-    /// Exact decimal or string value; never rounded through floating point.
+    /// Exact decimal or string value. Preserve all digits.
     public let value: String
     /// Placement resolved in shared code.
     public let placement: PaymentConsentFieldPlacement

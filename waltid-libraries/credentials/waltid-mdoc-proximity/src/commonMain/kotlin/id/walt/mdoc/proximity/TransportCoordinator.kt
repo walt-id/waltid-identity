@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 
+/** Prepared bearers for one engagement, with any partial failures retained for display. */
 class PreparedTransports internal constructor(
     transports: List<PreparedTransport>,
     unavailable: Map<ProximityTransportKind, ProximityError>,
@@ -19,7 +20,9 @@ class PreparedTransports internal constructor(
     private val ownedTransports = transports.toList()
     private val ownedUnavailable = unavailable.toMap()
     private val ownedMethods = ownedTransports.map { it.connectionMethod.snapshot() }
+    /** Successfully prepared resources. Each requires cleanup when no longer needed. */
     val transports: List<PreparedTransport> get() = ownedTransports.toList()
+    /** Preparation failures indexed by bearer kind. */
     val unavailable: Map<ProximityTransportKind, ProximityError> get() = ownedUnavailable.toMap()
     init {
         require(transports.isNotEmpty()) { "At least one proximity transport must be prepared" }
@@ -28,8 +31,10 @@ class PreparedTransports internal constructor(
         }
     }
 
+    /** Detached retrieval method snapshots in preparation order. */
     val connectionMethods get() = ownedMethods.map { it.snapshot() }
 
+    /** Assemble prepared bearers and any failures from the same engagement attempt. */
     companion object {
         /** Creates a validated prepared-bearer set for an engagement implementation. */
         fun of(
@@ -39,12 +44,25 @@ class PreparedTransports internal constructor(
     }
 }
 
+/**
+ * Selected live connection and its owning resource.
+ *
+ * @constructor Keep the prepared owner alive while using the connection.
+ */
 data class WinningConnection(
+    /** Winning owner to close when finished. */
     val prepared: PreparedTransport,
+    /** Connection returned by the winning prepared transport. */
     val connection: ProximityConnection,
 )
 
+/**
+ * Prepares selected bearers and resolves the connection race.
+ *
+ * @constructor Create a coordinator for a session's competing retrieval methods.
+ */
 class TransportCoordinator {
+    /** Probe providers and prepare the selected methods. Retains usable alternatives when another method fails. */
     suspend fun prepare(
         providers: List<ProximityTransportProvider>,
         context: EngagementContext,
@@ -116,6 +134,7 @@ class TransportCoordinator {
         }
     }
 
+    /** Await a successful connection, close losing bearers and return the winning owner. */
     suspend fun awaitWinner(prepared: PreparedTransports): WinningConnection = supervisorScope {
         val results = Channel<Pair<PreparedTransport, Result<ProximityConnection>>>(prepared.transports.size)
         val jobs = prepared.transports.map { transport ->

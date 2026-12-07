@@ -58,7 +58,8 @@ class DigitalCredentialCreateModelTest {
             failedTargetCount = 1, notAttemptedTargetCount = 2)
         client.acceptGate = CompletableDeferred()
         val first = model(client)
-        first.start(Intent(), false); runCurrent()
+        first.start(false); runCurrent()
+        assertEquals("https://requester.example", assertIs<WalletDemoOfferCreateUiState.Review>(first.state).requestingOrigin)
         first.draft.transactionCode = "1234"
         first.draft.copies = mapOf("pid" to 3, "mdl" to 0)
         first.accept("1234", first.draft.copies)
@@ -70,7 +71,7 @@ class DigitalCredentialCreateModelTest {
         first.cancel(); first.back()
         assertNull(first.takeResult()) // Busy cannot dismiss a consumed request.
         val recreated = model(client)
-        recreated.start(Intent(), true)
+        recreated.start(true)
         assertSame(first, recreated)
         assertEquals("1234", recreated.draft.transactionCode)
         client.acceptGate!!.complete(Unit); runCurrent()
@@ -101,7 +102,7 @@ class DigitalCredentialCreateModelTest {
         val model = model(client)
         val host = Robolectric.buildActivity(FragmentActivity::class.java).setup()
         model.attach(host.get())
-        model.start(Intent(), false); runCurrent()
+        model.start(false); runCurrent()
         model.accept(null, mapOf("pid" to 0, "mdl" to 2)); runCurrent()
         assertIs<WalletDemoOfferCreateUiState.WaitingForAuthorization>(model.state)
         assertEquals(listOf(WalletDemoCredentialSelection("mdl", WalletDemoCredentialHolders.NewKeys(2))), client.selections)
@@ -118,6 +119,7 @@ class DigitalCredentialCreateModelTest {
         assertEquals(listOf("provider-authorization"), client.completedAuthorizationIds)
         assertEquals(0, client.accepts)
         val review = assertIs<WalletDemoOfferCreateUiState.Review>(model.state)
+        assertEquals("https://requester.example", review.requestingOrigin)
         assertEquals(listOf("mdl"), review.preview.signingReview?.remainingSigningTargets)
         assertEquals(listOf("first"), review.preview.signingReview?.storedCredentialIds)
         assertTrue(review.errorMessage.orEmpty().contains("Saved credentials: 1"))
@@ -145,6 +147,29 @@ class DigitalCredentialCreateModelTest {
         host.pause().stop().destroy()
     }
 
+    @Test fun unrelatedBrowserReplyKeepsTheProviderReadyForTheCorrectReturn() = runTest(dispatcher) {
+        val client = Client(WalletDemoIssuanceGrant.AuthorizationCode)
+        val model = model(client)
+        val host = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        model.attach(host.get())
+        model.start(false); runCurrent()
+        model.accept(null, mapOf("pid" to 1, "mdl" to 0)); runCurrent()
+        fun deliver(issuer: String) = DigitalCredentialCreateAuthHandoff.deliver(
+            context, Uri.parse("openid://?code=abc&state=expected&iss=$issuer")
+        )
+        client.outcome = WalletDemoIssuanceOutcome.Failed("Unrelated return", kind = WalletDemoIssuanceFailureKind.InvalidCallback)
+        assertEquals(DigitalCredentialCreateAuthHandoff.Delivery.Live, deliver("wrong"))
+        runCurrent()
+        assertFalse(assertIs<WalletDemoOfferCreateUiState.WaitingForAuthorization>(model.state).completing)
+        client.outcome = WalletDemoIssuanceOutcome.Stored(listOf("saved"))
+        assertEquals(DigitalCredentialCreateAuthHandoff.Delivery.Live, deliver("correct"))
+        runCurrent()
+        assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state)
+        assertEquals(DigitalCredentialCreateAuthHandoff.Delivery.Unmatched, deliver("correct"))
+        store.clear(); runCurrent()
+        host.pause().stop().destroy()
+    }
+
     @Test fun expiredSigningKeepsEarlierProgressInTheProviderReceipt() = runTest(dispatcher) {
         val client = Client()
         val pending = WalletDemoDeferredCredential("earlier", "pid", 5)
@@ -152,7 +177,7 @@ class DigitalCredentialCreateModelTest {
         client.outcome = WalletDemoIssuanceOutcome.Failed("Signing dismissed", storedCredentialIds = listOf("saved"),
             deferredCredentials = listOf(pending), retry = WalletDemoIssuanceRetry.Signing("issuance-session", listOf("mdl")))
         val model = model(client)
-        model.start(Intent(), false); runCurrent()
+        model.start(false); runCurrent()
         model.accept("1234", mapOf("pid" to 1, "mdl" to 1)); runCurrent()
         client.outcome = WalletDemoIssuanceOutcome.Failed("Session expired")
         model.accept(null, emptyMap()); runCurrent()
@@ -169,7 +194,7 @@ class DigitalCredentialCreateModelTest {
         client.outcome = WalletDemoIssuanceOutcome.Failed("Signing dismissed", deferredCredentials = listOf(pending),
             retry = WalletDemoIssuanceRetry.Signing("issuance-session", listOf("mdl")))
         val model = model(client)
-        model.start(Intent(), false); runCurrent()
+        model.start(false); runCurrent()
         model.accept("1234", mapOf("pid" to 1, "mdl" to 1)); runCurrent()
         val review = assertIs<WalletDemoOfferCreateUiState.Review>(model.state)
         assertEquals(listOf(pending.id), review.preview.signingReview?.deferredCredentials?.map { it.id })
@@ -196,7 +221,7 @@ class DigitalCredentialCreateModelTest {
         client.pending = listOf(pending)
         client.outcome = WalletDemoIssuanceOutcome.Deferred(listOf("saved"), listOf(pending))
         val model = model(client)
-        model.start(Intent(), false); runCurrent()
+        model.start(false); runCurrent()
         model.accept(null, emptyMap()); runCurrent()
         model.refresh(); runCurrent()
         assertEquals(1, client.accepts); assertEquals(0, client.resumes)
@@ -221,7 +246,7 @@ class DigitalCredentialCreateModelTest {
         val client = Client()
         client.outcome = WalletDemoIssuanceOutcome.Failed("Incorrect code", retry = WalletDemoIssuanceRetry.Offer)
         val model = model(client)
-        model.start(Intent(), false); runCurrent()
+        model.start(false); runCurrent()
         model.draft.transactionCode = "1234"
         model.accept("1234", emptyMap()); runCurrent()
         assertEquals("Incorrect code", assertIs<WalletDemoOfferCreateUiState.Review>(model.state).errorMessage)
@@ -243,7 +268,7 @@ class DigitalCredentialCreateModelTest {
             it.credentialsFail = true
         }
         val model = model(client)
-        model.start(Intent(), false); runCurrent()
+        model.start(false); runCurrent()
         model.accept(null, emptyMap()); runCurrent()
         val initial = assertIs<WalletDemoOfferCreateUiState.Receipt>(model.state)
         assertEquals(setOf("first", "second"), initial.receivedIds)
@@ -284,7 +309,7 @@ class DigitalCredentialCreateModelTest {
     @Test fun losingTheHostDuringRemoteWorkPreservesSdkRecoveryInsteadOfCancellingTheSession() = runTest(dispatcher) {
         val client = Client().also { it.acceptGate = CompletableDeferred() }
         val model = model(client)
-        model.start(Intent(), false); runCurrent()
+        model.start(false); runCurrent()
         model.accept(null, emptyMap()); runCurrent()
         store.clear(); runCurrent()
         assertEquals(1, client.accepts)
@@ -296,7 +321,7 @@ class DigitalCredentialCreateModelTest {
     @Test fun failedPreparationStillReleasesTheClientWithoutCancellingAnUnknownSession() = runTest(dispatcher) {
         val client = Client().apply { failPreparation = true }
         val model = model(client)
-        model.start(Intent(), false)
+        model.start(false)
         runCurrent()
         assertIs<WalletDemoOfferCreateUiState.Failure>(model.state)
         store.clear()
@@ -322,9 +347,9 @@ class DigitalCredentialCreateModelTest {
         val completedAuthorizationIds = mutableListOf<String>()
         var accepts = 0; var resumes = 0; var cancels = 0
         var acceptGate: CompletableDeferred<Unit>? = null
-        override suspend fun prepare(intent: Intent): DigitalCredentialCreateClient.Offer {
+        override suspend fun prepare(): DigitalCredentialCreateClient.Offer {
             check(!failPreparation)
-            return DigitalCredentialCreateClient.Offer("openid4vci-v1", session, WalletDemoHolderBinding("key"))
+            return DigitalCredentialCreateClient.Offer("https://requester.example", session, WalletDemoHolderBinding("key")) { Intent() }
         }
         override suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>): WalletDemoIssuanceOutcome {
             accepts++; this.code = code; this.selections = selections

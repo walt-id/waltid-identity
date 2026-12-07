@@ -1122,18 +1122,8 @@ class CredentialDisplayNormalizerTest {
                     type = "org.waltid.transaction-data.payment-authorization",
                     displayName = "Payment Authorization",
                     credentialQueryIds = listOf("pid", "payment"),
-                    supportedFields = listOf("merchant_name", "amount", "currency"),
                     detailsJson = """
                         {
-                          "merchant_name": "ACME Corp",
-                          "amount": "42.00",
-                          "currency": "EUR"
-                        }
-                    """.trimIndent(),
-                    rawJson = """
-                        {
-                          "type": "org.waltid.transaction-data.payment-authorization",
-                          "credential_ids": ["pid", "payment"],
                           "merchant_name": "ACME Corp",
                           "amount": "42.00",
                           "currency": "EUR"
@@ -1171,24 +1161,8 @@ class CredentialDisplayNormalizerTest {
                     type = "urn:eudi:sca:payment:1",
                     displayName = "SCA Payment",
                     credentialQueryIds = listOf("sca_payment_card"),
-                    supportedFields = listOf("payload"),
                     detailsJson = """
                         {
-                          "payload": {
-                            "transaction_id": "8D8AC610-566D-4EF0-9C22-186B2A5ED793",
-                            "payee": {
-                              "name": "Super Store",
-                              "id": "merchant-001"
-                            },
-                            "currency": "EUR",
-                            "amount": 11.56
-                          }
-                        }
-                    """.trimIndent(),
-                    rawJson = """
-                        {
-                          "type": "urn:eudi:sca:payment:1",
-                          "credential_ids": ["sca_payment_card"],
                           "payload": {
                             "transaction_id": "8D8AC610-566D-4EF0-9C22-186B2A5ED793",
                             "payee": {

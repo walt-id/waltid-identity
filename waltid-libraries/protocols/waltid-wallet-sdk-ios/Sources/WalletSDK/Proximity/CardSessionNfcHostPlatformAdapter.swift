@@ -7,24 +7,24 @@ import Foundation
 /// Apple does not expose a public API for reading the app's signed HCE entitlements. The adapter
 /// therefore follows the documented fail-closed sequence: `readingAvailable`, `isSupported`, and
 /// `isEligible` are all checked before `CardSession` is initialized.
-public final class IOSNfcHostPlatformAdapter:
+final class IOSNfcHostPlatformAdapter:
     Waltid_mdoc_proximity_mobileNfcHostPlatformAdapter,
     @unchecked Sendable {
     /// Core NFC owns modal UI until actual dismissal, including during a hybrid exchange.
-    public var isUserInteractionBlocked: Bool { bridge.isPresenting }
+    var isUserInteractionBlocked: Bool { bridge.isPresenting }
 
     /// Creates the Core NFC host adapter used by an iOS KMP wallet host.
     ///
     /// The Swift `Wallet` facade installs this adapter automatically. A host that independently
     /// links another Kotlin framework uses that framework's narrow adapter over the same Swift
     /// CardSession bridge because Kotlin/Native exports distinct nominal protocol identities.
-    public convenience init() {
+    convenience init() {
         self.init(bridge: IOSNfcHostBridge())
     }
 
     /// Implements the Kotlin transport's capability probe. Swift apps use
     /// ``Wallet/proximityPresentationCapabilities(configuration:)`` to check a session plan.
-    public func __capability() async throws -> any Waltid_mdoc_proximity_mobileNfcHostAvailability {
+    func __capability() async throws -> any Waltid_mdoc_proximity_mobileNfcHostAvailability {
         WalletCoreRuntime.initializeIfNeeded()
         switch await bridge.capability() {
         case .available:
@@ -38,7 +38,7 @@ public final class IOSNfcHostPlatformAdapter:
     /// - Parameters:
     ///   - router: Receives card commands and deactivation events for this session.
     ///   - sessionScope: Required by the Kotlin protocol. The Swift adapter manages its own session lifetime.
-    public func __prepare(
+    func __prepare(
         router: Waltid_mdoc_proximity_mobileNfcHostApduRouter,
         sessionScope _: any Kotlinx_coroutines_coreCoroutineScope
     ) async throws -> any Waltid_mdoc_proximity_mobileNfcHostPreparation {
@@ -108,9 +108,11 @@ private actor WalletCoreNfcHostRouter {
         self.router = router
     }
 
-    func process(_ command: Data) async throws -> Data {
-        let response = try await router.process(encodedCommand: command.nfcKotlinByteArray())
-        return response.toByteArray(startIndex: 0, endIndex: response.size).nfcData()
+    func process(_ command: Data) async throws -> IOSNfcHostReply {
+        let reply = try await router.processForDelivery(encodedCommand: command.nfcKotlinByteArray())
+        let response = reply.bytes
+        let bytes = response.toByteArray(startIndex: 0, endIndex: response.size).nfcData()
+        return IOSNfcHostReply(bytes) { reply.delivered() }
     }
 
     func deactivate(_ reason: IOSNfcHostBridgeCloseReason) async {

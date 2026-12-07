@@ -95,7 +95,7 @@ struct ProximityEngagementContent: View {
                 : String(localized: "Share in person"))
                 .font(.title3.bold()).accessibilityAddTraits(.isHeader) }
             if let sharing = viewModel.preparedSharing {
-                Text(Array(Set(sharing.review.readerAuthentication.compactMap(\.displayName))).sorted().joined(separator: ", "))
+                Text(sharing.review.readerLabel)
                     .font(.subheadline.weight(.semibold))
                 ProximityPreparedSharingCountdown(sharing: sharing)
             }

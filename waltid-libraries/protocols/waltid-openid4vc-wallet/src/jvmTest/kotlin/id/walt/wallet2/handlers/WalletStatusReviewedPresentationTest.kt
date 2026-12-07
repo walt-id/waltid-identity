@@ -139,9 +139,10 @@ class WalletStatusReviewedPresentationTest {
         }, "dc+sd-jwt") + "~"
         fixture.store.addCredential(StoredCredential("resident", CredentialParser.detectAndParse(credential).second))
         var at = Instant.fromEpochSeconds(1_800_000_000)
-        var value = 0u
+        // The retained review must catch a changed application code even with an identical headline.
+        var value = if (retain) 3u else 0u
         val client = HttpClient(MockEngine {
-            respond(issuer.list(value), headers = headersOf(HttpHeaders.ContentType, "application/statuslist+jwt"))
+            respond(issuer.list(value, bits = if (retain) 4 else 1), headers = headersOf(HttpHeaders.ContentType, "application/statuslist+jwt"))
         })
         val service = WalletCredentialStatusService(fixture.wallet, client, now = { at }, parentScope = this)
         fixture.wallet.isolatePresentationPreviews().attachCredentialStatusService(service)
@@ -156,7 +157,7 @@ class WalletStatusReviewedPresentationTest {
         try {
             service.refresh(mode = CredentialStatusRefreshMode.FORCE)
             val initial = service.snapshot().credentials.single().presentation
-            assertEquals(CredentialStatusKind.CHECKED, initial.kind,
+            assertEquals(if (retain) CredentialStatusKind.NEEDS_REVIEW else CredentialStatusKind.CHECKED, initial.kind,
                 "Initial status issue: ${initial.issue}, discovery: ${initial.discoveryProblem}, failure: ${initial.failure}")
             val reviewed = mutableMapOf("resident" to initial.advisoryRevision)
             val request = AuthorizationRequest(
@@ -204,10 +205,11 @@ class WalletStatusReviewedPresentationTest {
                     fail("Presentation completed before reaching holder signing")
                 }
             }
-            at += 1.seconds; value = 1u
+            at += 1.seconds
+            value = if (retain) 12u else 1u
             service.refresh(mode = CredentialStatusRefreshMode.FORCE)
             val changed = service.snapshot().credentials.single().presentation
-            assertEquals(CredentialStatusKind.INVALID, changed.kind)
+            assertEquals(if (retain) initial.kind else CredentialStatusKind.INVALID, changed.kind)
             assertNotEquals(initial.advisoryRevision, changed.advisoryRevision)
             reviewed["resident"] = changed.advisoryRevision
             resumeSigning.complete(Unit)

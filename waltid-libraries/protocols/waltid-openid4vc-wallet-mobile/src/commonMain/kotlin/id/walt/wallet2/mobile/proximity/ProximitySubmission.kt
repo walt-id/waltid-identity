@@ -5,13 +5,17 @@ import kotlin.uuid.Uuid
 /**
  * Credential and disclosure choice for exactly one reviewed document request.
  *
- * @property requestIndex Reviewed document request being answered.
- * @property credentialId Reviewed credential selected for the response.
- * @property disclosedElements Non-empty subset of reviewed elements approved for disclosure.
+ * @constructor Use a nonnegative request index, its selected wallet credential ID and at least one approved
+ * element from that review.
  */
 public data class ProximityDocumentSubmission(
+    /**
+     * Zero-based index of the document request in the current review. Preserve it when document types repeat.
+     */
     public val requestIndex: Int,
+    /** Reviewed credential selected for the response. */
     public val credentialId: String,
+    /** Non-empty subset of reviewed elements approved for disclosure. */
     public val disclosedElements: Set<ProximityElementReference>,
 ) {
     init {
@@ -23,11 +27,13 @@ public data class ProximityDocumentSubmission(
 /**
  * Complete holder choice for the current review; it is rebound and revalidated before response generation.
  *
- * @property documents One credential and disclosure choice per answered document request.
- * @property continueAfterResponse Whether to remain connected for another request after a successful response.
+ * @constructor Supply at least one document choice, with distinct request indices. By default the session ends
+ * after this response.
  */
 public data class ProximitySubmission(
+    /** One credential and disclosure choice per answered document request. */
     public val documents: List<ProximityDocumentSubmission>,
+    /** Whether to remain connected for another request after a successful response. */
     public val continueAfterResponse: Boolean = false,
 ) {
     init {
@@ -36,9 +42,17 @@ public data class ProximitySubmission(
     }
 }
 
-/** Opaque identity issued by the wallet for one consent review. */
+/**
+ * Opaque identity issued by the wallet for one consent review.
+ *
+ * @constructor Use the UUID from the current session review. Parsing a UUID cannot restore an expired or
+ * consumed review.
+ */
 public data class ProximityReviewId(
-    /** Stable representation used by the Swift bridge and host state restoration. */
+    /**
+     * UUID of one wallet-issued review. Return it unchanged when approving or declining that review in the same
+     * session.
+     */
     public val value: String,
 ) {
     init { Uuid.parse(value) }

@@ -274,6 +274,7 @@ class WalletCredentialEncryptionTest {
             ),
         )
         val deferred = assertIs<WalletIssuanceOutcome.Deferred>((session as IssuanceSession.PreAuthorized).accept(clientId = "eudiw-abca"))
+        assertIs<WalletIssuanceOutcome.Failed>(wallet().cancelIssuance(session.id))
         kotlinx.coroutines.runBlocking { delay(1_100) }
         val outcome = assertIs<WalletIssuanceOutcome.Stored>(
             wallet().resumeDeferredIssuance(deferred.credentials.single().deferredId),

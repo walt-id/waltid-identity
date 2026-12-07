@@ -57,7 +57,7 @@ public struct ReviewActions<Key: Equatable>: View {
         let ordinarySharing = presentation == .sharing && !isPayment && paymentReview.consent == nil
         let submitTitle = submitTitleOverride ?? paymentReview.consent?.affirmativeAction
             ?? (isPayment ? String(localized: "Confirm payment", bundle: .module) : presentation.submitTitle)
-        let unsigned = paymentReview.consent?.requiresUnsignedRequestWarning == true
+        let unsigned = paymentReview.unsigned
         let adverse = credentialStatuses.filter { $0.presentation?.hasAdverseStatus == true }
         let message = confirmationMessage(adverse: adverse, unsigned: unsigned)
         let cancel = WalletAction(
