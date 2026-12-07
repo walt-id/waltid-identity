@@ -261,9 +261,9 @@ Accept: text/event-stream
 
 ### Verifier attestation
 
-To authenticate with an attester-issued JWT, set `core_flow.clientId` to `verifier_attestation:<subject>`,
-`core_flow.signed_request` to `true`, and `core_flow.verifier_attestation` to that JWT when creating a cross-device session.
-Same-device sessions use `core` for these fields. The configured request-signing key must match the attestation's
+For both same-device and cross-device sessions, set `core_flow.clientId` to `verifier_attestation:<subject>`,
+set `core_flow.signed_request` to `true`, and pass the attester-issued JWT in `core_flow.verifier_attestation`.
+The configured request-signing key must match the attestation's
 `cnf.jwk`. Verifier2 places the token in the signed request's `jwt` JOSE header and retains it when binding a wallet nonce.
 
 The wallet must trust the attestation issuer through `clientIdTrust.trustedVerifierAttestationIssuers` in its Wallet2
