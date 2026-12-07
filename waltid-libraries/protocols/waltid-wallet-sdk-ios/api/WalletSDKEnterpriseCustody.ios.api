@@ -1,0 +1,8 @@
+import Foundation
+import WalletSDK
+public actor EnterpriseIdentityKeyCustodian : WalletSDK.IdentityKeyCustodian {
+    nonisolated public let id: String
+    nonisolated public let displayName: String
+    public init(kmsResourceURL: URL, id: String, displayName: String = "Enterprise KMS", configuration: URLSessionConfiguration = .ephemeral, authorize: @escaping @Sendable (URLRequest) async throws -> URLRequest) throws
+    public func importKey(identity: WalletSDK.SigningIdentity, privateJWK: Data) async throws -> WalletSDK.IdentityCustodyReceipt
+}

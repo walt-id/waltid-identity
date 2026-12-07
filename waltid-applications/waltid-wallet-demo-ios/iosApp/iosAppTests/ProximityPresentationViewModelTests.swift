@@ -11,6 +11,23 @@ import WalletDemoIdentityDocumentSupport
 
 final class ProximityPresentationViewModelTests: XCTestCase {
     @MainActor
+    func testClosingDuringAnUnconfirmedSendKeepsTheWarningUntilAcknowledged() async throws {
+        let session = FakeProximitySession(delivery: .init(receipts: [], unconfirmedExchange: 1))
+        let client = FakeProximityWalletClient(session: session)
+        let model = ProximityPresentationViewModel(client: client, hostActions: FakeProximityHostActionExecutor())
+        model.start()
+        try await chooseConnectionAndWaitForStart(model, client: client, count: 1)
+        await session.emit(.sendingResponse(exchange: 1))
+        try await waitUntil { model.sessionState == .sendingResponse(exchange: 1) }
+        model.requestClose()
+        try await waitUntil { model.isTerminal }
+        XCTAssertTrue(model.deliveryUncertain)
+        XCTAssertTrue(model.active)
+        model.requestClose()
+        try await waitUntil { !model.active }
+    }
+
+    @MainActor
     func testOneCloseCancelsOnceAndKeepsTaskVisibleUntilCleanup() async throws {
         let session = FakeProximitySession(suspendClose: true)
         let client = FakeProximityWalletClient(session: session)
@@ -165,14 +182,16 @@ final class ProximityPresentationViewModelTests: XCTestCase {
         let selected = try fixtureSubmission(review)
         var details: [String: CredentialDetails] = [:]
         let load = Task {
-            details = await loadProximityCredentialDetails(for: viewModel.displayedCredentialIDs) { id in
+            details = await loadProximityCredentialDetails(review: review, for: viewModel.displayedCredentialIDs) { id in
                 if id == "payment-b" { try await Task.sleep(nanoseconds: 60_000_000_000) }
+                if id == "proof-credential" { return nil }
                 return Credential(id: id, format: "mso_mdoc",
-                    credentialDataJSON: #"{"org.iso.18013.5.1":{"family_name":"Example"}}"#, label: id)
+                    credentialDataJSON: #"{"org.iso.18013.5.1":{"family_name":"Replaced"}}"#, label: id)
             }
         }
         defer { load.cancel() }
         try await waitUntil { Set(details.keys) == Set(selected.documents.map(\.credentialID)) }
+        XCTAssertEqual(details["payment-a"]?.credentialDataJSON, review.issuerClaimsJSON["payment-a"])
         XCTAssertTrue(viewModel.canApprove)
         viewModel.approve()
         try await waitUntilAsync { await session.actions.count == 1 }
@@ -208,6 +227,26 @@ final class ProximityPresentationViewModelTests: XCTestCase {
         viewModel.approve()
         try await waitUntilAsync { await session.actions.count == 2 }
         await viewModel.closeAndAwait()
+    }
+
+    @MainActor
+    func testDismissedReaderLoadFailureStillBlocksNearbyStartup() async {
+        let persistence = InMemoryDemoReaderTrustSettingsPersistence()
+        persistence.encodedSettings = "invalid"
+        let settings = DemoReaderTrustSettingsController(persistence: persistence)
+        await settings.awaitPendingOperations()
+        settings.dismissError()
+        let client = FakeProximityWalletClient(session: FakeProximitySession())
+        let viewModel = ProximityPresentationViewModel(
+            client: client,
+            configurationProvider: { try settings.sessionSnapshot().applying() },
+            hostActions: FakeProximityHostActionExecutor()
+        )
+        viewModel.start()
+        XCTAssertTrue(viewModel.startupFailed)
+        XCTAssertEqual(client.startCount, 0)
+        XCTAssertTrue(client.configurations.isEmpty)
+        viewModel.dismiss()
     }
 
     @MainActor
@@ -589,7 +628,10 @@ final class ProximityPresentationViewModelTests: XCTestCase {
         viewModel.handleLifecycleInterruption()
         try await waitUntilAsync { await bridge.revoked }
         try await waitUntilAsync { await next.closeCount == 1 }
-        XCTAssertFalse(viewModel.active)
+        try await waitUntil { !viewModel.active }
+        // The sheet still renders the revoked approval until HomeView reports dismissal.
+        XCTAssertTrue(viewModel.preparedSharing === sharing)
+        viewModel.finishDismissedPresentation()
         XCTAssertNil(viewModel.preparedSharing)
     }
 
@@ -604,8 +646,8 @@ final class ProximityPresentationViewModelTests: XCTestCase {
                         intentToRetain: false, satisfiesRequestedElements: [])])])],
             readerAuthentication: [.init(scope: .wholeRequest,
                 outcome: .valid(try .init(state: .trusted, certificatePath: .valid, displayName: "City service desk")),
-                authenticationIndex: 0)],
-            readerAuthenticationSummary: .trusted, useCases: [], applicationAuthorizations: [])
+                authenticationIndex: 0, readerIndex: 0)],
+            readerAuthenticationSummary: .trusted, trustedReaderName: "City service desk", useCases: [], applicationAuthorizations: [])
         let selection = try fixtureSubmission(review)
         let sharing = WalletSDK.ProximityPreparedSharing(review: review, submission: selection,
             expiresAt: Date().addingTimeInterval(60), bridge: FakePreparedSharingBridge())
@@ -1465,9 +1507,13 @@ private func combinedProximityReview(exchange: Int = 1) -> WalletSDK.ProximityRe
             ),
         ],
         readerAuthentication: [],
-        readerAuthenticationSummary: .absent,
+        readerAuthenticationSummary: .absent, trustedReaderName: nil,
         useCases: [],
-        applicationAuthorizations: []
+        applicationAuthorizations: [],
+        issuerClaimsJSON: [
+            "payment-a": #"{"org.iso.18013.5.1":{"family_name":"Example"}}"#,
+            "proof-credential": #"{"org.waltid.example":{"eligible":true}}"#
+        ]
     )
 
 }
@@ -1527,6 +1573,7 @@ private extension Collection {
 }
 
 private actor FakeProximitySession: DemoProximityPresentationSession {
+    nonisolated let delivery: WalletSDK.ProximityDelivery
     nonisolated let presentment = FakePresentmentState()
     nonisolated let connectedRoute: WalletSDK.ProximityConnectedRoute?
     private var suspendClose: Bool
@@ -1541,7 +1588,10 @@ private actor FakeProximitySession: DemoProximityPresentationSession {
 
     func presentNfc() async { presentNfcCalls += 1 }
 
-    init(suspendClose: Bool = false, connectedRoute: WalletSDK.ProximityConnectedRoute? = nil, actionResult: WalletSDK.ProximityActionResult = .accepted) {
+    init(suspendClose: Bool = false, connectedRoute: WalletSDK.ProximityConnectedRoute? = nil,
+         actionResult: WalletSDK.ProximityActionResult = .accepted,
+         delivery: WalletSDK.ProximityDelivery = .init(receipts: [], unconfirmedExchange: nil)) {
+        self.delivery = delivery
         self.suspendClose = suspendClose
         self.actionResult = actionResult
         self.connectedRoute = connectedRoute
@@ -1744,8 +1794,8 @@ func makeWalletVisualProximityState(_ kind: String) async throws -> WalletViewMo
                     intentToRetain: true, satisfiesRequestedElements: [])])])],
         readerAuthentication: [.init(scope: .wholeRequest,
             outcome: .valid(try .init(state: .trusted, certificatePath: .valid, displayName: text("reader"))),
-            authenticationIndex: 0)],
-        readerAuthenticationSummary: .trusted, useCases: [], applicationAuthorizations: [])
+            authenticationIndex: 0, readerIndex: 0)],
+        readerAuthenticationSummary: .trusted, trustedReaderName: try text("reader"), useCases: [], applicationAuthorizations: [])
     let session = FakeProximitySession()
     let client = FakeProximityWalletClient(session: session, capabilityResults: [kind == "permission"
         ? makeProximityCapabilities(bluetoothAvailable: false, nfcAvailable: false,

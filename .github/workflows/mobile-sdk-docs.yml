@@ -66,11 +66,11 @@ jobs:
         working-directory: waltid-identity
         run: |
           ./gradlew \
-            :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:dokkaGeneratePublicationHtml \
-            :waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile:dokkaGeneratePublicationHtml \
+            :waltid-libraries:protocols:dokkaGeneratePublicationHtml \
             -PenableAndroidBuild=true \
             --console=plain \
             --warning-mode=summary
+          python3 docs/mobile-sdk-api/prepare-kotlin.py waltid-libraries/protocols/build/dokka/html
 
   mobile-sdk-docs:
     if: ${{ github.event_name == 'workflow_dispatch' || inputs.generate-macos-docs }}
@@ -154,23 +154,8 @@ jobs:
           base="waltid-identity/waltid-libraries/protocols"
           out="$RUNNER_TEMP/sdk-docs-html"
           rm -rf "$out"
-          mkdir -p "$out/wallet-mobile" "$out/wallet-persistence-mobile"
-          cp -R "$base/waltid-openid4vc-wallet-mobile/build/dokka/html/." "$out/wallet-mobile/"
-          cp -R "$base/waltid-openid4vc-wallet-persistence-mobile/build/dokka/html/." "$out/wallet-persistence-mobile/"
-          # Landing page linking the two module docs.
-          cat > "$out/index.html" <<'HTML'
-          <!doctype html>
-          <html lang="en">
-          <head><meta charset="utf-8"><title>walt.id Mobile SDK API docs</title></head>
-          <body>
-          <h1>walt.id Mobile SDK API documentation</h1>
-          <ul>
-            <li><a href="wallet-mobile/index.html">OpenID4VC Wallet (mobile)</a></li>
-            <li><a href="wallet-persistence-mobile/index.html">OpenID4VC Wallet persistence (mobile)</a></li>
-          </ul>
-          </body>
-          </html>
-          HTML
+          mkdir -p "$out/wallet-mobile"
+          cp -R "$base/build/dokka/html/." "$out/wallet-mobile/"
 
       - name: Upload SDK docs HTML artifact
         if: ${{ inputs.deploy }}

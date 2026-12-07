@@ -63,6 +63,14 @@ internal fun ReaderTrustImportReview(
                 WalletSection(provider.providerName) {
                     SettingsDetailRow(stringResource(Res.string.reader_trust_provider_id), provider.providerId)
                     SettingsDetailRow(stringResource(Res.string.reader_trust_type), provider.type)
+                    SettingsNotice(stringResource(Res.string.reader_trust_check_provider))
+                    provider.providerRootFingerprints.forEach { fingerprint ->
+                        SettingsDetailRow(stringResource(Res.string.reader_trust_provider_root), fingerprint)
+                    }
+                    SettingsDetailRow(stringResource(Res.string.reader_trust_signer_policies),
+                        provider.acceptedSignerCertificatePolicyOids.sorted().joinToString())
+                    SettingsDetailRow(stringResource(Res.string.reader_trust_accepted_types),
+                        provider.acceptedTypes.sorted().joinToString())
                     SettingsDetailRow(stringResource(Res.string.reader_trust_issued)) { WalletInstantText(provider.issuedAt) }
                     SettingsDetailRow(stringResource(Res.string.reader_trust_next_update)) {
                         provider.nextUpdate?.let { WalletInstantText(it) } ?: Text(stringResource(Res.string.reader_trust_unspecified))

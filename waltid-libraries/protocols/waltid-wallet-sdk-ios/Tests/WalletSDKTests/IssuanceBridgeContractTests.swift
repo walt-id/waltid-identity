@@ -84,7 +84,7 @@ final class IssuanceBridgeContractTests: XCTestCase {
                 return XCTFail("Expected an explicit failure outcome")
             }
             XCTAssertEqual(error.code, swiftCode)
-            XCTAssertEqual(stored, ["stored"])
+            XCTAssertEqual(stored.map(\.id), ["stored"])
             XCTAssertEqual(deferred.map(\.id.rawValue), ["handle"])
         }
     }
@@ -93,14 +93,26 @@ final class IssuanceBridgeContractTests: XCTestCase {
         let pending = Waltid_openid4vc_walletWalletDeferredCredential(id: "pending",
             credentialConfigurationId: "identity", intervalSeconds: .init(longLong: 7), credentialIdentifier: "dataset-a")
         let core = Waltid_openid4vc_walletWalletIssuanceOutcomeDeferred(sessionId: "session",
-            storedCredentialIds: ["stored"], credentials: [pending])
+            storedCredentialIds: ["stored"], credentials: [pending],
+            storedTargets: ["stored": .init(credentialConfigurationId: "identity", credentialIdentifier: "another-dataset")])
         guard case let .deferred(session, stored, handles) = try core.toSwiftIssuanceOutcome() else {
             return XCTFail("Expected configured deferred issuance")
         }
-        XCTAssertEqual(session, "session")
-        XCTAssertEqual(stored, ["stored"])
+        XCTAssertEqual(session, IssuanceSessionID(rawValue: "session"))
+        XCTAssertEqual(stored, [.init(id: "stored", target: .init(configurationID: "identity", credentialIdentifier: "another-dataset"))])
         XCTAssertEqual(handles, [.init(id: .init(rawValue: "pending")!, credentialConfigurationID: "identity", intervalSeconds: 7,
             credentialIdentifier: "dataset-a")])
+    }
+
+    func testListingDistinguishesTheOfferOwnerAndAnUnsavedCheckpoint() throws {
+        let core = Waltid_openid4vc_walletWalletIssuanceContinuation(
+            id: "delivery", credentialConfigurationId: "identity", intervalSeconds: nil,
+            credentialIdentifier: "dataset", status: .awaitingLocalSave, displayMetadataJson: nil,
+            retention: .init(sessionId: "offer", persisted: false))
+        let listed = try core.toSwiftDeferredCredential()
+        XCTAssertEqual(listed.retention?.sessionID?.rawValue, "offer")
+        XCTAssertEqual(listed.retention?.persisted, false)
+        XCTAssertEqual(listed.id.rawValue, "delivery")
     }
 
     func testLocalStorageHandlePreservesAnUnknownConfiguration() throws {
@@ -134,8 +146,8 @@ final class IssuanceBridgeContractTests: XCTestCase {
             guard case let .failed(session, error, stored, deferred) = try core.toSwiftIssuanceOutcome() else {
                 return XCTFail("Expected failure with retained progress")
             }
-            XCTAssertEqual(session, "session")
-            XCTAssertEqual(stored, ["stored"])
+            XCTAssertEqual(session, IssuanceSessionID(rawValue: "session"))
+            XCTAssertEqual(stored.map(\.id), ["stored"])
             XCTAssertEqual(deferred, [.init(id: .init(rawValue: "handle")!, credentialConfigurationID: "identity", intervalSeconds: 7,
                 credentialIdentifier: "dataset-a")])
             XCTAssertEqual(error.targetFailure?.stage, swiftStage)

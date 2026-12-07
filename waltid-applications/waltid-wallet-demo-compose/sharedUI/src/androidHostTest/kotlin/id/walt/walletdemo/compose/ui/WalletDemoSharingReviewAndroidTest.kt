@@ -39,6 +39,10 @@ class WalletDemoSharingReviewAndroidTest {
     fun unsignedPaymentAndAdverseStatusUseOneDialogAndPreservePaymentActions() = scenarios.unsignedPaymentAndAdverseStatusUseOneDialogAndPreservePaymentActions()
 
     @Test
+    fun optionalCardCanBeClearedAndItsCompleteClaimAlternativeChanged() =
+        scenarios.optionalCardCanBeClearedAndItsCompleteClaimAlternativeChanged()
+
+    @Test
     fun choosingFromTheWholeRowUpdatesInformationAndSubmission() =
         scenarios.choosingFromTheWholeRowUpdatesInformationAndSubmission()
 

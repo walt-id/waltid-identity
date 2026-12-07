@@ -1,6 +1,5 @@
 package id.walt.walletdemo.compose.logic
 
-import id.walt.wallet2.mobile.presentation.TransactionDataProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -12,9 +11,9 @@ import kotlin.test.assertNull
 class DemoTransactionDataProfilesTest {
     @Test
     fun deployedProfilesAreUsedWithoutLocalAdditions() = runTest {
-        val profiles = listOf(TransactionDataProfile("deployed-payment", "Payment", listOf("amount")))
-        val result = DemoWalletConfig().resolveDemoTransactionDataProfiles { profiles }
-        assertEquals(profiles, result.profiles)
+        val type = "org.waltid.transaction-data.account-access"
+        val result = DemoWalletConfig().resolveDemoTransactionDataProfiles { setOf(type, "unknown") }
+        assertEquals(listOf(type), result.profiles.map { it.type })
         assertNull(result.warning)
     }
 

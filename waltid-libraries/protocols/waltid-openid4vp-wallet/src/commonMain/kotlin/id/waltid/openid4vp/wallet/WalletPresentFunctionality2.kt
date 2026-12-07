@@ -10,6 +10,7 @@ import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.signatures.sdjwt.SdJwtSelectiveDisclosure
 import id.walt.crypto.keys.Key
 import id.walt.crypto.utils.UuidUtils
+import id.walt.crypto.utils.jsonHasDuplicateMembers
 import id.walt.crypto.utils.ShaUtils.calculateSha256Base64Url
 import id.walt.crypto2.jose.*
 import id.walt.crypto2.keys.EncodedKey
@@ -32,6 +33,7 @@ import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier.openid.transactiondata.DecodedTransactionData
+import id.walt.verifier.openid.transactiondata.singleAuthorizer
 import id.walt.verifier.openid.transactiondata.calculateTransactionDataHashes
 import id.walt.verifier.openid.transactiondata.decodeList
 import id.walt.verifier.openid.transactiondata.resolveHashAlgorithm
@@ -61,6 +63,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import kotlin.time.Clock
+import kotlin.time.Instant
+import id.walt.verifier.openid.transactiondata.Ts12Payment
+import id.walt.verifier.openid.transactiondata.Ts12PaymentSchedule
+import id.waltid.openid4vp.wallet.request.requireRequestTime
 import id.walt.crypto2.keys.Key as Crypto2Key
 
 
@@ -76,11 +82,29 @@ fun interface CredentialPresentationKeyResolver {
     suspend fun resolve(credentialId: String, credential: DigitalCredential): CredentialPresentationKey?
 }
 
-internal fun paymentDeadlineCheck(request: AuthorizationRequest, clock: Clock = Clock.System): () -> Unit {
-    val payments = parseTs12PaymentEntries(decodeList(request.transactionData.orEmpty()), clock.now())
-    return { val now = clock.now(); payments.forEach { it.requireCurrent(now) } }
+// Read the clock again after prompts, encryption and all suspending review checks.
+internal fun AuthorizationRequest.releaseCheck(
+    clock: Clock,
+    transactions: List<DecodedTransactionData> = decodeList(transactionData.orEmpty()),
+): () -> Instant? {
+    val started = clock.now()
+    requireRequestTime(expiresAt, notBefore, started)
+    val payments = parseTs12PaymentEntries(transactions, started)
+    val scheduled = payments.mapNotNull { (it.schedule as? Ts12PaymentSchedule.Scheduled)?.executionDate }
+    val deadline = (scheduled + listOfNotNull(expiresAt?.let { Instant.fromEpochSeconds(it) })).minOrNull()
+    return {
+        val now = clock.now()
+        requireRequestTime(expiresAt, notBefore, now)
+        payments.forEach { it.requireCurrent(now) }
+        deadline
+    }
 }
 
+/**
+ * OpenID4VP request processing and response construction. Mobile apps normally
+ * [present through the wallet](https://docs.walt.id/community-stack/mobile-wallet/present-credentials)
+ * and can inspect [OID4VPErrorCode] on a rejected request.
+ */
 object WalletPresentFunctionality2 {
 
     private val log = KotlinLogging.logger { }
@@ -171,13 +195,22 @@ object WalletPresentFunctionality2 {
         clock: Clock = Clock.System,
     ): String {
         requireCurrentPresentationReview()
-        val requireCurrentPayment = paymentDeadlineCheck(authorizationRequest, clock)
+        val transactions = decodeList(authorizationRequest.transactionData.orEmpty())
+        val paymentQueries = buildSet {
+            for (item in transactions) {
+                val authorizer = item.singleAuthorizer(matchedData)
+                if (item.transactionData.type == Ts12Payment.TYPE) add(authorizer.originalQuery.id)
+            }
+        }
+        val requireCurrentPayment = authorizationRequest.releaseCheck(clock, transactions)
         val vpTokenMapContents = mutableMapOf<String, JsonArray>()
         // OID4VP 1.0 Appendix A: DC API holder binding is to the platform-asserted origin.
         val holderBindingAudience = dcApiOrigin?.let { "origin:$it" }
 
-        for ((queryId, matchedCredsWithClaimsList) in matchedData) {
-            log.trace { "Query ID: $queryId, matched credentials: $matchedCredsWithClaimsList" }
+        // A denied or unsupported payment must not trigger signing for a companion credential.
+        val signingOrder = if (paymentQueries.isEmpty()) matchedData.entries
+            else matchedData.entries.sortedBy { it.key !in paymentQueries }
+        for ((queryId, matchedCredsWithClaimsList) in signingOrder) {
             val presentationsForThisQueryId = buildJsonArray {
                 for (matchResult in matchedCredsWithClaimsList) {
                     val digitalCredential = matchResult.originalDigitalCredential()
@@ -261,9 +294,10 @@ object WalletPresentFunctionality2 {
             log.warn { "No presentations generated for any query ID. Returning empty vp_token object." }
         }
 
-        log.trace { "Generated VP Token Map Contents: $vpTokenMapContents" }
         requireCurrentPayment()
-        return Json.encodeToString(JsonObject(vpTokenMapContents))
+        val ordered = if (paymentQueries.isEmpty()) vpTokenMapContents
+            else matchedData.keys.filter { it in vpTokenMapContents }.associateWith(vpTokenMapContents::getValue)
+        return Json.encodeToString(JsonObject(ordered))
     }
 
     /**
@@ -300,6 +334,7 @@ object WalletPresentFunctionality2 {
         else -> null
     }
 
+    @OptIn(ExperimentalVersionOverloading::class)
     @Serializable
     data class WalletPresentResult(
         @SerialName("get_url")
@@ -315,29 +350,51 @@ object WalletPresentFunctionality2 {
         val verifierResponse: JsonElement? = null,
 
         @SerialName("redirect_to")
-        val redirectTo: String? = null
-    )
+        val redirectTo: String? = null,
+
+        /** Deliver a prepared URL or form before this instant. Null when the request sets no deadline. */
+        @IntroducedAt("2") @SerialName("deliver_before")
+        val deliverBefore: Instant? = null,
+
+        /** HTTP status when known. Only a conforming direct post acknowledgement sets transmissionSuccess to true. */
+        @IntroducedAt("2") @SerialName("http_status")
+        val httpStatus: Int? = null,
+    ) {
+        override fun toString(): String = "WalletPresentResult(transmissionSuccess=$transmissionSuccess, httpStatus=$httpStatus)"
+    }
 
     /**
-     * OpenID4VP 1.0 §8.5 wallet-side error codes (with RFC 6749 §4.1.2.1 / §4.2.2.1 parents).
-     *
-     * The verifier side accepts any `error` string (permissive); this typed enum only steers
-     * wallet-side callers away from typos in the finite set that the spec enumerates. If a
-     * future spec addition is needed before this enum is updated, use
-     * [walletRejectHandling]'s String overload.
+     * Authorization errors from [OpenID4VP 1.0 §8.5](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-8.5)
+     * and OAuth. Use [code] on the wire. For an extension code, the shared wallet's
+     * [walletRejectHandling] also accepts a string.
      */
-    enum class OID4VPErrorCode(val code: String) {
+    enum class OID4VPErrorCode(
+        /** Case-sensitive value of the authorization response's error parameter. */
+        val code: String,
+    ) {
+        /** The wallet cannot share the requested credentials, for example after declined consent or failed authentication. */
         ACCESS_DENIED("access_denied"),
+        /** The request is malformed or its parameters cannot be used together. */
         INVALID_REQUEST("invalid_request"),
+        /** The verifier identity or its supplied client metadata is unacceptable. */
         INVALID_CLIENT("invalid_client"),
+        /** The requested scope is unknown, malformed or exceeds what the wallet can grant. */
         INVALID_SCOPE("invalid_scope"),
+        /** The verifier may not use the requested authorization method. */
         UNAUTHORIZED_CLIENT("unauthorized_client"),
+        /** The wallet cannot return the requested kind of authorization response. */
         UNSUPPORTED_RESPONSE_TYPE("unsupported_response_type"),
+        /** An unexpected failure prevented completion. */
         SERVER_ERROR("server_error"),
+        /** A temporary condition such as overload prevents completion. */
         TEMPORARILY_UNAVAILABLE("temporarily_unavailable"),
+        /** The wallet supports none of the requested presentation formats. */
         VP_FORMATS_NOT_SUPPORTED("vp_formats_not_supported"),
+        /** The method for retrieving the request is neither lowercase get nor lowercase post. */
         INVALID_REQUEST_URI_METHOD("invalid_request_uri_method"),
+        /** A transaction has an unsupported type, invalid fields or an unusable credential reference. */
         INVALID_TRANSACTION_DATA("invalid_transaction_data"),
+        /** A component handling the request could not invoke the wallet. */
         WALLET_UNAVAILABLE("wallet_unavailable"),
     }
 
@@ -373,7 +430,10 @@ object WalletPresentFunctionality2 {
             buildErrorResponseParameters(authorizationRequest, error, errorDescription)
         }
         val fields = responseFields(authorizationRequest, mode, authorizationRequest.clientMetadata, parameters)
-        deliverResponse(mode, destination, fields, "Submitting Error Response...")
+        // A refusal need not parse a rejected payment. The Request Object still limits delivery.
+        requireRequestTime(authorizationRequest.expiresAt, authorizationRequest.notBefore, Clock.System.now())
+        deliverResponse(mode, destination, fields, "Submitting Error Response...",
+            authorizationRequest.expiresAt?.let { Instant.fromEpochSeconds(it) })
     }
 
     // Both successful and refused direct_post.jwt responses have one encrypted form field.
@@ -399,15 +459,17 @@ object WalletPresentFunctionality2 {
         destination: String,
         fields: Parameters,
         formTitle: String,
+        deadline: Instant?,
     ): WalletPresentResult = when (mode) {
         OpenID4VPResponseMode.FRAGMENT ->
-            WalletPresentResult(getUrl = "$destination#${fields.formUrlEncode()}")
+            WalletPresentResult(getUrl = "$destination#${fields.formUrlEncode()}", deliverBefore = deadline)
 
         OpenID4VPResponseMode.QUERY -> WalletPresentResult(
-            getUrl = URLBuilder(destination).apply { parameters.appendAll(fields) }.buildString()
+            getUrl = URLBuilder(destination).apply { parameters.appendAll(fields) }.buildString(), deliverBefore = deadline,
         )
 
         OpenID4VPResponseMode.FORM_POST -> WalletPresentResult(
+            deliverBefore = deadline,
             formPostHtml = buildFormPostHtml(
                 actionUrl = destination,
                 title = formTitle,
@@ -451,45 +513,55 @@ object WalletPresentFunctionality2 {
         responseUri: String,
         parameters: Parameters,
     ): WalletPresentResult {
-        val response = webPostToken.sendForm(responseUri, parameters)
-        return directPostResult(response.status.isSuccess(), response.bodyAsText())
+        currentCoroutineContext().ensureActive()
+        var status: Int? = null
+        return try {
+            val response = webPostToken.sendForm(responseUri, parameters)
+            val code = response.status.value
+            status = code
+            directPostResult(code, response.contentType(), response.bodyAsText())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Once dispatch starts a lost reply cannot establish that disclosure failed.
+            WalletPresentResult(transmissionSuccess = false, httpStatus = status)
+        }
     }
 
-    internal fun directPostResult(success: Boolean, responseBody: String): WalletPresentResult {
-        val responseBodyJson = responseBody.takeIf(String::isNotBlank)
-            ?.let { body -> runCatching { Json.parseToJsonElement(body) }.getOrElse { JsonPrimitive(body) } }
-            ?: JsonObject(emptyMap())
-
+    // OpenID4VP 1.0 §8.2 acknowledges receipt of an approval or refusal independently of verification.
+    internal fun directPostResult(status: Int, mediaType: ContentType?, responseBody: String): WalletPresentResult {
+        val body = if (mediaType?.match(ContentType.Application.Json) == true) {
+            runCatching {
+                require(!jsonHasDuplicateMembers(responseBody))
+                Json.parseToJsonElement(responseBody) as? JsonObject
+            }.getOrNull()
+        } else null
+        val redirect = (body?.get("redirect_uri") as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val valid = status == 200 && body != null && ("redirect_uri" !in body || redirect?.isAbsoluteContinuation() == true)
         return WalletPresentResult(
-            transmissionSuccess = success,
-            verifierResponse = responseBodyJson,
-            redirectTo = (responseBodyJson as? JsonObject)?.get("redirect_uri")?.jsonPrimitive?.content,
+            transmissionSuccess = valid,
+            verifierResponse = body,
+            redirectTo = redirect.takeIf { valid },
+            httpStatus = status,
         )
     }
 
-    private fun callbackResponse(
-        request: AuthorizationRequest,
-        mode: OpenID4VPResponseMode,
-        fields: Parameters,
-        formTitle: String,
-    ): WalletPresentResult {
-        val target = request.requireCallback()
-        return when (mode) {
-            OpenID4VPResponseMode.FRAGMENT -> WalletPresentResult(getUrl = "$target#${fields.formUrlEncode()}")
-            OpenID4VPResponseMode.QUERY -> {
-                // URLBuilder can add a localhost authority to a single-slash native callback.
-                val separator = when {
-                    '?' !in target -> "?"
-                    target.indexOf('?') == target.lastIndex || target.endsWith('&') -> ""
-                    else -> "&"
-                }
-                WalletPresentResult(getUrl = "$target$separator${fields.formUrlEncode()}")
-            }
-            OpenID4VPResponseMode.FORM_POST -> WalletPresentResult(
-                formPostHtml = buildFormPostHtml(target, formTitle, fields),
-            )
-            else -> error("Expected a redirect response mode")
-        }
+    // Keep the original bytes. The host must also allow the scheme and destination before opening it.
+    private fun String.isAbsoluteContinuation(): Boolean {
+        if (!matches(Regex("""[A-Za-z][A-Za-z0-9+.\-]*:[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+""")) ||
+            contains(Regex("""%(?![0-9A-Fa-f]{2})""")) || count { it == '#' } > 1) return false
+        val scheme = substringBefore(':').lowercase()
+        if (scheme in setOf("javascript", "data", "file", "intent", "content")) return false
+        val rest = substringAfter(':')
+        val authority = if (rest.startsWith("//")) rest.drop(2).takeWhile { it !in "/?#" } else null
+        val pathAndQuery = if (authority == null) rest else rest.drop(2 + authority.length)
+        if ('[' in pathAndQuery || ']' in pathAndQuery) return false
+        if (authority.isNullOrEmpty()) return scheme != "http" && scheme != "https"
+        if ('@' in authority) return false
+        return runCatching {
+            val url = Url(this)
+            url.host.isNotBlank() && (url.host.none { it in "[]" } || hostIsIp(url.host))
+        }.getOrDefault(false)
     }
 
     /**
@@ -904,10 +976,7 @@ object WalletPresentFunctionality2 {
         )
         if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
         requireCurrentPresentationReview()
-        DcApiWallet.buildResponse(request, vpToken, idToken).also {
-            requireCurrentPresentationReview()
-            if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
-        }
+        DcApiWallet.buildResponse(request, vpToken, idToken)
     }
 
     /**
@@ -937,7 +1006,7 @@ object WalletPresentFunctionality2 {
         clientMetadata: ClientMetadata?,
         clock: Clock,
     ): Result<WalletPresentResult> = runCatching {
-        val requireCurrentPayment = paymentDeadlineCheck(authorizationRequest, clock)
+        val checkRelease = authorizationRequest.releaseCheck(clock)
         val mode = authorizationRequest.requireWalletResponseMode()
         require(!authorizationRequest.hasForbiddenRedirect()) { "A direct post request must omit redirect_uri" }
         val destination = authorizationRequest.requireHttpDestination(mode)
@@ -946,11 +1015,9 @@ object WalletPresentFunctionality2 {
             idToken?.let { append("id_token", it) }
             authorizationRequest.state?.let { append("state", it) }
         })
-        if (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
-            requireCurrentPayment()
-            requireCurrentPresentationReview()
-        }
-        deliverResponse(mode, destination, parameters, "Submitting Presentation...")
+        requireCurrentPresentationReview()
+        currentCoroutineContext().ensureActive()
+        deliverResponse(mode, destination, parameters, "Submitting Presentation...", checkRelease())
     }
 
     private suspend fun resolveAuthorizationRequestObject(
@@ -1331,7 +1398,6 @@ object WalletPresentFunctionality2 {
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
     ): Result<WalletPresentResult> {
         log.trace { "- Start of Wallet Present Handling -" }
-        log.trace { "Wallet presentation will use key $holderKey, and did $holderDid" }
 
         // Step 1: Resolve AuthorizationRequest. The strict resolver is always the primary path; the
         // legacy fallback is only reached from inside it, after resolution has failed.
@@ -1360,7 +1426,6 @@ object WalletPresentFunctionality2 {
         validateAuthorizationRequest(resolvedRequest)
         val authorizationRequest = resolvedRequest.authorizationRequest
 
-        log.trace { "Wallet will try to present to AuthorizationRequest: $authorizationRequest" }
 
         val validation = PresentationRequestValidator.validate(
             resolvedRequest = resolvedRequest,
@@ -1394,7 +1459,6 @@ object WalletPresentFunctionality2 {
         val query = requireNotNull(authorizationRequest.dcqlQuery)
         val credentials = selectCredentialsForQuery(query)
         val afterSelection = walletPhaseStart.elapsedNow()
-        log.trace { "Auto-selected credential count: ${credentials.mapValues { it.value.count() }}" }
         val availabilityError = PresentationRequestValidator.validateTransactionDataCredentialAvailability(
             transactionData = validatedTransactionData,
             availableCredentialQueryIds = credentials.filterValues { it.isNotEmpty() }.keys,
@@ -1532,7 +1596,6 @@ object WalletPresentFunctionality2 {
         scaContext: ScaKeyBindingContext?,
     ): String {
         selectedDisclosures.map { it.asEncoded() }
-        log.trace { "Creating KB+JWT for disclosures: $selectedDisclosures" }
         // Per RFC 9901 §4.3.1, sd_hash is computed over:
         // <Issuer-signed JWT>~<Disclosure 1>~...~<Disclosure N>~
         // The trailing ~ is always required, even when there are no disclosures.
@@ -1544,7 +1607,6 @@ object WalletPresentFunctionality2 {
             disclosed // disclose() already produces "issuer_jwt~" for zero disclosures
         }
 
-        log.trace { "Wallet presentation: Calculating hash for SD-JWT kb from: $stringToHash" }
         val issuerClaims = SDJwt.parse(disclosed).undisclosedPayload
         val sdAlgorithm = issuerClaims["_sd_alg"]?.jsonPrimitive?.contentOrNull
             ?: "sha-256"

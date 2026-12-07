@@ -1773,7 +1773,7 @@ class WalletDemoController(
             if (!issuanceSession.compareAndSet(active, submitted)) return@launch
             try {
                 val result = wallet.completeAuthorization(authorizationId, callbackUri)
-                // A failed read can leave the original browser continuation unclaimed.
+                // A rejected reply or failed read can leave the original browser continuation unclaimed.
                 if (result is WalletDemoIssuanceOutcome.Failed && wallet.pendingAuthorizationId() == authorizationId &&
                     result.signing == null && result.storedCredentialIds.isEmpty() && result.deferredCredentials.isEmpty()
                 ) {
@@ -1836,7 +1836,7 @@ class WalletDemoController(
 
     fun togglePresentationCredential(selection: WalletDemoPresentationCredentialSelection) = presentation.togglePresentationCredential(selection)
 
-    fun togglePresentationDisclosure(selection: WalletDemoPresentationDisclosureSelection) = presentation.togglePresentationDisclosure(selection)
+    fun togglePresentationDisclosures(changes: Set<WalletDemoPresentationDisclosureSelection>) = presentation.togglePresentationDisclosures(changes)
 
     fun retryPresentationClaimReview() = presentation.retryPresentationClaimReview()
 

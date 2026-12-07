@@ -44,21 +44,21 @@ final class IdentityDocumentRegistrationPlanTests: XCTestCase {
     func testEmptyStoreAddsEveryDesiredRegistration() {
         let plan = reconciliationPlan(
             desired: [
-                DesiredRegistration(documentIdentifier: "dc-a", documentType: mdl),
-                DesiredRegistration(documentIdentifier: "dc-b", documentType: pid),
+                DesiredRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: mdl),
+                DesiredRegistration(documentIdentifier: "walt-demo.mdoc.b", documentType: pid),
             ],
             existing: [],
             supportedDocumentTypes: supported
         )
 
-        XCTAssertEqual(plan.toAdd.map(\.documentIdentifier), ["dc-a", "dc-b"])
+        XCTAssertEqual(plan.toAdd.map(\.documentIdentifier), ["walt-demo.mdoc.a", "walt-demo.mdoc.b"])
         XCTAssertTrue(plan.toRemove.isEmpty)
     }
 
     func testExactMatchIsANoOp() {
         let plan = reconciliationPlan(
-            desired: [DesiredRegistration(documentIdentifier: "dc-a", documentType: mdl)],
-            existing: [ExistingRegistration(documentIdentifier: "dc-a", documentType: mdl)],
+            desired: [DesiredRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: mdl)],
+            existing: [ExistingRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: mdl)],
             supportedDocumentTypes: supported
         )
 
@@ -67,34 +67,34 @@ final class IdentityDocumentRegistrationPlanTests: XCTestCase {
 
     func testDeletedCredentialRemovesOnlyItsRegistration() {
         let plan = reconciliationPlan(
-            desired: [DesiredRegistration(documentIdentifier: "dc-a", documentType: mdl)],
+            desired: [DesiredRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: mdl)],
             existing: [
-                ExistingRegistration(documentIdentifier: "dc-a", documentType: mdl),
-                ExistingRegistration(documentIdentifier: "dc-b", documentType: mdl),
+                ExistingRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: mdl),
+                ExistingRegistration(documentIdentifier: "walt-demo.mdoc.b", documentType: mdl),
             ],
             supportedDocumentTypes: supported
         )
 
         XCTAssertTrue(plan.toAdd.isEmpty)
-        XCTAssertEqual(plan.toRemove, ["dc-b"])
+        XCTAssertEqual(plan.toRemove, ["walt-demo.mdoc.b"])
     }
 
     func testDoctypeChangeUnderTheSameIdentifierIsAReplacement() {
         let plan = reconciliationPlan(
-            desired: [DesiredRegistration(documentIdentifier: "dc-a", documentType: pid)],
-            existing: [ExistingRegistration(documentIdentifier: "dc-a", documentType: mdl)],
+            desired: [DesiredRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: pid)],
+            existing: [ExistingRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: mdl)],
             supportedDocumentTypes: supported
         )
 
-        XCTAssertEqual(plan.toRemove, ["dc-a"], "Apple has no update operation, so the stale registration must go")
+        XCTAssertEqual(plan.toRemove, ["walt-demo.mdoc.a"], "Apple has no update operation, so the stale registration must go")
         XCTAssertEqual(plan.toAdd.map(\.documentType), [pid])
     }
 
     func testTwoCredentialsOfTheSameDoctypeStayTwoRegistrations() {
         let plan = reconciliationPlan(
             desired: [
-                DesiredRegistration(documentIdentifier: "dc-a", documentType: mdl),
-                DesiredRegistration(documentIdentifier: "dc-b", documentType: mdl),
+                DesiredRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: mdl),
+                DesiredRegistration(documentIdentifier: "walt-demo.mdoc.b", documentType: mdl),
             ],
             existing: [],
             supportedDocumentTypes: supported
@@ -106,8 +106,8 @@ final class IdentityDocumentRegistrationPlanTests: XCTestCase {
     func testUnsupportedDoctypeIsFilteredOutRatherThanRegistered() {
         let plan = reconciliationPlan(
             desired: [
-                DesiredRegistration(documentIdentifier: "dc-a", documentType: "org.iso.23220.photoid.1"),
-                DesiredRegistration(documentIdentifier: "dc-b", documentType: mdl),
+                DesiredRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: "org.iso.23220.photoid.1"),
+                DesiredRegistration(documentIdentifier: "walt-demo.mdoc.b", documentType: mdl),
             ],
             existing: [],
             supportedDocumentTypes: supported
@@ -115,33 +115,39 @@ final class IdentityDocumentRegistrationPlanTests: XCTestCase {
 
         XCTAssertEqual(
             plan.toAdd.map(\.documentIdentifier),
-            ["dc-b"],
+            ["walt-demo.mdoc.b"],
             "A doctype outside the entitlement would be rejected and abort the valid additions"
         )
     }
 
     func testUnsupportedDoctypeAlreadyRegisteredIsRemoved() {
         let plan = reconciliationPlan(
-            desired: [DesiredRegistration(documentIdentifier: "dc-a", documentType: "org.iso.23220.photoid.1")],
-            existing: [ExistingRegistration(documentIdentifier: "dc-a", documentType: "org.iso.23220.photoid.1")],
+            desired: [DesiredRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: "org.iso.23220.photoid.1")],
+            existing: [ExistingRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: "org.iso.23220.photoid.1")],
             supportedDocumentTypes: supported
         )
 
-        XCTAssertEqual(plan.toRemove, ["dc-a"], "Narrowing the advertised doctypes must retire the registration")
+        XCTAssertEqual(plan.toRemove, ["walt-demo.mdoc.a"], "Narrowing the advertised doctypes must retire the registration")
         XCTAssertTrue(plan.toAdd.isEmpty)
     }
 
-    func testARegistrationAbsentFromTheDesiredStateIsRemovedWhateverItsIdentifier() {
-        // A published projection is authoritative for the whole store: this integration is the only writer
-        // of Apple's registrations for this provider, so an identifier it does not want registered is
-        // stale, and leaving it makes the platform offer a document that cannot be presented.
+    func testWithdrawalRemovesOnlyTheIdentifierThisHostPublished() throws {
+        let published = try XCTUnwrap(desiredRegistrations(from: .published(
+            walletID: "wallet", registrations: [.init(documentIdentifier: "opaque", documentType: mdl)]
+        ))).first
+        let owned = try XCTUnwrap(published).documentIdentifier
+        XCTAssertEqual(owned, "walt-demo.mdoc.opaque")
         let plan = reconciliationPlan(
             desired: [],
-            existing: [ExistingRegistration(documentIdentifier: "legacy-registration", documentType: mdl)],
+            existing: [
+                ExistingRegistration(documentIdentifier: "opaque", documentType: mdl),
+                ExistingRegistration(documentIdentifier: "dc-unrelated", documentType: mdl),
+                ExistingRegistration(documentIdentifier: owned, documentType: mdl),
+            ],
             supportedDocumentTypes: supported
         )
 
-        XCTAssertEqual(plan.toRemove, ["legacy-registration"])
+        XCTAssertEqual(plan.toRemove, [owned])
         XCTAssertTrue(plan.toAdd.isEmpty)
     }
 
@@ -149,13 +155,13 @@ final class IdentityDocumentRegistrationPlanTests: XCTestCase {
         let plan = reconciliationPlan(
             desired: [],
             existing: [
-                ExistingRegistration(documentIdentifier: "dc-a", documentType: mdl),
-                ExistingRegistration(documentIdentifier: "dc-b", documentType: pid),
+                ExistingRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: mdl),
+                ExistingRegistration(documentIdentifier: "walt-demo.mdoc.b", documentType: pid),
             ],
             supportedDocumentTypes: supported
         )
 
-        XCTAssertEqual(plan.toRemove, ["dc-a", "dc-b"])
+        XCTAssertEqual(plan.toRemove, ["walt-demo.mdoc.a", "walt-demo.mdoc.b"])
     }
 
     // MARK: - Authorization bootstrap
@@ -183,7 +189,7 @@ final class IdentityDocumentRegistrationPlanTests: XCTestCase {
 
     func testACorruptProjectionYieldsNoPlanAtAllRatherThanAnEmptyOne() {
         // An undecodable projection says nothing about what the wallet holds. Read as "nothing desired"
-        // it would remove every `dc-` registration below, so it must not produce a desired set at all.
+        // it would remove every `walt-demo.mdoc.` registration below, so it must not produce a desired set at all.
         XCTAssertThrowsError(try desiredRegistrations(from: .malformed(reason: "unexpected end of input"))) { error in
             XCTAssertEqual(
                 error as? IdentityDocumentSupportFailure,
@@ -211,31 +217,31 @@ final class IdentityDocumentRegistrationPlanTests: XCTestCase {
         let plan = reconciliationPlan(
             desired: desired,
             existing: [
-                ExistingRegistration(documentIdentifier: "dc-a", documentType: mdl),
-                ExistingRegistration(documentIdentifier: "dc-b", documentType: pid),
+                ExistingRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: mdl),
+                ExistingRegistration(documentIdentifier: "walt-demo.mdoc.b", documentType: pid),
             ],
             supportedDocumentTypes: supported
         )
 
-        XCTAssertEqual(plan.toRemove, ["dc-a", "dc-b"])
+        XCTAssertEqual(plan.toRemove, ["walt-demo.mdoc.a", "walt-demo.mdoc.b"])
         XCTAssertTrue(plan.toAdd.isEmpty)
     }
 
     func testPlanIsDeterministicRegardlessOfInputOrder() {
         let forward = reconciliationPlan(
             desired: [
-                DesiredRegistration(documentIdentifier: "dc-b", documentType: pid),
-                DesiredRegistration(documentIdentifier: "dc-a", documentType: mdl),
+                DesiredRegistration(documentIdentifier: "walt-demo.mdoc.b", documentType: pid),
+                DesiredRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: mdl),
             ],
-            existing: [ExistingRegistration(documentIdentifier: "dc-c", documentType: mdl)],
+            existing: [ExistingRegistration(documentIdentifier: "walt-demo.mdoc.c", documentType: mdl)],
             supportedDocumentTypes: supported
         )
         let reversed = reconciliationPlan(
             desired: [
-                DesiredRegistration(documentIdentifier: "dc-a", documentType: mdl),
-                DesiredRegistration(documentIdentifier: "dc-b", documentType: pid),
+                DesiredRegistration(documentIdentifier: "walt-demo.mdoc.a", documentType: mdl),
+                DesiredRegistration(documentIdentifier: "walt-demo.mdoc.b", documentType: pid),
             ],
-            existing: [ExistingRegistration(documentIdentifier: "dc-c", documentType: mdl)],
+            existing: [ExistingRegistration(documentIdentifier: "walt-demo.mdoc.c", documentType: mdl)],
             supportedDocumentTypes: supported
         )
 

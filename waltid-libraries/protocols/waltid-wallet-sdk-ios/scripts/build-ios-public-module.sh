@@ -5,9 +5,13 @@ derived="$output/DerivedData"
 products="$derived/Build/Products/Release-iphoneos"
 mkdir -p "$output"
 
-WALLET_SDK_BRIDGE_FIXTURES=0 WALLET_SDK_PHYSICAL_FIXTURES=0 xcrun xcodebuild \
-  -scheme WalletSDK -configuration Release -destination 'generic/platform=iOS' \
-  -derivedDataPath "$derived" -onlyUsePackageVersionsFromResolvedFile ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build
+# The static and dynamic products for each adapter share one Swift module.
+modules=(WalletSDK WalletSDKKeychainRecovery WalletSDKEnterpriseCustody)
+for module in "${modules[@]}"; do
+  WALLET_SDK_BRIDGE_FIXTURES=0 WALLET_SDK_PHYSICAL_FIXTURES=0 xcrun xcodebuild \
+    -scheme "$module" -configuration Release -destination 'generic/platform=iOS' \
+    -derivedDataPath "$derived" -onlyUsePackageVersionsFromResolvedFile ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build
+done
 
 swift_args=(
   -target "arm64-apple-ios$(xcrun --sdk iphoneos --show-sdk-version)"

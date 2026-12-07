@@ -1,6 +1,7 @@
 package id.walt.wallet2.data
 
 import id.walt.credentials.formats.DigitalCredential
+import id.walt.credentials.signatures.sdjwt.SelectivelyDisclosableVerifiableCredential
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Instant
@@ -12,11 +13,14 @@ import kotlin.time.Instant
  * Using [id.walt.credentials.formats.DigitalCredential] directly avoids raw string handling and gives
  * callers access to typed format, issuer, subject, credentialData, and
  * selective-disclosure support without re-parsing.
+ *
+ * @constructor Preserve signed data, disclosures and holder binding together under a wallet-local ID.
  */
 @Serializable
 data class StoredCredential(
-    /** Wallet-assigned identifier (UUID). Not the credential's own `id` field. */
+    /** Wallet-local storage identifier. It can differ from an issuer-supplied claim. */
     val id: String,
+    /** Parsed credential. Preserve its exact signed representation and disclosures when persisting. */
     val credential: DigitalCredential,
     /** Optional human-readable label set by the user or derived from the credential. */
     val label: String? = null,
@@ -40,3 +44,19 @@ data class StoredCredential(
         addedAt = addedAt
     )
 }
+
+/**
+ * Credential payload to persist alongside the other fields of this record. Preserves available
+ * SD-JWT disclosures and otherwise uses the signed representation when present. A credential
+ * without either falls back to its JSON data. Keep this value private.
+ *
+ * To read a supported signed format, pass this string to `CredentialParser.detectAndParse`.
+ * Never reconstruct a signed credential from the claims used for display.
+ */
+val StoredCredential.serializedCredential: String
+    get() = (credential as? SelectivelyDisclosableVerifiableCredential)?.signedWithDisclosures?.takeIf { it.isNotBlank() }
+        ?: credential.signed?.takeIf { it.isNotBlank() }
+        ?: credential.credentialData.toString()
+
+// Include the exact disclosure set and holder, independent of editable labels and storage timestamps.
+internal fun StoredCredential.boundContent() = serializedCredential to holderKeyBinding

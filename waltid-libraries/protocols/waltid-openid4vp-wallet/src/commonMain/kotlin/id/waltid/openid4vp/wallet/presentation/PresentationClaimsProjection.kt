@@ -15,7 +15,7 @@ data class PresentationClaimLocation(
     val sharedBy: List<String> = emptyList(),
     /** True for clear values outside any selectively disclosed ancestor, or a whole credential. */
     val alwaysCarried: Boolean = true,
-    /** A CBOR byte string represented by one unpadded base64url value at [receivedPath]. */
+    /** A CBOR byte string represented by one unpadded base64url value at [receivedPath][PresentationClaimLocation.receivedPath]. */
     val isBinary: Boolean = false,
 )
 

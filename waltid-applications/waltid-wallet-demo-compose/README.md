@@ -28,11 +28,15 @@ On iOS, Xcode embeds the Kotlin `sharedUI` framework for the Compose UI. The app
 
 ## Local wallet loading
 
-The Compose Android and iOS hosts publish locally stored cards after identity setup and the local
-credential read. Platform credential registration runs separately in the controller's host-owned
-scope, so optional registry artwork and platform failures do not hold up the wallet. Unlock and
-foreground refresh retry registration from the current store. Lock cancels pending loading and
-registration; wallet reset and signing-key replacement wait for their cleanup before deleting data.
+Both demo hosts explicitly enable system picker registration. Android includes scalar claim
+values for matching and the simple picker confirmation flow. It keeps the app icon and does
+not download picker artwork. The iOS host publishes eligible mdoc identifiers and types.
+The SDK leaves registration off by default.
+
+The controller retries registration from the current store on unlock and foreground refresh.
+This runs separately in the host's scope so platform failures do not hold up the wallet. Lock
+cancels pending loading and registration. Wallet reset and signing-key replacement wait for
+their cleanup before deleting data.
 Android provider entry points still await their explicit registration step.
 
 ## Navigation and visual system
@@ -83,13 +87,16 @@ an interrupted remote operation.
 By default the wallet asks for confirmation after Credential Manager. **Use the system picker alone
 when possible** lets an OpenID4VP request finish there when the SDK can match one unambiguous set
 of simple mdoc fields to the registered credential. This relies on the system showing the origin
-and values. Choices, extra disclosures, plans to keep data, sign-in identity, transactions,
+and values. Credential Manager can put the values behind **View details**. The wallet cannot
+tell whether the holder opened it. Leave this shortcut off to show every value in the wallet.
+Choices, extra disclosures, plans to keep data, sign-in identity, transactions,
 status warnings or an uncertain match require wallet review. Both paths submit the same SDK
 review that supplies the claims, status and payment terms. Native signing approval can still
 be required.
 
-ISO 18013-7 Annex C uses its own flow. Enabling the same preference skips its wallet review and
-status warnings.
+ISO 18013-7 Annex C always opens wallet review on Android. Check the reader decision, each
+document choice, the reader’s retention intentions and status warnings before sharing. This demo
+permits anonymous and untrusted readers. An invalid signature still stops the response.
 
 Create shows a receipt before returning to the caller. Saved credentials, pending work and failures
 remain distinct; **Refresh** reads retained state, while a pending action resumes only when the SDK
@@ -246,9 +253,9 @@ for the exact issuer allowlist, configuration, test reuse and assurance limits.
 
 ## Local wallet data
 
-Android and iOS demo targets use the default managed encrypted local persistence. Wallet database files are SQLCipher-encrypted, and managed database keys live in platform-protected storage. During local development, reset wallet state through `Wallet.deleteLocalData()`, by uninstalling the app, or by deleting the app's local data.
+Android and iOS demo targets use the default managed encrypted local persistence. Wallet database files are SQLCipher-encrypted, and managed database keys live in platform-protected storage. Use **Settings → Reset wallet** for a holder-approved local reset. Uninstalling can leave Keychain items, shared data and external copies behind. See the [erasure procedure](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#close-or-erase-a-wallet) and [preview installation limits](https://docs.walt.id/community-stack/mobile-wallet/troubleshooting#install-or-upgrade).
 
-The demo unlock PIN is stored separately as a salted PBKDF2-SHA256 verifier in app-private preferences. The PIN itself is never persisted. Clearing app data or uninstalling the app resets the PIN setup flow together with the local wallet data.
+The demo unlock PIN is stored separately as a salted PBKDF2-SHA256 verifier in app-private preferences. The PIN itself is never persisted.
 
 The UI stays focused on the production default. Non-default persistence options, including provided database keys and custom stores, are documented and tested at the SDK layer.
 
@@ -327,7 +334,7 @@ QR scanning, Digital Credentials API, and hardware-backed keys are not available
 
 ## Release APK
 
-Each GitHub release attaches a debug-signed `waltid-wallet-demo-compose-<version>.apk`, built with `assembleProductionDebug`. Because CI signs with a fresh, throwaway debug key per release, a release APK **cannot upgrade a previously installed one** — uninstall the existing app first, then install the new one. Uninstalling resets local wallet data (see [Local wallet data](#local-wallet-data)).
+Each GitHub release attaches a debug-signed `waltid-wallet-demo-compose-<version>.apk`, built with `assembleProductionDebug`. Because CI signs with a fresh, throwaway debug key per release, a release APK **cannot upgrade a previously installed one** — uninstall the existing app first, then install the new one. Before uninstalling, check [Local wallet data](#local-wallet-data) and preserve any test data you need.
 
 ## Common commands
 

@@ -24,7 +24,8 @@ struct NearbySettingsView: View {
                     identifier: "wallet.settingsConnectionMethod") {
                     destination = .connection
                 }
-                SettingsDestinationRow("Reader authentication", systemImage: "shield", summary: readerTrust.settings.readerPolicy == .requireTrusted
+                SettingsDestinationRow("Reader authentication", systemImage: "shield", summary: readerTrust.needsRecovery || readerTrust.loading
+                    ? String(localized: "Unavailable") : readerTrust.settings.readerPolicy == .requireTrusted
                     ? String(localized: "Require trusted readers") : String(localized: "Allow anonymous or untrusted readers"),
                     identifier: WalletAccessibilityID.settingsReaderAuthentication) {
                     destination = .readerTrust

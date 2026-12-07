@@ -81,12 +81,7 @@ fun AnnexCPreview.toSharingReview(): WalletDemoSharingReview =
             ),
         ),
         credentialOptions = credentialOptions.map { it.toDemoCredentialOption() },
-        // Annex C requests every listed document, so each requested document is its own requirement
-        // and Share stays disabled until one credential is chosen for each.
-        credentialRequirements = credentialOptions
-            .map { it.queryId }
-            .distinct()
-            .map { queryId -> WalletDemoPresentationCredentialRequirement(options = listOf(listOf(queryId))) },
+        credentialRequirements = credentialRequirements.map { it.toDemoCredentialRequirement() },
     )
 
 /**
@@ -112,11 +107,12 @@ private fun DigitalCredentialReaderAuthentication.toDemoReaderTrust(): WalletDem
         }
     }
 
-private fun PresentationCredentialOption.toDemoCredentialOption(): WalletDemoPresentationCredentialOption =
+internal fun PresentationCredentialOption.toDemoCredentialOption(): WalletDemoPresentationCredentialOption =
     WalletDemoPresentationCredentialOption(
         queryId = queryId,
         credentialId = credential.id,
         multiple = multiple,
+        disclosureChoices = disclosureChoices,
         label = resolveCardTitle(
             format = credential.format,
             credentialDataJson = credential.typeMetadataJson,
@@ -142,13 +138,14 @@ private fun PresentationCredentialOption.toDemoCredentialOption(): WalletDemoPre
                 required = disclosure.required,
                 selectable = disclosure.selectable,
                 requested = disclosure.requested,
+                intentToRetain = disclosure.intentToRetain,
             )
         },
     )
 
-private fun PresentationCredentialRequirement.toDemoCredentialRequirement():
+internal fun PresentationCredentialRequirement.toDemoCredentialRequirement():
     WalletDemoPresentationCredentialRequirement =
-    WalletDemoPresentationCredentialRequirement(options = options)
+    WalletDemoPresentationCredentialRequirement(options = options, required = required)
 
 /** Serialized OpenID4VP response mode that returns a JWE through the Digital Credentials API. */
 private const val DC_API_JWT_RESPONSE_MODE = "dc_api.jwt"

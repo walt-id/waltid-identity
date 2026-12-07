@@ -71,6 +71,9 @@ import org.junit.runner.RunWith
 @DigitalCredentialProviderTest
 @OptIn(ExperimentalDigitalCredentialApi::class)
 class DigitalCredentialIssuanceE2ETest {
+    @org.junit.After
+    fun clearTestIssuer() { testIssuerOrigin = null }
+
 
     /** Requires the coordinated fixture's unattended test IdP; public-demo runs skip this case. */
     @Test
@@ -79,6 +82,7 @@ class DigitalCredentialIssuanceE2ETest {
         val fixtureUrl = InstrumentationRegistry.getArguments()
             .getString("enterprise_fixture_base_url")?.takeIf { it.isNotBlank() }
         assumeTrue("Requires enterprise_fixture_base_url", fixtureUrl != null)
+        useEnterpriseTestIssuer()
         val backend = EnterpriseMobileFixtureClient(requireNotNull(fixtureUrl))
         val scenario = backend.scenarios().first { it.id == "enterprise-mdl-authorized" }
         val offer = backend.createOffer(scenario, EnterpriseMobilePlatform.ANDROID)

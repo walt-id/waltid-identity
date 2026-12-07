@@ -111,6 +111,8 @@ public struct ResponseEncryptionDetails: Equatable, Sendable {
 }
 
 /// Authentication established for an OpenID4VP authorization request.
+///
+/// Apply [your verifier policy](https://docs.walt.id/community-stack/mobile-wallet/security#authenticate-a-remote-verifier) before replying. A verifier can use a [Client Identifier Prefix](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-5.9) or an identifier registered with the wallet.
 public enum PresentationRequestAuthentication: Equatable, Sendable {
     /// No signed Request Object authenticated this request.
     case unauthenticated
@@ -119,16 +121,15 @@ public enum PresentationRequestAuthentication: Equatable, Sendable {
         compactRequestObject: String,
         algorithm: String,
         keyID: String?,
-        clientIDScheme: PresentationClientIDScheme
+        clientIdentificationMethod: ClientIdentificationMethod
     )
 }
 
-/// Client identifier scheme established while authenticating a Request Object.
-public enum PresentationClientIDScheme: Equatable, Sendable {
-    /// The verifier is identified through pre-registered metadata.
+/// How the wallet identified the verifier that signed an OpenID4VP request.
+/// Redirect-bound requests are unsigned. The wallet rejects OpenID Federation requests.
+public enum ClientIdentificationMethod: Equatable, Sendable {
+    /// The verifier is identified by an exact match to pre-registered metadata, without a Client Identifier Prefix.
     case preRegistered
-    /// The verifier is identified by a redirect URI.
-    case redirectURI
     /// The verifier is identified by an X.509 SAN DNS name.
     case x509SanDNS
     /// The verifier is identified by an X.509 certificate hash.
@@ -137,8 +138,6 @@ public enum PresentationClientIDScheme: Equatable, Sendable {
     case decentralizedIdentifier
     /// The verifier is identified by a verifier attestation.
     case verifierAttestation
-    /// The verifier is identified through OpenID Federation.
-    case openIDFederation
 }
 
 /// Verifier, transaction, and response-protection metadata extracted from a presentation request.

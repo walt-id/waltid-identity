@@ -1,34 +1,62 @@
 package id.walt.wallet2.mobile.presentation
 
+import id.walt.crypto2.algorithms.DigestAlgorithm
+import id.walt.crypto2.algorithms.SignatureAlgorithm
 import id.walt.crypto2.keys.*
 import id.walt.wallet2.handlers.WalletScaPresentationAuthorizer
 import id.walt.wallet2.persistence.keys.PlatformManagedKeyProvider
 import id.waltid.openid4vp.wallet.presentation.ScaAuthenticationMethods
 import id.waltid.openid4vp.wallet.presentation.ScaPresentation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /** Binds payment evidence to native signing, using a fresh single-use authorization for timed keys. */
 internal class NativeScaPresentationAuthorizer(
     private val provider: PlatformManagedKeyProvider,
 ) : WalletScaPresentationAuthorizer {
-    override suspend fun authorize(key: Key, presentation: ScaPresentation): ScaAuthenticationMethods =
-        evidence(key, presentation, allowTimed = false)
+    override suspend fun authorize(key: Key, presentation: ScaPresentation): ScaAuthenticationMethods {
+        checkBinding(key, presentation)
+        requireProtection(key, allowTimed = false)
+        return methods
+    }
 
     override suspend fun withAuthorizedSigner(
         key: Key,
         presentation: ScaPresentation,
         operation: suspend (ScaAuthenticationMethods, Signer) -> String,
     ): String {
-        val methods = evidence(key, presentation, allowTimed = true)
-        val managed = key as ManagedKey
-        return if (provider.keyUseAuthorizationPolicy(managed.storedKey) is KeyUseAuthorizationPolicy.BiometricTimedReuse) {
-            provider.withFreshBiometricAuthorization(managed.storedKey) { signer -> operation(methods, signer) }
-        } else operation(methods, requireNotNull(key.capabilities.signer))
+        checkBinding(key, presentation)
+        return withPaymentSigner(key) { operation(methods, it) }
     }
 
-    private suspend fun evidence(key: Key, presentation: ScaPresentation, allowTimed: Boolean): ScaAuthenticationMethods {
+    private fun checkBinding(key: Key, presentation: ScaPresentation) {
+        if (key.id.value != presentation.holderKeyId || presentation.signingAlgorithm != "ES256") {
+            unavailable("the selected proof key is not eligible")
+        }
+    }
+
+    // An mdoc signs the ordinary COSE DeviceAuthentication. No JWT authentication claims are generated.
+    fun mdocPaymentSigner(key: Key): Signer = Signer { data, algorithm ->
+        if (algorithm !is SignatureAlgorithm.Ecdsa || algorithm.digest != DigestAlgorithm.SHA_256) {
+            unavailable("the device signature must use P-256 with SHA-256")
+        }
+        withPaymentSigner(key) { it.sign(data, algorithm) }
+    }
+
+    private suspend fun <T> withPaymentSigner(key: Key, operation: suspend (Signer) -> T): T {
+        suspend fun sign(signer: Signer): T {
+            currentCoroutineContext().ensureActive()
+            return operation(signer).also { currentCoroutineContext().ensureActive() }
+        }
+        val (managed, policy) = requireProtection(key, allowTimed = true)
+        return if (policy is KeyUseAuthorizationPolicy.BiometricTimedReuse) {
+            provider.withFreshBiometricAuthorization(managed.storedKey, ::sign)
+        } else sign(requireNotNull(key.capabilities.signer))
+    }
+
+    private suspend fun requireProtection(key: Key, allowTimed: Boolean): Pair<ManagedKey, KeyUseAuthorizationPolicy> {
         val managed = key as? ManagedKey ?: unavailable("a platform-managed signing key is required")
-        if (key.id.value != presentation.holderKeyId || key.spec != KeySpec.Ec(EcCurve.P256) ||
-            presentation.signingAlgorithm != "ES256" || KeyUsage.SIGN !in key.usages ||
+        if (key.spec != KeySpec.Ec(EcCurve.P256) || KeyUsage.SIGN !in key.usages ||
             key.capabilities.signer == null || key.capabilities.privateKeyExporter != null
         ) unavailable("the selected proof key is not eligible")
 
@@ -45,13 +73,14 @@ internal class NativeScaPresentationAuthorizer(
             facts.authorizationEvidence !in setOf(KeyAuthorizationEvidence.NATIVE_ATTRIBUTES, KeyAuthorizationEvidence.CREATION_RECORD)
         ) unavailable("native key protection and authorization provenance could not be established")
 
-        // The native key policy or the scoped signer establishes biometrics before proof release.
-        // Neither the biometric modality nor a certified WSCD category is exposed by this contract.
-        return ScaAuthenticationMethods.PossessionAndInherence(
-            possession = ScaAuthenticationMethods.Possession.OTHER,
-            inherence = ScaAuthenticationMethods.Inherence.OTHER,
-        )
+        return managed to policy
     }
+
+    // SD-JWT only. The provider cannot attest the modality or a specific certified WSCD category.
+    private val methods = ScaAuthenticationMethods.PossessionAndInherence(
+        possession = ScaAuthenticationMethods.Possession.OTHER,
+        inherence = ScaAuthenticationMethods.Inherence.OTHER,
+    )
 
     private fun unavailable(reason: String): Nothing = throw KeyUseAuthorizationException(
         KeyUseAuthorizationFailure.UnsupportedCombination,

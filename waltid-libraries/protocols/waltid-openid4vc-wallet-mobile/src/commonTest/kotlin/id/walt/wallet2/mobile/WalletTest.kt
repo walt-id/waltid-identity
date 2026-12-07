@@ -7,7 +7,6 @@ import id.walt.wallet2.mobile.issuance.IssuanceSession
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialsConfiguration
 import id.walt.wallet2.mobile.issuance.IssuanceHolderBinding
 import id.walt.wallet2.mobile.issuance.IssuanceHolders
-import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.cose.Cose
 import id.walt.cose.CoseCertificate
 import id.walt.cose.CoseHeaders
@@ -46,9 +45,12 @@ import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.toPublicJwk
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.iso18013.annexc.AnnexCResponseVerifier
 import id.walt.iso18013.annexc.AnnexCTranscriptBuilder
+import id.walt.crypto2.keys.Signer
+import id.walt.mdoc.objects.deviceretrieval.DeviceResponse
+import id.walt.wallet2.mobile.proximity.ProximityReaderRevocationState
 import id.walt.mdoc.encoding.ByteStringWrapper
-import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.mdoc.objects.dcapi.DCAPIEncryptionInfo
 import id.walt.mdoc.objects.deviceretrieval.DeviceRequest
 import id.walt.mdoc.objects.deviceretrieval.DeviceRequestInfo
@@ -59,24 +61,29 @@ import id.walt.mdoc.readertrust.MdocReaderAuthenticationTrustEvaluator
 import id.walt.mdoc.readertrust.ReaderAuthenticationEvidence
 import id.walt.mdoc.readertrust.ReaderAuthenticationScope
 import id.walt.mdoc.readertrust.ReaderTrustDecision
-import id.walt.mdoc.readertrust.ReaderTrustEvaluator
+import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.wallet2.mobile.digitalcredentials.AnnexCReaderPolicy
+import id.walt.wallet2.mobile.proximity.ProximityReaderAuthenticationScope
+import id.walt.wallet2.mobile.proximity.ProximityReaderCertificatePathState
+import id.walt.wallet2.mobile.proximity.ProximityReaderTrustDecision
+import id.walt.wallet2.mobile.proximity.ProximityReaderTrustState
 import id.walt.mdoc.readertrust.ReaderTrustState
 import id.walt.openid4vci.offers.CROSS_DEVICE_CREDENTIAL_OFFER_URL
 import id.walt.openid4vp.clientidprefix.ClientIdError
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.openid4vp.clientidprefix.ClientIdX509TrustRegistry
+import id.walt.openid4vp.clientidprefix.prefixes.OpenIdFederation
+import id.walt.openid4vp.clientidprefix.prefixes.RedirectUri
 import id.walt.openid4vp.clientidprefix.prefixes.Unsupported
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.wallet2.data.StoredCredential
-import id.walt.wallet2.data.Wallet as CoreWallet
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
 import id.walt.wallet2.data.WalletDidStore
 import id.walt.wallet2.data.WalletKeyInfo
 import id.walt.wallet2.data.WalletPublicKeyMaterial
 import id.walt.wallet2.data.WalletSessionEvent
-import id.walt.wallet2.data.withImportedHolderKeyBinding
 import id.walt.wallet2.handlers.AtomicWalletIssuanceSessionStore
 import id.walt.wallet2.handlers.WalletIssuanceGrant
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
@@ -90,6 +97,7 @@ import id.walt.wallet2.mobile.digitalcredentials.AnnexCRequest
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCRawRequest
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCSubmission
 import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationResult
+import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationTarget
 import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistry
 import id.walt.wallet2.mobile.digitalcredentials.RegistryEntry
 import id.walt.wallet2.mobile.digitalcredentials.RegistryEntryDisplay
@@ -98,6 +106,8 @@ import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialRequest
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialReaderAuthentication
 import id.walt.wallet2.mobile.digitalcredentials.RegistryProjection
+import id.walt.wallet2.mobile.digitalcredentials.StaleRegistryEntryException
+import id.walt.wallet2.mobile.digitalcredentials.versionedRegistryId
 import id.walt.wallet2.mobile.digitalcredentials.UnavailableCredentialRegistry
 import id.walt.wallet2.mobile.identity.WalletKeyType
 import id.walt.wallet2.mobile.identity.toKeySpec
@@ -106,7 +116,7 @@ import id.walt.wallet2.mobile.issuance.IssuanceConfiguration
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.WalletAttestationConfig
 import id.walt.wallet2.mobile.issuance.WalletProviderConfig
-import id.walt.wallet2.mobile.presentation.PresentationClientIdScheme
+import id.walt.wallet2.mobile.presentation.ClientIdentificationMethod
 import id.walt.wallet2.mobile.presentation.MetadataDisplay
 import id.walt.wallet2.mobile.presentation.PresentationConfiguration
 import id.walt.wallet2.mobile.presentation.PresentationCredentialOption
@@ -129,7 +139,6 @@ import id.walt.wallet2.mobile.presentation.TransactionDataProfile
 import id.walt.wallet2.mobile.presentation.VerifierMetadata
 import id.walt.wallet2.mobile.presentation.toPresentationResult
 import id.walt.wallet2.mobile.presentation.toPresentationRequestAuthentication
-import id.walt.wallet2.mobile.presentation.toTransactionDataTypeRegistry
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKeyProvider
 import id.walt.wallet2.persistence.keys.PolicyAwareWalletKeyStore
@@ -164,6 +173,7 @@ import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -183,6 +193,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -190,6 +201,11 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.cbor.CborArray
+import kotlinx.serialization.cbor.CborElement
+import kotlinx.serialization.cbor.CborInteger
+import kotlinx.serialization.cbor.CborMap
+import kotlinx.serialization.cbor.CborString
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -214,26 +230,118 @@ class WalletTest {
     }
 
     @Test
-    fun closingWalletCompletesEventCollectionAndRejectsNewOperations() = runTest {
-        val wallet = walletWithTrust(ClientIdTrustConfiguration())
+    fun failedCloseEndsObservationAndRejectsNewWorkButCleanupCanBeRetried() = runTest {
+        var attempts = 0
+        val wallet = Wallet(
+            walletId = "close-retry",
+            keyStore = InMemoryPolicyAwareWalletKeyStore(),
+            didStore = InMemoryDidStore(),
+            credentialStore = InMemoryCredentialStore(),
+            persistenceOwner = WalletPersistenceOwner(
+                close = { if (++attempts == 1) error("Driver close failed") },
+                openForDeletion = { error("Close must preserve wallet data") },
+            ),
+        )
         val collecting = async { wallet.events.toList() }
         testScheduler.runCurrent()
-        wallet.close()
+        assertEquals("Driver close failed", assertFailsWith<IllegalStateException> { wallet.close() }.message)
         assertTrue(collecting.await().isEmpty())
         assertTrue(wallet.events.toList().isEmpty())
         assertFailsWith<IllegalStateException> {
             wallet.listDeferredIssuance()
         }
+        wallet.close()
+        wallet.close()
+        assertEquals(2, attempts)
     }
 
     @Test
-    fun platformRegistryIsCreatedOnlyWhenOmitted() {
-        val custom = object : CredentialRegistry by UnavailableCredentialRegistry {}
-        assertEquals(custom, DigitalCredentialsConfiguration().resolveRegistry { custom })
-        for (registry in listOf(custom, UnavailableCredentialRegistry)) {
-            assertEquals(registry, DigitalCredentialsConfiguration(registry).resolveRegistry {
-                error("An explicitly supplied registry must take precedence")
-            })
+    fun onlyExplicitRegistrationCanPublishAndDisabledReopensCanWithdraw() = runTest {
+        val native = RecordingMetadataRegistry()
+        assertSame(native, DigitalCredentialsConfiguration(CredentialRegistrationTarget.Platform).resolveRegistry { native })
+        assertSame(native, DigitalCredentialsConfiguration(native).resolveRegistry { error("Unexpected platform access") })
+        var opens = 0
+        var notifications = 0
+        val disabled = DigitalCredentialsConfiguration().resolveRegistry { opens++; native }
+        val store = InMemoryCredentialStore().also { it.addCredential(registryMdoc("Ada")) }
+        val wallet = Wallet(walletId = "disabled", keyStore = InMemoryPolicyAwareWalletKeyStore(),
+            didStore = InMemoryDidStore(), credentialStore = store, credentialRegistry = disabled,
+            onDigitalCredentialRegistryChanged = { notifications++ })
+        assertIs<CredentialRegistrationResult.Unavailable>(wallet.refreshDigitalCredentialRegistration())
+        assertTrue(wallet.deleteCredential("mdl-1"))
+        assertNull(wallet.digitalCredentialRegistration.value)
+        assertEquals(0, opens)
+        assertEquals(0, notifications)
+        assertEquals(CredentialRegistrationResult.Applied(0), wallet.withdrawDigitalCredentialRegistration())
+        assertEquals(1, opens)
+        assertTrue(native.replacements.single().second.isEmpty())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun withdrawalSerializesWithRefreshStopsFuturePublicationAndCanRetryWithoutDeletingCards() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val store = InMemoryCredentialStore().also { it.addCredential(registryMdoc("Ada")) }
+        val writes = mutableListOf<Pair<String, Int>>()
+        var published = emptyList<String>()
+        var creations = 0
+        val registry = object : CredentialRegistry {
+            override val capabilities = UnavailableCredentialRegistry.capabilities
+            override suspend fun replace(registryId: String, records: List<RegistryEntry>): CredentialRegistrationResult {
+                writes += registryId to records.size
+                if (writes.size == 1) gate.await()
+                if (writes.size == 2) error("Removal failed")
+                published = records.map { it.credentialId }
+                return CredentialRegistrationResult.Applied(records.size)
+            }
+            override suspend fun registerCreationOptions(): CredentialRegistrationResult {
+                creations++
+                return CredentialRegistrationResult.Applied(1)
+            }
+        }
+        val wallet = Wallet(walletId = "withdraw", keyStore = InMemoryPolicyAwareWalletKeyStore(),
+            didStore = InMemoryDidStore(), credentialStore = store, credentialRegistry = registry)
+        val first = async { wallet.refreshDigitalCredentialRegistration() }
+        runCurrent()
+        val withdrawal = async { wallet.withdrawDigitalCredentialRegistration() }
+        val queued = async { wallet.refreshDigitalCredentialRegistration() }
+        runCurrent()
+        assertEquals(1, writes.size)
+        gate.complete(Unit)
+        assertEquals(CredentialRegistrationResult.Applied(1), first.await())
+        assertEquals(CredentialRegistrationResult.Unavailable("Removal failed"), withdrawal.await())
+        assertIs<CredentialRegistrationResult.Unavailable>(queued.await())
+        assertEquals(withdrawal.await(), wallet.digitalCredentialRegistration.value)
+        assertEquals(listOf("mdl-1"), published)
+        assertEquals(CredentialRegistrationResult.Applied(0), wallet.withdrawDigitalCredentialRegistration())
+        assertTrue(published.isEmpty())
+        assertNotNull(store.getCredential("mdl-1"))
+        assertTrue(wallet.deleteCredential("mdl-1"))
+        assertEquals(CredentialRegistrationResult.Applied(0), wallet.digitalCredentialRegistration.value)
+        assertEquals(listOf(1, 0, 0), writes.map { it.second })
+        assertEquals(1, writes.map { it.first }.distinct().size)
+        assertEquals(1, creations)
+    }
+
+    @Test
+    fun deletingClosedStorageRespectsWithdrawalAndReportsCleanupOnTheOriginalHandle() = runTest {
+        for (alreadyWithdrawn in listOf(true, false)) {
+            val registry = RecordingMetadataRegistry()
+            val store = InMemoryCredentialStore().also { it.addCredential(registryMdoc("Ada")) }
+            var notifications = 0
+            fun open(owner: WalletPersistenceOwner?) = Wallet(
+                walletId = "closed", keyStore = InMemoryPolicyAwareWalletKeyStore(),
+                didStore = InMemoryDidStore(), credentialStore = store, credentialRegistry = registry,
+                onDigitalCredentialRegistryChanged = { notifications++ }, persistenceOwner = owner,
+            )
+            val wallet = open(WalletPersistenceOwner(close = {}, openForDeletion = { open(null) }))
+            if (alreadyWithdrawn) wallet.withdrawDigitalCredentialRegistration()
+            wallet.close()
+            wallet.deleteLocalData()
+            assertNull(store.getCredential("mdl-1"))
+            assertTrue(registry.replacements.single().second.isEmpty())
+            assertEquals(if (alreadyWithdrawn) 0 else 1, notifications)
+            assertEquals(CredentialRegistrationResult.Applied(0), wallet.digitalCredentialRegistration.value)
         }
     }
 
@@ -249,7 +357,7 @@ class WalletTest {
 
 
     @Test
-    fun deletionRejectsActiveKeyCreationWithoutClosingTheWallet() = runTest {
+    fun closeAndDeletionRejectActiveKeyCreationWithoutClosingTheWallet() = runTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val keys = InMemoryPolicyAwareWalletKeyStore()
@@ -267,7 +375,8 @@ class WalletTest {
         )
         val creation = async { wallet.createIssuanceHolderKeys(1) }
         started.await()
-        assertFailsWith<IllegalStateException> { wallet.deleteLocalData() }
+        assertFailsWith<WalletStorageInUseException> { wallet.close() }
+        assertFailsWith<WalletStorageInUseException> { wallet.deleteLocalData() }
         assertTrue(wallet.credentials().isEmpty())
         release.complete(Unit)
         assertEquals(1, creation.await().size)
@@ -275,6 +384,23 @@ class WalletTest {
         assertTrue(keys.listKeys().toList().isEmpty())
         assertFailsWith<IllegalStateException> { wallet.createIssuanceHolderKeys(1) }
         assertEquals(1, creations)
+    }
+
+    @Test
+    fun cancellationBeforeDeletionKeepsWalletOpen() = runTest {
+        var erased = false
+        val wallet = Wallet(
+            walletId = "cancel-before-delete", keyStore = InMemoryPolicyAwareWalletKeyStore(),
+            didStore = InMemoryDidStore(), credentialStore = InMemoryCredentialStore(),
+            deleteLocalPersistence = { erased = true },
+        )
+        launch {
+            currentCoroutineContext().cancel()
+            wallet.deleteLocalData()
+        }.join()
+        assertFalse(erased)
+        assertTrue(wallet.credentials().isEmpty())
+        wallet.close()
     }
 
     @Test
@@ -447,6 +573,9 @@ class WalletTest {
     fun walletConfigurationUsesStableDefaults() {
         val config = WalletConfiguration()
         assertEquals("default", config.walletId)
+        for (id in listOf(" ", "two/accounts", "two\\accounts", "account\u0000other")) {
+            assertFailsWith<IllegalArgumentException> { config.copy(walletId = id) }
+        }
         assertNull(config.issuance.attestation)
         assertNull(config.issuance.walletProvider)
         assertNull(config.issuance.metadataTrustResolver)
@@ -520,62 +649,64 @@ class WalletTest {
     @Test
     fun explicitTrustConfigurationAuthenticatesPreRegisteredVerifier() = runTest {
         val verifierKey = JWKKey.generate(KeyType.Ed25519)
-        val requestUrl = preRegisteredRequestUrl(verifierKey)
-        val wallet = walletWithTrust(
-            ClientIdTrustConfiguration(
-                preRegisteredClients = mapOf(
-                    "verifier2" to ClientMetadata(
-                        jwks = ClientMetadata.Jwks(
-                            listOf(
-                                JsonObject(
-                                    verifierKey.getPublicKey().exportJWKObject() +
-                                        ("kid" to JsonPrimitive(verifierKey.getKeyId())),
+        for (clientId in listOf("verifier2", "https://verifier.example/registered")) {
+            val requestUrl = preRegisteredRequestUrl(verifierKey, clientId)
+            val wallet = walletWithTrust(
+                ClientIdTrustConfiguration(
+                    preRegisteredClients = mapOf(
+                        clientId to ClientMetadata(
+                            clientName = "Registered verifier",
+                            jwks = ClientMetadata.Jwks(
+                                listOf(
+                                    JsonObject(
+                                        verifierKey.getPublicKey().exportJWKObject() +
+                                            ("kid" to JsonPrimitive(verifierKey.getKeyId())),
+                                    ),
                                 ),
                             ),
-                        ),
-                    )
-                ),
+                        )
+                    ),
+                )
             )
-        )
 
-        val preview = assertIs<PresentationPreviewResult.Invalid>(
-            wallet.previewPresentation(requestUrl)
-        )
+            val preview = assertIs<PresentationPreviewResult.Invalid>(
+                wallet.previewPresentation(requestUrl)
+            )
 
-        assertEquals("verifier2", preview.request.clientId)
-        assertEquals(PresentationErrorCode.invalidRequest, preview.errorCode)
-        val authentication = assertIs<PresentationRequestAuthentication.Authenticated>(
-            preview.request.requestAuthentication,
-        )
-        assertEquals(Url(requestUrl).parameters["request"], authentication.compactRequestObject)
-        assertEquals("EdDSA", authentication.algorithm)
-        assertEquals(verifierKey.getKeyId(), authentication.keyId)
-        assertEquals(PresentationClientIdScheme.PRE_REGISTERED, authentication.clientIdScheme)
+            assertEquals(clientId, preview.request.clientId)
+            assertEquals("Registered verifier", preview.request.verifierMetadata?.display?.name)
+            assertEquals(true, preview.request.verifierMetadata?.fromRegistration)
+            assertEquals(PresentationErrorCode.invalidRequest, preview.errorCode)
+            val authentication = assertIs<PresentationRequestAuthentication.Authenticated>(
+                preview.request.requestAuthentication,
+            )
+            assertEquals(Url(requestUrl).parameters["request"], authentication.compactRequestObject)
+            assertEquals("EdDSA", authentication.algorithm)
+            assertEquals(verifierKey.getKeyId(), authentication.keyId)
+            assertEquals(ClientIdentificationMethod.PRE_REGISTERED, authentication.clientIdentificationMethod)
+        }
     }
 
     @Test
     fun unsupportedAuthenticatedClientIdFailsClosed() {
-        val resolved = ResolvedAuthorizationRequest.AuthenticatedRequestObject(
-            authorizationRequest = AuthorizationRequest(clientId = "unsupported:verifier"),
-            requestObject = "header.payload.signature",
-            authentication = RequestObjectAuthentication(
-                clientId = Unsupported(prefix = "unsupported", rawValue = "unsupported:verifier"),
-                algorithm = "ES256",
-                keyId = null,
-            ),
-        )
-
-        val failure = assertFailsWith<IllegalStateException> {
-            resolved.toPresentationRequestAuthentication()
+        val destination = "https://verifier.example/callback"
+        for (client in listOf(
+            Unsupported(prefix = "unsupported", rawValue = "unsupported:verifier"),
+            RedirectUri(Url(destination), "redirect_uri:$destination"),
+            OpenIdFederation(destination, "openid_federation:$destination"),
+        )) {
+            val resolved = ResolvedAuthorizationRequest.AuthenticatedRequestObject(
+                authorizationRequest = AuthorizationRequest(clientId = client.rawValue),
+                requestObject = "header.payload.signature",
+                authentication = RequestObjectAuthentication(clientId = client, algorithm = "ES256", keyId = null),
+            )
+            assertFailsWith<IllegalStateException> { resolved.toPresentationRequestAuthentication() }
         }
-
-        assertEquals("Unsupported client identifier cannot be authenticated: unsupported", failure.message)
     }
 
     @Test
     fun configurationCapturesSelectionsAndTrustAcrossDerivation() {
-        val fields = mutableListOf("amount")
-        val profile = TransactionDataProfile("example.transaction", fields = fields)
+        val profile = TransactionDataProfile("example.transaction", "{}")
         val profiles = mutableListOf(profile)
         val redirects = mutableListOf("https://verifier.example/response")
         val clients = mutableMapOf("registered" to ClientMetadata(redirectUris = redirects))
@@ -592,7 +723,6 @@ class WalletTest {
             preferredLocales = locales,
         )
         val derived = original.copy(walletId = "second")
-        fields.clear()
         profiles.clear()
         redirects.clear()
         clients.clear()
@@ -600,11 +730,11 @@ class WalletTest {
 
         assertSame(registry, derived.presentation.verifierTrust.x509TrustRegistry)
         assertEquals(listOf("de-AT"), derived.preferredLocales)
-        assertEquals(listOf("amount"), original.presentation.transactionDataProfiles.single().fields)
-        assertEquals(setOf("example.transaction"), derived.presentation.transactionDataProfiles.toTransactionDataTypeRegistry().types)
+        assertSame(profile, original.presentation.transactionDataProfiles.single())
+        assertEquals(setOf("example.transaction"), derived.presentation.transactionRegistry.types)
         assertEquals(listOf("https://verifier.example/response"), derived.presentation.verifierTrust.preRegisteredClients["registered"]?.redirectUris)
         val replacement = original.copy(presentation = PresentationConfiguration(transactionDataProfiles = listOf(
-            profile.copy(displayName = "Replacement", fields = listOf("total")),
+            TransactionDataProfile(profile.type, "{}", "Replacement"),
         )))
         assertEquals("Replacement", replacement.presentation.transactionDataProfiles.single().displayName)
         assertEquals("example.transaction", original.presentation.transactionDataProfiles.single().displayName)
@@ -612,10 +742,10 @@ class WalletTest {
 
     @Test
     fun rejectsAmbiguousProfilesAndInvalidEndpointsDuringConstructionOrCopy() {
-        val profile = TransactionDataProfile("example.transaction")
+        val profile = TransactionDataProfile("example.transaction", "{}")
         assertFailsWith<IllegalArgumentException> { PresentationConfiguration(transactionDataProfiles = listOf(profile, profile)) }
         assertFailsWith<IllegalArgumentException> {
-            PresentationConfiguration(transactionDataProfiles = listOf(profile.copy(fields = listOf("sum", "sum"))))
+            PresentationConfiguration(transactionDataProfiles = listOf(TransactionDataProfile(TransactionDataProfile.payment().type, "{}")))
         }
         val valid = WalletConfiguration(
             issuance = IssuanceConfiguration(attestation = WalletAttestationConfig("https://issuer.example", "attest", "sentinel")),
@@ -637,13 +767,13 @@ class WalletTest {
 
         val persistence = WalletPersistence(
             databaseKeySource = DatabaseKeySource.Provided(databaseKeyProvider),
-            credentialStore = credentialStore,
-            didStore = didStore,
+            credentialStore = { credentialStore },
+            didStore = { didStore },
         )
 
         assertSame(databaseKeyProvider, assertIs<DatabaseKeySource.Provided>(persistence.databaseKeySource).provider)
-        assertSame(credentialStore, persistence.credentialStore)
-        assertSame(didStore, persistence.didStore)
+        assertSame(credentialStore, persistence.credentialStore?.invoke("primary"))
+        assertSame(didStore, persistence.didStore?.invoke("primary"))
     }
 
     @Test
@@ -703,10 +833,9 @@ class WalletTest {
 
     @Test
     fun walletSessionEventsMapExhaustivelyToWalletEvents() {
-        assertEquals(WalletSessionEvent.entries.size, WalletEvent.entries.size)
-        WalletSessionEvent.entries.forEach { event ->
-            assertEquals(event.name, event.toWalletEvent().identifier)
-        }
+        assertEquals(WalletEvent.entries.toSet(), WalletSessionEvent.entries.mapNotNull { event ->
+            event.toWalletEvent()?.also { assertEquals(event.name, it.identifier) }
+        }.toSet())
 
         assertEquals(WalletEventPhase.Issuance, WalletEvent.IssuanceOfferResolved.phase)
         assertEquals(WalletEventStatus.Progress, WalletEvent.IssuanceOfferResolved.status)
@@ -796,7 +925,7 @@ class WalletTest {
 
     @Test
     fun presentationResultCarriesVerifierResponseAsJsonString() {
-        val result = PresentationResult.Transmitted.Succeeded(
+        val result = PresentationResult.Acknowledged(
             verifierResponseJson = """{"accepted":true}""",
             redirectUrl = "wallet://return",
         )
@@ -812,23 +941,26 @@ class WalletTest {
         val formPost = WalletPresentResult(formPostHtml = "<form></form>").toPresentationResult()
 
         assertEquals(
-            PresentationResult.Prepared.OpenUrl(
+            PresentationResult.OpenUrl(
                 "https://verifier.example/callback?error=access_denied"
             ),
             responseUrl,
         )
-        assertEquals(PresentationResult.Prepared.SubmitForm("<form></form>"), formPost)
+        assertEquals(PresentationResult.SubmitForm("<form></form>"), formPost)
     }
 
     @Test
     fun presentationResultHonorsExplicitFailedTransmission() {
+        assertEquals(PresentationResult.Unconfirmed(null), WalletPresentResult(transmissionSuccess = false).toPresentationResult())
+        assertEquals(PresentationResult.Unconfirmed(200), WalletPresentResult(transmissionSuccess = false, httpStatus = 200).toPresentationResult())
         val result = WalletPresentResult(
             transmissionSuccess = false,
+            httpStatus = 500,
             verifierResponse = buildJsonObject { put("error", "server_error") },
         ).toPresentationResult()
 
         assertEquals(
-            PresentationResult.Transmitted.Failed("""{"error":"server_error"}"""),
+            PresentationResult.HttpError(500, """{"error":"server_error"}"""),
             result,
         )
     }
@@ -1018,6 +1150,71 @@ class WalletTest {
             minimal.second.single().registryEntryId ==
                 records(RegistryProjection.MdocIdentity, "other-wallet").second.single().registryEntryId,
         )
+    }
+
+    @Test
+    fun statusSelectionRequiresPresentIdsAndCollapsesDuplicates() = runTest {
+        val store = InMemoryCredentialStore().also { it.addCredential(registryMdoc("Ada")) }
+        val wallet = Wallet("status-selection", InMemoryPolicyAwareWalletKeyStore(), InMemoryDidStore(), store)
+        try {
+            assertFailsWith<IllegalArgumentException> { wallet.refreshCredentialStatuses(emptyList()) }
+            assertFailsWith<IllegalArgumentException> { wallet.refreshCredentialStatuses(listOf("mdl-1", "missing")) }
+            val selected = wallet.refreshCredentialStatuses(listOf("mdl-1", "mdl-1")).single()
+            assertEquals("mdl-1", selected.reference.credentialId)
+            assertEquals(selected, wallet.refreshCredentialStatuses().single())
+        } finally { wallet.close() }
+    }
+
+    @Test
+    fun statusObservationPropagatesReadFailureAndCanRestartAfterUnlock() = runTest {
+        val backing = InMemoryCredentialStore().also { it.addCredential(registryMdoc("Ada")) }
+        var locked = true
+        val store = object : WalletCredentialStore by backing {
+            override suspend fun listCredentials(): Flow<StoredCredential> {
+                if (locked) throw IllegalStateException("Store locked")
+                return backing.listCredentials()
+            }
+        }
+        val wallet = Wallet("status-access", InMemoryPolicyAwareWalletKeyStore(), InMemoryDidStore(), store)
+        try {
+            val failure = assertFailsWith<IllegalStateException> { wallet.credentialStatuses.toList() }
+            assertEquals("Store locked", failure.message)
+            locked = false
+            assertEquals("mdl-1", wallet.credentialStatuses.first().credentials.single().reference.credentialId)
+        } finally { wallet.close() }
+    }
+
+    @Test
+    fun interruptedDeletionCanReconcileWithoutDeletingAReplacement() = runTest {
+        for (duringPublish in listOf(true, false)) {
+            val entered = CompletableDeferred<Unit>()
+            suspend fun interrupt() {
+                if (entered.complete(Unit)) awaitCancellation()
+            }
+            val published = RecordingMetadataRegistry()
+            val registry = object : CredentialRegistry by published {
+                override suspend fun replace(registryId: String, records: List<RegistryEntry>): CredentialRegistrationResult {
+                    if (duringPublish) interrupt()
+                    return published.replace(registryId, records)
+                }
+            }
+            val store = InMemoryCredentialStore().also { it.addCredential(registryMdoc("Ada")) }
+            val wallet = Wallet(walletId = "interrupted-delete", keyStore = InMemoryPolicyAwareWalletKeyStore(),
+                didStore = InMemoryDidStore(), credentialStore = store, credentialRegistry = registry,
+                onDigitalCredentialRegistryChanged = { if (!duringPublish) interrupt() })
+            try {
+                val deletion = async { wallet.deleteCredential("mdl-1") }
+                entered.await()
+                deletion.cancelAndJoin()
+                assertNull(wallet.credentialWithStatus("mdl-1"))
+                assertTrue(wallet.credentialStatusSnapshot().credentials.isEmpty())
+                assertFalse(wallet.deleteCredential("missing"))
+                assertTrue(published.replacements.last().second.isEmpty())
+                store.addCredential(registryMdoc("Grace"))
+                assertEquals(1, wallet.refreshDigitalCredentialRegistration().entryCount)
+                assertNotNull(wallet.credentialWithStatus("mdl-1"))
+            } finally { wallet.close() }
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -1634,9 +1831,303 @@ class WalletTest {
     }
 
     @Test
-    fun annexCParserNormalizesNamespacesAndPreviewRejectsParsedRawMismatchBeforeConsent() = runTest {
+    fun annexCRechecksTheReviewedReaderBeforeAnySignature() = runTest {
+        val trusted = ProximityReaderTrustDecision(
+            ProximityReaderTrustState.Trusted, ProximityReaderCertificatePathState.Valid, displayName = "Reviewed reader",
+        )
+        val untrusted = ProximityReaderTrustDecision(ProximityReaderTrustState.ValidButUntrusted)
+        val revoked = ProximityReaderTrustDecision(
+            ProximityReaderTrustState.Revoked, ProximityReaderCertificatePathState.Valid, ProximityReaderRevocationState.Revoked,
+        )
+        var decision: ProximityReaderTrustDecision? = trusted
+        var signatures = 0
+        val wallet = annexCWalletWithMdlAndHolderKey(
+            "annex-reader-change",
+            AnnexCReaderPolicy.AllowUntrusted { decision ?: error("Trust service unavailable") },
+        ) { signatures++ }
+        val request = AnnexCRequest(
+            wallet.parseAnnexCDeviceRequest(SIGNED_READER_REQUEST), "https://verifier.example",
+            rawRequest = AnnexCRawRequest(SIGNED_READER_REQUEST, READER_ENCRYPTION_INFO),
+        )
+        suspend fun review(): AnnexCSubmission {
+            val preview = wallet.previewAnnexCPresentation(request)
+            return AnnexCSubmission(
+                preview.requestId, preview.verifiedOrigin, SIGNED_READER_REQUEST, READER_ENCRYPTION_INFO,
+                listOf(preview.credentialOptions.single().selection),
+            )
+        }
+        for (changed in listOf(untrusted, trusted.copy(displayName = "Different reader"), revoked, null)) {
+            val reviewed = review()
+            decision = changed
+            assertFailsWith<IllegalArgumentException> { wallet.submitAnnexCPresentation(reviewed) }
+            decision = trusted
+            assertFailsWith<IllegalArgumentException> { wallet.submitAnnexCPresentation(reviewed) }
+            assertEquals(0, signatures)
+        }
+        wallet.submitAnnexCPresentation(review())
+        assertEquals(1, signatures)
+    }
+
+    @Test
+    fun annexCDismissalCancelsAnAdmittedRequestAndSignerFailureRequiresFreshConsent() = runTest {
+        var entered = CompletableDeferred<Unit>()
+        var release = CompletableDeferred<Unit>()
+        var suspendTrust = false
+        var attempts = 0
+        val wallet = annexCWalletWithMdlAndHolderKey("annex-dismiss", AnnexCReaderPolicy.AllowUntrusted {
+            if (suspendTrust) {
+                entered.complete(Unit)
+                release.await()
+            }
+            ProximityReaderTrustDecision(ProximityReaderTrustState.ValidButUntrusted)
+        }) {
+            if (++attempts == 1) error("Lost the signing result")
+        }
+        suspend fun review(): AnnexCSubmission {
+            val preview = wallet.previewAnnexCPresentation(AnnexCRequest(
+                wallet.parseAnnexCDeviceRequest(SIGNED_READER_REQUEST), "https://verifier.example",
+                rawRequest = AnnexCRawRequest(SIGNED_READER_REQUEST, READER_ENCRYPTION_INFO),
+            ))
+            return AnnexCSubmission(
+                preview.requestId, preview.verifiedOrigin, SIGNED_READER_REQUEST, READER_ENCRYPTION_INFO,
+                listOf(preview.credentialOptions.single().selection),
+            )
+        }
+
+        val dismissed = review()
+        suspendTrust = true
+        val pending = async { runCatching { wallet.submitAnnexCPresentation(dismissed) } }
+        entered.await()
+        wallet.discardAnnexCPreview(dismissed.requestId)
+        release.complete(Unit)
+        assertTrue(pending.await().isFailure)
+        assertFailsWith<IllegalStateException> { wallet.submitAnnexCPresentation(dismissed) }
+        assertEquals(0, attempts)
+
+        val lost = review()
+        assertFails { wallet.submitAnnexCPresentation(lost) }
+        assertFailsWith<IllegalArgumentException> { wallet.submitAnnexCPresentation(lost) }
+        assertEquals(1, attempts)
+        val fresh = review()
+        val selected = fresh.selectedCredentialOptions.toMutableList()
+        entered = CompletableDeferred()
+        release = CompletableDeferred()
+        val submitted = async { wallet.submitAnnexCPresentation(fresh.copy(selectedCredentialOptions = selected)) }
+        entered.await()
+        selected.clear()
+        release.complete(Unit)
+        submitted.await()
+        assertFailsWith<IllegalStateException> { wallet.submitAnnexCPresentation(fresh) }
+        assertEquals(2, attempts)
+        wallet.close()
+    }
+
+    @Test
+    @OptIn(ExperimentalUnsignedTypes::class)
+    fun annexCExcludesOnlyChoicesThatWouldHideSignedValuesInReview() = runTest {
+        val ambiguous = CborArray(listOf(CborMap(mapOf(
+            CborInteger(1) to CborString("first"), CborString("1") to CborString("second"),
+        ))))
+        val wallet = annexCWalletWithMdlAndHolderKey("annex-ambiguous", givenName = ambiguous)
+        try {
+            fun request(field: String) = DeviceRequest(
+                docType = "org.iso.18013.5.1.mDL",
+                requestedElements = mapOf("org.iso.18013.5.1" to listOf(field)),
+                intentToRetain = false,
+            ).encodeToBase64Url()
+            suspend fun preview(field: String) = wallet.previewAnnexCPresentation(
+                AnnexCRequest(wallet.parseAnnexCDeviceRequest(request(field)), "https://verifier.example"),
+            )
+            assertFailsWith<IllegalArgumentException> { preview("given_name") }
+            val allowed = preview("family_name")
+            assertEquals("Lovelace", allowed.credentialOptions.single().disclosures.single().displayValue)
+            wallet.discardAnnexCPreview(allowed.requestId)
+        } finally {
+            wallet.close()
+        }
+    }
+
+    @Test
+    fun annexCReviewsSignedValuesAndRejectsReplacementOfALaterSelectionBeforeSigning() = runTest {
+        var signatures = 0
+        val store = InMemoryCredentialStore()
+        val wallet = annexCWalletWithMdlAndHolderKey("annex-changed-card", store = store) { signatures++ }
+        val original = requireNotNull(store.getCredential("mdl-1"))
+        val second = original.copy(id = "second", credential = (original.credential as MdocsCredential).copy(
+            credentialData = buildJsonObject {
+                put("org.iso.18013.5.1", buildJsonObject { put("given_name", "Stale") })
+            },
+        ))
+        store.addCredential(second)
+        val document = DeviceRequest.decodeFromBase64Url(SIGNED_READER_REQUEST).docRequests.single().copy(readerAuth = null)
+        val request = DeviceRequest(DeviceRequest.VERSION, listOf(document, document))
+        val legacy = wallet.parseAnnexCDeviceRequest(request.encodeToBase64Url())
+        assertTrue(legacy.documents.none { it.mandatory })
+        val raw = request.copy(
+            version = DeviceRequest.VERSION_WITH_SIGNING,
+            deviceRequestInfo = ByteStringWrapper(DeviceRequestInfo(listOf(UseCase(true, documentSets = listOf(listOf(0u, 1u)))))),
+        ).encodeToBase64Url()
+        val parsed = AnnexCRequest(wallet.parseAnnexCDeviceRequest(raw), "https://verifier.example")
+        val onlyFirst = versionedRegistryId("annex-changed-card", original)
+        val restricted = wallet.previewAnnexCPresentation(parsed.copy(selectedRegistryEntryIds = listOf(onlyFirst)))
+        assertEquals(listOf(original.id, original.id), restricted.credentialOptions.map { it.credential.id })
+        wallet.discardAnnexCPreview(restricted.requestId)
+        assertFailsWith<StaleRegistryEntryException> {
+            wallet.previewAnnexCPresentation(parsed.copy(selectedRegistryEntryIds = listOf(onlyFirst, "obsolete")))
+        }
+        val preview = wallet.previewAnnexCPresentation(parsed)
+        assertEquals(2, preview.credentialRequirements.size)
+        val firstChoice = preview.credentialOptions.first { it.queryId.startsWith("0:") && it.credential.id == original.id }
+        val laterChoice = preview.credentialOptions.first { it.queryId.startsWith("1:") && it.credential.id == second.id }
+        assertEquals("""["org.iso.18013.5.1","given_name"]""", laterChoice.disclosures.single().path)
+        assertEquals("Ada", laterChoice.disclosures.single().displayValue)
+        val successful = wallet.previewAnnexCPresentation(parsed)
+        val both = AnnexCSubmission(
+            successful.requestId, successful.verifiedOrigin, raw, READER_ENCRYPTION_INFO,
+            listOf(firstChoice.selection, laterChoice.selection),
+        )
+        val competing = preview.credentialOptions.single { it.queryId == firstChoice.queryId && it.credential.id == second.id }
+        assertFailsWith<IllegalArgumentException> {
+            wallet.submitAnnexCPresentation(both.copy(selectedCredentialOptions = both.selectedCredentialOptions + competing.selection))
+        }
+        assertEquals(0, signatures)
+        wallet.submitAnnexCPresentation(both)
+        assertEquals(2, signatures)
+        store.removeCredential(second.id)
+        store.addCredential(second.copy(label = "Replaced"))
+        val failure = assertFailsWith<IllegalArgumentException> {
+            wallet.submitAnnexCPresentation(AnnexCSubmission(
+                preview.requestId, preview.verifiedOrigin, raw, READER_ENCRYPTION_INFO,
+                listOf(firstChoice.selection, laterChoice.selection),
+            ))
+        }
+        assertTrue(failure.message.orEmpty().contains("changed after consent"))
+        assertEquals(2, signatures)
+        wallet.close()
+    }
+
+    @Test
+    fun annexCDeferredTrustRequiresAnExplicitPolicyAndTheReportedChain() = runTest {
+        val origin = "https://verifier.example"
+        val raw = DeviceRequest.decodeFromBase64Url(SIGNED_READER_REQUEST)
+        val unsigned = raw.copy(docRequests = raw.docRequests.map { it.copy(readerAuth = null) }).encodeToBase64Url()
+        val disabled = annexCWalletWithMdlAndHolderKey("annex-disabled", policy = null)
+        val parsed = disabled.parseAnnexCDeviceRequest(SIGNED_READER_REQUEST)
+        assertFailsWith<IllegalArgumentException> { disabled.previewAnnexCPresentation(AnnexCRequest(parsed, origin)) }
+
+        var trusted = false
+        var signatures = 0
+        val wallet = annexCWalletWithMdlAndHolderKey("annex-deferred-trust", AnnexCReaderPolicy.RequireTrusted {
+            if (trusted) ProximityReaderTrustDecision(ProximityReaderTrustState.Trusted, ProximityReaderCertificatePathState.Valid)
+            else ProximityReaderTrustDecision(ProximityReaderTrustState.ValidButUntrusted)
+        }) { signatures++ }
+        val chain = listOf(listOf(Base64.decode(READER_CERTIFICATE_BASE64).encodeToBase64Url()))
+        suspend fun submit(request: String, chains: List<List<String>>) {
+            val preview = wallet.previewAnnexCPresentation(AnnexCRequest(parsed.copy(readerCertificateChains = chains), origin))
+            assertEquals(DigitalCredentialReaderAuthentication.PendingRawRequest, preview.readerAuthentication)
+            wallet.submitAnnexCPresentation(AnnexCSubmission(
+                preview.requestId, origin, request, READER_ENCRYPTION_INFO, listOf(preview.credentialOptions.single().selection),
+            ))
+        }
+        assertFailsWith<IllegalArgumentException> { submit(unsigned, emptyList()) }
+        assertFailsWith<IllegalArgumentException> { submit(SIGNED_READER_REQUEST, chain) }
+        trusted = true
+        assertFailsWith<IllegalArgumentException> { submit(SIGNED_READER_REQUEST, emptyList()) }
+        assertFailsWith<IllegalArgumentException> { submit(SIGNED_READER_REQUEST, listOf(listOf("other"))) }
+        assertEquals(0, signatures)
+        submit(SIGNED_READER_REQUEST, chain)
+        assertEquals(1, signatures)
+    }
+
+    @Test
+    fun annexCDeferredReviewBindsRetentionAndRequirementsAndEncryptsOnlySelectedElements() = runTest {
+        var signatures = 0
+        val wallet = annexCWalletWithMdlAndHolderKey("annex-deferred-documents") { signatures++ }
+        val namespace = "org.iso.18013.5.1"
+        val type = "$namespace.mDL"
+        fun doc(name: String, retain: Boolean) = DeviceRequest(
+            docType = type, requestedElements = mapOf(namespace to listOf(name)), intentToRetain = retain,
+        ).docRequests.single()
+        val docs = listOf(doc("given_name", true), doc("family_name", false))
+        val required = UseCase(true, documentSets = listOf(listOf(0u)))
+        val optional = UseCase(false, documentSets = listOf(listOf(1u)))
+        fun encode(cases: List<UseCase>) = DeviceRequest(
+            DeviceRequest.VERSION_WITH_SIGNING, docs, deviceRequestInfo = ByteStringWrapper(DeviceRequestInfo(cases)),
+        ).encodeToBase64Url()
+        val raw = encode(listOf(required, optional))
+        val parsed = wallet.parseAnnexCDeviceRequest(raw)
+        assertEquals(listOf(true, false), parsed.documents.map { it.mandatory })
+        assertEquals(mapOf("given_name" to true), parsed.documents.first().intentToRetain.getValue(namespace))
+        val origin = "https://verifier.example"
+        val recipient = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
+            GenerateSoftwareKeyRequest(KeyId("reader-recipient"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.KEY_AGREEMENT)),
+        )
+        val encryption = DCAPIEncryptionInfo(
+            nonce = ByteArray(16) { it.toByte() },
+            recipientPublicKey = (recipient.capabilities.publicKeyExporter!!.exportPublicKey() as EncodedKey.Jwk).toCoseKey(),
+        ).encodeToBase64Url()
+        val mutableFields = mutableMapOf("given_name" to true)
+        val callerDocuments = parsed.documents.toMutableList()
+        callerDocuments[0] = callerDocuments.first().copy(intentToRetain = mapOf(namespace to mutableFields))
+        val preview = wallet.previewAnnexCPresentation(AnnexCRequest(
+            parsed.copy(documents = callerDocuments, readerCertificateChains = emptyList()), origin,
+        ))
+        mutableFields["given_name"] = false
+        callerDocuments.clear()
+        assertTrue(preview.parsedRequest.documents.first().intentToRetain.getValue(namespace).getValue("given_name"))
+        val (first, second) = preview.credentialOptions
+        assertEquals(listOf(listOf(first.queryId)), preview.credentialRequirements.single().options)
+        assertEquals(listOf(true, false), preview.credentialOptions.map { it.disclosures.single().intentToRetain })
+        val submission = AnnexCSubmission(preview.requestId, origin, raw, encryption, listOf(first.selection))
+        val retentionChanged = DeviceRequest.decodeFromBase64Url(raw)
+            .copy(docRequests = listOf(doc("given_name", false), docs.last())).encodeToBase64Url()
+        val unsupported = listOf(
+            encode(listOf(required.copy(documentSets = listOf(listOf(0u), listOf(1u))))),
+            encode(listOf(optional.copy(documentSets = listOf(listOf(0u, 1u))))),
+            encode(listOf(required, required)),
+            encode(listOf(required)),
+        )
+        for (changed in unsupported + retentionChanged + encode(listOf(required, optional.copy(mandatory = true)))) {
+            assertFailsWith<IllegalArgumentException> {
+                wallet.submitAnnexCPresentation(submission.copy(deviceRequestBase64Url = changed))
+            }
+        }
+        for (invalid in listOf(emptyList(), listOf(second.selection), listOf(first.selection, first.selection),
+            listOf(first.selection, second.selection.copy(queryId = "unknown")))) {
+            assertFailsWith<IllegalArgumentException> {
+                wallet.submitAnnexCPresentation(submission.copy(selectedCredentialOptions = invalid))
+            }
+        }
+        assertEquals(0, signatures)
+        val response = wallet.submitAnnexCPresentation(submission)
+        assertEquals(1, signatures)
+        val encrypted = displayJson.parseToJsonElement(response.dataJson).jsonObject.getValue("response").jsonPrimitive.content
+        val plaintext = AnnexCResponseVerifier.decryptToDeviceResponse(encrypted, encryption, origin, recipient)
+        val returned = coseCompliantCbor.decodeFromByteArray(DeviceResponse.serializer(), plaintext).documents!!.single()
+        assertEquals(type, returned.docType)
+        val namespaces = returned.issuerSigned.namespaces!!
+        assertEquals(setOf(namespace), namespaces.keys)
+        assertEquals("given_name", namespaces.getValue(namespace).entries.single().value.elementIdentifier)
+
+        val next = wallet.previewAnnexCPresentation(AnnexCRequest(parsed.copy(readerCertificateChains = emptyList()), origin))
+        val both = wallet.submitAnnexCPresentation(submission.copy(
+            requestId = next.requestId, selectedCredentialOptions = listOf(second.selection, first.selection),
+        ))
+        val sealed = displayJson.parseToJsonElement(both.dataJson).jsonObject.getValue("response").jsonPrimitive.content
+        val opened = AnnexCResponseVerifier.decryptToDeviceResponse(sealed, encryption, origin, recipient)
+        val returnedNames = coseCompliantCbor.decodeFromByteArray(DeviceResponse.serializer(), opened).documents!!.map {
+            it.issuerSigned.namespaces!!.getValue(namespace).entries.single().value.elementIdentifier
+        }
+        assertEquals(listOf("given_name", "family_name"), returnedNames)
+        assertEquals(3, signatures)
+        wallet.close()
+    }
+
+    @Test
+    fun annexCParserPreservesRetentionAndPreviewRejectsParsedRawMismatchBeforeConsent() = runTest {
         val wallet = Wallet(
             walletId = "annex-c-wallet",
+            annexCReaderPolicy = AnnexCReaderPolicy.AllowUntrusted(),
             keyStore = PreloadedKeyStore(WalletKeyInfo(keyId = "custom-key", keyType = "secp256r1")),
             didStore = PreloadedDidStore(WalletDidEntry(did = "did:key:custom", document = JsonObject(emptyMap()))),
             credentialStore = RecordingCredentialStore(),
@@ -1650,12 +2141,12 @@ class WalletTest {
         val parsed = wallet.parseAnnexCDeviceRequest(raw)
 
         assertEquals("org.iso.18013.5.1.mDL", parsed.documents.single().docType)
-        assertEquals(listOf("family_name", "given_name"), parsed.documents.single().namespaces.values.single())
+        assertEquals(mapOf("family_name" to false, "given_name" to false), parsed.documents.single().intentToRetain.values.single())
         assertFailsWith<IllegalArgumentException> {
             wallet.previewAnnexCPresentation(
                 AnnexCRequest(
                     parsedRequest = AnnexCParsedRequest(
-                        listOf(AnnexCDocumentRequest("eu.europa.ec.eudi.pid.1", emptyMap()))
+                        listOf(parsed.documents.single().copy(docType = "eu.europa.ec.eudi.pid.1"))
                     ),
                     verifiedOrigin = "https://verifier.example",
                     rawRequest = AnnexCRawRequest(raw, "not-reached"),
@@ -1757,11 +2248,15 @@ class WalletTest {
             credentialStore = RecordingCredentialStore(mdl, mdl.copy(id = "mdl-2")),
             credentialRegistry = registry,
             registrationProjection = RegistryProjection.MdocIdentity,
-            readerTrustEvaluator = ReaderTrustEvaluator { evidence ->
-                assertEquals(ReaderAuthenticationScope.Document(0), evidence.scope)
-                assertEquals(1, evidence.certificateChainDer.size)
-                assertContentEquals(readerCertificate, evidence.certificateChainDer.single().toByteArray())
-                ReaderTrustDecision(ReaderTrustState.TRUSTED, displayName = "CN=Example")
+            annexCReaderPolicy = AnnexCReaderPolicy.RequireTrusted { evidence ->
+                assertEquals(ProximityReaderAuthenticationScope.Document(0), evidence.scope)
+                assertEquals(1, evidence.certificateChainDerBase64Url.size)
+                assertContentEquals(readerCertificate, evidence.certificateChainDerBase64Url.single().decodeFromBase64Url())
+                ProximityReaderTrustDecision(
+                    state = ProximityReaderTrustState.Trusted,
+                    certificatePath = ProximityReaderCertificatePathState.Valid,
+                    displayName = "CN=Example",
+                )
             },
         )
         wallet.refreshDigitalCredentialRegistration()
@@ -1843,9 +2338,10 @@ class WalletTest {
             WalletKeyInfo(keyId = holderSigner.id.value, keyType = "Ed25519"),
             managedKey = holderSigner,
         )
-        // No readerTrustEvaluator: this exercises the default policy, which must never report Trusted.
+        // Without deployment trust anchors the permissive policy must never report Trusted.
         val wallet = Wallet(
             walletId = "annex-c-reader-trust-states-wallet",
+            annexCReaderPolicy = AnnexCReaderPolicy.AllowUntrusted(),
             keyStore = holderKeyStore,
             didStore = PreloadedDidStore(WalletDidEntry(did = "did:key:custom", document = JsonObject(emptyMap()))),
             credentialStore = RecordingCredentialStore(
@@ -2067,6 +2563,7 @@ class WalletTest {
         )
         val wallet = Wallet(
             walletId = "annex-c-hpke-validation-wallet",
+            annexCReaderPolicy = AnnexCReaderPolicy.AllowUntrusted(),
             keyStore = PreloadedKeyStore(WalletKeyInfo(keyId = "unused-key", keyType = "secp256r1")),
             didStore = PreloadedDidStore(WalletDidEntry(did = "did:key:unused", document = JsonObject(emptyMap()))),
             credentialStore = credentialStore,
@@ -2223,7 +2720,7 @@ class WalletTest {
     /**
      * Every reader-authentication signature in one request must come from the same certificate chain.
      *
-     * Otherwise whichever chain reached [ReaderTrustEvaluator] would decide the trust state
+     * Otherwise whichever chain reached the configured evaluator would decide the trust state
      * shown to the user, and the reader identity displayed at consent need not be the one that
      * authenticated the request. The mismatch is checked before signature verification, so the second
      * signature here can be arbitrary bytes.
@@ -2287,9 +2784,12 @@ class WalletTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun walletEventStreamDoesNotBackpressureSlowCollectors() = runTest {
-        val stream = WalletEventStream(replay = 1, extraBufferCapacity = 1)
+        val stream = walletEventStream()
+        stream.tryEmit(WalletEvent.IssuanceCompleted)
+        val received = mutableListOf<WalletEvent>()
         val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
-            stream.events.collect {
+            stream.collect {
+                received += it
                 delay(Long.MAX_VALUE.milliseconds)
             }
         }
@@ -2302,6 +2802,7 @@ class WalletTest {
             assertTrue(emitted, "Progress event $index should not suspend or fail when the buffer is full")
         }
 
+        assertEquals(listOf(WalletEvent.IssuanceOfferResolved), received)
         collector.cancel()
     }
 
@@ -2320,7 +2821,9 @@ class WalletTest {
         // A missing nonce is reportable only when the response destination is unambiguous.
         val invalid = assertIs<PresentationPreviewResult.Invalid>(wallet.previewPresentation(request.buildString()))
         assertEquals(callback, invalid.request.responseUri)
-        val refusal = assertIs<PresentationResult.Prepared.OpenUrl>(wallet.rejectPresentation(invalid.previewHandle))
+        assertEquals(true, invalid.request.verifierMetadata?.fromRegistration)
+        assertIs<PresentationRequestAuthentication.Unauthenticated>(invalid.request.requestAuthentication)
+        val refusal = assertIs<PresentationResult.OpenUrl>(wallet.rejectPresentation(invalid.previewHandle))
         assertEquals(callback, refusal.url.substringBefore('#'))
 
         request.parameters.append("response_uri", callback)
@@ -2342,11 +2845,11 @@ class WalletTest {
             keyStore = PreloadedKeyStore(WalletKeyInfo(keyId = id, keyType = "Ed25519"), key = key),
             didStore = PreloadedDidStore(WalletDidEntry(did = "did:key:test", document = JsonObject(emptyMap()))),
             credentialStore = RecordingCredentialStore(),
-            clientIdTrustConfiguration = ClientIdTrustConfiguration(preRegisteredClients = mapOf(
+            presentation = PresentationConfiguration(ClientIdTrustConfiguration(preRegisteredClients = mapOf(
                 "verifier2" to ClientMetadata(jwks = ClientMetadata.Jwks(listOf(
                     JsonObject(key.getPublicKey().exportJWKObject() + ("kid" to JsonPrimitive(id))),
                 ))),
-            )),
+            ))),
         )
         for (invalidTransactionData in listOf(false, true)) {
             val signed = key.signJws(buildJsonObject {
@@ -2378,7 +2881,7 @@ class WalletTest {
                 assertEquals(PresentationErrorCode.invalidTransactionData, invalid.errorCode)
                 wallet.discardPresentationPreview(invalid.previewHandle)
             } else {
-                val result = assertIs<PresentationResult.Prepared.OpenUrl>(wallet.rejectPresentation(invalid.previewHandle))
+                val result = assertIs<PresentationResult.OpenUrl>(wallet.rejectPresentation(invalid.previewHandle))
                 assertTrue(result.url.contains("error=invalid_request"))
             }
         }
@@ -2413,7 +2916,6 @@ class WalletTest {
         type = "example",
         displayName = "Example",
         credentialQueryIds = credentialQueryIds,
-        supportedFields = emptyList(),
         rawJson = "{}",
         detailsJson = "{}",
     )
@@ -2436,13 +2938,13 @@ class WalletTest {
         didStore = PreloadedDidStore(WalletDidEntry(did = "did:key:unused", document = JsonObject(emptyMap()))),
         credentialStore = RecordingCredentialStore(),
 
-        clientIdTrustConfiguration = trustConfiguration,
+        presentation = PresentationConfiguration(trustConfiguration),
     )
 
-    private suspend fun preRegisteredRequestUrl(verifierKey: Key): String {
+    private suspend fun preRegisteredRequestUrl(verifierKey: Key, clientId: String = "verifier2"): String {
         val requestObject = verifierKey.signJws(
             buildJsonObject {
-                put("client_id", "verifier2")
+                put("client_id", clientId)
                 put("aud", AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE)
                 put("nonce", "nonce-123")
                 put("response_type", "vp_token")
@@ -2456,7 +2958,7 @@ class WalletTest {
             ),
         )
         return URLBuilder("openid4vp://authorize").apply {
-            parameters.append("client_id", "verifier2")
+            parameters.append("client_id", clientId)
             parameters.append("request", requestObject)
         }.buildString()
     }
@@ -2560,74 +3062,40 @@ class WalletTest {
         annexCWalletWithMdlAndHolderKey(walletId)
 
     /** [annexCWalletWithMdl] with a signing key, for Annex C tests that build a response. */
-    private suspend fun annexCWalletWithMdlAndHolderKey(walletId: String): Wallet {
+    private suspend fun annexCWalletWithMdlAndHolderKey(
+        walletId: String,
+        policy: AnnexCReaderPolicy? = AnnexCReaderPolicy.AllowUntrusted(),
+        store: InMemoryCredentialStore = InMemoryCredentialStore(),
+        givenName: CborElement? = null,
+        onSign: () -> Unit = {},
+    ): Wallet {
         // A managed crypto2 key, not an imported private JWK: Android's software provider only
         // accepts RSA private JWK material, so importing this Ed25519 key would fail there.
-        val holderSigner = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
+        val key = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
             GenerateSoftwareKeyRequest(
                 id = KeyId("holder-key"),
                 spec = KeySpec.Edwards(EdwardsCurve.ED25519),
                 usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
             )
         )
+        val holderSigner = object : ManagedKeyMaterial by key {
+            override val capabilities = key.capabilities.copy(signer = Signer { data, algorithm ->
+                onSign()
+                requireNotNull(key.capabilities.signer).sign(data, algorithm)
+            })
+        }
         val holderKeyStore = PreloadedKeyStore(
             WalletKeyInfo(keyId = holderSigner.id.value, keyType = "Ed25519"),
             managedKey = holderSigner,
         )
+        store.addCredential(annexCBoundMdl(holderSigner, holderKeyStore, givenName))
         return Wallet(
             walletId = walletId,
+            annexCReaderPolicy = policy,
             keyStore = holderKeyStore,
             didStore = PreloadedDidStore(WalletDidEntry(did = "did:key:custom", document = JsonObject(emptyMap()))),
-            credentialStore = RecordingCredentialStore(
-                annexCBoundMdl(holderSigner, holderKeyStore),
-            ),
-
+            credentialStore = store,
         )
-    }
-
-    /** Issues an mDL to [holderKey] and persists its exact provider-qualified holder-key binding. */
-    private suspend fun annexCBoundMdl(
-        holderKey: ManagedKeyMaterial,
-        keyStore: PolicyAwareWalletKeyStore,
-    ): StoredCredential {
-        val issuerKey = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
-            GenerateSoftwareKeyRequest(
-                id = KeyId("annex-c-issuer-key"),
-                spec = KeySpec.Ec(EcCurve.P256),
-                usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
-            )
-        )
-        val signatureAlgorithm = SignatureAlgorithm.Ecdsa(
-            DigestAlgorithm.SHA_256,
-            EcdsaSignatureEncoding.DER,
-        )
-        val certificate = X509CertificateUtil.createSelfSignedCertificate(issuerKey, signatureAlgorithm) {
-            subjectDn = "CN=Annex C wallet test issuer"
-        }
-        val holderPublicJwk = holderKey.capabilities.publicKeyExporter!!.exportPublicKey() as EncodedKey.Jwk
-        val issuerSigned = MdocIssuer.issueUniversal(
-            issuerKey = issuerKey,
-            signatureAlgorithm = Cose.Algorithm.ES256,
-            issuerCertificate = listOf(CoseCertificate(certificate.encodedDer.toByteArray())),
-            holderKey = holderPublicJwk.toCoseKey(),
-            docType = "org.iso.18013.5.1.mDL",
-            data = MdocIssuer.MdocUniversalIssuanceData(
-                namespaces = mapOf(
-                    "org.iso.18013.5.1" to JsonObject(mapOf("given_name" to JsonPrimitive("Ada")))
-                )
-            ),
-        )
-        val raw = coseCompliantCbor.encodeToByteArray(
-            Document.serializer(),
-            Document(docType = "org.iso.18013.5.1.mDL", issuerSigned = issuerSigned),
-        ).encodeToBase64Url()
-        val credential = StoredCredential(
-            id = "mdl-1",
-            credential = CredentialParser.detectAndParse(raw).second,
-            label = "mDL",
-        )
-        return CoreWallet(id = "annex-c-binding", keyStores = listOf(keyStore))
-            .withImportedHolderKeyBinding(credential)
     }
 
     /**
@@ -2652,13 +3120,9 @@ class WalletTest {
         const val MOCK_CONFIGURATION_ID = "test-credential"
         const val READER_CERTIFICATE_BASE64 =
             "MIIBsTCCAVegAwIBAgIUJklaRrIjkEZlDdPk2+qPneHHD6kwCgYIKoZIzj0EAwIwLjEQMA4GA1UEAwwHRXhhbXBsZTENMAsGA1UECgwEVGVzdDELMAkGA1UEBhMCVVMwHhcNMjYwMzMxMDkwNDMwWhcNMjcwMzMxMDkwNDMwWjAuMRAwDgYDVQQDDAdFeGFtcGxlMQ0wCwYDVQQKDARUZXN0MQswCQYDVQQGEwJVUzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABM4ukI9BoHfMYjKmokWc5GMiN7DJBQAPPZBHXHhwmuQE+JyeRcamM+uCS1N+naE0itVbs7fQ/5xbujSSK9pYdb6jUzBRMB0GA1UdDgQWBBSwjqgulcWH4AqTJwPjBGj3VGIAsTAfBgNVHSMEGDAWgBSwjqgulcWH4AqTJwPjBGj3VGIAsTAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0gAMEUCIQCoWAleGRqR+kb+5SeRt/scogZPiQiM7wJ69tadEPPJwQIgdygIZSMQSXlxXbZ10QKtN6qSjggqFVUV4/Z2/pnBUBk="
-        const val READER_ENCRYPTION_INFO =
-            "gmVkY2FwaaJlbm9uY2VQAQIDBAUGBwgJCgsMDQ4PEHJyZWNpcGllbnRQdWJsaWNLZXmkAQIgASFYIM4ukI9BoHfMYjKmokWc5GMiN7DJBQAPPZBHXHhwmuQEIlgg-JyeRcamM-uCS1N-naE0itVbs7fQ_5xbujSSK9pYdb4"
         /** A second self-signed P-256 reader certificate, unrelated to [READER_CERTIFICATE_BASE64]. */
         const val OTHER_READER_CERTIFICATE_BASE64 =
             "MIIBzDCCAXGgAwIBAgIUePOjQNDuOrysvlG1mxyNml2jcdowCgYIKoZIzj0EAwIwMzEVMBMGA1UEAwwMT3RoZXIgUmVhZGVyMQ0wCwYDVQQKDARUZXN0MQswCQYDVQQGEwJVUzAeFw0yNjA4MDgwMzUxMDBaFw0zNjA4MDUwMzUxMDBaMDMxFTATBgNVBAMMDE90aGVyIFJlYWRlcjENMAsGA1UECgwEVGVzdDELMAkGA1UEBhMCVVMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQNs2RBhi04sO0GTNchxPgYGqPqwgZb8KpuUM+opp5fgziyF2KmDOQs1YtIG2a+9St+5C38fLcaWDUGuwrSLxeGo2MwYTAdBgNVHQ4EFgQUvjfoXfSFM14SPJMzryov6FxnbrkwHwYDVR0jBBgwFoAUvjfoXfSFM14SPJMzryov6FxnbrkwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCB4AwCgYIKoZIzj0EAwIDSQAwRgIhAJya7LMs0pjNW50GibaTk1i3QV4NXWfa3F6tv6JFgfG+AiEAwzZTMYiLt+Kh4yumndUoecTAp/fFdzvMRTHeZHamm3M="
-        const val SIGNED_READER_REQUEST =
-            "omd2ZXJzaW9uYzEuMGtkb2NSZXF1ZXN0c4GibGl0ZW1zUmVxdWVzdNgYWEqiZ2RvY1R5cGV1b3JnLmlzby4xODAxMy41LjEubURMam5hbWVTcGFjZXOhcW9yZy5pc28uMTgwMTMuNS4xoWpnaXZlbl9uYW1l9GpyZWFkZXJBdXRohEOhASahGCFZAbUwggGxMIIBV6ADAgECAhQmSVpGsiOQRmUN0-Tb6o-d4ccPqTAKBggqhkjOPQQDAjAuMRAwDgYDVQQDDAdFeGFtcGxlMQ0wCwYDVQQKDARUZXN0MQswCQYDVQQGEwJVUzAeFw0yNjAzMzEwOTA0MzBaFw0yNzAzMzEwOTA0MzBaMC4xEDAOBgNVBAMMB0V4YW1wbGUxDTALBgNVBAoMBFRlc3QxCzAJBgNVBAYTAlVTMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzi6Qj0Ggd8xiMqaiRZzkYyI3sMkFAA89kEdceHCa5AT4nJ5FxqYz64JLU36doTSK1Vuzt9D_nFu6NJIr2lh1vqNTMFEwHQYDVR0OBBYEFLCOqC6VxYfgCpMnA-MEaPdUYgCxMB8GA1UdIwQYMBaAFLCOqC6VxYfgCpMnA-MEaPdUYgCxMA8GA1UdEwEB_wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIhAKhYCV4ZGpH6Rv7lJ5G3-xyiBk-JCIzvAnr21p0Q88nBAiB3KAhlIxBJeXFdtnXRAq03qpKOCCoVVRXj9nb-mcFQGfZYQE524YTazDQiCCYBcZRzZHc0GfcMBDJVNIRZ1Svd3hXLG7pj8eTefRllnxRtj4nGQO-MQIJoRqPaDiMuIh1BLVU"
     }
 
     private class RecordingDatabaseKeyProvider : DatabaseEncryptionKeyProvider {

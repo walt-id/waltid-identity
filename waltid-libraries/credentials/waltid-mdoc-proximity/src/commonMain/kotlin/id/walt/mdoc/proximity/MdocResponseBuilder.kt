@@ -38,15 +38,32 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.kotlincrypto.hash.sha2.SHA256
 
+/** Device proof to create over this document and its session transcript. */
 sealed interface MdocAuthenticationMethod {
-    data class Signature(val acceptedAlgorithms: Set<Int>? = null) : MdocAuthenticationMethod {
+    /**
+     * Sign with the holder key.
+     *
+     * @constructor Supply a nonempty algorithm allowlist or omit it.
+     */
+    data class Signature(
+        /** Allowed COSE algorithm identifiers, or null without an additional restriction. */
+        val acceptedAlgorithms: Set<Int>? = null,
+    ) : MdocAuthenticationMethod {
         init {
             require(acceptedAlgorithms == null || acceptedAlgorithms.isNotEmpty()) {
                 "Accepted signature algorithms must be omitted or non-empty"
             }
         }
     }
-    data class Mac(val eReaderKey: CoseKey) : MdocAuthenticationMethod
+    /**
+     * Derive a MAC shared with this reader. Deployments requiring signatures must use [MdocAuthenticationMethod.Signature].
+     *
+     * @constructor Bind the MAC to the established reader key.
+     */
+    data class Mac(
+        /** Peer's public ephemeral key for this session. */
+        val eReaderKey: CoseKey,
+    ) : MdocAuthenticationMethod
 }
 
 /** Whether this live holder key can create an ISO device MAC with the established reader key. */
@@ -63,12 +80,23 @@ suspend fun Key.supportsMdocDeviceMac(eReaderKey: CoseKey): Boolean = try {
     false
 }
 
+/**
+ * Authorized inputs for constructing one outgoing document. Review every outgoing field, including extensions.
+ *
+ * @constructor Supply the source, approved fields, live matching holder key and permitted proof method.
+ */
 data class MdocDocumentPresentation(
+    /** Source document. The builder preserves outer Document and IssuerSigned extensions. Remove unapproved extensions first. */
     val source: Document,
+    /** Live key matching the public device key in the signed security object. */
     val holderKey: Key,
+    /** Only these issuer items are selected. The issuer authentication accompanies them. */
     val selectedIssuerElements: Set<ElementReference>,
+    /** Every supplied device field is disclosed and must be authorized by the signed security object. */
     val deviceNameSpaces: DeviceNameSpaces = DeviceNameSpaces(emptyMap()),
+    /** Optional namespace and element error codes. Use zero or application-specific negative values. */
     val elementErrors: Map<String, Map<String, Long>> = emptyMap(),
+    /** Proof method for binding the document to this session. */
     val authentication: MdocAuthenticationMethod,
 ) {
     init {
@@ -79,15 +107,30 @@ data class MdocDocumentPresentation(
     }
 }
 
-data class MdocDocumentError(val docType: String, val code: Long) {
+/**
+ * Failure to supply one requested document.
+ *
+ * @constructor Supply a nonblank document type and nonpositive error code.
+ */
+data class MdocDocumentError(
+    /** Requested document type. */
+    val docType: String,
+    /** Zero or an application-specific negative code. */
+    val code: Long,
+) {
     init {
         require(docType.isNotBlank())
         require(code <= 0) { "Document error codes must be zero or application-specific negative values" }
     }
 }
 
-/** Builds selectively disclosed documents while keeping key access in the caller-provided handle. */
+/**
+ * Builds selectively disclosed documents while keeping key access in the caller-provided handle.
+ *
+ * @constructor Create a builder. The caller remains responsible for reader policy and consent.
+ */
 class MdocResponseBuilder {
+    /** Checks key binding and device-field authorization, selects signed items and creates a fresh device proof. Outer extensions pass through. */
     suspend fun buildDocument(
         presentation: MdocDocumentPresentation,
         transcript: SessionTranscript,
@@ -132,6 +175,7 @@ class MdocResponseBuilder {
         )
     }
 
+    /** Builds ordinary documents and appends supplied proof, encrypted and error entries. Include only approved content. */
     suspend fun buildResponse(
         presentations: List<MdocDocumentPresentation> = emptyList(),
         transcript: SessionTranscript,

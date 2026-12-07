@@ -1,9 +1,29 @@
 #if canImport(WalletCore) && os(iOS)
+import CryptoKit
 import XCTest
 @preconcurrency import WalletCore
 @testable import WalletSDK
 
 final class PresentationBridgeContractTests: XCTestCase {
+    func testOptionalSetAndOrderedDisclosureChoicesSurviveTheBridge() throws {
+        let requirement = WalletCore.PresentationCredentialRequirement(options: [["age"], ["id"]], required: false)
+        let choices = [["opaque-token"], []]
+        let card = WalletCore.PresentationCredentialOption(
+            queryId: "age",
+            credential: .init(id: "one", format: "dc+sd-jwt", issuer: nil, subject: nil, label: nil, addedAt: nil,
+                              typeMetadataJson: "{}", metadataJson: nil),
+            multiple: false,
+            disclosures: [.init(path: "opaque-token", valueJson: "true", disposition: .selectable,
+                               name: "Age", displayValue: nil, intentToRetain: nil)],
+            disclosureChoices: choices)
+        let group = try requirement.toSwiftCredentialRequirement()
+        XCTAssertFalse(group.required)
+        XCTAssertEqual(group.options, [["age"], ["id"]])
+        let option = try card.toSwiftCredentialOption()
+        XCTAssertEqual(option.disclosureChoices, choices)
+        XCTAssertEqual(option.disclosures.first?.path, choices.first?.first)
+    }
+
     func testMdocRetentionPreservesBothStatementsAndOmission() throws {
         let intents: [Bool?] = [true, false, nil]
         let locations = intents.enumerated().map { index, intent in
@@ -28,7 +48,9 @@ final class PresentationBridgeContractTests: XCTestCase {
                                  responseEncryption: WalletCore.PresentationResponseEncryptionRequired(
                                     keyManagementAlgorithm: "ECDH-ES", contentEncryptionAlgorithm: "A256GCM",
                                     verifierKeyId: "reply", verifierKeyThumbprint: "thumbprint"),
-                                 verifierMetadata: nil, responseUri: address, state: nil, nonce: nil),
+                                 verifierMetadata: .init(display: nil, clientUri: nil, policyUri: nil,
+                                                         termsOfServiceUri: nil, fromRegistration: true),
+                                 responseUri: address, state: nil, nonce: nil),
                   errorCode: .invalidRequest, message: "Missing nonce")
         }
         var discarded: [String] = []
@@ -36,6 +58,7 @@ final class PresentationBridgeContractTests: XCTestCase {
         let result = try await invalid(destination).toSwiftPreviewResult { discarded.append($0.value) }
         guard case let .invalid(error) = result else { return XCTFail("Expected a reportable request") }
         XCTAssertEqual(error.request.responseURI.absoluteString, destination)
+        XCTAssertEqual(error.request.verifierMetadata?.fromRegistration, true)
         XCTAssertEqual(error.request.responseEncryption, .required(.init(
             keyManagementAlgorithm: "ECDH-ES", contentEncryptionAlgorithm: "A256GCM",
             verifierKeyID: "reply", verifierKeyThumbprint: "thumbprint")))
@@ -47,10 +70,56 @@ final class PresentationBridgeContractTests: XCTestCase {
             XCTFail("An address Foundation rejects or escapes must not reach consent")
         } catch WalletSDK.WalletError.invalidInput {}
         XCTAssertEqual(discarded, ["report"])
-        XCTAssertThrowsError(try WalletCore.PresentationResultPreparedOpenUrl(url: rewritten).toSwiftPresentationResult())
+        XCTAssertThrowsError(try WalletCore.PresentationResultOpenUrl(url: rewritten, deliverBefore: nil).toSwiftPresentationResult())
     }
 
     #if WALLET_SDK_BRIDGE_FIXTURES
+    func testReviewedTransactionsMatchTheCredentialAndExactHashInEachProof() async throws {
+        WalletCoreRuntime.initializeIfNeeded()
+        let peer = PaymentReviewTestSession()
+        let core = try await peer.openWallet()
+        let wallet = WalletSDK.Wallet(bridge: KMPWalletCoreBridge(bridge: WalletSdkBridge(wallet: core)))
+        let request = try XCTUnwrap(URLComponents(string: peer.request))
+        let items = try XCTUnwrap(request.queryItems?.first { $0.name == "transaction_data" }?.value)
+        let encoded = try JSONDecoder().decode([String].self, from: Data(items.utf8))
+        guard case .ready(let preview) = try await wallet.previewPresentation(request: XCTUnwrap(request.url)) else {
+            return XCTFail("Expected the payment and address options")
+        }
+        let review = try await wallet.reviewPresentation(previewHandle: preview.previewHandle,
+            selection: .init(credentials: preview.credentialOptions.map(\.selection)))
+        XCTAssertEqual(review.transactions.map(\.authorizer.credentialID), ["synthetic-sca", "synthetic-address"])
+        guard review.transactions.count == 2, encoded.count == 2 else { return XCTFail("Expected both transactions") }
+        let payment = review.transactions[0]
+        XCTAssertTrue(payment.requiresUnsignedRequestWarning)
+        XCTAssertFalse(payment.isMdocPayment)
+        let consent = try XCTUnwrap(payment.payment)
+        XCTAssertEqual(consent.affirmativeAction, "Pay")
+        XCTAssertEqual(consent.fields.first { $0.path == ["payee", "name"] }?.value, "Synthetic shop")
+        let delivery = review.transactions[1]
+        XCTAssertNil(delivery.payment)
+        XCTAssertEqual(delivery.displayName, "Delivery")
+        XCTAssertEqual(delivery.detailsJSON, #"{"service":"post"}"#)
+
+        guard case .openURL(let url, _) = try await wallet.submitPresentation(review) else {
+            return XCTFail("Expected a prepared redirect")
+        }
+        var fields = URLComponents()
+        fields.percentEncodedQuery = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedFragment
+        let json = try XCTUnwrap(fields.queryItems?.first { $0.name == "vp_token" }?.value)
+        let tokens = try JSONDecoder().decode([String: [String]].self, from: Data(json.utf8))
+        for (item, original) in zip(review.transactions, encoded) {
+            let token = try XCTUnwrap(tokens[item.authorizer.queryID]?.first)
+            let parts = try XCTUnwrap(token.split(separator: "~").last).split(separator: ".")
+            guard parts.count == 3 else { return XCTFail("Expected a Key Binding JWT") }
+            let bytes = try XCTUnwrap(Data(base64URLEncoded: String(parts[1])))
+            let claims = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            let hash = Data(CryptoKit.SHA256.hash(data: Data(original.utf8))).base64URLEncodedString()
+            XCTAssertEqual(claims["transaction_data_hashes"] as? [String], [hash])
+            XCTAssertEqual(claims["amr"] != nil, item.payment != nil)
+        }
+        try await wallet.close()
+    }
+
     func testSwiftReviewMatchesTheIdentityInThePreparedRedirect() async throws {
         WalletCoreRuntime.initializeIfNeeded()
         let issuer = SigningRecoveryIssuer()
@@ -90,7 +159,7 @@ final class PresentationBridgeContractTests: XCTestCase {
                 selection: .init(credentials: preview.credentialOptions.map(\.selection)), did: did)
             XCTAssertEqual(issuer.signatures, signatures)
             XCTAssertEqual(review.claims.credentials.map(\.credentialID), credentials.map(\.id))
-            guard case .prepared(.openURL(let url)) = try await wallet.submitPresentation(review) else {
+            guard case .openURL(let url, _) = try await wallet.submitPresentation(review) else {
                 return XCTFail("Expected a prepared redirect")
             }
             XCTAssertTrue(url.absoluteString.hasPrefix(destination + "#"))

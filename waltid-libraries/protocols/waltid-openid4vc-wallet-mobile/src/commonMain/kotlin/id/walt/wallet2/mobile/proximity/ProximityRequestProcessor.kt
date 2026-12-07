@@ -13,6 +13,7 @@ import id.walt.mdoc.objects.edition2.deviceretrieval.DeviceResponse
 import id.walt.mdoc.objects.edition2.deviceretrieval.ElementReference
 import id.walt.mdoc.objects.edition2.deviceretrieval.EncryptedDocuments
 import id.walt.mdoc.objects.edition2.document.Document
+import id.walt.mdoc.objects.edition2.document.IssuerSigned
 import id.walt.mdoc.objects.elements.DeviceNameSpaces
 import id.walt.mdoc.objects.elements.DeviceSignedItem
 import id.walt.mdoc.objects.elements.DeviceSignedItemList
@@ -59,6 +60,7 @@ import id.walt.wallet2.data.ResolvedHolderKey
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.resolveHolderKey
+import id.walt.wallet2.mobile.presentation.toReviewValueOrNull
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.wallet2.status.reviewGuard
 import id.waltid.openid4vp.wallet.presentation.PresentationReviewGuard
@@ -102,7 +104,7 @@ internal class ProximityRequestProcessor(
                 }
                 MdocRequestPreparation.NoData
             }
-            "invalid_reader_authentication", "reader_revoked", "trusted_reader_required" ->
+            "invalid_reader_authentication", "reader_revoked", "reader_trust_unavailable", "trusted_reader_required" ->
                 MdocRequestPreparation.Rejected(failure.error)
             else -> throw failure
         }
@@ -113,7 +115,7 @@ internal class ProximityRequestProcessor(
             check(!closed) { "The proximity processor is closed" }
             unsatisfiedRequest = null
         }
-        val snapshot = buildSnapshot(context)
+        val snapshot = buildSnapshot(context).withReviewValues()
         stateMutex.withLock {
             check(!closed) { "The proximity processor is closed" }
             check(currentSnapshot == null) { "A previous proximity review has not been consumed" }
@@ -160,8 +162,8 @@ internal class ProximityRequestProcessor(
             return staleError("The proximity submission is invalid")
         }
         val statusGuard = reviewedStatus?.let { wallet.credentialStatuses().reviewGuard(owned.documents.mapTo(mutableSetOf()) { it.credentialId }, it) }
-        try { statusGuard?.check() } catch (_: CredentialStatusReviewChangedException) {
-            return approvalError("credential_status_review_changed", "Credential status changed. Review the updated information before sharing.")
+        try { statusGuard.checkReviewedStatus() } catch (failure: ProximityException) {
+            return failure.error.toWalletError().copy(recovery = ProximityRecovery.None)
         }
         return stateMutex.withLock {
             val snapshot = currentSnapshot
@@ -213,22 +215,16 @@ internal class ProximityRequestProcessor(
             currentSnapshot = null
             value
         }
-        val fresh = buildSnapshot(context)
-        if (fresh.bindingDigest != preview.submissionBindingDigest) {
-            throw ProximityException(
-                EngineProximityError.Security(
-                    "changed_submission",
-                    "Credential, trust, status, or application-profile state changed after consent",
-                )
-            )
-        }
+        val fresh = revalidate(context, preview)
         validateProximitySubmission(fresh.review, retained.submission)?.let { error ->
             throw ProximityException(EngineProximityError.Security(error.code, error.message))
         }
         stateMutex.withLock { check(!closed) { "The proximity processor is closed" } }
-        retained.statusGuard?.check()
+        retained.statusGuard.checkReviewedStatus()
         val response = buildResponse(context, fresh, retained.submission, retained.applicationProfiles)
-        retained.statusGuard?.check()
+        // A protected signature or key agreement can suspend while the holder authenticates.
+        revalidate(context, preview)
+        retained.statusGuard.checkReviewedStatus()
         stateMutex.withLock { check(!closed) { "The proximity processor is closed" } }
         return MdocResponseResolution.Send(
             exactResponse = ByteString(
@@ -241,6 +237,26 @@ internal class ProximityRequestProcessor(
             },
             submissionBindingDigest = fresh.bindingDigest,
         )
+    }
+
+    private suspend fun revalidate(context: MdocHolderRequestContext, preview: MdocRequestPreview): Snapshot {
+        val fresh = buildSnapshot(context)
+        if (fresh.bindingDigest != preview.submissionBindingDigest) {
+            throw ProximityException(EngineProximityError.Security(
+                "changed_submission", "Credential, trust, status, or application-profile state changed after consent",
+            ))
+        }
+        return fresh
+    }
+
+    private suspend fun PresentationReviewGuard?.checkReviewedStatus() {
+        try {
+            this?.check()
+        } catch (changed: CredentialStatusReviewChangedException) {
+            throw ProximityException(EngineProximityError.Policy(
+                "credential_status_review_changed", "Credential status changed. Review the updated information before sharing.",
+            ), changed)
+        }
     }
 
     private data class Snapshot(
@@ -399,7 +415,7 @@ internal class ProximityRequestProcessor(
                 credentialOptions = eligible.filter { it.requestIndex == requestIndex }
                     .sortedBy(SelectedDocument::credentialId)
                     .map { selected -> selected.toPublicOption(inventoryById.getValue(selected.credentialId)) },
-                requiredElements = if (request.docRequests[requestIndex].itemsRequest.value.namespaces[MDL_PORTRAIT.namespace]
+                requiredElements = if (docType == "org.iso.18013.5.1.mDL" && request.docRequests[requestIndex].itemsRequest.value.namespaces[MDL_PORTRAIT.namespace]
                         ?.entries?.any { it.key == MDL_PORTRAIT.elementIdentifier } == true) {
                     setOf(ProximityElementReference(MDL_PORTRAIT.namespace, MDL_PORTRAIT.elementIdentifier))
                 } else emptySet(),
@@ -456,6 +472,24 @@ internal class ProximityRequestProcessor(
             lowerPreview = lowerPreview,
             approvalScope = approvalScope(context, review, inventory),
         )
+    }
+
+    // Only the holder needs a display projection. Revalidation already binds the exact signed bytes.
+    private fun Snapshot.withReviewValues(): Snapshot {
+        val claims = selection.eligibleDocuments.groupBy(SelectedDocument::credentialId).mapValues { (id, options) ->
+            val offered = options.flatMap { it.elements }.map { it.reference }.toSet()
+            val namespaces = inventory.getValue(id).document.issuerSigned.namespaces.orEmpty()
+            JsonObject(offered.groupBy(ElementReference::namespace).mapValues { (namespace, references) ->
+                val items = namespaces.getValue(namespace).entries.associateBy { it.value.elementIdentifier }
+                JsonObject(references.associate { field ->
+                    val value = items.getValue(field.elementIdentifier).value.elementValue
+                    field.elementIdentifier to requireNotNull(value.toReviewValueOrNull()) {
+                        "An mdoc claim has conflicting JSON member names"
+                    }
+                })
+            }).toString()
+        }
+        return copy(review = review.copy(issuerClaimsJson = claims))
     }
 
     private suspend fun validateInventoryDocument(
@@ -686,23 +720,14 @@ internal class ProximityRequestProcessor(
     }
 
     private suspend fun evaluateReaderTrust(evidence: ReaderAuthenticationEvidence): ReaderTrustDecision {
-        val publicEvidence = ProximityReaderEvidence(
-            scope = evidence.scope.toPublic(),
-            authenticationIndex = evidence.authenticationIndex,
-            certificateChainDerBase64Url = evidence.certificateChainDer.map { it.toByteArray().toBase64Url() },
-        )
-        val leaf = evidence.certificateChainDer.firstOrNull()
-        if (leaf != null) {
-            readerFingerprints[ReaderTrustKey(publicEvidence.scope, publicEvidence.authenticationIndex)] =
-                SHA256().digest(leaf.toByteArray()).joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
+        val publicEvidence = evidence.toPublic()
+        val key = ReaderTrustKey(publicEvidence.scope, publicEvidence.authenticationIndex)
+        val leaf = evidence.certificateChainDer.first()
+        readerFingerprints[key] = SHA256().digest(leaf.toByteArray()).joinToString("") { byte ->
+            (byte.toInt() and 0xff).toString(16).padStart(2, '0')
         }
         val decision = configuration.readerTrustEvaluator.evaluate(publicEvidence)
-        evaluatedReaderTrust[
-            ReaderTrustKey(
-                publicEvidence.scope,
-                publicEvidence.authenticationIndex,
-            )
-        ] = decision
+        evaluatedReaderTrust[key] = decision
         return ReaderTrustDecision(
             state = decision.state.toEngine(),
             reason = decision.reason,
@@ -767,11 +792,6 @@ internal class ProximityRequestProcessor(
                 ElementReference(it.namespace, it.elementIdentifier)
             }.toSet()
             require(disclosed.all { it in offered }) { "Submission selected an element outside the current review" }
-            val effectiveDisclosures = if (MDL_PORTRAIT in offered && MDL_PORTRAIT !in disclosed) {
-                emptySet()
-            } else {
-                disclosed
-            }
             val deviceNamespaces = applicationProfiles
                 .flatMap(ApplicationProfileSnapshot::decodedDeviceElements)
                 .filter { (element, _) -> element.credentialId == submitted.credentialId }
@@ -782,10 +802,15 @@ internal class ProximityRequestProcessor(
                     )
                 }
                 .let(::DeviceNameSpaces)
+            // The shared builder preserves caller-supplied extensions. Only the reviewed items and
+            // their inseparable issuer proof belong in a new wallet response.
+            val issuer = inventory.document.issuerSigned
             presentations += submitted.requestIndex to MdocDocumentPresentation(
-                source = inventory.document,
+                source = Document(inventory.document.docType, IssuerSigned.fromIssuerSignedLists(
+                    issuer.namespaces.orEmpty(), issuer.issuerAuth,
+                )),
                 holderKey = inventory.holderKey.keyMaterial.requireCrypto2Key(),
-                selectedIssuerElements = effectiveDisclosures,
+                selectedIssuerElements = disclosed,
                 deviceNameSpaces = deviceNamespaces,
                 authentication = when (inventory.deviceAuthentication) {
                     ProximityDeviceAuthenticationMethod.Signature ->
@@ -840,14 +865,17 @@ internal class ProximityRequestProcessor(
     private fun DeviceRequestReaderAuthentication.toPublicEntries():
         List<ProximityReaderAuthentication> {
         val display = toDisplaySafe()
-        return (display.documents + display.wholeRequest).map { it.toPublic() }
+        val indices = readerFingerprints.values.distinct().withIndex().associate { it.value to it.index }
+        return (display.documents + display.wholeRequest).map { it.toPublic(indices) }
     }
 
-    private fun ReaderAuthenticationDisplayEntry.toPublic(): ProximityReaderAuthentication {
-        val decision = evaluatedReaderTrust[ReaderTrustKey(scope.toPublic(), authenticationIndex)]
+    private fun ReaderAuthenticationDisplayEntry.toPublic(indices: Map<String, Int>): ProximityReaderAuthentication {
+        val key = ReaderTrustKey(scope.toPublic(), authenticationIndex)
+        val decision = evaluatedReaderTrust[key]
         return ProximityReaderAuthentication(
             scope = scope.toPublic(),
             authenticationIndex = authenticationIndex,
+            readerIndex = readerFingerprints[key]?.let(indices::getValue),
             outcome = when (validity) {
                 ReaderAuthenticationDisplayValidity.ABSENT -> ProximityReaderAuthenticationOutcome.Absent
                 ReaderAuthenticationDisplayValidity.MALFORMED ->
@@ -855,7 +883,11 @@ internal class ProximityRequestProcessor(
                 ReaderAuthenticationDisplayValidity.INVALID ->
                     ProximityReaderAuthenticationOutcome.Invalid(reason ?: "Invalid reader authentication")
                 ReaderAuthenticationDisplayValidity.VALID -> ProximityReaderAuthenticationOutcome.Valid(
-                    requireNotNull(decision) { "Verified reader trust evaluation is missing" },
+                    // The shared verifier records a thrown evaluator exception as untrusted. Without
+                    // the app's required policy facts, the mobile session cannot offer this review.
+                    decision ?: throw ProximityException(
+                        EngineProximityError.Policy("reader_trust_unavailable", "Reader trust evaluation is unavailable")
+                    ),
                 )
             },
         )
@@ -866,10 +898,8 @@ internal class ProximityRequestProcessor(
         review: ProximityReview,
         inventory: List<InventoryDocument>,
     ): ProximityApprovalScope? {
-        if (review.readerAuthenticationSummary != ProximityReaderAuthenticationSummary.Trusted) return null
-        val authenticated = review.readerAuthentication.filter { it.validity != ProximityReaderAuthenticationValidity.Absent }
-        if (authenticated.any { it.validity != ProximityReaderAuthenticationValidity.Valid ||
-                it.trust != ProximityReaderTrustState.Trusted || it.displayName.isNullOrBlank() }) return null
+        if (review.trustedReaderName == null) return null
+        val authenticated = review.readerAuthentication.filter { it.validity == ProximityReaderAuthenticationValidity.Valid }
         val fingerprints = authenticated.map {
             readerFingerprints[ReaderTrustKey(it.scope, it.authenticationIndex)] ?: return null
         }.distinct()
@@ -891,6 +921,8 @@ internal class ProximityRequestProcessor(
             credentials = inventory.associate { item ->
                 item.stored.id to ByteString(SHA256().digest(
                     lengthPrefixed(requireNotNull(item.credential.signed).encodeToByteArray()) +
+                        lengthPrefixed(item.stored.label.orEmpty().encodeToByteArray()) +
+                        lengthPrefixed(item.holderKey.binding.keyReference.encodeToByteArray()) +
                         lengthPrefixed(item.deviceAuthentication.name.encodeToByteArray()),
                 ))
             },
@@ -902,12 +934,18 @@ internal class ProximityRequestProcessor(
 
 private val MDL_PORTRAIT = ElementReference("org.iso.18013.5.1", "portrait")
 
+internal fun ReaderAuthenticationEvidence.toPublic(): ProximityReaderEvidence = ProximityReaderEvidence(
+    scope = scope.toPublic(),
+    authenticationIndex = authenticationIndex,
+    certificateChainDerBase64Url = certificateChainDer.map { it.toByteArray().toBase64Url() },
+)
+
 private fun ReaderAuthenticationScope.toPublic(): ProximityReaderAuthenticationScope = when (this) {
     is ReaderAuthenticationScope.Document -> ProximityReaderAuthenticationScope.Document(index)
     ReaderAuthenticationScope.WholeRequest -> ProximityReaderAuthenticationScope.WholeRequest
 }
 
-private fun ProximityReaderTrustState.toEngine(): ReaderTrustState = when (this) {
+internal fun ProximityReaderTrustState.toEngine(): ReaderTrustState = when (this) {
     ProximityReaderTrustState.NotEvaluated ->
         throw IllegalArgumentException("A reader trust evaluator must return an evaluated decision")
     ProximityReaderTrustState.ValidButUntrusted -> ReaderTrustState.VALID_BUT_UNTRUSTED

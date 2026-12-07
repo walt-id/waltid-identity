@@ -21,27 +21,45 @@ import kotlinx.serialization.json.JsonObject
  * and [GenerateAuthorizationUrlRequest].
  */
 interface CredentialOfferSource {
+    /** Optional offer URL. It can carry a redeemable grant or reference an external host. */
     val offerUrl: Url?
+    /** Optional inline offer. Protect it as grant material. */
     val offerJson: JsonObject?
 
+    /** Returns the URL or the complete inline JSON. Throws when a wallet-initiated request has neither. Keep the result private. */
     fun getEffectiveOfferString(): String =
         offerUrl?.toString() ?: offerJson?.toString() ?: error("No offer source available")
 }
 
-/** Opaque identifier binding an issuance action to one reviewed credential-offer resolution. */
+/**
+ * Opaque identifier binding an issuance action to one reviewed credential-offer resolution.
+ *
+ * @constructor Restore a nonblank reference. Only a live preview in the owning wallet can authorize use.
+ */
 @Serializable
 @JvmInline
-value class IssuancePreviewHandle(val value: String) {
+value class IssuancePreviewHandle(
+    /** Private process-local reference. Resolving it still requires the owning wallet. */
+    val value: String,
+) {
     init {
         require(value.isNotBlank()) { "Issuance preview handle must not be blank" }
     }
 
+    /** Omits the private handle. */
     override fun toString(): String = "IssuancePreviewHandle(<redacted>)"
 }
 
+/**
+ * Source for isolated [offer resolution](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-4.1). Discovery can contact several hosts.
+ *
+ * @constructor Supply exactly one offer URL or inline object.
+ */
 @Serializable
 data class ResolveOfferRequest(
+    /** Credential offer URL, possibly containing a redeemable code. Leave absent for inline input. */
     override val offerUrl: Url? = null,
+    /** Complete inline offer object. Leave absent when passing a URL. */
     override val offerJson: JsonObject? = null
 ) : CredentialOfferSource {
     init {
@@ -49,22 +67,42 @@ data class ResolveOfferRequest(
     }
 }
 
+/**
+ * Resolved protocol details for isolated callers. Protect this result because it can contain a redeemable code.
+ *
+ * @constructor Collect the selected grant, offered configurations and discovered endpoints.
+ */
 @Serializable
 data class ResolveOfferResult(
+    /** Exact credential issuer identifier, including any tenant path. */
     val credentialIssuer: String,
+    /** Configuration IDs from the issuer metadata, before any narrowing by the token grant. */
     val credentialConfigurationIds: List<String>,
+    /** Selected OAuth grant identifier, when known. */
     val grantType: String?,
+    /** Private grant embedded in the offer. Protect it like a single-use password. */
     val preAuthorizedCode: String? = null,
+    /** Ask for a separate transaction code even when the offer supplied no input hints. */
     val txCodeRequired: Boolean,
+    /** Credential Endpoint from the reviewed issuer metadata. */
     val credentialEndpoint: Url,
+    /** Resolved configuration identifiers retained for the single-offer API. */
     val offeredCredentials: List<String>,
+    /** Authorization server endpoint for redeeming the grant. */
     val tokenEndpoint: Url? = null,
+    /** Advertised endpoint for obtaining a fresh proof nonce, when present. */
     val nonceEndpoint: Url? = null,
 )
 
-/** A credential-offer preview and the opaque handle required to act on that review. */
+/**
+ * A credential-offer preview and the opaque handle required to act on that review.
+ *
+ * @constructor Keep the review summary and its handle together until acceptance or discard.
+ */
 data class IssuancePreview(
+    /** Wallet-bound reference for acceptance or explicit discard. */
     val handle: IssuancePreviewHandle,
+    /** Resolved grant summary. Keep any included authorization code private. */
     val offer: ResolveOfferResult,
 )
 
@@ -75,16 +113,16 @@ data class IssuancePreview(
  * It exposes the protocol models already resolved for the retained issuance snapshot so mobile
  * consumers can project them into platform-safe API models without parsing raw JSON or refetching.
  *
- * @property previewHandle Opaque handle required to act on this retained preview.
- * @property resolvedIssuerMetadata Canonical issuer-metadata resolution retained for this preview.
- * @property offeredCredentials Offered credential configurations resolved against
- * [resolvedIssuerMetadata].metadata.
- * @property transactionCode Canonical OpenID4VCI transaction-code metadata, when required.
+ * @constructor Pair the retained handle with the metadata and code prompts shown to the holder.
  */
 data class WalletOfferPreviewResult(
+    /** Wallet-bound reference for using this exact resolution. */
     val previewHandle: IssuancePreviewHandle,
+    /** Resolved issuer metadata and its verification provenance. */
     val resolvedIssuerMetadata: ResolvedCredentialIssuerMetadata,
+    /** Offered configurations resolved against the returned issuer metadata. */
     val offeredCredentials: List<OfferedCredentialResolver.ResolvedCredentialOffer>,
+    /** Required transaction-code hints. Null means no separate code is requested. */
     val transactionCode: TxCode?,
 )
 
@@ -98,16 +136,16 @@ data class WalletOfferPreviewResult(
  * Unlike [WalletOfferPreviewResult] this does not create or store a preview handle, so it is suited to
  * stateless "resolve for display" endpoints where issuance is completed by re-sending the offer.
  *
- * @property summary App-facing offer summary (identical to [resolveOffer]'s result).
- * @property resolvedIssuerMetadata Canonical issuer-metadata resolution returned with this result.
- * @property offeredCredentials Offered credential configurations resolved against
- * [resolvedIssuerMetadata].metadata.
- * @property transactionCode Canonical OpenID4VCI transaction-code metadata, when required.
+ * @constructor Collect the summary and resolved metadata for a stateless caller.
  */
 data class WalletOfferResolution(
+    /** Resolved grant and endpoints. Protect any included pre-authorized code. */
     val summary: ResolveOfferResult,
+    /** Resolved issuer metadata and its verification provenance. */
     val resolvedIssuerMetadata: ResolvedCredentialIssuerMetadata,
+    /** Offered configurations resolved against the returned issuer metadata. */
     val offeredCredentials: List<OfferedCredentialResolver.ResolvedCredentialOffer>,
+    /** Required transaction-code hints. Null means no separate code is requested. */
     val transactionCode: TxCode?,
 )
 

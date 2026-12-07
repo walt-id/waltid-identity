@@ -19,6 +19,7 @@ protocol WalletCoreBridge: Sendable {
         policy: WalletKeyUseAuthorizationPolicy
     ) async throws -> WalletKeyUseAuthorizationPreflight
     func createIssuanceHolderKeys(count: Int, keyType: WalletKeyType, didMethod: String, policy: WalletKeyUseAuthorizationPolicy) async throws -> [IssuanceHolderBinding]
+    func recentIssuanceResults(sessionID: IssuanceSessionID) async throws -> [IssuanceReceipt]
     func listDeferredIssuance() async throws -> [DeferredCredential]
     func startIssuance(request: IssuanceRequest) async throws -> IssuanceOfferReview
     func resumeIssuance(id: IssuanceSessionID) async throws -> IssuanceOfferReview?
@@ -29,6 +30,7 @@ protocol WalletCoreBridge: Sendable {
     func retryIssuanceSigning(sessionID: String) async throws -> IssuanceOutcome
     func declineIssuanceSigning(sessionID: String) async throws -> IssuanceOutcome
     func cancelIssuance(sessionID: String) async throws -> IssuanceOutcome
+    func discardDeferredIssuance(deferredCredentialID: String) async throws
     func resumeDeferredIssuance(deferredCredentialID: String) async throws -> IssuanceOutcome
     func credentials() async throws -> [Credential]
     func credentialSummaries() async throws -> [CredentialSummary]
@@ -50,6 +52,7 @@ protocol WalletCoreBridge: Sendable {
         configuration: ProximityConfiguration
     ) async throws -> any ProximitySessionBridge
     func refreshDigitalCredentialRegistration() async throws -> CredentialRegistrationResult
+    func withdrawDigitalCredentialRegistration() async throws -> CredentialRegistrationResult
     func digitalCredentialCapabilities() -> DigitalCredentialCapabilities
     func previewAnnexCPresentation(
         parsedRequest: AnnexCParsedRequest,
@@ -57,6 +60,7 @@ protocol WalletCoreBridge: Sendable {
         selectedRegistryEntryIDs: [String]
     ) async throws -> AnnexCPresentationPreview
     func submitStatusReviewedAnnexCPresentation(_ submission: AnnexCSubmission, reviewedStatus: [String: String]) async throws -> DigitalCredentialResponse
+    func discardAnnexCPreview(requestID: String) async throws
     func submitAnnexCPresentation(_ submission: AnnexCSubmission) async throws -> DigitalCredentialResponse
 }
 
@@ -92,6 +96,7 @@ struct UnavailableWalletCoreBridge: WalletCoreBridge {
         throw unavailableError()
     }
 
+    func recentIssuanceResults(sessionID: IssuanceSessionID) async throws -> [IssuanceReceipt] { throw unavailableError() }
     func listDeferredIssuance() async throws -> [DeferredCredential] { throw unavailableError() }
 
     func startIssuance(request: IssuanceRequest) async throws -> IssuanceOfferReview {
@@ -123,6 +128,8 @@ struct UnavailableWalletCoreBridge: WalletCoreBridge {
     func cancelIssuance(sessionID: String) async throws -> IssuanceOutcome {
         throw unavailableError()
     }
+
+    func discardDeferredIssuance(deferredCredentialID: String) async throws { throw unavailableError() }
 
     func resumeDeferredIssuance(deferredCredentialID: String) async throws -> IssuanceOutcome {
         throw unavailableError()
@@ -178,6 +185,7 @@ struct UnavailableWalletCoreBridge: WalletCoreBridge {
         throw unavailableError()
     }
     func refreshDigitalCredentialRegistration() async throws -> CredentialRegistrationResult { throw unavailableError() }
+    func withdrawDigitalCredentialRegistration() async throws -> CredentialRegistrationResult { throw unavailableError() }
 
     func digitalCredentialCapabilities() -> DigitalCredentialCapabilities {
         DigitalCredentialCapabilities(
@@ -194,6 +202,8 @@ struct UnavailableWalletCoreBridge: WalletCoreBridge {
         verifiedOrigin: String,
         selectedRegistryEntryIDs: [String]
     ) async throws -> AnnexCPresentationPreview { throw unavailableError() }
+
+    func discardAnnexCPreview(requestID: String) async throws { throw unavailableError() }
 
     func submitAnnexCPresentation(_ submission: AnnexCSubmission) async throws -> DigitalCredentialResponse { throw unavailableError() }
 

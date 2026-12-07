@@ -22,6 +22,7 @@ import kotlinx.serialization.json.buildJsonObject
 
 /** HPKE-seals the `DeviceResponse` to the reader's recipient key and wraps it for the platform. */
 internal suspend fun encryptAnnexCDeviceResponse(
+    requestId: String,
     documents: List<Document>,
     encryptionInfo: DCAPIEncryptionInfo,
     transcript: SessionTranscript,
@@ -46,6 +47,7 @@ internal suspend fun encryptAnnexCDeviceResponse(
         ),
     ).encodeToBase64Url()
     return DigitalCredentialResponse(
+        requestId = requestId,
         protocol = DigitalCredentialProtocols.ISO_MDOC_ANNEX_C,
         dataJson = buildJsonObject {
             put(

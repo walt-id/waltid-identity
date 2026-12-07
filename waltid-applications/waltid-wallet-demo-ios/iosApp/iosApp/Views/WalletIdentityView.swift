@@ -77,7 +77,7 @@ struct WalletIdentityView: View {
         List {
             if let identity = model.identity {
                 Section {
-                    SigningKeySummary(recovery: recoveryDescription(identity.recovery),
+                    SigningKeySummary(recovery: ([recoveryDescription(identity.recovery)] + identity.earlierRecovery.map { "Earlier: \(recoveryDescription($0))" }).joined(separator: "\n"),
                         storage: WalletIdentityScreenModel.storage(identity.storage),
                         approval: WalletIdentityScreenModel.authorization(identity.authorization))
                     detailRow("Key protection", identity.securityLevel.displayName)
@@ -161,10 +161,15 @@ struct WalletIdentityView: View {
 
     private func recoveryDescription(_ state: SigningIdentityRecoveryState) -> String {
         switch state {
-        case .disabled: "No key backup submitted."
-        case .submitted(_, let receipt): receipt == .acceptedLocally ? "Saved on this device. Delivery to another device is not confirmed." : "Backup confirmed by the provider."
-        case .recovered: "The original signing key was restored in this wallet."
-        case .removalRequested: "Backup deletion requested. Keys already restored on other devices are not deleted."
+        case .disabled: "No key backup recorded here."
+        case .submissionUncertain(let reference): "A copy may have reached \(reference.providerID). Check before retrying."
+        case .submitted(let reference, let receipt): receipt == .acceptedLocally
+            ? "\(reference.providerID) accepted a local copy. Delivery to another device is unconfirmed."
+            : "\(reference.providerID) confirmed a backup."
+        case .recovered(let reference): "Restored the original signing key from \(reference.providerID)."
+        case .removalRequested(let reference, let receipt): receipt == nil
+            ? "Deletion at \(reference.providerID) is uncertain. Check the provider."
+            : "Requested deletion at \(reference.providerID). Other devices may still hold copies."
         }
     }
 }

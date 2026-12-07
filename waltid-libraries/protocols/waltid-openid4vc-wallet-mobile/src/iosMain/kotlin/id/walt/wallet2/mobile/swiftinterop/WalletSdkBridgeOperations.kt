@@ -4,6 +4,7 @@ import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.handlers.WalletIssuanceContinuation
+import id.walt.wallet2.handlers.WalletIssuanceReceipt
 import id.walt.wallet2.handlers.WalletIssuanceOfferReview
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceSigningReview
@@ -51,8 +52,14 @@ internal interface WalletSdkBridgeOperations {
     suspend fun refreshDigitalCredentialRegistration(): CredentialRegistrationResult =
         error("Digital Credentials are not implemented by this test bridge")
 
+    suspend fun withdrawDigitalCredentialRegistration(): CredentialRegistrationResult =
+        error("Digital Credentials are not implemented by this test bridge")
+
     fun digitalCredentialCapabilities(): DigitalCredentialCapabilities =
         error("Digital Credentials are not implemented by this test bridge")
+
+    suspend fun discardAnnexCPreview(requestId: String): Unit =
+        error("Annex C is not implemented by this test bridge")
 
     suspend fun previewAnnexCPresentation(request: AnnexCRequest): AnnexCPreview =
         error("Annex C is not implemented by this test bridge")
@@ -96,8 +103,10 @@ internal interface WalletSdkBridgeOperations {
 
     suspend fun cancelIssuance(sessionId: String): WalletIssuanceOutcome
 
+    suspend fun recentIssuanceResults(sessionId: String): List<WalletIssuanceReceipt>
     suspend fun listDeferredIssuance(): List<WalletIssuanceContinuation>
 
+    suspend fun discardDeferredIssuance(deferredCredentialId: String)
     suspend fun resumeDeferredIssuance(deferredCredentialId: String): WalletIssuanceOutcome
 
     suspend fun credentials(): List<WalletCredential>

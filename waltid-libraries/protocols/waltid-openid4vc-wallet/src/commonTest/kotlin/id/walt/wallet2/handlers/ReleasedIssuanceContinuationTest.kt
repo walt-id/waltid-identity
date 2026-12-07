@@ -77,8 +77,9 @@ class ReleasedIssuanceContinuationTest {
                     assertEquals("released-transaction", it.getValue("transaction_id").jsonPrimitive.content)
                     val claimed = Json.parseToJsonElement(records.list().single().payload).jsonObject
                     assertTrue(claimed.getValue("claimed").jsonPrimitive.boolean)
-                    assertEquals("released-single-key", claimed.getValue("content").jsonObject
-                        .getValue("request").jsonObject.getValue("validation").jsonObject.getValue("type").jsonPrimitive.content)
+                    val content = claimed.getValue("content").jsonObject
+                    assertEquals(setOf("type"), content.keys)
+                    assertEquals("polling", content.getValue("type").jsonPrimitive.content)
                     if (++polls == 1) """{"transaction_id":"released-transaction","interval":1}"""
                     else response(credential, credential)
                 })
@@ -95,6 +96,9 @@ class ReleasedIssuanceContinuationTest {
             assertIs<WalletIssuanceOutcome.Deferred>(service().resumeDeferred(handle.id))
             val retained = records.list().single()
             val retainedPayload = Json.parseToJsonElement(retained.payload).jsonObject
+            // A pending reply permits another poll. Preserve the original binding rules across that restart.
+            assertEquals("released-single-key", retainedPayload.getValue("content").jsonObject
+                .getValue("request").jsonObject.getValue("validation").jsonObject.getValue("type").jsonPrimitive.content)
             val invalidPublic = JsonObject(retainedPayload.getValue("public").jsonObject +
                     ("credentialConfigurationId" to JsonNull))
             records.put(retained.copy(payload = JsonObject(retainedPayload + ("public" to invalidPublic)).toString()))

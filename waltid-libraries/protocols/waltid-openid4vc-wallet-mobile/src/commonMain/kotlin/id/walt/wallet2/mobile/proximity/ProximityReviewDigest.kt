@@ -48,30 +48,34 @@ internal fun choiceDigest(
                 add(it.elementIdentifier.encodeToByteArray())
             }
         }
-        add(intBytes(profiles.size))
-        profiles.forEach { profile ->
-            val authorization = profile.public
-            add(authorization.profileId.encodeToByteArray())
-            add(authorization.displayTitle.encodeToByteArray())
-            add(authorization.resultBindingDigestBase64Url.fromBase64Url())
-            add(intBytes(authorization.details.size))
-            authorization.details.forEach {
-                add(it.id.encodeToByteArray())
-                add(it.label.encodeToByteArray())
-                add(it.value.encodeToByteArray())
-            }
-            add(intBytes(authorization.compatibleCredentialIds.size))
-            authorization.compatibleCredentialIds.sorted().forEach { add(it.encodeToByteArray()) }
-            add(intBytes(authorization.deviceSignedElements.size))
-            authorization.deviceSignedElements.forEach {
-                add(it.credentialId.encodeToByteArray())
-                add(it.namespace.encodeToByteArray())
-                add(it.elementIdentifier.encodeToByteArray())
-                add(it.valueCborBase64Url.fromBase64Url())
-            }
-        }
+        addProfiles(profiles)
     }
     return ByteString(SHA256().digest(values.fold(intBytes(values.size)) { bytes, value -> bytes + lengthPrefixed(value) }))
+}
+
+private fun MutableList<ByteArray>.addProfiles(profiles: List<ApplicationProfileSnapshot>) {
+    add(intBytes(profiles.size))
+    profiles.forEach { profile ->
+        val authorization = profile.public
+        add(authorization.profileId.encodeToByteArray())
+        add(authorization.displayTitle.encodeToByteArray())
+        add(authorization.resultBindingDigestBase64Url.fromBase64Url())
+        add(intBytes(authorization.details.size))
+        authorization.details.forEach {
+            add(it.id.encodeToByteArray())
+            add(it.label.encodeToByteArray())
+            add(it.value.encodeToByteArray())
+        }
+        add(intBytes(authorization.compatibleCredentialIds.size))
+        authorization.compatibleCredentialIds.sorted().forEach { add(it.encodeToByteArray()) }
+        add(intBytes(authorization.deviceSignedElements.size))
+        authorization.deviceSignedElements.forEach {
+            add(it.credentialId.encodeToByteArray())
+            add(it.namespace.encodeToByteArray())
+            add(it.elementIdentifier.encodeToByteArray())
+            add(it.valueCborBase64Url.fromBase64Url())
+        }
+    }
 }
 
 internal fun snapshotDigest(
@@ -86,8 +90,10 @@ internal fun snapshotDigest(
         add(context.request.encodedCopy())
         add(context.transcript.encodedCopy())
         add(context.exchange.toString().encodeToByteArray())
+        add(intBytes(inventory.size))
         inventory.sortedBy { it.stored.id }.forEach { item ->
             add(item.stored.id.encodeToByteArray())
+            add(item.stored.label.orEmpty().encodeToByteArray())
             add(item.credential.docType.encodeToByteArray())
             add(requireNotNull(item.credential.signed).encodeToByteArray())
             val binding = item.holderKey.binding
@@ -97,9 +103,11 @@ internal fun snapshotDigest(
             add(binding.publicKeyThumbprint.value.encodeToByteArray())
             add(item.deviceAuthentication.name.encodeToByteArray())
         }
+        add(intBytes(eligible.size))
         eligible.sortedWith(compareBy(SelectedDocument::requestIndex, SelectedDocument::credentialId)).forEach { option ->
             add(option.requestIndex.toString().encodeToByteArray())
             add(option.credentialId.encodeToByteArray())
+            add(intBytes(option.elements.size))
             option.elements.sortedWith(compareBy({ it.reference.namespace }, { it.reference.elementIdentifier }))
                 .forEach { element ->
                     add(element.reference.namespace.encodeToByteArray())
@@ -107,35 +115,22 @@ internal fun snapshotDigest(
                     add(byteArrayOf(if (element.intentToRetain) 1 else 0))
                 }
         }
+        add(intBytes(review.readerAuthentication.size))
         review.readerAuthentication.forEach { entry ->
             add((if (entry.scope is ProximityReaderAuthenticationScope.Document) "Document" else "WholeRequest").encodeToByteArray())
             add((entry.scope.documentRequestIndex?.toString() ?: "-").encodeToByteArray())
             add(entry.authenticationIndex.toString().encodeToByteArray())
+            add((entry.readerIndex?.toString() ?: "-").encodeToByteArray())
             add(entry.validity.name.encodeToByteArray())
             add(entry.trust.name.encodeToByteArray())
             add(entry.certificatePath.name.encodeToByteArray())
             add(entry.revocation.name.encodeToByteArray())
             add(entry.rical.name.encodeToByteArray())
             add(entry.displayName.orEmpty().encodeToByteArray())
+            add(entry.authorityName.orEmpty().encodeToByteArray())
             add(entry.reason.orEmpty().encodeToByteArray())
         }
-        profiles.forEach { profile ->
-            add(profile.public.profileId.encodeToByteArray())
-            add(profile.public.displayTitle.encodeToByteArray())
-            profile.public.details.forEach { detail ->
-                add(detail.id.encodeToByteArray())
-                add(detail.label.encodeToByteArray())
-                add(detail.value.encodeToByteArray())
-            }
-            add(profile.public.resultBindingDigestBase64Url.fromBase64Url())
-            profile.public.compatibleCredentialIds.sorted().forEach { add(it.encodeToByteArray()) }
-            profile.public.deviceSignedElements.forEach { element ->
-                add(element.credentialId.encodeToByteArray())
-                add(element.namespace.encodeToByteArray())
-                add(element.elementIdentifier.encodeToByteArray())
-                add(element.valueCborBase64Url.fromBase64Url())
-            }
-        }
+        addProfiles(profiles)
     }
     val material = values.fold(intBytes(values.size)) { bytes, value -> bytes + lengthPrefixed(value) }
     return ByteString(SHA256().digest(material))

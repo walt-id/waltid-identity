@@ -15,7 +15,9 @@ final class UserDefaultsDemoReaderTrustSettingsPersistence: DemoReaderTrustSetti
 
     func loadEncodedSettings() throws -> String? {
         guard let defaults else { throw DemoReaderTrustSettingsPersistenceError.appGroupUnavailable }
-        return defaults.string(forKey: Self.settingsKey)
+        guard let value = defaults.object(forKey: Self.settingsKey) else { return nil }
+        guard let encoded = value as? String else { throw DemoReaderTrustSettingsPersistenceError.invalidRecord }
+        return encoded
     }
 
     func saveEncodedSettings(_ encoded: String) throws {
@@ -46,10 +48,36 @@ final class InMemoryDemoReaderTrustSettingsPersistence: DemoReaderTrustSettingsP
 }
 
 enum DemoReaderTrustSettingsPersistenceError: LocalizedError {
-    case appGroupUnavailable
+    case appGroupUnavailable, invalidRecord, staleSettings
 
     var errorDescription: String? {
-        "Reader Authentication settings cannot access the wallet App Group"
+        switch self {
+        case .appGroupUnavailable: "Reader Authentication settings cannot access the wallet App Group"
+        case .invalidRecord: "Stored Reader Authentication settings could not be read."
+        case .staleSettings: "Reader settings changed. Reload and review again."
+        }
+    }
+}
+
+// Serialize read/compare/write across demo controllers in this process.
+private let readerSettingsWriteLock = NSLock()
+
+private extension DemoReaderTrustSettingsPersistence {
+    func readSettings() throws -> ProximityReaderTrustSettings {
+        try loadEncodedSettings().map(ProximityReaderTrustSettingsCodec.decode) ?? ProximityReaderTrustSettings()
+    }
+
+    func save(_ settings: ProximityReaderTrustSettings, replacing expected: ProximityReaderTrustSettings?) throws {
+        readerSettingsWriteLock.lock()
+        defer { readerSettingsWriteLock.unlock() }
+        if let expected {
+            let current: ProximityReaderTrustSettings
+            do { current = try readSettings() }
+            catch is CancellationError { throw CancellationError() }
+            catch { throw DemoReaderTrustSettingsPersistenceError.staleSettings }
+            guard current == expected else { throw DemoReaderTrustSettingsPersistenceError.staleSettings }
+        }
+        try saveEncodedSettings(ProximityReaderTrustSettingsCodec.encode(settings))
     }
 }
 
@@ -117,34 +145,50 @@ final class DemoReaderTrustSettingsController: ObservableObject {
     @Published private(set) var importInProgress = false
     @Published private(set) var errorMessage: String?
 
-    @Published private(set) var loading = true
+    private enum Load { case loading, ready, recoveryRequired }
+    @Published private var load: Load = .loading
+    var loading: Bool { load == .loading }
+    var needsRecovery: Bool { load == .recoveryRequired }
     private let persistence: any DemoReaderTrustSettingsPersistence
     private var loadTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
     private var importGeneration = 0
     private var pendingWrites = 0
 
-
     init(persistence: any DemoReaderTrustSettingsPersistence) {
         self.persistence = persistence
         settings = ProximityReaderTrustSettings()
+        loadSettings()
+    }
+
+    private func loadSettings() {
+        load = .loading
+        errorMessage = nil
         loadTask = Task { [weak self, persistence] in
             do {
-                let settings = try await Task.detached {
-                    try persistence.loadEncodedSettings().map(ProximityReaderTrustSettingsCodec.decode)
-                        ?? ProximityReaderTrustSettings()
-                }.value
+                let settings = try await Task.detached { try persistence.readSettings() }.value
+                try Task.checkCancellation()
                 self?.settings = settings
+                self?.load = .ready
             } catch {
-                self?.errorMessage = "Stored Reader Authentication settings were invalid and were not loaded: \(error.localizedDescription)"
+                self?.load = .recoveryRequired
+                if !(error is CancellationError) {
+                    self?.errorMessage = "Stored Reader Authentication settings could not be loaded."
+                }
             }
-            self?.loading = false
         }
     }
 
-    /// Read once; a pending load must never substitute the default reader policy.
+    func reload() {
+        guard needsRecovery, pendingWrites == 0 else { return }
+        loadSettings()
+    }
+
+    /// A dismissed error does not make fallback values available to a new session.
     func sessionSnapshot() throws -> ProximityReaderTrustSettings {
-        guard !loading else { throw WalletError.invalidInput("Reader Authentication settings are still loading") }
+        guard load == .ready, pendingWrites == 0 else {
+            throw WalletError.invalidInput("Check Reader authentication in Settings before starting nearby sharing.")
+        }
         return settings
     }
 
@@ -158,7 +202,7 @@ final class DemoReaderTrustSettingsController: ObservableObject {
     }
 
     func prepareImport(sourceName: String, data: Data) async {
-        guard !importInProgress, !loading else { return }
+        guard !importInProgress, load == .ready else { return }
         importGeneration += 1
         let generation = importGeneration
         importInProgress = true
@@ -203,7 +247,7 @@ final class DemoReaderTrustSettingsController: ObservableObject {
 
     func reset() {
         cancelImport()
-        persist { _ in ProximityReaderTrustSettings() }
+        persist(reset: true) { _ in ProximityReaderTrustSettings() }
     }
 
     func dismissError() {
@@ -216,7 +260,8 @@ final class DemoReaderTrustSettingsController: ObservableObject {
         errorMessage = message
     }
 
-    private func persist(_ update: @escaping (ProximityReaderTrustSettings) -> ProximityReaderTrustSettings) {
+    private func persist(reset: Bool = false, _ update: @escaping (ProximityReaderTrustSettings) -> ProximityReaderTrustSettings) {
+        guard reset || !needsRecovery else { return }
         cancelImport()
         pendingWrites += 1
         importInProgress = true
@@ -225,20 +270,28 @@ final class DemoReaderTrustSettingsController: ObservableObject {
             await loadTask?.value
             await previous?.value
             guard let self else { return }
+            defer {
+                pendingWrites -= 1
+                importInProgress = pendingWrites > 0
+            }
+            guard reset || !needsRecovery else { return }
+            let expected = reset ? nil : settings
             let newSettings = update(settings)
             do {
                 let persistence = persistence
-                try await Task.detached {
-                    try persistence.saveEncodedSettings(ProximityReaderTrustSettingsCodec.encode(newSettings))
-                }.value
+                try await Task.detached { try persistence.save(newSettings, replacing: expected) }.value
                 settings = newSettings
+                load = .ready
                 pendingImport = nil
                 errorMessage = nil
+            } catch DemoReaderTrustSettingsPersistenceError.staleSettings {
+                load = .recoveryRequired
+                errorMessage = DemoReaderTrustSettingsPersistenceError.staleSettings.localizedDescription
             } catch {
-                errorMessage = "Reader Authentication settings could not be saved: \(error.localizedDescription)"
+                if !(error is CancellationError) {
+                    errorMessage = "Reader Authentication settings could not be saved: \(error.localizedDescription)"
+                }
             }
-            pendingWrites -= 1
-            importInProgress = pendingWrites > 0
         }
     }
 }

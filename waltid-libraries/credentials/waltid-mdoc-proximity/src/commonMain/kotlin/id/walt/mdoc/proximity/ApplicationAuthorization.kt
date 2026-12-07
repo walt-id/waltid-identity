@@ -6,13 +6,14 @@ import org.kotlincrypto.hash.sha2.SHA256
 /**
  * One wallet-validated value that is safe to show during holder consent.
  *
- * @property id Stable identifier within its enclosing authorization.
- * @property label Display-safe label.
- * @property value Display-safe value.
+ * @constructor Provide nonblank display text and a stable, nonblank field identifier.
  */
 data class MdocApplicationAuthorizationDetail(
+    /** Stable identifier within this authorization. */
     val id: String,
+    /** Text to show beside the value. */
     val label: String,
+    /** Profile-validated value to show before consent. */
     val value: String,
 ) {
     init {
@@ -29,20 +30,20 @@ data class MdocApplicationAuthorizationDetail(
  * carries these already validated, display-safe values through consent and binds them to the opaque
  * profile result used to construct the response.
  *
- * @property profileId Stable, versioned identifier of the wallet application profile.
- * @property displayTitle Display-safe heading for the authorization details.
- * @property details Ordered, display-safe values with identifiers unique within this authorization.
- * @property resultBindingDigest SHA-256 digest over the validated profile result and its selected
- * device-signed response mapping.
+ * @constructor Bind the versioned profile and its unique display details to a 32-byte result digest.
  */
 class MdocApplicationAuthorization(
+    /** Stable, versioned profile identifier. */
     val profileId: String,
+    /** Heading for the holder's authorization decision. */
     val displayTitle: String,
     details: List<MdocApplicationAuthorizationDetail>,
+    /** SHA-256 binding to the validated result and its device-signed response mapping. */
     val resultBindingDigest: ByteString,
 ) {
     /** Ordered, display-safe values supplied by the wallet application profile. */
     private val ownedDetails: List<MdocApplicationAuthorizationDetail> = details.toList()
+    /** Ordered details to show under [displayTitle]. */
     val details: List<MdocApplicationAuthorizationDetail> get() = ownedDetails.toList()
 
     init {

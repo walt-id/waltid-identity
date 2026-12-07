@@ -27,27 +27,28 @@ public struct WalletClientIDTrustConfiguration: Sendable, Equatable {
     }
 }
 
-/// OpenID4VP transaction data profile accepted by the wallet.
-public struct WalletTransactionDataProfile: Equatable, Sendable {
-    /// Collision-resistant OpenID4VP `transaction_data.type` value.
-    public let type: String
+/// A transaction type the app can validate and explain at confirmation.
+/// The wallet rejects unregistered types, including when just one item is unsupported.
+public enum WalletTransactionDataProfile: Equatable, Sendable {
+    /// Enable issuer-directed SD-JWT payment consent for `urn:eudi:sca:payment:1`.
+    /// Supply independent verification keys in ``WalletConfiguration/Presentation/paymentCredentialIssuers``.
+    /// Set `allowMdoc` only for a verifier supporting the mdoc device-signed hash convention.
+    /// Both routes need fresh local biometrics. Only SD-JWT uses authenticated issuer instructions
+    /// and returns a Key Binding JWT with authentication methods. The default accepts SD-JWT alone.
+    /// Both require a generated, non-exportable hardware P-256 key. Choose the current biometric
+    /// set for operating-system authorization on every use. For timed keys the wallet requires
+    /// a fresh biometric prompt and limits the signer to the approved payment operation.
+    /// Missing issuer trust, invalid instructions or incomplete translations block SD-JWT review.
+    case payment(allowMdoc: Bool = false)
 
-    /// Human-readable label for consent UI.
-    public let displayName: String
-
-    /// Supported transaction type-specific fields.
-    public let fields: [String]
-
-    /// Creates a transaction data profile.
+    /// Validate every type-specific field against a trusted, self-contained JSON Schema.
     ///
+    /// Use a schema that rejects unknown instructions, requires the necessary fields, and constrains
+    /// their types and values. Render every accepted detail with the authorizing credential.
+    /// Only register profiles that use the wallet's OpenID4VP transaction hash binding.
     /// - Parameters:
-    ///   - type: Collision-resistant OpenID4VP `transaction_data.type` value.
-    ///   - displayName: Human-readable label for consent UI. Defaults to `type`.
-    ///   - fields: Supported transaction type-specific fields.
-    public init(type: String, displayName: String? = nil, fields: [String] = []) {
-        self.type = type
-        self.displayName = displayName ?? type
-        self.fields = fields
-    }
-
+    ///   - type: The profile's wire identifier. The built-in payment identifier is reserved.
+    ///   - detailsSchemaJSON: Local schema for the details object after protocol fields are removed.
+    ///   - displayName: Wallet-owned title for review. Defaults to the type identifier.
+    case custom(type: String, detailsSchemaJSON: String, displayName: String? = nil)
 }

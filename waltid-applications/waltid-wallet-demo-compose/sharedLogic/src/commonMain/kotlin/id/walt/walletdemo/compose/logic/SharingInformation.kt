@@ -1,9 +1,15 @@
 package id.walt.walletdemo.compose.logic
 
+/** Keep a namespace distinct from an element even when either name contains periods. */
+val WalletDemoPresentationDisclosure.annexCElement: String?
+    get() = if (intentToRetain == null) null else
+        disclosurePathComponents(path, "mso_mdoc").takeIf { it.size == 2 }?.joinToString(" / ") ?: label
+
 /** A display projection of the SDK preview; it never decides which claims are valid to submit. */
 @ConsistentCopyVisibility
 data class SharingInformationField internal constructor(
     val item: ClaimItem,
+    val annexCElement: String?,
     internal val path: List<ClaimPathExpression.Segment>,
     val included: Boolean,
     val alwaysIncluded: Boolean,
@@ -58,7 +64,7 @@ fun WalletDemoPresentationCredentialOption.toSharingInformation(
         if (!disclosure.requested && isCredentialSummaryClaim(path, format)) return@mapIndexedNotNull null
         val item = disclosure.toClaimItem(index, format, metadata)
         val selection = WalletDemoPresentationDisclosureSelection(queryId, credentialId, disclosure.path)
-        SharingInformationField(item, path,
+        SharingInformationField(item, disclosure.annexCElement, path,
             included = !disclosure.selectivelyDisclosable || disclosure.required,
             alwaysIncluded = !disclosure.requested,
             optionalSelections = if (disclosure.selectable) setOf(selection) else emptySet(),

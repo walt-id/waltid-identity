@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import id.walt.walletdemo.compose.logic.WalletDemoPaymentReview
 import id.walt.walletdemo.compose.logic.consent
+import id.walt.walletdemo.compose.logic.unsigned
 import id.walt.walletdemo.compose.ui.exportTestTagsForPlatformAutomation
 import id.walt.walletdemo.compose.ui.resources.Res
 import id.walt.walletdemo.compose.ui.resources.credential_status_share_anyway
@@ -80,7 +81,7 @@ internal fun rememberReviewedSubmission(
         }
     }
     val adverse = credentials.filter { it.status?.adverse == true }.distinctBy { it.status?.storeIndex to it.credentialId }
-    val unsigned = payment.consent?.requiresUnsignedRequestWarning == true
+    val unsigned = payment.unsigned
     val affected = adverse.singleOrNull()
     val name = affected?.let { credential ->
         credential.issuer?.takeIf { it.isNotBlank() }?.let { "${credential.title} ($it)" } ?: credential.title

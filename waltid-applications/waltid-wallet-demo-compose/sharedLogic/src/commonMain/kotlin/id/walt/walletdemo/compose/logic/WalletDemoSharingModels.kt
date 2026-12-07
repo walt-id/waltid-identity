@@ -173,7 +173,7 @@ data class WalletDemoSharingSelection(
  * otherwise a disclosure the user approved for one credential would silently travel with another.
  *
  * @param selection The credential the user toggled.
- * @param option The matching option, used only for its `multiple` flag.
+ * @param option The matching option, including its initial disclosure choice.
  */
 fun WalletDemoSharingSelection.toggleCredential(
     selection: WalletDemoPresentationCredentialSelection,
@@ -190,36 +190,58 @@ fun WalletDemoSharingSelection.toggleCredential(
         disclosures.filterNot { it.queryId == selection.queryId }
     }.toSet()
 
+    val initial = if (option != null && selection in nextCredentials) {
+        option.disclosuresFor(option.disclosureChoices.firstOrNull().orEmpty())
+    } else emptySet()
     return WalletDemoSharingSelection(
         credentials = nextCredentials,
-        disclosures = retainedDisclosures.forSelectedCredentials(nextCredentials),
+        disclosures = retainedDisclosures.forSelectedCredentials(nextCredentials) + initial,
     )
 }
 
-/** Applies a disclosure toggle, keeping only disclosures that belong to a selected credential. */
-fun WalletDemoSharingSelection.toggleDisclosure(
-    selection: WalletDemoPresentationDisclosureSelection,
-): WalletDemoSharingSelection = copy(
-    disclosures = (if (selection in disclosures) disclosures - selection else disclosures + selection)
-        .forSelectedCredentials(credentials),
-)
+internal fun List<WalletDemoPresentationCredentialOption>.initialDisclosures(
+    selected: Set<WalletDemoPresentationCredentialSelection>,
+): Set<WalletDemoPresentationDisclosureSelection> = filter { it.selection in selected }
+    .flatMapTo(linkedSetOf()) { it.disclosuresFor(it.disclosureChoices.firstOrNull().orEmpty()) }
 
-/** The selection a review opens with: one credential per query needed to satisfy the request. */
+/** Apply a complete change at once so no intermediate combination becomes a review. */
+fun WalletDemoSharingSelection.toggleDisclosures(
+    changes: Set<WalletDemoPresentationDisclosureSelection>,
+    options: List<WalletDemoPresentationCredentialOption>,
+): WalletDemoSharingSelection {
+    val selected = options.filter { it.selection in credentials }
+    if (changes.any { change -> selected.none { option ->
+        option.queryId == change.queryId && option.credentialId == change.credentialId &&
+            option.disclosures.any { it.path == change.path && it.selectable }
+    } }) return this
+    return copy(disclosures = ((disclosures - changes) + (changes - disclosures)).forSelectedCredentials(credentials))
+}
+
+// A nonempty Annex C response needs a holder choice even when the reader requires no document.
+private val WalletDemoSharingReview.onlyOptionalDocuments: Boolean
+    get() = request.readerTrust != null && credentialRequirements.isEmpty()
+
+/** Preselect required matches. Leave an entirely optional Annex C request for the holder to choose. */
 fun WalletDemoSharingReview.defaultCredentialSelection(): Set<WalletDemoPresentationCredentialSelection> =
-    defaultCredentialSelection(credentialOptions, credentialRequirements)
+    if (onlyOptionalDocuments) emptySet() else defaultCredentialSelection(credentialOptions, credentialRequirements)
 
-/** Whether [selectedCredentialOptions] satisfies every credential requirement exactly once. */
+/** Whether [selectedCredentialOptions] covers all required groups without repeating a single-return query. */
 fun WalletDemoSharingReview.hasCompleteCredentialSelection(
     selectedCredentialOptions: Set<WalletDemoPresentationCredentialSelection>,
 ): Boolean = hasCompleteCredentialSelection(credentialOptions, credentialRequirements, selectedCredentialOptions)
 
-/** A sole required match is a fact; alternatives and optional credentials remain choices. */
-fun WalletDemoSharingReview.allowsCredentialSelection(option: WalletDemoPresentationCredentialOption): Boolean {
-    if (credentialOptions.count { it.queryId == option.queryId } > 1) return true
-    val withoutQuery = credentialOptions.filter { it.queryId != option.queryId }
-        .distinctBy { it.queryId }.map { it.selection }.toSet()
-    return hasCompleteCredentialSelection(withoutQuery)
+/** A query is mandatory only when no available combination can satisfy a required set without it. */
+fun WalletDemoSharingReview.requiresQuery(queryId: String): Boolean {
+    val available = credentialOptions.mapTo(mutableSetOf()) { it.queryId }
+    if (credentialRequirements.isEmpty()) return !onlyOptionalDocuments && available == setOf(queryId)
+    return credentialRequirements.any { requirement ->
+        requirement.required && requirement.options.none { queryId !in it && available.containsAll(it) }
+    }
 }
+
+/** A sole mandatory match has no selection control. Other cards remain choices. */
+fun WalletDemoSharingReview.allowsCredentialSelection(option: WalletDemoPresentationCredentialOption): Boolean =
+    !requiresQuery(option.queryId) || credentialOptions.count { it.queryId == option.queryId } > 1
 
 /**
  * Maps a normal OpenID4VP preview onto the shared review model.
@@ -279,7 +301,7 @@ internal fun defaultCredentialSelection(
     if (credentialRequirements.isEmpty()) return setOf(firstSelectionByQuery.values.first())
 
     val selectedQueryIds = linkedSetOf<String>()
-    credentialRequirements.forEach { requirement ->
+    credentialRequirements.filter { it.required }.forEach { requirement ->
         val queryIds = requirement.options.firstOrNull { option ->
             option.isNotEmpty() && option.all { queryId -> queryId in firstSelectionByQuery }
         }
@@ -310,7 +332,7 @@ internal fun hasCompleteCredentialSelection(
         .toSet()
 
     if (credentialRequirements.isEmpty()) return true
-    return credentialRequirements.all { requirement ->
+    return credentialRequirements.filter { it.required }.all { requirement ->
         requirement.options.any { option ->
             option.isNotEmpty() && option.all { queryId -> queryId in selectedQueryIds }
         }

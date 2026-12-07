@@ -31,9 +31,13 @@ public sealed interface ProximityCrlFetchResult {
     /**
      * A retrieved CRL whose signature, scope and freshness are checked by the SDK.
      *
-     * @property crlDerBase64Url Unpadded Base64URL-encoded DER CRL.
+     * @constructor Return the complete DER CRL as unpadded Base64URL. The wallet still checks its applicability,
+     * signature and freshness.
      */
-    public data class Available(public val crlDerBase64Url: String) : ProximityCrlFetchResult
+    public data class Available(
+        /** Unpadded Base64URL-encoded DER CRL. */
+        public val crlDerBase64Url: String,
+    ) : ProximityCrlFetchResult
 
     /** No complete CRL could be retrieved within the application's transport policy. */
     public data object Unavailable : ProximityCrlFetchResult
@@ -43,7 +47,9 @@ public sealed interface ProximityCrlFetchResult {
 public fun interface ProximityCrlFetcher {
     /**
      * Fetch at most [maximumBytes] from [url]. Apply application timeout, redirect and destination
-     * policy before returning. The SDK neither opens connections nor retains a cache between calls.
+     * policy before returning. Treat URLs as untrusted and minimize metadata exposed before consent.
+     * Calls may repeat. Return unavailable on fetch failure and propagate cancellation. The SDK
+     * neither opens connections nor retains a cache between calls.
      */
     public suspend fun fetch(url: String, maximumBytes: Int): ProximityCrlFetchResult
 }
@@ -51,14 +57,15 @@ public fun interface ProximityCrlFetcher {
 /**
  * Reader-certificate CRL evaluator for [ProximityReaderRevocationPolicy.Check].
  *
- * [issuerCertificatesDerBase64Url] supplies the public issuer certificates needed to follow the
+ * Supply public issuer certificates in `issuerCertificatesDerBase64Url` to follow the
  * authenticated reader chain. They are lookup material and do not establish trust. With authority
  * checking selected via [ProximityCrlScope.ReaderCertificateAndIssuingAuthorities], provide
- * the path through its terminal self-signed authority; each checked
- * certificate must have an applicable HTTP(S) CRL distribution point.
+ * the path through its terminal self-signed authority. Each checked certificate
+ * must have an applicable HTTP(S) CRL distribution point.
  *
  * [ProximityCrlScope.ValidatedPath] requires [ProximityConfiguredReaderTrustEvaluator], which supplies
  * the exact validated path and selected anchor. The anchor itself is excluded from that scope.
+ * Install this evaluator directly. A forwarding wrapper receives only raw evidence.
  * Raw-evidence calls for this scope return indeterminate and perform no fetch.
  *
  * The SDK verifies complete direct v2 CRLs, including CA revocation, with ECDSA/RSA PKCS#1 and
@@ -72,6 +79,10 @@ public class ProximityCrlRevocationEvaluator internal constructor(
     private val fetcher: ProximityCrlFetcher,
     private val now: () -> Instant,
 ) : ProximityReaderRevocationEvaluator {
+    /**
+     * Supply one to ten encoded issuer certificates, a check scope and the app's fetcher. These certificates
+     * support lookup without granting trust. Evaluation uses the system clock.
+     */
     @Throws(IllegalArgumentException::class)
     public constructor(
         issuerCertificatesDerBase64Url: List<String>,
@@ -79,6 +90,11 @@ public class ProximityCrlRevocationEvaluator internal constructor(
         fetcher: ProximityCrlFetcher,
     ) : this(issuerCertificatesDerBase64Url, scope, fetcher, { Clock.System.now() })
 
+    /**
+     * Checks revocation using the supplied evidence and configured issuer certificates. For
+     * [ProximityCrlScope.ValidatedPath], direct calls return an indeterminate result without fetching. Use
+     * [ProximityConfiguredReaderTrustEvaluator] to supply a validated path.
+     */
     override suspend fun evaluate(
         evidence: ProximityReaderEvidence,
     ): ProximityCertificateRevocationResult = evaluatePath(evidence, null)

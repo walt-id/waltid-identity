@@ -18,7 +18,7 @@
   </p>
 </div>
 
-Use the Kotlin SDK in an Android or Kotlin Multiplatform app to receive and present credentials. Native Swift apps can start with the [Swift WalletSDK](../waltid-wallet-sdk-ios/README.md).
+Start with the [mobile wallet guides](https://docs.walt.id/community-stack/mobile-wallet/getting-started) and the [Kotlin API reference](https://sdk.docs.walt.id/wallet-mobile/). For native Swift apps, use the [Swift WalletSDK](../waltid-wallet-sdk-ios/README.md). The commands below build from this checkout.
 
 ## Add the SDK
 
@@ -52,18 +52,9 @@ suspend fun storedCards(context: Context): List<CredentialSummary> {
 ```
 <!-- doc-snippet:end kotlin-open-wallet -->
 
-For details, call `wallet.credentialWithStatus(id)` while the wallet is open. A removed card returns `null`. [Choose a read for lists, details or full exports](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk#list-credentials-and-open-a-detail).
+For signing, [configure the wallet and its identity](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk). Follow the [issuance](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials) and [presentation](https://docs.walt.id/community-stack/mobile-wallet/present-credentials) guides alongside the [compiled Kotlin example](src/commonTest/kotlin/examples/WalletJourney.kt). It covers browser callbacks, consent and cleanup.
 
-For a signing session, keep the wallet open and pass a callback that returns the currently resumed `FragmentActivity`, e.g. `Wallet.open(context) { resumedActivity }`. Kotlin on iOS uses `Wallet.open()`. Pass the resulting handle into shared code. [Configure a wallet and initialize its signing identity](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk).
-
-1. [Receive a credential](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials). Call `startIssuance`, show the offer and accept the selected grant. The outcome carries stored credential IDs and any deferred work. Keep the session ID. If `retry` permits signing, use `pendingIssuanceSigning` to show the remaining requests and ask for fresh approval.
-2. [Present a credential](https://docs.walt.id/community-stack/mobile-wallet/present-credentials). Call `previewPresentation`, review the holder’s selection and pass the confirmed review to `submitPresentation`. Deliver any prepared response.
-
-The [compiled Kotlin journey](src/commonTest/kotlin/examples/WalletJourney.kt) connects both flows, including browser callbacks, consent and cleanup. Browse the [hosted Kotlin API reference](https://sdk.docs.walt.id/wallet-mobile/) or [generate Dokka for this checkout](../../../docs/mobile-wallet-development.md#api-documentation-checks).
-
-For the contracts in this checkout, see the platform open functions ([Android](src/androidMain/kotlin/id/walt/wallet2/mobile/OpenWallet.kt) and [iOS](src/iosMain/kotlin/id/walt/wallet2/mobile/OpenWallet.kt)), [issuance grants](src/commonMain/kotlin/id/walt/wallet2/mobile/issuance/IssuanceSession.kt) and [Wallet presentation methods](src/commonMain/kotlin/id/walt/wallet2/mobile/Wallet.kt).
-
-For an in-person mdoc exchange, see the [paired proximity examples](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#integrate-the-session) and [Kotlin transport configuration](docs/proximity.md).
+For in-person mdoc exchange, see the [paired examples](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#integrate-the-session) and [transport notes](docs/proximity.md).
 
 ## Contributing
 

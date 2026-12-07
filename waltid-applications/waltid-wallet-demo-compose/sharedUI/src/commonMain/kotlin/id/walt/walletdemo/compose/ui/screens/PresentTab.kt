@@ -39,7 +39,7 @@ internal fun PresentTab(
     state: WalletDemoUiState,
     onPreview: () -> Unit,
     onToggleCredential: (WalletDemoPresentationCredentialSelection) -> Unit,
-    onToggleDisclosure: (WalletDemoPresentationDisclosureSelection) -> Unit,
+    onToggleDisclosures: (Set<WalletDemoPresentationDisclosureSelection>) -> Unit,
     onSubmit: (WalletDemoPresentationSubmission) -> Unit,
     onReject: () -> Unit,
     onCancel: () -> Unit,
@@ -139,7 +139,7 @@ internal fun PresentTab(
                 enabled = state.presentationReviewEnabled,
                 readOnly = false,
                 onToggleCredential = onToggleCredential,
-                onToggleDisclosure = onToggleDisclosure,
+                onToggleDisclosures = onToggleDisclosures,
                 compact = false,
             )
         }

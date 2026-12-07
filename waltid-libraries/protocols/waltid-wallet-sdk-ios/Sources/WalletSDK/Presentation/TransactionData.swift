@@ -1,6 +1,6 @@
 import Foundation
 
-/// Decoded transaction_data item from an OpenID4VP presentation request.
+/// Decoded transaction candidate in a preview. For confirmation, display ``PresentationReview/transactions``.
 public struct PresentationTransactionData: Equatable, Sendable {
     /// Transaction data type.
     public let type: String
@@ -11,10 +11,7 @@ public struct PresentationTransactionData: Equatable, Sendable {
     /// Related DCQL credential query identifiers.
     public let credentialQueryIDs: [String]
 
-    /// Profile-declared transaction-data fields the wallet accepts.
-    public let supportedFields: [String]
-
-    /// Decoded raw transaction data JSON.
+    /// Decoded JSON for inspection. Its spelling can differ from the original encoded proof input.
     public let rawJSON: String
 
     /// Transaction type-specific details encoded as JSON.
@@ -26,14 +23,12 @@ public struct PresentationTransactionData: Equatable, Sendable {
     ///   - type: Transaction data type.
     ///   - displayName: Human-readable label from the accepted wallet profile.
     ///   - credentialQueryIDs: Related DCQL credential query identifiers.
-    ///   - supportedFields: Profile-declared transaction-data fields.
     ///   - rawJSON: Decoded raw transaction data JSON.
     ///   - detailsJSON: Transaction type-specific details encoded as JSON.
     public init(
         type: String,
         displayName: String,
         credentialQueryIDs: [String],
-        supportedFields: [String],
         rawJSON: String,
         detailsJSON: String
     ) throws {
@@ -46,7 +41,6 @@ public struct PresentationTransactionData: Equatable, Sendable {
         self.type = type
         self.displayName = displayName
         self.credentialQueryIDs = credentialQueryIDs
-        self.supportedFields = supportedFields
         self.rawJSON = rawJSON
         self.detailsJSON = detailsJSON
     }

@@ -9,14 +9,14 @@ import kotlinx.coroutines.flow.Flow
  *
  * Stores and retrieves [WalletDescriptor] — the serializable configuration of
  * a wallet (store IDs, static key/DID). The live [Wallet] object with runtime
- * store instances is assembled by [id.walt.wallet2.server.WalletResolver] after
+ * store instances is assembled by the server’s `WalletResolver` after
  * loading the descriptor.
  *
  * Also extends [WalletAccountMapping] for optional account-ownership tracking
  * when auth is enabled. Default implementations are no-ops.
  *
  * Implementations:
- * - [inmemory.InMemoryWalletStore] — default, no setup, lost on restart
+ * - [id.walt.wallet2.stores.inmemory.InMemoryWalletStore] — default, no setup, lost on restart
  * - Exposed/SQL — pluggable persistent implementation (waltid-openid4vc-wallet-persistence)
  * - Enterprise — MongoDB-backed via WalletServiceInit (in waltid-enterprise-api)
  */
@@ -40,7 +40,7 @@ interface WalletStore : WalletAccountMapping {
      * Returns a live [Wallet] object for [walletId] if this store keeps live objects in memory
      * (e.g. [id.walt.wallet2.stores.inmemory.InMemoryWalletStore]), or null otherwise.
      *
-     * Used by [id.walt.wallet2.server.WalletResolver] to avoid descriptor serialization when the
+     * Used by the server’s `WalletResolver` to avoid descriptor serialization when the
      * wallet is already in memory. Persistent stores leave this at the default (null), causing
      * the resolver to fall back to [loadDescriptor] + assembly. This removes the need for the
      * resolver to downcast to [id.walt.wallet2.stores.inmemory.InMemoryWalletStore].

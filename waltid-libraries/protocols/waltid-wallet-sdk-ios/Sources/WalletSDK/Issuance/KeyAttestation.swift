@@ -16,9 +16,9 @@ public protocol KeyAttestationProvider: KeyAttestationProviderResolver {
 
 /// Selects the provider and independently trusted verification key for a credential issuer.
 ///
-/// Called only when the selected credential requires key attestation. Return `nil` to delegate
-/// to the configured Wallet Provider if it supports key attestation. Throw to reject an issuer.
-/// Supply the resolver again when recreating the wallet.
+/// Called only when the selected credential requires key attestation. Return `nil` to reject
+/// an unsupported issuer. This stops required key attestation even with an Enterprise
+/// provider configured. Supply the resolver again when recreating the wallet.
 public protocol KeyAttestationProviderResolver: Sendable {
     /// Resolves a provider without trusting a signer declared in the returned attestation.
     /// - Parameter credentialIssuer: Credential issuer from the resolved issuer metadata.
@@ -34,6 +34,7 @@ public extension KeyAttestationProvider {
 }
 
 /// The selected credential proof key and the requirements advertised by its issuer.
+/// Custom Swift attesters that need a wallet client ID must obtain it through their own integration.
 public struct KeyAttestationRequest: Sendable {
     /// Credential issuer requesting the proof.
     public let credentialIssuer: String

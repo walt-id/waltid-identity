@@ -6,6 +6,7 @@ import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletKeyStoreEntry
 import id.walt.wallet2.data.WalletSessionEvent
+import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import io.ktor.client.HttpClient
 import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
@@ -24,6 +25,8 @@ internal class CredentialIssuanceAccess(
     val proofIssuer: String?,
     /** OAuth client id stored as the wallet-provider unit subject. Independent of [proofIssuer]. */
     val walletClientId: String? = proofIssuer,
+    /** Resolved for this operation before consuming the grant. */
+    val keyAttestationProvider: KeyAttestationProvider? = null,
 ) {
     val dpop = dpopAlgorithms?.let { DpopRequestContext(it, senderKey) }
     val tokenType: String get() = if (dpop == null) "Bearer" else "DPoP"
@@ -42,9 +45,11 @@ internal suspend fun executeCredentialTargets(
     labelFor: (String) -> String? = { issuerMetadata.credentialConfigurationsSupported.getValue(it).credentialMetadata?.display?.firstOrNull()?.name },
     requestMetadata: JsonObject? = null,
     ensureOwned: suspend () -> Unit = {},
+    beforeProof: suspend () -> Unit = {},
+    progress: IssuanceProgress? = null,
     onEvent: suspend (WalletSessionEvent) -> Unit = {},
     beforeCredentialsStored: suspend (Int) -> Unit = {},
-    onCredentialStored: suspend (StoredCredential) -> Unit,
+    onCredentialStored: suspend (StoredCredential, CredentialIssuanceTarget) -> Unit,
     onDeferredCredential: suspend (DeferredCredentialTransaction) -> Unit,
 ) {
     for ((index, resolved) in targets.withIndex()) {
@@ -52,6 +57,8 @@ internal suspend fun executeCredentialTargets(
         var stage = CredentialIssuanceStage.PROOF
         try {
             ensureOwned()
+            // The first target starts immediately after token exchange. Later ones can follow a save.
+            if (index > 0) progress?.preparingCredential()
             val configuration = issuerMetadata.credentialConfigurationsSupported.getValue(target.credentialConfigurationId)
             val algorithms = supportedJwtProofAlgorithms(configuration.proofTypesSupported, wallet.hasKeyAttestationProvider())
             stage = CredentialIssuanceStage.REQUEST
@@ -60,14 +67,20 @@ internal suspend fun executeCredentialTargets(
                     target.credentialConfigurationId, credentialIdentifier = target.credentialIdentifier),
                 issuerMetadata.nonceEndpoint, httpClient,
                 buildProof = algorithms?.let { { nonce ->
+                    beforeProof()
                     WalletIssuanceHandler.buildProofCollection(wallet, selected.bindings, configuration,
-                        issuerMetadata.credentialIssuer, nonce, access.proofIssuer, access.walletClientId)
+                        issuerMetadata.credentialIssuer, nonce, access.proofIssuer, access.walletClientId, access.keyAttestationProvider)
                 } },
                 onProofGenerated = { if (algorithms != null) onEvent.emitSafely(WalletSessionEvent.issuance_proof_signed) },
                 dpop = access.dpop,
                 issuerMetadata = issuerMetadata,
-                onStage = { stage = it },
+                onStage = {
+                    stage = it
+                    if (it == CredentialIssuanceStage.REQUEST) progress?.begin(IssuanceReceiptStage.CREDENTIAL)
+                    if (it == CredentialIssuanceStage.PROOF) progress?.answered()
+                },
             )
+            progress?.answered()
             val response = exchange.response
             ensureOwned()
             stage = CredentialIssuanceStage.RESPONSE
@@ -95,6 +108,7 @@ internal suspend fun executeCredentialTargets(
                             credentialIssuer = issuerMetadata.credentialIssuer,
                             issuerMetadataSnapshot = issuerMetadata,
                             notificationEndpoint = issuerMetadata.notificationEndpoint)
+                        progress?.deferred(public.id)
                     } finally {
                         // Keep accepted progress during a storage outage, but not after terminal closure.
                         sessions.ensureOpen()
@@ -132,11 +146,11 @@ internal suspend fun executeCredentialTargets(
                 ensureOwned()
                 val outcome = sessions.storeReceivedCredentials(
                     prepared, target.credentialConfigurationId, target.credentialIdentifier,
-                    persistable = access.persistable, sessionId = sessionId,
+                    persistable = access.persistable, sessionId = sessionId, progress = progress,
                     beforeCredentialsStored = beforeCredentialsStored,
                     onCredentialStored = { entry ->
                         stage = CredentialIssuanceStage.OBSERVER
-                        onCredentialStored(entry)
+                        onCredentialStored(entry, target)
                         stage = CredentialIssuanceStage.STORAGE
                     },
                     notificationEndpoint = issuerMetadata.notificationEndpoint,

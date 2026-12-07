@@ -26,11 +26,16 @@ import kotlin.uuid.Uuid
  * One requested instance. Storage-producing flows require [keyId] or the wallet's default key.
  * Inline [key] is only supported by isolated proof operations, even when it matches a stored key.
  * Key references are resolved by the wallet, never generated implicitly; copies require distinct public keys.
+ *
+ * @constructor Select an inline key or a wallet key ID. Omitting both uses the request default.
  */
 @Serializable
 data class CredentialHolderBinding(
+    /** Wallet signing key ID. Omit to use the request or wallet default. */
     val keyId: String? = null,
+    /** Optional holder DID. A DID proof requires a verification method matching the selected key. */
     val did: String? = null,
+    /** Inline signing material for isolated operations. Stored holders must resolve to wallet keys. */
     val key: DirectSerializedKey? = null,
 ) {
     init {
@@ -40,11 +45,18 @@ data class CredentialHolderBinding(
     }
 }
 
-/** One configuration/dataset request; holderBindings determines its requested instance count. */
+/**
+ * One configuration/dataset request; holderBindings determines its requested instance count.
+ *
+ * @constructor Choose a configuration, optional dataset and at least one wallet-owned holder binding.
+ */
 @Serializable
 data class WalletCredentialSelection(
+    /** Issuer metadata key identifying the credential configuration. */
     val credentialConfigurationId: String,
+    /** Specific granted dataset, or null to request every matching dataset in the token. */
     val credentialIdentifier: String? = null,
+    /** One wallet key per requested copy. Multiple copies need distinct public keys and issuer batch support. */
     val holderBindings: List<CredentialHolderBinding> = listOf(CredentialHolderBinding()),
 ) {
     init {
@@ -63,6 +75,7 @@ internal data class ResolvedCredentialHolderBinding(
 internal data class ResolvedWalletCredentialSelection(
     val selection: WalletCredentialSelection,
     val bindings: List<ResolvedCredentialHolderBinding>,
+    val generatedForOffer: Boolean = false,
 )
 
 internal suspend fun Wallet.resolveCredentialSelections(

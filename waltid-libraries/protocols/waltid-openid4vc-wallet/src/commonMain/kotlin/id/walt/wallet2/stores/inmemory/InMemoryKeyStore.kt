@@ -16,12 +16,15 @@ import kotlinx.coroutines.flow.asFlow
  *
  * Suitable for development, testing, and mobile apps.
  * Not suitable for production deployments requiring persistence across restarts.
+ *
+ * @constructor Start an empty key store. Entries are lost when the process ends.
  */
 class InMemoryKeyStore : WalletKeyStore {
 
     private val keys = mutableMapOf<String, Key>()
     private val crypto2Keys = mutableMapOf<String, Crypto2Key>()
 
+    /** Looks up only legacy keys by ID. Returns null for a missing or crypto2-only key. */
     override suspend fun getKey(keyId: String): Key? = keys[keyId]
 
     override suspend fun getCrypto2Key(keyId: String, usages: Set<KeyUsage>): Crypto2Key? =
@@ -48,6 +51,7 @@ class InMemoryKeyStore : WalletKeyStore {
         return id
     }
 
+    /** Stores the crypto2 handle under its own ID, replacing the previous crypto2 entry. Returns that ID. */
     override suspend fun addCrypto2Key(key: Crypto2Key): String = key.id.value.also { id ->
         crypto2Keys[id] = key
     }

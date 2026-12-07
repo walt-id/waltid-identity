@@ -239,10 +239,18 @@ data class ProofTypeMetadata(
     }
 }
 
+/**
+ * Restrictions advertised by the issuer when it requires an attestation for the credential proof key.
+ * See [OpenID4VCI credential configurations](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-12.2.4).
+ *
+ * @constructor Supply the accepted values for each restricted property. Omit a property to leave it unrestricted.
+ */
 @Serializable
 data class KeyAttestationsRequired(
+    /** Permitted key storage values. A supplied set must be nonempty and contain only nonblank values. */
     @SerialName("key_storage")
     val keyStorage: Set<String>? = null,
+    /** Permitted user authentication values for use of the proof key. Omit when the issuer imposes no restriction. */
     @SerialName("user_authentication")
     val userAuthentication: Set<String>? = null,
 ) {

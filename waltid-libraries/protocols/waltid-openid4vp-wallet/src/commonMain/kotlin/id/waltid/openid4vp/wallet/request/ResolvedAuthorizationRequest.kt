@@ -16,7 +16,7 @@ data class AuthenticatedClientFacts(
     val effectiveClientMetadata: ClientMetadata? = null,
     /** True when a Request Object signature, client identifier or registration binds the destination. */
     val responseDestinationAuthenticated: Boolean = false,
-    /** Bound response destination, when [responseDestinationAuthenticated] is true. */
+    /** Bound response destination, when [responseDestinationAuthenticated][AuthenticatedClientFacts.responseDestinationAuthenticated] is true. */
     val boundResponseDestination: String? = null,
 ) {
     companion object {

@@ -5,15 +5,12 @@ import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.mdoc.proximity.mobile.BleProximityTransportFactory
 import id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter
 import id.walt.mdoc.proximity.mobile.WifiAwareProximityTransportFactory
-import id.walt.mdoc.readertrust.MdocReaderAuthenticationTrustEvaluator
-import id.walt.mdoc.readertrust.ReaderTrustEvaluator
-import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.openid4vp.clientidprefix.prefixes.Unsupported
 import id.walt.wallet2.consent.PaymentConsentPolicy
 import id.walt.wallet2.consent.PaymentConsentResolver
-import id.walt.wallet2.consent.PaymentCredentialIssuer
 import id.walt.wallet2.data.Wallet as CoreWallet
 import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.data.WalletDidIndex
 import id.walt.wallet2.data.WalletDidStore
 import id.walt.wallet2.data.WalletSessionEvent
 import id.walt.wallet2.handlers.KeyAttestationProviderResolver
@@ -27,12 +24,13 @@ import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.handlers.WalletIssuanceAuthorizationCallback
 import id.walt.wallet2.handlers.WalletIssuanceContinuation
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
+import id.walt.wallet2.handlers.WalletIssuanceReceipt
 import id.walt.wallet2.handlers.WalletIssuanceSigningReview
 import id.walt.wallet2.handlers.WalletIssuanceSessionService
 import id.walt.wallet2.handlers.WalletIssuanceSessionState
 import id.walt.wallet2.handlers.WalletIssuanceSessionStore
 import id.walt.wallet2.handlers.WalletPresentationHandler
-import id.walt.wallet2.handlers.WalletScaPresentationAuthorizer
+import id.walt.wallet2.mobile.presentation.NativeScaPresentationAuthorizer
 import id.walt.wallet2.issuance.CredentialReceiptTrust
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceEnrollment
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
@@ -43,6 +41,7 @@ import id.walt.wallet2.mobile.credentials.managedCredentialStatusTrustPolicy
 import id.walt.wallet2.mobile.credentials.toWalletCredential
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCParsedRequest
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCPreview
+import id.walt.wallet2.mobile.digitalcredentials.AnnexCReaderPolicy
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCRequest
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCSubmission
 import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationResult
@@ -58,8 +57,9 @@ import id.walt.wallet2.mobile.digitalcredentials.pickerCoversDisclosure
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCPresentationEngine
 import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistration
 import id.walt.wallet2.mobile.digitalcredentials.RegistryProjection
-import id.walt.wallet2.mobile.digitalcredentials.UnavailableCredentialRegistry
+import id.walt.wallet2.mobile.digitalcredentials.DisabledCredentialRegistry
 import id.walt.wallet2.mobile.digitalcredentials.selectedRegistryCredentials
+import id.walt.wallet2.mobile.digitalcredentials.snapshot as snapshotAnnexC
 import id.walt.wallet2.mobile.digitalcredentials.orderedIds
 import id.walt.wallet2.mobile.credentials.CredentialSummary
 import id.walt.wallet2.data.readCredentialSummaries
@@ -88,10 +88,9 @@ import id.walt.wallet2.mobile.presentation.PresentationPreviewResult
 import id.walt.wallet2.mobile.presentation.PresentationResult
 import id.walt.wallet2.mobile.presentation.PresentationReview
 import id.walt.wallet2.mobile.presentation.PresentationSelection
-import id.walt.wallet2.mobile.presentation.TransactionDataProfile
+import id.walt.wallet2.mobile.presentation.PresentationConfiguration
 import id.walt.wallet2.mobile.presentation.toPresentationResult
 import id.walt.wallet2.mobile.presentation.toPresentationPreviewResult
-import id.walt.wallet2.mobile.presentation.toTransactionDataTypeRegistry
 import id.walt.wallet2.mobile.proximity.ProximityCapabilities
 import id.walt.wallet2.mobile.proximity.ProximityConfiguration
 import id.walt.wallet2.mobile.proximity.ProximityCoordinator
@@ -113,6 +112,7 @@ import id.waltid.openid4vp.wallet.WalletPresentFunctionality2
 import io.ktor.client.HttpClient
 import io.ktor.http.Url
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -147,13 +147,11 @@ public class Wallet internal constructor(
     keyAttestationProviderResolver: KeyAttestationProviderResolver? = null,
     private val preferredLocales: List<String> = emptyList(),
     receiptTrust: CredentialReceiptTrust? = null,
-    private val transactionDataProfiles: List<TransactionDataProfile> = emptyList(),
-    private val clientIdTrustConfiguration: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
+    private val presentation: PresentationConfiguration = PresentationConfiguration(),
     private val credentialIssuerMetadataTrustResolver: CredentialIssuerMetadataTrustResolver? = null,
-    private val credentialRegistry: CredentialRegistry = UnavailableCredentialRegistry,
+    credentialRegistry: CredentialRegistry = DisabledCredentialRegistry(),
     registrationProjection: RegistryProjection = RegistryProjection.Full,
-    private val readerTrustEvaluator: ReaderTrustEvaluator = MdocReaderAuthenticationTrustEvaluator,
-    private val onEvent: suspend (WalletEvent) -> Unit = {},
+    private val annexCReaderPolicy: AnnexCReaderPolicy? = null,
     onDigitalCredentialRegistryChanged: suspend () -> Unit = {},
     private val persistenceOwner: WalletPersistenceOwner? = null,
     private val deleteLocalPersistence: suspend () -> Unit = {},
@@ -167,8 +165,8 @@ public class Wallet internal constructor(
      * A supplied client must also prevent automatic caching of sensitive issuance responses.
      */
     private val issuanceHttpClient: HttpClient? = null,
-    private val scaAuthorizer: WalletScaPresentationAuthorizer? = null,
-    paymentCredentialIssuers: List<PaymentCredentialIssuer> = emptyList(),
+    private val developmentHttpOrigins: Set<String> = emptySet(),
+    private val scaAuthorizer: NativeScaPresentationAuthorizer? = null,
     paymentMetadataHttpClient: HttpClient? = null,
     createSigningIdentityManager: ((WalletLifecycle, suspend () -> Unit) -> SigningIdentityManager)? = null,
 ) {
@@ -176,21 +174,30 @@ public class Wallet internal constructor(
     public companion object {}
 
     /**
-     * Buffered stream of recent issuance and presentation events emitted by this wallet.
+     * Live progress across all issuance and presentation operations on this wallet. Collection
+     * ends on close. A new collector gets no history. A slow collector can miss older events.
+     *
+     * Events have no operation ID. Use the call result for the outcome, re-read stored records
+     * after interruption and obtain confirmation from the verifier when delivery matters.
      */
     public val events: Flow<WalletEvent>
-        get() = lifecycle.observe(eventStream.events)
+        get() = lifecycle.observe(eventStream)
 
     /** Signing identity creation, backup and restoration; recovery integrations are explicitly configured. */
     public val signingIdentity: SigningIdentityManager
         get() = checkNotNull(signingIdentityManager) { "Identity lifecycle requires a wallet opened with Wallet.open" }
 
-    /** Initial and conflated status-only snapshots; observation does not retain network work. */
+    /**
+     * Collect local status now and as evidence, refresh activity or freshness changes. A slow collector
+     * can miss intermediate snapshots. No issuer request runs on collection. After external writes call
+     * [invalidateCredentialStatusSnapshot]. Cancel on lock. Close ends observation. After a read failure,
+     * show unavailable status and start a new collection when the wallet is readable again.
+     */
     public val credentialStatuses: Flow<WalletCredentialStatusSnapshot>
-        get() = lifecycle.observe(statusUpdates)
+        get() = lifecycle.observe(statusUpdates).conflate()
 
     /**
-     * Last result of replacing the platform's presentation records, or null before the first attempt.
+     * Last presentation replacement or withdrawal result, or null before the first attempt.
      * Credential storage commits first. Retry [refreshDigitalCredentialRegistration] to rebuild the projection.
      * The completed replacement is published before creation-option registration or host notification.
      * Cancelling either later operation preserves that result. The StateFlow retains its last value after
@@ -200,8 +207,9 @@ public class Wallet internal constructor(
         get() = registration.state
 
     /**
-     * Checks the exact BLE roles selected by [configuration] without creating keys, UUIDs, listeners,
-     * scanners, or advertisers.
+     * Checks the selected QR, NFC, Bluetooth and Wi-Fi Aware routes without starting a presentation
+     * or requesting permissions. Unselected radios can remain unchecked. Inspect complete route
+     * readiness and host remediation before choosing a fallback.
      */
     public suspend fun proximityPresentationCapabilities(
         configuration: ProximityConfiguration = ProximityConfiguration(),
@@ -213,7 +221,10 @@ public class Wallet internal constructor(
      * Starts one single-use in-person presentation session.
      *
      * Only one proximity session may be active for this wallet. A second start fails before any
-     * transaction material or radio resource is created.
+     * transaction material or radio resource is created. Observe the returned session's state
+     * for review and remediation. Await close even after a terminal state before starting another
+     * session. Inspect delivery for previous handoffs and interrupted sends.
+     * See [Proximity sharing](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing).
      */
     public suspend fun startProximityPresentation(
         configuration: ProximityConfiguration = ProximityConfiguration(),
@@ -222,9 +233,11 @@ public class Wallet internal constructor(
     }
 
     /**
-     * Explicitly creates holder keys for a requested issuance batch using the platform key policy.
-     * The returned keys remain wallet-owned. For keys scoped to acceptance, use
-     * [IssuanceHolders.NewKeys]; preview never generates keys.
+     * Creates additional holder keys after [signingIdentity] is active. Initialize or restore it first.
+     * Request at least one key. Each gets a DID. Defaults use P-256, `did:key` and the wallet's
+     * key-use policy. Keep the returned bindings for [IssuanceHolders.Existing]. These keys stay in
+     * the wallet even if the holder declines an offer. To defer creation until acceptance, use
+     * [IssuanceHolders.NewKeys].
      */
     public suspend fun createIssuanceHolderKeys(
         count: Int,
@@ -232,10 +245,15 @@ public class Wallet internal constructor(
         didMethod: String = "key",
         keyUseAuthorizationPolicy: KeyUseAuthorizationPolicy? = null,
     ): List<IssuanceHolderBinding> = lifecycle.use {
-        issuanceKeys.create(count, keyType, didMethod, keyUseAuthorizationPolicy)
+        issuanceKeys.create(count, keyType, didMethod, keyUseAuthorizationPolicy ?: defaultKeyUseAuthorizationPolicy)
     }
 
-    /** Checks whether a key-use authorization request is supported without creating or persisting a key. */
+    /**
+     * Checks an additional key using the requested algorithm, generic platform defaults and the wallet
+     * authorization unless overridden. Platform checks can create a temporary probe key. Success cannot
+     * predict holder approval. For the managed P-256 identity, use [SigningIdentityManager.creationOptions]
+     * to include its authorization, hardware, attestation and recovery requirements.
+     */
     public suspend fun keyUseAuthorizationPreflight(
         keyType: WalletKeyType = WalletKeyType.secp256r1,
         keyUseAuthorizationPolicy: KeyUseAuthorizationPolicy = defaultKeyUseAuthorizationPolicy,
@@ -246,16 +264,29 @@ public class Wallet internal constructor(
     /**
      * Resolves an offer and starts a bound OpenID4VCI 1.0 issuance session.
      *
-     * Offer resolution may contact the issuer and authorization server. No grant is redeemed at this step.
-     * Resolution, invalid metadata or unavailable keys can prevent a session from being created.
+     * Discovery can contact the offer host, credential issuer and candidate authorization servers before
+     * confirmation. The wallet requires HTTPS by default. No grant is redeemed at this step.
+     * A failed fetch or decode leaves no offer to decline. If the caller cancels while discovery
+     * is suspended, propagate cancellation. Decline a retained offer with [cancelIssuance].
+     * Keep offers and exception details private. Leave HTTP logging and `io.ktor.client` trace
+     * logging off for real offers. Transport traces can include the full URL.
+     *
+     * @throws kotlinx.coroutines.CancellationException if discovery is cancelled.
+     * @throws Exception if input, metadata, transport, keys or local storage prevent starting a session.
      * @param request Offer and holder-binding settings used for discovery.
-     * @return The retained offer with its selected grant. Show it to the holder before acceptance.
+     * @return The retained offer to review. A usable browser grant takes priority when both grants are offered.
+     * With no declared grants the wallet tries browser authorization. Review expires after ten minutes.
+     * Starting new offers can evict earlier idle sessions at the 32-session limit.
      */
     public suspend fun startIssuance(request: IssuanceRequest): IssuanceSession = lifecycle.use {
         IssuanceSession.from(issuanceSessions.startOffer(issuanceKeys.offerRequest(request), preferredLocales), this)
     }
 
-    /** Reopens an offer that is still awaiting acceptance, including after wallet recreation. */
+    /**
+     * Reopens an offer awaiting acceptance in this wallet, including after restart. Null means there
+     * is no offer to accept under this ID. If acceptance already began, check [pendingIssuanceSigning],
+     * [listDeferredIssuance] and stored credentials before retrying.
+     */
     public suspend fun resumeIssuance(id: IssuanceSessionId): IssuanceSession? = lifecycle.use {
         issuanceSessions.reviewOffer(id.value)?.let { IssuanceSession.from(it, this) }
     }
@@ -270,6 +301,11 @@ public class Wallet internal constructor(
      *
      * The callback target, OAuth state, authorization code, PKCE verifier, issuer metadata, and
      * selected holder key are all taken from or checked against the authoritative session record.
+     * Pass the original callback URI and the authorization ID saved before browser launch.
+     * Route by the single decoded state to the original wallet. Keep this mapping private until the
+     * return is consumed, cancelled or expires. INVALID_CALLBACK leaves it pending. A matching
+     * access_denied consumes it and returns cancellation. Inspect stored and pending work even on failure.
+     * See [browser return routing](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#configure-browser-returns).
      */
     public suspend fun completeAuthorization(
         id: IssuanceAuthorizationId,
@@ -290,19 +326,53 @@ public class Wallet internal constructor(
         issuanceSessions.declineSigning(sessionId.value)
     }
 
-    /** Cancels an active issuance session and discards its protocol continuation material. */
+    /**
+     * Cancels an offer awaiting acceptance or browser return. A stale cancellation cannot remove
+     * a signing decision or a pending delivery. Check the result before clearing the saved handle.
+     * Use [declineIssuanceSigning] for signing and [discardDeferredIssuance] only for explicit removal.
+     */
     public suspend fun cancelIssuance(sessionId: IssuanceSessionId): WalletIssuanceOutcome = lifecycle.use {
-        issuanceSessions.cancel(sessionId.value)
+        issuanceSessions.cancelOffer(sessionId.value)
     }
 
-    /** Recovers retained deferred handles after an interrupted flow or wallet recreation. */
+    /**
+     * Permanently abandons one pending delivery in this wallet. Confirm with the holder first.
+     * This can erase the only copy of a received credential awaiting local storage. Credentials
+     * already stored remain in the wallet. No message is sent to the issuer.
+     *
+     * @param id Wallet-local delivery selected from [listDeferredIssuance]. An absent ID has no effect.
+     * @throws IllegalStateException if the delivery is in progress, uncertain or changes during removal.
+     */
+    public suspend fun discardDeferredIssuance(id: DeferredIssuanceId): Unit = lifecycle.use {
+        issuanceSessions.discardDeferred(id.value)
+    }
+
+    /**
+     * Reads the last known grant result and results of separately resumed deliveries for [sessionId].
+     * Reopen the same wallet after interruption. This lookup never contacts the issuer, requests a
+     * signature or retries a save. An empty list can mean that an attempt was never recorded or expired.
+     *
+     * The encrypted store keeps each result for 24 hours from its last update. Use stored IDs to find
+     * local cards and compare pending IDs with [listDeferredIssuance]. An unconfirmed request may have
+     * reached the issuer. Check with the issuer before trying another exchange.
+     */
+    public suspend fun recentIssuanceResults(sessionId: IssuanceSessionId): List<WalletIssuanceReceipt> =
+        lifecycle.use { issuanceSessions.recentResults(sessionId.value) }
+
+    /**
+     * Lists this wallet's outstanding deliveries without contacting the issuer. Match each to its
+     * original review by wallet and offer session. If `retention.persisted` is false, keep this
+     * wallet open. Its latest progress may be lost on close. Refresh after each attempted resume.
+     */
     public suspend fun listDeferredIssuance(): List<WalletIssuanceContinuation> = lifecycle.use {
         localSessions.listIssuanceContinuations()
     }
 
     /**
      * Resumes retained issuance work. An early poll returns the remaining wait without contacting the issuer.
-     * A pending local save retries storage of already received credentials without repeating the issuer request.
+     * A pending local save skips collection but can still send an authenticated issuer notification.
+     * Supplying receipt verification on resume makes it required for later attempts, even on an early poll.
+     * See [delivery recovery](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#resume-deferred-issuance).
      */
     public suspend fun resumeDeferredIssuance(
         id: DeferredIssuanceId,
@@ -319,26 +389,52 @@ public class Wallet internal constructor(
         wallet.streamAllCredentials().map { it.toWalletCredential() }.toList()
     }
 
-    /** Lists cards in wallet order. Indexed stores can omit signed payloads entirely. */
+    /**
+     * Lists wallet-local rows in store order. Call [CredentialSummary.display] to label one offline.
+     * Indexed rows skip signed payloads. Older managed rows can require decoding and conditional index
+     * writes in batches. Custom stores without a summary index enumerate full records. Run blocking
+     * stores off the UI thread. An unreadable row can fail the list. Preserve the store and retry after
+     * repairing access. Use [credentialWithStatus] for a known ID.
+     * See [list and detail examples](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk#list-credentials-and-open-a-detail).
+     */
     public suspend fun credentialSummaries(): List<CredentialSummary> = lifecycle.use {
         credentialStore.readCredentialSummaries().map { it.toSummary() }
     }
 
-    /** Loads one full credential and its local status, or null if it is no longer stored. */
+    /**
+     * Reads one full credential with locally evaluated status. Use an ID from this wallet. A missing row
+     * returns null. Reload the list in that case. A storage or decoding failure throws. No issuer is contacted.
+     */
     public suspend fun credentialWithStatus(credentialId: String): CredentialWithStatus? = withCredentialReads {
         wallet.credentialStatuses().readCredential(credentialId)?.let { read ->
             CredentialWithStatus(read.credential.toWalletCredential(), read.status, read.evaluatedAt)
         }
     }
 
-    /** Loads every full credential with its local status. */
+    /**
+     * Reads all full records and evaluates local status for each. A read failure can fail the list.
+     * Use [credentialWithStatus] for one detail or [credentials] when status is unnecessary.
+     */
     public suspend fun credentialsWithStatus(): List<CredentialWithStatus> = withCredentialReads {
         wallet.readCredentialsWithStatus().map { read ->
             CredentialWithStatus(read.credential.toWalletCredential(), read.status, read.evaluatedAt)
         }
     }
 
-    /** Explicit wallet-owned checks; omitted IDs select all stored credentials. */
+    /**
+     * Checks stored references using the built-in mobile resolver. Omit [credentialIds] for all rows.
+     * Repeated IDs collapse. [mode] normally skips fresh or ineligible records. Force asks for network
+     * revalidation on eligible work and can share an active request. Server limits still apply.
+     *
+     * Match results by reference, regardless of order. A completed attempt can contain failed checks.
+     * Use [credentialStatusSnapshot] to display evaluated evidence, including after interruption. Retry
+     * deferred work later and reload removed rows. The pass allows 100 attempts and a cooperative
+     * 30-second budget. Inventory and storage work can take longer. The app owns scheduling.
+     * See [refresh and recovery](https://docs.walt.id/community-stack/mobile-wallet/check-credential-status).
+     *
+     * @throws IllegalArgumentException for an empty explicit selection, a blank ID or any ID missing
+     * when selected. Selection finishes before network work starts.
+     */
     public suspend fun refreshCredentialStatuses(
         credentialIds: List<String>? = null,
         mode: CredentialStatusRefreshMode = CredentialStatusRefreshMode.IF_DUE,
@@ -348,22 +444,35 @@ public class Wallet internal constructor(
         return service.refresh(credentialIds?.mapTo(mutableSetOf()) { WalletCredentialReference(0, it) }, mode)
     }
 
-    /** Current local status; no issuer request is made by this operation. */
+    /**
+     * Evaluates local evidence at read time, including notices and the next useful refresh time.
+     * Can reconcile a previously displayed notice acknowledgement with storage. Makes no issuer request.
+     * If reading fails, withhold any earlier clear indicator until a current assessment is available.
+     */
     public suspend fun credentialStatusSnapshot(): WalletCredentialStatusSnapshot = withCredentialReads {
         wallet.credentialStatuses().snapshot()
     }
 
-    /** Acknowledges only the notice version presented to the holder. */
+    /**
+     * Dismisses only the [version] displayed for [credentialId]. A missing or superseded notice is
+     * unchanged. Read [credentialStatusSnapshot] again for a newer notice. Evidence remains available.
+     */
     public suspend fun acknowledgeCredentialStatusNotice(credentialId: String, version: String): Unit = lifecycle.use {
         wallet.credentialStatuses().acknowledgeNotice(WalletCredentialReference(0, credentialId), version)
     }
 
-    /** Makes the local status stream reread encrypted snapshots written by another handle. */
+    /**
+     * Signals active [credentialStatuses] collectors to reread after external writes. Returns before
+     * the next emission. Use [credentialStatusSnapshot] for an immediate local read, including on unlock.
+     */
     public suspend fun invalidateCredentialStatusSnapshot(): Unit = lifecycle.use {
         wallet.notifyCredentialStatusInventoryChanged()
     }
 
-    /** Reads the background opt-in for this managed wallet, or null for an unsupported store. */
+    /**
+     * Reads this wallet's opt-in and current binding. Returns null when the configured store or
+     * namespace cannot enroll. An eligible wallet with no grant can be off or paused. The app owns scheduling.
+     */
     public suspend fun credentialStatusMaintenanceEnrollment(): CredentialStatusMaintenanceEnrollment? =
         lifecycle.use { statusMaintenance?.get() }
 
@@ -377,15 +486,29 @@ public class Wallet internal constructor(
         resumePaused: Boolean = false,
     ): CredentialStatusMaintenanceEnrollment? = lifecycle.use { statusMaintenance?.reconcile(automaticChecks, resumePaused) }
 
-    /** Updates the existing wallet's opt-in. The app calls this from its authorized foreground flow. */
+    /**
+     * Commits [preference] from an authorized foreground session. Returns null for an ineligible store
+     * or namespace. Schedule only a non-null private binding. Opt-out and pause retire it. Re-enabling
+     * after retirement creates a new grant. Reconcile app scheduling even after an interrupted call.
+     * See [background checks](https://docs.walt.id/community-stack/mobile-wallet/check-credential-status#schedule-background-status-checks).
+     */
     public suspend fun setCredentialStatusMaintenance(
         preference: CredentialStatusMaintenancePreference,
     ): CredentialStatusMaintenanceEnrollment? = lifecycle.use { statusMaintenance?.set(preference) }
 
     /**
      * Finish or cancel and join active operations first. Closing releases owned resources and
-     * invalidates pending previews and reviews. Stored credentials and resumable issuance survive.
+     * invalidates pending previews and reviews. Durable stores keep committed credentials and
+     * checkpointed issuance. Check [listDeferredIssuance] first. If a delivery exists only in
+     * memory or you cannot confirm persistence, keep this handle open to recover it.
      * The caller retains any supplied HTTP client. Preview again after reopening.
+     *
+     * Once admitted, close ends [events] and [credentialStatuses] observation and runs cleanup even if
+     * the caller cancels. Cancel collectors of [digitalCredentialRegistration] in the host.
+     * A completed close can be repeated. If cleanup fails after closing starts, retry [close] on the
+     * same instance. Ordinary operations stay closed.
+     *
+     * @throws WalletStorageInUseException if an active operation prevents closing. The wallet stays open.
      */
     public suspend fun close(): Unit = lifecycle.close {
         stopWalletWork()
@@ -395,38 +518,53 @@ public class Wallet internal constructor(
 
     /** Returns the native adapter's current runtime capability snapshot. */
     public fun digitalCredentialCapabilities(): DigitalCredentialCapabilities =
-        credentialRegistry.capabilities
+        registration.capabilities
 
     /**
-     * Synchronizes platform credential metadata to a minimal view of the current wallet state.
+     * Replaces presentation entries with eligible stored credentials. Registration is off by default.
+     * Retry after a failed update or a change in receipt trust. A disabled handle returns
+     * [CredentialRegistrationResult.Unavailable] without publishing or changing the last attempt.
      *
-     * Raw credentials, issuer-signed payloads, and private keys are never registered, and neither
-     * are SD-JWT VC infrastructure claims such as issuer, expiry, confirmation or status. The adapter
-     * receives the remaining decoded claims and projects them into its platform index. The native
-     * iOS adapter receives only mdoc identifiers and document types, without processing claims or
-     * artwork. Custom adapters continue to receive full records. Android
-     * retains compound and embedded media fields for presence matching without registering their
-     * values. Those fields cannot satisfy an exact-value constraint in the platform matcher. Scalar values
-     * retain their type and full matching value. Android limits picker display text to 128 characters.
+     * The built-in Android registry sends identifiers, types and claim paths to Credential Manager.
+     * Matching scalar values and fetching remote artwork require separate explicit choices.
+     * The result covers both presentation writes. Inspect [digitalCredentialCapabilities] after
+     * refresh for partial success and the independent app-wide issuance advertisement.
+     * The iOS adapter saves mdoc identifiers and types for the host to reconcile. Custom adapters
+     * receive decoded claims, display text and artwork candidates. No adapter needs private keys.
      *
-     * This is the retry entry point: it is safe to call at any time, and calling it again after a
-     * failure re-publishes the current wallet state. It reports an adapter failure through the
-     * returned result and [digitalCredentialRegistration], and only propagates an exception if
-     * reading the wallet's own credentials failed, or the caller was cancelled. Refreshes on this
-     * wallet serialize snapshot creation and publication. On Android a submitted platform write holds
-     * its place across process-local adapters until the provider callback finishes, even after cancellation.
-     * A missing callback blocks subsequent writes in that process. Local credential reads remain available.
+     * Adapter failures appear in the result and [digitalCredentialRegistration]. Reading the wallet
+     * can throw. Refreshes and withdrawals serialize on this handle. On Android a submitted platform
+     * write holds its place across process-local adapters until the provider callback finishes, even
+     * after cancellation. A missing callback blocks further writes in that process.
      */
     public suspend fun refreshDigitalCredentialRegistration(): CredentialRegistrationResult = lifecycle.use {
         registration.refresh()
     }
 
+    /**
+     * Stops registration on this handle and requests removal of its presentation entries.
+     * Credentials and app-wide issuance options are unchanged. Stop other publishers first and
+     * persist the opt-out for future opens. Reopen with registration enabled to resume publication.
+     *
+     * With registration off, this still targets the built-in platform registry for this wallet.
+     * To withdraw from a custom registry, supply that adapter. Retry a failed or interrupted removal.
+     * [CredentialRegistrationResult.Applied] with zero entries confirms platform acceptance.
+     * On iOS use the original App Group and reconcile the empty [CredentialRegistrationResult.ProjectionSaved]
+     * with Identity Document Services. A saved projection alone cannot confirm removal.
+     */
+    public suspend fun withdrawDigitalCredentialRegistration(): CredentialRegistrationResult = lifecycle.use {
+        registration.withdraw()
+    }
 
     /**
-     * Removes one credential and re-publishes the native registry to reject stale selections.
+     * Removes the local record and its managed status. Returns false for a miss. Either result can
+     * trigger separate picker registration and host notification. The issuer credential and signing
+     * identity survive. Coordinate replacements in custom stores.
      *
-     * The removal is authoritative: the returned value reports whether the credential store removed
-     * the credential, regardless of whether the platform registry could be updated afterwards.
+     * Cancellation or failure can follow removal. Reread the same ID in this wallet and confirm any
+     * replacement before deleting again. Retry [refreshDigitalCredentialRegistration] independently
+     * when enabled. The previous registration result can predate this operation.
+     * See [recovery](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#manage-stored-credentials).
      */
     public suspend fun deleteCredential(credentialId: String): Boolean = lifecycle.use {
         val removed = credentialStore.removeCredential(credentialId)
@@ -442,9 +580,12 @@ public class Wallet internal constructor(
      * authenticated requester identity and [DigitalCredentialRequestInfo.clientId]
      * remains null because the untrusted request-supplied `client_id` is ignored. For a signed
      * request, [DigitalCredentialRequestInfo.clientId] is the authenticated Request
-     * Object client identifier after signature verification against [clientIdTrustConfiguration].
+     * Object client identifier after signature verification using the verifier trust settings in
+     * [WalletConfiguration.presentation].
      * Unsigned (`openid4vp-v1-unsigned`) and signed (`openid4vp-v1-signed`) Digital Credentials
-     * requests are accepted. Multisigned is not.
+     * requests are accepted. Multisigned is unsupported. Retain the preview on this handle for at
+     * most ten minutes. It can be evicted earlier. Discard it on dismissal. After process loss or
+     * reopening, ask the requester to start again.
      */
     public suspend fun previewDigitalCredentialPresentation(
         request: DigitalCredentialRequest,
@@ -469,20 +610,20 @@ public class Wallet internal constructor(
                 // selection would silently widen the candidate set.
                 eligibleCredentialIds = selectedCredentialIds,
             ),
-            transactionDataTypeRegistry = transactionDataProfiles.toTransactionDataTypeRegistry(),
-            clientIdTrustConfiguration = clientIdTrustConfiguration,
+            transactionDataTypeRegistry = presentation.transactionRegistry,
+            clientIdTrustConfiguration = presentation.verifierTrust,
             onEvent = ::emitSessionEvent,
             pickerCoversDisclosure = entries.singleOrNull()?.let { entryId ->
                 { authorization, record, claims -> pickerCoversDisclosure(ownerId, entryId, authorization, record, claims) }
             },
         )
-        result.toDigitalCredentialPreview(request.protocol, preferredLocales, transactionDataProfiles)
+        result.toDigitalCredentialPreview(request.protocol, preferredLocales, presentation.transactionDataProfiles)
     }
 
     /**
      * Reviews one selection for a retained OpenID4VP Digital Credentials request without signing.
      * Use the platform-verified origin from the preview. Show the effective disclosure, transaction
-     * details and advisories when [DigitalCredentialReview.requiresAppReview] is true or the platform
+     * details with their selected cards and advisories when [DigitalCredentialReview.requiresAppReview] is true or the platform
      * did not obtain matching consent. A change to the selection requires a new review.
      *
      * @param requestId Identifier returned by [previewDigitalCredentialPresentation] on this wallet.
@@ -494,11 +635,11 @@ public class Wallet internal constructor(
         selection: PresentationSelection,
         did: String? = null,
     ): DigitalCredentialReview = withCredentialReads {
-        DigitalCredentialReview(WalletPresentationHandler.retainDcApiPresentationReview(
+        DigitalCredentialReview(requestId, WalletPresentationHandler.retainDcApiPresentationReview(
             wallet,
             SubmitDcApiPresentationRequest(requestId, selection.coreCredentials(), selection.coreDisclosures(), did = did),
             paymentConsentPolicy,
-        ))
+        ), presentation.transactionDataProfiles)
     }
 
     /** Cancels a retained DC API review, including an in-flight native authorization. */
@@ -508,7 +649,9 @@ public class Wallet internal constructor(
 
     /**
      * Signs the latest confirmed review and returns a response for the platform to deliver.
-     * Native key authorization can still prompt the holder. Successful preparation consumes the preview.
+     * A built-in payment always requires fresh biometric signing with the selected credential key.
+     * Each payment attempt consumes its review. After a failed or cancelled attempt, obtain a new
+     * review and decision if the preview is still open. Success consumes the preview.
      * If the disclosure or a status advisory changes, obtain a fresh review and decision.
      *
      * @throws id.walt.wallet2.handlers.PresentationReviewChangedException if the selection or identity
@@ -519,11 +662,15 @@ public class Wallet internal constructor(
         review: DigitalCredentialReview,
     ): DigitalCredentialResponse = withCredentialReads {
         WalletPresentationHandler.submitReviewedDcApiPresentation(
-            wallet, review.retained, transactionDataProfiles.toTransactionDataTypeRegistry(), scaAuthorizer, ::emitSessionEvent,
-        ).toDigitalCredentialResponse()
+            wallet, review.retained, presentation.transactionRegistry, scaAuthorizer, ::emitSessionEvent,
+        ).toDigitalCredentialResponse(review.requestId)
     }
 
-    /** Builds the single-field OpenID4VP DC API error object required by Appendix A. */
+    /**
+     * Builds an OpenID4VP Digital Credentials error response for the host to return to the platform.
+     * Use the request protocol and a supported wire error code such as `access_denied`.
+     * This call neither sends a reply nor discards a retained preview.
+     */
     public fun digitalCredentialErrorResponse(protocol: String, error: String): DigitalCredentialResponse =
         DcApiWallet.buildErrorResponse(
             protocol = DcApiRequestProtocol.fromValue(protocol),
@@ -531,7 +678,10 @@ public class Wallet internal constructor(
                 ?: throw IllegalArgumentException("Unsupported OpenID4VP error code"),
         ).toDigitalCredentialResponse()
 
-    /** Parses a raw Annex C `DeviceRequest` into the shape a consent screen can render. */
+    /**
+     * Decodes a Base64URL Annex C `DeviceRequest` for display. Parsing alone establishes no reader
+     * identity. Use [previewAnnexCPresentation] with the platform origin to obtain the review.
+     */
     public fun parseAnnexCDeviceRequest(deviceRequestBase64Url: String): AnnexCParsedRequest =
         annexCEngine.parseDeviceRequest(deviceRequestBase64Url)
 
@@ -547,12 +697,39 @@ public class Wallet internal constructor(
     public fun annexCRequest(request: DigitalCredentialRequest): AnnexCRequest =
         annexCEngine.annexCRequest(request)
 
-    /** Previews an ISO 18013-7 Annex C request without signing or releasing credentials. */
-    public suspend fun previewAnnexCPresentation(request: AnnexCRequest): AnnexCPreview = withCredentialReads {
-        annexCEngine.preview(request)
+    /**
+     * Requires an explicit Annex C reader policy. Supply the platform-authenticated origin and
+     * show the reader decision, each document requirement, value and stated retention intent.
+     * On platforms that withhold the raw request, explain that the reader identity is unknown and
+     * which readers the configured policy allows. Submit on this same open wallet. The preview
+     * lives in memory for up to ten minutes and may be evicted earlier. On dismissal call
+     * [discardAnnexCPreview]. After reopening or process loss obtain a fresh request and consent.
+     */
+    public suspend fun previewAnnexCPresentation(request: AnnexCRequest): AnnexCPreview {
+        val captured = request.copy(
+            parsedRequest = request.parsedRequest.snapshotAnnexC(),
+            selectedRegistryEntryIds = request.selectedRegistryEntryIds.toList(),
+        )
+        return withCredentialReads { annexCEngine.preview(captured) }
     }
 
-    /** Cached status review for a platform-owned Annex C request; no issuer status requests. */
+    /**
+     * Discards an Annex C review on this wallet. A pending submission is cancelled and cannot
+     * return a response. Dismiss the platform request separately. A completed signature or a
+     * response already handed to the platform cannot be recalled.
+     */
+    public suspend fun discardAnnexCPreview(requestId: String): Unit = lifecycle.use {
+        annexCEngine.discard(requestId)
+    }
+
+    /**
+     * Performs [submitAnnexCPresentation] with an additional check against cached status. Map each
+     * selected wallet credential ID to the `advisoryRevision` shown to the holder in [reviewedStatus].
+     * This check makes no status request to the issuer.
+     *
+     * @throws id.walt.wallet2.status.CredentialStatusReviewChangedException if a selected advisory
+     * no longer matches. Show the updated information and ask for a fresh decision.
+     */
     public suspend fun submitStatusReviewedAnnexCPresentation(
         submission: AnnexCSubmission, reviewedStatus: Map<String, String>,
     ): DigitalCredentialResponse {
@@ -560,14 +737,25 @@ public class Wallet internal constructor(
         val revisions = reviewedStatus.toMap()
         val guard = lifecycle.use { wallet.credentialStatuses().reviewGuard(captured.selectedCredentialOptions.mapTo(mutableSetOf()) { it.credentialId }, revisions) }
         guard.check()
-        return withContext(guard) { submitAnnexCPresentation(captured) }
+        return withContext(guard) { withCredentialReads { annexCEngine.submit(captured) } }
     }
 
-    /** Verifies the raw post-consent request, builds device authentication in KMP, and HPKE-encrypts the response. */
+    /**
+     * After approval, supply one reviewed credential per included document, the same origin and the platform's
+     * raw request and encryption information. The wallet checks them against the retained preview,
+     * verifies any reader signatures and applies the configured trust policy before signing.
+     * A changed request, credential or previously reviewed reader decision needs fresh consent.
+     *
+     * Once signing starts, even a failed attempt needs fresh consent. Success consumes the preview
+     * before the host returns the HPKE-encrypted response to the platform. If delivery is uncertain,
+     * check with the requester before starting a new request. Local success cannot confirm receipt.
+     * Use [submitStatusReviewedAnnexCPresentation] when consent also depends on cached status.
+     */
     public suspend fun submitAnnexCPresentation(
         submission: AnnexCSubmission,
-    ): DigitalCredentialResponse = withCredentialReads {
-        annexCEngine.submit(submission)
+    ): DigitalCredentialResponse {
+        val captured = submission.copy(selectedCredentialOptions = submission.selectedCredentialOptions.toList())
+        return withCredentialReads { annexCEngine.submit(captured) }
     }
 
     /**
@@ -578,6 +766,10 @@ public class Wallet internal constructor(
      * Validation errors that cannot be answered safely throw
      * [id.waltid.openid4vp.wallet.UnsafePresentationErrorResponseException], preserving the protocol
      * error and the separate response-safety failure. Resolution failures remain local exceptions.
+     * Before returning, this can fetch a Request Object, resolve verifier identity and contact SD-JWT
+     * type metadata hosts for stored candidates, even for an inline request. Check the
+     * [verifier trust guide](https://docs.walt.id/community-stack/mobile-wallet/security#authenticate-a-remote-verifier)
+     * before enabling preview. Retain the handle on this open wallet. After closing, obtain a fresh preview.
      */
     public suspend fun previewPresentation(requestUrl: String): PresentationPreviewResult = withCredentialReads {
         val result = WalletPresentationHandler.previewPresentationWithTrust(
@@ -585,13 +777,13 @@ public class Wallet internal constructor(
             request = PreviewPresentationRequest(
                 requestUrl = Url(requestUrl.trim()),
             ),
-            transactionDataTypeRegistry = transactionDataProfiles.toTransactionDataTypeRegistry(),
-            clientIdTrustConfiguration = clientIdTrustConfiguration,
+            transactionDataTypeRegistry = presentation.transactionRegistry,
+            clientIdTrustConfiguration = presentation.verifierTrust,
             onEvent = ::emitSessionEvent,
         )
 
         try {
-            result.toPresentationPreviewResult(preferredLocales, transactionDataProfiles)
+            result.toPresentationPreviewResult(preferredLocales, presentation.transactionDataProfiles)
         } catch (failure: Throwable) {
             // No handle reached the caller, so it cannot discard this request itself.
             withContext(NonCancellable) { WalletPresentationHandler.discardPreview(wallet, result.handle) }
@@ -601,7 +793,8 @@ public class Wallet internal constructor(
 
     /**
      * Captures effective claims, any additional Self-Issued ID Token identity, status advisories
-     * and payment details without signing or sending a response. Show all of them before approval.
+     * and every transaction with its authorizing credential. Review does not sign or send a response.
+     * Show all of these details before approval.
      * Resolving a holder DID can contact its resolver.
      * Starting a new review for the preview supersedes its previous review.
      * @param previewHandle Ready preview created by this open wallet.
@@ -616,11 +809,14 @@ public class Wallet internal constructor(
     ): PresentationReview = withCredentialReads {
         PresentationReview(WalletPresentationHandler.retainPresentationReview(wallet,
             SubmitPresentationRequest(CorePresentationPreviewHandle(previewHandle.value), selection.coreCredentials(),
-                selection.coreDisclosures(), did = did), paymentConsentPolicy))
+                selection.coreDisclosures(), did = did), paymentConsentPolicy), presentation.transactionDataProfiles)
     }
 
     /**
      * Signs and submits the latest confirmed review from this wallet. A successful submission consumes the preview.
+     * Each built-in payment requires fresh biometric signing with its selected credential key.
+     * Obtain fresh approval if the review changes. If transmission is interrupted, check with the
+     * verifier before resending because data may already have left the wallet.
      * @param review Wallet-issued review that the holder just confirmed.
      * @return A prepared response for host delivery or the outcome of transmitting it to the verifier.
      * @throws id.walt.wallet2.handlers.PresentationReviewChangedException if the retained review was superseded or its inputs changed.
@@ -628,10 +824,10 @@ public class Wallet internal constructor(
      */
     public suspend fun submitPresentation(review: PresentationReview): PresentationResult = withCredentialReads {
         WalletPresentationHandler.submitReviewedPresentation(wallet, review.retained,
-            transactionDataProfiles.toTransactionDataTypeRegistry(), scaAuthorizer, ::emitSessionEvent).toPresentationResult()
+            presentation.transactionRegistry, scaAuthorizer, ::emitSessionEvent).toPresentationResult()
     }
 
-    /** Discards a reviewed presentation after local dismissal. */
+    /** Dismisses the retained preview locally without sending a refusal. Use [rejectPresentation] to reply. */
     public suspend fun discardPresentationPreview(previewHandle: PresentationPreviewHandle): Unit = lifecycle.use {
         WalletPresentationHandler.discardPreview(
             wallet = wallet,
@@ -644,6 +840,10 @@ public class Wallet internal constructor(
      * returns a response for the app to deliver. Both can identify this interaction through state.
      * For `direct_post.jwt` the wallet encrypts the entire error or fails without a plaintext retry.
      * Use [discardPresentationPreview] when the holder wants to leave without replying.
+     *
+     * A ready request defaults to `access_denied`. Any [errorDescription] can reach the verifier,
+     * so omit private details. For an invalid request the wallet fixes the code and omits the description.
+     * Leave [errorCode] unset or pass the detected code. Delivery can fail after the preview is consumed.
      */
     public suspend fun rejectPresentation(
         previewHandle: PresentationPreviewHandle,
@@ -664,11 +864,19 @@ public class Wallet internal constructor(
     /**
      * Deletes the local data owned by this wallet.
      *
+     * If registration is enabled, deletion also attempts to withdraw presentation entries.
+     * For confirmed removal, call [withdrawDigitalCredentialRegistration] and check the result
+     * before deleting. On iOS reconcile the saved projection with the platform.
+     *
      * A running wallet or signing-identity operation rejects deletion with [WalletStorageInUseException] before changing anything.
      * Close other in-process wallets that share this storage before deletion. Hosts sharing storage with
-     * another process must coordinate erasure across processes. Once admitted, cleanup survives cancellation.
+     * another process must coordinate erasure across processes. A cancelled caller stops before
+     * admission. Once admitted, cleanup survives cancellation. A closed handle can reopen the
+     * current data at the original location. Retire old handles before reusing it.
      * Platform key/database removal cannot roll back. On failure, retry this method on the same
-     * instance; other operations remain closed. Successful deletion is idempotent.
+     * instance. Other operations remain closed. Successful deletion is idempotent.
+     * Track pending deletion outside the wallet. After process exit reopen with the original stores
+     * and resume teardown before normal use. Remote backup copies need separate cleanup.
      */
     public suspend fun deleteLocalData(): Unit = lifecycle.delete(admit = { persistenceOwner?.storageLease?.beginErase() }) {
         if (!localStoresCleared) {
@@ -683,6 +891,8 @@ public class Wallet internal constructor(
             } else {
                 clearLocalStores()
             }
+            // Reopening storage for erasure must respect withdrawal on the original handle.
+            registration.afterDeletion()
             localStoresCleared = true
         }
         closePersistence()
@@ -702,7 +912,10 @@ public class Wallet internal constructor(
         credentials: List<IssuanceCredentialSelection>? = null,
     ): WalletIssuanceAuthorization = lifecycle.use {
         issuanceKeys.withSelections(credentials) { prepare, accepted ->
-            issuanceSessions.beginAuthorization(sessionId, ClientConfiguration(registration.clientId, listOf(registration.redirectUri)), prepare, accepted)
+            issuanceSessions.beginAuthorization(
+                sessionId, ClientConfiguration(registration.clientId, listOf(registration.redirectUri)), prepare, accepted,
+                dedicatedAuthorizationServer = registration.dedicatedAuthorizationServer,
+            )
         }
     }
 
@@ -747,11 +960,10 @@ public class Wallet internal constructor(
         } finally {
             issuanceSessions.close()
         }
+        signingIdentityManager?.removePendingKeyForErase()
         keyStore.listKeys().toList().forEach { key -> keyStore.removeKey(key.keyId) }
         credentialStore.orderedIds().forEach { credentialStore.removeCredential(it) }
-        didStore.listDids().toList().forEach { did -> didStore.removeDid(did.did) }
-        // Registry failures cannot prevent removal of the already cleared local database.
-        registration.afterMutation()
+        didStore.didsForErasure().forEach { didStore.removeDid(it) }
     }
 
     private var persistenceClosed = false
@@ -765,14 +977,15 @@ public class Wallet internal constructor(
     private var localStoresCleared = false
 
     private val paymentConsentPolicy = PaymentConsentPolicy(
-        PaymentConsentResolver(paymentCredentialIssuers, paymentMetadataHttpClient), preferredLocales,
+        PaymentConsentResolver(presentation.paymentCredentialIssuers, paymentMetadataHttpClient), preferredLocales,
+        mdocPaymentSigner = scaAuthorizer?.takeIf { presentation.transactionDataProfiles.any { it.allowMdoc } }?.let { it::mdocPaymentSigner },
     )
 
-    private val eventStream = WalletEventStream()
+    private val eventStream = walletEventStream()
 
     private val issuanceProviders = IssuanceProviders(walletProviderConfig, attestationConfig, attestationProvider, issuanceHttpClient)
 
-    private val issuanceSessionState = WalletIssuanceSessionState(walletId, issuanceSessionStore)
+    private val issuanceSessionState = WalletIssuanceSessionState(walletId, issuanceSessionStore, retainResults = true)
 
     private val wallet = CoreWallet(
         id = walletId,
@@ -783,13 +996,10 @@ public class Wallet internal constructor(
         if (managedCredentialStatus) created.configureCredentialStatusService {
             WalletCredentialStatusService.managed(it, disclosureReader ?: EmptyCoroutineContext, ::managedCredentialStatusTrustPolicy)
         }
-        val fallback = issuanceProviders.walletProviderClient?.takeUnless {
-            issuanceProviders.walletProviderComposition == WalletProviderConfig.Composition.WalletInstance
-        }
         if (keyAttestationProviderResolver != null) {
-            created.attachKeyAttestationProviderResolver { issuer -> keyAttestationProviderResolver.resolve(issuer) ?: fallback }
-        } else if (fallback != null) {
-            created.attachKeyAttestationProvider(fallback)
+            created.attachKeyAttestationProviderResolver(keyAttestationProviderResolver)
+        } else if (issuanceProviders.walletProviderComposition != WalletProviderConfig.Composition.WalletInstance) {
+            issuanceProviders.walletProviderClient?.let { created.attachKeyAttestationProvider(it) }
         }
     }
 
@@ -797,7 +1007,7 @@ public class Wallet internal constructor(
 
     private val annexCEngine = AnnexCPresentationEngine(
         wallet = wallet,
-        readerTrustEvaluator = readerTrustEvaluator,
+        readerPolicy = annexCReaderPolicy,
         selectedRegistryCredentials = wallet::selectedRegistryCredentials,
     )
 
@@ -808,6 +1018,11 @@ public class Wallet internal constructor(
         wifiAwareTransportFactory = proximityWifiAwareTransportFactory,
     )
 
+    private val signingIdentityManager = createSigningIdentityManager?.invoke(lifecycle, registration::afterMutation)
+    private val issuanceKeys = IssuanceKeys(
+        keyStore, didStore, signingIdentityManager, defaultKeyUseAuthorizationPolicy, generateAndPersistHolderKey,
+    )
+
     private val issuanceService = lazy {
         WalletIssuanceSessionService(
                 wallet = wallet,
@@ -816,6 +1031,8 @@ public class Wallet internal constructor(
                 onEvent = ::emitSessionEvent,
                 runtimeState = issuanceSessionState,
                 httpClient = issuanceHttpClient,
+                checkKeyPolicy = issuanceKeys::checkPolicy,
+                developmentHttpOrigins = developmentHttpOrigins,
             )
     }
     private val issuanceSessions by issuanceService
@@ -824,12 +1041,6 @@ public class Wallet internal constructor(
         val service = lifecycle.use { wallet.credentialStatuses() }
         emitAll(service.observe())
     }
-
-    private val signingIdentityManager = createSigningIdentityManager?.invoke(lifecycle, registration::afterMutation)
-    private val issuanceKeys = IssuanceKeys(
-        keyStore, didStore, signingIdentityManager, defaultKeyUseAuthorizationPolicy, generateAndPersistHolderKey,
-    )
-
 
     /**
      * Re-registers platform credential metadata whenever a transition actually stored a credential.
@@ -852,9 +1063,10 @@ public class Wallet internal constructor(
         }
 
     private suspend fun emitSessionEvent(event: WalletSessionEvent) {
-        val walletEvent = event.toWalletEvent()
-        eventStream.tryEmit(walletEvent)
-        onEvent(walletEvent)
+        event.toWalletEvent()?.let(eventStream::tryEmit)
     }
 
 }
+
+internal suspend fun WalletDidStore.didsForErasure(): List<String> =
+    if (this is WalletDidIndex) listDidStrings() else listDids().map { it.did }.toList()

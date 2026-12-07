@@ -4,6 +4,7 @@ import Security
 import TestHelpers
 @testable import WalletSDK
 import WalletDemoKeyAttestation
+import WalletDemoSharingUI
 import CryptoKit
 
 /// iOS integration tests for the mobile wallet library.
@@ -69,18 +70,11 @@ final class WalletIntegrationTests: XCTestCase {
     private let testWalletId = "ios-unit-test-wallet-\(UUID().uuidString)"
     private static let eudiPidSdJwtCredentialID = "eu.europa.ec.eudi.pid_vc_sd_jwt"
     private static let eudiEhicSdJwtCredentialID = "eu.europa.ec.eudi.ehic_sd_jwt_vc"
-    private static let demoTransactionDataProfiles: [WalletTransactionDataProfile] = [
-        WalletTransactionDataProfile(
-            type: "org.waltid.transaction-data.payment-authorization",
-            displayName: "Payment Authorization",
-            fields: ["amount", "currency", "payee"]
-        ),
-        WalletTransactionDataProfile(
-            type: "org.waltid.transaction-data.account-access",
-            displayName: "Account Access",
-            fields: ["account_identifier", "access_scope"]
-        )
-    ]
+    private static func demoTransactionDataProfiles() throws -> [WalletTransactionDataProfile] {
+        try demoTransactionProfiles(advertised: [
+            "org.waltid.transaction-data.payment-authorization", "org.waltid.transaction-data.account-access",
+        ])
+    }
 
     // Timeouts (aligned with Android for cross-platform consistency)
     private let verifierPollingTimeout: TimeInterval = 30  // 30 sec - backend verification
@@ -93,7 +87,7 @@ final class WalletIntegrationTests: XCTestCase {
                 walletID: walletId ?? testWalletId,
                 keyAuthorization: .init(policy: .none),
                 presentation: .init(
-                    transactionDataProfiles: Self.demoTransactionDataProfiles
+                    transactionDataProfiles: try Self.demoTransactionDataProfiles()
                 )
             )
         )
@@ -109,7 +103,7 @@ final class WalletIntegrationTests: XCTestCase {
                     verifierTrust: WalletClientIDTrustConfiguration(
                         x509TrustAnchorsPEM: [EudiTestBackend.verifierTrustAnchorPEM]
                     ),
-                    transactionDataProfiles: Self.demoTransactionDataProfiles
+                    transactionDataProfiles: try Self.demoTransactionDataProfiles()
                 )
             )
         )
@@ -127,7 +121,7 @@ final class WalletIntegrationTests: XCTestCase {
                             DemoBackend.verifierClientID: DemoBackend.verifierRequestObjectClientMetadataJSON,
                         ]
                     ),
-                    transactionDataProfiles: Self.demoTransactionDataProfiles
+                    transactionDataProfiles: try Self.demoTransactionDataProfiles()
                 )
             )
         )
@@ -139,7 +133,7 @@ final class WalletIntegrationTests: XCTestCase {
                 walletID: testWalletId,
                 persistence: persistence,
                 keyAuthorization: .init(policy: .none),
-                presentation: .init(transactionDataProfiles: Self.demoTransactionDataProfiles)
+                presentation: .init(transactionDataProfiles: try Self.demoTransactionDataProfiles())
             )
         )
     }
@@ -165,13 +159,13 @@ final class WalletIntegrationTests: XCTestCase {
             throw WalletError.invalidInput("Unexpected grant for this test offer")
         }
         let outcome = try await grant.accept(transactionCode: transactionCode, clientID: "eudiw-abca")
-        guard case let .stored(_, credentialIDs) = outcome else {
+        guard case let .stored(_, issued) = outcome else {
             if case let .failed(_, failure, _, _) = outcome {
                 XCTFail("Issuance failed [\(failure.code)]: \(failure.message)")
             }
             throw WalletIntegrationError.unexpectedIssuanceOutcome
         }
-        return credentialIDs
+        return issued.map(\.id)
     }
 
     // MARK: - Tests (mirror Android WalletCore.WalletIntegrationTest.kt)
@@ -196,7 +190,9 @@ final class WalletIntegrationTests: XCTestCase {
             return
         }
         XCTAssertTrue(preview.credentialOptions.isEmpty)
-        XCTAssertTrue(preview.credentialRequirements.isEmpty)
+        XCTAssertEqual(preview.credentialRequirements, [
+            try PresentationCredentialRequirement(options: [["test_credential"]], required: false)
+        ])
     }
 
     func testAppHostedWalletRejectsUntrustedSignedRequestObjectCertificateChain() async throws {
@@ -325,12 +321,13 @@ final class WalletIntegrationTests: XCTestCase {
     func testCustomCredentialStoreRetainsPlatformSigningKeys() async throws {
         let store = RecordingWalletCredentialStore()
         let persistence = WalletPersistence(
-            credentialStore: store
+            credentialStore: { _ in store }
         )
         let wallet = try await makeWallet(persistence: persistence)
 
         let bootstrap = try await initializeSigningIdentity(wallet)
         let credentials = try await wallet.credentials()
+        let initialReads = await store.listCredentialsCalls
         try await wallet.close()
         let reopenedWallet = try await makeWallet(persistence: persistence)
         let reopenedBootstrap = try await initializeSigningIdentity(reopenedWallet)
@@ -342,26 +339,54 @@ final class WalletIntegrationTests: XCTestCase {
         XCTAssertEqual(reopenedBootstrap.did, bootstrap.did, "Default DID store should survive wallet facade recreation")
         XCTAssertEqual(reopenedBootstrap.keyID, bootstrap.keyID, "Platform signing-key reference should survive wallet facade recreation")
         XCTAssertTrue(reopenedCredentials.isEmpty)
-        // Each identity initialization refreshes the native document registry, in addition to the two
-        // explicit credentials() reads above.
-        XCTAssertEqual(listCredentialsCalls, 4)
+        // With registration disabled, only the explicit reads should reach the custom store.
+        XCTAssertEqual(initialReads, 1)
+        XCTAssertEqual(listCredentialsCalls, 2)
 
         try await reopenedWallet.deleteLocalData()
     }
 
-    func testErasingOneWalletRequiresClosingTheOtherOwnerOfItsSwiftStore() async throws {
+    func testTwoWalletIDsCannotOpenTheSameLiveSwiftStore() async throws {
         let sharedActor = RecordingWalletCredentialStore()
-        try await verifyErasureOwnership(
-            firstStore: sharedActor, secondStore: sharedActor, suffix: "-actor"
-        )
+        let persistence = WalletPersistence(credentialStore: { _ in sharedActor })
+        let first = try await makeWallet(persistence: persistence)
+        addTeardownBlock { try await first.deleteLocalData() }
+        do {
+            let other = try await Wallet(configuration: .init(walletID: testWalletId + "-other", persistence: persistence))
+            try await other.close()
+            XCTFail("The same Swift store was accepted for two wallet IDs")
+        } catch WalletError.storageInUse {
+            // Both Swift adapters identify the same actor.
+        }
     }
 
     func testErasingSwiftValueStoresRequiresClosingTheirPeers() async throws {
         let backing = RecordingWalletCredentialStore()
-        try await verifyErasureOwnership(
-            firstStore: ValueCredentialStore(backing: backing),
-            secondStore: ValueCredentialStore(backing: backing), suffix: "-value"
-        )
+        let base = testWalletId + "-value"
+        let first = try await Wallet(configuration: .init(
+            walletID: base, persistence: WalletPersistence(credentialStore: { _ in ValueCredentialStore(backing: backing) })
+        ))
+        addTeardownBlock { try await first.close() }
+        let other = try await Wallet(configuration: .init(
+            walletID: base + "-other", persistence: WalletPersistence(credentialStore: { _ in ValueCredentialStore(backing: backing) })
+        ))
+        addTeardownBlock { try await other.close() }
+        let independent = try await Wallet(configuration: .init(
+            walletID: base + "-independent",
+            persistence: WalletPersistence(credentialStore: { _ in RecordingWalletCredentialStore() })
+        ))
+        addTeardownBlock { try await independent.close() }
+        try await independent.deleteLocalData()
+
+        do {
+            try await first.deleteLocalData()
+            XCTFail("A second wallet still owns the shared credential store")
+        } catch {
+            guard case WalletError.storageInUse = error else { throw error }
+        }
+        try await other.close()
+        try await first.deleteLocalData()
+        try await other.deleteLocalData()
     }
 
     func testProvidedDatabaseKeyProviderBootstrapsAcrossRecreationAndDeletesProviderKey() async throws {
@@ -410,45 +435,16 @@ final class WalletIntegrationTests: XCTestCase {
             throw WalletError.invalidInput("Unexpected grant for this test offer")
         }
         let outcome = try await grant.accept(transactionCode: offer.txCode, clientID: "eudiw-abca")
-        guard case let .stored(_, credentialIDs) = outcome else {
+        guard case let .stored(_, issued) = outcome else {
             if case let .failed(_, failure, _, _) = outcome {
                 XCTFail("Issuance failed [\(failure.code)]: \(failure.message)")
             }
             throw WalletIntegrationError.unexpectedIssuanceOutcome
         }
+        let credentialIDs = issued.map(\.id)
 
         XCTAssertFalse(credentialIDs.isEmpty, "Should receive at least one credential")
         _ = try await checkEudiPidStatus(wallet, ids: credentialIDs)
-    }
-
-    private func verifyErasureOwnership(
-        firstStore: any WalletCredentialStore, secondStore: any WalletCredentialStore, suffix: String
-    ) async throws {
-        let base = testWalletId + suffix
-        let first = try await Wallet(configuration: .init(
-            walletID: base, persistence: WalletPersistence(credentialStore: firstStore)
-        ))
-        addTeardownBlock { try await first.close() }
-        let other = try await Wallet(configuration: .init(
-            walletID: base + "-other", persistence: WalletPersistence(credentialStore: secondStore)
-        ))
-        addTeardownBlock { try await other.close() }
-        let independent = try await Wallet(configuration: .init(
-            walletID: base + "-independent",
-            persistence: WalletPersistence(credentialStore: RecordingWalletCredentialStore())
-        ))
-        addTeardownBlock { try await independent.close() }
-        try await independent.deleteLocalData()
-
-        do {
-            try await first.deleteLocalData()
-            XCTFail("A second wallet still owns the shared credential store")
-        } catch {
-            guard case WalletError.storageInUse = error else { throw error }
-        }
-        try await other.close()
-        try await first.deleteLocalData()
-        try await other.deleteLocalData()
     }
 
     private func checkEudiPidStatus(_ wallet: Wallet, ids: [String]) async throws -> [CredentialStatusRecord] {
@@ -506,12 +502,13 @@ final class WalletIntegrationTests: XCTestCase {
             throw WalletError.invalidInput("Unexpected grant for this test offer")
         }
         let outcome = try await grant.accept(transactionCode: offer.txCode, clientID: "eudiw-abca")
-        guard case let .stored(_, credentialIDs) = outcome else {
+        guard case let .stored(_, issued) = outcome else {
             if case let .failed(_, failure, _, _) = outcome {
                 XCTFail("Issuance failed [\(failure.code)]: \(failure.message)")
             }
             throw WalletIntegrationError.unexpectedIssuanceOutcome
         }
+        let credentialIDs = issued.map(\.id)
         XCTAssertFalse(credentialIDs.isEmpty, "Should receive a credential from reviewed signed metadata")
 
         let signedSession: DemoVerifierSession
@@ -522,13 +519,13 @@ final class WalletIntegrationTests: XCTestCase {
         }
         let presentationURL = try XCTUnwrap(URL(string: signedSession.authorizationRequestUri))
         let preview = try requireReadyPreview(try await wallet.previewPresentation(request: presentationURL))
-        guard case let .authenticated(compactRequestObject, algorithm, keyID, clientIDScheme) = preview.request.requestAuthentication else {
+        guard case let .authenticated(compactRequestObject, algorithm, keyID, clientIdentificationMethod) = preview.request.requestAuthentication else {
             return XCTFail("Expected authenticated signed verifier request")
         }
         XCTAssertFalse(compactRequestObject.isEmpty)
         XCTAssertEqual("ES256", algorithm)
         XCTAssertNotNil(keyID)
-        XCTAssertEqual(.preRegistered, clientIDScheme)
+        XCTAssertEqual(.preRegistered, clientIdentificationMethod)
 
         let review = try await wallet.reviewPresentation(
             previewHandle: preview.previewHandle,
@@ -620,7 +617,7 @@ final class WalletIntegrationTests: XCTestCase {
         let result = try await wallet.rejectPresentation(previewHandle: error.previewHandle)
         XCTAssertEqual(
             result,
-            .prepared(.openURL(URL(string: "https://verifier.example/callback#error=invalid_transaction_data&state=state-123")!))
+            .openURL(URL(string: "https://verifier.example/callback#error=invalid_transaction_data&state=state-123")!)
         )
     }
 
@@ -714,6 +711,22 @@ final class WalletIntegrationTests: XCTestCase {
             sessionID: session.sessionID,
             timeoutSeconds: verifierPollingTimeout
         )
+
+        // Exercise the app-hosted worker with real persisted rows and the original Keychain namespace.
+        let enrollment = try await wallet2.setCredentialStatusMaintenance(.enabled)
+        let binding = try XCTUnwrap(enrollment?.binding)
+        do {
+            let progress = try await Wallet.refreshDueStatusesForExistingWallet(binding: binding)
+            guard case let .finished(checked, unchanged, remaining, _) = progress else {
+                throw WalletError.invalidInput("Expected the worker to reopen the managed wallet")
+            }
+            XCTAssertEqual(checked + unchanged, credentials.count)
+            XCTAssertEqual(remaining, 0)
+            _ = try await wallet2.setCredentialStatusMaintenance(.off)
+        } catch {
+            _ = try? await wallet2.setCredentialStatusMaintenance(.off)
+            throw error
+        }
     }
 
     private func receiveAndPresentEudiCredential(credentialID: String) async throws {
@@ -1111,7 +1124,7 @@ private func assertTransmittedSuccess(
     file: StaticString = #filePath,
     line: UInt = #line
 ) {
-    guard case .transmitted(.succeeded) = result else {
+    guard case .acknowledged = result else {
         XCTFail(message(), file: file, line: line)
         return
     }
@@ -1234,7 +1247,7 @@ final class WalletIdentityBackupIntegrationTests: XCTestCase {
         do {
             let service = await wallet.signingIdentity
             guard case .available(let recommended, let alternatives) = try await service.creationOptions(intent: .recoverable) else { throw TestFailure.unexpectedState }
-            let option = try XCTUnwrap(([recommended] + alternatives).first { $0.storage == .nativeStorage && $0.recoveryProviderName == "first" })
+            let option = try XCTUnwrap(([recommended] + alternatives).first { $0.storage == .nativeStorage && $0.providerID == "first" })
             guard case .active(let identity) = try await service.create(option) else { throw TestFailure.unexpectedState }
             let record = try await first.retrieve(recordID: identity.id)
             XCTAssertNotNil(record, "The original provider still has the valid record")

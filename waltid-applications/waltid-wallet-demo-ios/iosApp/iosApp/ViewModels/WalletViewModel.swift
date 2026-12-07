@@ -81,6 +81,19 @@ private enum WalletStatusText {
             notAttempted: error.targetFailure?.notAttempted.count)
     }
 
+    // The same status goes to NSLog. Never interpolate offer URLs or transport diagnostics.
+    static func offerFailure(_ error: Error) -> String {
+        switch error {
+        case WalletError.invalidInput:
+            return String(localized: "Could not read this credential offer. Check the link with the issuer.")
+        case WalletError.databaseKeyMissing, WalletError.databaseUnlockFailed, WalletError.unsupportedDatabaseVersion,
+             WalletError.encryptionConfigurationFailed, WalletError.storageInUse:
+            return String(localized: "Wallet storage is unavailable. Try opening the offer again later.")
+        default:
+            return String(localized: "Could not open this credential offer. Try again or contact the issuer.")
+        }
+    }
+
     static func failure(_ prefix: String, _ reason: String) -> String {
         "\(prefix): \(reason)"
     }
@@ -202,7 +215,7 @@ class WalletViewModel: ObservableObject {
     @Published var offerPreview: IssuanceOfferPreview?
     @Published private(set) var authorizationRequestURL: URL?
     @Published var deferredCredentials: [DeferredCredential] = []
-    @Published var issuanceReceipt: IssuanceReceipt?
+    @Published var issuanceReceipt: IssuanceResultSummary?
     @Published var lastReceivedCredentialIDs: [String] = []
     @Published var receiveCompleted = false
     @Published var presentationCompleted = false
@@ -256,6 +269,7 @@ class WalletViewModel: ObservableObject {
     }
     var pinError: String? { access.pinError }
     var isAuthenticating: Bool { access.isBusy }
+    private(set) var presentationDeliveryDeadline: Date?
     @Published private(set) var pendingPresentationContinuationURL: URL?
     @Published private(set) var pendingPresentationFormPostHTML: String?
     private var statusTab: WalletTab?
@@ -1025,6 +1039,11 @@ class WalletViewModel: ObservableObject {
                 )
             ]
         )
+        #if DEBUG
+        let testOrigins = Set([ProcessInfo.processInfo.environment["WALLET_TEST_HTTP_ORIGIN"]].compactMap { $0 })
+        #else
+        let testOrigins: Set<String> = []
+        #endif
         let configuration = Result {
             let access = try Self.crossProcessAccessConfiguration()
             return try WalletConfiguration(
@@ -1047,10 +1066,12 @@ class WalletViewModel: ObservableObject {
                         bearerToken: attestationBearerToken,
                         hostHeader: attestationHostHeader
                     ),
-                    keyAttestationProvider: DemoKeyAttestationProviders()
+                    keyAttestationProvider: DemoKeyAttestationProviders(),
+                    developmentHttpOrigins: testOrigins
                 ),
                 presentation: presentation,
-                crossProcessAccess: access
+                crossProcessAccess: access,
+                registersDigitalCredentials: true
             )
         }
         let resolvedWalletClient = walletClient ?? SDKWalletClient(configuration: configuration)
@@ -1146,20 +1167,10 @@ class WalletViewModel: ObservableObject {
             }
 
             do {
-                let profiles = try JSONDecoder().decode([RemoteTransactionDataProfile].self, from: data)
-                guard !profiles.isEmpty else {
-                    fetchResult = .failure(TransactionDataProfileFetchError.emptyProfiles)
-                    return
-                }
-                fetchResult = .success(
-                    profiles.map {
-                        WalletTransactionDataProfile(
-                            type: $0.type,
-                            displayName: $0.displayName,
-                            fields: $0.fields
-                        )
-                    }
-                )
+                let advertised = try JSONDecoder().decode([RemoteTransactionDataProfile].self, from: data)
+                let profiles = try demoTransactionProfiles(advertised: Set(advertised.map(\.type)))
+                guard !profiles.isEmpty else { throw TransactionDataProfileFetchError.emptyProfiles }
+                fetchResult = .success(profiles)
             } catch {
                 fetchResult = .failure(error)
             }
@@ -1199,8 +1210,6 @@ class WalletViewModel: ObservableObject {
 
     private struct RemoteTransactionDataProfile: Decodable {
         let type: String
-        let displayName: String
-        let fields: [String]
     }
 
     private enum TransactionDataProfileFetchError: Error {
@@ -1334,7 +1343,6 @@ class WalletViewModel: ObservableObject {
         let request = ReceiveRequest(offerURL: offer.absoluteString, navigationResetKey: receiveNavigationResetKey)
         setLoading(WalletStatusText.resolvingCredentialOffer, tab: .receive)
         receiveTask = Task {
-            var newSession: ReviewedIssuanceOffer?
             do {
                 let session = try await walletClient.startIssuance(
                     IssuanceRequest(
@@ -1342,16 +1350,14 @@ class WalletViewModel: ObservableObject {
                         did: did.isEmpty ? nil : did
                     )
                 )
-                newSession = session
-                try Task.checkCancellation()
-                guard isCurrent(request) else {
-                    _ = try? await walletClient.cancelIssuance(sessionID: session.id)
+                guard !Task.isCancelled, isCurrent(request) else {
+                    // A late success may own a retained offer. Run cleanup outside the cancelled task.
+                    _ = try? await Task { try await walletClient.cancelIssuance(sessionID: session.id) }.value
                     return
                 }
                 issuanceSession = session
                 offerPreview = session.offer
                 issuanceCopyCounts = Dictionary(uniqueKeysWithValues: session.offer.credentials.map { ($0.configurationID, 1) })
-                newSession = nil
                 setSuccess(WalletStatusText.reviewCredentialOffer, tab: .receive)
                 Task {
                     await prefetchCredentialCardArt(
@@ -1359,16 +1365,10 @@ class WalletViewModel: ObservableObject {
                     )
                 }
             } catch is CancellationError {
-                if let newSession {
-                    _ = try? await walletClient.cancelIssuance(sessionID: newSession.id)
-                }
                 return
             } catch {
-                if let newSession {
-                    _ = try? await walletClient.cancelIssuance(sessionID: newSession.id)
-                }
-                if isCurrent(request) {
-                    setError(WalletStatusText.failure(WalletStatusText.receiveFailed, error), tab: .receive)
+                if !Task.isCancelled, isCurrent(request) {
+                    setError(WalletStatusText.offerFailure(error), tab: .receive)
                 }
             }
         }
@@ -1517,10 +1517,14 @@ class WalletViewModel: ObservableObject {
                     if pendingAuthorizationID == authorizationID { issuanceSubmitted = false }
                 }
                 let outcome = try await walletClient.completeAuthorization(authorizationID, callback: callbackURI)
-                // A storage failure may leave the SDK session awaiting its original callback.
-                if pendingAuthorizationID == authorizationID && outcome.consumesBrowserAuthorization {
-                    pendingAuthorizationID = nil
+                // An unrelated return or a failed session read can leave the same browser handoff pending.
+                if case let .failed(_, error, stored, pending) = outcome,
+                   error.code == .invalidCallback ||
+                   (error.code == .storage && error.retry == nil && stored.isEmpty && pending.isEmpty) {
+                    if isCurrent(request) { setError(error.message, tab: .receive) }
+                    return
                 }
+                if pendingAuthorizationID == authorizationID { pendingAuthorizationID = nil }
                 try await completeIssuanceOutcome(outcome, previousCredentials: previousCredentials, request: request)
             } catch is CancellationError {
                 return
@@ -1550,9 +1554,10 @@ class WalletViewModel: ObservableObject {
         let issuer = offerPreview?.issuer
         let credentialIDs: [String]
         switch outcome {
-        case let .stored(_, ids):
-            credentialIDs = ids
-        case let .deferred(_, storedIDs, deferred):
+        case let .stored(_, issued):
+            credentialIDs = issued.map(\.id)
+        case let .deferred(_, issued, deferred):
+            let storedIDs = issued.map(\.id)
             issuanceSession = nil
             offerPreview = nil
             authorizationRequestURL = nil
@@ -1561,7 +1566,7 @@ class WalletViewModel: ObservableObject {
                 else { result.append(credential) }
             }
             lastReceivedCredentialIDs = storedIDs
-            issuanceReceipt = IssuanceReceipt(issuer: issuer, pendingIDs: Set(deferred.map(\.id)))
+            issuanceReceipt = IssuanceResultSummary(issuer: issuer, pendingIDs: Set(deferred.map(\.id)))
             receiveCompleted = false
             if !storedIDs.isEmpty {
                 let refreshed = try await walletClient.credentialSummaries()
@@ -1581,7 +1586,8 @@ class WalletViewModel: ObservableObject {
             receiveNavigationResetKey += 1
             setSuccess(WalletStatusText.credentialOfferDeclined, tab: .receive)
             return
-        case let .failed(rawID, error, storedIDs, pending):
+        case let .failed(owner, error, issued, pending):
+            let storedIDs = issued.map(\.id)
             if error.retry == .signing && error.targetFailure == nil {
                 signingReview = previousReview?.withContinuations(latest, signingReview: previousReview)
                 setError(WalletStatusText.failure(WalletStatusText.receiveFailed, error.message), tab: .receive)
@@ -1595,11 +1601,11 @@ class WalletViewModel: ObservableObject {
             }
             lastReceivedCredentialIDs = storedIDs
             if error.retry == .signing && issuanceSession == nil {
-                guard try await restoreSigningReview(rawID, outcome: outcome, pending: pending, request: request) else { return }
+                guard try await restoreSigningReview(owner, outcome: outcome, pending: pending, request: request) else { return }
             }
             signingReview = error.retry == .signing ? outcome : nil
             if terminal {
-                issuanceReceipt = IssuanceReceipt(issuer: issuer, pendingIDs: Set(pending.map(\.id)), problem: error)
+                issuanceReceipt = IssuanceResultSummary(issuer: issuer, pendingIDs: Set(pending.map(\.id)), problem: error)
                 issuanceSession = nil
                 offerPreview = nil
                 authorizationRequestURL = nil
@@ -1655,7 +1661,7 @@ class WalletViewModel: ObservableObject {
         offerPreview = nil
         authorizationRequestURL = nil
         lastReceivedCredentialIDs = receivedCredentialIDs
-        issuanceReceipt = IssuanceReceipt(issuer: issuer, detailsError: detailsError)
+        issuanceReceipt = IssuanceResultSummary(issuer: issuer, detailsError: detailsError)
         self.txCode = ""
         offerUrl = ""
         receiveCompleted = issuanceReceiptComplete
@@ -1673,8 +1679,8 @@ class WalletViewModel: ObservableObject {
         guard !isLoading, let retained = deferredCredentials.first(where: { $0.id == credential.id }), retained.canResume else { return }
         let priorReceipt = issuanceReceipt.flatMap { $0.pendingIDs.contains(credential.id) ? $0 : nil }
         let priorIDs = priorReceipt == nil ? [] : lastReceivedCredentialIDs
-        func receipt(_ pending: [DeferredCredential], problem: IssuanceFailure? = nil) -> IssuanceReceipt {
-            IssuanceReceipt(issuer: priorReceipt?.issuer,
+        func receipt(_ pending: [DeferredCredential], problem: IssuanceFailure? = nil) -> IssuanceResultSummary {
+            IssuanceResultSummary(issuer: priorReceipt?.issuer,
                 pendingIDs: (priorReceipt?.pendingIDs ?? []).subtracting([credential.id]).union(pending.map(\.id)),
                 problem: priorReceipt?.problem ?? problem)
         }
@@ -1689,7 +1695,8 @@ class WalletViewModel: ObservableObject {
                 try Task.checkCancellation()
                 guard isCurrent(request) else { return }
                 switch outcome {
-                case let .stored(_, credentialIDs):
+                case let .stored(_, issued):
+                    let credentialIDs = issued.map(\.id)
                     var detailsError: String? = nil
                     let refreshedCredentials: [CredentialSummary]
                     do { refreshedCredentials = try await walletClient.credentialSummaries() }
@@ -1707,7 +1714,7 @@ class WalletViewModel: ObservableObject {
                     deferredCredentials.removeAll { $0.id == credential.id }
                     lastReceivedCredentialIDs = receivedIDs(credentialIDs)
                     let originalReceipt = receipt([])
-                    issuanceReceipt = IssuanceReceipt(issuer: originalReceipt.issuer, pendingIDs: originalReceipt.pendingIDs,
+                    issuanceReceipt = IssuanceResultSummary(issuer: originalReceipt.issuer, pendingIDs: originalReceipt.pendingIDs,
                         problem: originalReceipt.problem, detailsError: detailsError)
                     receiveCompleted = issuanceReceiptComplete
                     if deferredCredentials.isEmpty && !credentialIDs.isEmpty {
@@ -1718,7 +1725,8 @@ class WalletViewModel: ObservableObject {
                     } else {
                         setSuccess(WalletStatusText.receivedCredentials(credentialIDs.count), tab: .receive)
                     }
-                case let .deferred(_, storedIDs, pending):
+                case let .deferred(_, issued, pending):
+                    let storedIDs = issued.map(\.id)
                     if !storedIDs.isEmpty {
                         let refreshed = try await walletClient.credentialSummaries()
                         try Task.checkCancellation()
@@ -1734,7 +1742,8 @@ class WalletViewModel: ObservableObject {
                     issuanceReceipt = receipt([])
                     deferredCredentials.removeAll { $0.id == credential.id }
                     setSuccess(WalletStatusText.credentialOfferDeclined, tab: .receive)
-                case let .failed(_, error, storedIDs, pending):
+                case let .failed(_, error, issued, pending):
+                    let storedIDs = issued.map(\.id)
                     deferredCredentials.removeAll { $0.id == credential.id }
                     deferredCredentials.append(contentsOf: pending)
                     lastReceivedCredentialIDs = receivedIDs(storedIDs)
@@ -1767,15 +1776,15 @@ class WalletViewModel: ObservableObject {
     /// Refresh local state only; this never polls the issuer or takes over another writer.
     // A browser callback can reach signing after the app lost the in-memory offer.
     private func restoreSigningReview(
-        _ rawID: String, outcome: IssuanceOutcome, pending: [DeferredCredential], request: ReceiveRequest
+        _ owner: IssuanceSessionID?, outcome: IssuanceOutcome, pending: [DeferredCredential], request: ReceiveRequest
     ) async throws -> Bool {
         let pendingIDs = Set(pending.map(\.id))
         do {
-            guard let id = IssuanceSessionID(rawValue: rawID),
+            guard let id = owner,
                   let review = try await walletClient.pendingIssuanceSigning(id) else {
                 guard isCurrent(request) else { return false }
                 let message = "Signing is no longer available for this request."
-                issuanceReceipt = IssuanceReceipt(pendingIDs: pendingIDs, problem: .init(code: .invalidSession, message: message))
+                issuanceReceipt = IssuanceResultSummary(pendingIDs: pendingIDs, problem: .init(code: .invalidSession, message: message))
                 setError(message, tab: .receive)
                 return false
             }
@@ -1791,7 +1800,7 @@ class WalletViewModel: ObservableObject {
         catch {
             guard isCurrent(request) else { return false }
             let message = "Could not load signing details. Refresh status to try again."
-            issuanceReceipt = IssuanceReceipt(pendingIDs: pendingIDs, detailsError: message, pendingSigning: outcome)
+            issuanceReceipt = IssuanceResultSummary(pendingIDs: pendingIDs, detailsError: message, pendingSigning: outcome)
             setError(message, tab: .receive)
             return false
         }
@@ -1815,7 +1824,7 @@ class WalletViewModel: ObservableObject {
                 deferredCredentials = pending
                 signingReview = signingReview?.withContinuations(pending, signingReview: signingReview)
                 if let receipt = issuanceReceipt {
-                    issuanceReceipt = IssuanceReceipt(issuer: receipt.issuer,
+                    issuanceReceipt = IssuanceResultSummary(issuer: receipt.issuer,
                         pendingIDs: receipt.pendingIDs.intersection(pending.map(\.id)), problem: receipt.problem)
                 }
                 receiveCompleted = issuanceReceiptComplete
@@ -1882,8 +1891,9 @@ class WalletViewModel: ObservableObject {
                 newPreviewHandle = nil
                 switch result {
                 case .ready(let preview):
-                    selectedPresentationCredentialOptions = preview.sharingReview().defaultCredentialSelection()
-                    selectedPresentationDisclosureOptions = []
+                    let initial = preview.sharingReview().initialSelection()
+                    selectedPresentationCredentialOptions = initial.credentials
+                    selectedPresentationDisclosureOptions = initial.disclosures
                     setSuccess(WalletStatusText.reviewPresentationRequest, tab: .present)
                     preparePresentationReview()
                 case .invalid:
@@ -1910,9 +1920,9 @@ class WalletViewModel: ObservableObject {
         apply(review.toggling(credential: selection, in: presentationSharingSelection))
     }
 
-    func togglePresentationDisclosure(_ selection: PresentationDisclosureSelection) {
+    func togglePresentationDisclosure(_ selection: Set<PresentationDisclosureSelection>) {
         guard let review = presentationSharingReview else { return }
-        apply(review.toggling(disclosure: selection, in: presentationSharingSelection))
+        apply(review.toggling(disclosures: selection, in: presentationSharingSelection))
     }
 
     private func apply(_ selection: SharingSelection) {
@@ -1941,13 +1951,18 @@ class WalletViewModel: ObservableObject {
                 let review = try await walletClient.reviewPresentation(preview.previewHandle,
                     selection: .init(credentials: Array(credentials), disclosures: Array(disclosures)), did: selectedDid)
                 let effective = try EffectivePresentationReview(prepared: review.claims, model: model,
-                    selection: SharingSelection(credentials: credentials, disclosures: disclosures))
+                    selection: SharingSelection(credentials: credentials, disclosures: disclosures), transactions: review.transactions)
                 try Task.checkCancellation()
                 guard presentationPreview?.previewHandle == preview.previewHandle,
                       selectedPresentationCredentialOptions == credentials, selectedPresentationDisclosureOptions == disclosures else { return }
                 retainedPresentationReview = review
                 claimReview = .ready(effective)
-                paymentReview = review.payment.map { .ready($0) } ?? .notRequired
+                if let mdoc = review.transactions?.first(where: { $0.isMdocPayment }) {
+                    paymentReview = .mdoc(unsigned: mdoc.requiresUnsignedRequestWarning)
+                } else {
+                    let payment = review.transactions?.compactMap(\.payment).first ?? review.mockPayment
+                    paymentReview = payment.map { .ready($0) } ?? .notRequired
+                }
             } catch is CancellationError { return }
             catch {
                 guard !Task.isCancelled, presentationPreview?.previewHandle == preview.previewHandle,
@@ -2091,19 +2106,29 @@ class WalletViewModel: ObservableObject {
     ) {
         clearPendingPresentationContinuation()
         switch result {
-        case .transmitted(.failed):
+        case .httpError(let code, _):
             presentationCompleted = true
-            setError(failureMessage, tab: .present)
-        case .prepared(.openURL(let url)):
+            setError("\(failureMessage) (HTTP \(code)). Check with the verifier before trying again.", tab: .present)
+        case .unconfirmed:
+            presentationCompleted = true
+            setError("\(failureMessage). Check with the verifier before trying again.", tab: .present)
+        case .openURL(let url, let deadline):
+            presentationDeliveryDeadline = deadline
             pendingPresentationSuccessMessage = successMessage
             pendingPresentationContinuationURL = url
             presentationCompleted = false
-        case .prepared(.submitForm(let html)):
+        case .submitForm(let html, let deadline):
+            presentationDeliveryDeadline = deadline
             pendingPresentationSuccessMessage = successMessage
             pendingPresentationFormPostHTML = html
             presentationCompleted = false
-        case .transmitted(.succeeded(_, let redirectURL)):
+        case .acknowledged(_, let redirectURL):
             if let redirectURL {
+                guard redirectURL.scheme?.lowercased() == "https" else {
+                    presentationCompleted = true
+                    setError("Response delivered. This app cannot open the verifier continuation.", tab: .present)
+                    return
+                }
                 pendingPresentationSuccessMessage = successMessage
                 pendingPresentationContinuationURL = redirectURL
                 presentationCompleted = false
@@ -2115,6 +2140,7 @@ class WalletViewModel: ObservableObject {
     }
 
     private func clearPendingPresentationContinuation() {
+        presentationDeliveryDeadline = nil
         pendingPresentationContinuationURL = nil
         pendingPresentationFormPostHTML = nil
         pendingPresentationSuccessMessage = nil
@@ -2332,6 +2358,7 @@ class WalletViewModel: ObservableObject {
         issuanceReceipt = nil
         receiveCompleted = false
         presentationCompleted = false
+        presentationDeliveryDeadline = nil
         pendingPresentationContinuationURL = nil
         pendingPresentationFormPostHTML = nil
         statusExpanded = false

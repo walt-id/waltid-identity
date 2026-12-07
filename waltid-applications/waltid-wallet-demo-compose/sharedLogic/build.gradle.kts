@@ -146,4 +146,9 @@ if (enableWalletSdk) {
     apply(from = fixture.file("sources.gradle.kts"))
     val demoKeyAttestationSources = extra["demoKeyAttestationSources"]
     kotlin.sourceSets.named("mobileMain") { kotlin.srcDirs(demoKeyAttestationSources) }
+
+    extra["demoApplications"] = fixture.dir("../..")
+    apply(from = fixture.file("../transaction-data/sources.gradle.kts"))
+    val transactionSources = extra["demoTransactionSources"]
+    kotlin.sourceSets.named("mobileMain") { kotlin.srcDirs(transactionSources) }
 }

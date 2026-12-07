@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import id.walt.walletdemo.compose.logic.ClaimGroup
+import id.walt.walletdemo.compose.logic.WalletDemoPresentationCredentialOption
 import id.walt.walletdemo.compose.logic.WalletDemoReaderTrust
 import id.walt.walletdemo.compose.logic.WalletDemoSharingDetail
 import id.walt.walletdemo.compose.logic.WalletDemoSharingEncryptionMechanism
@@ -24,6 +26,13 @@ import id.walt.walletdemo.compose.logic.WalletDemoSignInIdentity
 import id.walt.walletdemo.compose.logic.isPaymentTransaction
 import id.walt.walletdemo.compose.logic.WalletDemoPaymentReview
 import id.walt.walletdemo.compose.ui.WalletUiTestTags
+import id.walt.walletdemo.compose.ui.resources.annex_pending
+import id.walt.walletdemo.compose.ui.resources.annex_allow_untrusted
+import id.walt.walletdemo.compose.ui.resources.Res
+import id.walt.walletdemo.compose.ui.resources.payment_sd_jwt_notice
+import id.walt.walletdemo.compose.ui.resources.transaction_authorizer
+import id.walt.walletdemo.compose.ui.resources.transaction_authorizer_ids
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * Renders requester identity plus the technical request facts revealed by tapping that box.
@@ -38,12 +47,15 @@ internal fun SharingRequestSections(
     modifier: Modifier = Modifier,
     paymentReview: WalletDemoPaymentReview = WalletDemoPaymentReview.NotRequired,
     reportingError: Boolean = false,
+    transactions: List<ClaimGroup>? = null,
+    options: List<WalletDemoPresentationCredentialOption> = emptyList(),
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         VerifierMetadataCard(request)
+        request.readerTrust?.let { ReaderTrustDetails(it) }
         request.responseUri?.let { destination ->
             ReviewMetadataSection("Reply destination") {
                 Text(destination, style = MaterialTheme.typography.bodyMedium)
@@ -62,10 +74,25 @@ internal fun SharingRequestSections(
             }
         }
 
-        request.transactionData.filterNot { it.isPaymentTransaction }.forEach { group ->
-            ClaimGroupSection(group, collapsible = false)
+        if (transactions != null) transactions.forEach { group ->
+            group.authorizer?.let { selected ->
+                val label = options.firstOrNull { it.selection == selected }?.label
+                ReviewMetadataSection(stringResource(Res.string.transaction_authorizer)) {
+                    label?.let { Text(it) }
+                    Text(stringResource(Res.string.transaction_authorizer_ids, selected.queryId, selected.credentialId))
+                }
+            }
+            if (group.isPaymentTransaction) {
+                val state = if (group.transactionType == "urn:eudi:sca:payment:1") paymentReview else WalletDemoPaymentReview.NotRequired
+                if (state is WalletDemoPaymentReview.Ready) Text(stringResource(Res.string.payment_sd_jwt_notice))
+                PaymentConsentSection(state, listOf(group))
+            } else ClaimGroupSection(group, collapsible = false)
+        } else {
+            request.transactionData.filterNot { it.isPaymentTransaction }.forEach { group ->
+                ClaimGroupSection(group, collapsible = false)
+            }
+            PaymentConsentSection(paymentReview, request.transactionData.filter { it.isPaymentTransaction })
         }
-        PaymentConsentSection(paymentReview, request.transactionData.filter { it.isPaymentTransaction })
     }
 }
 
@@ -134,11 +161,7 @@ private fun VerifierMetadataCard(request: WalletDemoSharingRequest) {
                 if (identityItems.isNotEmpty()) {
                     MetadataDetailList(identityItems)
                 }
-                request.readerTrust?.let {
-                    if (identityItems.isNotEmpty()) MetadataRowDivider()
-                    ReaderTrustDetails(it)
-                }
-                if (identityItems.isNotEmpty() || request.readerTrust != null) MetadataRowDivider()
+                if (identityItems.isNotEmpty()) MetadataRowDivider()
                 ResponseProtectionDetails(request.responseProtection)
                 if (technicalDetails.isNotEmpty()) {
                     MetadataRowDivider()
@@ -170,8 +193,8 @@ private fun ReaderTrustDetails(readerTrust: WalletDemoReaderTrust) {
             identity = null
         }
         WalletDemoReaderTrust.PendingVerification -> {
-            headline = "Reader authentication will be verified before sharing"
-            explanation = "The reader signature is checked when you share, and nothing is sent if it fails."
+            headline = stringResource(Res.string.annex_pending)
+            explanation = stringResource(Res.string.annex_allow_untrusted)
             identity = null
         }
         is WalletDemoReaderTrust.Untrusted -> {

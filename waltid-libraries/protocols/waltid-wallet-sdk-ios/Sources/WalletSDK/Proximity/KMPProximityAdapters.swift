@@ -2,6 +2,13 @@ import Foundation
 #if canImport(WalletCore) && os(iOS)
 @preconcurrency import WalletCore
 
+extension ProximityReaderTrustEvaluator {
+    func toKMPReaderEvaluator() -> any WalletCore.ProximityReaderTrustEvaluator {
+        (self as? any KMPBackedProximityReaderTrustEvaluator)?.kmpReaderTrustEvaluator ??
+            KMPProximityReaderTrustEvaluatorAdapter(evaluator: self)
+    }
+}
+
 extension ProximityConfiguration {
     func toKMPConfiguration() -> WalletCore.ProximityConfiguration {
         WalletCore.ProximityConfiguration(
@@ -9,10 +16,8 @@ extension ProximityConfiguration {
             session: session.toKMPConfiguration(),
             readerPolicy: readerPolicy.toKMPPolicy(),
             deviceAuthenticationPolicy: deviceAuthenticationPolicy.toKMPPolicy(),
-            readerTrustEvaluator: readerTrustEvaluator.map { evaluator in
-                (evaluator as? any KMPBackedProximityReaderTrustEvaluator)?.kmpReaderTrustEvaluator ??
-                    KMPProximityReaderTrustEvaluatorAdapter(evaluator: evaluator)
-            } ?? WalletCore.UnconfiguredProximityReaderTrustEvaluator.shared,
+            readerTrustEvaluator: readerTrustEvaluator?.toKMPReaderEvaluator() ??
+                WalletCore.UnconfiguredProximityReaderTrustEvaluator.shared,
             credentialStatusEvaluator: credentialStatusEvaluator.map {
                 KMPProximityCredentialStatusEvaluatorAdapter(evaluator: $0)
             } ?? WalletCore.UnconfiguredProximityCredentialStatusEvaluator.shared,
@@ -93,7 +98,9 @@ private final class KMPProximityApplicationProfileAdapter:
         case .notRecognized:
             return WalletCore.ProximityApplicationProfileResultNotRecognized()
         case let .rejected(reason):
-            return WalletCore.ProximityApplicationProfileResultRejected(reason: reason)
+            return WalletCore.ProximityApplicationProfileResultRejected(
+                reason: isProximityNonBlank(reason) ? reason : "The application profile rejected this request."
+            )
         case let .recognized(authorization):
             return WalletCore.ProximityApplicationProfileResultRecognized(
                 authorization: WalletCore.ProximityApplicationAuthorization(

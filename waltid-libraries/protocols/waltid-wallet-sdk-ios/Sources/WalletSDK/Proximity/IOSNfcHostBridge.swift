@@ -73,6 +73,20 @@ public final class IOSNfcHostBridgeSession: @unchecked Sendable {
     private let core: IOSCardSessionCore
 }
 
+/// A single command reply and its thread-safe Kotlin delivery callback.
+/// The CardSession host invokes the callback only after the platform accepts these exact bytes.
+@_spi(KmpHostBridge)
+public struct IOSNfcHostReply: Sendable {
+    let bytes: Data
+    let delivered: @Sendable () -> Void
+
+    /// The callback must be safe to invoke from the CardSession actor.
+    public init(_ bytes: Data, delivered: @escaping @Sendable () -> Void) {
+        self.bytes = bytes
+        self.delivered = delivered
+    }
+}
+
 /// Swift-native CardSession implementation shared by every independently linked KMP framework.
 @_spi(KmpHostBridge)
 public final class IOSNfcHostBridge: @unchecked Sendable {
@@ -118,7 +132,7 @@ public final class IOSNfcHostBridge: @unchecked Sendable {
     }
 
     public func prepare(
-        process: @escaping @Sendable (Data) async throws -> Data,
+        process: @escaping @Sendable (Data) async throws -> IOSNfcHostReply,
         deactivate: @escaping @Sendable (IOSNfcHostBridgeCloseReason) async -> Void
     ) async -> IOSNfcHostBridgePreparation {
         if case let .unavailable(reason) = await capability() {
@@ -164,7 +178,7 @@ public final class IOSNfcHostBridge: @unchecked Sendable {
 }
 
 protocol IOSNfcHostApduRouting: Sendable {
-    func process(_ command: Data) async throws -> Data
+    func process(_ command: Data) async throws -> IOSNfcHostReply
     func deactivate(reason: IOSNfcHostBridgeCloseReason) async
 }
 
@@ -193,20 +207,21 @@ private final class IOSNfcPresentmentState: @unchecked Sendable {
 }
 
 private struct ClosureNfcHostApduRouter: IOSNfcHostApduRouting, @unchecked Sendable {
-    let processClosure: @Sendable (Data) async throws -> Data
+    let processClosure: @Sendable (Data) async throws -> IOSNfcHostReply
     let deactivateClosure: @Sendable (IOSNfcHostBridgeCloseReason) async -> Void
 
     init(
-        process: @escaping @Sendable (Data) async throws -> Data,
+        process: @escaping @Sendable (Data) async throws -> IOSNfcHostReply,
         deactivate: @escaping @Sendable (IOSNfcHostBridgeCloseReason) async -> Void
     ) {
         processClosure = process
         deactivateClosure = deactivate
     }
 
-    func process(_ command: Data) async throws -> Data {
+    func process(_ command: Data) async throws -> IOSNfcHostReply {
         try await processClosure(command)
     }
+
 
     func deactivate(reason: IOSNfcHostBridgeCloseReason) async {
         await deactivateClosure(reason)

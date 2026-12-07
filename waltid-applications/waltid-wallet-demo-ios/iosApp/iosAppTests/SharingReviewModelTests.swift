@@ -463,6 +463,11 @@ final class SharingReviewModelTests: XCTestCase {
         let alternatives = SharingReviewModel(request: request,
             credentialOptions: [identity, option(queryID: "pid", credentialID: "second-copy")])
         XCTAssertTrue(alternatives.allowsCredentialSelection(identity))
+        XCTAssertTrue(alternatives.requiresQuery("pid"))
+        let optional = SharingReviewModel(request: request, credentialOptions: alternatives.credentialOptions,
+            credentialRequirements: [try .init(options: [["pid"]], required: false)])
+        XCTAssertFalse(optional.requiresQuery("pid"))
+        XCTAssertTrue(optional.initialSelection().credentials.isEmpty)
     }
 
     // MARK: - Requester identity
@@ -514,7 +519,7 @@ final class SharingReviewModelTests: XCTestCase {
     }
 
     func testAnnexCReviewIsHeadedByTheVerifiedOriginTheWalletWillBindTheResponseTo() throws {
-        let review = try annexCPreview(verifiedOrigin: "https://reader.example").sharingReview()
+        let review = annexCPreview(verifiedOrigin: "https://reader.example").sharingReview()
         let requester = try? XCTUnwrap(review.request.requester)
 
         XCTAssertEqual(requester?.fallbackName, "https://reader.example")
@@ -530,7 +535,7 @@ final class SharingReviewModelTests: XCTestCase {
     }
 
     func testTheReviewDoesNotReinterpretTheOriginTheKMPCanonicalizerReturned() throws {
-        let review = try annexCPreview(verifiedOrigin: "https://Reader.Example:443/").sharingReview()
+        let review = annexCPreview(verifiedOrigin: "https://Reader.Example:443/").sharingReview()
 
         XCTAssertEqual(
             review.request.requester?.verifiedOrigin,
@@ -540,7 +545,7 @@ final class SharingReviewModelTests: XCTestCase {
     }
 
     func testAnOriginThatHeadsTheRequesterSectionIsCaptionedAsVerifiedAndNotRepeated() throws {
-        let requester = try annexCPreview(verifiedOrigin: "https://reader.example").sharingReview().request.requester
+        let requester = annexCPreview(verifiedOrigin: "https://reader.example").sharingReview().request.requester
 
         XCTAssertEqual(requester?.identityName, "https://reader.example")
         XCTAssertEqual(
@@ -594,7 +599,7 @@ final class SharingReviewModelTests: XCTestCase {
     func testAnUnauthenticatedReaderIsReportedAsAnonymousRatherThanAsAFailure() throws {
         XCTAssertEqual(ReaderTrust.notAuthenticated.sharingReaderTrust(), .notAuthenticated)
         XCTAssertEqual(
-            try annexCPreview(readerTrust: .notAuthenticated).sharingReview().request.readerTrust,
+            annexCPreview(readerTrust: .notAuthenticated).sharingReview().request.readerTrust,
             .notAuthenticated
         )
     }
@@ -614,7 +619,7 @@ final class SharingReviewModelTests: XCTestCase {
             .untrusted(reason: "No configured trust anchor")
         )
         XCTAssertEqual(
-            try annexCPreview(readerTrust: .untrusted(reason: "No configured trust anchor"))
+            annexCPreview(readerTrust: .untrusted(reason: "No configured trust anchor"))
                 .sharingReview().request.readerTrust,
             .untrusted(reason: "No configured trust anchor")
         )
@@ -626,7 +631,7 @@ final class SharingReviewModelTests: XCTestCase {
             .trusted(readerIdentity: "CN=Reader")
         )
         XCTAssertEqual(
-            try annexCPreview(readerTrust: .trusted(certificateSubject: "CN=Reader"))
+            annexCPreview(readerTrust: .trusted(certificateSubject: "CN=Reader"))
                 .sharingReview().request.readerTrust,
             .trusted(readerIdentity: "CN=Reader")
         )
@@ -676,7 +681,7 @@ final class SharingReviewModelTests: XCTestCase {
     }
 
     func testAnnexCReportsTheHPKESuiteISO180137MandatesRatherThanAskingWhetherEncryptionWasRequested() throws {
-        let review = try annexCPreview().sharingReview()
+        let review = annexCPreview().sharingReview()
 
         XCTAssertEqual(
             review.request.responseProtection,
@@ -698,7 +703,6 @@ final class SharingReviewModelTests: XCTestCase {
                 type: "urn:test:payment",
                 displayName: "Payment authorization",
                 credentialQueryIDs: ["pid"],
-                supportedFields: ["amount"],
                 rawJSON: #"{"type":"urn:test:payment","amount":"42.00 EUR"}"#,
                 detailsJSON: #"{"amount":"42.00 EUR"}"#
             ),
@@ -724,18 +728,21 @@ final class SharingReviewModelTests: XCTestCase {
     func testPaymentDisplayUsesKnownTypesAndNeverSubstitutesForRequiredConsent() throws {
         for type in ["urn:eudi:sca:payment:1", "org.waltid.transaction-data.payment-authorization"] {
             let review = try openIDPreview(transactionData: [PresentationTransactionData(
-                type: type, displayName: "Localized profile title", credentialQueryIDs: ["pid"], supportedFields: [],
+                type: type, displayName: "Localized profile title", credentialQueryIDs: ["pid"],
                 rawJSON: #"{"amount":"42.00","currency":"EUR","payee":{"name":"Store"}}"#,
                 detailsJSON: #"{"amount":"42.00","currency":"EUR","payee":{"name":"Store"}}"#
             )]).sharingReview()
             XCTAssertTrue(review.request.hasPaymentTransaction)
             let transactions = review.request.transactionData
-            let display = try XCTUnwrap(PaymentReviewState.notRequired.displays(transactions: transactions).first)
+            let state: PaymentReviewState = type == "urn:eudi:sca:payment:1" ? .mdoc(unsigned: true) : .notRequired
+            let display = try XCTUnwrap(state.displays(transactions: transactions).first)
+            XCTAssertEqual(display.requiresUnsignedRequestWarning, state.unsigned)
             let values = display.fields.filter { $0.placement == .prominent }.map(\.item.value)
             XCTAssertEqual(values.count, 3)
             for value in ["42.00", "EUR", "Store"] { XCTAssertTrue(values.contains(.text(value))) }
             XCTAssertFalse(display.technical.contains { $0.pathComponents.dropFirst().first == "details" })
             if type == "urn:eudi:sca:payment:1" {
+                XCTAssertTrue(PaymentReviewState.notRequired.displays(transactions: transactions).isEmpty)
                 for state: PaymentReviewState in [.loading, .blocked("Missing issuer instructions")] {
                     XCTAssertTrue(state.displays(transactions: transactions).isEmpty)
                     XCTAssertFalse(state.canConfirm)
@@ -745,6 +752,25 @@ final class SharingReviewModelTests: XCTestCase {
                 XCTAssertEqual(PaymentReviewState.ready(consent).displays(transactions: transactions).map(\.id), ["validated"])
             }
         }
+    }
+
+    func testReviewedTransactionsKeepTheirSelectedCardsAndUseOnlyAuthenticatedPaymentInstructions() throws {
+        let card = PresentationCredentialSelection(queryID: "pay", credentialID: "card")
+        let address = PresentationCredentialSelection(queryID: "delivery", credentialID: "home")
+        let consent = PaymentConsent(revision: "approved", locale: "en", title: "Review payment", securityHint: nil,
+            affirmativeAction: "Pay", denialAction: nil, requiresUnsignedRequestWarning: true, fields: [])
+        let groups = CredentialDisplayNormalizer.reviewedTransactions([
+            .init(type: "urn:example:delivery", displayName: "Delivery", authorizer: address,
+                  detailsJSON: #"{"service":"post"}"#, payment: nil, isMdocPayment: false, requiresUnsignedRequestWarning: false),
+            .init(type: "urn:eudi:sca:payment:1", displayName: "Payment", authorizer: card,
+                  detailsJSON: #"{"payload":{"transaction_id":"omitted"}}"#, payment: consent,
+                  isMdocPayment: false, requiresUnsignedRequestWarning: true),
+        ])
+        XCTAssertEqual(groups.compactMap(\.authorizer), [address, card])
+        XCTAssertTrue(groups[0].items.contains { $0.value == .text("post") })
+        XCTAssertFalse(groups[1].items.contains { $0.value == .text("omitted") })
+        let advertised = try demoTransactionProfiles(advertised: ["urn:eudi:sca:payment:1", "urn:unknown"])
+        XCTAssertEqual(advertised, [.payment(allowMdoc: true)])
     }
 
     func testPaymentTimestampPathsPreserveTypedInstantsAndOriginalStrings() throws {
@@ -785,7 +811,7 @@ final class SharingReviewModelTests: XCTestCase {
     }
 
     func testAnnexCHasNoTransactionDataAndNoOpenIDRequestParametersToShow() throws {
-        let review = try annexCPreview().sharingReview()
+        let review = annexCPreview().sharingReview()
 
         XCTAssertNil(review.request.responseDestination)
         XCTAssertTrue(review.request.transactionData.isEmpty)
@@ -836,8 +862,8 @@ final class SharingReviewModelTests: XCTestCase {
 
     // MARK: - Credential requirements and disclosures
 
-    func testAnnexCRequestsEveryListedDocumentSoEachOneIsItsOwnRequirement() throws {
-        let review = try annexCPreview(
+    func testAnnexCRequiresOneChoiceForEachMandatoryDocument() throws {
+        let review = annexCPreview(
             documentTypes: ["org.iso.18013.5.1.mDL", "eu.europa.ec.eudi.pid.1"],
             credentialOptions: [
                 option(queryID: "annexC.0", credentialID: "cred-mdl"),
@@ -849,7 +875,7 @@ final class SharingReviewModelTests: XCTestCase {
         XCTAssertEqual(
             review.credentialRequirements.map(\.options),
             [[["annexC.0"]], [["annexC.1"]]],
-            "Annex C offers no alternative request sets, so both documents must be satisfied rather than either"
+            "Both mandatory documents need a choice"
         )
 
         let opening = review.defaultCredentialSelection()
@@ -861,18 +887,46 @@ final class SharingReviewModelTests: XCTestCase {
         )
     }
 
+    func testAnnexCOptionalDocumentCanBeAddedAndRemovedWithoutLosingTheRequiredChoice() {
+        let review = annexCPreview(
+            documentTypes: ["first", "second"],
+            optional: [1],
+            credentialOptions: [
+                option(queryID: "annexC.0", credentialID: "required"),
+                option(queryID: "annexC.1", credentialID: "optional"),
+                option(queryID: "annexC.1", credentialID: "another"),
+            ]
+        ).sharingReview()
+        let required = review.credentialOptions[0].selection
+        let optional = review.credentialOptions[1].selection
+        let opening = SharingSelection(credentials: review.defaultCredentialSelection())
+        XCTAssertEqual(opening.credentials, [required])
+        XCTAssertFalse(review.hasCompleteCredentialSelection([optional]))
+        let both = review.toggling(credential: optional, in: opening)
+        XCTAssertTrue(review.hasCompleteCredentialSelection(both.credentials))
+        XCTAssertEqual(review.toggling(credential: optional, in: both).credentials, [required])
+
+        let onlyOptional = annexCPreview(optional: [0]).sharingReview()
+        let card = onlyOptional.credentialOptions[0]
+        XCTAssertTrue(onlyOptional.defaultCredentialSelection().isEmpty)
+        XCTAssertTrue(onlyOptional.allowsCredentialSelection(card))
+        XCTAssertFalse(onlyOptional.hasCompleteCredentialSelection([]))
+        XCTAssertTrue(onlyOptional.hasCompleteCredentialSelection([card.selection]))
+    }
+
     func testAnnexCDisclosuresAreReviewedThroughTheNormalRequestedDisclosureVocabulary() throws {
-        let review = try annexCPreview(credentialOptions: [
+        let review = annexCPreview(credentialOptions: [
             option(
                 queryID: "annexC.0",
                 credentialID: "cred-mdl",
                 disclosures: [
                     PresentationDisclosure(
-                        path: "org.iso.18013.5.1.family_name",
+                        path: #"["org.iso.18013.5.1","family_name"]"#,
                         valueJSON: "\"Doe\"",
                         disposition: .requiredSelective,
                         name: "family_name",
-                        displayValue: "Doe"
+                        displayValue: "Doe",
+                        intentToRetain: false
                     ),
                 ]
             ),
@@ -892,6 +946,20 @@ final class SharingReviewModelTests: XCTestCase {
         )
     }
 
+    func testAlternativeSelectionStartsWithFirstChoiceAndChangesAsAUnit() throws {
+        let source = option(queryID: "id", credentialID: "one")
+        let city = PresentationDisclosure(path: "city", valueJSON: #""Vienna""#, disposition: .selectable, name: "City")
+        let card = try PresentationCredentialOption(queryID: source.queryID, credential: source.credential,
+            disclosures: source.disclosures + [city], disclosureChoices: [["$.given_name"], ["city"]])
+        let review = SharingReviewModel(request: .init(requester: nil), credentialOptions: [card])
+        let name = PresentationDisclosureSelection(queryID: "id", credentialID: "one", path: "$.given_name")
+        let place = PresentationDisclosureSelection(queryID: "id", credentialID: "one", path: "city")
+        let opening = review.initialSelection()
+        XCTAssertEqual(opening.disclosures, [name])
+        let changed = review.toggling(disclosures: [name, place], in: opening)
+        XCTAssertEqual(changed.disclosures, [place])
+    }
+
     func testDeselectingACredentialDropsTheDisclosuresApprovedForIt() throws {
         let review = try openIDPreview().sharingReview()
         let credential = review.credentialOptions[0].selection
@@ -902,7 +970,7 @@ final class SharingReviewModelTests: XCTestCase {
         )
 
         let withDisclosure = review.toggling(
-            disclosure: disclosure,
+            disclosures: [disclosure],
             in: SharingSelection(credentials: [credential])
         )
         XCTAssertEqual(withDisclosure.disclosures, [disclosure])
@@ -939,6 +1007,22 @@ final class SharingReviewModelTests: XCTestCase {
         XCTAssertEqual(review.informationToShare(selection: .init(credentials: [second.selection]), details: details)
             .first?.fields.first?.item.rawValue, #""Grace""#)
         XCTAssertTrue(review.informationToShare(selection: .init(credentials: []), details: details).isEmpty)
+    }
+
+    func testAnnexCShowsBothValuesAcrossDottedNamespaceAndElementNames() throws {
+        let card = option(queryID: "mdl", credentialID: "one", disclosures: [
+            .init(path: #"["org.example","person.name"]"#, valueJSON: #""Ada""#, disposition: .requiredSelective,
+                  name: "person.name", displayValue: "Ada", intentToRetain: true),
+            .init(path: #"["org.example.person","name"]"#, valueJSON: #""Grace""#, disposition: .requiredSelective,
+                  name: "name", displayValue: "Grace", intentToRetain: false),
+        ])
+        let review = annexCPreview(credentialOptions: [card]).sharingReview()
+        let details = CredentialDisplayNormalizer.sharingDetails(for: card, includeDisclosures: true)
+        let groups = review.informationToShare(selection: .init(credentials: [card.selection]), details: [details])
+        let fields = try XCTUnwrap(groups.first).fields
+        XCTAssertEqual(fields.count, 2)
+        XCTAssertEqual(fields.first { $0.annexCElement == "org.example / person.name" }?.item.rawValue, #""Ada""#)
+        XCTAssertEqual(fields.first { $0.annexCElement == "org.example.person / name" }?.item.rawValue, #""Grace""#)
     }
 
     func testRepeatedCredentialCombinesQueriesAndRequiredFieldsStayFixed() {
@@ -1090,20 +1174,25 @@ final class SharingReviewModelTests: XCTestCase {
         verifiedOrigin: String = "https://reader.example",
         readerTrust: ReaderTrust = .pendingRawRequest,
         documentTypes: [String] = ["org.iso.18013.5.1.mDL"],
+        optional: Set<Int> = [],
         credentialOptions: [PresentationCredentialOption]? = nil
     ) -> AnnexCPresentationPreview {
         AnnexCPresentationPreview(
             requestID: "request-1",
             verifiedOrigin: verifiedOrigin,
             parsedRequest: AnnexCParsedRequest(
-                documents: documentTypes.map { documentType in
+                documents: documentTypes.enumerated().map { index, documentType in
                     AnnexCDocumentRequest(
                         documentType: documentType,
-                        namespaces: ["org.iso.18013.5.1": ["family_name"]]
+                        intentToRetain: ["org.iso.18013.5.1": ["family_name": false]], mandatory: !optional.contains(index)
                     )
-                }
+                },
+                readerCertificateChains: []
             ),
             credentialOptions: credentialOptions ?? [option(queryID: "annexC.0", credentialID: "cred-mdl")],
+            credentialRequirements: documentTypes.indices.filter { !optional.contains($0) }.map { index in
+                try! PresentationCredentialRequirement(options: [["annexC.\(index)"]])
+            },
             readerTrust: readerTrust
         )
     }

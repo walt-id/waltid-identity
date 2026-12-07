@@ -22,6 +22,7 @@ internal fun ProximityReview.snapshot(): ProximityReview = copy(
     readerAuthentication = readerAuthentication.toList(),
     useCases = useCases.map { it.copy(documentRequestIndices = it.documentRequestIndices.toList(), purposeHints = it.purposeHints.toList()) },
     applicationAuthorizations = applicationAuthorizations.map { it.snapshot() },
+    issuerClaimsJson = issuerClaimsJson.toMap(),
 )
 
 internal fun ProximityApplicationProfileInput.snapshot(): ProximityApplicationProfileInput = copy(

@@ -4,12 +4,17 @@ import WalletSDK
 /// Presentation state for instructions validated and localized by the shared wallet core.
 public enum PaymentReviewState: Equatable {
     case notRequired
+    case mdoc(unsigned: Bool)
     case loading
     case ready(PaymentConsent)
     case blocked(String)
 
     public var canConfirm: Bool {
-        switch self { case .notRequired, .ready: true; case .loading, .blocked: false }
+        switch self { case .notRequired, .mdoc, .ready: true; case .loading, .blocked: false }
+    }
+    var unsigned: Bool {
+        if case .mdoc(let unsigned) = self { return unsigned }
+        return consent?.requiresUnsignedRequestWarning == true
     }
     public var consent: PaymentConsent? { if case .ready(let consent) = self { consent } else { nil } }
 }
@@ -32,6 +37,9 @@ struct PaymentConsentView: View {
 
     var body: some View {
         switch state {
+        case .mdoc:
+            Text("The wallet labels these terms. Approve with biometrics to sign with this credential. The recipient can verify the device signature and the payment details it covers. The proof does not report the biometric check.", bundle: .module)
+                .fixedSize(horizontal: false, vertical: true)
         case .loading: WalletProgressRow(String(localized: "Loading payment instructions…", bundle: .module))
             .accessibilityIdentifier("payment-consent-loading")
         case .blocked(let message): Text(message).foregroundStyle(.red).accessibilityIdentifier("payment-consent-blocked")

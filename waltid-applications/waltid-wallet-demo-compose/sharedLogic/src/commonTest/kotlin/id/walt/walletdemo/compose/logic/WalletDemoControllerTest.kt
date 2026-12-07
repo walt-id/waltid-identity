@@ -555,7 +555,7 @@ class WalletDemoControllerTest {
         val controller = unlockedControllerWith(wallet, this)
         controller.updatePresentationRequestUrl("openid4vp://example"); controller.previewPresentation(); runCurrent()
         val rendered = assertNotNull(controller.state.value.presentationSubmission(mapOf("cred-1" to "no-reference")))
-        controller.togglePresentationDisclosure(WalletDemoPresentationDisclosureSelection("pid", "cred-1", "given_name"))
+        controller.togglePresentationDisclosures(setOf(WalletDemoPresentationDisclosureSelection("pid", "cred-1", "given_name")))
         controller.submitPresentation(rendered); runCurrent()
         assertEquals(0, wallet.submitPresentationCalls)
         val current = assertNotNull(controller.state.value.presentationSubmission(mapOf("cred-1" to "no-reference")))
@@ -3395,7 +3395,7 @@ class WalletDemoControllerTest {
 
         val reviewedState = controller.state.value
         controller.togglePresentationCredential(WalletDemoPresentationCredentialSelection("pid", "unknown"))
-        controller.togglePresentationDisclosure(WalletDemoPresentationDisclosureSelection("pid", "cred-1", "unknown"))
+        controller.togglePresentationDisclosures(setOf(WalletDemoPresentationDisclosureSelection("pid", "cred-1", "unknown")))
         assertEquals(reviewedState, controller.state.value)
         assertEquals(preview, controller.state.value.presentationPreview)
         assertEquals(WalletOperationState.Idle, controller.state.value.operation)
@@ -3540,7 +3540,7 @@ class WalletDemoControllerTest {
             ): WalletDemoPreparedClaimReview {
                 gate.await()
                 val revision = ++preparations
-                val retained = WalletDemoRetainedPresentation(WalletDemoCredentialStatuses(), null) {
+                val retained = WalletDemoRetainedPresentation(WalletDemoCredentialStatuses()) {
                     submittedReviews += revision
                     if (revision == 1) throw WalletDemoStatusReviewChanged()
                     submittedSelection = selectedCredentialOptions
@@ -3734,7 +3734,7 @@ class WalletDemoControllerTest {
         controller.previewPresentation()
         runCurrent()
 
-        controller.togglePresentationDisclosure(familyName)
+        controller.togglePresentationDisclosures(setOf(familyName))
         controller.submitReviewedPresentation()
         runCurrent()
 
@@ -3897,7 +3897,7 @@ class WalletDemoControllerTest {
         assertEquals(setOf(first.selection), controller.state.value.selectedPresentationCredentialOptions)
         assertEquals(emptySet(), controller.state.value.selectedPresentationDisclosureOptions)
 
-        controller.togglePresentationDisclosure(firstDisclosure)
+        controller.togglePresentationDisclosures(setOf(firstDisclosure))
 
         assertEquals(setOf(firstDisclosure), controller.state.value.selectedPresentationDisclosureOptions)
 
@@ -3911,7 +3911,7 @@ class WalletDemoControllerTest {
         assertFalse(secondDisclosure in controller.state.value.selectedPresentationDisclosureOptions)
         assertTrue(controller.state.value.presentationCredentialSelectionComplete())
 
-        controller.togglePresentationDisclosure(secondDisclosure)
+        controller.togglePresentationDisclosures(setOf(secondDisclosure))
         controller.submitReviewedPresentation()
         runCurrent()
 

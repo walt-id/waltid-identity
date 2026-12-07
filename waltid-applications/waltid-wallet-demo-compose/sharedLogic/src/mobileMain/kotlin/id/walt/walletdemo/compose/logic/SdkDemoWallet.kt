@@ -3,7 +3,6 @@ package id.walt.walletdemo.compose.logic
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceEnrollment
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
 import id.walt.wallet2.mobile.issuance.DeferredIssuanceId
-import id.walt.wallet2.handlers.IssuanceClientIdentification
 import id.walt.wallet2.handlers.PresentationReviewChangedException
 import id.walt.wallet2.mobile.issuance.IssuanceSession
 import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
@@ -78,27 +77,22 @@ internal class SdkDemoWallet(
         for (option in wallet.signingIdentity.backupOptions(identity.id)) {
             val id = Uuid.random().toString()
             identityChoices[id] = IdentityAction.Backup(option)
-            val recovery = recoveryChoice(option.providerName, option.recoveryAvailability.scope)
+            val recovery = recoveryChoice(option.providerName, option.providerId, option.recoveryAvailability.scope)
             choices += WalletDemoIdentityChoice(id, if (option.recoveryAvailability.scope == RecoveryScope.DeviceTransfer) "Save key for device transfer" else recovery.title, recovery.detail, true)
         }
         val discovery = wallet.signingIdentity.discoverRecovery()
         for (candidate in discovery.candidates.filter { it.reference.recordId == identity.id }) {
             val id = Uuid.random().toString()
             identityChoices[id] = IdentityAction.Delete(candidate)
-            choices += WalletDemoIdentityChoice(id, "Delete key backup", candidate.providerName, true, destructive = true)
+            choices += WalletDemoIdentityChoice(id, "Delete key backup", "${candidate.providerName} (${candidate.reference.providerId})", true, destructive = true)
         }
         return WalletDemoIdentityDetails(storageChoice(identity.storage, false).title, when (identity.keyFacts.origin) {
                 KeyOrigin.GENERATED -> "Generated on this device"
                 KeyOrigin.IMPORTED -> "Imported"
                 KeyOrigin.UNKNOWN -> "Unknown"
             },
-            identity.authorization.identityDescription(isIos), when (val recovery = identity.recovery) {
-                SigningIdentityRecoveryState.Disabled -> "No key backup submitted."
-                is SigningIdentityRecoveryState.Submitted -> if (recovery.receipt == RecoveryReceipt.AcceptedLocally)
-                    "Saved on this device. Delivery to another device is not confirmed." else "Backup confirmed by the provider."
-                is SigningIdentityRecoveryState.Recovered -> "The original signing key was restored in this wallet."
-                is SigningIdentityRecoveryState.RemovalRequested -> "Backup deletion requested. Keys already restored on other devices are not deleted."
-            }, choices, protection = when (identity.keyFacts.securityLevel) {
+            identity.authorization.identityDescription(isIos),
+            (listOf(identity.recovery.description()) + identity.earlierRecovery.map { "Earlier: ${it.description()}" }).joinToString("\n"), choices, protection = when (identity.keyFacts.securityLevel) {
                 KeySecurityLevel.SOFTWARE -> "Software"
                 KeySecurityLevel.TRUSTED_ENVIRONMENT -> "Trusted execution environment (TEE)"
                 KeySecurityLevel.STRONGBOX -> "StrongBox"
@@ -111,7 +105,14 @@ internal class SdkDemoWallet(
         val setupActions = mutableMapOf<String, IdentityAction>()
         val state = wallet.signingIdentity.state()
         if (state is SigningIdentityState.Active) return null
-        if (state is SigningIdentityState.Pending) return WalletDemoIdentitySetup.Pending(state.identityId, state.reason.explanation(), state.reason.canRetry)
+        if (state is SigningIdentityState.Pending) return when (val action = state.action) {
+            SigningIdentityPendingAction.CleanUp -> WalletDemoIdentitySetup.Pending(state.identityId,
+                "Cancel interrupted setup to remove provisional local keys and return to the previous state.", false)
+            is SigningIdentityPendingAction.RetryBackup -> WalletDemoIdentitySetup.Pending(state.identityId,
+                listOfNotNull(action.reason?.explanation(),
+                    "A copy may already exist at ${action.reference.providerId} (record ${action.reference.recordId}). Retry can send the secret again. Cancelling leaves that copy there.").joinToString("\n"),
+                action.reason?.canRetry != false)
+        }
         val choices = mutableListOf<WalletDemoKeySetupOption>()
         val unavailableReasons = mutableListOf<String>()
         if (state == SigningIdentityState.Absent) {
@@ -119,7 +120,7 @@ internal class SdkDemoWallet(
                 val options = when (val result = wallet.signingIdentity.creationOptions(intent)) {
                     is SigningIdentityCreationOptions.Available -> result
                     is SigningIdentityCreationOptions.Unavailable -> {
-                        unavailableReasons += result.reasons
+                        unavailableReasons += result.reasons.map { it.explanation() }
                         continue
                     }
                 }
@@ -127,7 +128,7 @@ internal class SdkDemoWallet(
                     val id = Uuid.random().toString()
                     setupActions[id] = IdentityAction.Create(option)
                     val recovery = option.recoveryProviderName?.let { provider ->
-                        recoveryChoice(provider, option.recoveryAvailability?.scope)
+                        recoveryChoice(provider, requireNotNull(option.providerId), option.recoveryAvailability?.scope)
                     } ?: WalletDemoKeyChoice("new", "Without a backup",
                         "No recovery backup is created. If the key is lost, credentials using it may need to be issued again.")
                     choices += WalletDemoKeySetupOption(id, recovery,
@@ -140,6 +141,10 @@ internal class SdkDemoWallet(
         for (candidate in discovery.candidates) {
             val options = try { wallet.signingIdentity.restorationOptions(candidate) }
             catch (cause: CancellationException) { throw cause }
+            catch (cause: SigningIdentityException) {
+                recoveryUnavailableReasons += "${candidate.reference.providerId}: ${cause.reason.explanation()}"
+                continue
+            }
             catch (cause: Exception) {
                 recoveryUnavailableReasons += "${providerTitle(candidate.providerName)}: Could not read this key backup. Try again."
                 continue
@@ -149,7 +154,7 @@ internal class SdkDemoWallet(
                 setupActions[id] = IdentityAction.Restore(option)
                 choices += WalletDemoKeySetupOption(id,
                     WalletDemoKeyChoice("restore:${candidate.reference}", "Restore from ${providerTitle(candidate.providerName)}",
-                        "Restore the original signing key. Credentials are not included.\nKey ${CryptographyProvider.Default.get(SHA256).hasher().hash(option.did.encodeToByteArray()).toHexString().take(12)}", identifier = option.did),
+                        "Restore the original signing key from ${candidate.reference.providerId}. Credentials are not included.\nKey ${CryptographyProvider.Default.get(SHA256).hasher().hash(option.did.encodeToByteArray()).toHexString().take(12)}", identifier = option.did),
                     storageChoice(option.storage, true), option.authorization.approvalChoice(isIos), restoring = true)
             }
         }
@@ -164,11 +169,11 @@ internal class SdkDemoWallet(
             existingKeyUnavailable = state is SigningIdentityState.Unavailable)
     }
 
-    private fun recoveryChoice(provider: String, scope: RecoveryScope?): WalletDemoKeyChoice =
-        if (scope == RecoveryScope.DeviceTransfer) WalletDemoKeyChoice("backup:$provider", "Transfer during Android phone setup",
-            "Recover your signing key when copying apps and data to another Android phone. Requires this phone and a supported Android transfer flow. No cloud backup; credentials are not included.")
-        else WalletDemoKeyChoice("backup:$provider", "Back up with ${providerTitle(provider)}",
-            "Save a backup of your signing key. Credentials are not included. Saving on this device does not confirm cloud delivery.")
+    private fun recoveryChoice(provider: String, providerId: String, scope: RecoveryScope?): WalletDemoKeyChoice =
+        if (scope == RecoveryScope.DeviceTransfer) WalletDemoKeyChoice("backup:$providerId", "Transfer during Android phone setup",
+            "Send a signing key copy to $providerId. Recover it when copying apps and data to another Android phone. Requires this phone and a supported Android transfer flow. No cloud backup; credentials are not included.")
+        else WalletDemoKeyChoice("backup:$providerId", "Back up with ${providerTitle(provider)}",
+            "Send a signing key copy to $providerId. Credentials are not included. Saving on this device does not confirm cloud delivery.")
 
     private fun storageChoice(storage: SigningIdentityKeyStorage, recoverable: Boolean): WalletDemoKeyChoice = when (storage) {
         SigningIdentityKeyStorage.HardwareBacked -> WalletDemoKeyChoice(storage.name,
@@ -187,14 +192,18 @@ internal class SdkDemoWallet(
     override suspend fun chooseIdentity(choiceId: String) {
         val result = when (val action = identityChoices.remove(choiceId) ?: error("Refresh identity choices before trying again")) {
             is IdentityAction.Backup -> wallet.signingIdentity.backup(action.option)
-            is IdentityAction.Delete -> { wallet.signingIdentity.deleteRecovery(action.candidate); return }
+            is IdentityAction.Delete -> {
+                try { wallet.signingIdentity.deleteRecovery(action.candidate) }
+                catch (cause: SigningIdentityException) { throw WalletDemoKeyOperationException(cause.reason.explanation()) }
+                return
+            }
             is IdentityAction.Create -> wallet.signingIdentity.create(action.option)
             is IdentityAction.Restore -> wallet.signingIdentity.restore(action.option)
         }
         checkIdentityResult(result)
     }
 
-    override suspend fun cancelIdentity(identityId: String) = wallet.signingIdentity.cancelPending(identityId)
+    override suspend fun cancelIdentity(identityId: String) { wallet.signingIdentity.cancelPending(identityId) }
     override suspend fun resumeSigningIdentity(identityId: String) { checkIdentityResult(wallet.signingIdentity.resumePending(identityId)) }
 
     private fun checkIdentityResult(result: SigningIdentityOperationResult) {
@@ -310,8 +319,8 @@ internal class SdkDemoWallet(
     ): WalletDemoIssuanceOutcome =
         (requireNotNull(wallet.resumeIssuance(IssuanceSessionId(sessionId))) as IssuanceSession.PreAuthorized)
             .let { offer ->
-                offer.accept(transactionCode, credentials.toIssuanceSelections(),
-                    clientId = "eudiw-abca".takeIf { offer.clientIdentification == IssuanceClientIdentification.CLIENT_ID_REQUIRED })
+                val selected = credentials.toIssuanceSelections()
+                offer.accept(transactionCode, selected, clientId = "eudiw-abca".takeIf { offer.requiresClientId(selected) })
             }.toDemoIssuanceOutcome()
 
     override suspend fun completeAuthorization(
@@ -365,7 +374,7 @@ internal class SdkDemoWallet(
             did,
         )
         val statuses = review.statuses.toDemoStatuses()
-        return review.claims.toDemoClaimReview().copy(retained = WalletDemoRetainedPresentation(statuses, review.payment?.toDemoPaymentConsent()) {
+        return review.claims.toDemoClaimReview(review.transactions).copy(retained = WalletDemoRetainedPresentation(statuses) {
             try {
                 wallet.submitPresentation(review).toDemoOperationResult(WalletDisplayText.PresentationSent,
                     WalletDisplayText.PresentationFinishedWithoutVerifierConfirmation)
@@ -438,22 +447,27 @@ private fun PresentationResult.toDemoOperationResult(
     failureMessage: String,
 ): WalletDemoOperationResult =
     when (this) {
-        is PresentationResult.Prepared.OpenUrl -> WalletDemoOperationResult.Success(
+        is PresentationResult.OpenUrl -> WalletDemoOperationResult.Success(
             successMessage,
-            WalletDemoPresentationContinuation.Url(url),
+            WalletDemoPresentationContinuation.Url(url, deliverBefore),
         )
 
-        is PresentationResult.Prepared.SubmitForm -> WalletDemoOperationResult.Success(
+        is PresentationResult.SubmitForm -> WalletDemoOperationResult.Success(
             successMessage,
-            WalletDemoPresentationContinuation.FormPostHtml(html),
+            WalletDemoPresentationContinuation.FormPostHtml(html, deliverBefore),
         )
 
-        is PresentationResult.Transmitted.Succeeded -> WalletDemoOperationResult.Success(
-            successMessage,
-            redirectUrl?.let(WalletDemoPresentationContinuation::Url),
-        )
+        is PresentationResult.Acknowledged -> {
+            val redirect = redirectUrl
+            if (redirect != null && !redirect.startsWith("https://", ignoreCase = true)) {
+                WalletDemoOperationResult.Failure("Response delivered. This app cannot open the verifier continuation.")
+            } else {
+                WalletDemoOperationResult.Success(successMessage, redirect?.let { WalletDemoPresentationContinuation.Url(it) })
+            }
+        }
 
-        is PresentationResult.Transmitted.Failed -> WalletDemoOperationResult.Failure(failureMessage)
+        is PresentationResult.HttpError -> WalletDemoOperationResult.Failure("$failureMessage (HTTP $statusCode). Check with the verifier before trying again.")
+        is PresentationResult.Unconfirmed -> WalletDemoOperationResult.Failure("$failureMessage. Check with the verifier before trying again.")
     }
 
 internal fun DemoWalletConfig.toWalletProviderConfig(): id.walt.wallet2.mobile.issuance.WalletProviderConfig? =
@@ -484,43 +498,8 @@ private fun PresentationPreview.toDemoPreview(): WalletDemoPresentationPreview =
         nonce = request.nonce,
         responseEncryption = request.responseEncryption.toDemoResponseEncryption(),
         transactionData = request.transactionData.toDemoTransactionDataGroups(),
-        credentialOptions = credentialOptions.map { option ->
-            WalletDemoPresentationCredentialOption(
-                queryId = option.queryId,
-                credentialId = option.credential.id,
-                multiple = option.multiple,
-                label = resolveCardTitle(
-                    format = option.credential.format,
-                    credentialDataJson = option.credential.typeMetadataJson,
-                    displayName = presentationDisplayName(
-                        format = option.credential.format,
-                        metadataJson = option.credential.metadataJson,
-                        storedLabel = option.credential.label,
-                    ),
-                    fallback = option.credential.format,
-                ),
-                issuer = option.credential.issuer,
-                subject = option.credential.subject,
-                format = option.credential.format,
-                credentialDataJson = option.credential.typeMetadataJson,
-                metadataJson = option.credential.metadataJson,
-                disclosures = option.disclosures.map { disclosure ->
-                    WalletDemoPresentationDisclosure(
-                        label = CredentialDisplayVocabulary.disclosureLabel(disclosure.name, disclosure.path),
-                        path = disclosure.path,
-                        valueJson = disclosure.valueJson,
-                        displayValue = disclosure.displayValue,
-                        selectivelyDisclosable = disclosure.selectivelyDisclosable,
-                        required = disclosure.required,
-                        selectable = disclosure.selectable,
-                        requested = disclosure.requested,
-                    )
-                },
-            )
-        },
-        credentialRequirements = credentialRequirements.map { requirement ->
-            WalletDemoPresentationCredentialRequirement(options = requirement.options)
-        },
+        credentialOptions = credentialOptions.map { it.toDemoCredentialOption() },
+        credentialRequirements = credentialRequirements.map { it.toDemoCredentialRequirement() },
     )
 
 internal fun List<PresentationTransactionData>.toDemoTransactionDataGroups(): List<ClaimGroup> =
@@ -530,8 +509,6 @@ internal fun List<PresentationTransactionData>.toDemoTransactionDataGroups(): Li
                 type = item.type,
                 displayName = item.displayName,
                 credentialQueryIds = item.credentialQueryIds,
-                supportedFields = item.supportedFields,
-                rawJson = item.rawJson,
                 detailsJson = item.detailsJson,
             )
         }
@@ -590,6 +567,19 @@ private fun durationSeconds(seconds: Int): String = if (seconds == 1) "1 second"
 
 private fun approvalReuse(seconds: Int): String = if (seconds == 0) "Approval is required for each use." else "The system may reuse that approval for ${durationSeconds(seconds)}."
 
+private fun SigningIdentityRecoveryState.description(): String = when (this) {
+    SigningIdentityRecoveryState.Disabled -> "No key backup recorded here."
+    is SigningIdentityRecoveryState.SubmissionUncertain ->
+        "A copy may have reached ${reference.providerId}. Check before retrying."
+    is SigningIdentityRecoveryState.Submitted -> if (receipt == RecoveryReceipt.AcceptedLocally)
+        "${reference.providerId} accepted a local copy. Delivery to another device is unconfirmed."
+    else "${reference.providerId} confirmed a backup."
+    is SigningIdentityRecoveryState.Recovered -> "Restored the original signing key from ${reference.providerId}."
+    is SigningIdentityRecoveryState.RemovalRequested -> if (receipt == null)
+        "Deletion at ${reference.providerId} is uncertain. Check the provider."
+    else "Requested deletion at ${reference.providerId}. Other devices may still hold copies."
+}
+
 private fun providerTitle(name: String): String = if (name == "iCloud Keychain recovery") "iCloud Keychain" else name
 
 internal val SigningIdentityFailure.canRetry: Boolean
@@ -601,6 +591,10 @@ internal fun SigningIdentityFailure.explanation(): String = when (this) {
     SigningIdentityFailure.UnsupportedPolicy -> "This device cannot use the selected protection. Choose another supported option."
     SigningIdentityFailure.StaleOption -> "The available options have changed. Check the options again before continuing."
     SigningIdentityFailure.KeyUnavailable -> "The signing key is unavailable."
+    SigningIdentityFailure.RecoveryRecordMissing -> "This backup is no longer available. Check the account and refresh."
+    SigningIdentityFailure.BiometricUnavailable -> "Check biometric availability on this device."
+    SigningIdentityFailure.BiometricNotEnrolled -> "Enroll a biometric before selecting this option."
+    SigningIdentityFailure.DeviceCredentialNotSet -> "Set a device screen lock before selecting this option."
     SigningIdentityFailure.InvalidRecoveryRecord -> "This backup could not be validated. Choose another backup; no replacement key was created."
     SigningIdentityFailure.AuthorizationNotCompleted -> "Signing approval was not completed. Try again and approve the system prompt."
     SigningIdentityFailure.NativeOperationFailed -> "The device could not complete the key operation. Try again; protection has not been reduced."
@@ -612,14 +606,27 @@ internal fun SigningIdentityFailure.explanation(): String = when (this) {
     SigningIdentityFailure.ProviderConfirmationPending -> "The backup provider has not confirmed the backup yet. Check again later to continue setup with the same key."
 }
 
-fun id.walt.wallet2.mobile.presentation.ReviewedPresentationClaims.toDemoClaimReview() =
+fun id.walt.wallet2.mobile.presentation.ReviewedPresentationClaims.toDemoClaimReview(
+    transactions: List<id.walt.wallet2.mobile.presentation.ReviewedTransaction>,
+) =
     WalletDemoPreparedClaimReview(credentials.map { contribution ->
         WalletDemoCredentialClaims(contribution.queryId, contribution.credentialId, contribution.format,
             contribution.claimsJson, contribution.wholeCredential, contribution.locations.map { location ->
                 WalletDemoClaimLocation(location.sourcePathJson, location.receivedPathJson,
                     location.sharedBy, location.alwaysCarried, location.isBinary, location.intentToRetain)
             })
-    }, signInIdentity = when (val identity = idTokenSubject) {
+    }, transactions = CredentialDisplayNormalizer.transactionDataGroups(transactions.map { item ->
+        WalletDemoTransactionDataItem(
+            type = item.type,
+            displayName = item.displayName,
+            credentialQueryIds = emptyList(),
+            detailsJson = if (item.payment == null) item.detailsJson else "{}",
+            authorizer = WalletDemoPresentationCredentialSelection(item.authorizer.queryId, item.authorizer.credentialId),
+        )
+    }), payment = transactions.singleOrNull { it.isMdocPayment || it.payment != null }?.let { item ->
+        item.payment?.let { WalletDemoPaymentReview.Ready(it.toDemoPaymentConsent()) }
+            ?: WalletDemoPaymentReview.Mdoc(item.requiresUnsignedRequestWarning)
+    } ?: WalletDemoPaymentReview.NotRequired, signInIdentity = when (val identity = idTokenSubject) {
         is SelfIssuedIdTokenSubject.Did -> WalletDemoSignInIdentity.Did(identity.subject, identity.keyId)
         is SelfIssuedIdTokenSubject.JwkThumbprint -> WalletDemoSignInIdentity.JwkThumbprint(identity.subject, identity.publicKeyJwk)
         null -> null

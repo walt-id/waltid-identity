@@ -17,6 +17,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.logging.Logging
+import io.ktor.client.plugins.pluginOrNull
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
@@ -32,8 +34,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 
 class WalletIssuanceHandlerPreviewTest {
+
+    @Test
+    fun defaultIssuanceTransportKeepsHttpLoggingOff() {
+        newIssuanceFetcher().use { fetcher ->
+            assertNull(fetcher.httpClient.pluginOrNull(Logging), "Even header logging exposes the credential offer URL")
+        }
+    }
 
     @Test
     fun credentialCountCallbackRunsBeforeBatchPersistence() = runTest {

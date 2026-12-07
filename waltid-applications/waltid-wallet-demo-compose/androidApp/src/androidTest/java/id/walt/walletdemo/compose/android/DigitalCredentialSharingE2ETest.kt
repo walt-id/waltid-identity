@@ -23,18 +23,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import id.walt.cose.coseCompliantCbor
-import id.walt.cose.toCoseKey
 import id.walt.crypto.utils.BASE64_BYTES_TYPE
-import id.walt.crypto2.CryptoRuntime
-import id.walt.crypto2.keys.EcCurve
-import id.walt.crypto2.keys.Key
-import id.walt.crypto2.keys.KeyId
-import id.walt.crypto2.keys.KeySpec
-import id.walt.crypto2.keys.KeyUsage
-import id.walt.crypto2.keys.toPublicJwk
-import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
-import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
-import id.walt.iso18013.annexc.AnnexCRequest
 import id.walt.iso18013.annexc.AnnexCRequestBuilder
 import id.walt.iso18013.annexc.AnnexCResponseVerifier
 import id.walt.mdoc.objects.deviceretrieval.DeviceResponse
@@ -342,7 +331,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
             // the issuer-scoped URL ending in the configuration id.
             candidateText = scenario.credentialConfigurationId,
             beforeShare = { device ->
-                listOf("Review payment", "42.00", "EUR", "ACME Corp").forEach { expected ->
+                listOf("Authorizing credential", "Review payment", "42.00", "EUR", "ACME Corp").forEach { expected ->
                     assertTextContainingVisibleAfterScrolling(
                         device = device,
                         substring = expected,
@@ -464,32 +453,9 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
         }
     }
 
-    /**
-     * The EUDI TS-12 SCA payment demo: an mdoc plus one `urn:eudi:sca:payment:1` transaction data entry
-     * whose payload nests (`payee.name`) where the walt.id payment-authorization type is flat, presented
-     * together with a second credential the transaction data is *not* bound to - the entry names only the
-     * payment card, and the age credential comes from an independent DCQL query.
-     *
-     * Four things this shape exercises, each of which fails silently rather than loudly if broken:
-     *
-     * 1. The matcher dispatches on the transaction data type. For `urn:eudi:sca:payment:1` it
-     *    reads `payload.payee.name` and `payload.currency`/`payload.amount`; pairing that payload with a
-     *    different type sends it down a flat-field branch, which finds nothing and produces a prompt with
-     *    no payment details. Asserted on Credential Manager's own prompt, not just the wallet's.
-     * 2. The wallet's review has to say what is being authorized, so nested leaves are qualified with the
-     *    object they came from - "Payee name", not a bare "Name".
-     * 3. Signing the transaction data requires its type to be authorized in the mdoc MSO's
-     *    KeyAuthorizations. Without that the wallet cannot sign, and
-     *    `mso_mdoc/transaction-data-hash-check` is what proves it did.
-     * 4. Combining the two is what AndroidX's embedded matcher cannot report, and the reason the wallet
-     *    vendors Google's newer one (see `OPENID4VP-MATCHER.md`): it declares the option with arity 2 and
-     *    then emits only the payment credential, so the platform discards the whole option and the picker
-     *    shows nothing at all. The fault is in its transaction data reporting path rather than in DCQL
-     *    matching. What has to hold instead is that both credentials reach the same option, the payment
-     *    prompt still renders, and the transaction data binds to the payment card alone.
-     */
+    /** The picker must report the payment and age credential together, even on an unprotected wallet. */
     @Test
-    fun sharesMdocWithScaPaymentTransactionDataAndSecondCredential() = runBlocking {
+    fun reviewsMdocPaymentWithSecondCredentialAndRejectsUnprotectedSigning() = runBlocking {
         val fixture = fixture()
         val scaScenario = DemoTestBackend.presentationScenarios.first { it.id == "sca-payment-card" }
         val ageScenario = DemoTestBackend.presentationScenarios.first { it.id == "eu-age-verification" }
@@ -510,8 +476,9 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 transactionData = listOf(transactionData),
             )
 
-            val credential = fixture.share(
-                request = fixture.startCredentialRequest(session.requestJson),
+            val request = fixture.startCredentialRequest(session.requestJson)
+            fixture.enterProviderReview(
+                request = request,
                 candidateText = SCA_DOC_TYPE,
                 onCredentialManagerPrompt = { device ->
                     // The payment prompt survives the second credential: these come from the matcher's
@@ -531,67 +498,51 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                         message = "Credential Manager prompt did not surface the second credential",
                     )
                 },
-                beforeShare = { device ->
-                    // Labels as well as values: an unqualified "Name" row is the regression this guards.
-                    assertClaimValueVisibleAfterScrolling(
-                        device = device,
-                        path = "transactionData[0].details.payload.payee.name",
-                        label = "Payee name",
-                        expectedValues = listOf(DemoTestBackend.SCA_PAYMENT_PAYEE_NAME),
-                        message = "SCA payee name missing from the wallet review",
-                    )
-                    assertClaimValueVisibleAfterScrolling(
-                        device = device,
-                        path = "transactionData[0].details.payload.amount",
-                        label = "Amount",
-                        expectedValues = listOf(SCA_AMOUNT_TEXT, DemoTestBackend.SCA_PAYMENT_CURRENCY),
-                        message = "SCA payment amount or currency missing from the wallet review",
-                    )
-                    // The review received both credentials, not just the one the prompt was built from.
-                    // Check the exact age candidate and its disclosure directly in the consent review.
-                    assertNotNull(
-                        "Age credential is missing from the wallet review",
-                        waitForResource(
-                            device = device,
-                            tag = WalletDemoSharingReviewTestTags.credentialRow(
-                                queryId = AGE_CREDENTIAL_QUERY_ID,
-                                credentialId = ageCredentialId,
-                            ),
-                            timeoutMs = UI_ELEMENT_TIMEOUT,
-                        ),
-                    )
-                    assertTextContainingVisibleAfterScrolling(
-                        device = device,
-                        substring = AGE_DISCLOSURE_LABEL,
-                        message = "Review did not receive the second credential",
-                    )
-                },
             )
-
-            val responseJson = Json.parseToJsonElement(credential.credentialJson).jsonObject
-            assertEquals("openid4vp-v1-unsigned", responseJson["protocol"]?.jsonPrimitive?.content)
-            val vpToken = requireNotNull(responseJson["data"]?.jsonObject?.get("vp_token")?.jsonObject) {
-                "Response carries no vp_token: $responseJson"
-            }
-            assertEquals(
-                "Combined presentation must answer both queries: ${vpToken.keys}",
-                setOf(SCA_CREDENTIAL_QUERY_ID, AGE_CREDENTIAL_QUERY_ID),
-                vpToken.keys,
+            val device = fixture.device
+            assertTextContainingVisibleAfterScrolling(device, "Authorizing credential", "Missing selected card")
+            assertTextContainingVisibleAfterScrolling(device, "does not report the biometric check", "Missing mdoc limitation")
+            // Labels as well as values: an unqualified "Name" row is the regression this guards.
+            assertClaimValueVisibleAfterScrolling(
+                device = device,
+                path = "transactionData[0].details.payload.payee.name",
+                label = "Payee name",
+                expectedValues = listOf(DemoTestBackend.SCA_PAYMENT_PAYEE_NAME),
+                message = "SCA payee name missing from the wallet review",
             )
-
-            val info = assertVerifierAccepted(
-                sessionId = session.sessionId,
-                responseJson = credential.credentialJson,
-                presentedCredentialId = SCA_CREDENTIAL_QUERY_ID,
-                requiredPolicyIds = MDOC_REQUIRED_POLICIES + "mso_mdoc/transaction-data-hash-check",
+            assertClaimValueVisibleAfterScrolling(
+                device = device,
+                path = "transactionData[0].details.payload.amount",
+                label = "Amount",
+                expectedValues = listOf(SCA_AMOUNT_TEXT, DemoTestBackend.SCA_PAYMENT_CURRENCY),
+                message = "SCA payment amount or currency missing from the wallet review",
             )
-            // Named separately: the verifier reports per credential, and this is what proves the age
-            // credential was verified rather than merely carried along.
+            // The review received both credentials, not just the one the prompt was built from.
+            // Check the exact age candidate and its disclosure directly in the consent review.
             assertNotNull(
-                "Verifier did not report the second credential",
-                info["presented_credentials"]
-                    ?.jsonObject?.get(AGE_CREDENTIAL_QUERY_ID),
+                "Age credential is missing from the wallet review",
+                waitForResource(
+                    device = device,
+                    tag = WalletDemoSharingReviewTestTags.credentialRow(
+                        queryId = AGE_CREDENTIAL_QUERY_ID,
+                        credentialId = ageCredentialId,
+                    ),
+                    timeoutMs = UI_ELEMENT_TIMEOUT,
+                ),
             )
+            assertTextContainingVisibleAfterScrolling(
+                device = device,
+                substring = AGE_DISCLOSURE_LABEL,
+                message = "Review did not receive the second credential",
+            )
+            clickByTag(fixture.device, WALLET_SHARE_BUTTON_TAG)
+            assertNotNull(waitForResource(fixture.device, "payment-unsigned-confirm", UI_ELEMENT_TIMEOUT))
+            assertFalse(request.isComplete)
+            clickByTag(fixture.device, "payment-unsigned-confirm")
+            fixture.dismissProviderFailure(request, "TS12 authentication evidence is unavailable:")
+            val outcome = withTimeout(CREDENTIAL_OPERATION_TIMEOUT) { request.await() }
+            assertTrue("An unprotected device key must fail, got $outcome", outcome.exceptionOrNull() is GetCredentialUnknownException)
+            assertFalse(DemoTestBackend.verifierSessionInfo(session.sessionId).getValue("attempted").jsonPrimitive.boolean)
         } finally {
             extraCredentialIds.forEach { credentialId ->
                 check(wallet.deleteCredential(credentialId)) { "Failed to delete temporary credential $credentialId" }
@@ -750,6 +701,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
     fun selectsNonZeroAnnexCAlternativeFromMultiProtocolRequest() = runBlocking {
         val fixture = fixture()
 
+        createAndroidDemoSharingSettingsStore(fixture.context).setShowDcApiPresentationPreview(false)
         val readerKey = annexCReaderKey()
         val annexCRequest = AnnexCRequestBuilder.build(
             docType = MDL_DOC_TYPE,
@@ -775,6 +727,11 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
         val credential = fixture.share(
             request = fixture.startCredentialRequest(envelope),
             candidateText = MDL_DOC_TYPE,
+            beforeShare = { device ->
+                assertTextContainingVisibleAfterScrolling(device, "Reader not authenticated", "Missing anonymous reader warning")
+                assertTextContainingVisibleAfterScrolling(device, "Required document", "Missing document requirement")
+                assertTextContainingVisibleAfterScrolling(device, "does not intend to keep", "Missing retention statement")
+            },
         )
         val responseJson = Json.parseToJsonElement(credential.credentialJson).jsonObject
         assertEquals("org-iso-mdoc", responseJson["protocol"]?.jsonPrimitive?.content)
@@ -909,20 +866,6 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
         )
     }
 
-    /** The reader's recipient key. Annex C fixes the suite at DHKEM(P-256)/HKDF-SHA256/AES-128-GCM. */
-    private suspend fun annexCReaderKey(): Key =
-        CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
-            GenerateSoftwareKeyRequest(
-                id = KeyId("annex-c-e2e-reader"),
-                spec = KeySpec.Ec(EcCurve.P256),
-                usages = setOf(KeyUsage.KEY_AGREEMENT),
-            )
-        )
-
-    private suspend fun Key.publicCoseKey() =
-        requireNotNull(capabilities.publicKeyExporter) { "Reader recipient key does not export its public key" }
-            .exportPublicKey().toPublicJwk(spec).toCoseKey()
-
     /**
      * An alternative no registered matcher claims. `preview` is the legacy Digital Credentials protocol
      * identifier, so it is a value a real verifier could offer rather than one invented for the test.
@@ -930,18 +873,6 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
     private fun unsupportedProtocolRequestEntry(): JsonObject = buildJsonObject {
         put("protocol", JsonPrimitive("preview"))
         put("data", buildJsonObject { put("selector", buildJsonObject { }) })
-    }
-
-    /** One `requests[]` entry as Credential Manager routes it, by `protocol`. */
-    private fun annexCRequestEntry(request: AnnexCRequest): JsonObject = buildJsonObject {
-        put("protocol", JsonPrimitive("org-iso-mdoc"))
-        put(
-            "data",
-            buildJsonObject {
-                put("deviceRequest", JsonPrimitive(request.deviceRequestB64))
-                put("encryptionInfo", JsonPrimitive(request.encryptionInfoB64))
-            },
-        )
     }
 
     /**

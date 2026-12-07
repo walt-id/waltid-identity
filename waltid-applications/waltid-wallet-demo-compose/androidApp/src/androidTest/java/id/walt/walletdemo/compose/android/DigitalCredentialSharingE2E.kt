@@ -15,6 +15,17 @@ import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import id.walt.cose.toCoseKey
+import id.walt.crypto2.CryptoRuntime
+import id.walt.crypto2.keys.EcCurve
+import id.walt.crypto2.keys.Key
+import id.walt.crypto2.keys.KeyId
+import id.walt.crypto2.keys.KeySpec
+import id.walt.crypto2.keys.KeyUsage
+import id.walt.crypto2.keys.toPublicJwk
+import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
+import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.iso18013.annexc.AnnexCRequest
 import id.walt.mobile.test.backend.DemoTestBackend
 import id.walt.wallet2.mobile.Wallet
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.CREDENTIAL_OPERATION_TIMEOUT
@@ -32,9 +43,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -81,6 +95,32 @@ internal abstract class DigitalCredentialSharingE2E {
 
     /** A device fixture; the wallet itself is provisioned once for the whole test class. */
     protected class Fixture(val context: Context, val device: UiDevice)
+
+    /** The reader's recipient key. Annex C fixes the suite at DHKEM(P-256)/HKDF-SHA256/AES-128-GCM. */
+    protected suspend fun annexCReaderKey(): Key =
+        CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
+            GenerateSoftwareKeyRequest(
+                id = KeyId("annex-c-e2e-reader"),
+                spec = KeySpec.Ec(EcCurve.P256),
+                usages = setOf(KeyUsage.KEY_AGREEMENT),
+            )
+        )
+
+    protected suspend fun Key.publicCoseKey() =
+        requireNotNull(capabilities.publicKeyExporter) { "Reader recipient key does not export its public key" }
+            .exportPublicKey().toPublicJwk(spec).toCoseKey()
+
+    /** One `requests[]` entry as Credential Manager routes it, by `protocol`. */
+    protected fun annexCRequestEntry(request: AnnexCRequest): JsonObject = buildJsonObject {
+        put("protocol", JsonPrimitive("org-iso-mdoc"))
+        put(
+            "data",
+            buildJsonObject {
+                put("deviceRequest", JsonPrimitive(request.deviceRequestB64))
+                put("encryptionInfo", JsonPrimitive(request.encryptionInfoB64))
+            },
+        )
+    }
 
     protected fun fixture(): Fixture {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

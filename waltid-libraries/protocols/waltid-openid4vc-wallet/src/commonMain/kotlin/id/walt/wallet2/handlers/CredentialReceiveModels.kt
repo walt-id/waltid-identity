@@ -12,6 +12,8 @@ import kotlinx.serialization.json.JsonObject
  * Input for the full pre-authorized-code issuance flow.
  *
  * Exactly one of [offerUrl] or [offerJson] must be non-null.
+ *
+ * @constructor Supply one offer source. Choose explicit wallet keys when accepting multiple copies.
  */
 @Serializable
 data class ReceiveCredentialRequest(
@@ -28,15 +30,15 @@ data class ReceiveCredentialRequest(
     /**
      * Inline key to use for proof-of-possession.
      *
-     * When provided, this serialized key is used directly and takes precedence over [keyId]
-     * and the wallet's stores. Storage requires wallet-resolved holder keys: use [keyId], the
-     * wallet default, or explicit [credentials] with stored holder key IDs. An inline key cannot
+     * When provided, this serialized key is used directly and takes precedence over [keyId][ReceiveCredentialRequest.keyId]
+     * and the wallet's stores. Storage requires wallet-resolved holder keys: use [keyId][ReceiveCredentialRequest.keyId], the
+     * wallet default, or explicit [credentials][ReceiveCredentialRequest.credentials] with stored holder key IDs. An inline key cannot
      * be used as a stored credential's holder, even when its public material matches a wallet key.
      */
     val key: DirectSerializedKey? = null,
     /**
      * ID of the key to use for proof-of-possession (resolved from the wallet's key stores).
-     * Ignored when [key] is provided. Defaults to the wallet's default key.
+     * Ignored when [key][ReceiveCredentialRequest.key] is provided. Defaults to the wallet's default key.
      */
     val keyId: String? = null,
     /** DID to use as the credential subject / holder binding. Defaults to wallet's default DID. */
@@ -110,16 +112,26 @@ data class ReceiveCredentialRequest(
  *
  * The offer source is intentionally absent: [previewHandle] is the only authority for the exact
  * offer and metadata resolution the user reviewed.
+ *
+ * @constructor Accept only the retained resolution identified by this handle.
  */
 @Serializable
 data class ReceiveCredentialFromPreviewRequest(
+    /** Single-use reference to the reviewed offer. Never substitute a new resolution after approval. */
     val previewHandle: IssuancePreviewHandle,
+    /** Inline signing material for isolated operations. Stored holders must resolve to wallet keys. */
     val key: DirectSerializedKey? = null,
+    /** Wallet signing key ID. Omit to use the request or wallet default. */
     val keyId: String? = null,
+    /** Optional holder DID. A DID proof requires a verification method matching the selected key. */
     val did: String? = null,
+    /** Separate holder-entered transaction code. Preserve leading zeros and omit when unrequested. */
     val txCode: String? = null,
+    /** Wallet OAuth client ID for this authorization server. Use the deployment's registration. */
     val clientId: String = Wallet2DefaultClientId,
+    /** Exact return URI registered for this client. Keep the original spelling through token exchange. */
     val redirectUri: Url = Url("openid://"),
+    /** Extra token headers. Supply both client-attestation headers together and renew one-time proofs on retry. */
     val tokenRequestHeaders: Map<String, String> = emptyMap(),
     /** Omit to receive one instance of every selected/offered configuration. */
     val credentials: List<WalletCredentialSelection>? = null,
@@ -154,7 +166,11 @@ data class ReceiveCredentialFromPreviewRequest(
     )
 }
 
-/** Result of a completed issuance flow. */
+/**
+ * Result of a completed issuance flow.
+ *
+ * @constructor Collect saved IDs and at most one deferred transaction per configuration.
+ */
 @Serializable
 data class ReceiveCredentialResult(
     /** All credentials that were successfully issued and stored. */
@@ -168,7 +184,11 @@ data class ReceiveCredentialResult(
     constructor(result: ReceiveCredentialsResult) : this(result.credentialIds, result.releasedDeferredTransactions())
 }
 
-/** Result of a completed issuance flow. */
+/**
+ * Result of a completed issuance flow.
+ *
+ * @constructor Preserve partial progress alongside any failed target or local write.
+ */
 @Serializable
 data class ReceiveCredentialsResult(
     /** All credentials that were successfully issued and stored. */
@@ -192,14 +212,24 @@ data class ReceiveCredentialsResult(
 
 }
 
-/** Retains the target and holder selections for one deferred Credential Request. */
+/**
+ * Retains the target and holder selections for one deferred Credential Request.
+ *
+ * @constructor Retain the issuer transaction and minimum wait with the exact target and selected keys.
+ */
 @Serializable
 data class DeferredCredentialTransaction(
+    /** Issuer metadata key identifying the credential configuration. */
     val credentialConfigurationId: String,
+    /** Specific dataset granted for this configuration, when present. */
     val credentialIdentifier: String? = null,
+    /** Issuer transaction reference for collection. Keep it private and separate from wallet delivery IDs. */
     val transactionId: String,
+    /** Holder keys for this target. Keep the exact selection for collection and local storage. */
     val holderBindings: List<CredentialHolderBinding>,
+    /** Minimum delay in seconds before the next collection attempt. */
     val intervalSeconds: Long,
+    /** Whether the original request required holder proof. Preserve this when validating the response. */
     val proofRequired: Boolean = false,
     /** Opaque wallet-scoped continuation. Access tokens and sender-key context stay in the wallet. */
     val deferredCredentialId: String? = null,
@@ -222,6 +252,8 @@ data class DeferredCredentialTransaction(
  * endpoints that `POST /credentials/receive/authorization-url` returned - those isolated steps remain
  * the caller's responsibility. Everything after the redirect is handled here, mirroring what
  * `credentials/receive` does for the pre-authorized code grant.
+ *
+ * @constructor Supply a checked authorization code, its original registration and the selected configuration.
  */
 @Serializable
 data class ReceiveAuthorizedCredentialRequest(
@@ -231,11 +263,15 @@ data class ReceiveAuthorizedCredentialRequest(
     val codeVerifier: String? = null,
     /** Credential Issuer Identifier, used to re-resolve issuer and authorization server metadata. */
     val credentialIssuer: String,
+    /** Credential Endpoint from the reviewed issuer metadata. */
     val credentialEndpoint: Url,
+    /** Issuer metadata key identifying the credential configuration. */
     val credentialConfigurationId: String,
     /** Issuer nonce endpoint, when it advertises one; validated against issuer metadata. */
     val nonceEndpoint: Url? = null,
+    /** Wallet OAuth client ID for this authorization server. Use the deployment's registration. */
     val clientId: String = Wallet2DefaultClientId,
+    /** Exact return URI registered for this client. Keep the original spelling through token exchange. */
     val redirectUri: Url = Url("openid://"),
     /**
      * Sender constrain the token and credential requests with DPoP (RFC 9449).
@@ -250,8 +286,9 @@ data class ReceiveAuthorizedCredentialRequest(
      */
     val useDpop: Boolean = false,
 
-    /** Inline holder key for proof of possession; takes precedence over [keyId]. */
+    /** Inline holder key for proof of possession; takes precedence over [keyId][ReceiveAuthorizedCredentialRequest.keyId]. */
     val key: DirectSerializedKey? = null,
+    /** Wallet signing key ID. Omit to use the request or wallet default. */
     val keyId: String? = null,
     /** Holder DID; when absent the proof is bound to the raw JWK. */
     val did: String? = null,
@@ -267,7 +304,11 @@ data class ReceiveAuthorizedCredentialRequest(
     }
 }
 
-/** Completes authorization for an explicit collection of accepted credential selections. */
+/**
+ * Completes authorization for an explicit collection of accepted credential selections.
+ *
+ * @constructor Supply the checked code and the same credential choices approved before browser launch.
+ */
 @Serializable
 data class ReceiveAuthorizedCredentialsRequest(
     /** Targets accepted during authorization, with the holder bindings for each credential. */
@@ -278,16 +319,20 @@ data class ReceiveAuthorizedCredentialsRequest(
     val codeVerifier: String? = null,
     /** Credential Issuer Identifier, used to re-resolve issuer and authorization server metadata. */
     val credentialIssuer: String,
+    /** Credential Endpoint from the reviewed issuer metadata. */
     val credentialEndpoint: Url,
     /** Issuer nonce endpoint, when it advertises one; validated against issuer metadata. */
     val nonceEndpoint: Url? = null,
+    /** Wallet OAuth client ID for this authorization server. Use the deployment's registration. */
     val clientId: String = Wallet2DefaultClientId,
+    /** Exact return URI registered for this client. Keep the original spelling through token exchange. */
     val redirectUri: Url = Url("openid://"),
     /** Explicit sender constraint; see [ReceiveAuthorizedCredentialRequest.useDpop]. */
     val useDpop: Boolean = false,
 
-    /** Inline default proof key; storage requires explicit wallet-resolved holders in [credentials]. */
+    /** Inline default proof key; storage requires explicit wallet-resolved holders in [credentials][ReceiveAuthorizedCredentialsRequest.credentials]. */
     val key: DirectSerializedKey? = null,
+    /** Wallet signing key ID. Omit to use the request or wallet default. */
     val keyId: String? = null,
     /** Holder DID; when absent the proof is bound to the raw JWK. */
     val did: String? = null,
@@ -303,25 +348,58 @@ data class ReceiveAuthorizedCredentialsRequest(
     }
 }
 
-/** Target-level failure; protocol secrets and server error bodies never enter a public result. */
+/**
+ * Target-level failure; protocol secrets and server error bodies never enter a public result.
+ *
+ * @constructor Identify the interrupted target, its last stage and every remaining unattempted request.
+ */
 @Serializable
 data class CredentialIssuanceFailure(
+    /** Configuration and any granted dataset whose processing stopped. */
     val target: CredentialIssuanceTarget,
+    /** Last step reached. A storage or observer failure can follow a successful issuer response. */
     val stage: CredentialIssuanceStage,
+    /** Later targets skipped after this failure, in request order. */
     val notAttempted: List<CredentialIssuanceTarget> = emptyList(),
 )
 
+/** Last step reached for one requested configuration and dataset. */
 @Serializable
-enum class CredentialIssuanceStage { PROOF, REQUEST, RESPONSE, STORAGE, OBSERVER }
+enum class CredentialIssuanceStage {
+    /** Preparing holder evidence. A dismissed prompt may allow a new signing decision. */
+    PROOF,
+    /** Calling the Credential Endpoint. The issuer may already have acted. */
+    REQUEST,
+    /** Processing or verifying the returned credentials. */
+    RESPONSE,
+    /** Retaining a delivery or saving cards. Check partial progress before retrying. */
+    STORAGE,
+    /** Calling a host observer after a save. The write can already have committed. */
+    OBSERVER,
+}
 
+/**
+ * A streaming issuance stopped. Earlier emissions may already have committed to the wallet.
+ *
+ * @constructor Attach the stopped target, cause and any partial local save.
+ */
 class CredentialIssuanceException(
+    /** Stopped target, last stage and skipped requests. */
     val failure: CredentialIssuanceFailure,
     cause: Exception,
+    /** Local storage failure, if any. Resume the retained delivery to finish the write. */
     val storageOutcome: WalletIssuanceOutcome.Failed? = null,
 ) : Exception("Credential issuance stopped during ${failure.stage}", cause)
 
-/** Complete issuance progress when it cannot be represented by the released collected API. */
-class CredentialReceiveException(val result: ReceiveCredentialsResult) : Exception(
+/**
+ * Complete issuance progress when it cannot be represented by the released collected API.
+ *
+ * @constructor Retain all progress when the single-result format would lose a target or failure.
+ */
+class CredentialReceiveException(
+    /** Complete partial result, including any deliveries that can still be resumed. */
+    val result: ReceiveCredentialsResult,
+) : Exception(
     "Issuance progress requires ReceiveCredentialsResult; use the plural receive API. Do not redeem the grant again."
 )
 

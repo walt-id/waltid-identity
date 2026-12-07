@@ -73,12 +73,14 @@ internal class WalletDemoActivityModel(
                 try {
                     wallet.bootstrap(config.selectedSigningProtection(applicationContext))
                     val outcome = wallet.completeAuthorization(authorizationId, callbackUri)
+                    if (outcome.retainsBrowserAuthorization) return@launch
+                    DigitalCredentialCreateAuthHandoff.clear(applicationContext, authorizationId)
                     WalletDemoCredentialStoreNotifier.notifyChanged()
                     Log.i("WaltDigitalCredentials", "Recovered provider authorization: ${outcome::class.simpleName}")
                 } catch (cause: CancellationException) { throw cause
                 } catch (cause: Exception) {
                     Log.e("WaltDigitalCredentials", "Could not recover provider authorization", cause)
-                } finally { DigitalCredentialCreateAuthHandoff.clear(applicationContext, authorizationId) }
+                } finally { DigitalCredentialCreateAuthHandoff.release(authorizationId) }
             }
         }
     }

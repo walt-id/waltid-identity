@@ -5,6 +5,8 @@ data class WalletDemoPreparedClaimReview(
     val credentials: List<WalletDemoCredentialClaims>,
     val retained: WalletDemoRetainedPresentation? = null,
     val signInIdentity: WalletDemoSignInIdentity? = null,
+    val transactions: List<ClaimGroup>? = null,
+    val payment: WalletDemoPaymentReview = WalletDemoPaymentReview.NotRequired,
 )
 
 /** Additional identity in a signed ID token. Keep the full values available for review. */
@@ -16,7 +18,6 @@ sealed interface WalletDemoSignInIdentity {
 /** The mobile SDK owns the decision and rechecks it after native authorization. */
 class WalletDemoRetainedPresentation(
     val statuses: WalletDemoCredentialStatuses,
-    val payment: WalletDemoPaymentConsent?,
     val submit: suspend () -> WalletDemoOperationResult,
 )
 data class WalletDemoCredentialClaims(

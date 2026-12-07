@@ -43,9 +43,9 @@ class DigitalCredentialActivityModelTest {
 
     @Test fun recreatedOwnerReusesPreparationAndDeliversOnlyOnePlatformResult() = runTest(dispatcher) {
         val first = model()
-        first.start(Intent(), restored = false); runCurrent()
+        first.start(restored = false); runCurrent()
         val afterRotation = model()
-        afterRotation.start(Intent(), restored = true)
+        afterRotation.start(restored = true)
         assertSame(first, afterRotation)
         assertEquals(1, first.preparations)
         first.gate.complete(Unit); runCurrent()
@@ -58,7 +58,7 @@ class DigitalCredentialActivityModelTest {
 
     @Test fun processRestorationDoesNotReplayAnUncertainRequest() = runTest(dispatcher) {
         val model = model()
-        model.start(Intent(), restored = true); runCurrent()
+        model.start(restored = true); runCurrent()
         assertEquals(0, model.preparations)
         assertTrue(model.failure.orEmpty().contains("interrupted"))
         store.clear(); runCurrent()
@@ -66,7 +66,7 @@ class DigitalCredentialActivityModelTest {
 
     @Test fun cancelledPreparationIsCleanedUpWithoutFailureOrLateCompletion() = runTest(dispatcher) {
         val model = model()
-        model.start(Intent(), restored = false); runCurrent()
+        model.start(restored = false); runCurrent()
         model.back()
         assertEquals(Activity.RESULT_CANCELED, model.takeResult()?.code)
         store.clear(); runCurrent()
@@ -96,7 +96,7 @@ class DigitalCredentialActivityModelTest {
         var failure: String? = null
         var prepared = false
         val gate = CompletableDeferred<Unit>()
-        override suspend fun prepare(intent: Intent) {
+        override suspend fun prepare() {
             preparations++
             withContext(NonCancellable) { gate.await() }
             currentCoroutineContext().ensureActive()

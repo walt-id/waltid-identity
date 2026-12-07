@@ -31,8 +31,17 @@ import kotlinx.serialization.SerialName
 internal fun MdocsCredential.msoStatusTrustPoint(): ByteArray? =
     document.issuerSigned.issuerAuth.decodeIsoPayload<MsoTrustProjection>().status?.list?.certificate
 
-/** Signed certificate bounds must also constrain a restored wallet observation. */
-data class EvaluatedCredentialStatus(val value: UInt, val authorizationValidUntil: Instant? = null)
+/**
+ * Authenticated status value with the time bound imposed by signer authorization.
+ *
+ * @constructor Preserve the authorization deadline when converting the value to a dated observation.
+ */
+data class EvaluatedCredentialStatus(
+    /** Scalar interpreted by the owning reference protocol and purpose. */
+    val value: UInt,
+    /** Optional exclusive end of signer authorization. Other freshness bounds still apply. */
+    val authorizationValidUntil: Instant? = null,
+)
 
 internal fun certificateDeadline(chain: List<String>, at: Instant): Instant? {
     return chain.map { encoded ->

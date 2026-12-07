@@ -1,4 +1,8 @@
 <resources>
+    <string name="payment_sd_jwt_notice">Der Aussteller gibt die Bezeichnungen vor. Bestätigen Sie die Zahlung biometrisch. Der Empfänger kann die signierten Angaben prüfen. Die Wallet meldet, dass Sie einen Gegenstand in Ihrem Besitz und ein persönliches Merkmal verwendet haben. Das biometrische Verfahren wird nicht genannt.</string>
+    <string name="payment_mdoc_notice">Die Wallet benennt diese Angaben. Bestätigen Sie die Zahlung biometrisch. Der Empfänger kann die Gerätesignatur und die signierten Zahlungsdaten prüfen. Die Signatur enthält keine Angabe zur biometrischen Prüfung.</string>
+    <string name="transaction_authorizer">Berechtigungsnachweis für diese Transaktion</string>
+    <string name="transaction_authorizer_ids">Anfrage %1$s · Nachweis %2$s</string>
     <string name="payment_payee_details">Empfängerdetails</string>
     <string name="payment_timing_title">Zahlungszeitpunkt</string>
     <string name="payment_provider_title">Zahlungsauslösedienstleister</string>

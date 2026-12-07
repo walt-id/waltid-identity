@@ -9,7 +9,6 @@ import androidx.compose.runtime.setValue
 import androidx.credentials.ExperimentalDigitalCredentialApi
 import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
 import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialCreateProvider
-import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialCreateResponse
 import id.walt.walletdemo.compose.logic.*
 import id.walt.walletdemo.compose.ui.WalletDemoOfferCreateUiState
 import id.walt.walletdemo.compose.ui.WalletDemoOfferDraft
@@ -32,7 +31,7 @@ internal class DigitalCredentialCreateModel(
     private var session: WalletDemoIssuanceSession? = null
     private var pendingAuthorizationId: IssuanceAuthorizationId? = null
     private var holder: WalletDemoHolderBinding? = null
-    private var protocol: String? = null
+    private var offer: DigitalCredentialCreateClient.Offer? = null
     private var completion: Intent? = null
     // Cancellation must not discard SDK recovery handles after a remote operation has begun.
     private var preserveContinuations = false
@@ -40,9 +39,9 @@ internal class DigitalCredentialCreateModel(
     var state by mutableStateOf<WalletDemoOfferCreateUiState>(WalletDemoOfferCreateUiState.Loading)
         private set
 
-    override suspend fun prepare(intent: Intent) {
-        val prepared = client.prepare(intent)
-        protocol = prepared.protocol
+    override suspend fun prepare() {
+        val prepared = client.prepare()
+        offer = prepared
         holder = prepared.holder
         val started = prepared.session
         session = started
@@ -50,7 +49,7 @@ internal class DigitalCredentialCreateModel(
         if (result != null || released) return
         prefetchOfferCardArt(context, started.preview)
         currentCoroutineContext().ensureActive()
-        if (result == null && !released) state = WalletDemoOfferCreateUiState.Review(started.preview)
+        if (result == null && !released) state = WalletDemoOfferCreateUiState.Review(started.preview, requestingOrigin = prepared.origin)
     }
 
     fun accept(txCode: String?, copies: Map<String, Int>) {
@@ -98,8 +97,15 @@ internal class DigitalCredentialCreateModel(
         }
         preserveContinuations = true
         perform {
-            try { completeOutcome(client.completeAuthorization(id, callback)) }
-            finally { clearAuthorization() }
+            val outcome = client.completeAuthorization(id, callback)
+            if (outcome.retainsBrowserAuthorization) {
+                preserveContinuations = false
+                state = waiting
+                DigitalCredentialCreateAuthHandoff.release(id.value)
+            } else {
+                clearAuthorization()
+                completeOutcome(outcome)
+            }
         }
     }
 
@@ -191,7 +197,9 @@ internal class DigitalCredentialCreateModel(
             val review = outcome.signingReviewAfter(signingReview, latest)
             preserveContinuations = review != null
             val preview = requireNotNull(session).preview.copy(signingReview = review)
-            state = WalletDemoOfferCreateUiState.Review(preview, errorMessage = (review ?: outcome).messageWithProgress())
+            state = WalletDemoOfferCreateUiState.Review(
+                preview, errorMessage = (review ?: outcome).messageWithProgress(), requestingOrigin = checkNotNull(offer).origin,
+            )
             return
         }
         val newIds: List<String>
@@ -218,11 +226,10 @@ internal class DigitalCredentialCreateModel(
             previous?.saved.orEmpty()
         }
         currentCoroutineContext().ensureActive()
-        if (completion == null) completion = Intent().also { data ->
-            if (outcome is WalletDemoIssuanceOutcome.Failed) AndroidDigitalCredentialCreateProvider.setFailure(data)
-            else AndroidDigitalCredentialCreateProvider.setResponse(data, AndroidDigitalCredentialCreateResponse.acknowledgment(
-                protocol ?: AndroidDigitalCredentialCreateResponse.acknowledgment().protocol,
-            ))
+        if (completion == null) completion = if (outcome is WalletDemoIssuanceOutcome.Failed) {
+            Intent().also(AndroidDigitalCredentialCreateProvider::setFailure)
+        } else {
+            checkNotNull(offer).acknowledge()
         }
         state = WalletDemoOfferCreateUiState.Receipt(
             receipt = WalletDemoIssuanceReceipt(session?.preview?.issuer, pending.map { it.id }.toSet(), previous?.receipt?.problem ?: problem),
@@ -239,7 +246,7 @@ internal class DigitalCredentialCreateModel(
     }
 
     override fun showFailure(cause: Exception) {
-        Log.e("WaltDigitalCredentials", "Digital credential issuance failed (${cause::class.simpleName})", cause)
+        Log.e("WaltDigitalCredentials", "Digital credential issuance failed (${cause::class.simpleName})")
         clearAuthorization()
         state = WalletDemoOfferCreateUiState.Failure(cause.message ?: "The request could not be completed.")
     }
