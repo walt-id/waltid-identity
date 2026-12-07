@@ -234,8 +234,8 @@ object Wallet2RouteHandler {
 
 
         post("", Wallet2OpenApiDocs.createWallet()) {
-            val req = runCatching { call.receive<CreateWalletRequest>() }
-                .getOrElse { CreateWalletRequest() }
+            val body = call.receiveText()
+            val req = if (body.isEmpty()) CreateWalletRequest() else Json.decodeFromString<CreateWalletRequest>(body)
             if (getAccountId != null &&
                 (req.keyStoreIds != null || req.credentialStoreIds != null || req.didStoreId != null)
             ) {
@@ -468,7 +468,9 @@ object Wallet2RouteHandler {
                     }) {
                         val wallet = call.resolveOrRespond(resolver, getAccountId) ?: return@put
                         val keyId = call.parameters["keyId"]!!
-                        require(wallet.findKey(keyId) != null) { "Key '$keyId' not found in wallet '${wallet.id}'" }
+                        if (wallet.findKey(keyId) == null) {
+                            return@put call.respond(HttpStatusCode.NotFound, "Key '$keyId' not found in wallet '${wallet.id}'")
+                        }
                         resolver.setWalletDefaults(wallet.id, defaultKeyId = keyId, defaultDidId = null)
                         call.respond(HttpStatusCode.NoContent)
                     }
@@ -519,9 +521,7 @@ object Wallet2RouteHandler {
                         ?: return@post call.respond(HttpStatusCode.BadRequest, "Wallet has no DID store")
                     val entry = WalletDidEntry(
                         did = req.did,
-                        document = runCatching {
-                            Json.parseToJsonElement(req.document).jsonObject
-                        }.getOrElse { JsonObject(emptyMap()) }
+                        document = Json.parseToJsonElement(req.document).jsonObject
                     )
                     didStore.addDid(entry)
                     call.respond(HttpStatusCode.Created, entry)
@@ -567,7 +567,9 @@ object Wallet2RouteHandler {
                     }) {
                         val wallet = call.resolveOrRespond(resolver, getAccountId) ?: return@put
                         val did = call.parameters["did"]!!
-                        require(wallet.didStore?.getDid(did) != null) { "DID '$did' not found in wallet '${wallet.id}'" }
+                        if (wallet.didStore?.getDid(did) == null) {
+                            return@put call.respond(HttpStatusCode.NotFound, "DID '$did' not found in wallet '${wallet.id}'")
+                        }
                         resolver.setWalletDefaults(wallet.id, defaultKeyId = null, defaultDidId = did)
                         call.respond(HttpStatusCode.NoContent)
                     }
