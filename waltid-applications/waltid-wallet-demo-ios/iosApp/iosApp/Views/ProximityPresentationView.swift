@@ -10,6 +10,7 @@ struct ProximityPresentationView: View {
     @Binding var approvalMode: WalletDemoProximityApprovalMode
     var headerOwnsClose = false
     var onConnectionOptions: (() -> Void)? = nil
+    var credentialSummaries: [CredentialSummary] = []
     let credentialDetailsByID: [String: CredentialDetails]
 
     var body: some View {
@@ -87,7 +88,7 @@ struct ProximityPresentationView: View {
         let reject: (() -> Void)? = viewModel.preparingApproval ? nil : { viewModel.decline() }
         return ReviewActions<NearbySubmissionKey>(
                     gate: submission,
-                    selectionComplete: viewModel.canApprove,
+                    selectionComplete: viewModel.canApprove && viewModel.selections.allSatisfy { credentialDetailsByID[$0.credentialID] != nil },
                     isLoading: viewModel.pendingReviewID != nil,
                     reviewKey: key,
                     credentialStatuses: selectedStatuses,
@@ -162,6 +163,7 @@ struct ProximityPresentationView: View {
                 ProximityReviewContent(
                     review: review,
                     selections: viewModel.selections,
+                    credentialSummaries: credentialSummaries,
                     credentialDetailsByID: credentialDetailsByID,
                     onSelectCredential: viewModel.selectCredential,
                     onToggleElement: viewModel.toggleElement,
@@ -225,6 +227,7 @@ struct ProximityPresentationView: View {
         ProximityReviewContent(
             review: plan.review,
             selections: viewModel.selections,
+            credentialSummaries: credentialSummaries,
             credentialDetailsByID: credentialDetailsByID,
             onSelectCredential: viewModel.selectCredential,
             onToggleElement: viewModel.toggleElement,

@@ -93,7 +93,7 @@ internal suspend fun encryptAnnexCHpke(
 internal class MobileWalletAnnexCEngine(
     private val wallet: Wallet,
     private val readerTrustEvaluator: ReaderTrustEvaluator,
-    private val registryRecords: suspend () -> List<MobileWalletCredentialRegistryRecord>,
+    private val selectedRegistryCredentials: suspend (List<String>) -> List<StoredCredential>?,
 ) {
     /** A request that passed validation, with everything later steps need already decoded. */
     private data class ValidatedRequest(
@@ -229,18 +229,12 @@ internal class MobileWalletAnnexCEngine(
     private suspend fun matchWalletDocuments(
         request: ValidatedRequest,
     ): List<MobileWalletPresentationCredentialOption> {
-        val credentialIdsByRegistryId =
-            registryRecords().associate { it.registryEntryId to it.credentialId }
-        val selectedCredentialIds = request.selectedRegistryEntryIds.map { registryId ->
-            credentialIdsByRegistryId[registryId] ?: throw MobileWalletStaleRegistryEntryException(
-                registryId
-            )
-        }.toSet()
-        val storedCredentials = wallet.streamAllCredentials().toList()
+        val storedCredentials = selectedRegistryCredentials(request.selectedRegistryEntryIds)
+            ?: wallet.streamAllCredentials().toList()
         val options = request.parsedRequest.documents.flatMapIndexed { index, documentRequest ->
             val bindingFailures = mutableListOf<HolderKeyBindingException>()
             val documentOptions = storedCredentials.mapNotNull { stored ->
-                val option = stored.toAnnexCOption(index, documentRequest, selectedCredentialIds)
+                val option = stored.toAnnexCOption(index, documentRequest)
                     ?: return@mapNotNull null
                 try {
                     wallet.resolveHolderKey(stored, setOf(KeyUsage.SIGN))
@@ -588,11 +582,9 @@ internal class MobileWalletAnnexCEngine(
     private fun StoredCredential.toAnnexCOption(
         index: Int,
         request: MobileWalletAnnexCDocumentRequest,
-        selectedCredentialIds: Set<String>,
     ): MobileWalletPresentationCredentialOption? {
         val mdoc = credential as? MdocsCredential ?: return null
         if (mdoc.docType != request.docType) return null
-        if (selectedCredentialIds.isNotEmpty() && id !in selectedCredentialIds) return null
         val disclosures = request.namespaces.flatMap { (namespace, elementNames) ->
             val namespaceData = mdoc.credentialData[namespace] as? JsonObject ?: return null
             elementNames.map { elementName ->
