@@ -263,6 +263,14 @@ Accept: text/event-stream
 
 See `config/` for service, web, and feature toggles. SSE and webhook delivery can be wired via `waltid-ktor-notifications`.
 
+### German sandbox mdoc PID
+
+Leave `sandboxPidSignerSha256` unset for standard document signer validation. In an isolated sandbox, an operator can set it in `verifier-service.conf` to the 64 hexadecimal digits of an independently verified signing certificate’s SHA-256 fingerprint over DER. Restart the verifier after setting, rotating or removing the pin. Never obtain the trusted fingerprint solely from a wallet submission.
+
+The exception applies to a single matching leaf and requires `eu.europa.ec.eudi.pid.1` in both the document and its signed MSO. It permits absent extended key usage and issuer alternative name, and critical basic constraints for an end entity. The issuer authentication result records `signer_profile = pinned_sandbox_pid`. Signature, key usage, validity and the remaining presentation checks still apply. A different signer or an mDL follows the standard checks.
+
+This is a sandbox interoperability setting. It does not establish production PID trust or check revocation. Remove a compromised pin immediately and independently verify each replacement certificate.
+
 ## Related projects
 
 - `waltid-openid4vp` — OpenID4VP 1.0 core models

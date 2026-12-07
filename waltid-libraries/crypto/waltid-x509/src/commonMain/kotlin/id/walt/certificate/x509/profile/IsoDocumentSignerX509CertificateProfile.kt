@@ -222,6 +222,26 @@ object IsoDocumentSignerX509CertificateProfile : X509CertificateProfile, X509Cer
         context: ValidationContext,
         x509Certificate: X509Certificate
     ) {
+        validateCommonFields(context, x509Certificate)
+        validateExtensionExtendedKeyUsage(context, x509Certificate)
+        validateExtensionIssuerAlternativeName(context, x509Certificate)
+        validateExtensionsAreNotCritical(context, x509Certificate, criticalExtensions)
+    }
+
+    /** Only for an independently pinned sandbox PID leaf. An absent mDL EKU or issuer
+     * alternative name is permitted. Critical Basic Constraints must identify an end entity. */
+    suspend fun validatePinnedSandboxPid(context: ValidationContext, x509Certificate: X509Certificate) {
+        val constraints = x509Certificate.data.extensions[BasicConstraintsExtension.OID] as? BasicConstraintsExtension
+        require(constraints != null && !constraints.cA && constraints.pathLenConstraint == null) {
+            "Sandbox PID signer must be an end entity"
+        }
+        validateCommonFields(context, x509Certificate)
+        if (x509Certificate.data.extensionExtendedKeyUsage != null) validateExtensionExtendedKeyUsage(context, x509Certificate)
+        if (x509Certificate.data.extensionIssuerAltName != null) validateExtensionIssuerAlternativeName(context, x509Certificate)
+        validateExtensionsAreNotCritical(context, x509Certificate, criticalExtensions + BasicConstraintsExtension.OID)
+    }
+
+    private suspend fun validateCommonFields(context: ValidationContext, x509Certificate: X509Certificate) {
         validateVersionV3(context, x509Certificate)
         validateSerialNumber(context, x509Certificate)
         validateValidityTime(context, x509Certificate, maxValidityTime)
@@ -230,11 +250,8 @@ object IsoDocumentSignerX509CertificateProfile : X509CertificateProfile, X509Cer
         validateExtensionAuthorityKeyIdentifier(context, x509Certificate)
         validateExtensionSubjectKeyIdentifier(context, x509Certificate)
         validateExtensionKeyUsage(context, x509Certificate)
-        validateExtensionExtendedKeyUsage(context, x509Certificate)
-        validateExtensionIssuerAlternativeName(context, x509Certificate)
         validateExtensionCrlDistributionPoints(context, x509Certificate)
         validateSignatureAlgorithm(context, x509Certificate, allowedSignatureAlgorithmsOid)
-        validateExtensionsAreNotCritical(context, x509Certificate, criticalExtensions)
     }
 
     private val countryNameRegex = Regex("^[A-Z]{2}$")

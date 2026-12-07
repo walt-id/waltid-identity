@@ -33,6 +33,32 @@ suspend fun verifyIssuerAuthentication(
     verificationTime: Instant? = null,
     validateCertificateConstraints: Boolean = true,
 ): IssuerAuthenticationVerification {
+    return verifyIssuer(document, verificationTime, validateCertificateConstraints, null)
+}
+
+/** An operator-approved DER leaf fingerprint. Never derive this value from a presentation. */
+class SandboxPidSigner(sha256: String) {
+    private val fingerprint = sha256.lowercase().also {
+        require(it.matches(Regex("[0-9a-f]{64}"))) { "Expected a SHA-256 certificate fingerprint in hexadecimal" }
+    }
+
+    fun matches(document: Document, signedDocType: String, chain: List<X509Certificate>): Boolean =
+        document.docType == "eu.europa.ec.eudi.pid.1" && signedDocType == document.docType &&
+            chain.singleOrNull()?.fingerprintSha256Hex?.lowercase() == fingerprint
+}
+
+suspend fun verifyIssuerAuthentication(
+    document: Document,
+    verificationTime: Instant?,
+    sandboxPidSigner: SandboxPidSigner?,
+): IssuerAuthenticationVerification = verifyIssuer(document, verificationTime, true, sandboxPidSigner)
+
+private suspend fun verifyIssuer(
+    document: Document,
+    verificationTime: Instant?,
+    validateCertificateConstraints: Boolean,
+    sandboxPidSigner: SandboxPidSigner?,
+): IssuerAuthenticationVerification {
     // ISO 18013-5 places x5chain in the unprotected header. Readers also support
     // the protected-header location used by qualified and older implementations.
     val parsed = document.issuerSigned.getParsedIssuerAuthCrypto2()
@@ -45,21 +71,26 @@ suspend fun verifyIssuerAuthentication(
     require(issuerAuth.verify(parsed.signerKey, algorithm)) {
         "IssuerAuth COSE_Sign1 signature is invalid"
     }
-    if (validateCertificateConstraints) {
-        validateDocumentSignerCertificateChain(certificateChain, verificationTime)
-    }
     val mso = document.issuerSigned.decodeMobileSecurityObject()
+    if (validateCertificateConstraints) {
+        val pinnedPid = sandboxPidSigner?.matches(document, mso.docType, certificateChain) == true
+        validateDocumentSignerCertificateChain(certificateChain, verificationTime, pinnedPid)
+    }
     requireMdocSignedWithinCertificateValidity(mso.validityInfo.signed, certificateChain.first().data.validity)
     return IssuerAuthenticationVerification(certificateChain, parsed.signerKey, algorithm)
 }
 
 private suspend fun validateDocumentSignerCertificateChain(
     certificateChain: List<X509Certificate>,
-    verificationTime: Instant? = null,
+    verificationTime: Instant?,
+    pinnedPid: Boolean,
 ) {
     require(certificateChain.isNotEmpty()) { "Document signer certificate chain is empty" }
-    val certificateUtil = verificationTime?.let { issuerAuthenticationCertificateUtil(it) }
-        ?: systemClockAuthenticationCertificateUtil
+    val certificateUtil = if (verificationTime == null && !pinnedPid) {
+        systemClockAuthenticationCertificateUtil
+    } else {
+        issuerAuthenticationCertificateUtil(verificationTime, pinnedPid)
+    }
     val validationResult = certificateUtil.validateCertificateChain(certificateChain)
     if (validationResult.hasErrors) {
         throw IllegalArgumentException(
@@ -71,7 +102,7 @@ private suspend fun validateDocumentSignerCertificateChain(
 
 private val systemClockAuthenticationCertificateUtil = issuerAuthenticationCertificateUtil()
 
-private fun issuerAuthenticationCertificateUtil(verificationTime: Instant? = null): X509CertificateUtil =
+private fun issuerAuthenticationCertificateUtil(verificationTime: Instant? = null, pinnedPid: Boolean = false): X509CertificateUtil =
     X509CertificateUtil {
         removeValidator(X509CertificateSignatureValidator.ID)
         addValidators(
@@ -88,7 +119,10 @@ private fun issuerAuthenticationCertificateUtil(verificationTime: Instant? = nul
                 override suspend fun validate(
                     context: ValidationContext,
                     x509Certificate: X509Certificate
-                ) = IsoDocumentSignerX509CertificateProfile.validate(context, x509Certificate)
+                ) {
+                    if (pinnedPid) IsoDocumentSignerX509CertificateProfile.validatePinnedSandboxPid(context, x509Certificate)
+                    else IsoDocumentSignerX509CertificateProfile.validate(context, x509Certificate)
+                }
             })
 
         if (verificationTime != null) {

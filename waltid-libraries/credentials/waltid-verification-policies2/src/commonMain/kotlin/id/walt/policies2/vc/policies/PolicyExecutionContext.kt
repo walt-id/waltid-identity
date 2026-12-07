@@ -17,6 +17,9 @@ enum class PolicyServiceKey {
 
     /** Key for a status-list signer authorizer used by [StatusPolicy] and [RevocationPolicy]. */
     STATUS_LIST_SIGNER_AUTHORIZER,
+
+    /** Operator-configured sandbox PID leaf pin, supplied only by the verifier host. */
+    SANDBOX_PID_SIGNER,
 }
 
 /**

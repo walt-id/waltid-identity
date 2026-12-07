@@ -1,6 +1,9 @@
 package id.walt.verifier2
 
 import id.walt.commons.config.WaltConfig
+import id.walt.mdoc.verification.SandboxPidSigner
+import id.walt.policies2.vc.policies.PolicyExecutionContext
+import id.walt.policies2.vc.policies.PolicyServiceKey
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Duration
@@ -62,4 +65,11 @@ data class OSSVerifier2ServiceConfig @JvmOverloads constructor(
      * and cloud-metadata addresses stay blocked. Default false, including on the public demo.
      */
     val allowPrivateNetworkVical: Boolean = false,
-) : WaltConfig()
+    /** Optional SHA-256 DER leaf pin for sandbox mdoc PID presentations. Disabled by default. */
+    val sandboxPidSignerSha256: String? = null,
+) : WaltConfig() {
+    internal fun presentationPolicyContext(): PolicyExecutionContext {
+        val pin = sandboxPidSignerSha256 ?: return PolicyExecutionContext.Empty
+        return PolicyExecutionContext(mapOf(PolicyServiceKey.SANDBOX_PID_SIGNER to SandboxPidSigner(pin)))
+    }
+}

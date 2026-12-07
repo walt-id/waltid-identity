@@ -4,6 +4,12 @@ package id.walt.mdoc.verification
 
 import id.walt.certificate.x509.X509Certificate
 import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension
+import id.walt.certificate.x509.extension.CrlDistributionPointsExtension.Companion.extensionCrlDistributionPoints
+import id.walt.certificate.x509.model.GeneralName
+import id.walt.certificate.x509.profile.IsoDocumentSignerX509CertificateProfile.profileDocumentSignerCertificate
+import kotlinx.io.bytestring.ByteString
 import id.walt.cose.Cose
 import id.walt.cose.CoseCertificate
 import id.walt.cose.toCoseKey
@@ -82,6 +88,35 @@ class IssuerAuthenticationMsoSignedTimeTest {
         assertEquals("Cannot issue ISO mDL: a document signer certificate is required", error.message)
     }
 
+    @Test
+    fun `sandbox exception requires the exact leaf and both PID types and retains expiry checks`() = runTest {
+        val pid = "eu.europa.ec.eudi.pid.1"
+        val signed = issueAt(notBefore, docType = pid, sandboxLeaf = true)
+        val document = Document(docType = pid, issuerSigned = signed)
+        val pin = signed.signerPin()
+        val strict = assertFailsWith<IllegalArgumentException> { verifyIssuerAuthentication(document, notBefore) }
+        assertTrue("2.5.29.37" in strict.message.orEmpty())
+        verifyIssuerAuthentication(document, notBefore, pin)
+        assertFailsWith<IllegalArgumentException> { verifyIssuerAuthentication(document, notBefore, SandboxPidSigner("00".repeat(32))) }
+        assertFailsWith<IllegalArgumentException> { verifyIssuerAuthentication(document.copy(docType = MdlAge.DOC_TYPE), notBefore, pin) }
+        val expired = assertFailsWith<IllegalArgumentException> { verifyIssuerAuthentication(document, notAfter + 1.days, pin) }
+        assertTrue("expired" in expired.message.orEmpty())
+    }
+
+    @Test
+    fun `relabelling a signed mDL as PID cannot use the sandbox pin`() = runTest {
+        val signed = issueAt(notBefore, sandboxLeaf = true)
+        val pin = signed.signerPin()
+        val document = Document(docType = "eu.europa.ec.eudi.pid.1", issuerSigned = signed)
+        val error = assertFailsWith<IllegalArgumentException> { verifyIssuerAuthentication(document, notBefore, pin) }
+        assertTrue("2.5.29.37" in error.message.orEmpty())
+    }
+
+    private fun IssuerSigned.signerPin(): SandboxPidSigner {
+        val der = requireNotNull(issuerAuth.unprotected.x5chain).single().rawBytes
+        return SandboxPidSigner(X509CertificateUtil.parseCertificateDerEncoded(ByteString(der)).fingerprintSha256Hex)
+    }
+
     private suspend fun verifyAt(signedAt: Instant) {
         val issued = issueAt(signedAt, forVerification = true)
         verifyIssuerAuthentication(
@@ -94,6 +129,8 @@ class IssuerAuthenticationMsoSignedTimeTest {
         signedAt: Instant,
         forVerification: Boolean = false,
         includeCertificate: Boolean = true,
+        docType: String = MdlAge.DOC_TYPE,
+        sandboxLeaf: Boolean = false,
     ): IssuerSigned {
         val issuerKey = runtime.generateSoftwareKey(
             GenerateSoftwareKeyRequest(
@@ -115,6 +152,15 @@ class IssuerAuthenticationMsoSignedTimeTest {
             SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER),
         ) {
             subjectDn = "CN=issuer-auth"
+            if (sandboxLeaf) {
+                subjectDn = "C=DE,O=Example,CN=Test PID signer"
+                profileDocumentSignerCertificate()
+                extensionCrlDistributionPoints {
+                    addDistributionPointFullName(listOf(GeneralName(GeneralName.NameType.uniformResourceIdentifier, "https://example.org/test.crl")))
+                }
+                extensionBasicConstraints { cA = false }
+                extensions.remove(ExtendedKeyUsageExtension.OID)
+            }
             validity = X509Certificate.Validity(from, to)
         }.let { CoseCertificate(it.encodedDer.toByteArray()) }
 
@@ -126,9 +172,9 @@ class IssuerAuthenticationMsoSignedTimeTest {
             signatureAlgorithm = Cose.Algorithm.ES256,
             issuerCertificate = if (includeCertificate) listOf(issuingLeaf) else emptyList(),
             holderKey = holderCoseKey,
-            docType = MdlAge.DOC_TYPE,
+            docType = docType,
             data = MdocIssuer.MdocUniversalIssuanceData(
-                mapOf(MdlAge.NAMESPACE to JsonObject(mapOf("given_name" to JsonPrimitive("Jane"))))
+                mapOf((if (docType == MdlAge.DOC_TYPE) MdlAge.NAMESPACE else docType) to JsonObject(mapOf("given_name" to JsonPrimitive("Jane"))))
             ),
             signedAt = signedAt,
             validFrom = signedAt,

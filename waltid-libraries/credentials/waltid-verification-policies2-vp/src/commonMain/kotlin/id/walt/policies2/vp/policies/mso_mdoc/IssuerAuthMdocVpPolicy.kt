@@ -7,19 +7,20 @@ import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.keys.toPublicJwk
 import id.walt.mdoc.objects.document.Document
 import id.walt.mdoc.objects.mso.MobileSecurityObject
+import id.walt.mdoc.verification.SandboxPidSigner
 import id.walt.mdoc.verification.verifyIssuerAuthentication
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.io.encoding.Base64
-import kotlin.time.Clock
+import kotlinx.serialization.Transient
 
 private const val policyId = "mso_mdoc/issuer_auth"
 
 @Serializable
 @SerialName(policyId)
-class IssuerAuthMdocVpPolicy : MdocVPPolicy() {
+class IssuerAuthMdocVpPolicy(@Transient private val sandboxPidSigner: SandboxPidSigner? = null) : MdocVPPolicy() {
 
     override val id = policyId
     override val description = "Verify issuer authentication"
@@ -38,7 +39,11 @@ class IssuerAuthMdocVpPolicy : MdocVPPolicy() {
         val verification = verifyIssuerAuthentication(
             document,
             verificationContext?.verificationTime,
+            sandboxPidSigner,
         )
+        if (sandboxPidSigner?.matches(document, mso.docType, verification.certificateChain) == true) {
+            addResult("signer_profile", "pinned_sandbox_pid")
+        }
         val encodedChain = verification.certificateChain.map { Base64.Default.encode(it.encodedDer.toByteArray()) }
         addResult("certificate_chain", encodedChain)
 

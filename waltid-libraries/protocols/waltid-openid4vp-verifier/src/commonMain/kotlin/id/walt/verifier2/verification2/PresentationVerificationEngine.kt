@@ -5,6 +5,8 @@ package id.walt.verifier2.verification2
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.decodeFromHexString
 import id.walt.mdoc.objects.document.Document
+import id.walt.mdoc.verification.SandboxPidSigner
+import id.walt.policies2.vp.policies.IssuerAuthMdocVpPolicy
 import id.walt.credentials.CredentialParser
 import id.walt.cose.coseCompliantCbor
 import kotlin.time.TimeSource
@@ -212,6 +214,16 @@ object PresentationVerificationEngine {
         require(accepted) { "$label algorithm is not allowed: $algorithm" }
     }
 
+
+    // Keep operator trust local to this verification. Never mutate shared defaults or persist it in the session.
+    private fun Verification2Session.withSandboxPidSigner(signer: SandboxPidSigner?): Verification2Session {
+        val vp = policies.vp_policies ?: return this
+        if (signer == null) return this
+        val scoped = vp.copy(msoMdoc = vp.msoMdoc.map { policy ->
+            if (policy is IssuerAuthMdocVpPolicy) IssuerAuthMdocVpPolicy(signer) else policy
+        })
+        return copy(policies = policies.copy(vp_policies = scoped))
+    }
 
     suspend fun verifyAllPresentations(
         parsedPresentations: Map<Pair<String, CredentialQuery>, VerifiablePresentation>,
@@ -603,7 +615,10 @@ object PresentationVerificationEngine {
                 }
             }
 
-            val presentationValidationResult = verifyAllPresentations(parsedPresentations, session, verificationTime)
+            val signer = policyContext.getService<SandboxPidSigner>(PolicyServiceKey.SANDBOX_PID_SIGNER)
+            val presentationValidationResult = verifyAllPresentations(
+                parsedPresentations, session.withSandboxPidSigner(signer), verificationTime
+            )
             val afterPresentationPolicies = phaseStart.elapsedNow()
             log.debug {
                 "Verification phases: parsePresentations=$afterParse, " +

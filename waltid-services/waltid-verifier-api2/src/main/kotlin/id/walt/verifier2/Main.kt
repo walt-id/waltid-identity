@@ -7,6 +7,7 @@ import id.walt.commons.config.ConfigManager
 import id.walt.commons.config.applyNetworkFetchGuardConfig
 import id.walt.commons.web.WebService
 import id.walt.credentials.trustedauthorities.DcqlTrustedAuthoritiesChecker
+import id.walt.policies2.vc.policies.PolicyExecutionContext
 import id.walt.did.dids.DidService
 import id.walt.did.dids.resolver.LocalResolver
 import id.walt.ktornotifications.WebhookNotifier
@@ -99,7 +100,14 @@ fun Application.configureMonitoring() {
 
 
 fun Application.verifierApi() {
+    // Embedded callers can register the routes without loading the standalone service config.
+    val config = try {
+        ConfigManager.getConfig<OSSVerifier2ServiceConfig>()
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+    val context = config?.presentationPolicyContext() ?: PolicyExecutionContext.Empty
     routing {
-        Verifier2Service.run { registerRoute() }
+        Verifier2Service.run { registerRoute(policyContextFactory = { context }) }
     }
 }
