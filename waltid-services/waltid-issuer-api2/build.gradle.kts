@@ -7,6 +7,10 @@ plugins {
 
 group = "id.walt"
 
+kotlin.sourceSets.named("test") {
+    kotlin.srcDir("../../waltid-applications/mobile-e2e-fixtures/kotlin")
+}
+
 dependencies {
     implementation(project(":waltid-libraries:web:waltid-web-data-fetching"))
     api(project(":waltid-services:waltid-service-commons"))
@@ -34,11 +38,12 @@ dependencies {
     implementation(identityLibs.ktor.serialization.kotlinx.json)
     implementation(identityLibs.kotlinx.coroutines.core)
     implementation(identityLibs.kotlinx.datetime)
-    implementation(identityLibs.jsonpathkt)
-    implementation(identityLibs.jaywayjsonpath)
+
+    implementation(identityLibs.swagger.models)
 
     implementation(identityLibs.hoplite.core)
     implementation(identityLibs.hoplite.hocon)
+    implementation(identityLibs.typesafe.config)
 
     implementation(identityLibs.oshai.kotlinlogging)
     implementation(identityLibs.slf4j.julbridge)
@@ -61,7 +66,10 @@ dependencies {
     implementation(project(":waltid-libraries:web:waltid-ktor-notifications"))
     api(project(":waltid-libraries:waltid-did"))
 
+    testImplementation(project(":waltid-services:waltid-service-commons-test"))
+    testImplementation(identityLibs.ktor.client.cio)
     testImplementation(kotlin("test"))
+    testImplementation(identityLibs.bouncycastle.pkix)
     testImplementation(project(":waltid-libraries:credentials:waltid-status-list"))
     testImplementation(identityLibs.kotlinx.coroutines.test)
     testImplementation(identityLibs.bundles.waltid.ktortesting)

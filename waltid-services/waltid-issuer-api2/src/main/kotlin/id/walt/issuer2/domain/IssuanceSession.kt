@@ -2,7 +2,8 @@ package id.walt.issuer2.domain
 
 import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig
 import id.walt.issuer2.notifications.IssuanceNotifications
-import id.walt.openid4vci.mdoc.MsoData
+import id.walt.mdoc.issuance.MsoData
+import id.walt.mdoc.issuance.MdlBirthYear
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.requests.notification.IssuedCredentialNotification
@@ -40,6 +41,7 @@ data class IssuanceRequest(
     /** OpenID4VP transaction_data types the issued key may sign, embedded in the mdoc MSO. */
     val authorizedTransactionDataTypes: List<String>? = null,
     val msoData: MsoData? = null,
+    val mdlBirthYear: MdlBirthYear? = null,
     val x5Chain: List<String>? = null,
     val issuerDid: String? = null,
     val credentialStatus: JsonElement? = null,
@@ -79,6 +81,8 @@ data class IssuanceSession(
     internal val issuanceClaimId: String? = null,
     /** Private checkpoints for immediate issuance with preallocated credential status. */
     val credentialStatusIssuance: CredentialStatusIssuanceState? = null,
+    /** Whether the stored authorization request has already started external login. */
+    internal val externalLoginStarted: Boolean = externalAuthorizationState != null || authorizationClaims != null,
 ) {
     /** All items in a session must respect the same persistent processing fence. */
     val requiresCredentialStatusLease: Boolean

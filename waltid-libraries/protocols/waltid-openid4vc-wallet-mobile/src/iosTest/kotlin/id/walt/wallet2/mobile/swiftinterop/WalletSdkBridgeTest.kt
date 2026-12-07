@@ -767,6 +767,9 @@ class WalletSdkBridgeTest {
             callbackUri: String,
         ) = error("Not used by this test fake")
 
+        override suspend fun retryIssuanceSigning(sessionId: String): WalletIssuanceOutcome = error("Unexpected signing retry")
+        override suspend fun declineIssuanceSigning(sessionId: String): WalletIssuanceOutcome = error("Unexpected signing decline")
+
         override suspend fun cancelIssuance(sessionId: String): WalletIssuanceOutcome {
             cancelledIssuanceSessionId = sessionId
             return WalletIssuanceOutcome.Cancelled(sessionId)
@@ -789,6 +792,8 @@ class WalletSdkBridgeTest {
         override suspend fun resumeDeferredIssuance(deferredCredentialId: String) =
             error("Not used by this test fake")
 
+        override suspend fun credentialSummaries(): List<id.walt.wallet2.data.WalletCredentialSummary> = emptyList()
+        override suspend fun credentialRead(credentialId: String) = credentialReads().firstOrNull { it.credential.id == credentialId }
         override suspend fun credentialReads(): List<MobileWalletCredentialRead> = credentials().map {
             MobileWalletCredentialRead(it, CredentialStatus.references(), Clock.System.now().toString())
         }

@@ -2,6 +2,8 @@ package id.walt.issuer2.openid4vci
 
 import id.walt.commons.persistence.InMemoryPersistence
 import id.walt.crypto.keys.KeyManager
+import id.walt.crypto2.jose.Jwk
+import id.walt.crypto2.keys.toPublicJwk
 import id.walt.issuer2.application.openid4vci.OpenId4VciModule
 import id.walt.issuer2.config.Issuer2MetadataConfig
 import id.walt.issuer2.config.Issuer2ProfilesConfig
@@ -24,6 +26,8 @@ import id.walt.issuer2.testsupport.generateIssuer2WalletInstanceKey
 import id.walt.issuer2.web.plugins.configureMonitoring
 import id.walt.ktornotifications.core.KtorSessionUpdate
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders
+import id.walt.openid4vci.dpop.DPoPBinding
+import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
@@ -34,6 +38,8 @@ import id.walt.openid4vci.repository.par.PARRepository
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRecord
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
+import id.walt.openid4vci.responses.par.PushedAuthorizationResponse
+import id.waltid.openid4vci.wallet.dpop.DPoPProofBuilder
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
@@ -64,6 +70,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
 import kotlin.test.assertEquals
@@ -109,6 +116,51 @@ class Issuer2PARRouteTest {
         assertEquals(true, event.session.isEmpty())
         assertNull(event.error)
         assertNull(event.errorDescription)
+    }
+
+    @Test
+    fun `par verifies all proof headers against the configured issuer URL`() {
+        val repository = InMemoryPARRepository()
+        testParApplication(
+            serviceConfig = Issuer2ServiceConfig(baseUrl = "https://issuer.example", requireDpop = true),
+            parRepository = repository,
+        ) { client ->
+            val key = generateIssuer2WalletInstanceKey()
+            val publicKey = assertNotNull(key.capabilities.publicKeyExporter).exportPublicKey().toPublicJwk(key.spec)
+            val proof = DPoPProofBuilder().buildProof(key, "POST", "https://issuer.example/openid4vci/par")
+
+            val duplicate = client.post("/openid4vci/par") {
+                header(DPoPConstants.HEADER_NAME, proof)
+                header(DPoPConstants.HEADER_NAME, proof)
+                setBody(validParForm())
+            }
+            assertEquals(HttpStatusCode.BadRequest, duplicate.status)
+            assertEquals("invalid_request", duplicate.body<JsonObject>()["error"]?.jsonPrimitive?.content)
+
+            val accepted = client.post("/openid4vci/par") {
+                header(DPoPConstants.HEADER_NAME, proof)
+                setBody(validParForm())
+            }
+            assertEquals(HttpStatusCode.Created, accepted.status)
+            val requestUri = assertNotNull(accepted.body<JsonObject>()["request_uri"]).jsonPrimitive.content
+            val requestId = assertNotNull(PushedAuthorizationResponse.extractRequestId(requestUri))
+            val restored = assertNotNull(repository.consume(requestId, Clock.System.now()))
+            assertEquals(DPoPBinding.Bound(Jwk.sha256Thumbprint(publicKey)), restored.authorizationRequest.dpopBinding)
+
+            val tokenWithoutProof = client.post("/openid4vci/token") {
+                setBody(FormDataContent(Parameters.build {
+                    append("grant_type", "authorization_code")
+                    append("client_id", "test-client")
+                    append("code", "test-code")
+                    append("redirect_uri", "https://wallet.example/callback")
+                }))
+            }
+            assertEquals(HttpStatusCode.BadRequest, tokenWithoutProof.status)
+            val failure = tokenWithoutProof.body<JsonObject>()
+            assertEquals("invalid_dpop_proof", failure["error"]?.jsonPrimitive?.content)
+            assertNull(failure["access_token"])
+            assertNull(failure["refresh_token"])
+        }
     }
 
     @Test

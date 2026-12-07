@@ -111,6 +111,18 @@ should use `engine { configureSession { URLCache = null } }`; a custom `URLSessi
 should set `configuration.urlCache = nil` before creating the session. A request
 policy that ignores cached responses does not prevent storing new response bodies.
 
+## Credential lists and detail
+
+Use `wallet.credentialSummaries()` for list rows. Each row includes a stored ID, format, display metadata and type hints. When opening a row, call `wallet.credentialRead(id)` to load that credential and its local status. A missing ID returns `null`. Use `credentials()` or `credentialReads()` when the caller needs every full credential.
+
+Managed storage indexes these fields when saving a credential. Kotlin custom stores can implement `WalletCredentialInventory` to supply their own projection. The default implementation derives summaries from the full rows provided by the store.
+
+Presentation matching follows `listCredentials()` order, even if the app sorts summaries differently. Kotlin stores can implement `WalletCredentialIdIndex.orderedCredentialIds()` to return IDs in that order. Managed storage uses this lookup to load only selected records. Without it, matching several IDs can require reading full records.
+
+Cancel screen-owned observers on dismissal. Before the owner calls `wallet.close()`, cancel any outstanding review and status work your app started and wait for it to finish. Closing releases the database driver and SDK-owned HTTP clients. The caller owns any HTTP client it supplies. Stored credentials and resumable issuance sessions survive close.
+
+OpenID4VP and Digital Credentials preview handles belong to the wallet ID. A reopened instance in the same process can continue a pending review while its handle is valid. Discard the handle when the user dismisses the review. Deleting the wallet clears its previews, and a process restart requires a new preview.
+
 ## Credential status
 
 Status reads are local. Use `credentialReads()` for composed credential/status data or
@@ -127,12 +139,12 @@ val manual = wallet.refreshCredentialStatuses(
     credentialIds = listOf(credentialId),
     mode = CredentialStatusRefreshMode.FORCE,
 )
-observation.cancel()
-wallet.close() // Cancels owned work; does not delete wallet data.
+observation.cancelAndJoin()
+wallet.close()
 ```
 
 `scope`, `renderStatus` and `credentialId` belong to your app. Import
-`id.walt.wallet2.status.CredentialStatusRefreshMode`. Inspect per-credential outcomes and use the
+`id.walt.wallet2.status.CredentialStatusRefreshMode` and `kotlinx.coroutines.cancelAndJoin`. Inspect per-credential outcomes and use the
 snapshot's shared `presentation` for wording, coverage, freshness and consent revisions.
 A previous result after a failed check, no status, unchecked and unsupported are not all-clear.
 Reads, matching, opening review facts and submitting never trigger issuer status checks. An app can
@@ -235,6 +247,13 @@ metadata for review UI. After a failed acceptance, keep Accept available for the
 same offer only if `outcome.error.canRetryOffer` is true. The user can correct a
 rejected transaction code. A lost token response closes the offer.
 
+After the holder dismisses post-exchange signing, `outcome.signingApprovalRequired`
+keeps the original session available for `retryIssuanceSigning(sessionId)` or
+`declineIssuanceSigning(sessionId)`. Run the operation the holder chooses. If a
+temporary read failure returns this flag without new target details, keep the current
+review and earlier progress. Close the signing review when the decline result is
+`Cancelled`.
+
 For an authorization-code offer, call
 `beginAuthorizationIssuance(session.id)` after the user accepts the reviewed
 offer, open the returned browser URL, and then continue with
@@ -305,18 +324,24 @@ Requests with a safe response channel return `Invalid` for review and explicit
 rejection. No protocol error is sent by preview.
 
 ```kotlin
-val preview = wallet.previewPresentation(requestUrl)
-preview.request.verifierMetadata?.display?.name?.let(::showVerifierName)
-when (val encryption = preview.request.responseEncryption) {
-    MobileWalletResponseEncryption.NotRequired -> showPlainResponseNotice()
-    is MobileWalletResponseEncryption.Required -> showEncryptedResponseNotice(
-        algorithm = encryption.keyManagementAlgorithm,
-        contentEncryption = encryption.contentEncryptionAlgorithm,
-        verifierKeyId = encryption.verifierKeyId,
-        verifierKeyThumbprint = encryption.verifierKeyThumbprint,
-    )
+when (val result = wallet.previewPresentationForClaimReview(requestUrl)) {
+    is MobileWalletPresentationPreviewResult.Invalid -> showRequestError(result.message)
+    is MobileWalletPresentationPreviewResult.Ready -> {
+        val preview = result.preview
+        val (selections, disclosures) = chooseCredentialsAndDisclosures(preview.credentialOptions)
+        val review = wallet.reviewPresentation(preview.previewHandle, selections, disclosures)
+        if (confirmSharing(review)) {
+            wallet.submitPresentation(preview.previewHandle, selections, disclosures)
+        } else {
+            wallet.rejectPresentation(preview.previewHandle)
+        }
+    }
 }
 ```
+
+An unrestricted preview can read the whole wallet to find matches. With managed storage, review and submission reload selected credentials by ID and check that they still match.
+
+The host’s chooser returns credential selections and disclosure paths for those same query and credential IDs. For SD-JWT and mdoc options with requested claims, this preview carries type hints in the option's credential JSON. Render the effective claims returned by `reviewPresentation` and submit the same choices after consent. `previewPresentation` retains its full-payload behavior. On Android, use `previewDigitalCredentialPresentationForClaimReview` and `reviewDigitalCredentialPresentation` for the corresponding Digital Credentials API flow.
 
 Response-encryption metadata describes protection of the authorization response. It
 does not establish verifier trust and does not expose verifier key material.

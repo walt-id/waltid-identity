@@ -17,12 +17,15 @@ import kotlinx.coroutines.ensureActive
 internal interface DigitalCredentialCreateClient {
     data class Offer(val protocol: String, val session: WalletDemoIssuanceSession, val holder: WalletDemoHolderBinding)
     suspend fun prepare(intent: Intent): Offer
+    suspend fun approveSigning(id: String): WalletDemoIssuanceOutcome
+    suspend fun declineSigning(id: String): WalletDemoIssuanceOutcome
     suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>): WalletDemoIssuanceOutcome
     suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>): WalletIssuanceAuthorization
     suspend fun continueAuthorization(id: String, callback: String): WalletDemoIssuanceOutcome
     suspend fun cancel(id: String)
     suspend fun resume(id: String): WalletDemoIssuanceOutcome
-    suspend fun credentials(): List<WalletDemoCredential>
+    suspend fun credential(id: String): WalletDemoCredential?
+    suspend fun close()
     suspend fun continuations(): List<WalletDemoDeferredCredential>
 }
 
@@ -50,6 +53,8 @@ internal class MobileDigitalCredentialCreateClient(
         return DigitalCredentialCreateClient.Offer(input.request.protocol, session, WalletDemoHolderBinding(identity.keyId, identity.did))
     }
 
+    override suspend fun approveSigning(id: String) = wallet().retryIssuanceSigning(id).toDemoIssuanceOutcome()
+    override suspend fun declineSigning(id: String) = wallet().declineIssuanceSigning(id).toDemoIssuanceOutcome()
     override suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>) =
         wallet().continuePreAuthorizedIssuance(id, code, selections.toMobileSelections()).toDemoIssuanceOutcome()
     override suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>) =
@@ -58,6 +63,10 @@ internal class MobileDigitalCredentialCreateClient(
         wallet().continueAuthorizationIssuance(id, callback).toDemoIssuanceOutcome()
     override suspend fun cancel(id: String) { wallet().cancelIssuance(id) }
     override suspend fun resume(id: String) = wallet().resumeDeferredIssuance(id).toDemoIssuanceOutcome()
-    override suspend fun credentials() = wallet().credentials().map { it.toDemoCredential() }
+    override suspend fun credential(id: String) = wallet().credentialRead(id)?.credential?.toDemoCredential()
+    override suspend fun close() {
+        wallet?.close()
+        wallet = null
+    }
     override suspend fun continuations() = wallet().listDeferredIssuance().map { it.toDemoDeferredCredential() }
 }

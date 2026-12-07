@@ -38,6 +38,7 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 class DidAndCredentialCommandTest {
     private val fixtureKey = TestCryptoFixtures.holderKey
@@ -201,6 +202,9 @@ class DidAndCredentialCommandTest {
                 data = MdocIssuer.MdocUniversalIssuanceData(
                     mapOf("org.iso.18013.5.1" to JsonObject(mapOf("given_name" to JsonPrimitive("Alice"))))
                 ),
+                // This signature test uses a historical signer certificate.
+                signedAt = Instant.parse("2026-01-01T00:00:00Z"),
+                validUntil = Instant.parse("2026-02-01T00:00:00Z"),
             )
         }
         mdoc.writeText(coseCompliantCbor.encodeToHexString(issuerSigned))
