@@ -514,6 +514,8 @@ waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/generate-docc.sh
 
 Open the Kotlin module's `build/dokka/html/index.html` in a browser. Open the Swift package's `build/docc/WalletSDK.doccarchive` in Xcode. These outputs describe the declarations in your checkout.
 
+Use `generate-docc.sh` for the Swift reference. A host SwiftPM build omits APIs compiled only for iOS. The script uses the same release build as the public interface check. It compares DocC pages with Swift API Digester and the symbol graph, then checks iOS availability, abstracts and rendered function parameters. The reference covers the public `WalletSDK` module, including the NFC adapter's generated forwarding methods. It excludes the bridge SPI.
+
 The [mobile SDK documentation workflow](../.github/workflows/mobile-sdk-docs.yml) assembles both hosted references. Its [container and deployment configuration](mobile-sdk-api/) serves Dokka at `sdk.docs.walt.id/wallet-mobile/` and DocC at `ios-sdk.docs.walt.id/documentation/walletsdk/`.
 
 

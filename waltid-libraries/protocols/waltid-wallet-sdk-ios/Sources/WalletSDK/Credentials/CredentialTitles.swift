@@ -36,6 +36,7 @@ public enum CredentialTitles {
     }
 
     /// Resolves the title of an offered credential from its display name and typed format metadata.
+    /// - Parameter credential: The offered credential to label in the issuance review.
     public static func displayName(for credential: IssuanceCredentialPreview) -> String {
         if let name = credential.display.name?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty {
             return name

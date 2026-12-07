@@ -22,6 +22,8 @@ public final class IOSNfcHostPlatformAdapter:
         self.init(bridge: IOSNfcHostBridge())
     }
 
+    /// Implements the Kotlin transport's capability probe. Swift apps use
+    /// ``Wallet/proximityPresentationCapabilities(configuration:)`` to check a session plan.
     public func __capability() async throws -> any Waltid_mdoc_proximity_mobileNfcHostAvailability {
         WalletCoreRuntime.initializeIfNeeded()
         switch await bridge.capability() {
@@ -32,6 +34,10 @@ public final class IOSNfcHostPlatformAdapter:
         }
     }
 
+    /// Implements the Kotlin transport's CardSession preparation. The wallet calls this for NFC engagement.
+    /// - Parameters:
+    ///   - router: Receives card commands and deactivation events for this session.
+    ///   - sessionScope: Required by the Kotlin protocol. The Swift adapter manages its own session lifetime.
     public func __prepare(
         router: Waltid_mdoc_proximity_mobileNfcHostApduRouter,
         sessionScope _: any Kotlinx_coroutines_coreCoroutineScope

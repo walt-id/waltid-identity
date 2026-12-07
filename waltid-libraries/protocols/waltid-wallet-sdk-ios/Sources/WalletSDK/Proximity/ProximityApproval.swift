@@ -63,6 +63,12 @@ public struct ProximitySharingPlan: Sendable, Equatable {
         try bridge.approve(submission)
     }
 
+    /// Compares the review, display deadline and reader certificate fingerprint.
+    ///
+    /// Equal plans can expire independently. Check ``isExpired`` on the plan you intend to approve.
+    /// - Parameters:
+    ///   - lhs: First plan to compare.
+    ///   - rhs: Second plan to compare.
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.review == rhs.review && lhs.expiresAt == rhs.expiresAt &&
             lhs.readerCertificateSHA256 == rhs.readerCertificateSHA256

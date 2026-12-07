@@ -25,12 +25,14 @@ public struct ProximityCertificateRevocationResult: Sendable, Equatable {
     public static let good = Self(storage: .good)
 
     /// The configured source established that the certificate is revoked.
+    /// - Parameter reason: Optional explanation. A blank reason throws ``WalletError/invalidInput(_:)``.
     public static func revoked(reason: String? = nil) throws -> Self {
         try requireProximityInput(reason.map(isProximityNonBlank) ?? true)
         return Self(storage: .revoked(reason: reason))
     }
 
     /// The configured source could not establish current revocation status.
+    /// - Parameter reason: Why status is unknown. A blank reason throws ``WalletError/invalidInput(_:)``.
     public static func indeterminate(reason: String) throws -> Self {
         try requireProximityInput(isProximityNonBlank(reason))
         return Self(storage: .indeterminate(reason: reason))

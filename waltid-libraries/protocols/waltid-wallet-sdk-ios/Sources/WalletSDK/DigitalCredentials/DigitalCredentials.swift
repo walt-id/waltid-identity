@@ -30,6 +30,8 @@ public enum DigitalCredentialRegistrationStorage {
     ///
     /// The three outcomes are kept apart rather than flattened to a list, because only a published
     /// projection authorizes removing registrations; see ``DesiredRegistrationProjection``.
+    ///
+    /// - Parameter appGroupIdentifier: App Group shared by the wallet and its provider extension.
     public static func desiredRegistrations(
         appGroupIdentifier: String
     ) -> DesiredRegistrationProjection {
@@ -56,6 +58,14 @@ public enum DigitalCredentialRegistrationStorage {
         return .malformed(reason: "Unrecognized identity document projection state")
     }
 
+    /// Records the authorization observed in Apple's registration store for wallet capability checks.
+    ///
+    /// Call this when the observed status changes. The wallet still needs the host to reconcile
+    /// ``desiredRegistrations(appGroupIdentifier:)`` with Apple's store.
+    ///
+    /// - Parameters:
+    ///   - status: Current authorization reported by the registration store.
+    ///   - appGroupIdentifier: App Group shared by the wallet and its provider extension.
     @available(iOS 26.0, *)
     public static func persist(
         status: IdentityDocumentProviderRegistrationStore.Status,

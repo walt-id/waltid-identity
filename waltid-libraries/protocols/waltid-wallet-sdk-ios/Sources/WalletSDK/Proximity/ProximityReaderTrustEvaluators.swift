@@ -7,6 +7,8 @@ public final class ProximityConfiguredReaderTrustEvaluator:
     ProximityReaderTrustEvaluator,
     KMPBackedProximityReaderTrustEvaluator,
     @unchecked Sendable {
+    /// Creates an evaluator for the reader trust policy applied to a proximity session.
+    /// - Parameter configuration: The app's trust anchors, RICAL providers and certificate checks.
     public init(configuration: ProximityReaderTrustConfiguration) {
         WalletCoreRuntime.initializeIfNeeded()
         evaluator = WalletCore.ProximityConfiguredReaderTrustEvaluator(
