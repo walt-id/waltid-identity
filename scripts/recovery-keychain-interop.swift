@@ -12,7 +12,9 @@ func exchange(_ namespace: UnsafePointer<CChar>) -> Int32 {
     Task {
         defer { completed.signal() }
         do {
-            let provider = try KeychainIdentityRecovery(namespace: namespace)
+            guard let group = Bundle.main.bundleIdentifier else { return }
+            let provider = try KeychainIdentityRecovery(namespace: namespace, accessGroup: group)
+            guard provider.id == "keychain:\(group):\(namespace)" else { return }
             let kotlinBytes = Data("synthetic-parity-fixture:kotlin".utf8)
             guard try await provider.retrieve(recordID: "from-kotlin") == kotlinBytes,
                   try await provider.store(recordID: "from-kotlin", data: kotlinBytes) == .acceptedLocally else { return }
