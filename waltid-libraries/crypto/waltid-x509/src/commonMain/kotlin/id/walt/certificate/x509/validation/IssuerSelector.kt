@@ -17,32 +17,38 @@ sealed interface IssuerSelection {
     data object NotFound : IssuerSelection
 
     /**
-     * Exactly one issuer was identified.
+     * One candidate was selected. Selection alone can leave the signature unchecked.
      *
-     * [signatureVerified] is true if the selection already verified the certificate's signature with
-     * the issuer's key (several candidates were told apart that way), so the caller need not repeat it.
+     * @constructor Set signatureVerified only after verifying this certificate with the selected issuer key.
      */
-    data class Selected(val issuer: X509Certificate, val signatureVerified: Boolean = false) : IssuerSelection
+    data class Selected(
+        /** Issuer to use for the remaining chain checks. */
+        val issuer: X509Certificate,
+        /** True if selection already verified the certificate signature. Otherwise the caller still needs that check. */
+        val signatureVerified: Boolean = false,
+    ) : IssuerSelection
 
     /**
-     * There are trusted certificates with the issuer DN, but none of them is the issuer: none
-     * verifies the signature of the certificate, or (for a self signed certificate) none is the
-     * same certificate.
+     * No candidate could be confirmed. A verification error can leave the actual issuer unknown.
      *
-     * [verificationErrors] holds, per candidate whose signature check threw instead of returning a
-     * result, the candidate's fingerprint and the error, so the cause is not lost when the real issuer
-     * could not be checked (e.g. an algorithm the platform does not support).
+     * @constructor Include errors from checks that could not run to completion.
      */
     data class NoMatch(
+        /** Trusted certificates considered under the issuer name. */
         val candidates: List<X509Certificate>,
+        /** Fingerprints and diagnostics for checks that threw. A simple signature mismatch adds no error here. */
         val verificationErrors: List<String> = emptyList()
     ) : IssuerSelection
 
     /**
-     * More than one trusted certificate qualifies as the issuer. Callers must fail closed instead
-     * of picking one of them.
+     * More than one candidate remains. Reject the ambiguous chain.
+     *
+     * @constructor Keep the competing certificates so the caller can diagnose the ambiguity.
      */
-    data class Ambiguous(val candidates: List<X509Certificate>) : IssuerSelection
+    data class Ambiguous(
+        /** Candidates that selection could not distinguish, including possible reissues with the same key. */
+        val candidates: List<X509Certificate>,
+    ) : IssuerSelection
 }
 
 /**
@@ -69,7 +75,7 @@ sealed interface IssuerSelection {
  *    groups of rule 2, so it does not depend on which candidates carry a Subject Key Identifier.
  *    That case is deliberately not resolved here.
  *
- * Without a [signatureValidator], several candidates can only be told apart by the first two rules.
+ * Without a `signatureValidator`, several candidates can only be told apart by the first two rules.
  *
  * Known limitations (all fail closed with [IssuerSelection.Ambiguous], none selects a wrong issuer):
  * - Trusted certificates with the same subject DN and the same public key are never told apart, even

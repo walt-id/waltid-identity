@@ -6,16 +6,10 @@ import kotlinx.serialization.cbor.ByteString
 import kotlinx.serialization.cbor.CborObjectAsArray
 
 /**
- * Represents the `NFCHandover` structure, which is a component of the `SessionTranscript`
- * used when device engagement is performed via Near Field Communication (NFC).
+ * Raw NFC Forum connection handover messages bound into the session transcript under [ISO/IEC 18013-5:2021](https://www.iso.org/standard/69084.html).
  *
- * This structure captures the essential messages from the NFC Forum Connection Handover protocol,
- * which are cryptographically bound to the session to prevent attacks. It is serialized as a CBOR array.
- *
- * @see ISO/IEC 18013-5, NFC handover session transcript construction
- *
- * @property handoverSelect The binary value of the Handover Select Message retrieved by the mdoc reader from the mdoc. This field is mandatory.
- * @property handoverRequest The binary value of the Handover Request Message sent by the mdoc reader to the mdoc. This field is only present during an NFC Negotiated Handover and **must be null** if NFC Static Handover was used.
+ * @constructor Supply the exact nonempty select message. Negotiated handover also needs a nonempty request.
+ *   Use null for static handover.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -35,11 +29,7 @@ data class NFCHandover(
             "NFC Handover Request message must not be empty when present"
         }
     }
-    /**
-     * Note: `equals` and `hashCode` are manually overridden because the default implementation for a
-     * `data class` uses reference equality for `ByteArray` properties. This override ensures
-     * content-based equality for the raw message bytes.
-     */
+    /** Compares both messages by their byte contents. */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is NFCHandover) return false
@@ -50,6 +40,7 @@ data class NFCHandover(
         return true
     }
 
+    /** Uses the message bytes. Mutating either array can change the hash. */
     override fun hashCode(): Int {
         var result = handoverSelect.contentHashCode()
         result = 31 * result + (handoverRequest?.contentHashCode() ?: 0)

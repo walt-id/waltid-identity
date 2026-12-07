@@ -12,24 +12,21 @@ import kotlinx.serialization.descriptors.*
 import kotlinx.serialization.encoding.*
 
 /**
- * Represents a single key-value pair from the `DigestIDs` map within the Mobile Security Object (MSO).
- * The `DigestIDs` map associates a unique numeric `DigestID` with the hash of an `IssuerSignedItem`.
+ * One digest entry under [ISO/IEC 18013-5:2021](https://www.iso.org/standard/69084.html) §§9.1.2.4–5. For
+ * received items, retain the original inner encoding and use
+ * [fromIssuerSignedItemBytes][ValueDigest.Companion.fromIssuerSignedItemBytes].
  *
- * @see ISO/IEC 18013-5:2021, 9.1.2.4 (MobileSecurityObject CDDL)
- *
- * @property key The `DigestID` (e.g., 0, 1, 2...), which is a unique unsigned integer within its namespace.
- * @property value The binary digest (hash) of the corresponding `IssuerSignedItemBytes`.
+ * @constructor Pair the item’s namespace-local digest ID with the hash of its tag-24 byte string. Keep the
+ *   supplied array unchanged.
  */
 data class ValueDigest(
+    /** Unsigned digest ID. Its scope is a single namespace in this MSO. */
     val key: UInt,
+    /** Digest bytes computed using the algorithm named in the MSO. */
     val value: ByteArray,
 ) {
 
-    /**
-     * Note: `equals` and `hashCode` are manually overridden because the default implementation for a
-     * `data class` uses reference equality for `ByteArray` properties. This override ensures
-     * content-based equality for the digest value.
-     */
+    /** Compares the digest ID and the digest bytes by content. */
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other == null || this::class != other::class) return false
@@ -40,23 +37,19 @@ data class ValueDigest(
         return value.contentEquals(other.value)
     }
 
+    /** Uses the ID and byte contents. Mutating the digest can change the hash. */
     override fun hashCode(): Int {
         var result = key.hashCode()
         result = 31 * result + value.contentHashCode()
         return result
     }
 
+    /** Computes digests for newly encoded items or for retained issuer bytes. */
     @OptIn(ExperimentalSerializationApi::class)
     companion object {
         /**
-         * Factory method to create a [ValueDigest] by calculating the hash of an [IssuerSignedItem].
-         * The process follows the specification for creating digests for the MSO.
-         *
-         * @see ISO/IEC 18013-5:2021, 9.1.2.5 (Message digest function)
-         *
-         * @param item The issuer-signed item to digest.
-         * @param digestAlgorithm The algorithm specified in the MSO (e.g., "SHA-256").
-         * @return A [ValueDigest] containing the item's `digestId` and its calculated hash.
+         * Encodes the item, wraps it as a tag-24 byte string and hashes it with the MSO algorithm. Use for
+         * newly created items. The namespace selects the digest map and contributes no bytes to this hash.
          */
         fun fromIssuerSignedItem(item: IssuerSignedItem, namespace: String, digestAlgorithm: String): ValueDigest {
             // 1. Serialize the IssuerSignedItem to its canonical CBOR representation.
@@ -106,27 +99,19 @@ data class ValueDigest(
 }
 
 /**
- * Represents the `DigestIDs` map from the MSO as a list of [ValueDigest] objects.
+ * The digest map for one namespace, exposed as a list for inspection.
  *
- * The on-the-wire format in CBOR is a map (`DigestID => Digest`), but this class provides a more
- * object-oriented `List<ValueDigest>` API in Kotlin. The transformation is handled by the
- * custom [CborValueDigestListSerializer].
- *
- * @see ISO/IEC 18013-5:2021, 9.1.2.4
- *
- * @property entries The list of digest entries.
+ * @constructor Supply one entry per digest ID. The enclosing MSO precheck rejects duplicate IDs.
  */
 @Serializable(with = ValueDigestList.CborValueDigestListSerializer::class)
 data class ValueDigestList(
+    /** Digest ID and hash pairs for this namespace. Look up by ID independently of list order. */
     val entries: List<ValueDigest>
 ) {
-    /**
-     * Serializes a `List<ValueDigest>` to and from a CBOR map structure.
-     * This allows the Kotlin code to use a list of objects while adhering to the
-     * map-based format defined in the ISO standard.
-     */
+    /** Default wire serializer for the integer-keyed CBOR digest map. */
     object CborValueDigestListSerializer : KSerializer<ValueDigestList> {
 
+        /** Describes integer map keys and digest bytes. */
         @OptIn(ExperimentalSerializationApi::class)
         override val descriptor: SerialDescriptor = mapSerialDescriptor(
             //JsonBsonEncoder doesn't like the int value as map key
@@ -135,6 +120,10 @@ data class ValueDigestList(
             valueDescriptor = listSerialDescriptor<Byte>(),
         )
 
+        /**
+         * Writes each digest ID through a signed 32-bit integer. Keep generated IDs within the nonnegative
+         * signed range for unsigned wire keys.
+         */
         override fun serialize(encoder: Encoder, value: ValueDigestList) {
             encoder.encodeStructure(descriptor) {
                 var index = 0
@@ -145,6 +134,7 @@ data class ValueDigestList(
             }
         }
 
+        /** Reads integer keys as unsigned IDs and preserves the entries for duplicate checks. */
         override fun deserialize(decoder: Decoder): ValueDigestList {
             val entries = mutableListOf<ValueDigest>()
             decoder.decodeStructure(descriptor) {
@@ -167,18 +157,19 @@ data class ValueDigestList(
     }
 
     /**
-     *  This serializer is needed for JsonBsonEncoder (persisting this in Mongo DB)
-     *  Maybe this should be the default serializer, but at the moment it is not
-     *  so easy to register contextual serializers in the waltid-cose lib
+     * Storage representation for JSON or BSON encoders that require string map keys. Use integer keys for
+     * the CBOR MSO.
      */
     object ValueDigestListSerializer : KSerializer<ValueDigestList> {
 
+        /** Describes textual map keys and digest bytes. */
         @OptIn(ExperimentalSerializationApi::class)
         override val descriptor: SerialDescriptor = mapSerialDescriptor(
             keyDescriptor = PrimitiveSerialDescriptor("key", PrimitiveKind.STRING),
             valueDescriptor = listSerialDescriptor<Byte>(),
         )
 
+        /** Writes unsigned digest IDs as decimal text. */
         override fun serialize(encoder: Encoder, value: ValueDigestList) {
             encoder.encodeStructure(descriptor) {
                 var index = 0
@@ -189,6 +180,10 @@ data class ValueDigestList(
             }
         }
 
+        /**
+         * Parses each textual key through a signed 32-bit integer. Out-of-range text can fail even for a
+         * value that fits an unsigned ID.
+         */
         override fun deserialize(decoder: Decoder): ValueDigestList {
             val entries = mutableListOf<ValueDigest>()
             decoder.decodeStructure(descriptor) {

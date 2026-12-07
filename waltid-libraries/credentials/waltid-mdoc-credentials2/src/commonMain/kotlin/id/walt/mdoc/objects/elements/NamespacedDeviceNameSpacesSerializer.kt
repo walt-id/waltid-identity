@@ -9,19 +9,8 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
 /**
- * Serializer for the [DeviceNameSpaces] class.
- *
- * ## Rationale for this custom serializer:
- * The ISO specification for `DeviceNameSpaces` is a map where the key is a `namespace` string and the value
- * is another map of data elements (`DeviceSignedItems`). The serializer for the inner map (`DeviceSignedItemListSerializer`)
- * needs to know which `namespace` it is currently processing to correctly deserialize the `Any` typed values.
- *
- * Standard `kotlinx.serialization.MapSerializer` does not provide a mechanism to pass a map's key as context
- * to the value's serializer. This implementation is a workaround for that limitation. It uses a stateful
- * helper class (`NamespacedMapEntryDeserializer`) that captures the `namespace` key as a side effect
- * while the key is being deserialized, and then uses that captured key to initialize the real value serializer.
- *
- * @see ISO/IEC 18013-5:xxxx(E), 8.3.2.1.2.3 (DeviceResponse CDDL for DeviceNameSpaces)
+ * Encodes and decodes device elements by namespace. Use this stateless entry point for a complete map. Each
+ * operation gets its own helper to carry the namespace from the key to the value.
  */
 object NamespacedDeviceNameSpacesSerializer : KSerializer<DeviceNameSpaces> {
 
@@ -30,58 +19,64 @@ object NamespacedDeviceNameSpacesSerializer : KSerializer<DeviceNameSpaces> {
      */
     private val mapSerializer = MapSerializer(String.serializer(), object : DeviceSignedItemListSerializer("") {})
 
+    /** Describes a map keyed by namespace strings. */
     override val descriptor = mapSerializer.descriptor
 
+    /** Reads each namespace before decoding its device elements. */
     override fun deserialize(decoder: Decoder): DeviceNameSpaces =
         DeviceNameSpaces(NamespacedMapEntryDeserializer().let {
             MapSerializer(it.namespaceSerializer, it.itemSerializer).deserialize(decoder)
         })
 
     /**
-     * Internal, stateful helper class that manages the process of serializing/deserializing
-     * a single key-value pair from the `DeviceNameSpaces` map.
+     * Mutable state for one traversal of the namespace map. Process a key before its value. Use a separate
+     * instance for each traversal.
      *
-     * It holds the `namespaceKey` as state between the serialization of the key and the value.
-     * This is an advanced and unconventional pattern, used here to solve a specific context-passing problem.
+     * @constructor Starts without a current namespace. The key serializer sets it on the first entry.
      */
     class NamespacedMapEntryDeserializer {
-        /** This property holds the state (the namespace key) during a single map entry operation. */
+        /** Most recently processed namespace. Reading before a key has been set throws. */
         lateinit var key: String
 
+        /** Reads or writes the namespace and records it for the following value. */
         val namespaceSerializer = NamespaceSerializer()
+        /** Processes the value under the most recently recorded namespace. */
         val itemSerializer = DeviceSignedItemListSerializer()
 
-        /**
-         * A custom serializer for the map KEY (`namespace`).
-         * Its only purpose is to capture the namespace string as a side effect into the `namespaceKey` property.
-         */
+        /** Text key codec bound to the current map traversal. */
         inner class NamespaceSerializer internal constructor() : KSerializer<String> {
+            /** The namespace key is a text string. */
             override val descriptor = PrimitiveSerialDescriptor("ISO namespace", PrimitiveKind.STRING)
 
+            /** Reads the namespace and records it for the next value. */
             override fun deserialize(decoder: Decoder): String = decoder.decodeString().apply { key = this }
 
+            /** Writes the namespace and records it for the next value. */
             override fun serialize(encoder: Encoder, value: String) {
                 encoder.encodeString(value).also { key = value }
             }
         }
 
         /**
-         * A custom serializer for the map VALUE (`DeviceSignedItemList`).
-         * It acts as a proxy. It uses the `namespaceKey` captured by the [NamespaceSerializer]
-         * to instantiate the *actual* [DeviceSignedItemListSerializer] with the required context.
+         * Value codec bound to the most recently processed namespace. Use it only after processing the
+         * corresponding key.
          */
         inner class DeviceSignedItemListSerializer internal constructor() : KSerializer<DeviceSignedItemList> {
+            /** Forwards the enclosing namespace map descriptor. */
             override val descriptor = mapSerializer.descriptor
 
+            /** Decodes the current namespace’s items using its registered element codecs. */
             override fun deserialize(decoder: Decoder): DeviceSignedItemList =
                 decoder.decodeSerializableValue(DeviceSignedItemListSerializer(key))
 
+            /** Delegates encoding to the item codec for the current namespace. */
             override fun serialize(encoder: Encoder, value: DeviceSignedItemList) {
                 encoder.encodeSerializableValue(DeviceSignedItemListSerializer(key), value)
             }
         }
     }
 
+    /** Writes each namespace before encoding its device elements. */
     override fun serialize(encoder: Encoder, value: DeviceNameSpaces) =
         NamespacedMapEntryDeserializer().let {
             MapSerializer(it.namespaceSerializer, it.itemSerializer).serialize(encoder, value.entries)

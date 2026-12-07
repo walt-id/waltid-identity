@@ -279,7 +279,7 @@ sealed class EtsiProviderX509CertificateProfile {
     }
 
     /**
-     * Same field-shape checks as [validatePersonDn], but the natural-vs-legal-person distinction
+     * Same field-shape checks as `validatePersonDn`, but the natural-vs-legal-person distinction
      * is given explicitly rather than detected from the DN - used by [EtsiWrpAcX509CertificateProfile]
      * / [EtsiWrpRcX509CertificateProfile], whose person role is determined by the certificate's
      * policy OID (or, for WRPRC's issuer, is always a legal person) rather than by DN inspection.

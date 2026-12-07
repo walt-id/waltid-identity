@@ -30,6 +30,12 @@ class CredentialTitlesTest {
     }
 
     @Test
+    fun ignoresNonStringTypeHints() {
+        assertEquals("Badge", CredentialTitles.fromPayload("jwt_vc_json", """{"type":[true,4,"Badge"]}"""))
+        assertEquals("Fallback", CredentialTitles.fromPayload("dc+sd-jwt", """{"vct":12}""", fallback = "Fallback"))
+    }
+
+    @Test
     fun sdJwtHumanizesVct() {
         assertEquals(
             "This Case",
