@@ -68,6 +68,7 @@ val modules = listOfNotNull(
         "waltid-verification-policies2-vp",
         "waltid-holder-policies",
         "waltid-vical",
+        "waltid-registration-certificates",
         "waltid-mdoc-credentials2",
         "waltid-mdoc-proximity",
         "waltid-mdoc-reader-trust",
