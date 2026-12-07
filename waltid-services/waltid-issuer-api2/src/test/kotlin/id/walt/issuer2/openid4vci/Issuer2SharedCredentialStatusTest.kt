@@ -30,6 +30,13 @@ import id.walt.issuer2.repository.CredentialStatusConsumption
 import id.walt.issuer2.repository.CredentialStatusConsumptionRepository
 import id.walt.issuer2.service.openid4vci.decodeExternalLoginAuthorizationParameters
 import id.walt.issuer2.testsupport.*
+import id.walt.commons.logging.setups.DefaultLoggingSetup
+import io.klogging.Level
+import io.klogging.config.loggingConfiguration
+import io.klogging.rendering.RENDER_ANSI
+import io.klogging.sending.SendString
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import id.walt.ktornotifications.SseNotifier
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.openid4vci.dpop.DPoPBinding
@@ -497,7 +504,9 @@ class Issuer2SharedCredentialStatusTest {
                 groups: List<CredentialStatusConfiguration.Group>,
                 expiresAt: Instant,
             ): List<JsonArray> {
-                if (failReservation) error("Private status backend diagnostics")
+                if (failReservation) throw IllegalStateException(
+                    "Sanitized provider failure", IllegalArgumentException("PRIVATE-RESPONSE-MARKER"),
+                )
                 return ledger.reserve(profileId, operationId, holderKeys, groups, expiresAt)
             }
         }
@@ -509,7 +518,26 @@ class Issuer2SharedCredentialStatusTest {
         val request = credentialRequest(configurationId, fixture.twoProofs(resolved, configurationId))
         val events = SseNotifier.getSseFlow(IssuanceNotificationService.ISSUER_EVENT_STREAM_TARGET)
 
-        val failed = fixture.issue(resolved, token.access_token, request)
+        val renderedLogs = LinkedBlockingQueue<String>()
+        loggingConfiguration {
+            sink("issuance-redaction-test", RENDER_ANSI, SendString { renderedLogs.add(it) })
+            logging {
+                exactLogger("id.walt.issuer2.service.openid4vci.OpenId4VciProtocolService")
+                fromMinLevel(Level.ERROR) { toSink("issuance-redaction-test") }
+            }
+        }
+        val failed = try {
+            fixture.issue(resolved, token.access_token, request).also { response ->
+                val rendered = requireNotNull(renderedLogs.poll(5, TimeUnit.SECONDS))
+                assertTrue(rendered.contains("Credential issuance failed (requestId="), rendered)
+                assertTrue(rendered.contains("exception=IllegalStateException"), rendered)
+                assertFalse(rendered.contains("PRIVATE-RESPONSE-MARKER"), rendered)
+                assertFalse(rendered.contains("Sanitized provider failure"), rendered)
+                assertFalse(response.bodyAsText().contains("PRIVATE-RESPONSE-MARKER"))
+            }
+        } finally {
+            loggingConfiguration { DefaultLoggingSetup.config(this) }
+        }
         assertEquals(HttpStatusCode.InternalServerError, failed.status)
         val publicError = failed.body<JsonObject>()
         assertEquals("server_error", publicError.getValue("error").jsonPrimitive.content)

@@ -2351,6 +2351,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         requestId: String,
         cause: Exception,
     ): CredentialResponseHttp {
+        // Provider messages and nested causes can contain private response data.
         logger.error { "Credential issuance failed (requestId=$requestId, exception=${cause.javaClass.simpleName})" }
         val error = OAuthError(OAuthErrorCodes.SERVER_ERROR, "Credential request processing failed")
         notificationService.notify(
