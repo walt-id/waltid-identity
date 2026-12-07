@@ -4,6 +4,7 @@ import id.walt.dcql.models.ClaimsQuery
 import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.DcqlQuery
+import id.walt.dcql.models.meta.JwtVcJsonMeta
 import id.walt.dcql.models.meta.MsoMdocMeta
 import id.walt.dcql.models.meta.SdJwtVcMeta
 import kotlinx.serialization.json.Json
@@ -40,12 +41,25 @@ class RegistrationCredentialTest {
             requested.copy(meta = SdJwtVcMeta(listOf("other"))),
             requested.copy(meta = SdJwtVcMeta(listOf("pid", "other"))),
             requested.copy(claims = listOf(age, ClaimsQuery(pathStrings = listOf("name")))),
-            requested.copy(claims = null),
             requested.copy(claims = emptyList()),
         )) assertFalse(permission.covers(request))
         assertFailsWith<IllegalArgumentException> {
             listOf(permission).requireCovers(DcqlQuery(listOf(requested, requested.copy(id = "other", meta = SdJwtVcMeta(listOf("other"))))))
         }
+    }
+
+    @Test
+    fun `mandatory-only requests need registered types but no selective claim permission`() {
+        val mandatoryOnly = requested.copy(claims = null)
+        val typeOnlyPermission = RegistrationCredential(mandatoryOnly)
+        assertTrue(typeOnlyPermission.covers(mandatoryOnly))
+        listOf(typeOnlyPermission).requireCovers(DcqlQuery(listOf(mandatoryOnly)))
+        assertFalse(typeOnlyPermission.covers(requested))
+        assertFalse(typeOnlyPermission.covers(mandatoryOnly.copy(meta = SdJwtVcMeta(listOf("other")))))
+        val mdoc = CredentialQuery("mdl", CredentialFormat.MSO_MDOC, meta = MsoMdocMeta("mdl"))
+        assertTrue(RegistrationCredential(mdoc).covers(mdoc))
+        val jwt = CredentialQuery("vc", CredentialFormat.JWT_VC_JSON, meta = JwtVcJsonMeta(listOf(listOf("Identity"))))
+        assertFalse(RegistrationCredential(jwt).covers(jwt))
     }
 
     @Test
