@@ -84,6 +84,7 @@ kotlin {
             implementation(identityLibs.ktor.client.core)
         }
         commonTest {
+            kotlin.srcDir("../../credentials/waltid-registration-certificates/src/commonTestFixtures/kotlin")
             kotlin.srcDir("src/scaTestFixtures/kotlin")
             kotlin.srcDir("src/issuanceTestFixtures/kotlin")
             kotlin.srcDir("../../sdjwt/waltid-sdjwt/src/typeMetadataTestFixtures/kotlin")
