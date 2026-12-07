@@ -86,10 +86,14 @@ Open a ``Wallet`` to use the native iOS API. Follow the [integration guide](http
 - ``ProximityReaderTrustSettings``
 - ``ProximityReaderTrustSettingsCodec``
 - ``ProximityReaderTrustImportPreview``
+- ``ProximityConfiguredReaderTrustEvaluator``
+- ``ProximityCRLRevocationEvaluator``
+- ``IOSNfcHostPlatformAdapter``
 
 ### System credential providers
 
 - ``DigitalCredentialCapabilities``
+- ``DigitalCredentialRegistrationStorage``
 - ``CredentialRegistrationResult``
 - ``Wallet/refreshDigitalCredentialRegistration()``
 - ``WalletCrossProcessAccess``

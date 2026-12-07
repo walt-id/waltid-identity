@@ -7,21 +7,9 @@ if [[ $# -gt 1 || ( "$mode" != --check && "$mode" != --update ) ]]; then
   exit 2
 fi
 
-cd "$(dirname "$0")/.."
-output="$PWD/build/public-api"
-derived="$output/DerivedData"
-products="$derived/Build/Products/Release-iphoneos"
+source "$(dirname "$0")/build-ios-public-module.sh"
 baseline="api/WalletSDK.ios.api"
-mkdir -p "$output"
-
-# Inspect the shipping Swift package with the release WalletCore dependency.
-WALLET_SDK_BRIDGE_FIXTURES=0 WALLET_SDK_PHYSICAL_FIXTURES=0 xcrun xcodebuild \
-  -scheme WalletSDK -configuration Release -destination 'generic/platform=iOS' \
-  -derivedDataPath "$derived" -onlyUsePackageVersionsFromResolvedFile ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build
-xcrun swift-synthesize-interface -module-name WalletSDK \
-  -target "arm64-apple-ios$(xcrun --sdk iphoneos --show-sdk-version)" \
-  -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -I "$products" -F "$products" \
-  -module-cache-path "$output/module-cache" -o "$output/WalletSDK.swift"
+xcrun swift-synthesize-interface -module-name WalletSDK "${swift_args[@]}" -o "$output/WalletSDK.swift"
 
 # DocC checks the documentation. Keep the declarations and availability attributes here.
 sed -E '/^[[:space:]]*\/\/\//d; /^[[:space:]]*$/d' "$output/WalletSDK.swift" > "$output/WalletSDK.ios.api"
