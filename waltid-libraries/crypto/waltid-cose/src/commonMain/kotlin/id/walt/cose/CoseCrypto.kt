@@ -7,11 +7,19 @@ import id.walt.crypto.keys.KeyTypes
 
 /** A suspendable interface for a COSE-compatible signer. */
 fun interface CoseSigner {
+    /**
+     * Sign the supplied encoded COSE signature structure exactly as received. Return bytes in the negotiated COSE
+     * algorithm’s signature representation. Propagate key or authorization failures.
+     */
     suspend fun sign(data: ByteArray): ByteArray
 }
 
 /** A suspendable interface for a COSE-compatible verifier. */
 fun interface CoseVerifier {
+    /**
+     * Check the signature over the supplied encoded COSE structure using the expected algorithm and key. Return
+     * false for an invalid signature. Provider or parsing errors can throw.
+     */
     suspend fun verify(data: ByteArray, signature: ByteArray): Boolean
 }
 
