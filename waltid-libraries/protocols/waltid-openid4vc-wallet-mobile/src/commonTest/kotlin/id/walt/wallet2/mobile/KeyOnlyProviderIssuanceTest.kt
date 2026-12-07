@@ -50,15 +50,16 @@ import kotlin.test.assertTrue
 
 class KeyOnlyProviderIssuanceTest {
     @Test
-    fun localReadsNeverResolveAnUnavailableProvider() = runTest {
+    fun localReadsAndShutdownNeverResolveAnUnavailableProvider() = runTest {
         var resolutions = 0
         val wallet = wallet(key("holder"), Trace(), anonymous = true, keyAttestation = false, bearer = null) {
             resolutions++
             error("The selected Wallet Provider is no longer available.")
         }
         assertTrue(wallet.credentials().isEmpty())
-        assertEquals(0, resolutions)
         assertTrue(wallet.listDeferredIssuance().isEmpty())
+        wallet.close()
+        wallet.deleteWallet()
         assertEquals(0, resolutions)
     }
 
