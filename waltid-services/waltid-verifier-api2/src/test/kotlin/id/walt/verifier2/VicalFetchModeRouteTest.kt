@@ -6,11 +6,16 @@ import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.vical.VicalFetchRequest
 import io.ktor.client.HttpClient
 import io.ktor.client.request.post
+import io.ktor.client.request.get
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
 import io.ktor.server.application.Application
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,6 +23,20 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class VicalFetchModeRouteTest {
+
+    @Test
+    fun `reported lookup and fetch inputs are validated by the real routes`() = withSettings(enabled = true) { http ->
+        test("unknown session is an exact lookup and invalid fetch schemes fail") {
+            val lookup = http.get("/verification-session/%3Cexample%3E/request")
+            assertEquals(HttpStatusCode.NotFound, lookup.status, lookup.bodyAsText())
+            assertEquals(ContentType.Application.Json, lookup.contentType()?.withoutParameters())
+            assertTrue(Json.parseToJsonElement(lookup.bodyAsText()) is JsonObject)
+            for (url in listOf("file:///not-a-vical", "unsupported:example")) {
+                val response = fetch(http, url)
+                assertEquals(HttpStatusCode.BadRequest, response.status, response.bodyAsText())
+            }
+        }
+    }
 
     @Test
     fun `disabled removes fetch and leaves validate routed`() = withSettings(enabled = false) { http ->
