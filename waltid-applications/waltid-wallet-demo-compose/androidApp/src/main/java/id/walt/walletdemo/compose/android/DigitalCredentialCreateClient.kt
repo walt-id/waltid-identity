@@ -24,7 +24,8 @@ internal interface DigitalCredentialCreateClient {
     suspend fun continueAuthorization(id: String, callback: String): WalletDemoIssuanceOutcome
     suspend fun cancel(id: String)
     suspend fun resume(id: String): WalletDemoIssuanceOutcome
-    suspend fun credentials(): List<WalletDemoCredential>
+    suspend fun credential(id: String): WalletDemoCredential?
+    suspend fun close()
     suspend fun continuations(): List<WalletDemoDeferredCredential>
 }
 
@@ -62,6 +63,10 @@ internal class MobileDigitalCredentialCreateClient(
         wallet().continueAuthorizationIssuance(id, callback).toDemoIssuanceOutcome()
     override suspend fun cancel(id: String) { wallet().cancelIssuance(id) }
     override suspend fun resume(id: String) = wallet().resumeDeferredIssuance(id).toDemoIssuanceOutcome()
-    override suspend fun credentials() = wallet().credentials().map { it.toDemoCredential() }
+    override suspend fun credential(id: String) = wallet().credentialRead(id)?.credential?.toDemoCredential()
+    override suspend fun close() {
+        wallet?.close()
+        wallet = null
+    }
     override suspend fun continuations() = wallet().listDeferredIssuance().map { it.toDemoDeferredCredential() }
 }

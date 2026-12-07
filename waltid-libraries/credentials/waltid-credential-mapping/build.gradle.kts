@@ -17,6 +17,10 @@ kotlin {
             implementation(identityLibs.kotlinx.coroutines.core)
             implementation(identityLibs.kotlinx.datetime)
         }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(identityLibs.kotlinx.coroutines.test)
+        }
     }
 }
 

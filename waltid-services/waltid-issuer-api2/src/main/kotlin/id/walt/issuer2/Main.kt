@@ -5,6 +5,7 @@ import io.ktor.server.application.ApplicationStopped
 import id.walt.commons.ServiceConfiguration
 import id.walt.commons.ServiceInitialization
 import id.walt.commons.ServiceMain
+import id.walt.commons.config.ConfigManager
 import id.walt.commons.config.applyNetworkFetchGuardConfig
 import id.walt.commons.featureflag.CommonsFeatureCatalog
 import id.walt.commons.web.WebService
@@ -12,9 +13,11 @@ import id.walt.crypto.keys.aws.WaltCryptoAws
 import id.walt.crypto.keys.azure.WaltCryptoAzure
 import id.walt.did.dids.DidService
 import id.walt.issuer2.application.Issuer2Module
+import id.walt.issuer2.config.Issuer2ServiceConfig
 import id.walt.issuer2.config.registerIssuer2ConfigDecoders
 import id.walt.issuer2.service.openid4vci.CredentialProofKeyAcceptance
 import id.walt.issuer2.web.plugins.configureHTTP
+import id.walt.issuer2.web.installCrlDistribution
 import id.walt.issuer2.web.plugins.configureMonitoring
 import id.walt.issuer2.web.plugins.configureRouting
 import id.walt.issuer2.web.plugins.issuer2AuthenticationPluginAmendment
@@ -62,6 +65,7 @@ fun Application.issuer2Module(
 
     val module = Issuer2Module.load(credentialProofKeyAcceptance)
     monitor.subscribe(ApplicationStopped) { module.close() }
+    ConfigManager.getConfig<Issuer2ServiceConfig>().crlDistribution?.let { installCrlDistribution(it) }
     routing {
         staticResources("/static/credential-cards", "static/credential-cards")
         module.managementController.register(this)

@@ -22,6 +22,7 @@ import id.walt.crypto2.serialization.BinaryData
 import id.walt.crypto2.serialization.StoredKeyCodec
 import id.walt.issuer2.config.CredentialEncryptionKeyConfig
 import id.walt.issuer2.config.Issuer2ServiceConfig
+import id.walt.issuer2.config.issuer2MdocValidityPolicy
 import id.walt.openid4vci.CredentialFormat
 import id.walt.openid4vci.handlers.credential.MdocCredentialHandler
 import id.walt.openid4vci.handlers.credential.SdJwtVcCredentialHandler
@@ -205,7 +206,10 @@ data class OpenId4VciModule(
                     authorizationEndpointHandlers = AuthorizationEndpointHandlers(),
                     tokenEndpointHandlers = TokenEndpointHandlers(),
                     credentialEndpointHandlers = CredentialEndpointHandlers().apply {
-                        register(CredentialFormat.MSO_MDOC, MdocCredentialHandler(roundValidityToTwelveHours = true))
+                        register(
+                            CredentialFormat.MSO_MDOC,
+                            MdocCredentialHandler(roundValidityToTwelveHours = issuer2MdocValidityPolicy.roundTimestampFunctions),
+                        )
                         register(CredentialFormat.SD_JWT_VC, SdJwtVcCredentialHandler(roundGeneratedTimeClaims = true, metadataResolver = metadataResolver))
                     },
 

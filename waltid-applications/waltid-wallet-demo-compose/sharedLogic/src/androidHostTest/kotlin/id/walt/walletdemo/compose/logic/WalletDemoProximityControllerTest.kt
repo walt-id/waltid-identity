@@ -61,6 +61,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
@@ -425,6 +426,7 @@ class WalletDemoProximityControllerTest {
         startExchange(controller)
         advanceUntilIdle()
 
+        assertEquals(setOf("proof-credential"), controller.state.value.displayedCredentialIds)
         assertFalse(controller.state.value.canApprove)
         assertEquals(1, controller.state.value.selections.size)
         assertTrue(controller.state.value.selections.none { it.requestIndex == 0 })
@@ -433,6 +435,16 @@ class WalletDemoProximityControllerTest {
         assertTrue(session.actions.isEmpty())
 
         controller.selectCredential(requestIndex = 0, credentialId = "credential-b")
+        val details = withTimeout(1_000) {
+            loadProximityCredentialDetails(controller.state.value.displayedCredentialIds) { id ->
+                if (id == "credential-a") awaitCancellation()
+                WalletDemoCredential(id, "mso_mdoc", null, label = id,
+                    credentialDataJson = """{"org.iso.18013.5.1":{"family_name":"Example"}}""")
+            }
+        }
+        assertEquals(setOf("credential-b", "proof-credential"), details.keys)
+        assertEquals(DisplayValue.Text("Example"), details.getValue("credential-b").groups
+            .flatMap { it.items }.single { it.pathComponents.last() == "family_name" }.value)
         assertEquals(
             "credential-b",
             controller.state.value.selections.single { it.requestIndex == 0 }.credentialId,

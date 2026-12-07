@@ -374,6 +374,12 @@ object OpenId4VciRoutesDocs {
             `credential_configuration_id` is ambiguous and returns `invalid_credential_request`.
             Request `authorization_details` during authorization or token exchange to obtain dataset
             identifiers, then send a separate request using `credential_identifier` for each dataset.
+
+            The mdoc and its document signer must both have time remaining at the actual issuance instant,
+            even when the MSO records a rounded signing time. An exhausted window or an expiry beyond the
+            signer's validity returns HTTP 400 with `credential_request_denied`.
+            The same denial applies if the signer is not yet active or a fixed `validFrom` precedes
+            the signing time recorded at redemption.
         """.trimIndent()
         request {
             headerParameter<String>("Authorization") {
@@ -437,7 +443,7 @@ object OpenId4VciRoutesDocs {
                 }
             }
             HttpStatusCode.BadRequest to {
-                description = "Invalid credential request"
+                description = "Invalid credential request or issuance denied by the issuer"
                 body<CredentialError>()
             }
             HttpStatusCode.Unauthorized to protectedResourceUnauthorized
