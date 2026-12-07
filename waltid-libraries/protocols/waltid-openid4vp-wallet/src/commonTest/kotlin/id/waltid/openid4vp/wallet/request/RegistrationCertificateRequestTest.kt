@@ -40,7 +40,7 @@ class RegistrationCertificateRequestTest {
     @Test
     fun `signed registrations restrict inline URI and DC API requests`() = runTest {
         val fixture = registrationFixture()
-        val requester = JWKKey.generate(KeyType.secp256r1)
+        val requester = JWKKey.generate(KeyType.Ed25519)
         val publicKey = requester.getPublicKey().exportJWKObject()
         var statusChecks = 0
         val trust = ClientIdTrustConfiguration(
