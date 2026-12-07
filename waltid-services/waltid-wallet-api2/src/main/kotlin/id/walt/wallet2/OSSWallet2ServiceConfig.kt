@@ -123,22 +123,27 @@ data class ClientIdTrustRegistryConfig(
  * and are rejected, so leave [trustRegistry] unset for issuers that sign that way.
  *
  * @property credentialTypes rules from a signed SD-JWT VC `vct` or mdoc doctype to the registry roles allowed
- *   to issue it. The default maps the EUDI PID to `PID_PROVIDER`.
+ *   to issue it. The default maps the EUDI PID (every `vct` under `urn:eudi:pid:` and the doctype
+ *   `eu.europa.ec.eudi.pid.1`) to `PID_PROVIDER`.
  * @property otherCredentialTypes the roles for every other credential, including W3C VCs. Empty rejects them.
  */
 @Serializable
 data class IssuanceTrustConfig(
     val trustRegistry: IssuanceTrustRegistryConfig? = null,
     val credentialTypes: List<IssuerEntityTypeRuleConfig> = WalletIssuanceTrust.DEFAULT_CREDENTIAL_TYPES.map {
-        IssuerEntityTypeRuleConfig(it.vcts, it.doctypes, it.entityTypes)
+        IssuerEntityTypeRuleConfig(vcts = it.vcts, vctNamespaces = it.vctNamespaces, doctypes = it.doctypes, entityTypes = it.entityTypes)
     },
     val otherCredentialTypes: Set<TrustedEntityType> = WalletIssuanceTrust.DEFAULT_OTHER_CREDENTIAL_TYPES,
 )
 
-/** Credentials of these signed types (exact match) must be issued by one of [entityTypes]. */
+/**
+ * Credentials of these signed types must be issued by one of [entityTypes]: an exact `vct` in [vcts], a `vct` under
+ * one of [vctNamespaces] (prefixes ending in `:` or `/`), or an exact mdoc doctype in [doctypes].
+ */
 @Serializable
 data class IssuerEntityTypeRuleConfig(
     val vcts: Set<String> = emptySet(),
+    val vctNamespaces: Set<String> = emptySet(),
     val doctypes: Set<String> = emptySet(),
     val entityTypes: Set<TrustedEntityType>,
 )

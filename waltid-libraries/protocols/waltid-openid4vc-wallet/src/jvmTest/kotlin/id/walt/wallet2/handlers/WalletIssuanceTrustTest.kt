@@ -56,6 +56,7 @@ import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -214,7 +215,8 @@ class WalletIssuanceTrustTest {
         DidService.minimalInit()
         val key = generateKey("unresolvable-issuer")
         // Neither name resolves: resolving either would fail as an unverifiable signature, not as a missing chain.
-        for (iss in listOf("did:web:issuer.invalid", "https://issuer.invalid")) {
+        // An empty x5c holds no certificate either.
+        for (iss in listOf("did:web:issuer.invalid", "https://issuer.invalid")) for (emptyX5c in listOf(false, true)) {
             val fixture = batchTestFixture(true)
             val evaluator = RecordingEvaluator { trusted(TrustedEntityType.ATTESTATION_PROVIDER) }
             fixture.wallet.attachIssuanceTrust(WalletIssuanceTrust(evaluator))
@@ -228,10 +230,11 @@ class WalletIssuanceTrustTest {
                 protectedHeader = buildJsonObject {
                     put("typ", "dc+sd-jwt")
                     put("kid", "$iss#0")
+                    if (emptyX5c) putJsonArray("x5c") {}
                 },
             )
 
-            val error = assertFailsWith<IssuerNotTrustedException>(iss) { fixture.prepare(Format.SD_JWT_VC, "$jwt~") }
+            val error = assertFailsWith<IssuerNotTrustedException>("$iss, empty x5c $emptyX5c") { fixture.prepare(Format.SD_JWT_VC, "$jwt~") }
             assertContains(error.message!!, "not certified by an X.509 certificate chain", message = iss)
             assertEquals(0, evaluator.requests.size, iss)
         }
@@ -277,15 +280,22 @@ class WalletIssuanceTrustTest {
 
     @Test
     fun `a PID must come from a PID provider, by its signed vct or doctype`() = runTest {
-        for ((format, type) in listOf(Format.SD_JWT_VC to "urn:eudi:pid:1", Format.MDOC to "eu.europa.ec.eudi.pid.1")) {
+        // One signer, listed only in the given role, issues the EU PID and a domestic PID (PID Rulebook 4.3).
+        val signer = issuer()
+        val pids = listOf(
+            Format.SD_JWT_VC to "urn:eudi:pid:1",
+            Format.SD_JWT_VC to "urn:eudi:pid:de:1",
+            Format.MDOC to "eu.europa.ec.eudi.pid.1",
+        )
+        for ((format, type) in pids) {
             for (role in listOf(TrustedEntityType.PID_PROVIDER, TrustedEntityType.ATTESTATION_PROVIDER)) {
                 val fixture = batchTestFixture(true)
                 val evaluator = RecordingEvaluator { trusted(role) }
                 fixture.wallet.attachIssuanceTrust(WalletIssuanceTrust(evaluator))
-                val raw = credential(format, issuer(), fixture.keys.first(), type = type)
+                val raw = credential(format, signer, fixture.keys.first(), type = type)
 
-                if (role == TrustedEntityType.PID_PROVIDER) assertEquals(1, fixture.prepare(format, raw).size)
-                else assertFailsWith<IssuerNotTrustedException>("$format, $role") { fixture.prepare(format, raw) }
+                if (role == TrustedEntityType.PID_PROVIDER) assertEquals(1, fixture.prepare(format, raw).size, type)
+                else assertFailsWith<IssuerNotTrustedException>("$type, $role") { fixture.prepare(format, raw) }
                 assertEquals(setOf(TrustedEntityType.PID_PROVIDER), evaluator.requests.single().expectedEntityTypes)
             }
         }
@@ -301,6 +311,21 @@ class WalletIssuanceTrustTest {
         assertEquals(setOf(TrustedEntityType.ATTESTATION_PROVIDER), trust.entityTypesFor("https://example.org/vct/DIPLOMA", null))
         assertFailsWith<IllegalArgumentException> { IssuerEntityTypeRule(vcts = setOf("x"), entityTypes = emptySet()) }
         assertFailsWith<IllegalArgumentException> { IssuerEntityTypeRule(entityTypes = setOf(TrustedEntityType.OTHER)) }
+
+        // A namespace matches the types under it, not itself or a sibling that shares its spelling.
+        val namespace = IssuerEntityTypeRule(vctNamespaces = setOf("https://example.org/vct/"), entityTypes = setOf(TrustedEntityType.OTHER))
+        assertTrue(namespace.matches("https://example.org/vct/diploma", null))
+        assertFalse(namespace.matches("https://example.org/vct/", null))
+        assertFalse(namespace.matches("https://example.org/vctx/diploma", null))
+        for (unseparated in listOf("urn:eudi:pid", ":", "")) {
+            assertFailsWith<IllegalArgumentException>(unseparated) {
+                IssuerEntityTypeRule(vctNamespaces = setOf(unseparated), entityTypes = setOf(TrustedEntityType.OTHER))
+            }
+        }
+        val defaults = WalletIssuanceTrust({ error("not called") })
+        assertEquals(setOf(TrustedEntityType.PID_PROVIDER), defaults.entityTypesFor("urn:eudi:pid:de:1", null))
+        assertEquals(setOf(TrustedEntityType.ATTESTATION_PROVIDER), defaults.entityTypesFor("urn:eudi:pidx:1", null))
+        assertEquals(setOf(TrustedEntityType.ATTESTATION_PROVIDER), defaults.entityTypesFor(null, "eu.europa.ec.eudi.pid.de.1"))
     }
 
     @Test
@@ -432,9 +457,75 @@ class WalletIssuanceTrustTest {
         }
     }
 
+    @Test
+    fun `an mdoc without a signing certificate chain is a terminal refusal when it arrives deferred`() = runTest {
+        // Parsing an mdoc reads its signer from the IssuerAuth x5chain, before the registry could be asked.
+        val fixture = batchTestFixture(true)
+        val evaluator = RecordingEvaluator { trusted(TrustedEntityType.ATTESTATION_PROVIDER) }
+        fixture.wallet.attachIssuanceTrust(WalletIssuanceTrust(evaluator))
+        val unchained = encode(mdocDocument(issuer(), fixture.keys.first(), certificates = emptyList()))
+        var current = Clock.System.now()
+        val notifications = mutableListOf<JsonObject>()
+        val http = batchTestClient(
+            metadata = mdocMetadata,
+            credentialStatus = HttpStatusCode.Accepted,
+            credential = { """{"transaction_id":"unchained","interval":1}""" },
+            deferred = { response(listOf(unchained), notificationId = "deferred-notification") },
+            notification = { notifications += it },
+        )
+        val service = WalletIssuanceSessionService(fixture.wallet, httpClient = http, now = { current })
+
+        val review = service.start(WalletIssuanceSessionRequest(offerJson = batchTestOffer()))
+        val pending = assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(review.id)).credentials.single()
+        current += 2.seconds
+        val outcome = assertIs<WalletIssuanceOutcome.Failed>(service.resumeDeferred(pending.id))
+
+        assertEquals(WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED, outcome.error.code)
+        assertTrue(fixture.store.listCredentials().toList().isEmpty())
+        assertEquals(0, evaluator.requests.size)
+        val notification = notifications.single()
+        assertEquals("deferred-notification", notification["notification_id"]?.jsonPrimitive?.content)
+        assertEquals("credential_failure", notification["event"]?.jsonPrimitive?.content)
+        assertTrue(outcome.deferredCredentials.isEmpty())
+        assertTrue(service.listIssuanceContinuations().isEmpty())
+        assertEquals(WalletIssuanceErrorCode.INVALID_SESSION,
+            assertIs<WalletIssuanceOutcome.Failed>(service.resumeDeferred(pending.id)).error.code)
+        service.closeSessions()
+    }
+
+    @Test
+    fun `an mdoc without a signing certificate chain is refused as untrusted when it arrives at once`() = runTest {
+        val fixture = batchTestFixture(true)
+        val evaluator = RecordingEvaluator { trusted(TrustedEntityType.ATTESTATION_PROVIDER) }
+        fixture.wallet.attachIssuanceTrust(WalletIssuanceTrust(evaluator))
+        val unchained = encode(mdocDocument(issuer(), fixture.keys.first(), certificates = emptyList()))
+        val http = batchTestClient(metadata = mdocMetadata, credential = { response(listOf(unchained)) })
+
+        val result = WalletIssuanceHandler.receiveCredentials(fixture.wallet,
+            ReceiveCredentialRequest(offerJson = batchTestOffer(), credentials = listOf(fixture.selection(1))), httpClient = http)
+
+        assertEquals(CredentialIssuanceFailureReason.ISSUER_NOT_TRUSTED, assertNotNull(result.failure).reason)
+        assertTrue(result.credentialIds.isEmpty())
+        assertTrue(fixture.store.listCredentials().toList().isEmpty())
+        assertEquals(0, evaluator.requests.size)
+
+        // Without issuance trust the same response stays a protocol failure, with no trust reason.
+        val plain = batchTestFixture(true)
+        val plainResult = WalletIssuanceHandler.receiveCredentials(plain.wallet,
+            ReceiveCredentialRequest(offerJson = batchTestOffer(), credentials = listOf(plain.selection(1))),
+            httpClient = batchTestClient(metadata = mdocMetadata, credential = {
+                response(listOf(encode(mdocDocument(issuer(), plain.keys.first(), certificates = emptyList()))))
+            }))
+        assertEquals(null, assertNotNull(plainResult.failure).reason)
+    }
+
     // ---------------------------------------------------------------------------
     // Fixtures
     // ---------------------------------------------------------------------------
+
+    /** The batch issuer, offering its `identity` configuration as an mdoc. */
+    private val mdocMetadata = batchTestMetadata(notificationEndpoint = true)
+        .replace(""""format":"dc+sd-jwt","vct":"identity"""", """"format":"mso_mdoc","doctype":"org.example.mdoc"""")
 
     private class Issuer(val key: Key, val certificate: ByteArray)
 
@@ -571,12 +662,13 @@ class WalletIssuanceTrustTest {
         holder: WalletKeyStoreEntry,
         docType: String = "org.example.mdoc",
         givenName: String = "Jane",
+        certificates: List<ByteArray> = listOf(issuer.certificate),
     ): Document {
         val namespace = docType.substringBeforeLast('.').ifEmpty { docType }
         val issuerSigned = MdocIssuer.issueUniversal(
             issuerKey = issuer.key,
             signatureAlgorithm = Cose.Algorithm.ES256,
-            issuerCertificate = listOf(CoseCertificate(issuer.certificate)),
+            issuerCertificate = certificates.map { CoseCertificate(it) },
             holderKey = requireNotNull(holder.crypto2Key).let {
                 it.capabilities.publicKeyExporter!!.exportPublicKey().toPublicJwk(it.spec).toCoseKey()
             },

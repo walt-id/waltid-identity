@@ -2,6 +2,7 @@ package id.walt.wallet2.handlers
 
 import io.ktor.client.HttpClient
 import id.walt.credentials.CredentialParser
+import id.walt.credentials.IssuerCertificateChainException
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.did.dids.DidService
@@ -14,6 +15,7 @@ import id.walt.crypto2.keys.KeyUsage
 import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadata
 import id.walt.openid4vci.requests.authorization.AuthorizationDetail
 import id.walt.wallet2.data.*
+import id.walt.wallet2.trust.IssuerNotTrustedException
 import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import id.waltid.openid4vci.wallet.credential.CredentialRequestBuilder
 import kotlinx.serialization.Serializable
@@ -205,7 +207,16 @@ internal suspend fun Wallet.prepareIssuedCredentials(
     require(!proofRequired || rawCredentials.size <= bindings.size) { "Issuer returned more credentials than requested" }
     require(bindings.isNotEmpty() || !proofRequired) { "Holder keys are required for proof-bound issuance" }
     val remaining = bindings.toMutableList()
-    val parsedCredentials = rawCredentials.map { CredentialParser.detectAndParse(it).second }
+    val trust = issuanceTrust()
+    val parsedCredentials = rawCredentials.map { raw ->
+        try {
+            CredentialParser.detectAndParse(raw).second
+        } catch (e: IssuerCertificateChainException) {
+            // A signer the wallet cannot read cannot be verified, so with issuance trust it refuses the issuer.
+            if (trust == null) throw e
+            throw IssuerNotTrustedException("Issuer signature could not be verified: ${e.message}", cause = e)
+        }
+    }
     require(parsedCredentials.map { it.format }.distinct().size == 1) {
         "Credentials in one response must share the same format"
     }
@@ -214,7 +225,7 @@ internal suspend fun Wallet.prepareIssuedCredentials(
     }
     // Before holder binding and type metadata, so no type metadata an untrusted issuer names is fetched. Resolving
     // the issuer key can still fetch a DID document for a JWT that carries x5c with a DID iss; without x5c it is not tried.
-    issuanceTrust()?.let { trust -> parsedCredentials.forEach { trust.requireTrustedIssuer(it) } }
+    trust?.let { parsedCredentials.forEach { credential -> it.requireTrustedIssuer(credential) } }
     return parsedCredentials.map { parsed ->
         require(holderBindingKnown || parsed !is MdocsCredential) {
             "Exact issuance holder-key material is required when storing an mdoc"

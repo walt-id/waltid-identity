@@ -27,6 +27,7 @@ class Wallet2IssuanceTrustStartupTest {
 
         assertEquals(WalletIssuanceTrust.DEFAULT_CREDENTIAL_TYPES, trust.credentialTypes)
         assertEquals(setOf(TrustedEntityType.PID_PROVIDER), trust.entityTypesFor("urn:eudi:pid:1", null))
+        assertEquals(setOf(TrustedEntityType.PID_PROVIDER), trust.entityTypesFor("urn:eudi:pid:de:1", null))
         assertEquals(setOf(TrustedEntityType.PID_PROVIDER), trust.entityTypesFor(null, "eu.europa.ec.eudi.pid.1"))
         assertEquals(setOf(TrustedEntityType.ATTESTATION_PROVIDER), trust.entityTypesFor("https://example.org/vct", null))
         assertFalse(trust.requireAuthenticatedSource)
@@ -41,14 +42,18 @@ class Wallet2IssuanceTrustStartupTest {
                     requireAuthenticatedSource = true,
                 ),
                 credentialTypes = listOf(
-                    IssuerEntityTypeRuleConfig(doctypes = setOf("org.iso.18013.5.1.mDL"), entityTypes = setOf(TrustedEntityType.OTHER))
+                    IssuerEntityTypeRuleConfig(doctypes = setOf("org.iso.18013.5.1.mDL"), entityTypes = setOf(TrustedEntityType.OTHER)),
+                    IssuerEntityTypeRuleConfig(vctNamespaces = setOf("urn:example:"), entityTypes = setOf(TrustedEntityType.OTHER)),
                 ),
                 otherCredentialTypes = emptySet(),
             ).toDomain()
         )
 
         assertEquals(
-            listOf(IssuerEntityTypeRule(doctypes = setOf("org.iso.18013.5.1.mDL"), entityTypes = setOf(TrustedEntityType.OTHER))),
+            listOf(
+                IssuerEntityTypeRule(doctypes = setOf("org.iso.18013.5.1.mDL"), entityTypes = setOf(TrustedEntityType.OTHER)),
+                IssuerEntityTypeRule(vctNamespaces = setOf("urn:example:"), entityTypes = setOf(TrustedEntityType.OTHER)),
+            ),
             trust.credentialTypes,
         )
         assertEquals(emptySet(), trust.entityTypesFor("urn:eudi:pid:1", null))

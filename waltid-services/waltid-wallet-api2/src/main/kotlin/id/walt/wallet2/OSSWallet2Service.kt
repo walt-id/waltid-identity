@@ -282,7 +282,9 @@ object OSSWallet2Service {
     internal fun IssuanceTrustConfig.toDomain(): WalletIssuanceTrust? = trustRegistry?.let { registry ->
         WalletIssuanceTrust(
             evaluator = HttpTrustDecisionEvaluator(registry.resolveCertificateChainUrl) { registry.headers },
-            credentialTypes = credentialTypes.map { IssuerEntityTypeRule(it.vcts, it.doctypes, it.entityTypes) },
+            credentialTypes = credentialTypes.map {
+                IssuerEntityTypeRule(vcts = it.vcts, vctNamespaces = it.vctNamespaces, doctypes = it.doctypes, entityTypes = it.entityTypes)
+            },
             otherCredentialTypes = otherCredentialTypes,
             requireAuthenticatedSource = registry.requireAuthenticatedSource,
         )

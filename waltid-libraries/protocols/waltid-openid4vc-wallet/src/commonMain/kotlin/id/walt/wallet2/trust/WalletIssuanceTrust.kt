@@ -42,7 +42,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * the credential's own claims beyond its signed type.
  *
  * @property credentialTypes rules from a signed credential type to the registry roles allowed to issue it.
- *   The first rule naming the type applies; types match exactly.
+ *   The first rule that matches the type applies.
  * @property otherCredentialTypes the roles for a credential no rule names, including a W3C VC (which has
  *   no `vct` or doctype). Empty rejects every credential that no rule names.
  * @property requireAuthenticatedSource additionally require an authenticated trust source.
@@ -58,8 +58,7 @@ class WalletIssuanceTrust(
 
     /** The registry roles that may issue a credential of this signed `vct` or doctype. */
     fun entityTypesFor(vct: String?, docType: String?): Set<TrustedEntityType> =
-        credentialTypes.firstOrNull { rule -> (vct != null && vct in rule.vcts) || (docType != null && docType in rule.doctypes) }
-            ?.entityTypes
+        credentialTypes.firstOrNull { it.matches(vct, docType) }?.entityTypes
             ?: otherCredentialTypes
 
     /**
@@ -69,9 +68,12 @@ class WalletIssuanceTrust(
      *   no registry role is configured for the type, the trust source cannot answer, or the decision rejects it.
      */
     suspend fun requireTrustedIssuer(credential: DigitalCredential): TrustDecision {
-        // A JWT without x5c could only yield a public key, so reject it before its DID or HTTPS issuer key is fetched.
+        // A JWT without an x5c certificate could only yield a public key, so reject it before its DID or HTTPS
+        // issuer key is fetched.
         val signature = credential.signature
-        if (signature is JwtBasedSignature && signature.jwtHeader?.get("x5c") !is JsonArray) throw IssuerNotTrustedException(NO_CHAIN)
+        if (signature is JwtBasedSignature && (signature.jwtHeader?.get("x5c") as? JsonArray).isNullOrEmpty()) {
+            throw IssuerNotTrustedException(NO_CHAIN)
+        }
         val material = try {
             credential.verifiedIssuerTrustMaterial()
         } catch (e: IssuerTrustMaterialException) {
@@ -158,9 +160,13 @@ class WalletIssuanceTrust(
             "requireAuthenticatedSource=$requireAuthenticatedSource)"
 
     companion object {
-        /** EUDI PID, SD-JWT VC and mdoc, issued by a PID provider. */
+        /**
+         * EUDI PID, issued by a PID provider: every SD-JWT VC type in the `urn:eudi:pid:` namespace, which the PID
+         * Rulebook reserves for PIDs (`urn:eudi:pid:1` and domestic types such as `urn:eudi:pid:de:1`), and the mdoc
+         * doctype `eu.europa.ec.eudi.pid.1`, which domestic PIDs share.
+         */
         val PID: IssuerEntityTypeRule = IssuerEntityTypeRule(
-            vcts = setOf("urn:eudi:pid:1"),
+            vctNamespaces = setOf("urn:eudi:pid:"),
             doctypes = setOf("eu.europa.ec.eudi.pid.1"),
             entityTypes = setOf(TrustedEntityType.PID_PROVIDER),
         )
@@ -182,28 +188,45 @@ class WalletIssuanceTrust(
  * Credentials of these signed types must be issued by one of [entityTypes].
  *
  * @property vcts SD-JWT VC `vct` values, matched exactly.
+ * @property vctNamespaces SD-JWT VC `vct` prefixes ending in `:` or `/`; a `vct` that extends one matches.
  * @property doctypes mdoc doctypes, matched exactly.
  */
 class IssuerEntityTypeRule(
     vcts: Set<String> = emptySet(),
+    vctNamespaces: Set<String> = emptySet(),
     doctypes: Set<String> = emptySet(),
     entityTypes: Set<TrustedEntityType>,
 ) {
     val vcts: Set<String> = buildSet { addAll(vcts) }
+    val vctNamespaces: Set<String> = buildSet { addAll(vctNamespaces) }
     val doctypes: Set<String> = buildSet { addAll(doctypes) }
     val entityTypes: Set<TrustedEntityType> = buildSet { addAll(entityTypes) }
 
     init {
-        require(this.vcts.isNotEmpty() || this.doctypes.isNotEmpty()) { "An issuer entity-type rule must name a vct or a doctype" }
+        require(this.vcts.isNotEmpty() || this.vctNamespaces.isNotEmpty() || this.doctypes.isNotEmpty()) {
+            "An issuer entity-type rule must name a vct, a vct namespace or a doctype"
+        }
+        // The separator keeps a namespace from matching a sibling, such as urn:eudi:pid matching urn:eudi:pidx:1.
+        require(this.vctNamespaces.all { it.length > 1 && (it.endsWith(':') || it.endsWith('/')) }) {
+            "A vct namespace must end with ':' or '/'"
+        }
         require(this.entityTypes.isNotEmpty()) { "An issuer entity-type rule must name at least one entity type" }
     }
 
+    /** Whether a credential of this signed SD-JWT VC `vct` or mdoc doctype falls under this rule. */
+    fun matches(vct: String?, docType: String?): Boolean =
+        (vct != null && (vct in vcts || vctNamespaces.any { vct.length > it.length && vct.startsWith(it) })) ||
+            (docType != null && docType in doctypes)
+
     override fun equals(other: Any?): Boolean =
-        other is IssuerEntityTypeRule && vcts == other.vcts && doctypes == other.doctypes && entityTypes == other.entityTypes
+        other is IssuerEntityTypeRule && vcts == other.vcts && vctNamespaces == other.vctNamespaces &&
+            doctypes == other.doctypes && entityTypes == other.entityTypes
 
-    override fun hashCode(): Int = (vcts.hashCode() * 31 + doctypes.hashCode()) * 31 + entityTypes.hashCode()
+    override fun hashCode(): Int =
+        ((vcts.hashCode() * 31 + vctNamespaces.hashCode()) * 31 + doctypes.hashCode()) * 31 + entityTypes.hashCode()
 
-    override fun toString(): String = "IssuerEntityTypeRule(vcts=$vcts, doctypes=$doctypes, entityTypes=$entityTypes)"
+    override fun toString(): String =
+        "IssuerEntityTypeRule(vcts=$vcts, vctNamespaces=$vctNamespaces, doctypes=$doctypes, entityTypes=$entityTypes)"
 }
 
 /**

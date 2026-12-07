@@ -40,9 +40,13 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.json.*
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Thrown when an SD-JWT contains disclosures that cannot be reached from any payload digest hash (RFC 9901 §7.1 step 5) */
 class UnreachableDisclosuresException(message: String) : IllegalArgumentException(message)
+
+/** Thrown when the issuer certificate chain a credential carries has no readable signer certificate, as an mdoc's IssuerAuth x5chain must. */
+class IssuerCertificateChainException(message: String, cause: Throwable? = null) : IllegalArgumentException(message, cause)
 
 object CredentialParser {
 
@@ -267,7 +271,13 @@ object CredentialParser {
 //
         // --- Return ---
 
-        val parsedIssuerAuth = document.issuerSigned.getParsedIssuerAuth()
+        val parsedIssuerAuth = try {
+            document.issuerSigned.getParsedIssuerAuth()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw IssuerCertificateChainException("mDoc IssuerAuth x5chain has no readable signer certificate: ${e.message}", e)
+        }
         val x5CList = X5CList(parsedIssuerAuth.x5c.map { X5CCertificateString(it) })
 
         return CredentialDetectionResult(
