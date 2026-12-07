@@ -2,7 +2,6 @@ package id.walt.wallet2.persistence.stores
 
 import android.content.Context
 import android.database.sqlite.SQLiteException
-import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
@@ -35,7 +34,7 @@ public actual class DriverFactory(private val context: Context) {
         val driver = runCatching {
             System.loadLibrary("sqlcipher")
             AndroidSqliteDriver(
-                schema = WalletPersistenceDatabase.Schema,
+                schema = EncryptedWalletSchema,
                 context = context,
                 name = "$databaseName.db",
                 factory = SupportOpenHelperFactory(encryptionKey.material),
@@ -46,18 +45,11 @@ public actual class DriverFactory(private val context: Context) {
         }
 
         return runCatching {
-            driver.executeQuery(
-                identifier = null,
-                sql = "SELECT count(*) FROM sqlite_master",
-                mapper = { cursor ->
-                    QueryResult.Value(cursor.next().value)
-                },
-                parameters = 0,
-                binders = null,
-            )
+            driver.requireOptionalHolderDid()
             driver
         }.getOrElse { cause ->
             driver.close()
+            if (cause is RequiredHolderDidDatabaseException) throw cause
             throw WalletPersistenceException.DatabaseUnlockFailed(walletId, cause)
         }
     }

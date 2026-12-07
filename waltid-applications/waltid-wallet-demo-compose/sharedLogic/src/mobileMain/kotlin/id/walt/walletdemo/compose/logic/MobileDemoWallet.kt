@@ -280,10 +280,10 @@ internal class MobileDemoWallet(
     override suspend fun holdersAfterSetupFailure(sessionId: String, failure: Throwable) =
         HolderSelection.afterMobileSetupFailure(failure) { mobileWallet.canResumeAuthorizationSetup(sessionId) }
 
-    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>?): WalletDemoIssuanceAuthorization {
-        val authorization = mobileWallet.beginAuthorizationIssuance(sessionId, credentials?.toMobileSelections())
-        return WalletDemoIssuanceAuthorization(url = authorization.url)
-    }
+    override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>?): WalletDemoIssuanceAuthorization =
+        mobileWallet.beginAuthorizationIssuance(sessionId, credentials?.toMobileSelections()).let {
+            WalletDemoIssuanceAuthorization(url = it.url)
+        }
 
     override suspend fun approveSigning(sessionId: String): WalletDemoIssuanceOutcome =
         mobileWallet.retryIssuanceSigning(sessionId).toDemoIssuanceOutcome()
