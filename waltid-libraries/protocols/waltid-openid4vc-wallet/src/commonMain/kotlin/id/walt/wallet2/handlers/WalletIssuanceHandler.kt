@@ -3229,10 +3229,13 @@ enum class CredentialIssuanceStage { PROOF, REQUEST, RESPONSE, STORAGE, OBSERVER
 
 @Serializable
 enum class CredentialIssuanceFailureReason {
-    /** The wallet's issuance trust rejected the issuer of a received credential, so nothing was stored. */
+    /** The wallet's issuance trust rejected the issuer of a received credential. No credentials from this issuer response were stored. */
     ISSUER_NOT_TRUSTED,
 
-    /** The wallet's issuance trust could not judge the issuer: its trust source failed or gave no answer. */
+    /**
+     * The wallet's issuance trust could not judge the issuer: its trust source is not configured, failed or gave no
+     * answer. No credentials from this issuer response were stored.
+     */
     ISSUER_TRUST_UNAVAILABLE,
 }
 

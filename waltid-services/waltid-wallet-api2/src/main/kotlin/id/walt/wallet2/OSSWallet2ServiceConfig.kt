@@ -117,14 +117,15 @@ data class ClientIdTrustRegistryConfig(
 /**
  * Issuer trust for credentials received through OpenID4VCI, for every wallet of this service. Without
  * [trustRegistry] a wallet stores what an issuer returns without checking the issuer. With it, every
- * credential of a response must be signed by a key certified by an X.509 chain that the registry trusts
- * as one of the entity types configured for the credential's signed type, or nothing of the response is
- * stored and issuance fails with `ISSUER_NOT_TRUSTED`. DID- or HTTPS-key-signed credentials have no chain
- * and are rejected, so leave [trustRegistry] unset for issuers that sign that way.
+ * credential of a response must be signed with the leaf key of an X.509 chain it carries (`x5c` or the mdoc
+ * `x5chain`, also when the issuer names a DID), and the registry must trust that chain as one of the entity
+ * types configured for the credential's signed type. Otherwise no credentials from that issuer response are
+ * stored, and issuance fails with `ISSUER_NOT_TRUSTED`, or `ISSUER_TRUST_UNAVAILABLE` when the registry gives
+ * no answer. A signing key without such a chain, such as a DID or HTTPS-metadata key with no `x5c`, is rejected.
  *
  * @property credentialTypes rules from a signed SD-JWT VC `vct` or mdoc doctype to the registry roles allowed
- *   to issue it. The default maps the EUDI PID (every `vct` under `urn:eudi:pid:` and the doctype
- *   `eu.europa.ec.eudi.pid.1`) to `PID_PROVIDER`.
+ *   to issue it. The default maps the EUDI PID (every `vct` under `urn:eudi:pid:`, the earlier SD-JWT VC type
+ *   `eu.europa.ec.eudi.pid.1` and the mdoc doctype `eu.europa.ec.eudi.pid.1`) to `PID_PROVIDER`.
  * @property otherCredentialTypes the roles for every other credential, including W3C VCs. Empty rejects them.
  */
 @Serializable

@@ -73,8 +73,9 @@ suspend fun ApplicationCall.respondCredentialEndpointError(
 }
 
 /**
- * Body of an isolated fetch or deferred poll that the wallet's issuance trust stopped. Nothing of the issuer
- * response was stored, and the issuer was sent `credential_failure` where it has a notification endpoint.
+ * Body of an isolated fetch or deferred poll that the wallet's issuance trust stopped. No credentials from this
+ * issuer response were stored, and the issuer was sent `credential_failure` if it advertises a notification endpoint
+ * and returned a `notification_id`.
  */
 @Serializable
 data class IssuerTrustErrorResponse(

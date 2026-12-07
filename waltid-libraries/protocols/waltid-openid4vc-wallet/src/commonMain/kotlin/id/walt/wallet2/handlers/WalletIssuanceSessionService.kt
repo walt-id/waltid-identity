@@ -346,8 +346,14 @@ enum class WalletIssuanceErrorCode {
     STORAGE,
     PROTOCOL,
 
-    /** A received credential's issuer is not trusted, or its trust could not be established. Nothing was stored. */
+    /** The wallet's issuance trust refused the issuer of a received credential. No credentials from this issuer response were stored. */
     ISSUER_NOT_TRUSTED,
+
+    /**
+     * The wallet's issuance trust could not judge the issuer: its trust source is not configured, failed or gave no
+     * answer. No credentials from this issuer response were stored.
+     */
+    ISSUER_TRUST_UNAVAILABLE,
 }
 
 @Serializable
@@ -1083,10 +1089,11 @@ class WalletIssuanceSessionService(
                         expectedConfiguration = configured?.configuration, typeMetadataHttpClient = httpClient)
                 } catch (error: IssuerNotTrustedException) {
                     // The issuer has answered its transaction and the wallet refused it, so nothing is left to poll.
+                    // Remove the continuation first: only its owner may tell the issuer that the credential failed.
+                    removeDeferred(record)
                     deliverCredentialNotification(httpClient, record.copy(notificationId = issued.notificationId).notificationTarget(),
                         NotificationEvent.CREDENTIAL_FAILURE)
-                    removeDeferred(record)
-                    return failed(record.sessionId, WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED)
+                    return failed(record.sessionId, error.errorCode())
                 }
                 record = record.copy(
                     content = DeferredContent.Received(prepared),
@@ -1361,7 +1368,7 @@ class WalletIssuanceSessionService(
                     NonceRequestError.ISSUER_RESPONSE -> WalletIssuanceErrorCode.ISSUER_RESPONSE
                     NonceRequestError.INVALID_RESPONSE -> WalletIssuanceErrorCode.PROTOCOL
                 }
-                cause is IssuerNotTrustedException -> WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED
+                cause is IssuerNotTrustedException -> cause.errorCode()
                 error.failure.stage == CredentialIssuanceStage.PROOF -> WalletIssuanceErrorCode.CRYPTO
                 cause is CredentialEndpointException -> WalletIssuanceErrorCode.ISSUER_RESPONSE
                 cause is IllegalArgumentException || error.failure.stage == CredentialIssuanceStage.RESPONSE -> WalletIssuanceErrorCode.PROTOCOL
@@ -2596,8 +2603,12 @@ class WalletIssuanceSessionService(
         WalletIssuanceErrorCode.CRYPTO -> "The selected holder key could not create the required proof."
         WalletIssuanceErrorCode.STORAGE -> "The issued credential could not be stored."
         WalletIssuanceErrorCode.PROTOCOL -> "The issuance response did not satisfy OpenID4VCI 1.0 requirements."
-        WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED -> "The credential issuer is not trusted, or its trust could not be established. Nothing was stored."
+        WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED -> "The credential issuer is not trusted. No credentials from this issuer response were stored."
+        WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE -> "The trust of the credential issuer could not be established. No credentials from this issuer response were stored."
     }
+
+    private fun IssuerNotTrustedException.errorCode(): WalletIssuanceErrorCode =
+        if (trustSourceUnavailable) WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE else WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED
 
     private fun nextDeferredPoll(intervalSeconds: Long, current: Long = nowEpochMilliseconds()): Long {
         val delay = intervalSeconds.seconds.inWholeMilliseconds

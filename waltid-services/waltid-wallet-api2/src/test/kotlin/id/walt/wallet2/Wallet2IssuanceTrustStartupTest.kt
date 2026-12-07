@@ -28,6 +28,7 @@ class Wallet2IssuanceTrustStartupTest {
         assertEquals(WalletIssuanceTrust.DEFAULT_CREDENTIAL_TYPES, trust.credentialTypes)
         assertEquals(setOf(TrustedEntityType.PID_PROVIDER), trust.entityTypesFor("urn:eudi:pid:1", null))
         assertEquals(setOf(TrustedEntityType.PID_PROVIDER), trust.entityTypesFor("urn:eudi:pid:de:1", null))
+        assertEquals(setOf(TrustedEntityType.PID_PROVIDER), trust.entityTypesFor("eu.europa.ec.eudi.pid.1", null))
         assertEquals(setOf(TrustedEntityType.PID_PROVIDER), trust.entityTypesFor(null, "eu.europa.ec.eudi.pid.1"))
         assertEquals(setOf(TrustedEntityType.ATTESTATION_PROVIDER), trust.entityTypesFor("https://example.org/vct", null))
         assertFalse(trust.requireAuthenticatedSource)

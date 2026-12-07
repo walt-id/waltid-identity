@@ -1274,8 +1274,12 @@ public enum IssuanceErrorCode: Equatable, Sendable {
     /// A protocol response was structurally invalid or inconsistent.
     case `protocol`
 
-    /// The wallet's issuance trust refused the issuer, or could not establish its trust; nothing was stored.
+    /// The wallet's issuance trust refused the issuer. No credentials from this issuer response were stored.
     case issuerNotTrusted
+
+    /// The wallet's issuance trust could not judge the issuer: its trust source is not configured, failed or gave
+    /// no answer. No credentials from this issuer response were stored.
+    case issuerTrustUnavailable
 }
 
 /// Sanitized error returned by a typed issuance transition.

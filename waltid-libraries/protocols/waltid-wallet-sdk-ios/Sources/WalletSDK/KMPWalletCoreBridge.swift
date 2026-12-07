@@ -1487,6 +1487,7 @@ private extension Waltid_openid4vc_walletWalletIssuanceErrorCode {
         case .storage: return .storage
         case .protocol: return .protocol
         case .issuerNotTrusted: return .issuerNotTrusted
+        case .issuerTrustUnavailable: return .issuerTrustUnavailable
         }
     }
 }

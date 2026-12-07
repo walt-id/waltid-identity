@@ -280,11 +280,13 @@ class WalletIssuanceTrustTest {
 
     @Test
     fun `a PID must come from a PID provider, by its signed vct or doctype`() = runTest {
-        // One signer, listed only in the given role, issues the EU PID and a domestic PID (PID Rulebook 4.3).
+        // One signer, listed only in the given role, issues the EU PID, a domestic PID (PID Rulebook 4.3) and an
+        // SD-JWT VC PID of the earlier type, which an attestation provider must not issue either.
         val signer = issuer()
         val pids = listOf(
             Format.SD_JWT_VC to "urn:eudi:pid:1",
             Format.SD_JWT_VC to "urn:eudi:pid:de:1",
+            Format.SD_JWT_VC to "eu.europa.ec.eudi.pid.1",
             Format.MDOC to "eu.europa.ec.eudi.pid.1",
         )
         for ((format, type) in pids) {
@@ -368,6 +370,36 @@ class WalletIssuanceTrustTest {
             }
             // The first rejected credential ends the check of the response.
             assertEquals(if (trustedIssuer) 2 else 1, evaluator.requests.size)
+            service.closeSessions()
+        }
+    }
+
+    @Test
+    fun `a trust source without an answer fails the session with ISSUER_TRUST_UNAVAILABLE, at once and deferred`() = runTest {
+        for (deferred in listOf(false, true)) {
+            val fixture = batchTestFixture(true)
+            val issuer = issuer()
+            val evaluator = RecordingEvaluator { error("Trust registry unreachable") }
+            fixture.wallet.attachIssuanceTrust(WalletIssuanceTrust(evaluator))
+            var proofs = emptyList<String>()
+            var current = Clock.System.now()
+            val http = if (deferred) batchTestClient(
+                credentialStatus = HttpStatusCode.Accepted,
+                credential = { proofs = it.batchProofs(); """{"transaction_id":"unanswered","interval":1}""" },
+                deferred = { response(proofs.map { sdJwt(issuer, it.proofJwk()) }) },
+            ) else batchTestClient(credential = { request -> response(request.batchProofs().map { sdJwt(issuer, it.proofJwk()) }) })
+            val service = WalletIssuanceSessionService(fixture.wallet, httpClient = http, now = { current })
+
+            val review = service.start(WalletIssuanceSessionRequest(offerJson = batchTestOffer()))
+            val outcome = if (deferred) {
+                val pending = assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(review.id)).credentials.single()
+                current += 2.seconds
+                service.resumeDeferred(pending.id)
+            } else service.continuePreAuthorized(review.id, null, listOf(fixture.selection(2)))
+
+            assertEquals(WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE, assertIs<WalletIssuanceOutcome.Failed>(outcome).error.code, "deferred=$deferred")
+            assertTrue(fixture.store.listCredentials().toList().isEmpty())
+            assertEquals(1, evaluator.requests.size)
             service.closeSessions()
         }
     }

@@ -66,16 +66,21 @@ final class IssuanceBridgeContractTests: XCTestCase {
         }
     }
 
-    func testIssuerTrustRefusalKeepsItsOwnCode() throws {
-        let core = Waltid_openid4vc_walletWalletIssuanceOutcomeFailed(sessionId: "session",
-            error: .init(code: .issuerNotTrusted, message: "Nothing was stored"), storedCredentialIds: [],
-            deferredCredentials: [], failure: nil)
-        guard case let .failed(_, error, stored, deferred) = try core.toSwiftIssuanceOutcome() else {
-            return XCTFail("Expected an explicit failure outcome")
+    func testIssuerTrustRefusalAndUnavailableTrustKeepTheirOwnCodes() throws {
+        let codes: [(Waltid_openid4vc_walletWalletIssuanceErrorCode, IssuanceErrorCode)] = [
+            (.issuerNotTrusted, .issuerNotTrusted), (.issuerTrustUnavailable, .issuerTrustUnavailable),
+        ]
+        for (coreCode, swiftCode) in codes {
+            let core = Waltid_openid4vc_walletWalletIssuanceOutcomeFailed(sessionId: "session",
+                error: .init(code: coreCode, message: "No credentials from this issuer response were stored"),
+                storedCredentialIds: [], deferredCredentials: [], failure: nil)
+            guard case let .failed(_, error, stored, deferred) = try core.toSwiftIssuanceOutcome() else {
+                return XCTFail("Expected an explicit failure outcome")
+            }
+            XCTAssertEqual(error.code, swiftCode)
+            XCTAssertTrue(stored.isEmpty)
+            XCTAssertTrue(deferred.isEmpty)
         }
-        XCTAssertEqual(error.code, .issuerNotTrusted)
-        XCTAssertTrue(stored.isEmpty)
-        XCTAssertTrue(deferred.isEmpty)
     }
 
     func testConfiguredDeferredOutcomePreservesTheReleasedReference() throws {

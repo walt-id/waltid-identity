@@ -1061,11 +1061,11 @@ object Wallet2RouteHandler {
                     HttpStatusCode.MultiStatus to { body<FetchCredentialsResult>() }
                     HttpStatusCode.InternalServerError to { body<FetchCredentialsResult>() }
                     HttpStatusCode.UnprocessableEntity to {
-                        description = "Issuance trust refused the issuer (reason ISSUER_NOT_TRUSTED); nothing was stored"
+                        description = "Issuance trust refused the issuer (reason ISSUER_NOT_TRUSTED); no credentials from this issuer response were stored"
                         body<IssuerTrustErrorResponse>()
                     }
                     HttpStatusCode.BadGateway to {
-                        description = "Issuance trust could not judge the issuer (reason ISSUER_TRUST_UNAVAILABLE); nothing was stored"
+                        description = "Issuance trust could not judge the issuer (reason ISSUER_TRUST_UNAVAILABLE); no credentials from this issuer response were stored"
                         body<IssuerTrustErrorResponse>()
                     }
                     HttpStatusCode.BadRequest to {
@@ -1255,11 +1255,11 @@ object Wallet2RouteHandler {
                     HttpStatusCode.MultiStatus to { body<PollDeferredResult>() }
                     HttpStatusCode.InternalServerError to { body<PollDeferredResult>() }
                     HttpStatusCode.UnprocessableEntity to {
-                        description = "Issuance trust refused the issuer (reason ISSUER_NOT_TRUSTED); nothing was stored"
+                        description = "Issuance trust refused the issuer (reason ISSUER_NOT_TRUSTED); no credentials from this issuer response were stored"
                         body<IssuerTrustErrorResponse>()
                     }
                     HttpStatusCode.BadGateway to {
-                        description = "Issuance trust could not judge the issuer (reason ISSUER_TRUST_UNAVAILABLE); nothing was stored"
+                        description = "Issuance trust could not judge the issuer (reason ISSUER_TRUST_UNAVAILABLE); no credentials from this issuer response were stored"
                         body<IssuerTrustErrorResponse>()
                     }
                     HttpStatusCode.BadRequest to {

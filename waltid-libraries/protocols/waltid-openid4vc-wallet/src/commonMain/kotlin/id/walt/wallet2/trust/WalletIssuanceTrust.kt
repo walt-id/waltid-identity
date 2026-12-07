@@ -34,7 +34,9 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * With it, every credential of a response must pass before any is stored:
  * 1. The credential signature verifies with the issuer key, and an mdoc's value digests match its MSO.
- * 2. That key is certified by an X.509 chain. A DID- or HTTPS-key-signed credential has none and is rejected.
+ * 2. That key is the leaf key of the X.509 chain the credential carries (`x5c` or the mdoc `x5chain`), also when the
+ *    issuer names a DID. A signing key without such a chain, such as a DID or HTTPS-metadata key with no `x5c`, is
+ *    rejected.
  * 3. [evaluator] trusts the chain for [TrustPurpose.WALLET_ISSUANCE_ISSUER_CERT] as one of the entity types
  *    the signed credential type maps to, from a fresh registry source ([TrustRequirement.RegistryFresh]).
  *
@@ -162,10 +164,12 @@ class WalletIssuanceTrust(
     companion object {
         /**
          * EUDI PID, issued by a PID provider: every SD-JWT VC type in the `urn:eudi:pid:` namespace, which the PID
-         * Rulebook reserves for PIDs (`urn:eudi:pid:1` and domestic types such as `urn:eudi:pid:de:1`), and the mdoc
-         * doctype `eu.europa.ec.eudi.pid.1`, which domestic PIDs share.
+         * Rulebook reserves for PIDs (`urn:eudi:pid:1` and domestic types such as `urn:eudi:pid:de:1`), the earlier
+         * SD-JWT VC type `eu.europa.ec.eudi.pid.1`, and the mdoc doctype `eu.europa.ec.eudi.pid.1`, which domestic
+         * PIDs share. A credential of any of these types claims to be a PID, so only a PID provider may issue it.
          */
         val PID: IssuerEntityTypeRule = IssuerEntityTypeRule(
+            vcts = setOf("eu.europa.ec.eudi.pid.1"),
             vctNamespaces = setOf("urn:eudi:pid:"),
             doctypes = setOf("eu.europa.ec.eudi.pid.1"),
             entityTypes = setOf(TrustedEntityType.PID_PROVIDER),
