@@ -99,7 +99,7 @@ def main():
     framework = app / "Frameworks/SQLCipher.framework"
     # Use the search paths of the cinterop actually compiled above, rather than a
     # version-specific SwiftPM cache directory or an unrelated cached framework.
-    definition = modules / "waltid-openid4vc-wallet-persistence-mobile/build/kotlin/swiftImportDefs/iphonesimulator/arm64.def"
+    definition = modules / "waltid-openid4vc-wallet-mobile/build/kotlin/swiftImportDefs/iphonesimulator/arm64.def"
     shutil.copytree(imported_framework(definition, "SQLCipher"), framework, dirs_exist_ok=True)
     for target in (framework, app):
         subprocess.run(["codesign", "--force", "--sign", "-", str(target)], check=True)

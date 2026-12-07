@@ -60,11 +60,16 @@ For a single executable, add `WalletSDKKeychainRecoveryStatic`. Apps that need t
 adapter can select `WalletSDKKeychainRecovery`. Both products expose the same module.
 Register the provider in the wallet configuration.
 
+Use the full access group from the signed app’s Keychain entitlements. Replace the example
+prefix and bundle ID. Keep the group and namespace stable on devices that should share
+recovery records. A write with the same ID succeeds again only for identical bytes and
+the same accessibility setting. Deletion can propagate to other devices.
+
 ```swift
 import WalletSDK
 import WalletSDKKeychainRecovery
 
-let recovery = try KeychainIdentityRecovery(namespace: "my-wallet")
+let recovery = try KeychainIdentityRecovery(namespace: "my-wallet", accessGroup: "ABCDE12345.com.example.wallet")
 let configuration = WalletConfiguration(signingIdentity: .init(recoveryProviders: [recovery]))
 ```
 
