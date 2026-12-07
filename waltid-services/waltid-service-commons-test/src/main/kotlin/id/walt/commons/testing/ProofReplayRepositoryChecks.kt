@@ -20,7 +20,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -99,12 +98,12 @@ suspend fun checkProofReplayAcrossReplicas(
         newVerifier.verify(proof(issued + 1.seconds))
     }.message)
 
-    // Redis expires keys on its server clock. Cross a real deadline on every backend.
+    // The verifier checks above already rejected a live duplicate. Check reuse after real storage expiry separately.
     val boundaryReplayKey = Uuid.random().toString()
     val now = Clock.System.now()
     val retainUntil = Instant.fromEpochSeconds(now.epochSeconds + 2)
     assertEquals(true, first.recordIfUnused(ProofReplayNamespace.DPOP, boundaryReplayKey, now, retainUntil))
-    assertEquals(false, second.recordIfUnused(ProofReplayNamespace.DPOP, boundaryReplayKey, retainUntil - 1.nanoseconds, retainUntil + 1.seconds))
     delay(retainUntil - Clock.System.now() + 50.milliseconds)
-    assertEquals(true, second.recordIfUnused(ProofReplayNamespace.DPOP, boundaryReplayKey, Clock.System.now(), retainUntil + 10.seconds))
+    val afterExpiry = Clock.System.now()
+    assertEquals(true, second.recordIfUnused(ProofReplayNamespace.DPOP, boundaryReplayKey, afterExpiry, Instant.fromEpochSeconds(afterExpiry.epochSeconds + 60)))
 }

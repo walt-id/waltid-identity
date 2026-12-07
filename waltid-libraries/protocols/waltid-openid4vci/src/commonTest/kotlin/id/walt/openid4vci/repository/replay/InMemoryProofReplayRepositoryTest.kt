@@ -22,6 +22,8 @@ class InMemoryProofReplayRepositoryTest {
         assertEquals("Proof replay cache is full", capacityError.message)
 
         assertFalse(repository.recordIfUnused(ProofReplayNamespace.DPOP, "first", lastValidInstant, deadline))
-        assertTrue(repository.recordIfUnused(ProofReplayNamespace.DPOP, "second", deadline, Instant.fromEpochSeconds(16)))
+        val nextDeadline = Instant.fromEpochSeconds(16)
+        assertTrue(repository.recordIfUnused(ProofReplayNamespace.DPOP, "first", deadline, nextDeadline))
+        assertTrue(repository.recordIfUnused(ProofReplayNamespace.DPOP, "second", nextDeadline, Instant.fromEpochSeconds(20)))
     }
 }
