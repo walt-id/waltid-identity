@@ -1,12 +1,18 @@
 package id.walt.wallet2.mobile.presentation
 
+import id.waltid.openid4vp.wallet.presentation.SelfIssuedIdTokenSubject
+
 /**
  * Effective claims for a selection, prepared without signing or consuming the retained request.
  *
  * @property credentials Effective claim contributions, kept separate for each query and credential.
+ * @property idTokenSubject Additional identity sent in a Self-Issued ID Token for a combined
+ * `vp_token id_token` request. Show the subject and its key information alongside the credentials
+ * before asking for consent. Null when the response carries only the presentation.
  */
 public data class ReviewedPresentationClaims(
     val credentials: List<PresentationCredentialClaims>,
+    val idTokenSubject: SelfIssuedIdTokenSubject? = null,
 )
 
 /**
@@ -45,6 +51,9 @@ public data class PresentationCredentialClaims(
  * ancestor, or belongs to a credential that is shared in full.
  * @property isBinary Whether the value is an mdoc CBOR byte string. Its review JSON value is
  * unpadded base64url and the location has no per-byte child paths.
+ * @property intentToRetain Verifier's stated intention to retain this mdoc element. Nested values
+ * inherit the element's intention. Show an explicit true or false as the verifier's statement.
+ * Null means no statement applies. See [OpenID4VP, Appendix B.2.4](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#appendix-B.2.4).
  */
 public data class PresentationClaimLocation(
     val sourcePathJson: String,
@@ -52,4 +61,5 @@ public data class PresentationClaimLocation(
     val sharedBy: List<String>,
     val alwaysCarried: Boolean,
     val isBinary: Boolean = false,
+    val intentToRetain: Boolean? = null,
 )

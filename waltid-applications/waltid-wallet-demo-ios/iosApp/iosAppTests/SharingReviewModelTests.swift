@@ -308,6 +308,29 @@ final class SharingReviewModelTests: XCTestCase {
         XCTAssertEqual(candidate.choice?.status, "Not shared")
     }
 
+    func testMdocRetentionAppearsOncePerElementAndKeepsDifferentRequestsSeparate() throws {
+        let intents: [Bool?] = [true, false, nil]
+        let options = try intents.indices.map { index in
+            try PresentationCredentialOption(queryID: "query-\(index)",
+                credential: .init(id: "card", format: "mso_mdoc", issuer: nil, subject: nil, label: "Identity"),
+                disclosures: [.init(path: #""ns"."address""#, valueJSON: #"{"city":"Vienna"}"#, disposition: .requiredSelective)])
+        }
+        let contributions = zip(options, intents).map { option, intent in
+            PresentationCredentialClaims(queryID: option.queryID, credentialID: "card", format: "mso_mdoc",
+                claimsJSON: #"{"ns":{"address":{"city":"Vienna"}}}"#, wholeCredential: false,
+                locations: ["[]", #"["ns"]"#, #"["ns","address"]"#, #"["ns","address","city"]"#].enumerated().map { index, path in
+                    .init(sourcePathJSON: path, receivedPathJSON: path, sharedBy: index < 2 ? [] : [#""ns"."address""#],
+                          alwaysCarried: false, intentToRetain: index < 2 ? nil : intent)
+                })
+        }
+        let review = try EffectivePresentationReview(prepared: .init(credentials: contributions),
+            model: .init(request: .init(requester: nil), credentialOptions: options),
+            selection: .init(credentials: Set(options.map(\.selection))))
+        let elements = try review.contributions.map { try XCTUnwrap($0.nodes.first?.children.first) }
+        XCTAssertEqual(elements.map(\.retentionNotice), intents)
+        XCTAssertEqual(elements.flatMap(\.children).map(\.retentionNotice), [nil, nil, nil])
+    }
+
     func testEqualContributionsMergeOnlyWhenOriginalArrayIdentitiesAlsoMatch() throws {
         let base = effectiveOption()
         func option(_ query: String, index: Int) -> PresentationCredentialOption {
@@ -764,6 +787,7 @@ final class SharingReviewModelTests: XCTestCase {
     func testAnnexCHasNoTransactionDataAndNoOpenIDRequestParametersToShow() throws {
         let review = try annexCPreview().sharingReview()
 
+        XCTAssertNil(review.request.responseDestination)
         XCTAssertTrue(review.request.transactionData.isEmpty)
         XCTAssertEqual(
             review.request.technicalDetails.map(\.label),
@@ -777,12 +801,13 @@ final class SharingReviewModelTests: XCTestCase {
         )
     }
 
-    func testNormalOpenIDExposesTheProtocolParametersBehindTechnicalDetails() throws {
+    func testOpenIDSeparatesTheReplyDestinationFromTechnicalDetails() throws {
         let review = try openIDPreview().sharingReview()
 
+        XCTAssertEqual(review.request.responseDestination?.absoluteString, "https://verifier.example/response")
         XCTAssertEqual(
             review.request.technicalDetails.map(\.label),
-            ["Client ID", "Response URI", "State", "Nonce"]
+            ["Client ID", "State", "Nonce"]
         )
         XCTAssertEqual(review.request.technicalDetails.first { $0.label == "State" }?.value, "state-123")
         XCTAssertEqual(review.request.technicalDetails.first { $0.label == "Nonce" }?.value, "nonce-456")
@@ -793,6 +818,7 @@ final class SharingReviewModelTests: XCTestCase {
             clientID: "https://verifier.example",
             requestAuthentication: .unauthenticated,
             responseEncryption: .notRequired,
+            responseURI: URL(string: "https://verifier.example/report?session=a%2Fb")!,
             verifierMetadata: VerifierMetadata(
                 display: MetadataDisplay(name: "Example Verifier", locale: "en", logoURI: nil, logoAltText: nil),
                 clientURI: nil,
@@ -802,6 +828,7 @@ final class SharingReviewModelTests: XCTestCase {
         ).sharingRequest()
 
         XCTAssertEqual(request.requester?.display?.name, "Example Verifier")
+        XCTAssertEqual(request.responseDestination?.absoluteString, "https://verifier.example/report?session=a%2Fb")
         XCTAssertEqual(request.technicalDetails.first { $0.label == "Client ID" }?.value, "https://verifier.example")
         XCTAssertTrue(request.transactionData.isEmpty)
         XCTAssertNil(request.readerTrust)
@@ -1049,8 +1076,8 @@ final class SharingReviewModelTests: XCTestCase {
                 requestAuthentication: .unauthenticated,
                 nonce: "nonce-456",
                 responseEncryption: responseEncryption,
+                responseURI: URL(string: "https://verifier.example/response")!,
                 verifierMetadata: verifierMetadata,
-                responseURI: URL(string: "https://verifier.example/response"),
                 state: "state-123",
                 transactionData: transactionData
             ),

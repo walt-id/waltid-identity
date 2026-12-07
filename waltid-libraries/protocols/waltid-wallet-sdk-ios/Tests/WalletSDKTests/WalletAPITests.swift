@@ -345,8 +345,8 @@ final class WalletAPITests: XCTestCase {
                 requestAuthentication: .unauthenticated,
                 nonce: "nonce-1",
                 responseEncryption: .notRequired,
+                responseURI: URL(string: "https://verifier.example/direct-post")!,
                 verifierMetadata: testVerifierMetadata,
-                responseURI: URL(string: "https://verifier.example/direct-post"),
                 state: "state-1"
             ),
             credentialOptions: [
@@ -883,8 +883,8 @@ final class WalletAPITests: XCTestCase {
                             verifierKeyThumbprint: "thumbprint-1"
                         )
                     ),
+                    responseURI: URL(string: "https://verifier.example/direct-post")!,
                     verifierMetadata: testVerifierMetadata,
-                    responseURI: nil,
                     state: nil
                 ),
                 credentialOptions: [
@@ -931,6 +931,7 @@ final class WalletAPITests: XCTestCase {
             clientID: "https://verifier.example",
             requestAuthentication: .unauthenticated,
             responseEncryption: .notRequired,
+            responseURI: URL(string: "https://verifier.example/callback")!,
             verifierMetadata: testVerifierMetadata
         )
         let bridge = FakeWalletCoreBridge()
@@ -1358,6 +1359,7 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
                 requestAuthentication: .unauthenticated,
                 nonce: "nonce-1",
                 responseEncryption: .notRequired,
+                responseURI: URL(string: "https://verifier.example/response")!
             ),
             credentialOptions: []
         )

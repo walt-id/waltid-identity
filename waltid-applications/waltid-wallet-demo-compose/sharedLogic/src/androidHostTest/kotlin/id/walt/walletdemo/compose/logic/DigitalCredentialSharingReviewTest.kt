@@ -119,10 +119,8 @@ class DigitalCredentialSharingReviewTest {
         assertNull(requester.display)
         assertEquals("openid4vp-v1-unsigned", review.request.technicalDetails.textValue("Protocol"))
         assertNull(review.request.technicalDetails.textValue("Client ID"))
-        assertTrue(
-            review.request.technicalDetails.none { it.label == "State" || it.label == "Response URI" },
-            "OpenID4VP fields the DC API request does not carry were invented: ${review.request.technicalDetails}",
-        )
+        assertNull(review.request.responseUri)
+        assertNull(review.request.technicalDetails.textValue("State"))
         // No transaction data was requested, so no authorization section may be offered.
         assertTrue(review.request.transactionData.isEmpty())
     }

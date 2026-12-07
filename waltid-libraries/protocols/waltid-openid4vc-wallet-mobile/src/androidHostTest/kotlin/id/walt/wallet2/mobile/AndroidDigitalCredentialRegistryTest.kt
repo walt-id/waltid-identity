@@ -6,6 +6,7 @@ import androidx.credentials.registry.digitalcredentials.sdjwt.SdJwtEntry
 import androidx.credentials.registry.provider.digitalcredentials.VerificationEntryDisplayProperties
 import androidx.credentials.registry.provider.digitalcredentials.VerificationFieldDisplayProperties
 import id.walt.cose.coseCompliantCbor
+import id.walt.wallet2.data.Wallet as CoreWallet
 import id.walt.wallet2.mobile.digitalcredentials.AndroidAnnexCCredentialDatabase
 import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialRegistry
 import id.walt.wallet2.mobile.digitalcredentials.RegistryField
@@ -17,6 +18,8 @@ import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialRequestProtect
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialResponseProtection
 import id.walt.wallet2.mobile.digitalcredentials.OPENID4VCI_CREATE_PROTOCOLS
 import id.walt.wallet2.mobile.digitalcredentials.registrationAvailableAfterRefresh
+import id.walt.wallet2.mobile.digitalcredentials.registryRecords
+import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.test.Test
@@ -24,6 +27,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.CborArray
 import kotlinx.serialization.cbor.CborByteString
@@ -431,33 +435,25 @@ class AndroidDigitalCredentialRegistryTest {
 
     @OptIn(ExperimentalSerializationApi::class)
     @Test
-    @Config(qualifiers = "en")
-    fun annexCMatcherDatabaseUsesOpaqueIdsAndMdocNamespaces() {
-        val bytes = registry.encodeAnnexCCredentialDatabase(
-            listOf(
-                RegistryEntry(
-                    registryEntryId = "opaque-id",
-                    credentialId = "wallet-private-id",
-                    format = DigitalCredentialFormat.MDOC,
-                    type = "org.iso.18013.5.1.mDL",
-                    fields = listOf(
-                        RegistryField(
-                            path = listOf("org.iso.18013.5.1", "given_name"),
-                            valueJson = "\"Ada\"",
-                            selectivelyDisclosable = true,
-                        )
-                    ),
-                    display = RegistryEntryDisplay("Driving licence", "D-123-456"),
-                )
-            )
-        )
+    fun openIdUsesTheCardVersionWhileAnnexCKeepsItsDocumentIdAndMdocNamespaces() = runTest {
+        val store = InMemoryCredentialStore()
+        store.addCredential(registryMdoc("Ada"))
+        val wallet = CoreWallet(id = "registry-wallet", credentialStores = listOf(store))
+        val record = wallet.registryRecords(emptyList()).single()
+            .copy(display = RegistryEntryDisplay("Driving licence", "D-123-456"))
+        val documentId = "dc-kvvhi0Yw1AFaKZoHYXahfxWjZ_Blm1X3"
+        val openId = with(registry) { record.toAndroidEntry() }.id
+        assertEquals(record.registryEntryId, openId)
+        assertTrue(openId != documentId && openId.length <= 64)
+
+        val bytes = registry.encodeAnnexCCredentialDatabase(listOf(record))
         val database = coseCompliantCbor.decodeFromByteArray<AndroidAnnexCCredentialDatabase>(bytes)
         val credential = database.credentials.single()
 
         assertEquals("Driving licence", credential.title)
         assertEquals("D-123-456", credential.subtitle)
         assertEquals(listOf("org-iso-mdoc"), database.protocols)
-        assertEquals("opaque-id", credential.mdoc.documentId)
+        assertEquals(documentId, credential.mdoc.documentId)
         assertEquals("org.iso.18013.5.1.mDL", credential.mdoc.docType)
         assertEquals(
             listOf("Given name", "Ada", "Ada"),

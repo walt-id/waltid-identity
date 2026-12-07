@@ -123,39 +123,27 @@ internal abstract class DigitalCredentialSharingE2E {
     protected suspend fun Fixture.shareWithoutWalletReview(
         request: DigitalCredentialRequestHandle,
         candidateText: String,
-    ): DigitalCredential {
-        val response = completeWithoutWalletReview(request, candidateText).getOrThrow()
-        return requireNotNull(response.credential as? DigitalCredential) {
-            "Caller did not receive a digital credential: ${response.credential}"
+    ): Pair<DigitalCredential, List<String>> {
+        val pickerText = mutableListOf<String>()
+        fun recordPicker() {
+            pickerText += device.credentialManagerNodes().mapNotNull { node ->
+                runCatching { node.text?.takeIf { !node.visibleBounds.isEmpty } }.getOrNull()
+            }
         }
-    }
-
-    /** Also returns submission failures so native authorization can be checked without an app review. */
-    protected suspend fun Fixture.completeWithoutWalletReview(
-        request: DigitalCredentialRequestHandle,
-        candidateText: String,
-        expectedProviderFailure: String? = null,
-        onCredentialManagerPrompt: (UiDevice) -> Unit = {},
-    ): Result<GetCredentialResponse> {
         val deadline = System.currentTimeMillis() + CREDENTIAL_OPERATION_TIMEOUT
         var candidateSelected = false
-        var failureDismissed = false
 
         while (!request.isComplete && System.currentTimeMillis() < deadline) {
-            assertFalse("Wallet review appeared while preview was disabled", walletReviewVisible())
-            if (expectedProviderFailure != null && !failureDismissed &&
-                device.hasObject(By.pkg(context.packageName).text("Unable to share"))
-            ) {
-                dismissProviderFailure(request, expectedProviderFailure)
-                failureDismissed = true
-            } else if (!candidateSelected && device.findCredentialManagerText(candidateText) != null) {
-                onCredentialManagerPrompt(device)
+            assertFalse("Unexpected wallet review for the simple picker request", walletReviewVisible())
+            if (!candidateSelected && device.findCredentialManagerText(candidateText) != null) {
+                recordPicker()
                 assertTrue(
                     "Could not click the '$candidateText' candidate",
                     device.clickCredentialManagerCandidate(candidateText),
                 )
                 candidateSelected = true
             } else if (device.findEnabledCredentialManagerContinue() != null) {
+                recordPicker()
                 assertTrue(
                     "Could not click Credential Manager's Continue button",
                     device.clickCredentialManagerNode(::isCredentialManagerContinue),
@@ -170,10 +158,9 @@ internal abstract class DigitalCredentialSharingE2E {
                     pickerDiagnostic(request, candidateText, candidateSelected),
             )
         }
-        assertFalse("Wallet review appeared while preview was disabled", walletReviewVisible())
-        assertEquals("Provider failure must remain visible until dismissed", expectedProviderFailure != null, failureDismissed)
-
-        return request.await()
+        assertFalse("Unexpected wallet review for the simple picker request", walletReviewVisible())
+        val credential = request.await().getOrThrow().credential
+        return requireNotNull(credential as? DigitalCredential) { "Caller did not receive a digital credential" } to pickerText
     }
 
     protected fun Fixture.dismissProviderFailure(request: DigitalCredentialRequestHandle, expectedMessage: String) {
@@ -220,6 +207,10 @@ internal abstract class DigitalCredentialSharingE2E {
             }
 
             if (device.findEnabledCredentialManagerContinue() != null) {
+                if (!promptAsserted) {
+                    onCredentialManagerPrompt(device)
+                    promptAsserted = true
+                }
                 assertTrue(
                     "Could not click Credential Manager's Continue button",
                     device.clickCredentialManagerNode(::isCredentialManagerContinue),

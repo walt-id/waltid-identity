@@ -176,7 +176,8 @@ final class WalletViewModelPresentationTests: XCTestCase {
         )
         let preview = try PresentationPreview(previewHandle: .init(value: "claim-preview"),
             request: .init(clientID: "https://verifier.example", requestAuthentication: .unauthenticated,
-                nonce: "fixture", responseEncryption: .notRequired), credentialOptions: [option])
+                nonce: "fixture", responseEncryption: .notRequired,
+                responseURI: URL(string: "https://verifier.example/response")!), credentialOptions: [option])
         return MockWalletClient(presentationPreviewResult: .ready(preview), claimPreparation: { credentials, disclosures in
             try await preparation.prepare(credentials, disclosures)
         })
@@ -208,6 +209,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
                 clientID: "https://verifier.example",
                 requestAuthentication: .unauthenticated,
                 responseEncryption: .notRequired,
+                responseURI: URL(string: "https://verifier.example/response")!,
                 verifierMetadata: VerifierMetadata(
                     display: MetadataDisplay(
                         name: "Example Verifier",
@@ -256,7 +258,9 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.presentationRequestUrl = request.absoluteString
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationError == previewError }
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try PresentationPreviewHandle(value: "a-different-reviewed-destination"))
+        XCTAssertTrue(viewModel.presentationReviewEnabled)
+        viewModel.rejectPresentation(previewHandle)
         try await waitUntil { viewModel.presentationError == nil && viewModel.presentationRequestUrl.isEmpty && !viewModel.isLoading }
 
         XCTAssertNil(viewModel.presentationError)
@@ -283,7 +287,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationPreview != nil }
 
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try XCTUnwrap(viewModel.presentationPreview?.previewHandle))
         try await waitUntil { viewModel.pendingPresentationContinuationURL == continuationURL }
 
         XCTAssertNil(viewModel.presentationPreview)
@@ -321,7 +325,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationPreview != nil }
 
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try XCTUnwrap(viewModel.presentationPreview?.previewHandle))
         try await waitUntil { viewModel.pendingPresentationFormPostHTML == html }
 
         XCTAssertFalse(viewModel.presentationCompleted)
@@ -351,7 +355,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.presentationRequestUrl = "openid4vp://mock"
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationPreview != nil }
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try XCTUnwrap(viewModel.presentationPreview?.previewHandle))
         try await waitUntil { viewModel.pendingPresentationContinuationURL == continuationURL }
 
         viewModel.lock()
@@ -383,7 +387,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.presentationRequestUrl = "openid4vp://mock"
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationPreview != nil }
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try XCTUnwrap(viewModel.presentationPreview?.previewHandle))
         try await waitUntil { viewModel.pendingPresentationContinuationURL == continuationURL }
 
         viewModel.resetWallet()
@@ -416,7 +420,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.presentationRequestUrl = "openid4vp://mock"
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationPreview != nil }
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try XCTUnwrap(viewModel.presentationPreview?.previewHandle))
         try await waitUntil { viewModel.pendingPresentationContinuationURL == continuationURL }
 
         viewModel.resetWallet()
@@ -451,7 +455,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         viewModel.presentationRequestUrl = "openid4vp://mock"
         viewModel.previewPresentation()
         try await waitUntil { viewModel.presentationPreview != nil }
-        viewModel.rejectPresentation()
+        viewModel.rejectPresentation(try XCTUnwrap(viewModel.presentationPreview?.previewHandle))
         try await waitUntil { viewModel.pendingPresentationContinuationURL == continuationURL }
 
         viewModel.resetWallet()

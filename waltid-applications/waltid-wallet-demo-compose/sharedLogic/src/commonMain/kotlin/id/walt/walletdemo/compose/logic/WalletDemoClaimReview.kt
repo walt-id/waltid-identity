@@ -4,7 +4,14 @@ package id.walt.walletdemo.compose.logic
 data class WalletDemoPreparedClaimReview(
     val credentials: List<WalletDemoCredentialClaims>,
     val retained: WalletDemoRetainedPresentation? = null,
+    val signInIdentity: WalletDemoSignInIdentity? = null,
 )
+
+/** Additional identity in a signed ID token. Keep the full values available for review. */
+sealed interface WalletDemoSignInIdentity {
+    class Did(val subject: String, val keyId: String) : WalletDemoSignInIdentity
+    class JwkThumbprint(val subject: String, val publicKeyJwk: String) : WalletDemoSignInIdentity
+}
 
 /** The mobile SDK owns the decision and rechecks it after native authorization. */
 class WalletDemoRetainedPresentation(
@@ -26,6 +33,7 @@ data class WalletDemoClaimLocation(
     val sharedBy: List<String>,
     val alwaysCarried: Boolean,
     val isBinary: Boolean = false,
+    val intentToRetain: Boolean? = null,
 )
 
 sealed interface WalletDemoClaimReview {

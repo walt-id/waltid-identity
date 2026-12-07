@@ -33,12 +33,14 @@ enum class PaymentFieldPlacement { PROMINENT, MAIN, DETAILS, OMITTED }
 
 /** Validated plain-text field. Even omitted fields remain part of the signed transaction. */
 class PaymentConsentField internal constructor(
-    val path: List<String>,
+    path: List<String>,
     val label: String,
     val descriptionText: String?,
     val value: String,
     val placement: PaymentFieldPlacement,
-)
+) {
+    val path: List<String> = buildList { addAll(path) }
+}
 
 /** Immutable localized issuer instructions. Missing optional title/denial label use wallet-owned UI text. */
 class PaymentConsent internal constructor(
@@ -47,8 +49,10 @@ class PaymentConsent internal constructor(
     val securityHint: String?,
     val affirmativeAction: String,
     val denialAction: String?,
-    val fields: List<PaymentConsentField>,
-)
+    fields: List<PaymentConsentField>,
+) {
+    val fields: List<PaymentConsentField> = buildList { addAll(fields) }
+}
 
 internal const val TS12_PAYMENT_TYPE = "urn:eudi:sca:payment:1"
 internal const val SCA_ATTESTATION_CATEGORY = "urn:eu:europa:ec:eudi:sua:sca"

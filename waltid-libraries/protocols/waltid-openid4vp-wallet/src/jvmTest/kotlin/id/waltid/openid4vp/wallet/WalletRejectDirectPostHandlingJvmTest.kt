@@ -1,10 +1,18 @@
 package id.waltid.openid4vp.wallet
 
+import com.nimbusds.jose.JWEObject
+import com.nimbusds.jose.crypto.ECDHDecrypter
+import com.nimbusds.jose.jwk.Curve
+import com.nimbusds.jose.jwk.KeyUse
+import com.nimbusds.jose.jwk.gen.ECKeyGenerator
 import com.sun.net.httpserver.HttpServer
+import id.walt.verifier.openid.models.authorization.ClientMetadata
+import io.ktor.http.parseQueryString
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -14,6 +22,8 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalSerializationApi::class)
 class WalletRejectDirectPostHandlingJvmTest {
@@ -38,20 +48,39 @@ class WalletRejectDirectPostHandlingJvmTest {
     }
 
     @Test
-    fun directPostJwt_sendsPermittedUnencryptedErrorResponseToResponseUri() = runTest {
-        withRecordingServer { responseUri, receivedBody ->
-            val result = WalletPresentFunctionality2.walletRejectHandling(
-                authorizationRequest = AuthorizationRequest(
-                    responseUri = responseUri,
-                    responseMode = OpenID4VPResponseMode.DIRECT_POST_JWT,
-                    state = "state-456",
+    fun directPostJwt_protectsTheEntireErrorForTheVerifier() = runTest {
+        val recipient = ECKeyGenerator(Curve.P_256).keyID("recipient").keyUse(KeyUse.ENCRYPTION)
+            .algorithm(com.nimbusds.jose.JWEAlgorithm.ECDH_ES).generate()
+        val publicKey = Json.parseToJsonElement(recipient.toPublicJWK().toJSONString()).jsonObject
+        withRecordingServer { uri, body ->
+            val request = AuthorizationRequest(
+                responseUri = uri,
+                responseMode = OpenID4VPResponseMode.DIRECT_POST_JWT,
+                state = "state-456",
+                clientMetadata = ClientMetadata(
+                    jwks = ClientMetadata.Jwks(listOf(publicKey)),
+                    encryptedResponseEncValuesSupported = listOf("A256GCM"),
                 ),
-                error = "access_denied",
-            ).getOrThrow()
+            )
+            WalletPresentFunctionality2.walletRejectHandling(request, errorDescription = "User denied").getOrThrow()
+            val form = parseQueryString(assertNotNull(body.get()))
+            assertEquals(setOf("response"), form.names())
+            val encrypted = JWEObject.parse(assertNotNull(form.getAll("response")).single())
+            assertEquals(recipient.keyID, encrypted.header.keyID)
+            encrypted.decrypt(ECDHDecrypter(recipient))
+            assertEquals(
+                Json.parseToJsonElement("""{"error":"access_denied","error_description":"User denied","state":"state-456"}"""),
+                Json.parseToJsonElement(encrypted.payload.toString()),
+            )
+        }
+    }
 
-            assertEquals(true, result.transmissionSuccess)
-            assertEquals("acknowledged", result.verifierResponse?.jsonObjectValue("status"))
-            assertEquals("error=access_denied&state=state-456", assertNotNull(receivedBody.get()))
+    @Test
+    fun directPostJwt_doesNotSendAPlainErrorWhenEncryptionIsUnavailable() = runTest {
+        withRecordingServer { uri, body ->
+            val request = AuthorizationRequest(responseUri = uri, responseMode = OpenID4VPResponseMode.DIRECT_POST_JWT)
+            assertTrue(WalletPresentFunctionality2.walletRejectHandling(request).isFailure)
+            assertNull(body.get())
         }
     }
 

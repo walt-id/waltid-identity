@@ -23,6 +23,25 @@ struct EffectiveSharingInformationView: View {
                     }.padding(16).accessibilityIdentifier("review-claims-error")
                 }
                 if let review = state.previous {
+                    if let identity = review.idTokenSubject {
+                        ReviewInformationGroup(title: String(localized: "Self-Issued ID Token", bundle: .module)) {
+                            Text("Sharing also sends this identifier and signing key information. The verifier can use them to recognize you across presentations.", bundle: .module)
+                                .font(.footnote)
+                            switch identity {
+                            case let .did(subject, keyID):
+                                MetadataDetailList(items: [
+                                    .init(label: String(localized: "Holder DID", bundle: .module), value: subject),
+                                    .init(label: String(localized: "Signing key ID", bundle: .module), value: keyID),
+                                ])
+                            case let .jwkThumbprint(subject, publicJWK):
+                                MetadataDetailList(items: [
+                                    .init(label: String(localized: "Key thumbprint URI", bundle: .module), value: subject),
+                                    .init(label: String(localized: "Public signing key (JWK)", bundle: .module), value: publicJWK),
+                                ])
+                            }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
                     ForEach(review.groups) { group in
                         ReviewInformationGroup(title: group.title) {
                             ForEach(Array(group.contributions.enumerated()), id: \.element.id) { index, contribution in
@@ -106,7 +125,13 @@ private struct EffectiveClaimNodeView: View {
     @State private var count = 25
     private var status: String? {
         let value = node.choice?.status ?? (technicalContext ? nil : node.reason)
-        return value == "Included" ? nil : value
+        let choiceShowsStatus = node.choice != nil && (node.kind == .scalar || node.label.isEmpty)
+        let inclusion = value == "Included" || choiceShowsStatus ? nil : value
+        guard let retain = node.retentionNotice else { return inclusion }
+        let notice = retain
+            ? String(localized: "The verifier says it intends to keep this information.", bundle: .module)
+            : String(localized: "The verifier says it does not intend to keep this information.", bundle: .module)
+        return [inclusion, notice].compactMap { $0 }.joined(separator: "\n")
     }
     private var selectionControl: AnyView? {
         guard let choice = node.choice, choice.forcedReason == nil, !readOnly else { return nil }
@@ -119,7 +144,7 @@ private struct EffectiveClaimNodeView: View {
                     EffectiveClaimChoiceView(choice: choice, enabled: enabled, readOnly: readOnly, onToggle: onToggle)
                 } else if !node.label.isEmpty { Text(node.label).font(.subheadline.weight(.semibold)) }
                 if let value = node.value { ClaimValueView(value: value, path: node.id) }
-                if node.choice == nil, let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
+                if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
             } else if !node.label.isEmpty {
                 MetadataDisclosure(title: node.label, initiallyExpanded: node.initiallyExpanded,
                     accessibilityIdentifier: WalletAccessibilityID.claim(node.id.id), supportingText: status,
@@ -127,7 +152,8 @@ private struct EffectiveClaimNodeView: View {
             } else {
                 if let choice = node.choice {
                     EffectiveClaimChoiceView(choice: choice, enabled: enabled, readOnly: readOnly, onToggle: onToggle)
-                } else if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
+                }
+                if let status { Text(status).font(.footnote).foregroundStyle(.secondary) }
                 containerBody
             }
         }.accessibilityElement(children: .contain)

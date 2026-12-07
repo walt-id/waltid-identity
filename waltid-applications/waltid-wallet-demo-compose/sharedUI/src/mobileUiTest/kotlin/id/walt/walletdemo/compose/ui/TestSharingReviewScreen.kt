@@ -26,6 +26,6 @@ internal fun TestSharingReviewScreen(
     val statuses = credentialStatuses ?: WalletDemoCredentialStatuses(review.credentialOptions.associate {
         it.credentialId to WalletVisualFixtures.credentialStatus("not_provided")
     })
-    WalletDemoSharingReviewScreen(review, title, onSubmit, onCancel, onReject, enabled, onBackAtRoot,
+    WalletDemoSharingReviewScreen(review, title, { onSubmit(it as WalletDemoSharingSelection) }, onCancel, onReject, enabled, onBackAtRoot,
         compact, preparePaymentConsent, controller, statuses, statusReviewNotice)
 }

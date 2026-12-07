@@ -224,7 +224,7 @@ public class AndroidDigitalCredentialRegistry(
                         subtitle = record.display.subtitle,
                         bitmap = record.entryIconPng(),
                         mdoc = AndroidAnnexCMdoc(
-                            documentId = record.registryEntryId,
+                            documentId = registryLookupId(record.registryEntryId),
                             docType = record.type,
                             namespaces = record.fields
                                 .onEach { require(it.path.size == 2) { "mdoc registry fields require namespace and element paths" } }

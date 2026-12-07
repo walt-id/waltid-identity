@@ -4,7 +4,8 @@ package id.walt.wallet2.mobile.digitalcredentials
  * Credential metadata shared with the operating system's out-of-process matcher.
  * [fields] can contain the holder's personal data. The signed credential and wallet keys stay in the wallet.
  *
- * @property registryEntryId Stable platform registry entry identifier.
+ * @property registryEntryId Opaque platform identifier. Full entries change when the card changes.
+ *   IdentityDocumentServices uses a stable document identifier.
  * @property credentialId Wallet-local credential identifier.
  * @property format Credential format represented by the entry.
  * @property type Credential type or mdoc document type.

@@ -2,6 +2,15 @@ import CryptoKit
 import XCTest
 import notify
 
+private extension XCTestCase {
+    @MainActor func captureScreen(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
+
 @MainActor
 final class MockWalletUITests: XCTestCase {
     func testDirectAnnexCFailureRequiresAnExplicitReviewedShare() throws {
@@ -865,6 +874,11 @@ final class MockWalletUITests: XCTestCase {
         ui.openDeepLink("openid4vp://mock")
         XCTAssertTrue(ui.waitForPresentationReview(timeout: 10), app.debugDescription)
 
+        XCTAssertEqual(app.staticTexts["review-response-destination"].label, "https://verifier.example/response")
+        XCTAssertTrue(app.staticTexts["The wallet encrypts the reply for the verifier."].exists)
+        XCTAssertTrue(app.staticTexts["A refusal sends an error the verifier may link to this request. Closing sends no reply."].exists)
+        XCTAssertFalse(app.staticTexts["Self-Issued ID Token"].exists)
+        captureScreen("consent-encrypted")
         ui.tapButton(identifier: "wallet.presentationRejectButton", fallbackLabel: "Reject")
         XCTAssertEqual(
             ui.waitForStatus(prefixes: ["Presentation rejected", "Reject failed"], timeout: 10),
@@ -1207,6 +1221,59 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertFalse(app.buttons["wallet.scanContinue"].isEnabled)
     }
 
+    func testInvalidRequestShowsTheErrorDestinationBeforeNotification() {
+        let app = XCUIApplication()
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: ["E2E_MOCK_WALLET": "1"])
+        XCTAssertEqual(ui.waitUntilWalletReady(timeout: 10), "Wallet ready")
+        ui.openDeepLink("openid4vp://mock-invalid")
+        let notify = app.buttons["wallet.presentationErrorNotifyButton"]
+        XCTAssertTrue(notify.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["review-response-destination"].label, "https://verifier.example/report?session=a%2Fb")
+        XCTAssertTrue(app.staticTexts["The wallet encrypts the reply for the verifier."].exists)
+        XCTAssertTrue(app.buttons["wallet.presentationErrorDismissButton"].exists)
+        captureScreen("consent-invalid")
+        notify.tap()
+        XCTAssertEqual(ui.waitForStatus(prefixes: ["Verifier notified", "Reject failed"], timeout: 10), "Verifier notified")
+    }
+
+    func testMdocReviewShowsTheVerifiersStatedRetentionForEachElement() {
+        let app = XCUIApplication()
+        let ui = WalletE2EUI(app: app)
+        ui.launch(environment: ["E2E_MOCK_WALLET": "1", "E2E_MOCK_PAYMENT": "none", "E2E_MOCK_MDOC_METADATA": "1"])
+        XCTAssertEqual(ui.waitUntilWalletReady(timeout: 10), "Wallet ready")
+        ui.openDeepLink("openid4vp://mock")
+        for notice in ["The verifier says it intends to keep this information.",
+                       "The verifier says it does not intend to keep this information."] {
+            let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", notice)).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            revealReviewElement(row, in: app)
+        }
+        XCTAssertTrue(app.buttons["wallet.presentationSubmitButton"].isEnabled)
+        captureScreen("consent-retention")
+    }
+
+    func testCombinedPresentationShowsTheIdentifierAndKeyBeforeSharing() {
+        for (syntax, subject, key) in [
+            ("did", "did:example:holder", "did:example:holder#signing"),
+            ("jwk", "urn:ietf:params:oauth:jwk-thumbprint:sha-256:xx0BcA-wMohw8atYDJOe6peGModklG2wRHBlXHMvl0M",
+             #"{"crv":"P-256","kty":"EC","x":"axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY","y":"T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU"}"#),
+        ] {
+            let app = XCUIApplication()
+            let ui = WalletE2EUI(app: app)
+            ui.launch(environment: ["E2E_MOCK_WALLET": "1", "E2E_MOCK_PAYMENT": "none", "E2E_MOCK_ID_TOKEN": syntax])
+            XCTAssertEqual(ui.waitUntilWalletReady(timeout: 10), "Wallet ready")
+            ui.openDeepLink("openid4vp://mock")
+            XCTAssertTrue(app.staticTexts["Self-Issued ID Token"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Sharing also sends this identifier and signing key information. The verifier can use them to recognize you across presentations."].exists)
+            revealReviewElement(app.staticTexts[subject], in: app)
+            revealReviewElement(app.staticTexts[key], in: app)
+            XCTAssertTrue(app.buttons["wallet.presentationSubmitButton"].isEnabled)
+            captureScreen("consent-\(syntax)")
+            app.terminate()
+        }
+    }
+
     func testPresentationShowsUnencryptedResponseState() {
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
@@ -1222,6 +1289,8 @@ final class MockWalletUITests: XCTestCase {
         ui.openDeepLink("openid4vp://mock")
         XCTAssertTrue(ui.waitForPresentationReview(timeout: 10), app.debugDescription)
 
+        XCTAssertTrue(app.staticTexts["The reply has no message-level encryption."].exists)
+        captureScreen("consent-unencrypted")
         XCTAssertFalse(app.staticTexts["Not requested"].exists)
         XCTAssertFalse(app.staticTexts["Key management algorithm"].exists)
         XCTAssertFalse(app.staticTexts["Verifier key thumbprint"].exists)
@@ -1443,10 +1512,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
     }
 
     private func capture(_ name: String, app: XCUIApplication) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = "wal749-\(name)"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        captureScreen("wal749-\(name)")
     }
 
     func testSigningKeyCustomizationReturnsToSummaryWithoutCreatingAKey() {

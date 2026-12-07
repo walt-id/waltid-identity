@@ -23,7 +23,7 @@ Apple identity-document provider UI remains in its system-owned extension and us
 
 ## Evidence
 
-Wallet-owned online and provider reviews use the [same status rows and captured confirmation](../design-system.md#credential-status). Supply the current status context to both content and the actual host footer; a component fixture does not prove host wiring. Lock, disposal, wallet/request replacement or unavailable binding data invalidate a pending attempt. Apple/Android system pickers keep their own layout. Disabling Android's additional wallet review also removes this custom status confirmation from that provider flow; these screenshots cannot establish status review inside the OS picker.
+Wallet-owned online and provider reviews use the [same status rows and captured confirmation](../design-system.md#credential-status). Supply the same reviewed status to both the content and the host footer. Lock, disposal, wallet/request replacement or unavailable binding data invalidate a pending attempt. The Android picker shortcut still opens wallet review for OpenID4VP status warnings. For ISO Annex C it skips wallet review and its warnings. These screenshots cover wallet content only. Check system picker disclosure and the return to wallet review in a provider journey.
 
 `external.receiving.review` and `external.callback.unavailable` in the visual catalogue render production content with synthetic inputs. Compose captures the modal window; native snapshots capture bounded content and chrome. Native XCTest separately exercises real scene URLs, PIN entry, sheet presentation and Safari warm handoff with the mock wallet. Android instrumentation exercises cold entry, PIN, Activity recreation, close-to-Home, expired callbacks and live issuer receipt retention.
 

@@ -3,23 +3,57 @@ import Foundation
 @preconcurrency import WalletCore
 
 extension WalletCore.PresentationPreviewResult {
-    func toSwiftPreviewResult() throws -> PresentationPreviewResult {
-        switch self {
-        case let result as WalletCore.PresentationPreviewResultReady:
-            return .ready(try result.preview.toSwiftPreview())
-        case let result as WalletCore.PresentationPreviewResultInvalid:
-            return .invalid(
-                PresentationPreviewError(
-                    previewHandle: try PresentationPreviewHandle(value: result.previewHandle.value),
+    func toSwiftPreviewResult(
+        discardOnFailure: (WalletCore.PresentationPreviewHandle) async -> Void
+    ) async throws -> PresentationPreviewResult {
+        let handle: WalletCore.PresentationPreviewHandle
+        do {
+            switch onEnum(of: self) {
+            case let .ready(result):
+                handle = result.preview.previewHandle
+                return .ready(try result.preview.toSwiftPreview())
+            case let .invalid(result):
+                handle = result.previewHandle
+                return .invalid(PresentationPreviewError(
+                    previewHandle: try PresentationPreviewHandle(value: handle.value),
                     request: try result.request.toSwiftRequestContext(),
                     code: result.errorCode.toSwiftErrorCode(),
                     message: result.message
-                )
-            )
-        default:
-            throw WalletError.internalFailure("Unsupported presentation preview result: \(type(of: self))")
+                ))
+            }
+        } catch {
+            // The host never received a handle it could dismiss.
+            await discardOnFailure(handle)
+            throw error
         }
     }
+}
+
+extension WalletCore.ReviewedPresentationClaims {
+    func toSwiftClaims() -> ReviewedPresentationClaims {
+        let identity: SelfIssuedIDTokenSubject?
+        switch onEnum(of: idTokenSubject) {
+        case let .did(value): identity = .did(subject: value.subject, keyID: value.keyId)
+        case let .jwkThumbprint(value): identity = .jwkThumbprint(subject: value.subject, publicJWK: value.publicKeyJwk)
+        case nil: identity = nil
+        }
+        return ReviewedPresentationClaims(credentials: credentials.map { claim in
+            PresentationCredentialClaims(queryID: claim.queryId, credentialID: claim.credentialId, format: claim.format,
+                claimsJSON: claim.claimsJson, wholeCredential: claim.wholeCredential, locations: claim.locations.map {
+                    PresentationClaimLocation(sourcePathJSON: $0.sourcePathJson, receivedPathJSON: $0.receivedPathJson,
+                        sharedBy: $0.sharedBy, alwaysCarried: $0.alwaysCarried, isBinary: $0.isBinary,
+                        intentToRetain: $0.intentToRetain?.boolValue)
+                })
+        }, idTokenSubject: identity)
+    }
+}
+
+// Foundation may escape or normalize a URL during parsing. Never display or deliver a different address.
+private func exactResponseURL(_ value: String) throws -> URL {
+    guard let url = URL(string: value), url.scheme != nil, url.absoluteString.utf8.elementsEqual(value.utf8) else {
+        throw WalletError.invalidInput("The wallet cannot represent the response destination exactly.")
+    }
+    return url
 }
 
 extension WalletCore.PresentationPreview {
@@ -134,10 +168,7 @@ extension WalletCore.PresentationResult {
                 )
             )
         case let result as WalletCore.PresentationResultPreparedOpenUrl:
-            guard let url = URL(string: result.url) else {
-                throw WalletError.invalidInput("Invalid presentation continuation URL: \(result.url)")
-            }
-            return .prepared(.openURL(url))
+            return .prepared(.openURL(try exactResponseURL(result.url)))
         case let result as WalletCore.PresentationResultPreparedSubmitForm:
             return .prepared(.submitForm(html: result.html))
         case let result as WalletCore.PresentationResultTransmittedFailed:
@@ -154,8 +185,8 @@ private extension WalletCore.PartialPresentationRequest {
             clientID: clientId,
             requestAuthentication: try requestAuthentication.toSwiftRequestAuthentication(),
             responseEncryption: try responseEncryption.toSwiftResponseEncryption(),
+            responseURI: exactResponseURL(responseUri),
             verifierMetadata: verifierMetadata?.toSwiftVerifierMetadata(),
-            responseURI: responseUri.flatMap(URL.init(string:)),
             state: state,
             nonce: nonce
         )
@@ -169,8 +200,8 @@ private extension WalletCore.PresentationRequest {
             requestAuthentication: try requestAuthentication.toSwiftRequestAuthentication(),
             nonce: nonce,
             responseEncryption: try responseEncryption.toSwiftResponseEncryption(),
+            responseURI: exactResponseURL(responseUri),
             verifierMetadata: verifierMetadata?.toSwiftVerifierMetadata(),
-            responseURI: responseUri.flatMap(URL.init(string:)),
             state: state,
             responseMode: responseMode,
             transactionData: try requiredBridgeArray(transactionData, of: WalletCore.PresentationTransactionData.self)
