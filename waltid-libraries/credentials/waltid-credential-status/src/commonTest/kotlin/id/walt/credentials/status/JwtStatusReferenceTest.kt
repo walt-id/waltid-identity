@@ -48,10 +48,10 @@ class JwtStatusReferenceTest {
         val http = HttpClient(MockEngine(MockEngineConfig().apply {
             dispatcher = StandardTestDispatcher(testScheduler)
             addHandler {
-            calls++
-            assertNull(it.headers[HttpHeaders.Authorization])
-            assertNull(it.headers[HttpHeaders.Cookie])
-            respond(body, headers = headersOf(HttpHeaders.ContentType, "application/statuslist+jwt"))
+                calls++
+                assertNull(it.headers[HttpHeaders.Authorization])
+                assertNull(it.headers[HttpHeaders.Cookie])
+                respond(body, headers = headersOf(HttpHeaders.ContentType, "application/statuslist+jwt"))
             }
         })) {
             defaultRequest { header(HttpHeaders.Authorization, "private"); header(HttpHeaders.Cookie, "private") }
@@ -81,9 +81,9 @@ class JwtStatusReferenceTest {
         val http = HttpClient(MockEngine(MockEngineConfig().apply {
             dispatcher = StandardTestDispatcher(testScheduler)
             addHandler {
-            calls++
-            if (redirect) respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://other.example/status"))
-            else respond(body, headers = headersOf(HttpHeaders.ContentType, "application/statuslist+jwt"))
+                calls++
+                if (redirect) respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://other.example/status"))
+                else respond(body, headers = headersOf(HttpHeaders.ContentType, "application/statuslist+jwt"))
             }
         }))
         try {
