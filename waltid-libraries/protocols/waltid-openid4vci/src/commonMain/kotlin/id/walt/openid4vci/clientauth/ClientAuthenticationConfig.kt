@@ -11,7 +11,7 @@ import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationKeyRe
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifierConfig
 import id.walt.openid4vci.clientauth.attestation.verifier.Crypto2ClientAttestationKeyReferenceResolver
 import id.walt.openid4vci.clientauth.attestation.verifier.toClientAttestationConfig
-import id.walt.openid4vci.replay.ProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import id.walt.trust.decision.TrustDecisionEvaluator
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

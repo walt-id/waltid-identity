@@ -22,7 +22,7 @@ import id.walt.openid4vci.clientauth.attestation.verifier.KeyBasedClientAttestat
 import id.walt.openid4vci.clientauth.oauthHeaderValues
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
-import id.walt.openid4vci.replay.ProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import id.walt.openid4vci.tokens.jwt.JwtConfirmationClaims
 import id.walt.openid4vci.tokens.jwt.JwtHeaderParams
 import id.walt.openid4vci.tokens.jwt.JwtPayloadClaims

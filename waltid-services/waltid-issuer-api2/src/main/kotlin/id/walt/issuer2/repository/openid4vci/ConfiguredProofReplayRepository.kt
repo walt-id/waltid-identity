@@ -4,9 +4,9 @@ import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.InMemoryPersistence
 import id.walt.commons.persistence.RedisPersistence
 import id.walt.crypto.utils.ShaUtils
-import id.walt.openid4vci.replay.InMemoryProofReplayRepository
-import id.walt.openid4vci.replay.ProofReplayNamespace
-import id.walt.openid4vci.replay.ProofReplayRepository
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayNamespace
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import redis.clients.jedis.UnifiedJedis

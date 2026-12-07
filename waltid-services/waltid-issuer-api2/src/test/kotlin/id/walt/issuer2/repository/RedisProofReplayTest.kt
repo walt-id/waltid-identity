@@ -2,7 +2,7 @@ package id.walt.issuer2.repository
 
 import id.walt.commons.testing.checkProofReplayAcrossReplicas
 import id.walt.issuer2.repository.openid4vci.redisProofReplayRepository
-import id.walt.openid4vci.replay.ProofReplayNamespace
+import id.walt.openid4vci.repository.replay.ProofReplayNamespace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout

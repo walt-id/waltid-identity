@@ -9,10 +9,10 @@ import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.crypto2.serialization.BinaryData
-import id.walt.openid4vci.replay.InMemoryProofReplayRepository
-import id.walt.openid4vci.replay.ProofReplayCapacityExceededException
-import id.walt.openid4vci.replay.ProofReplayNamespace
-import id.walt.openid4vci.replay.ProofReplayRepository
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayCapacityExceededException
+import id.walt.openid4vci.repository.replay.ProofReplayNamespace
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import id.walt.openid4vci.tokens.jwt.JwtHeaderParams
 import id.walt.openid4vci.tokens.jwt.JwtPayloadClaims
 import io.ktor.http.*

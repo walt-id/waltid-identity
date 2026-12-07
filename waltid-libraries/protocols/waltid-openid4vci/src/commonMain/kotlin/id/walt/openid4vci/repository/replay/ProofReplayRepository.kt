@@ -1,4 +1,4 @@
-package id.walt.openid4vci.replay
+package id.walt.openid4vci.repository.replay
 
 import kotlin.time.Instant
 

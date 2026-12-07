@@ -5,8 +5,8 @@ import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.ShaUtils
 import id.walt.openid4vci.dpop.DPoPProofVerificationRequest
 import id.walt.openid4vci.dpop.DefaultDPoPProofVerifier
-import id.walt.openid4vci.replay.ProofReplayNamespace
-import id.walt.openid4vci.replay.ProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayNamespace
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async

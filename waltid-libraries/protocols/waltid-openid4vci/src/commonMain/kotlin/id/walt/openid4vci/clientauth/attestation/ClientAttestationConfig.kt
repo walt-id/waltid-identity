@@ -7,7 +7,7 @@ import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeS
 import id.walt.crypto.keys.Key
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifier
 import id.walt.openid4vci.clientauth.attestation.verifier.KeyBasedClientAttestationVerifier
-import id.walt.openid4vci.replay.ProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
 import kotlin.time.Instant

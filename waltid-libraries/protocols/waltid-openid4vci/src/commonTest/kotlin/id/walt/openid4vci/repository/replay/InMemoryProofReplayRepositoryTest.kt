@@ -1,4 +1,4 @@
-package id.walt.openid4vci.replay
+package id.walt.openid4vci.repository.replay
 
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test

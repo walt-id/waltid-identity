@@ -2,8 +2,8 @@ package id.walt.issuer2.application.openid4vci
 
 import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.attestation.*
-import id.walt.openid4vci.replay.InMemoryProofReplayRepository
-import id.walt.openid4vci.replay.ProofReplayRepository
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetcherId
 import id.walt.webdatafetching.WebDataFetchingConfiguration

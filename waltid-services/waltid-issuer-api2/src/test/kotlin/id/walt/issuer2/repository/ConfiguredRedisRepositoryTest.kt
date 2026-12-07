@@ -1,7 +1,7 @@
 package id.walt.issuer2.repository
 
 import id.walt.openid4vci.deferred.*
-import id.walt.openid4vci.replay.ProofReplayNamespace
+import id.walt.openid4vci.repository.replay.ProofReplayNamespace
 import id.walt.openid4vci.requests.credential.AcceptedCredentialRequest
 import id.walt.openid4vci.requests.credential.DefaultCredentialRequest
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
