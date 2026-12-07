@@ -22,6 +22,23 @@ import kotlin.time.Instant
 class DefaultDPoPProofVerifierTest {
 
     @Test
+    fun `released JVM default argument bridges construct and copy requests without losing the key binding`() {
+        val type = DPoPProofVerificationRequest::class.java
+        val string = String::class.java
+        val mask = Integer.TYPE
+        val constructor = type.getConstructor(
+            string, string, string, string, mask, Class.forName("kotlin.jvm.internal.DefaultConstructorMarker"),
+        )
+        val request = constructor.newInstance("proof", "POST", TOKEN_ENDPOINT_URI, null, 0b1000, null)
+        assertEquals(DPoPProofVerificationRequest("proof", "POST", TOKEN_ENDPOINT_URI), request)
+
+        val bound = request.copy(expectedJwkThumbprint = "bound-key")
+        val copy = type.getMethod("copy\$default", type, string, string, string, string, mask, Any::class.java)
+        val copied = copy.invoke(null, bound, null, "GET", null, null, 0b1101, null)
+        assertEquals(bound.copy(method = "GET", expectedJwkThumbprint = "bound-key"), copied)
+    }
+
+    @Test
     fun `verifies a token endpoint proof and returns its JWK thumbprint`() = runTest {
         val key = JWKKey.generate(KeyType.secp256r1)
         val proof = createProof(key = key, targetUri = TOKEN_ENDPOINT_URI)
