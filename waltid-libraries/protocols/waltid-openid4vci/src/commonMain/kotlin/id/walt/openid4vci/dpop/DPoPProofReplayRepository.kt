@@ -13,7 +13,7 @@ fun interface DPoPProofReplayRepository {
     suspend fun recordIfUnused(replayKey: String, now: Instant, retainUntil: Instant): Boolean
 }
 
-internal open class DPoPReplayStoreUnavailableException(
+internal class DPoPProofReplayRepositoryUnavailableException(
     message: String = "DPoP proof replay store is unavailable",
     cause: Throwable? = null,
 ) : IllegalStateException(message, cause)

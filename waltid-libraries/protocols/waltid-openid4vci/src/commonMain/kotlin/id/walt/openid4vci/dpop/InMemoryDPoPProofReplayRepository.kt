@@ -4,8 +4,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Instant
 
-internal class DPoPReplayCacheFullException : DPoPReplayStoreUnavailableException("DPoP proof replay cache is full")
-
 /** Bounded replay storage for a single process. Live claims are never evicted to make room. */
 class InMemoryDPoPProofReplayRepository(private val capacity: Int = 100_000) : DPoPProofReplayRepository {
     private val mutex = Mutex()
@@ -19,7 +17,9 @@ class InMemoryDPoPProofReplayRepository(private val capacity: Int = 100_000) : D
             lastPrunedSecond = now.epochSeconds
         }
         if (replayKey in retainUntilByKey) return@withLock false
-        if (retainUntilByKey.size >= capacity) throw DPoPReplayCacheFullException()
+        if (retainUntilByKey.size >= capacity) {
+            throw DPoPProofReplayRepositoryUnavailableException("DPoP proof replay cache is full")
+        }
         retainUntilByKey[replayKey] = retainUntil
         true
     }

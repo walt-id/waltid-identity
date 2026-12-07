@@ -16,7 +16,7 @@ class InMemoryDPoPProofReplayRepositoryTest {
         val lastValidInstant = Instant.fromEpochSeconds(12, 999_999_999)
         assertTrue(repository.recordIfUnused("first", Instant.fromEpochSeconds(10), deadline))
 
-        val capacityError = assertFailsWith<DPoPReplayCacheFullException> {
+        val capacityError = assertFailsWith<DPoPProofReplayRepositoryUnavailableException> {
             repository.recordIfUnused("second", lastValidInstant, Instant.fromEpochSeconds(15))
         }
         assertEquals("DPoP proof replay cache is full", capacityError.message)

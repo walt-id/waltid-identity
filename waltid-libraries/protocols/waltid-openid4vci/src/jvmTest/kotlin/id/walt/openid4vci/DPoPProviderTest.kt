@@ -7,12 +7,11 @@ import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.PushedAuthorizationConfig
 import id.walt.openid4vci.core.TOKEN_TYPE_DPOP
 import id.walt.openid4vci.core.buildOAuth2Provider
-import id.walt.openid4vci.dpop.DPoPProofVerifier
 import id.walt.openid4vci.dpop.DPoPProofReplayRepository
-import id.walt.openid4vci.dpop.DPoPReplayCacheFullException
 import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.dpop.DefaultDPoPProofVerifier
+import id.walt.openid4vci.dpop.InMemoryDPoPProofReplayRepository
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.pkce.PkceBinding
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeIssueRequest
@@ -287,22 +286,27 @@ class DPoPProviderTest {
     }
 
     @Test
-    fun `full replay cache returns a retryable error for PAR and token requests`() = runTest {
+    fun `a full replay repository returns a retryable error for PAR and token requests`() = runTest {
+        val key = JWKKey.generate(KeyType.secp256r1)
+        val repository = InMemoryDPoPProofReplayRepository(capacity = 1)
+        assertTrue(repository.recordIfUnused("occupied", NOW, NOW + 1.minutes))
         val provider = buildOAuth2Provider(createTestConfig(
-            dpopProofVerifier = DPoPProofVerifier { throw DPoPReplayCacheFullException() },
+            dpopProofVerifier = DefaultDPoPProofVerifier(repository, now = { NOW }),
         ).copy(pushedAuthorizationConfig = PushedAuthorizationConfig(InMemoryPARRepository())))
         val par = assertIs<AuthorizationRequestResult.Failure>(
-            provider.createPushedAuthorizationRequest(authorizationForm, proofHeader("proof"), PAR_ENDPOINT_URI),
+            provider.createPushedAuthorizationRequest(authorizationForm, proofHeader(createProof(key, PAR_ENDPOINT_URI)), PAR_ENDPOINT_URI),
         )
         val pushedError = provider.writePushedAuthorizationError(par.error)
         assertEquals(503, pushedError.status)
         assertEquals(JsonPrimitive(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE), pushedError.payload["error"])
+        assertEquals(JsonPrimitive("DPoP proof replay cache is full"), pushedError.payload["error_description"])
 
         val request = assertIs<AuthorizationRequestResult.Success>(provider.createAuthorizationRequest(authorizationForm))
         val form = authorizationCodeForm(provider.issueCode(request.request))
-        val tokenError = provider.exchange(form, "proof")
+        val tokenError = provider.exchange(form, createProof(key, TOKEN_ENDPOINT_URI))
         assertEquals(503, tokenError.status)
         assertEquals(JsonPrimitive(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE), tokenError.payload["error"])
+        assertEquals(JsonPrimitive("DPoP proof replay cache is full"), tokenError.payload["error_description"])
         assertEquals(200, provider.exchange(form).status)
     }
 

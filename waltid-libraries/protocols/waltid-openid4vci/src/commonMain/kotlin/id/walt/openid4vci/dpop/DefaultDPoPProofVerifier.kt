@@ -150,10 +150,10 @@ class DefaultDPoPProofVerifier @JvmOverloads constructor(
             replayRepository.recordIfUnused(replayKey, currentTime, retainUntil)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: DPoPReplayStoreUnavailableException) {
+        } catch (e: DPoPProofReplayRepositoryUnavailableException) {
             throw e
         } catch (e: Exception) {
-            throw DPoPReplayStoreUnavailableException(cause = e)
+            throw DPoPProofReplayRepositoryUnavailableException(cause = e)
         }
         require(recorded) { "DPoP proof has already been used" }
         // A shared store can finish the write after the proof itself has expired.
