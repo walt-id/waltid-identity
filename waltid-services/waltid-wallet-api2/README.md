@@ -52,7 +52,7 @@ With `auth` and `wallet2-persistence` enabled, Wallet2 stores account IDs, email
 
 Wallet routes resolve exact wallet and resource IDs and enforce ownership when authentication is enabled. Unknown keys and DIDs return 404, including when setting a default. IDs are not treated as patterns or templates.
 
-`POST /wallet` accepts an omitted body or `{}` for a default wallet. A supplied malformed body returns 400 and creates no wallet. DID imports require a JSON object in `document`; invalid JSON and non-object values return 400 without storing a replacement document. Request models and the credential, key and protocol handlers validate their respective inputs on the server.
+`POST /wallet` accepts an omitted body or `{}` for a default wallet. A supplied malformed body returns 400 and creates no wallet. For DID imports, send `document` as a string containing a JSON object. The response returns the parsed object. Invalid JSON and non-object values return 400 without storing a replacement document. Request models and the credential, key and protocol handlers validate their respective inputs on the server.
 
 JSON error messages may contain the rejected value. Browser clients must render messages as text rather than inserting them as HTML or templates.
 

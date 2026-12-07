@@ -513,7 +513,12 @@ object Wallet2RouteHandler {
                 post("/import", {
                     summary = "Import a DID and its document"
                     request { pathParameter<String>("walletId"); body<ImportDidRequest>() }
-                    response { HttpStatusCode.Created to { body<WalletDidEntry>() } }
+                    response {
+                        HttpStatusCode.Created to { body<WalletDidEntry>() }
+                        HttpStatusCode.BadRequest to {
+                            description = "Invalid import request or missing DID store. The document field must be a string containing a JSON object."
+                        }
+                    }
                 }) {
                     val wallet = call.resolveOrRespond(resolver, getAccountId) ?: return@post
                     val req = call.receive<ImportDidRequest>()
