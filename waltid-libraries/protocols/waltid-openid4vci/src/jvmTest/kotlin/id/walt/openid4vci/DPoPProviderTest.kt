@@ -438,39 +438,41 @@ class DPoPProviderTest {
     }
 
     @Test
-    fun `pre-authorized code token request binds the access token to the DPoP key`() = runTest {
+    fun `anonymous pre-authorized code exchange rejects a replay and accepts a fresh DPoP proof`() = runTest {
         val tokenIssuer = CapturingDPoPTokenIssuer()
         val config = createTestConfig(
             accessTokenIssuer = tokenIssuer,
-            dpopProofVerifier = dpopVerifier,
+            dpopProofVerifier = DefaultDPoPProofVerifier(now = { NOW }),
         )
         val provider = buildOAuth2Provider(config)
-        val code = config.preAuthorizedCodeIssuer.issue(
-            PreAuthorizedCodeIssueRequest(
-                scopes = setOf("credential"),
-                audience = setOf(ISSUER),
-                session = DefaultSession(subject = "wallet-subject"),
-            ),
-        ).code
         val walletKey = JWKKey.generate(KeyType.secp256r1)
 
-        val tokenRequest = assertIs<AccessTokenRequestResult.Success>(
-            provider.createAccessTokenRequest(
-                parameters = mapOf(
-                    "grant_type" to listOf(GrantType.PreAuthorizedCode.value),
-                    "pre-authorized_code" to listOf(code),
+        suspend fun newGrant(): Map<String, List<String>> {
+            val code = config.preAuthorizedCodeIssuer.issue(
+                PreAuthorizedCodeIssueRequest(
+                    scopes = setOf("credential"),
+                    audience = setOf(ISSUER),
+                    session = DefaultSession(subject = "wallet-subject"),
                 ),
-                headers = mapOf(
-                    DPoPConstants.HEADER_NAME to listOf(createProof(walletKey, TOKEN_ENDPOINT_URI)),
-                ),
-                tokenEndpointUri = TOKEN_ENDPOINT_URI,
-            ),
-        ).request.withIssuer(ISSUER)
-        val tokenResponse = assertIs<AccessTokenResponseResult.Success>(
-            provider.createAccessTokenResponse(tokenRequest),
-        ).response
+            ).code
+            return mapOf(
+                "grant_type" to listOf(GrantType.PreAuthorizedCode.value),
+                "pre-authorized_code" to listOf(code),
+            )
+        }
 
-        assertDPoPToken(tokenResponse.tokenType, tokenIssuer.lastClaims, walletKey)
+        suspend fun assertBoundToken(response: AccessTokenResponseHttp) {
+            assertEquals(200, response.status, response.payload.toString())
+            assertDPoPToken(response.payload.getValue("token_type").jsonPrimitive.content, tokenIssuer.lastClaims, walletKey)
+        }
+
+        val firstProof = createProof(walletKey, TOKEN_ENDPOINT_URI)
+        assertBoundToken(provider.exchange(newGrant(), firstProof))
+
+        val secondGrant = newGrant()
+        assertTokenError(OAuthErrorCodes.INVALID_DPOP_PROOF, provider.exchange(secondGrant, firstProof))
+        assertEquals(1, tokenIssuer.issueCount)
+        assertBoundToken(provider.exchange(secondGrant, createProof(walletKey, TOKEN_ENDPOINT_URI)))
     }
 
     @Test
