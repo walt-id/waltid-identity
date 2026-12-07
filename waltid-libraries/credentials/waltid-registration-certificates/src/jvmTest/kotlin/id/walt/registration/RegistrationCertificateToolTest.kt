@@ -1,5 +1,8 @@
 package id.walt.registration
 
+import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.crypto2.keys.EncodedKey
+import id.walt.crypto2.keys.KeyEncodingFormat
 import id.walt.crypto.keys.DirectSerializedKey
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -18,7 +21,9 @@ class RegistrationCertificateToolTest {
         try {
             fun path(name: String) = dir.resolve(name).toString()
             Files.writeString(dir.resolve("claims.json"), fixture.claims.toString())
-            Files.writeString(dir.resolve("key.json"), Json.encodeToString(DirectSerializedKey(fixture.key)))
+            val jwk = requireNotNull(fixture.key.capabilities.privateKeyExporter).exportPrivateKey(KeyEncodingFormat.JWK) as EncodedKey.Jwk
+            val legacyKey = JWKKey.importJWK(jwk.data.toByteArray().decodeToString()).getOrThrow()
+            Files.writeString(dir.resolve("key.json"), Json.encodeToString(DirectSerializedKey(legacyKey)))
             Files.writeString(dir.resolve("chain.pem"), fixture.leaf.encodedPem)
             Files.writeString(dir.resolve("roots.pem"), fixture.root.encodedPem)
             runRegistrationTool(listOf("generate", path("claims.json"), path("key.json"), path("chain.pem"), path("output.jwt")))
