@@ -381,6 +381,61 @@ class Issuer2AuthorizationCodeWalletFlowTest {
     }
 
     @Test
+    fun externalConsentDenialRedirectsToWalletWithOriginalState() = testApplication {
+        installIssuer2WithConfigFiles(
+            configureAuthenticationConfig = { it.copy(clientSecret = "test-client-secret") },
+        )
+        val client = apiClient()
+        val walletRedirectUri = "https://wallet.example/callback?dummy1=foo&dummy2=ipsum"
+        val walletState = "wallet-original-state"
+        val authorize = client.get("/openid4vci/authorize") {
+            parameter("response_type", "code")
+            parameter("client_id", "issuer2-wallet-test")
+            parameter("redirect_uri", walletRedirectUri)
+            parameter("state", walletState)
+            parameter("scope", Issuer2CredentialScenarios.openBadgeCredential.credentialConfigurationId)
+        }
+        assertEquals(HttpStatusCode.Found, authorize.status)
+        val loginPath = Url(assertNotNull(authorize.headers[HttpHeaders.Location])).encodedPath
+        val externalLogin = client.get(loginPath)
+        assertEquals(HttpStatusCode.Found, externalLogin.status)
+        val externalState = assertNotNull(Url(assertNotNull(externalLogin.headers[HttpHeaders.Location])).parameters["state"])
+        assertNotEquals(walletState, externalState)
+
+        val callback = "/openid4vci/external/oauth/callback"
+        val unknown = client.get(callback) {
+            parameter("error", "access_denied")
+            parameter("state", "unknown-state")
+        }
+        assertEquals(HttpStatusCode.BadRequest, unknown.status)
+        assertNull(unknown.headers[HttpHeaders.Location])
+
+        val denied = client.get(callback) {
+            parameter("error", "access_denied")
+            parameter("state", externalState)
+        }
+        assertEquals(HttpStatusCode.Found, denied.status)
+        val redirect = Url(assertNotNull(denied.headers[HttpHeaders.Location]))
+        assertEquals("wallet.example", redirect.host)
+        assertEquals("/callback", redirect.encodedPath)
+        assertEquals("foo", redirect.parameters["dummy1"])
+        assertEquals("ipsum", redirect.parameters["dummy2"])
+        assertEquals("access_denied", redirect.parameters["error"])
+        assertEquals(walletState, redirect.parameters["state"])
+        assertNull(redirect.parameters["code"])
+
+        val reusedLogin = client.get(loginPath)
+        assertEquals(HttpStatusCode.BadRequest, reusedLogin.status)
+
+        val repeated = client.get(callback) {
+            parameter("error", "access_denied")
+            parameter("state", externalState)
+        }
+        assertEquals(HttpStatusCode.BadRequest, repeated.status)
+        assertNull(repeated.headers[HttpHeaders.Location])
+    }
+
+    @Test
     fun offerlessAuthorizationRequestCreatesProfileDerivedSessionFromScope() = testApplication {
         val scenario = Issuer2CredentialScenarios.openBadgeCredential
         installIssuer2WithConfigFiles()

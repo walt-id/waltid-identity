@@ -12,34 +12,36 @@ data class MdocValidityPolicy(
     internal fun recordedValidity(
         signed: Instant,
         validFrom: Instant?,
-        validUntil: Instant,
+        validUntil: Instant?,
         expectedUpdate: Instant?,
+        signerValidity: X509Certificate.Validity?,
     ): ValidityInfo {
         val recordedSigned = truncateMdocTDate(signed)
+        signerValidity?.let { requireMdocSignedWithinCertificateValidity(recordedSigned, it) }
         return ValidityInfo(
             signed = recordedSigned,
             validFrom = validFrom?.let(::truncateMdocTDate) ?: recordedSigned,
-            validUntil = truncateMdocTDate(validUntil),
+            validUntil = boundedMdocValidUntil(validUntil, signed + 3650.days, signerValidity?.notAfter),
             expectedUpdate = expectedUpdate?.let(::truncateMdocTDate),
         )
     }
 
     /** Establishes the recorded signing time and certificate-bounded fallback validity. */
     fun signingValidity(issuedAt: Instant, certificateValidity: X509Certificate.Validity): ValidityInfo {
-        requireMdocSignedWithinCertificateValidity(issuedAt, certificateValidity)
+        if (issuedAt < certificateValidity.notBefore) {
+            throw MdocValidityWindowException("Document signer certificate is not yet valid at issuance")
+        }
+        if (truncateMdocTDate(certificateValidity.notAfter) <= issuedAt) {
+            throw MdocValidityWindowException("Document signer certificate has no remaining validity for a new MSO")
+        }
         val validity = if (roundTimestampFunctions) {
             roundedMdocValidity(issuedAt, certificateValidity, validFrom = null, validUntil = null)
         } else {
             val signed = truncateMdocTDate(issuedAt)
-            ValidityInfo(signed, signed, truncateMdocTDate(issuedAt + 365.days))
+            ValidityInfo(signed, signed, boundedMdocValidUntil(null, issuedAt + 365.days, certificateValidity.notAfter))
         }
         requireMdocSignedWithinCertificateValidity(validity.signed, certificateValidity)
-        val signerExpiryLimit = if (roundTimestampFunctions) {
-            roundMdocTimestampDownToTwelveHours(certificateValidity.notAfter)
-        } else {
-            truncateMdocTDate(certificateValidity.notAfter)
-        }
-        return validity.copy(validUntil = minOf(validity.validUntil, signerExpiryLimit))
+        return validity
     }
 }
 
@@ -56,8 +58,40 @@ fun roundedMdocValidity(
         signed = signed,
         // ISO mdoc tdates are whole UTC seconds; truncate before the issuer encodes the MSO.
         validFrom = truncateMdocTDate(validFrom ?: signed),
-        validUntil = truncateMdocTDate(validUntil ?: (base + 365.days)),
+        validUntil = boundedMdocValidUntil(validUntil, base + 365.days, certificateValidity.notAfter),
     )
+}
+
+class MdocValidityWindowException internal constructor(message: String) : IllegalArgumentException(message)
+
+/** An MSO needs a remaining validity window at the actual, unrounded time of issuance. */
+internal fun requireMdocValidUntilAfterIssuance(validUntil: Instant, issuedAt: Instant) {
+    if (validUntil <= issuedAt) {
+        throw MdocValidityWindowException("msoData.validUntil must be after the issuance time")
+    }
+}
+
+internal fun requireMdocValidFromAtOrAfterSigning(validFrom: Instant, signed: Instant) {
+    if (validFrom < signed) {
+        throw MdocValidityWindowException("msoData.validFrom cannot be before the MSO signed time")
+    }
+}
+
+internal fun requireMdocValidUntilWithinSignerValidity(expiry: Instant, signerNotAfter: Instant?) {
+    if (signerNotAfter != null && expiry > signerNotAfter) {
+        throw MdocValidityWindowException("msoData.validUntil must be on or before the document signer certificate notAfter")
+    }
+}
+
+internal fun requirePositiveMdocValidity(validFrom: Instant, validUntil: Instant) {
+    if (validUntil <= validFrom) {
+        throw MdocValidityWindowException("msoData.validUntil must be after validFrom (start $validFrom, end $validUntil)")
+    }
+}
+
+private fun boundedMdocValidUntil(explicit: Instant?, fallback: Instant, signerNotAfter: Instant?): Instant {
+    if (explicit != null) requireMdocValidUntilWithinSignerValidity(explicit, signerNotAfter)
+    return truncateMdocTDate(explicit ?: minOf(fallback, signerNotAfter ?: fallback))
 }
 
 /** Round down to a 12-hour UTC boundary to reduce linkability. */

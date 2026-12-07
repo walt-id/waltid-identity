@@ -1,5 +1,6 @@
 import CryptoKit
 import XCTest
+import notify
 
 @MainActor
 final class MockWalletUITests: XCTestCase {
@@ -961,6 +962,24 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertFalse(app.textFields["wallet.offerInput"].exists)
         ui.tapButton(identifier: "wallet.external.close", fallbackLabel: "Close request")
         XCTAssertTrue(app.buttons["wallet.scanButton"].waitForExistence(timeout: 5))
+    }
+
+    func testOpenReceiptDetailReloadsWhenRefreshReplacesTheSameCredential() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let ui = WalletE2EUI(app: app)
+        let signal = "id.walt.walletdemo.test.refresh.\(UUID().uuidString)"
+        ui.launch(environment: ["E2E_MOCK_WALLET": "1", "E2E_MOCK_RECEIPT_REFRESH_SIGNAL": signal])
+        XCTAssertEqual(ui.waitUntilWalletReady(timeout: 10), "Wallet ready")
+        receiveMockCredential(app: app, ui: ui)
+        ui.tapButton(identifier: "issuance-refresh", fallbackLabel: "Refresh status")
+        ui.tapElement(identifierPrefix: "issuance-saved-")
+        XCTAssertTrue(app.staticTexts["Ada"].waitForExistence(timeout: 5))
+
+        XCTAssertEqual(notify_post(signal), UInt32(NOTIFY_STATUS_OK))
+        XCTAssertTrue(app.staticTexts["Grace"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Ada"].exists)
+        XCTAssertTrue(app.navigationBars["Credential information"].exists)
     }
 
     func testReceivedAndStoredCredentialDetailsRetainSuccessAndImages() {
