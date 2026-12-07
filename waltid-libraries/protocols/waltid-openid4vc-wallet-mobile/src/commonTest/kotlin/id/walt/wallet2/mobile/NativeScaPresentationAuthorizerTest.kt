@@ -1,13 +1,9 @@
 package id.walt.wallet2.mobile
 
 import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
-import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.*
-import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
-import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
-import id.walt.crypto2.serialization.BinaryData
 import id.walt.wallet2.handlers.PresentationReviewChangedException
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialPreview
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
@@ -48,7 +44,7 @@ class NativeScaPresentationAuthorizerTest {
                 add(buildJsonObject { put("inherence", "other") })
             }, claims["amr"])
             assertEquals(1, fixture.provider.inspections)
-            assertEquals(1, fixture.signatures)
+            assertEquals(1, fixture.provider.signatures)
             assertFails { fixture.submit(preview) } // Successful reviewed request is single-use.
         }
     }
@@ -64,12 +60,13 @@ class NativeScaPresentationAuthorizerTest {
             }
             val review = fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(selections))
             assertTrue(review.requiresAppReview)
-            assertNotNull(review.payment)
+            assertNotNull(review.transactions.single().payment)
             suspend fun submit() = fixture.wallet.submitDigitalCredentialPresentation(review)
             if (policy == KeyUseAuthorizationPolicy.None) {
                 assertFailsWith<KeyUseAuthorizationException> { submit() }
+                assertFailsWith<PresentationReviewChangedException> { submit() }
                 assertEquals(0, fixture.provider.inspections)
-                assertEquals(0, fixture.signatures)
+                assertEquals(0, fixture.provider.signatures)
             } else {
                 val response = submit()
                 val vp = Json.parseToJsonElement(response.dataJson).jsonObject.getValue("vp_token")
@@ -78,11 +75,13 @@ class NativeScaPresentationAuthorizerTest {
                 val claims = Json.parseToJsonElement(verified.payload.decodeToString()).jsonObject
                 assertEquals("origin:https://verifier.example", claims["aud"]?.jsonPrimitive?.content)
                 assertEquals("dc_api", claims["response_mode"]?.jsonPrimitive?.content)
-                assertEquals(1, claims.getValue("transaction_data_hashes").jsonArray.size)
+                // SHA-256 of the original base64url string from ScaWalletFixture, computed independently.
+                assertEquals(listOf("JKHCG6FBOHdBoQ2k-Y-YEN4NRJZv4p5K1G84oHh6MKA"),
+                    claims.getValue("transaction_data_hashes").jsonArray.map { it.jsonPrimitive.content })
                 assertEquals(1, fixture.provider.inspections)
-                assertEquals(1, fixture.signatures)
+                assertEquals(1, fixture.provider.signatures)
                 assertFails { submit() }
-                assertEquals(1, fixture.signatures)
+                assertEquals(1, fixture.provider.signatures)
             }
         }
     }
@@ -110,7 +109,7 @@ class NativeScaPresentationAuthorizerTest {
         }.buildString()
         assertIs<PresentationPreviewResult.Invalid>(fixture.wallet.previewPresentation(url))
         assertEquals(0, fixture.provider.inspections)
-        assertEquals(0, fixture.signatures)
+        assertEquals(0, fixture.provider.signatures)
     }
 
     @Test
@@ -122,13 +121,13 @@ class NativeScaPresentationAuthorizerTest {
         }
         val selection = PresentationSelection(selections)
         val first = fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, selection)
-        assertNotNull(first.payment)
+        assertNotNull(first.transactions.single().payment)
         fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, selection)
         assertFailsWith<PresentationReviewChangedException> {
             fixture.wallet.submitDigitalCredentialPresentation(first)
         }
         assertEquals(0, fixture.provider.inspections)
-        assertEquals(0, fixture.signatures)
+        assertEquals(0, fixture.provider.signatures)
     }
 
     @Test
@@ -143,7 +142,7 @@ class NativeScaPresentationAuthorizerTest {
             fixture.provider.policy = policy
             val preview = fixture.preview()
             assertFailsWith<KeyUseAuthorizationException> { fixture.submit(preview) }
-            assertEquals(0, fixture.signatures, "$policy must not sign")
+            assertEquals(0, fixture.provider.signatures, "$policy must not sign")
             assertEquals(0, fixture.provider.inspections)
         }
     }
@@ -163,7 +162,7 @@ class NativeScaPresentationAuthorizerTest {
         }
         assertEquals(2, fixture.provider.freshAuthorizations)
         assertEquals(2, fixture.provider.freshSignatures)
-        assertEquals(0, fixture.signatures) // The ordinary signer must not silently reuse cached approval.
+        assertEquals(0, fixture.provider.signatures) // The ordinary signer must not silently reuse cached approval.
     }
 
     @Test
@@ -175,7 +174,7 @@ class NativeScaPresentationAuthorizerTest {
         fixture.provider.freshSupported = true
         fixture.provider.freshFailure = KeyUseAuthorizationException(KeyUseAuthorizationFailure.AuthorizationNotCompleted, "Cancelled")
         assertFailsWith<KeyUseAuthorizationException> { fixture.submit(preview) }
-        assertEquals(0, fixture.signatures)
+        assertEquals(0, fixture.provider.signatures)
         assertEquals(0, fixture.provider.freshSignatures)
         fixture.provider.freshFailure = null
         fixture.submit(preview)
@@ -185,7 +184,7 @@ class NativeScaPresentationAuthorizerTest {
 
     @Test
     fun unknownOrUnsuitableNativeFactsCannotBecomeAuthenticationClaims() = test {
-        val good = eligibleFacts()
+        val good = SyntheticPaymentProvider.eligibleFacts()
         for (facts in listOf(
             PlatformKeyFacts(),
             good.copy(origin = KeyOrigin.IMPORTED),
@@ -197,7 +196,7 @@ class NativeScaPresentationAuthorizerTest {
             fixture.provider.facts = facts
             val preview = fixture.preview()
             assertFailsWith<KeyUseAuthorizationException> { fixture.submit(preview) }
-            assertEquals(0, fixture.signatures)
+            assertEquals(0, fixture.provider.signatures)
         }
     }
 
@@ -205,16 +204,16 @@ class NativeScaPresentationAuthorizerTest {
     fun cancellationOrNativeFailureProducesNoResponseAndRetryRechecksEvidence() = test {
         val fixture = fixture()
         val preview = fixture.preview()
-        fixture.signingFailure = CancellationException("Native authentication cancelled")
+        fixture.provider.signingFailure = CancellationException("Native authentication cancelled")
         assertFailsWith<CancellationException> { fixture.submit(preview) }
         assertEquals(1, fixture.provider.inspections)
-        fixture.signingFailure = IllegalStateException("Native key disappeared")
+        fixture.provider.signingFailure = IllegalStateException("Native key disappeared")
         assertFailsWith<IllegalStateException> { fixture.submit(preview) }
         assertEquals(2, fixture.provider.inspections)
-        fixture.signingFailure = null
+        fixture.provider.signingFailure = null
         fixture.submit(preview)
         assertEquals(3, fixture.provider.inspections)
-        assertEquals(3, fixture.signatures)
+        assertEquals(3, fixture.provider.signatures)
     }
 
     @Test
@@ -237,17 +236,15 @@ class NativeScaPresentationAuthorizerTest {
             preview.previewHandle,
             PresentationSelection(credentials = selections),
         )
-            assertNotNull(review.payment)
+        assertNotNull(review.transactions.single().payment)
         assertFailsWith<KeyUseAuthorizationException> {
             fixture.wallet.submitPresentation(review)
         }
-        assertEquals(0, fixture.signatures)
+        assertEquals(0, fixture.provider.signatures)
     }
 
-    private class Fixture(val key: Key, val provider: FakeProvider, val request: JsonObject) {
+    private class Fixture(val key: Key, val provider: SyntheticPaymentProvider, val request: JsonObject) {
         lateinit var wallet: Wallet
-        var signatures = 0
-        var signingFailure: Throwable? = null
         suspend fun preview(): DigitalCredentialPreview = wallet.previewDigitalCredentialPresentation(
             DigitalCredentialRequest(
                 protocol = DigitalCredentialProtocols.OPENID4VP_UNSIGNED,
@@ -259,66 +256,14 @@ class NativeScaPresentationAuthorizerTest {
                 PresentationCredentialSelection(it.queryId, it.credential.id)
             }
             val review = wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(selections))
-            assertNotNull(review.payment)
+            assertNotNull(review.transactions.single().payment)
             return wallet.submitDigitalCredentialPresentation(review)
         }
     }
 
     private suspend fun fixture(): Fixture {
-        val software = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
-            GenerateSoftwareKeyRequest(KeyId("synthetic-native-holder"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)),
-        )
-        val descriptor = StoredKey.Managed(
-            StoredKey.CURRENT_VERSION, software.id, software.spec, software.usages,
-            ProviderId("synthetic-platform"), 1, BinaryData(byteArrayOf(1)),
-            requireNotNull(software.capabilities.publicKeyExporter).exportPublicKey(),
-        )
-        lateinit var fixture: Fixture
-        val key = object : ManagedKey {
-            override val storedKey = descriptor
-            override val capabilities = software.capabilities.copy(
-                privateKeyExporter = null,
-                signer = Signer { data, algorithm ->
-                    fixture.signatures++
-                    fixture.signingFailure?.let { throw it }
-                    requireNotNull(software.capabilities.signer).sign(data, algorithm)
-                },
-            )
-        }
-        val provider = FakeProvider().apply { nativeSigner = requireNotNull(software.capabilities.signer) }
-        val walletFixture = scaWalletFixture(key, provider)
-        fixture = Fixture(key, provider, walletFixture.request)
-        fixture.wallet = walletFixture.wallet
-        return fixture
-    }
-
-    private class FakeProvider : PlatformManagedKeyProvider {
-        var policy: KeyUseAuthorizationPolicy = KeyUseAuthorizationPolicy.BiometricCurrentSet
-        var facts = eligibleFacts()
-        var inspections = 0
-        var freshSupported = false
-        var freshFailure: Throwable? = null
-        var freshAuthorizations = 0
-        var freshSignatures = 0
-        lateinit var nativeSigner: Signer
-        override suspend fun <T> withFreshBiometricAuthorization(stored: StoredKey.Managed, operation: suspend (Signer) -> T): T {
-            freshAuthorizations++
-            if (!freshSupported) return super.withFreshBiometricAuthorization(stored, operation)
-            freshFailure?.let { throw it }
-            return operation(Signer { data, algorithm -> freshSignatures++; nativeSigner.sign(data, algorithm) })
-        }
-        override fun keyUseAuthorizationPolicy(stored: StoredKey.Managed) = policy
-        override suspend fun keyFacts(stored: StoredKey.Managed): PlatformKeyFacts { inspections++; return facts }
-        override suspend fun preflight(requirements: WalletKeyRequirements): KeyUseAuthorizationSupport = error("Not used")
-        override suspend fun generateManagedKey(request: WalletKeyCreationRequest): ManagedKey = error("Not used")
-        override suspend fun restoreManagedKey(stored: StoredKey.Managed): PlatformManagedKeyRestoration = error("Not used")
-        override suspend fun deleteManagedKey(stored: StoredKey.Managed) = error("Not used")
-    }
-
-    private companion object {
-        fun eligibleFacts() = PlatformKeyFacts(
-            origin = KeyOrigin.GENERATED, securityLevel = KeySecurityLevel.SECURE_ENCLAVE,
-            protection = KeyProtectionLevel.HARDWARE, authorizationEvidence = KeyAuthorizationEvidence.CREATION_RECORD,
-        )
+        val provider = SyntheticPaymentProvider.create()
+        val walletFixture = scaWalletFixture(provider.key, provider)
+        return Fixture(provider.key, provider, walletFixture.request).also { it.wallet = walletFixture.wallet }
     }
 }

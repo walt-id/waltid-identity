@@ -18,12 +18,12 @@ import kotlin.io.encoding.Base64
 
 /**
  * Trusts a client attestation whose x5c chain, leaf first, a trust registry lists for one of
- * [expectedEntityTypes], from an accepted source that is fresh ([TrustRequirement.RegistryFresh]).
+ * the configured `expectedEntityTypes`, from an accepted source that is fresh ([TrustRequirement.RegistryFresh]).
  *
  * The x5c must be one leaf-first chain, and the signature is verified with the leaf key, before the
  * registry is asked, so a malformed or forged attestation never reaches it. A registry denial is
  * [ClientAttestationVerificationResult.Rejected]. When the issuer cannot decide, verification throws
- * [ClientAttestationServiceException] instead, so the client is not blamed for a server fault: no [evaluator]
+ * [ClientAttestationServiceException] instead, so the client is not blamed for a server fault: no evaluator
  * is configured, the trust source is unavailable ([TrustDecisionCode.UNKNOWN]), or the evaluator fails.
  */
 class X509TrustRegistryClientAttestationVerifier(

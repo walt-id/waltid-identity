@@ -4,6 +4,7 @@ import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.wallet2.handlers.WalletIssuanceAuthorization
 import id.walt.wallet2.handlers.WalletIssuanceContinuation
+import id.walt.wallet2.handlers.WalletIssuanceReceipt
 import id.walt.wallet2.handlers.WalletIssuanceOfferReview
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceSigningReview
@@ -56,8 +57,13 @@ internal class DefaultWalletSdkBridgeOperations(
     override suspend fun refreshDigitalCredentialRegistration(): CredentialRegistrationResult =
         wallet.refreshDigitalCredentialRegistration()
 
+    override suspend fun withdrawDigitalCredentialRegistration(): CredentialRegistrationResult =
+        wallet.withdrawDigitalCredentialRegistration()
+
     override fun digitalCredentialCapabilities(): DigitalCredentialCapabilities =
         wallet.digitalCredentialCapabilities()
+
+    override suspend fun discardAnnexCPreview(requestId: String) = wallet.discardAnnexCPreview(requestId)
 
     override suspend fun previewAnnexCPresentation(request: AnnexCRequest): AnnexCPreview =
         wallet.previewAnnexCPresentation(request)
@@ -112,7 +118,13 @@ internal class DefaultWalletSdkBridgeOperations(
     override suspend fun cancelIssuance(sessionId: String): WalletIssuanceOutcome =
         wallet.cancelIssuance(IssuanceSessionId(sessionId))
 
+    override suspend fun recentIssuanceResults(sessionId: String): List<WalletIssuanceReceipt> =
+        wallet.recentIssuanceResults(IssuanceSessionId(sessionId))
+
     override suspend fun listDeferredIssuance(): List<WalletIssuanceContinuation> = wallet.listDeferredIssuance()
+
+    override suspend fun discardDeferredIssuance(deferredCredentialId: String) =
+        wallet.discardDeferredIssuance(DeferredIssuanceId(deferredCredentialId))
 
     override suspend fun resumeDeferredIssuance(deferredCredentialId: String): WalletIssuanceOutcome =
         wallet.resumeDeferredIssuance(DeferredIssuanceId(deferredCredentialId))

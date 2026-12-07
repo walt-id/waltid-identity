@@ -1,14 +1,30 @@
 package id.walt.wallet2.handlers
 
-/** A retained offer and the authorization server selected during discovery. */
+/**
+ * A retained offer and the authorization server selected during discovery.
+ * Check the issuer and server relationship against your deployment before accepting.
+ */
 class WalletIssuanceOfferReview internal constructor(
+    /** Retained review and batch limit. Use its wallet-local ID for later decisions. */
     val session: WalletIssuanceBatchSession,
+    /** Discovered authorization server identifier. Match the full value to a trusted registration. */
     val authorizationServer: String,
-    val clientIdentification: IssuanceClientIdentification,
-)
-
-/** Whether the selected server and configured authentication allow a pre-authorized request without a client ID. */
-enum class IssuanceClientIdentification {
-    ANONYMOUS_ALLOWED,
-    CLIENT_ID_REQUIRED,
+    /** Configuration IDs that still need a wallet client ID from the app before acceptance. */
+    val clientIdRequiredFor: Set<String>,
+    /** Locked targets and holder choices on a retry, or null before acceptance. */
+    val acceptedCredentials: List<PreparedCredential>?,
+    /** Only this key can satisfy the host's retained policy, or null for unrestricted selection. */
+    val requiredHolderKeyId: String?,
+) {
+    /**
+     * The concrete bindings and whether the app generated them for this offer.
+     *
+     * @constructor Record the accepted bindings and whether the wallet created them for this offer.
+     */
+    data class PreparedCredential(
+        /** Exact configuration, dataset choice and prepared holder bindings to reuse on retry. */
+        val selection: WalletCredentialSelection,
+        /** True when the wallet prepared these keys for this acceptance. */
+        val generatedForOffer: Boolean = false,
+    )
 }

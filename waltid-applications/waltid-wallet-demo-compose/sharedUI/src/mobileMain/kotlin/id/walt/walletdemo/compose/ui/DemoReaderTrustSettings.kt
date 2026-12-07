@@ -30,6 +30,20 @@ internal fun DemoReaderTrustSettings(controller: DemoReaderTrustSettingsControll
     DisposableEffect(controller) { onDispose { controller.cancelImport() } }
     Column(Modifier.fillMaxWidth().testTag(WalletUiTestTags.SettingsReaderAuthentication),
         verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        if (state.loading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            return@Column
+        }
+        if (state.needsRecovery) {
+            WalletSection {
+                SettingsNotice(stringResource(Res.string.reader_trust_recovery), error = true)
+                SettingsActionRow(stringResource(Res.string.settings_try_again), controller::reload, enabled = enabled)
+                SettingsActionRow(stringResource(Res.string.reader_trust_reset_reader_authentication_settings), { reset = true },
+                    Modifier.testTag(WalletUiTestTags.SettingsReaderTrustReset), destructive = true, enabled = enabled)
+                state.error?.let { SettingsNotice(it, error = true, modifier = Modifier.testTag(WalletUiTestTags.SettingsReaderTrustError)) }
+            }
+            return@Column
+        }
         WalletSection(stringResource(Res.string.reader_trust_policy)) {
             Column(Modifier.selectableGroup()) {
                 SettingsChoiceRow(stringResource(Res.string.reader_trust_allow_anonymous_or_untrusted_readers),

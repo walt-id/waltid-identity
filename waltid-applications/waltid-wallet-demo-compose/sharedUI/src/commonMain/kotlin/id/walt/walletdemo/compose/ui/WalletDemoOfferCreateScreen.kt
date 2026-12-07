@@ -94,6 +94,7 @@ fun WalletDemoOfferCreateScreen(
                             OfferReviewActions(offer.requiresIssuerAuthentication, acceptEnabled, enabled, accept, onDecline, offer.awaitingSigning)
                         },
                     ) {
+                        state.requestingOrigin?.let { Text("Requested by $it") }
                         OfferReviewSection(
                             preview = offer,
                             reviewEnabled = enabled,

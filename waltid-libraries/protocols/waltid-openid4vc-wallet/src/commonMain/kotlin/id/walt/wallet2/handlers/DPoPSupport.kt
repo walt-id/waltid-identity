@@ -22,6 +22,9 @@ import id.walt.crypto2.keys.Key as Crypto2Key
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.auth.HttpAuthHeader
+import io.ktor.http.auth.parseAuthorizationHeaders
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
@@ -152,16 +155,25 @@ internal data class DpopRequestContext(
 /**
  * OAuth error code of a failed response.
  *
- * RFC 9449 lets a server demand a fresh DPoP nonce either through `WWW-Authenticate` or through
- * the error in the response body, so both are checked.
+ * Read protected-resource challenges (RFC 6750 §3 and RFC 9449 §9). Keep support for issuers
+ * returning the code in a JSON body. A description mentioning a nonce is not a challenge.
  */
+@OptIn(io.ktor.utils.io.InternalAPI::class) // Ktor's single-challenge parser rejects combined WWW-Authenticate fields.
 internal suspend fun HttpResponse.oauthErrorCode(): String? {
     if (status.isSuccess()) return null
-    if (headers[HttpHeaders.WWWAuthenticate]?.contains(USE_DPOP_NONCE, ignoreCase = true) == true) {
-        return USE_DPOP_NONCE
+    if (status == HttpStatusCode.Unauthorized || status == HttpStatusCode.Forbidden) {
+        for (value in headers.getAll(HttpHeaders.WWWAuthenticate).orEmpty()) {
+            val challenges = runCatching { parseAuthorizationHeaders(value) }.getOrNull() ?: continue
+            for (challenge in challenges.filterIsInstance<HttpAuthHeader.Parameterized>()) {
+                val code = challenge.parameter("error") ?: continue
+                if (challenge.authScheme.equals("DPoP", ignoreCase = true) ||
+                    (challenge.authScheme.equals("Bearer", ignoreCase = true) && code != USE_DPOP_NONCE)
+                ) return code
+            }
+        }
     }
     return try {
-        Json.parseToJsonElement(bodyAsText()).jsonObject["error"]?.jsonPrimitive?.contentOrNull
+        Json.parseToJsonElement(bodyAsText()).jsonObject["error"]?.jsonPrimitive?.takeIf { it.isString }?.contentOrNull
     } catch (error: CancellationException) {
         throw error
     } catch (_: Exception) {

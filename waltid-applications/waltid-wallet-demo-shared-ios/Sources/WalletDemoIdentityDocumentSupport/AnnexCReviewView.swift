@@ -30,14 +30,21 @@ public struct AnnexCReviewView: View {
     ///   - context: Apple's request context.
     ///   - showDcApiPresentationPreview: When `false`, the holder still authorizes this request,
     ///     while the provider skips credential status checks until a failed direct submission.
-    ///   - makeWallet: Opens the wallet shared with the host app.
+    ///   - namespace: App Group, Keychain group and entitled document types shared with the host.
     public init(
         context: any AnnexCRequestContext,
         showDcApiPresentationPreview: Bool,
-        makeWallet: @escaping @Sendable () async throws -> any AnnexCPresentationWallet
+        namespace: IdentityDocumentNamespace
     ) {
         self.init(
-            model: AnnexCPresentationModel(context: context, makeWallet: makeWallet),
+            model: AnnexCPresentationModel(
+                context: context,
+                supportedDocumentTypes: namespace.supportedDocumentTypes,
+                projection: {
+                    DigitalCredentialRegistrationStorage.desiredRegistrations(appGroupIdentifier: namespace.appGroupIdentifier)
+                },
+                makeWallet: { try await namespace.providerWallet(walletID: $0) }
+            ),
             showDcApiPresentationPreview: showDcApiPresentationPreview
         )
     }

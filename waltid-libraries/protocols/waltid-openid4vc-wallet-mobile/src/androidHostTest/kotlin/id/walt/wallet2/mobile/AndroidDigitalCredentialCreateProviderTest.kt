@@ -9,11 +9,11 @@ import androidx.credentials.provider.PendingIntentHandler
 import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialCreateProvider
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
 import id.walt.wallet2.mobile.digitalcredentials.OPENID4VCI_CREATE_PROTOCOLS
+import id.walt.wallet2.mobile.digitalcredentials.nativeAppOrigin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -51,6 +51,7 @@ class AndroidDigitalCredentialCreateProviderTest {
         )
     }
 
+    @OptIn(ExperimentalDigitalCredentialApi::class)
     @Test
     fun acceptsHistoricalOpenId4VciProtocolAliasesAndEchoesThem() {
         val expectedCreateProtocols = listOf(
@@ -61,15 +62,21 @@ class AndroidDigitalCredentialCreateProviderTest {
             "openid4vci-1.1",
         )
         assertEquals(expectedCreateProtocols, OPENID4VCI_CREATE_PROTOCOLS)
-        val aliases = expectedCreateProtocols.filter {
-            it != DigitalCredentialProtocols.OPENID4VCI_V1
-        }
-        for (protocol in aliases) {
+        for (protocol in expectedCreateProtocols) {
             val request = AndroidDigitalCredentialCreateProvider.resolveCreateRequest(
                 requestJson = """{"requests":[{"protocol":"$protocol","data":{"credential_issuer":"https://i.example","credential_configuration_ids":["c"]}}]}""",
                 verifiedOrigin = "android:apk-key-hash:abc",
             )
             assertEquals(protocol, request.protocol)
+            val response = assertIs<CreateDigitalCredentialResponse>(
+                PendingIntentHandler.retrieveCreateCredentialResponse(
+                    androidx.credentials.DigitalCredential.TYPE_DIGITAL_CREDENTIAL, request.acknowledgment(),
+                ),
+            )
+            val body = Json.parseToJsonElement(response.responseJson).jsonObject
+            assertEquals(protocol, body["protocol"]?.jsonPrimitive?.content)
+            assertFailsWith<IllegalStateException> { request.acknowledgment() }
+            assertEquals("{}", body["data"]?.toString())
         }
     }
 
@@ -140,20 +147,7 @@ class AndroidDigitalCredentialCreateProviderTest {
 
     @OptIn(ExperimentalDigitalCredentialApi::class)
     @Test
-    fun writesCreateAcknowledgementCancellationAndFailure() {
-        val responseIntent = Intent()
-        AndroidDigitalCredentialCreateProvider.setResponse(responseIntent)
-        val response = assertNotNull(
-            PendingIntentHandler.retrieveCreateCredentialResponse(
-                androidx.credentials.DigitalCredential.TYPE_DIGITAL_CREDENTIAL,
-                responseIntent,
-            )
-        )
-        assertIs<CreateDigitalCredentialResponse>(response)
-        val body = Json.parseToJsonElement(response.responseJson).jsonObject
-        assertEquals(DigitalCredentialProtocols.OPENID4VCI_V1, body["protocol"]?.jsonPrimitive?.content)
-        assertEquals("{}", body["data"]?.toString())
-
+    fun writesCreateCancellationAndFailure() {
         val cancellationIntent = Intent()
         AndroidDigitalCredentialCreateProvider.setCancellation(cancellationIntent)
         assertIs<CreateCredentialCancellationException>(
@@ -161,17 +155,17 @@ class AndroidDigitalCredentialCreateProviderTest {
         )
 
         val failureIntent = Intent()
-        AndroidDigitalCredentialCreateProvider.setFailure(failureIntent, "safe failure")
+        AndroidDigitalCredentialCreateProvider.setFailure(failureIntent)
         val failure = assertIs<CreateCredentialUnknownException>(
             PendingIntentHandler.retrieveCreateCredentialException(failureIntent),
         )
-        assertTrue(failure.errorMessage?.contains("safe failure") == true)
+        assertEquals("Digital credential issuance failed", failure.errorMessage)
     }
 
     @Test
     fun bindsTheNativeCallerSigningCertificateIntoTheOrigin() {
         assertTrue(
-            AndroidDigitalCredentialCreateProvider.nativeAppOrigin(byteArrayOf(1, 2, 3))
+            nativeAppOrigin(byteArrayOf(1, 2, 3))
                 .startsWith("android:apk-key-hash:"),
         )
     }

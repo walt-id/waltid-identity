@@ -10,7 +10,7 @@ public struct AnnexCSubmission: Equatable, Sendable {
     public let deviceRequestBase64URL: String
     /// Original post-consent encryption information in base64url encoding.
     public let encryptionInfoBase64URL: String
-    /// Credentials approved for the requested documents.
+    /// One approved credential per included document. Include all mandatory documents and at least one overall.
     public let selectedCredentialOptions: [PresentationCredentialSelection]
 
     /// Combines a retained preview with the platform's post-consent request.

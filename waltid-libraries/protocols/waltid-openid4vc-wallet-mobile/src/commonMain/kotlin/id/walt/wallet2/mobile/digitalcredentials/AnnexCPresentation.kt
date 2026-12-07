@@ -8,22 +8,21 @@ import id.walt.cose.CoseSign1
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toEncodedJwk
 import id.walt.cose.verifyDetached
-import id.walt.credentials.formats.MdocsCredential
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
 import id.walt.crypto2.hpke.Hpke
 import id.walt.crypto2.keys.KeyUsage
 import id.walt.mdoc.objects.SessionTranscript
 import id.walt.mdoc.objects.dcapi.DCAPIEncryptionInfo
-import id.walt.mdoc.objects.deviceretrieval.DeviceRequest
+import id.walt.mdoc.objects.edition2.deviceretrieval.DeviceRequest
 import id.walt.mdoc.objects.deviceretrieval.DeviceResponse
-import id.walt.mdoc.objects.deviceretrieval.ReaderAuthenticationPayloads
+import id.walt.mdoc.objects.edition2.deviceretrieval.ReaderAuthenticationPayloads
 import id.walt.mdoc.objects.document.Document
 import id.walt.mdoc.objects.handover.AnnexCDcapiHandoverInfo
 import id.walt.mdoc.objects.sha256
 import id.walt.mdoc.readertrust.ReaderAuthenticationEvidence
 import id.walt.mdoc.readertrust.ReaderAuthenticationScope
 import id.walt.mdoc.readertrust.ReaderTrustDecision
-import id.walt.mdoc.readertrust.ReaderTrustEvaluator
+import id.walt.mdoc.readertrust.MdocReaderAuthenticationTrustEvaluator
 import id.walt.mdoc.readertrust.ReaderTrustState
 import id.walt.wallet2.data.HolderKeyBindingException
 import id.walt.wallet2.data.StoredCredential
@@ -31,11 +30,16 @@ import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.resolveHolderKey
 import id.walt.wallet2.handlers.PreviewSessionStore
 import id.walt.wallet2.mobile.presentation.PresentationCredentialOption
+import id.walt.wallet2.mobile.presentation.PresentationCredentialSelection
+import id.walt.wallet2.mobile.proximity.ProximityReaderTrustDecision
+import id.walt.wallet2.mobile.proximity.toEngine
+import id.walt.wallet2.mobile.proximity.toPublic
 import id.waltid.openid4vp.wallet.DcApiWallet
 import id.waltid.openid4vp.wallet.presentation.MdocPresenter
 import id.waltid.openid4vp.wallet.presentation.PresentationReviewGuard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.toList
 import kotlinx.io.bytestring.ByteString as IoByteString
 import kotlinx.serialization.json.Json
@@ -52,7 +56,7 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 internal class AnnexCPresentationEngine(
     private val wallet: Wallet,
-    private val readerTrustEvaluator: ReaderTrustEvaluator,
+    private val readerPolicy: AnnexCReaderPolicy?,
     private val selectedRegistryCredentials: suspend (List<String>) -> List<StoredCredential>?,
 ) {
     fun parseDeviceRequest(base64Url: String): AnnexCParsedRequest =
@@ -72,12 +76,13 @@ internal class AnnexCPresentationEngine(
         return AnnexCRequest(
             parsedRequest = parseDeviceRequest(deviceRequest),
             verifiedOrigin = request.verifiedOrigin,
-            selectedRegistryEntryIds = request.selectedRegistryEntryIds,
+            selectedRegistryEntryIds = request.selectedRegistryEntryIds.toList(),
             rawRequest = AnnexCRawRequest(deviceRequest, encryptionInfo),
         )
     }
 
     suspend fun preview(request: AnnexCRequest): AnnexCPreview {
+        requireNotNull(readerPolicy) { "Configure an Annex C reader policy before requesting consent" }
         val validated = validate(request)
         val options = matchWalletDocuments(validated)
         val reader = authenticateReader(validated)
@@ -87,25 +92,29 @@ internal class AnnexCPresentationEngine(
                 parsedRequest = validated.parsedRequest,
                 verifiedOrigin = validated.origin,
                 rawRequest = validated.rawRequest,
-                allowedCredentialIds = options.mapTo(mutableSetOf()) { it.credential.id },
+                reader = reader,
+                restrictToRegistry = validated.selectedRegistryEntryIds.isNotEmpty(),
+                offered = options.associate { it.option.selection to it.version },
             ),
         )
         return AnnexCPreview(
             requestId = requestId,
             verifiedOrigin = validated.origin,
             parsedRequest = validated.parsedRequest,
-            credentialOptions = options,
-            readerAuthentication = reader,
+            credentialOptions = options.map { it.option },
+            readerAuthentication = reader.display,
         )
     }
 
+    suspend fun discard(requestId: String) = retainedRequests.discard(wallet.id, requestId)
+
     suspend fun submit(submission: AnnexCSubmission): DigitalCredentialResponse =
-        retainedRequests.useRetainingOnFailure(wallet.id, submission.requestId) { retained ->
+        retainedRequests.usePreparedRetainingOnFailure(wallet.id, submission.requestId) { retained ->
             val confirmed = confirmRequestUnchangedAfterConsent(submission, retained)
             currentCoroutineContext()[PresentationReviewGuard]?.check()
-            val documents = buildSelectedDocuments(submission, retained, confirmed.transcript)
+            val documents = buildSelectedDocuments(submission.selectedCredentialOptions, retained, confirmed.transcript)
             currentCoroutineContext()[PresentationReviewGuard]?.check()
-            encryptAnnexCDeviceResponse(documents, confirmed.encryptionInfo, confirmed.transcript)
+            encryptAnnexCDeviceResponse(submission.requestId, documents, confirmed.encryptionInfo, confirmed.transcript)
         }
 
     /** A request that passed validation, with everything later steps need already decoded. */
@@ -134,8 +143,21 @@ internal class AnnexCPresentationEngine(
         val parsedRequest: AnnexCParsedRequest,
         val verifiedOrigin: String,
         val rawRequest: RawRequest?,
-        val allowedCredentialIds: Set<String>,
+        val reader: ReaderReview,
+        val restrictToRegistry: Boolean,
+        val offered: Map<PresentationCredentialSelection, String>,
+    ) {
+        // PreviewSessionStore grants exclusive use during submission. A rejected recheck invalidates
+        // a reviewed reader identity, even if a later retry would restore the original decision.
+        var requiresFreshConsent = false
+    }
+
+    private data class ReaderReview(
+        val display: DigitalCredentialReaderAuthentication,
+        val decisions: List<ProximityReaderTrustDecision> = emptyList(),
     )
+
+    private data class Match(val option: PresentationCredentialOption, val version: String)
 
     /** The post-consent request, re-derived from bytes that were proven identical to the preview's. */
     private data class ConfirmedRequest(
@@ -155,9 +177,9 @@ internal class AnnexCPresentationEngine(
      */
     private suspend fun validate(request: AnnexCRequest): ValidatedRequest {
         val origin = DcApiWallet.canonicalizePlatformOrigin(request.verifiedOrigin)
-        val parsedRequest = request.parsedRequest.normalized()
+        val parsedRequest = request.parsedRequest
         val deviceRequest = request.rawRequest?.deviceRequestBase64Url?.let(::decodeAndValidateDeviceRequest)
-        require(deviceRequest == null || deviceRequest.toParsedRequest() == parsedRequest) {
+        require(deviceRequest == null || deviceRequest.toParsedRequest().documents == parsedRequest.documents) {
             "Parsed and raw Annex C requests are inconsistent"
         }
         request.rawRequest?.encryptionInfoBase64Url?.let { decodeAndValidateEncryptionInfo(it) }
@@ -176,14 +198,7 @@ internal class AnnexCPresentationEngine(
         )
     }
 
-    /**
-     * Finds the wallet documents that can satisfy each requested document, and rejects the request if
-     * any goes unsatisfied - offering partial consent for a request the wallet cannot answer would
-     * disclose data for nothing.
-     */
-    private suspend fun matchWalletDocuments(
-        request: ValidatedRequest,
-    ): List<PresentationCredentialOption> {
+    private suspend fun matchWalletDocuments(request: ValidatedRequest): List<Match> {
         val storedCredentials = selectedRegistryCredentials(request.selectedRegistryEntryIds)
             ?: wallet.streamAllCredentials().toList()
         val options = request.parsedRequest.documents.flatMapIndexed { index, documentRequest ->
@@ -193,26 +208,26 @@ internal class AnnexCPresentationEngine(
                     ?: return@mapNotNull null
                 try {
                     wallet.resolveHolderKey(stored, setOf(KeyUsage.SIGN))
-                    option
+                    Match(option, versionedRegistryId(wallet.id, stored))
                 } catch (failure: HolderKeyBindingException) {
                     bindingFailures += failure
                     null
                 }
             }
-            if (documentOptions.isEmpty() && bindingFailures.isNotEmpty()) throw bindingFailures.first()
+            if (documentRequest.mandatory && documentOptions.isEmpty()) {
+                bindingFailures.firstOrNull()?.let { throw it }
+                throw IllegalArgumentException("No current mdoc satisfies required document ${documentRequest.docType}")
+            }
             documentOptions
         }
-        request.parsedRequest.documents.forEachIndexed { index, documentRequest ->
-            require(options.any { it.queryId == annexCQueryId(index, documentRequest.docType) }) {
-                "No current mdoc credential satisfies requested document type ${documentRequest.docType}"
-            }
-        }
+        require(options.isNotEmpty()) { "No current mdoc satisfies any Annex C document request" }
         return options
     }
 
-    private suspend fun authenticateReader(request: ValidatedRequest): DigitalCredentialReaderAuthentication =
-        if (request.deviceRequest == null) DigitalCredentialReaderAuthentication.PendingRawRequest
+    private suspend fun authenticateReader(request: ValidatedRequest): ReaderReview =
+        if (request.deviceRequest == null) ReaderReview(DigitalCredentialReaderAuthentication.PendingRawRequest)
         else verifyReaderAuthentication(
+            expectedChains = request.parsedRequest.readerCertificateChains,
             deviceRequest = request.deviceRequest,
             transcript = AnnexCDcapiHandoverInfo.sessionTranscript(
                 base64EncryptionInfo = requireNotNull(request.encryptionInfoBase64Url),
@@ -250,7 +265,7 @@ internal class AnnexCPresentationEngine(
             }
         }
         val deviceRequest = decodeAndValidateDeviceRequest(submission.deviceRequestBase64Url)
-        require(deviceRequest.toParsedRequest() == retained.parsedRequest) {
+        require(deviceRequest.toParsedRequest().documents == retained.parsedRequest.documents) {
             "Parsed and raw Annex C requests are inconsistent"
         }
         val encryptionInfo = decodeAndValidateEncryptionInfo(submission.encryptionInfoBase64Url)
@@ -258,45 +273,48 @@ internal class AnnexCPresentationEngine(
             base64EncryptionInfo = submission.encryptionInfoBase64Url,
             origin = origin,
         )
-        verifyReaderAuthentication(deviceRequest, transcript)
+        require(!retained.requiresFreshConsent) { "Preview this Annex C request again before sharing" }
+        retained.requiresFreshConsent = retained.rawRequest != null
+        val reader = verifyReaderAuthentication(deviceRequest, transcript, retained.parsedRequest.readerCertificateChains)
+        require(retained.rawRequest == null || retained.reader == reader) {
+            "Annex C reader trust changed. Ask the holder to review the request again"
+        }
+        retained.requiresFreshConsent = false
         return ConfirmedRequest(transcript = transcript, encryptionInfo = encryptionInfo)
     }
 
-    /** Builds one signed mdoc per requested document from the credentials the user selected. */
+    /** Validate every selected document and resolve all bound keys before the first signature. */
     private suspend fun buildSelectedDocuments(
-        submission: AnnexCSubmission,
+        selections: List<PresentationCredentialSelection>,
         retained: RetainedRequest,
         transcript: SessionTranscript,
     ): List<Document> {
-        val selectionsByQuery = submission.selectedCredentialOptions.associateBy { it.queryId }
-        require(selectionsByQuery.size == retained.parsedRequest.documents.size) {
-            "Exactly one credential must be selected for every Annex C document request"
+        val byQuery = selections.associateBy { it.queryId }
+        require(selections.isNotEmpty() && byQuery.size == selections.size && selections.all { it in retained.offered }) {
+            "Choose at least one offered credential and at most one per Annex C document"
         }
-        require(selectionsByQuery.values.all { it.credentialId in retained.allowedCredentialIds }) {
-            "An Annex C credential selection was not offered by the consent preview"
-        }
-        return retained.parsedRequest.documents.mapIndexed { index, requested ->
-            val queryId = annexCQueryId(index, requested.docType)
-            val selection = selectionsByQuery[queryId]
-                ?: throw IllegalArgumentException("Missing credential selection for $queryId")
-            // Identified by query rather than by credential: StaleRegistryEntryException
-            // carries an opaque platform registry id, and this id is wallet-local.
-            val stored = wallet.findCredential(selection.credentialId)
-                ?: throw IllegalArgumentException("Selected credential for $queryId no longer exists")
-            require((stored.credential as? MdocsCredential)?.docType == requested.docType) {
-                "Selected credential no longer matches the Annex C document request"
+        val selected = retained.parsedRequest.documents.mapIndexedNotNull { index, requested ->
+            val selection = byQuery[annexCQueryId(index, requested.docType)]
+            if (selection == null) {
+                require(!requested.mandatory) { "Missing a required Annex C document" }
+                return@mapIndexedNotNull null
             }
-            // Resolve the exact credential-bound key. A wallet default is never an mdoc fallback.
-            val holderKey = wallet.resolveHolderKey(
-                stored,
-                setOf(KeyUsage.SIGN)
-            ).keyMaterial.requireCrypto2Key()
-            MdocPresenter.buildAnnexCDocument(
-                digitalCredential = stored.credential,
-                requestedElements = requested.namespaces,
-                sessionTranscript = transcript,
-                holderKey = holderKey,
-            )
+            val stored = requireNotNull(wallet.findCredential(selection.credentialId)) { "Selected credential no longer exists" }
+            require(versionedRegistryId(wallet.id, stored) == retained.offered[selection]) {
+                "Selected credential changed after consent"
+            }
+            require(!retained.restrictToRegistry || wallet.receiptTrust?.permitsRegistration(stored) != false) {
+                "Selected credential is no longer eligible for registration"
+            }
+            val key = wallet.resolveHolderKey(stored, setOf(KeyUsage.SIGN)).keyMaterial.requireCrypto2Key()
+            Triple(stored.credential, requested.intentToRetain.mapValues { it.value.keys.toList() }, key)
+        }
+        return selected.map { (credential, elements, key) ->
+            currentCoroutineContext()[PresentationReviewGuard]?.check()
+            currentCoroutineContext().ensureActive()
+            // Signing can have an external effect even if it throws or a later document fails.
+            retained.requiresFreshConsent = true
+            MdocPresenter.buildAnnexCDocument(credential, elements, transcript, key)
         }
     }
 
@@ -330,28 +348,22 @@ internal class AnnexCPresentationEngine(
         }
 
     /**
-     * Verifies reader authentication if the request carries any, then asks the application's trust
-     * policy whether the verified reader is one it recognises.
-     *
-     * Reader authentication is optional in Annex C, so its absence is reported as
-     * [DigitalCredentialReaderAuthentication.NotAuthenticated] and the request stays processable - an anonymous
-     * reader is a reader the user can still decline. A signature that is *present but does not
-     * verify* is different in kind: it means the request was tampered with or replayed, so every
-     * such case throws and the request never reaches consent or a response.
-     *
-     * Every verified statement is evaluated separately by the shared [ReaderTrustEvaluator], so one
-     * holder-configured policy decides proximity and Annex C readers alike. The reader counts as
-     * trusted only if every statement is; a revoked reader certificate rejects the request.
+     * Verify all statements before exposing any evidence to application code. Anonymous readers
+     * can proceed only with explicit permission. Invalid or revoked readers always stop here.
      */
     @OptIn(ExperimentalSerializationApi::class)
     private suspend fun verifyReaderAuthentication(
         deviceRequest: DeviceRequest,
         transcript: SessionTranscript,
-    ): DigitalCredentialReaderAuthentication {
+        expectedChains: List<List<String>>?,
+    ): ReaderReview {
+        val policy = requireNotNull(readerPolicy)
         val authenticatedRequests = deviceRequest.docRequests.filter { it.readerAuth != null }
         val readerAuthAll = deviceRequest.readerAuthAll.orEmpty()
         if (authenticatedRequests.isEmpty() && readerAuthAll.isEmpty()) {
-            return DigitalCredentialReaderAuthentication.NotAuthenticated
+            require(expectedChains.isNullOrEmpty()) { "Annex C reader certificate changed after consent" }
+            require(policy is AnnexCReaderPolicy.AllowUntrusted) { "A trusted Annex C reader is required" }
+            return ReaderReview(DigitalCredentialReaderAuthentication.NotAuthenticated)
         }
         require(readerAuthAll.isNotEmpty() || authenticatedRequests.size == deviceRequest.docRequests.size) {
             "Mixed authenticated and unauthenticated Annex C document requests are rejected"
@@ -431,11 +443,31 @@ internal class AnnexCPresentationEngine(
                 )
             }
         }
-        val decisions = evidence.map { evaluateReaderTrust(it) }
-        require(decisions.none { it.state == ReaderTrustState.REVOKED }) {
-            "Annex C reader certificate is revoked"
+        val publicEvidence = evidence.map { it.toPublic() }
+        require(expectedChains == null || expectedChains.toSet() == publicEvidence.map { it.certificateChainDerBase64Url }.toSet()) {
+            "Annex C reader certificate changed after consent"
         }
+        val evaluated = policy.evaluator?.let { evaluator ->
+            publicEvidence.map {
+                try {
+                    evaluator.evaluate(it)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    throw IllegalArgumentException("Annex C reader trust evaluation failed", failure)
+                }
+            }
+        }
+        val decisions = evaluated?.map { ReaderTrustDecision(it.state.toEngine(), it.reason, it.displayName) }
+            ?: evidence.map { MdocReaderAuthenticationTrustEvaluator.evaluate(it) }
+        require(decisions.none { it.state == ReaderTrustState.REVOKED }) { "Annex C reader certificate is revoked" }
+        require(decisions.mapNotNull { it.displayName }.distinct().size <= 1) { "Conflicting Annex C reader identities" }
         val untrusted = decisions.firstOrNull { it.state != ReaderTrustState.TRUSTED }
+            ?: if (deviceRequest.deviceRequestInfo != null && readerAuthAll.isEmpty()) {
+                // A per-document signature covers ItemsRequest but leaves the use cases unsigned.
+                ReaderTrustDecision(ReaderTrustState.VALID_BUT_UNTRUSTED, "Reader did not sign the document requirements")
+            } else null
+        require(untrusted == null || policy is AnnexCReaderPolicy.AllowUntrusted) { "A trusted Annex C reader is required" }
         val trust = if (untrusted != null) {
             // The signatures verified, so an evaluator answering NOT_EVALUATED still leaves a valid but untrusted reader.
             ReaderTrustDecision(
@@ -451,21 +483,8 @@ internal class AnnexCPresentationEngine(
                         .data.subjectDn,
             )
         }
-        return DigitalCredentialReaderAuthentication.Verified(trust)
+        return ReaderReview(DigitalCredentialReaderAuthentication.Verified(trust), evaluated.orEmpty())
     }
-
-    /** Per the [ReaderTrustEvaluator] contract, a failing policy leaves the reader untrusted rather than failing the request. */
-    private suspend fun evaluateReaderTrust(evidence: ReaderAuthenticationEvidence): ReaderTrustDecision =
-        try {
-            readerTrustEvaluator.evaluate(evidence)
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (exception: Exception) {
-            ReaderTrustDecision(
-                state = ReaderTrustState.VALID_BUT_UNTRUSTED,
-                reason = "Reader trust evaluation failed: '${exception.message}'",
-            )
-        }
 
     private companion object {
         /**

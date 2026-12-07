@@ -2,6 +2,8 @@
 
 This guide is for contributors working on the native mobile wallet SDK, demo apps, and mobile integration tests in this repository. It covers the local setup decisions that are easy to miss before opening the project in an IDE or running platform-specific builds.
 
+For an app integration, start with the [mobile wallet guides](https://docs.walt.id/community-stack/mobile-wallet/getting-started) and the [Kotlin](https://sdk.docs.walt.id/wallet-mobile/) or [Swift](https://ios-sdk.docs.walt.id/documentation/walletsdk/) reference. Use the [local reference build](#api-documentation-checks) for unreleased changes in this checkout.
+
 ## Project map
 
 | Goal | Start here |
@@ -495,14 +497,16 @@ the team chooses the private artifact host and release CI workflow.
 
 ## API documentation checks
 
-The SDK-facing Kotlin mobile modules use KDoc and Dokka for Kotlin API
-reference docs. Dokka is configured to fail on warnings and undocumented public
-API for these modules:
+Build the combined Kotlin reference from the Identity root. Dokka links the mobile API to the shared types used in its signatures. Include both platforms to document the platform providers. Open `waltid-libraries/protocols/build/dokka/html/index.html` to inspect the same site the workflow packages. Use the individual module tasks when editing a single module's KDoc.
 
 ```bash
-./gradlew :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:dokkaGeneratePublicationHtml -PenableAndroidBuild=true -PenableIosBuild=true
-./gradlew :waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile:dokkaGeneratePublicationHtml -PenableAndroidBuild=true -PenableIosBuild=true
+./gradlew :waltid-libraries:protocols:dokkaGeneratePublicationHtml -PenableAndroidBuild=true -PenableIosBuild=true
+python3 docs/mobile-sdk-api/prepare-kotlin.py waltid-libraries/protocols/build/dokka/html
 ```
+
+The preparation step repairs Dokka links to platform variants and renders private serializer names as text. It fails on remaining broken local links. Run it on the generated site before previewing or publishing.
+
+The [Swift bridge sources](../waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/src/iosMain/kotlin/id/walt/wallet2/mobile/swiftinterop) are the implementation reference for maintainers. They are public in Kotlin so the matching Swift sources can call them through the generated Objective-C header. The KLIB baseline tracks these symbols and the simulator suite exercises them. The published Kotlin reference excludes this transport package. Direct `WalletCore` imports bypass the Swift adapter's failure mapping. Applications should use Kotlin `Wallet` or Swift `WalletSDK`.
 
 The native iOS Swift facade uses DocC. Generate and validate the Swift archive
 after assembling the local `WalletCore.xcframework`:
@@ -512,9 +516,9 @@ after assembling the local `WalletCore.xcframework`:
 waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/generate-docc.sh
 ```
 
-Open the Kotlin module's `build/dokka/html/index.html` in a browser. Open the Swift package's `build/docc/WalletSDK.doccarchive` in Xcode. These outputs describe the declarations in your checkout.
+Open the Swift package's `build/docc/WalletSDK.doccarchive` in Xcode. These outputs describe the declarations in your checkout.
 
-Use `generate-docc.sh` for the Swift reference. A host SwiftPM build omits APIs compiled only for iOS. The script uses the same release build as the public interface check. It compares DocC pages with Swift API Digester and the symbol graph, then checks iOS availability, abstracts and rendered function parameters. The reference covers the public `WalletSDK` module, including the NFC adapter's generated forwarding methods. It excludes the bridge SPI.
+Use `generate-docc.sh` for the Swift reference. A host SwiftPM build omits APIs compiled only for iOS. The script uses the same release build as the public interface check. It compares DocC pages with Swift API Digester and the symbol graph, then checks iOS availability, abstracts and rendered function parameters. The reference covers `WalletSDK`, including the NFC adapter's generated forwarding methods, and the optional Keychain recovery and Enterprise custody modules. It excludes the bridge SPI.
 
 The [mobile SDK documentation workflow](../.github/workflows/mobile-sdk-docs.yml) assembles both hosted references. Its [container and deployment configuration](mobile-sdk-api/) serves Dokka at `sdk.docs.walt.id/wallet-mobile/` and DocC at `ios-sdk.docs.walt.id/documentation/walletsdk/`.
 

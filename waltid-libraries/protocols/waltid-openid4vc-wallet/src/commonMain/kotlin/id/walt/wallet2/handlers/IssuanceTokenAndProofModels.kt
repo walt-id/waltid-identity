@@ -11,23 +11,38 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
+/**
+ * Isolated redemption of a [pre-authorized code](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-6.1). Treat the code and any client authentication headers as secrets.
+ *
+ * @constructor Supply the server endpoint and grant from the same offer. Preserve a separately entered transaction code as text.
+ */
 @Serializable
 data class RequestTokenRequest(
+    /** Authorization server endpoint for redeeming the grant. */
     val tokenEndpoint: Url,
+    /** Private grant embedded in the offer. Protect it like a single-use password. */
     val preAuthorizedCode: String,
+    /** Exact credential issuer identifier, including any tenant path. */
     val credentialIssuer: String? = null,
+    /** Separate holder-entered transaction code. Preserve leading zeros and omit when unrequested. */
     val txCode: String? = null,
+    /** Wallet OAuth client ID for this authorization server. Use the deployment's registration. */
     val clientId: String = Wallet2DefaultClientId,
+    /** Return URI in the client configuration. This grant requires no browser return. */
     val redirectUri: Url = Url("openid://"),
     /** Manual client authentication; see [ReceiveCredentialRequest.tokenRequestHeaders]. */
     val tokenRequestHeaders: Map<String, String> = emptyMap(),
+    /** Omit client identification for a server that permits anonymous pre-authorized access. */
     val anonymousPreAuthorizedCode: Boolean = false,
     /** Select configurations and let metadata determine the authorization parameters. */
     val credentialConfigurationIds: List<String>? = null,
+    /** Explicit authorization details for the token request. Use only one selection mechanism. */
     val authorizationDetails: List<AuthorizationDetail>? = null,
+    /** Explicit OAuth scope for the token request. Use only one selection mechanism. */
     val scope: String? = null,
 ) {
     /** Retains the released constructor contract. */
@@ -74,57 +89,96 @@ data class RequestTokenRequest(
     }
 }
 
-/** Released token result; its successful serialized shape is fixed. */
+/**
+ * Released token result; its successful serialized shape is fixed.
+ *
+ * @constructor Keep the access token and any lifetime and sender constraints together.
+ */
 @Serializable
 data class RequestTokenResult(
+    /** Private authorization token. Use it only at the corresponding issuer endpoints. */
     val accessToken: String,
+    /** Access-token lifetime in seconds from issuance, when supplied. */
     val expiresIn: Long? = null,
     /** OAuth token_type. Preserve it when presenting the token (RFC 9449 Section 7.1). */
     val tokenType: String? = null,
 ) {
+    /** Omits the private access token. */
     override fun toString(): String =
         "RequestTokenResult(accessToken=<redacted>, expiresIn=$expiresIn, tokenType=$tokenType)"
 }
 
-/** Token plus the authorization server's granted configurations, datasets and scopes. */
+/**
+ * Token plus the authorization server's granted configurations, datasets and scopes.
+ *
+ * @constructor Retain the server's granted scope and dataset identifiers with the protected token.
+ */
 @Serializable
 data class RequestTokenDetailedResult(
+    /** Private authorization token. Use it only at the corresponding issuer endpoints. */
     val accessToken: String,
+    /** Access-token lifetime in seconds from issuance, when supplied. */
     val expiresIn: Long? = null,
+    /** Authorization scheme returned by the server. A DPoP token requires its original sender key. */
     val tokenType: String? = null,
+    /** Granted authorization details, including any issuer dataset IDs. */
     val authorizationDetails: List<AuthorizationDetail>? = null,
+    /** Granted OAuth scope, when supplied. */
     val scope: String? = null,
 ) {
     internal fun toReleasedResult(): RequestTokenResult = RequestTokenResult(accessToken, expiresIn, tokenType)
 
+    /** Omits the private access token. */
     override fun toString(): String =
         "RequestTokenDetailedResult(accessToken=<redacted>, expiresIn=$expiresIn, tokenType=$tokenType)"
 }
 
+/**
+ * Discovery input for the [Nonce Endpoint](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-7).
+ *
+ * @constructor Pass the exact credential issuer identifier, including its tenant path.
+ */
 @Serializable
 data class RequestNonceRequest(
+    /** Exact credential issuer identifier, including any tenant path. */
     val credentialIssuer: Url,
 )
 
+/**
+ * Optional challenge for the next proof. A replacement nonce requires a fresh signature.
+ *
+ * @constructor Carry the issuer nonce when available.
+ */
 @Serializable
 data class RequestNonceResult(
+    /** Issuer challenge to include in the next proof, or null when unavailable. */
     val nonce: String?,
 ) {
+    /** Omits the issuer challenge. */
     override fun toString(): String = "RequestNonceResult(nonce=<redacted>)"
 }
 
+/**
+ * Isolated proof for one key. Use [SignProofsRequest] for distinct holder keys.
+ *
+ * @constructor Select a signing key and the exact issuer configuration that constrains the proof.
+ */
 @Serializable
 data class SignProofRequest(
+    /** Credential issuer identifier used for discovery and the proof audience. */
     val issuerUrl: Url,
     /**
      * Credential configuration id whose `proof_types_supported` constrains the proof algorithm.
-     * Resolved against the issuer metadata at [issuerUrl].
+     * Resolved against the issuer metadata at [issuerUrl][SignProofRequest.issuerUrl].
      */
     val credentialConfigurationId: String,
+    /** Fresh issuer challenge for this proof, when required. */
     val nonce: String? = null,
-    /** Inline key to sign the proof with; takes precedence over [keyId]. */
+    /** Inline key to sign the proof with; takes precedence over [keyId][SignProofRequest.keyId]. */
     val key: DirectSerializedKey? = null,
+    /** Wallet signing key ID. Omit to use the request or wallet default. */
     val keyId: String? = null,
+    /** Optional holder DID. A DID proof requires a verification method matching the selected key. */
     val did: String? = null,
     /**
      * OAuth `client_id` written as the proof `iss` claim for client-bound token requests.
@@ -140,25 +194,40 @@ data class SignProofRequest(
     }
 }
 
+/**
+ * One signed proof ready for the corresponding Credential Request.
+ *
+ * @constructor Keep the compact proof private and use it only with its intended issuer.
+ */
 @Serializable
 data class SignProofResult(
+    /** Private compact JWT signed by the selected holder key. */
     val proofJwt: String
 )
 
-/** Input for signing one proof for each accepted holder. */
+/**
+ * Input for signing one proof for each accepted holder.
+ *
+ * @constructor Select at least one holder binding and the configuration shared by those proofs.
+ */
 @Serializable
 data class SignProofsRequest(
+    /** One entry per proof. Use distinct public keys for copies of a credential. */
     val holderBindings: List<CredentialHolderBinding> = listOf(CredentialHolderBinding()),
+    /** Credential issuer identifier used for discovery and the proof audience. */
     val issuerUrl: Url,
     /**
      * Credential configuration id whose `proof_types_supported` constrains the proof algorithm.
-     * Resolved against the issuer metadata at [issuerUrl].
+     * Resolved against the issuer metadata at [issuerUrl][SignProofsRequest.issuerUrl].
      */
     val credentialConfigurationId: String,
+    /** Fresh issuer challenge for this proof, when required. */
     val nonce: String? = null,
-    /** Inline key to sign the proof with; takes precedence over [keyId]. */
+    /** Inline key to sign the proof with; takes precedence over [keyId][SignProofsRequest.keyId]. */
     val key: DirectSerializedKey? = null,
+    /** Wallet signing key ID. Omit to use the request or wallet default. */
     val keyId: String? = null,
+    /** Optional holder DID. A DID proof requires a verification method matching the selected key. */
     val did: String? = null,
     /**
      * OAuth `client_id` written as the proof `iss` claim for client-bound token requests.
@@ -174,8 +243,16 @@ data class SignProofsRequest(
     }
 }
 
+/**
+ * One or more signed JWT proofs. The serializer also supports the single-proof response format.
+ *
+ * @constructor Wrap all generated proofs, including the single-proof case.
+ */
 @Serializable(with = SignProofsResult.Companion::class)
-data class SignProofsResult(val proofs: Proofs) {
+data class SignProofsResult(
+    /** Complete collection to submit together to the Credential Endpoint. */
+    val proofs: Proofs,
+) {
     init {
         val jwt = proofs.jwt
         require(!jwt.isNullOrEmpty() && jwt.all { it.isNotBlank() } &&
@@ -184,14 +261,17 @@ data class SignProofsResult(val proofs: Proofs) {
 
     /** Keeps the released single-proof wire shape without adding a second internal proof representation. */
     companion object : KSerializer<SignProofsResult> {
-        override val descriptor = SignProofsWire.serializer().descriptor
+        /** Wire descriptor supporting either one compact proof or a proof collection. */
+        override val descriptor: SerialDescriptor = SignProofsWire.serializer().descriptor
 
+        /** Writes the single-proof form for one JWT and the collection form for multiple JWTs. */
         override fun serialize(encoder: Encoder, value: SignProofsResult) {
             val single = value.proofs.jwt?.singleOrNull()
             val wire = if (single != null) SignProofsWire(proofJwt = single) else SignProofsWire(proofs = value.proofs)
             encoder.encodeSerializableValue(SignProofsWire.serializer(), wire)
         }
 
+        /** Accepts exactly one wire form and validates a nonempty collection of JWT proofs. */
         override fun deserialize(decoder: Decoder): SignProofsResult {
             val wire = decoder.decodeSerializableValue(SignProofsWire.serializer())
             require((wire.proofJwt == null) != (wire.proofs == null)) { "Expected proofJwt or proofs, not both" }

@@ -11,29 +11,38 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
+/**
+ * Isolated [Credential Request](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2). The caller already holds a token and any required proofs.
+ *
+ * @constructor Identify the target and supply either a single proof or the complete collection. Storage is opt-in.
+ */
 @Serializable
 data class FetchCredentialRequest(
+    /** Credential Endpoint from the reviewed issuer metadata. */
     val credentialEndpoint: Url,
+    /** Private authorization token. Use it only at the corresponding issuer endpoints. */
     val accessToken: String,
+    /** Issuer metadata key identifying the credential configuration. */
     val credentialConfigurationId: String,
-    /** Existing single-proof REST input. Mutually exclusive with [proofs]. */
+    /** Existing single-proof REST input. Mutually exclusive with [proofs][FetchCredentialRequest.proofs]. */
     val proofJwt: String? = null,
+    /** Wallet client identifier for the isolated request. The access token supplies authorization. */
     val clientId: String = Wallet2DefaultClientId,
     /**
      * When true, [WalletIssuanceHandler.fetchCredential] stores the fetched
      * credential(s) when called with a wallet. Defaults to false (stateless).
      *
-     * When storing, pass [credentialIssuerBaseUrl] (and optionally [metadata]/[label])
+     * When storing, pass [credentialIssuerBaseUrl][FetchCredentialRequest.credentialIssuerBaseUrl] and optionally [metadata][FetchCredentialRequest.metadata] and [label][FetchCredentialRequest.label]
      * so issuer display metadata and credential labels are persisted the same way as
-     * the full pre-authorized receive path. [holderBindings] must identify the stored wallet keys
-     * selected for storage. Expected public keys come separately from [proofs], including all keys
+     * the full pre-authorized receive path. [holderBindings][FetchCredentialRequest.holderBindings] must identify the stored wallet keys
+     * selected for storage. Expected public keys come separately from [proofs][FetchCredentialRequest.proofs], including all keys
      * in a nested key attestation. Each returned proof-bound credential must match its evidence and
      * a selected wallet key; fewer or reordered credentials are accepted. Inline holder keys are
      * rejected, and copies require distinct public keys. Attestation authentication belongs to the issuer.
      */
     val storeInWallet: Boolean = false,
     /**
-     * Credential issuer base URL used to resolve issuer metadata when [storeInWallet] is true.
+     * Credential issuer base URL used to resolve issuer metadata when [storeInWallet][FetchCredentialRequest.storeInWallet] is true.
      * Typically the same value returned by offer resolution / authorization-url generation.
      */
     val credentialIssuerBaseUrl: String? = null,
@@ -43,11 +52,14 @@ data class FetchCredentialRequest(
     val label: String? = null,
     /**
      * Wallet key used for the proof that the issuer binds into an mdoc MSO DeviceKey. Required when
-     * [storeInWallet] stores an mdoc; it must identify the exact key used to create [proofs].
+     * [storeInWallet][FetchCredentialRequest.storeInWallet] stores an mdoc; it must identify the exact key used to create [proofs][FetchCredentialRequest.proofs].
      */
     val keyId: String? = null,
+    /** Complete proof collection. Mutually exclusive with the single compact JWT. */
     val proofs: Proofs? = null,
+    /** Granted dataset ID to send instead of the configuration ID when the token names a dataset. */
     val credentialIdentifier: String? = null,
+    /** Holder keys for this target. Keep the exact selection for collection and local storage. */
     val holderBindings: List<CredentialHolderBinding> = listOf(CredentialHolderBinding()),
     /** Token type returned by the authorization server. */
     val tokenType: String = "Bearer",
@@ -101,26 +113,43 @@ data class FetchCredentialRequest(
             proofs.jwt?.let { it.isNotEmpty() && it.none(String::isBlank) } == true)) { "Supply a non-empty collection of JWT proofs" }
     }
 
+    /** Proof collection sent to the issuer, adapting a single compact proof when needed. */
     val effectiveProofs: Proofs? get() = proofs ?: proofJwt?.let { Proofs(jwt = listOf(it)) }
 }
 
-/** Released isolated-fetch result. Detailed progress is available from [FetchCredentialsResult]. */
+/**
+ * Released isolated-fetch result. Detailed progress is available from [FetchCredentialsResult].
+ *
+ * @constructor Keep returned credential bodies and the optional issuer notification reference private.
+ */
 @Serializable
 data class FetchCredentialResult(
+    /** Returned credential bodies. Protect their contents and check storage separately. */
     val rawCredentials: List<String>,
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val notificationId: String? = null,
+    /** Issuer reference for an optional authenticated notification. Protect it with the grant. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val notificationId: String? = null,
 ) {
+    /** Adapts an immediate result. Throws [CredentialFetchException] for deferred work or an incomplete local save. */
     constructor(result: FetchCredentialsResult) : this(result.releasedRawCredentials(), result.notificationId)
 }
 
-/** Complete isolated-fetch progress, including remote deferral and local-save recovery. */
+/**
+ * Complete isolated-fetch progress, including remote deferral and local-save recovery.
+ *
+ * @constructor Supply either credential bodies with any storage progress or one deferred transaction.
+ */
 @Serializable
 data class FetchCredentialsResult(
+    /** Returned credential bodies. Protect their contents and check storage separately. */
     val rawCredentials: List<String> = emptyList(),
+    /** Issuer-side collection details when issuance is deferred. Respect the interval before polling. */
     val deferredCredential: DeferredCredentialTransaction? = null,
     /** Local save result, including committed IDs and retained handles when storage is incomplete. */
     val storageOutcome: WalletIssuanceOutcome? = null,
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val notificationId: String? = null,
+    /** Issuer reference for an optional authenticated notification. Protect it with the grant. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val notificationId: String? = null,
 ) {
     init {
         require(rawCredentials.isNotEmpty() xor (deferredCredential != null)) {
@@ -136,8 +165,15 @@ data class FetchCredentialsResult(
     }
 }
 
-/** The released fetch result cannot represent this progress; do not repeat the issuer request. */
-class CredentialFetchException(val result: FetchCredentialsResult) : Exception(
+/**
+ * The released fetch result cannot represent this progress; do not repeat the issuer request.
+ *
+ * @constructor Preserve the full result so the caller can resume the correct operation.
+ */
+class CredentialFetchException(
+    /** Actual progress. Resume deferred collection or local storage without fetching again. */
+    val result: FetchCredentialsResult,
+) : Exception(
     "Credential fetch requires continuation; inspect result instead of fetching again"
 )
 
@@ -154,13 +190,20 @@ private fun FetchCredentialsResult.releasedRawCredentials(): List<String> {
  * Pass [notificationId] and [accessToken] from [FetchCredentialResult] / the token response. Supply
  * either [notificationEndpoint] or [credentialIssuerBaseUrl] so the wallet can resolve the issuer's
  * OpenID4VCI notification endpoint. The isolated rejection request accepts a Bearer token.
+ *
+ * @constructor Provide the original notification ID, bearer token and either the endpoint or issuer for discovery.
  */
 @Serializable
 data class RejectIssuedCredentialRequest(
+    /** Issuer reference for an optional authenticated notification. Protect it with the grant. */
     val notificationId: String,
+    /** Private authorization token. Use it only at the corresponding issuer endpoints. */
     val accessToken: String,
+    /** Issuer identifier for discovering the notification endpoint if needed. */
     val credentialIssuerBaseUrl: String? = null,
+    /** Trusted endpoint to receive the token and rejection event. */
     val notificationEndpoint: String? = null,
+    /** Optional message sent to the issuer. Omit personal information and protocol secrets. */
     val eventDescription: String? = null,
 ) {
     init {
@@ -171,6 +214,7 @@ data class RejectIssuedCredentialRequest(
         }
     }
 
+    /** Omits the token. Other fields can still identify the transaction. */
     override fun toString(): String =
         "RejectIssuedCredentialRequest(notificationId=$notificationId, accessToken=<redacted>, " +
             "credentialIssuerBaseUrl=$credentialIssuerBaseUrl, notificationEndpoint=$notificationEndpoint, " +
@@ -182,9 +226,13 @@ data class RejectIssuedCredentialRequest(
  *
  * The response body is parsed into [credentialError] when it follows the OID4VCI error shape;
  * raw response content, access tokens, and proof material are deliberately not retained.
+ *
+ * @constructor Preserve HTTP status and any parsed protocol error without retaining a raw response body.
  */
 class CredentialEndpointException(
+    /** HTTP response status returned by the issuer. */
     val statusCode: Int,
+    /** Parsed protocol error when available. Treat descriptions as issuer input. */
     val credentialError: CredentialError? = null,
 ) : Exception(
     buildString {
@@ -192,10 +240,16 @@ class CredentialEndpointException(
         credentialError?.error?.let { append(" (").append(it).append(')') }
     }
 ) {
+    /** True for an HTTP 400 invalid_nonce rejection that can require a fresh nonce and newly signed proofs. */
     val isInvalidNonce: Boolean
-        get() = credentialError?.error == CredentialErrorCodes.INVALID_NONCE
+        get() = statusCode == 400 && credentialError?.error == CredentialErrorCodes.INVALID_NONCE
 }
 
+/**
+ * One isolated [collection attempt](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-9) using the issuer's transaction ID and the original grant. Mobile callers normally resume the wallet-local delivery instead.
+ *
+ * @constructor Supply the retained token, target and original holder evidence after waiting the issuer interval.
+ */
 @Serializable
 data class PollDeferredRequest(
     /** The deferred credential endpoint URL from the issuer's metadata. */
@@ -222,6 +276,7 @@ data class PollDeferredRequest(
     val keyId: String? = null,
     /** Copy from the deferred result to retain single-instance proof-binding validation. */
     val proofRequired: Boolean = false,
+    /** Holder keys for this target. Keep the exact selection for collection and local storage. */
     val holderBindings: List<CredentialHolderBinding> = listOf(CredentialHolderBinding()),
     /** Token type returned by the authorization server. */
     val tokenType: String = "Bearer",
@@ -269,18 +324,34 @@ data class PollDeferredRequest(
     )
 }
 
-/** A successful deferred poll that requires waiting before another attempt. */
+/**
+ * A successful deferred poll that requires waiting before another attempt.
+ *
+ * @constructor Keep the issuer transaction reference with its positive minimum wait.
+ */
 @Serializable
-data class DeferredCredentialPending(val transactionId: String, val intervalSeconds: Long) {
+data class DeferredCredentialPending(
+    /** Issuer transaction reference for collection. Keep it private and separate from wallet delivery IDs. */
+    val transactionId: String,
+    /** Minimum delay in seconds before the next collection attempt. */
+    val intervalSeconds: Long,
+) {
     init {
         require(transactionId.isNotBlank())
         require(intervalSeconds > 0)
     }
 }
 
+/**
+ * Result of a single isolated poll. Check pending work and local storage failure before reporting completion.
+ *
+ * @constructor Preserve either the new wait or confirmed IDs and any remaining local-save work.
+ */
 @Serializable
 data class PollDeferredResult(
+    /** Wallet-local IDs of confirmed saves, including partial progress. */
     val credentialIds: List<String>,
+    /** Issuer wait and transaction reference when another poll is required. */
     val pending: DeferredCredentialPending? = null,
     /** Retained local-save progress after a storage failure; resumption must not poll the issuer again. */
     val storageOutcome: WalletIssuanceOutcome.Failed? = null,
@@ -291,5 +362,12 @@ data class PollDeferredResult(
     }
 }
 
-/** A streaming poll stopped after receipt; the outcome retains committed IDs and local-save handles. */
-class CredentialStorageException(val outcome: WalletIssuanceOutcome.Failed) : Exception(outcome.error.message)
+/**
+ * A streaming poll stopped after receipt; the outcome retains committed IDs and local-save handles.
+ *
+ * @constructor Preserve the failed write and any local continuation.
+ */
+class CredentialStorageException(
+    /** Partial write result. Check confirmed IDs and resume saved work locally. */
+    val outcome: WalletIssuanceOutcome.Failed,
+) : Exception(outcome.error.message)

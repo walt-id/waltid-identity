@@ -33,12 +33,49 @@ class Snippet:
     integration_guide: str | None = None
 
 
+KOTLIN_STATUS = KOTLIN_SDK / "src/commonTest/kotlin/examples/CredentialStatusGuide.kt"
+SWIFT_STATUS = SWIFT_SDK / "Tests/WalletSDKTests/CredentialStatusGuide.swift"
+
+
+KOTLIN_RECOVERY = KOTLIN_SDK / "src/commonTest/kotlin/examples/IdentityRecoveryGuide.kt"
+SWIFT_RECOVERY = SWIFT_SDK / "Tests/WalletSDKTests/IdentityRecoveryGuide.swift"
+
+
+KOTLIN_DIGITAL = KOTLIN_SDK / "src/androidHostTest/kotlin/examples/DigitalCredentialsGuide.kt"
+SWIFT_DIGITAL = SWIFT_SDK / "Tests/WalletSDKTests/DigitalCredentialsGuide.swift"
+
+
 SNIPPETS = (
+    Snippet("kotlin-block-store", PROTOCOLS / "waltid-openid4vc-wallet-recovery-blockstore/src/androidDeviceTest/kotlin/examples/RecoveryProviderExample.kt", (), "8.backup-and-recovery.md"),
+    Snippet("kotlin-keychain", PROTOCOLS / "waltid-openid4vc-wallet-recovery-keychain/src/iosTest/kotlin/examples/RecoveryProviderExample.kt", (), "8.backup-and-recovery.md"),
+    Snippet("swift-keychain", SWIFT_RECOVERY, (), "8.backup-and-recovery.md"),
+    Snippet("kotlin-create-recoverable", KOTLIN_RECOVERY, (), "8.backup-and-recovery.md"),
+    Snippet("swift-create-recoverable", SWIFT_RECOVERY, (), "8.backup-and-recovery.md"),
+    Snippet("kotlin-backup-restore", KOTLIN_RECOVERY, (), "8.backup-and-recovery.md"),
+    Snippet("swift-backup-restore", SWIFT_RECOVERY, (), "8.backup-and-recovery.md"),
+    Snippet("kotlin-custodian", PROTOCOLS / "waltid-openid4vc-wallet-custody-enterprise/src/commonTest/kotlin/examples/CustodyExample.kt", (), "8.backup-and-recovery.md"),
+    Snippet("swift-custodian", SWIFT_RECOVERY, (), "8.backup-and-recovery.md"),
+    Snippet("sql-wallet-card", KOTLIN_SDK / "src/androidHostTest/resources/wallet-card.sql", (), "7.keys-and-storage.md"),
+    Snippet("kotlin-card-payload", KOTLIN_SDK / "src/androidHostTest/kotlin/examples/StoredCardTest.kt", (), "7.keys-and-storage.md"),
+    Snippet("swift-card-payload", SWIFT_SDK / "Tests/WalletSDKTests/StoredCardTests.swift", (), "7.keys-and-storage.md"),
+    Snippet("kotlin-cards", KOTLIN_STATUS, (), "10.integrate-the-sdk.md"),
+    Snippet("swift-cards", SWIFT_STATUS, (), "10.integrate-the-sdk.md"),
+    Snippet("kotlin-status", KOTLIN_STATUS, (), "11.check-credential-status.md"),
+    Snippet("swift-status", SWIFT_STATUS, (), "11.check-credential-status.md"),
+    Snippet("kotlin-trust-imports", KOTLIN_JOURNEY, (), "9.security.md"),
+    Snippet("kotlin-trust", KOTLIN_JOURNEY, (), "9.security.md"),
+    Snippet("swift-trust", SWIFT_JOURNEY, (), "9.security.md"),
     Snippet("kotlin-open-wallet", KOTLIN_SDK / "src/androidHostTest/kotlin/examples/ReadmeQuickstart.kt", (KOTLIN_SDK / "README.md",)),
     Snippet("swift-open-wallet", SWIFT_SDK / "Tests/WalletSDKTests/ReadmeQuickstart.swift", (SWIFT_SDK / "README.md",)),
+    Snippet("kotlin-wallet-provider", KOTLIN_SDK / "src/androidHostTest/kotlin/examples/WalletProviderExample.kt", (), "3.receive-credentials.md"),
+    Snippet("swift-wallet-provider", SWIFT_SDK / "Tests/WalletSDKTests/WalletProviderExample.swift", (), "3.receive-credentials.md"),
     Snippet("kotlin-receive-imports", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
     Snippet("kotlin-resume-imports", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("kotlin-issuer-policy", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("swift-issuer-policy", SWIFT_JOURNEY, (), "3.receive-credentials.md"),
     Snippet("kotlin-receive-offer", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("kotlin-offer-input", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("swift-offer-input", SWIFT_JOURNEY, (), "3.receive-credentials.md"),
     Snippet("swift-receive-offer", SWIFT_JOURNEY, (), "3.receive-credentials.md"),
     Snippet("kotlin-resume-authorization", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
     Snippet("swift-resume-authorization", SWIFT_JOURNEY, (), "3.receive-credentials.md"),
@@ -49,12 +86,26 @@ SNIPPETS = (
     Snippet("swift-select-copies", SWIFT_JOURNEY, (), "3.receive-credentials.md"),
     Snippet("kotlin-record-delivery", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
     Snippet("swift-record-delivery", SWIFT_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("kotlin-recent-results", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("swift-recent-results", SWIFT_JOURNEY, (), "3.receive-credentials.md"),
     Snippet("kotlin-resume-delivery", KOTLIN_JOURNEY, (), "3.receive-credentials.md"),
     Snippet("swift-resume-delivery", SWIFT_JOURNEY, (), "3.receive-credentials.md"),
+    Snippet("kotlin-present-delivery", KOTLIN_JOURNEY, (), "4.present-credentials.md"),
+    Snippet("swift-present-delivery", SWIFT_JOURNEY, (), "4.present-credentials.md"),
+    Snippet("kotlin-present-choice", KOTLIN_JOURNEY, (), "4.present-credentials.md"),
+    Snippet("swift-present-choice", SWIFT_JOURNEY, (), "4.present-credentials.md"),
+    Snippet("kotlin-verifier-policy", KOTLIN_JOURNEY, (), "9.security.md"),
+    Snippet("swift-verifier-policy", SWIFT_JOURNEY, (), "9.security.md"),
     Snippet("kotlin-review-submit", KOTLIN_JOURNEY, (), "4.present-credentials.md"),
     Snippet("swift-review-submit", SWIFT_JOURNEY, (), "4.present-credentials.md"),
+    Snippet("kotlin-transactions", KOTLIN_JOURNEY, (), "4.present-credentials.md"),
+    Snippet("swift-transactions", SWIFT_JOURNEY, (), "4.present-credentials.md"),
     Snippet("kotlin-proximity-session", KOTLIN_PROXIMITY, (), "5.proximity-sharing.md"),
     Snippet("swift-proximity-session", SWIFT_PROXIMITY, (), "5.proximity-sharing.md"),
+    Snippet("kotlin-proximity-decide", KOTLIN_PROXIMITY, (), "5.proximity-sharing.md"),
+    Snippet("swift-proximity-decide", SWIFT_PROXIMITY, (), "5.proximity-sharing.md"),
+    Snippet("kotlin-proximity-reader", KOTLIN_PROXIMITY, (), "5.proximity-sharing.md"),
+    Snippet("swift-proximity-reader", SWIFT_PROXIMITY, (), "5.proximity-sharing.md"),
     Snippet("kotlin-proximity-preparation", KOTLIN_PROXIMITY, (), "5.proximity-sharing.md"),
     Snippet("swift-proximity-preparation", SWIFT_PROXIMITY, (), "5.proximity-sharing.md"),
     Snippet("kotlin-default-persistence", KOTLIN_PERSISTENCE, (), "7.keys-and-storage.md"),
@@ -64,7 +115,26 @@ SNIPPETS = (
     Snippet("swift-custom-credential-store", SWIFT_PERSISTENCE, (), "7.keys-and-storage.md"),
     Snippet("kotlin-store-overrides", KOTLIN_PERSISTENCE, (), "7.keys-and-storage.md"),
     Snippet("swift-credential-and-did-overrides", SWIFT_PERSISTENCE, (), "7.keys-and-storage.md"),
-    Snippet("swift-combined-persistence", SWIFT_PERSISTENCE, (), "7.keys-and-storage.md"),
+    Snippet("kotlin-account-android", KOTLIN_SDK / "src/androidHostTest/kotlin/examples/AccountGuide.kt", (), "10.integrate-the-sdk.md"),
+    Snippet("kotlin-account-ios", KOTLIN_SDK / "src/iosTest/kotlin/examples/AccountGuide.kt", (), "10.integrate-the-sdk.md"),
+    Snippet("kotlin-account", KOTLIN_SDK / "src/commonTest/kotlin/examples/AccountScreen.kt", (), "10.integrate-the-sdk.md"),
+    Snippet("swift-account", SWIFT_SDK / "Tests/WalletSDKTests/AccountGuide.swift", (), "10.integrate-the-sdk.md"),
+    Snippet("kotlin-maintenance", KOTLIN_SDK / "src/androidHostTest/kotlin/examples/MaintenanceGuide.kt", (), "11.check-credential-status.md"),
+    Snippet("swift-maintenance", SWIFT_SDK / "Tests/WalletSDKTests/MaintenanceGuide.swift", (), "11.check-credential-status.md"),
+    Snippet("kotlin-dc-presence", KOTLIN_DIGITAL, (), "6.digital-credentials-api.md"),
+    Snippet("kotlin-dc-values", KOTLIN_DIGITAL, (), "6.digital-credentials-api.md"),
+    Snippet("kotlin-dc-refresh", KOTLIN_DIGITAL, (), "6.digital-credentials-api.md"),
+    Snippet("kotlin-dc-policy", KOTLIN_DIGITAL, (), "6.digital-credentials-api.md"),
+    Snippet("swift-dc-publish", SWIFT_DIGITAL, (), "6.digital-credentials-api.md"),
+    Snippet("kotlin-dc-clear-create", KOTLIN_DIGITAL, (), "6.digital-credentials-api.md"),
+    Snippet("kotlin-dc-get", KOTLIN_DIGITAL, (), "6.digital-credentials-api.md"),
+    Snippet("kotlin-dc-openid", KOTLIN_DIGITAL, (), "6.digital-credentials-api.md"),
+    Snippet("kotlin-dc-create", KOTLIN_DIGITAL, (), "6.digital-credentials-api.md"),
+    Snippet("kotlin-dc-annex", KOTLIN_DIGITAL, (), "6.digital-credentials-api.md"),
+    Snippet("swift-dc-store", SWIFT_DIGITAL, (), "6.digital-credentials-api.md"),
+    Snippet("swift-dc-review", SWIFT_DIGITAL, (), "6.digital-credentials-api.md"),
+    Snippet("swift-dc-send", SWIFT_DIGITAL, (), "6.digital-credentials-api.md"),
+    Snippet("swift-dc-decode", SWIFT_DIGITAL, (), "6.digital-credentials-api.md"),
 )
 
 
@@ -78,6 +148,8 @@ def rel(path: Path) -> str:
 
 def extract_source(path: Path, name: str) -> str:
     text = path.read_text()
+    if path.suffix == ".sql":
+        return normalize(text)
     pattern = re.compile(
         rf"^[ \t]*// doc-snippet:start {re.escape(name)}[ \t]*\n"
         rf"(?P<body>.*?)"
@@ -127,9 +199,31 @@ def compare(name: str, source_path: Path, source: str, doc_path: Path) -> str | 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--integration-guides", type=Path, metavar="DIRECTORY",
-                        help="Check the published journey examples in a waltid-docs mobile-wallet directory.")
+                        help="Check the published Kotlin, Swift and SQL examples in a waltid-docs mobile-wallet directory.")
     guides = parser.parse_args().integration_guides
     failures = []
+    if guides is not None:
+        expected = {(s.integration_guide, s.name) for s in SNIPPETS if s.integration_guide}
+        for doc in guides.rglob("*.md"):
+            active = None
+            previous = ""
+            for line_number, line in enumerate(doc.read_text().splitlines(), 1):
+                line = line.strip()
+                marker = re.fullmatch(r"<!-- doc-snippet:(start|end) ([^ ]+) -->", line)
+                if marker:
+                    action, name = marker.groups()
+                    if (str(doc.relative_to(guides)), name) not in expected:
+                        failures.append(f"Unregistered example {name} in {rel(doc)}")
+                    if active != (None if action == "start" else name):
+                        failures.append(f"Mismatched example marker in {rel(doc)}:{line_number}")
+                    active = name if action == "start" else None
+                elif active is None and re.match(r"(?:`{3,}|~{3,})\s*(?:kotlin|swift|sql)\b", line, re.I):
+                    if line != "```kotlin" or previous != "<!-- Gradle configuration -->":
+                        failures.append(f"Unmarked SDK example in {rel(doc)}:{line_number}")
+                if line:
+                    previous = line
+            if active:
+                failures.append(f"Unclosed example {active} in {rel(doc)}")
     for snippet in SNIPPETS:
         docs = snippet.docs
         if guides is not None:

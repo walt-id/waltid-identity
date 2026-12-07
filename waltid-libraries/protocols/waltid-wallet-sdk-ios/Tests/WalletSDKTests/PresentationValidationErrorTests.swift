@@ -20,6 +20,7 @@ final class PresentationValidationErrorTests: XCTestCase {
         let provider = try KeychainIdentityRecovery(namespace: "validation", accessGroup: "test.validation")
         let base = WalletConfiguration(persistence: .init(databaseKeySource: .provided(UnusedDatabaseKeyProvider())))
         let invalid: [(inout WalletConfiguration) -> Void] = [
+            { $0.walletID = "two/accounts" },
             { $0.keyAuthorization.policy = .biometricTimedReuse(timeoutSeconds: 0) },
             { $0.signingIdentity.alternativeAuthorizations = [.deviceCredential(timeoutSeconds: Int.max)] },
             { $0.signingIdentity.recoveryProviders = [provider, provider] },
@@ -65,17 +66,24 @@ final class PresentationValidationErrorTests: XCTestCase {
         } catch is CancellationError { }
     }
 
-    func testDuplicateProfilesFailBeforeOpeningStorage() async throws {
-        let profile = WalletTransactionDataProfile(type: "example.transaction")
-        let config = WalletConfiguration(
-            persistence: .init(databaseKeySource: .provided(UnusedDatabaseKeyProvider())),
-            presentation: .init(transactionDataProfiles: [profile, profile])
-        )
-        do {
-            _ = try await Wallet(configuration: config)
-            XCTFail("Expected duplicate transaction profiles to fail")
-        } catch WalletError.invalidInput(let reason) {
-            XCTAssertTrue(reason.contains("unique"))
+    func testInvalidProfilesFailBeforeOpeningStorage() async throws {
+        let payment = WalletTransactionDataProfile.payment()
+        let cases: [([WalletTransactionDataProfile], String)] = [
+            ([payment, payment], "unique"),
+            ([.custom(type: "urn:test", detailsSchemaJSON: "{")], "schema"),
+            ([.custom(type: "urn:eudi:sca:payment:1", detailsSchemaJSON: "{}")], "payment"),
+        ]
+        for (profiles, expected) in cases {
+            let config = WalletConfiguration(
+                persistence: .init(databaseKeySource: .provided(UnusedDatabaseKeyProvider())),
+                presentation: .init(transactionDataProfiles: profiles)
+            )
+            do {
+                _ = try await Wallet(configuration: config)
+                XCTFail("Expected invalid transaction profiles to fail")
+            } catch WalletError.invalidInput(let reason) {
+                XCTAssertTrue(reason.contains(expected), reason)
+            }
         }
     }
 
@@ -146,7 +154,7 @@ private actor PausedDatabaseKeyProvider: DatabaseEncryptionKeyProvider {
 private struct UnusedDatabaseKeyProvider: DatabaseEncryptionKeyProvider {
     func getOrCreateKey(walletID: String, databaseName: String) async throws -> DatabaseEncryptionKey {
         XCTFail("Invalid configuration reached the database key provider")
-        throw WalletError.storage("Unexpected database open")
+        throw WalletError.databaseUnlockFailed("Unexpected database open")
     }
     func deleteKey(walletID: String, databaseName: String) async throws { XCTFail("Unexpected deletion") }
 }

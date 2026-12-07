@@ -16,9 +16,7 @@ extension WalletCore.WalletEvent {
         case .issuanceFailed: return .issuanceFailed
         case .presentationRequestParsed: return .presentationRequestParsed
         case .presentationCredentialsSelected: return .presentationCredentialsSelected
-        case .presentationSigned: return .presentationSigned
         case .presentationResponsePrepared: return .presentationResponsePrepared
-        case .presentationSubmitted: return .presentationSubmitted
         case .presentationCompleted: return .presentationCompleted
         case .presentationFailed: return .presentationFailed
         }
@@ -45,20 +43,29 @@ extension WalletBridgeError {
             return .invalidInput(message)
         case .storageInUse:
             return .storageInUse(message)
-        case .storage:
-            return .storage(message)
+        case .databaseKeyMissing:
+            return .databaseKeyMissing(message)
+        case .unsupportedDatabaseVersion:
+            return .unsupportedDatabaseVersion(message)
+        case .databaseUnlockFailed:
+            return .databaseUnlockFailed(message)
+        case .encryptionConfigurationFailed:
+            return .encryptionConfigurationFailed(message)
         case .paymentConsent:
             guard let paymentConsentFailure else {
                 return .internalFailure("Payment consent error did not include a failure reason")
             }
             return .paymentConsent(paymentConsentFailure.toSwiftPaymentFailure(), message: message)
+        case .signingIdentity:
+            guard let signingIdentityFailure else {
+                return .internalFailure("Missing signing identity failure")
+            }
+            return .signingIdentity(KMPSigningIdentityCore.failure(signingIdentityFailure))
         case .authorization:
             guard let authorizationFailure else {
                 return .internalFailure("Authorization error did not include a failure reason")
             }
             return .keyUseAuthorization(authorizationFailure.toSwiftAuthorizationFailure())
-        case .cancelled:
-            return .cancelled
         case .internalFailure:
             return .internalFailure(message)
         }

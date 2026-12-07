@@ -21,6 +21,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun PaymentConsentSection(review: WalletDemoPaymentReview, transactions: List<ClaimGroup> = emptyList()) {
     when (review) {
+        is WalletDemoPaymentReview.Mdoc -> Text(stringResource(Res.string.payment_mdoc_notice))
         WalletDemoPaymentReview.Loading -> Text(stringResource(Res.string.payment_loading), modifier = Modifier.testTag("payment-consent-loading"))
         is WalletDemoPaymentReview.Blocked -> Text(review.message, color = MaterialTheme.colorScheme.error,
             modifier = Modifier.testTag("payment-consent-blocked"))

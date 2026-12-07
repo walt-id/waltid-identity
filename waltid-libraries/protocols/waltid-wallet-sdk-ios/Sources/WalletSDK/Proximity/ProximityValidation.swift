@@ -15,7 +15,7 @@ func isKotlinNonBlank(_ value: String) -> Bool {
 }
 
 func isProximityNonBlank(_ value: String) -> Bool {
-    !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    isKotlinNonBlank(value) && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 }
 
 func isProximityX509Certificate(_ data: Data) -> Bool {

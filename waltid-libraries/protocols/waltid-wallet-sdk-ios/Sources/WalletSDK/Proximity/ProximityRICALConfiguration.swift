@@ -21,7 +21,9 @@ public struct ProximityRICALSignerEvidence: Sendable, Equatable {
 
 /// Application boundary for RICAL-signer OCSP, CRL, or another status source.
 public protocol ProximityRICALSignerRevocationEvaluator: Sendable {
-    /// Evaluates current revocation status for a verified RICAL signer chain.
+    /// Checks the protected, signature-verified list signer chain. Only a good result permits
+    /// this list. Failure disqualifies this source without marking the reader revoked.
+    /// Calls may repeat. Propagate cancellation.
     /// - Parameter evidence: Exact signer evidence for the selected provider.
     /// - Returns: The configured source's immutable certificate-status result.
     func evaluate(
@@ -84,7 +86,8 @@ public struct ProximityRICALProviderResult: Sendable, Equatable {
 
 /// Supplies the latest application-selected RICAL without implicit SDK networking.
 public protocol ProximityRICALProvider: Sendable {
-    /// Returns the application's current active-list result for this provider.
+    /// Supply the active signed list, absence or conflict. Own refresh deadlines, rollback protection
+    /// and bounded I/O. Calls may repeat before consent. Propagate cancellation.
     /// - Returns: Exact signed RICAL bytes or a display-safe unavailable/conflict result.
     func current() async throws -> ProximityRICALProviderResult
 }

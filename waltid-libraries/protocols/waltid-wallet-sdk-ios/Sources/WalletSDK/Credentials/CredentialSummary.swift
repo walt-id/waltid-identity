@@ -1,6 +1,9 @@
 import Foundation
 
-/// A wallet inventory row with display metadata and format-specific type hints.
+/// A wallet-local list row. Keep its ID with the originating wallet, even when titles repeat.
+///
+/// See the [list and detail examples](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk#list-credentials-and-open-a-detail).
+/// Display hints are untrusted. Use the wallet-issued review for consent.
 public struct CredentialSummary: Identifiable, Equatable, Sendable {
     /// The identifier used to read or remove the stored credential.
     public let id: String
@@ -14,9 +17,10 @@ public struct CredentialSummary: Identifiable, Equatable, Sendable {
     public let label: String?
     /// The time the credential was added to the wallet, when available.
     public let addedAt: Date?
-    /// JSON containing the format-specific type fields used to identify the card.
+    /// Short JSON hints include `vct`, `docType` (also `doctype` or `doc_type`), `type` or `vc.type`.
     public let typeMetadataJSON: String
-    /// Optional issuer or wallet display metadata encoded as JSON.
+    /// Optional JSON with localized `issuerDisplay`, `credentialDisplay` and ordered `credentialClaims`.
+    /// Resolved SD-JWT type metadata can supply the latter two. Preserve custom fields when copying.
     public let metadataJSON: String?
 
     /// Creates a card from display metadata without loading its claims.
@@ -41,8 +45,8 @@ public struct CredentialSummary: Identifiable, Equatable, Sendable {
         self.metadataJSON = metadataJSON
     }
 
-    /// Projects an already-loaded credential for an inventory backed by a custom store.
-    /// - Parameter credential: The full credential returned by the store.
+    /// Extracts a row from an already loaded detail. Use ``Wallet/credentialSummaries()`` for a list.
+    /// - Parameter credential: A full credential returned by the wallet.
     public init(_ credential: Credential) {
         id = credential.id
         format = credential.format

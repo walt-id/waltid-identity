@@ -107,7 +107,7 @@ Delete the asset, the notice, `AndroidOpenId4VpRegistry`, and its branch in
 `AndroidDigitalCredentialRegistry.replace`, as soon as a released
 `androidx.credentials.registry:registry-digitalcredentials-openid` embeds a matcher that reports a
 payment entry and a standard entry from one request. Test for that with
-`DigitalCredentialSharingE2ETest.sharesMdocWithScaPaymentTransactionDataAndSecondCredential`: drop the
+`DigitalCredentialSharingE2ETest.reviewsMdocPaymentWithSecondCredentialAndRejectsUnprotectedSigning`: drop the
 custom registry and see whether it still passes.
 
 Because the matcher is vendored rather than declared as a dependency, ordinary dependency-update

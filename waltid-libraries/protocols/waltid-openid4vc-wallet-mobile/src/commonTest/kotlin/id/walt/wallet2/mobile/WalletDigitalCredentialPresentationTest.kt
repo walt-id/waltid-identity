@@ -7,6 +7,9 @@ import id.walt.cose.Cose
 import id.walt.cose.CoseCertificate
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toCoseKey
+import id.walt.cose.verifyDetached
+import id.walt.mdoc.crypto.MdocCryptoHelper
+import id.waltid.openid4vp.wallet.presentation.MdocPresenter
 import id.walt.credentials.CredentialParser
 import id.walt.credentials.examples.MdocsExamples
 import id.walt.credentials.examples.SdJwtExamples
@@ -32,6 +35,13 @@ import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.mdoc.issuance.MdocIssuer
 import id.walt.mdoc.objects.deviceretrieval.DeviceResponse
+import id.walt.mdoc.objects.mso.KeyAuthorization
+import id.walt.crypto2.keys.KeyUseAuthorizationException
+import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
+import id.walt.crypto2.keys.Signer
+import id.walt.wallet2.consent.PaymentConsentException
+import id.walt.wallet2.mobile.presentation.NativeScaPresentationAuthorizer
+import kotlinx.coroutines.CancellationException
 import id.walt.mdoc.objects.document.Document
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.sdjwt.Crypto2AsyncJWTCryptoProvider
@@ -54,6 +64,7 @@ import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistry
 import id.walt.wallet2.mobile.digitalcredentials.RegistryEntry
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialRequest
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialReview
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialReaderAuthentication
 import id.walt.wallet2.mobile.digitalcredentials.RegistryProjection
 import id.walt.wallet2.mobile.digitalcredentials.StaleRegistryEntryException
@@ -63,6 +74,7 @@ import id.walt.wallet2.mobile.presentation.PresentationCredentialSelection
 import id.walt.wallet2.mobile.presentation.PresentationDisclosureSelection
 import id.walt.wallet2.mobile.presentation.PresentationSelection
 import id.walt.wallet2.mobile.presentation.PresentationTransactionData
+import id.walt.wallet2.mobile.presentation.PresentationConfiguration
 import id.walt.wallet2.mobile.presentation.TransactionDataProfile
 import id.walt.wallet2.stores.inmemory.InMemoryDidStore
 import id.walt.wallet2.handlers.PresentationReviewChangedException
@@ -71,6 +83,7 @@ import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -192,6 +205,24 @@ class WalletDigitalCredentialPresentationTest {
         assertEquals(3, presentation.substringAfterLast('~').split('.').size, "missing KB-JWT: $presentation")
         assertEquals(SDJwt.parse(presentation).fullPayload, Json.parseToJsonElement(review.claims.credentials.single().claimsJson))
         assertTrue(review.claims.credentials.single().locations.isNotEmpty())
+    }
+
+    @Test
+    fun aPathOnlyPickerSelectionStillRequiresReviewOfSimpleMdocValues() = runTest {
+        val key = signingKey("path-only-holder")
+        val fixture = walletFixtureWithKeys(
+            keys = listOf(key),
+            credentials = arrayOf(mdocCredential(holderKey = key)),
+            registrationProjection = RegistryProjection.Android(includeClaimValues = false, fetchRemoteArtwork = false),
+        )
+        val preview = fixture.wallet.previewDigitalCredentialPresentation(
+            dcApiRequest(data = mdocQuery(), selectedRegistryEntryIds = listOf(fixture.registryEntryId("mdl-1"))),
+        )
+        val review = fixture.wallet.reviewDigitalCredentialPresentation(
+            requestId = preview.requestId,
+            selection = PresentationSelection(credentials = preview.credentialOptions.selections()),
+        )
+        assertTrue(review.requiresAppReview)
     }
 
     @Test
@@ -975,58 +1006,175 @@ class WalletDigitalCredentialPresentationTest {
         )
     }
 
-    /**
-     * The verifier's `transaction_data` has to survive the Credential Manager transport and reach the
-     * provider UI as a [PresentationTransactionData]. Display name and field list come from the
-     * wallet's configured profile: a verifier must not be able to label its own authorization prompt.
-     */
     @Test
-    fun transactionDataReachesThePreviewThroughTheConfiguredWalletProfile() = runTest {
-        val fixture = walletFixture(
-            sdJwtCredential(),
-            transactionDataProfiles = listOf(
-                TransactionDataProfile(
-                    type = PAYMENT_TYPE,
-                    displayName = "Payment Authorization",
-                    fields = listOf("amount", "currency"),
-                ),
+    fun mdocPaymentBindsFreshApprovalToTheSelectedDeviceKeyOnly() = runTest {
+        val provider = SyntheticPaymentProvider.create()
+        val payment = TransactionDataProfile.payment(allowMdoc = true)
+        val transaction = """{"type":"urn:eudi:sca:payment:1","credential_ids":["mdl"],"payload":{"transaction_id":"sample","amount":12.5,"currency":"EUR","payee":{"name":"Shop","id":"shop"}}}""".encodeToByteArray().encodeToBase64Url()
+        val ordinary = signingKey("unrelated-default-key")
+        var ordinarySignatures = 0
+        val other = object : Crypto2Key by ordinary {
+            override val capabilities = ordinary.capabilities.copy(signer = Signer { data, algorithm ->
+                ordinarySignatures++
+                requireNotNull(ordinary.capabilities.signer).sign(data, algorithm)
+            })
+        }
+        val keys = listOf(other, provider.key)
+        suspend fun fixture(profile: TransactionDataProfile, authorized: Boolean = true) = walletFixtureWithKeys(
+            keys, arrayOf(
+                mdocCredential("ordinary", holderKey = other, docType = "org.example.companion"),
+                mdocCredential("card", holderKey = provider.key,
+                    keyAuthorizations = if (authorized) KeyAuthorization(namespaces = listOf(payment.type)) else null),
             ),
+            transactionDataProfiles = listOf(profile), paymentProvider = provider,
         )
+        suspend fun Fixture.review(items: List<String> = listOf(transaction)): DigitalCredentialReview {
+            fun query(id: String, type: String) = """{"id":"$id","format":"mso_mdoc","meta":{"doctype_value":"$type"},"claims":[{"path":["$MDOC_NAMESPACE","given_name"]}]}"""
+            val request = dcApiRequestData(
+                credentialQuery = query("other", "org.example.companion") + "," + query("mdl", MDOC_DOCTYPE),
+                transactionData = items,
+            )
+            val preview = wallet.previewDigitalCredentialPresentation(dcApiRequest(data = request))
+            val selection = preview.credentialOptions.selections()
+            assertEquals(setOf("ordinary", "card"), selection.map { it.credentialId }.toSet())
+            return wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(selection))
+        }
 
+        assertFailsWith<PaymentConsentException> { fixture(TransactionDataProfile.payment()).review() }
+        val missingGrant = fixture(payment, authorized = false)
+        assertFailsWith<IllegalArgumentException> { missingGrant.wallet.submitDigitalCredentialPresentation(missingGrant.review()) }
+        assertEquals(0, provider.inspections)
+
+        val fixture = fixture(payment)
+        val review = fixture.review()
+        assertTrue(review.requiresAppReview)
+        val item = review.transactions.single()
+        assertEquals("mdl", item.authorizer.queryId)
+        assertTrue(item.isMdocPayment)
+        assertTrue(item.requiresUnsignedRequestWarning)
+        assertEquals(null, item.payment)
+        assertEquals("Shop", Json.parseToJsonElement(item.detailsJson).jsonObject.getValue("payload")
+            .jsonObject.getValue("payee").jsonObject.getValue("name").jsonPrimitive.content)
+        provider.policy = KeyUseAuthorizationPolicy.None
+        assertFailsWith<KeyUseAuthorizationException> { fixture.wallet.submitDigitalCredentialPresentation(review) }
+        provider.policy = KeyUseAuthorizationPolicy.BiometricTimedReuse(10)
+        assertFailsWith<KeyUseAuthorizationException> { fixture.wallet.submitDigitalCredentialPresentation(fixture.review()) }
+        provider.freshSupported = true
+        provider.freshFailure = CancellationException("prompt cancelled")
+        val cancelled = fixture.review()
+        assertFailsWith<CancellationException> { fixture.wallet.submitDigitalCredentialPresentation(cancelled) }
+        assertFailsWith<PresentationReviewChangedException> { fixture.wallet.submitDigitalCredentialPresentation(cancelled) }
+        assertEquals(0, provider.freshSignatures)
+        assertEquals(0, ordinarySignatures)
+        provider.freshFailure = null
+        repeat(2) {
+            val approved = fixture.review()
+            val response = fixture.wallet.submitDigitalCredentialPresentation(approved)
+            assertFails { fixture.wallet.submitDigitalCredentialPresentation(approved) }
+            val data = Json.parseToJsonElement(response.dataJson).jsonObject
+            val companion = fixture.presentationFor("other", data)
+            val otherDocument = coseCompliantCbor.decodeFromByteArray<DeviceResponse>(companion.decodeFromBase64Url()).documents!!.single()
+            assertTrue(assertNotNull(otherDocument.deviceSigned).namespaces.value.entries.isEmpty())
+            val vp = fixture.presentationFor("mdl", data)
+            val document = coseCompliantCbor.decodeFromByteArray<DeviceResponse>(vp.decodeFromBase64Url()).documents!!.single()
+            val signed = assertNotNull(document.deviceSigned)
+            val proof = assertNotNull(signed.deviceAuth.deviceSignature)
+            val transcript = MdocPresenter.buildDcApiSessionTranscript("https://verifier.example", "nonce-123", null)
+            val signedBytes = MdocCryptoHelper.buildDeviceAuthenticationBytes(transcript, document.docType, signed.namespaces)
+            assertTrue(proof.verifyDetached(provider.key, signedBytes, Cose.Algorithm.ES256))
+            assertFalse(proof.verifyDetached(keys.first(), signedBytes, Cose.Algorithm.ES256))
+            val entry = signed.namespaces.value.entries.getValue(payment.type).entries.single()
+            assertEquals("transaction_data_hash", entry.key)
+            assertEquals("IWMBOPeIF1SHblCeB14ohOJJkCUHhZDpTCV1Nm8iqjk", (entry.value as ByteArray).encodeToBase64Url())
+        }
+        assertEquals(provider.key.storedKey, provider.freshKey)
+        assertEquals(2, ordinarySignatures)
+        assertEquals(4, provider.freshAuthorizations)
+        assertEquals(2, provider.freshSignatures)
+        assertEquals(0, provider.signatures)
+        fixture.wallet.submitDigitalCredentialPresentation(fixture.review(emptyList()))
+        assertEquals(1, provider.signatures)
+        assertEquals(2, provider.freshSignatures)
+    }
+
+    private val paymentProfile = TransactionDataProfile(
+        PAYMENT_TYPE,
+        detailsSchemaJson = """{
+            "type":"object","required":["amount","currency"],"additionalProperties":false,
+            "properties":{
+                "amount":{"type":"string","pattern":"^[0-9]+[.][0-9]{2}$"},
+                "currency":{"type":"string","pattern":"^[A-Z]{3}$"}
+            }
+        }""",
+        displayName = "Payment Authorization",
+    )
+
+    @Test
+    fun invalidCustomTermsCannotReachReview() = runTest {
+        val fixture = walletFixture(sdJwtCredential(), transactionDataProfiles = listOf(paymentProfile))
+        for (details in listOf(
+            """"amount":"42.00","currency":"EUR","extra":"repeat"""",
+            """"amount":"100.00","\u0061mount":"42.00","currency":"EUR"""",
+            """"amount":"42.00"""",
+            """"amount":42,"currency":"EUR"""",
+            """"amount":"-42","currency":"EUR"""",
+        )) {
+            val entry = """{"type":"$PAYMENT_TYPE","credential_ids":["pid"],$details}""".encodeToByteArray().encodeToBase64Url()
+            val failure = assertFailsWith<IllegalArgumentException> {
+                fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(data = sdJwtQuery(transactionData = listOf(entry))))
+            }
+            assertTrue(failure.message.orEmpty().contains("transaction_data"))
+        }
+    }
+
+    @Test
+    fun multipleQueryStillNeedsExactlyOneTransactionAuthorizer() = runTest {
+        val fixture = walletFixture(sdJwtCredential(), sdJwtCredential("pid-2"), transactionDataProfiles = listOf(paymentProfile))
+        val preview = fixture.wallet.previewDigitalCredentialPresentation(dcApiRequest(
+            data = sdJwtQuery(multiple = true, transactionData = listOf(paymentTransactionData())),
+        ))
+        val options = preview.credentialOptions.selections()
+        assertEquals(2, options.size)
+        val failure = assertFailsWith<IllegalArgumentException> {
+            fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(options))
+        }
+        assertTrue(failure.message.orEmpty().contains("exactly one"))
+        fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(options.takeLast(1)))
+    }
+
+    @Test
+    fun reviewAndProofBindEveryTransactionToTheSelectedCredentialInRequestOrder() = runTest {
+        val fixture = walletFixture(sdJwtCredential(), transactionDataProfiles = listOf(paymentProfile))
+        // Deliberate whitespace and member ordering. Proof hashes cover the encoded strings exactly.
+        val second = """{ "currency":"USD", "amount":"21.50","credential_ids":["pid"],"type":"$PAYMENT_TYPE" }"""
+            .encodeToByteArray().encodeToBase64Url()
         val preview = fixture.wallet.previewDigitalCredentialPresentation(
             dcApiRequest(
-                data = sdJwtQuery(transactionData = listOf(paymentTransactionData())),
+                data = sdJwtQuery(transactionData = listOf(paymentTransactionData(), second)),
                 selectedRegistryEntryIds = listOf(fixture.registryEntryId("pid-1")),
             )
         )
-
-        val item = assertNotNull(
-            preview.request.transactionData.singleOrNull(),
-            "preview must expose the requested transaction data: ${preview.request.transactionData}",
-        )
-        assertEquals(PAYMENT_TYPE, item.type)
-        assertEquals("Payment Authorization", item.displayName)
-        assertEquals(listOf("amount", "currency"), item.supportedFields)
-        assertEquals(listOf("pid"), item.credentialQueryIds)
-        val details = Json.parseToJsonElement(item.detailsJson).jsonObject
-        assertEquals("42.00", details["amount"]?.jsonPrimitive?.content)
-        assertEquals("EUR", details["currency"]?.jsonPrimitive?.content)
-
-        // Submission keeps the existing SD-JWT binding: the consented transaction data is hashed
-        // into the KB-JWT, which is what makes the authorization non-repudiable.
-        val review = fixture.wallet.reviewDigitalCredentialPresentation(
-            requestId = preview.requestId,
-            selection = PresentationSelection(credentials = preview.credentialOptions.selections()),
-        )
+        assertEquals(listOf("pid"), preview.request.transactionData.first().credentialQueryIds)
+        val selected = preview.credentialOptions.selections()
+        val review = fixture.wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(selected))
+        assertTrue(review.requiresAppReview)
+        assertEquals(listOf("42.00" to "EUR", "21.50" to "USD"), review.transactions.map { item ->
+            assertEquals(PAYMENT_TYPE, item.type)
+            assertEquals("Payment Authorization", item.displayName)
+            assertEquals(selected.single(), item.authorizer)
+            assertEquals(null, item.payment)
+            val details = Json.parseToJsonElement(item.detailsJson).jsonObject
+            details.getValue("amount").jsonPrimitive.content to details.getValue("currency").jsonPrimitive.content
+        })
         val response = fixture.wallet.submitDigitalCredentialPresentation(review)
         val presentation = fixture.presentationFor("pid", Json.parseToJsonElement(response.dataJson).jsonObject)
         val kbJwtPayload = Json.parseToJsonElement(
             base64Url.decode(presentation.substringAfterLast('~').split('.')[1]).decodeToString(),
         ).jsonObject
-        assertTrue(
-            kbJwtPayload.containsKey("transaction_data_hashes"),
-            "KB-JWT must bind the consented transaction data: $kbJwtPayload",
-        )
+        assertEquals(listOf(
+            "PPQO3YxsB9fEJSXz9N8NPRRxLXwaZbSyltCjBOncP0E",
+            "CwmlfJ0CNNjTG1hyd-tXDhBW_rzaqF9zQBVBqsaBUiE",
+        ), kbJwtPayload.getValue("transaction_data_hashes").jsonArray.map { it.jsonPrimitive.content })
     }
 
     /**
@@ -1068,6 +1216,13 @@ class WalletDigitalCredentialPresentationTest {
     // -----------------------------------------------------------------------------------------
     // Fixtures
     // -----------------------------------------------------------------------------------------
+
+    /** Reuse the signed mdoc and the actual registry selection in the Android intent round trip. */
+    internal suspend fun registeredMdocRequest(): Pair<Wallet, DigitalCredentialRequest> {
+        val key = signingKey("platform-holder")
+        val fixture = walletFixtureWithKeys(listOf(key), arrayOf(mdocCredential(holderKey = key)))
+        return fixture.wallet to dcApiRequest(mdocQuery(), listOf(fixture.registryEntryId("mdl-1")))
+    }
 
     private class Fixture(
         val wallet: Wallet,
@@ -1125,6 +1280,7 @@ class WalletDigitalCredentialPresentationTest {
         credentials: Array<out StoredCredential>,
         transactionDataProfiles: List<TransactionDataProfile> = emptyList(),
         bindMdocs: Boolean = true,
+        paymentProvider: SyntheticPaymentProvider? = null,
         registrationProjection: RegistryProjection = RegistryProjection.Full,
         clientIdTrustConfiguration: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
     ): Fixture {
@@ -1148,9 +1304,9 @@ class WalletDigitalCredentialPresentationTest {
             },
             credentialStore = credentialStore,
 
-            transactionDataProfiles = transactionDataProfiles,
-            clientIdTrustConfiguration = clientIdTrustConfiguration,
+            presentation = PresentationConfiguration(clientIdTrustConfiguration, transactionDataProfiles),
             credentialRegistry = registry,
+            scaAuthorizer = paymentProvider?.let(::NativeScaPresentationAuthorizer),
             registrationProjection = registrationProjection,
         )
         return Fixture(wallet, registry, credentialStore)
@@ -1274,6 +1430,8 @@ class WalletDigitalCredentialPresentationTest {
         holderKey: Crypto2Key? = null,
         imageBytes: ByteArray? = null,
         givenName: String = "Inga",
+        keyAuthorizations: KeyAuthorization? = null,
+        docType: String = MDOC_DOCTYPE,
     ): StoredCredential {
         if (holderKey == null) {
             return StoredCredential(
@@ -1296,7 +1454,8 @@ class WalletDigitalCredentialPresentationTest {
             signatureAlgorithm = Cose.Algorithm.ES256,
             issuerCertificate = listOf(CoseCertificate(certificate.encodedDer.toByteArray())),
             holderKey = holderPublicJwk.toCoseKey(),
-            docType = MDOC_DOCTYPE,
+            keyAuthorizations = keyAuthorizations,
+            docType = docType,
             data = MdocIssuer.MdocUniversalIssuanceData(
                 namespaces = mapOf(
                     MDOC_NAMESPACE to buildJsonObject {
@@ -1312,7 +1471,7 @@ class WalletDigitalCredentialPresentationTest {
         )
         val raw = coseCompliantCbor.encodeToByteArray(
             Document.serializer(),
-            Document(docType = MDOC_DOCTYPE, issuerSigned = issuerSigned),
+            Document(docType = docType, issuerSigned = issuerSigned),
         ).encodeToBase64Url()
         return StoredCredential(
             id = id,

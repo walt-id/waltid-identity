@@ -64,6 +64,11 @@ class EnterpriseMobileWalletIntegrationTest {
     private val context: Context
         get() = InstrumentationRegistry.getInstrumentation().targetContext
 
+    // The coordinated runner allocates an independent adb reverse port for each listener.
+    private val fixtureOrigins: Set<String>
+        get() = (InstrumentationRegistry.getArguments().getString("enterprise_issuance_ports") ?: "33334:33336:33337")
+            .split(':').mapTo(mutableSetOf()) { "http://127.0.0.1:${it.toInt()}" }
+
     private val fixtureBaseUrl: String?
         get() = InstrumentationRegistry.getArguments().getString("enterprise_fixture_base_url")
 
@@ -155,7 +160,7 @@ class EnterpriseMobileWalletIntegrationTest {
             PresentationSelection(credentials = listOf(selection)),
             did = bootstrapResult.did,
         ))
-        assertIs<PresentationResult.Transmitted.Succeeded>(
+        assertIs<PresentationResult.Acknowledged>(
             presentResult,
             "Should present persisted Enterprise credential for ${scenario.displayName}: credentials=$credentials, result=$presentResult",
         )
@@ -171,6 +176,7 @@ class EnterpriseMobileWalletIntegrationTest {
         // The selected identity can differ from the build's default. Copies must retain its policy.
         val wallet = Wallet.open(context, WalletConfiguration(
             walletId = walletId,
+            issuance = IssuanceConfiguration(developmentHttpOrigins = fixtureOrigins),
             keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.BiometricTimedReuse(10)),
             signingIdentity = SigningIdentityConfiguration(
                 authorization = SigningIdentityAuthorization.Explicit(KeyUseAuthorizationPolicy.None),
@@ -202,7 +208,7 @@ class EnterpriseMobileWalletIntegrationTest {
             ).preview
             val option = preview.credentialOptions.first { it.credential.id == credentialId }
             // No key override: each copy must use its own persisted holder binding.
-            assertIs<PresentationResult.Transmitted.Succeeded>(reopened.submitPresentation(reopened.reviewPresentation(
+            assertIs<PresentationResult.Acknowledged>(reopened.submitPresentation(reopened.reviewPresentation(
                 previewHandle = preview.previewHandle,
                 selection = PresentationSelection(credentials = listOf(option.selection)),
             )))
@@ -278,6 +284,7 @@ class EnterpriseMobileWalletIntegrationTest {
             val wallet = Wallet.open(activity, interactionContextProvider = { activity },
                 config = WalletConfiguration(
                     walletId = walletId,
+                    issuance = IssuanceConfiguration(developmentHttpOrigins = fixtureOrigins),
                     keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),
                 ),
             )
@@ -341,7 +348,7 @@ class EnterpriseMobileWalletIntegrationTest {
             PresentationSelection(credentials = listOf(selection)),
             did = bootstrapResult.did,
         ))
-        assertIs<PresentationResult.Transmitted.Succeeded>(
+        assertIs<PresentationResult.Acknowledged>(
             presentResult,
             "Enterprise verifier2 presentation should succeed for ${scenario.displayName}: credentials=$credentials, result=$presentResult",
         )
@@ -370,8 +377,7 @@ class EnterpriseMobileWalletIntegrationTest {
         WalletConfiguration(
             walletId = walletId,
             keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),
-            issuance = IssuanceConfiguration(attestation = attestation?.toWalletAttestationConfig()),
-            onEvent = { event -> println("WALLET EVENT: $event") },
+            issuance = IssuanceConfiguration(attestation = attestation?.toWalletAttestationConfig(), developmentHttpOrigins = fixtureOrigins),
         )
     )
 

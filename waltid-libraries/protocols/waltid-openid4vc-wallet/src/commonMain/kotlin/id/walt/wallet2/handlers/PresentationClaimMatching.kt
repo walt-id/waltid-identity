@@ -24,21 +24,20 @@ internal fun DcqlMatcher.DcqlMatchResult.selectDisclosures(
         }
         return this
     }
-    val selectivelyDisclosablePaths = claims
-        .filterValues { claim -> claim.selectivelyDisclosable }
-        .keys
-    val unknownPaths = selectedPaths - selectivelyDisclosablePaths
+    val fixed = plan.fixedPaths(claims)
+    val selective = claims.filterValues { it.selectivelyDisclosable }.keys
+    val unknownPaths = selectedPaths - selective
     require(unknownPaths.isEmpty()) {
         "Selected disclosure option does not match a selectively disclosable presentation claim"
     }
-    val retainedPaths = plan.requiredPaths + selectedPaths
-    val retainedClaimPaths = retainedPaths + claims
-        .filterValues { claim -> !claim.selectivelyDisclosable }
-        .keys
-    require(plan.satisfiedBy(retainedClaimPaths)) {
-        "Selected disclosure option(s) do not satisfy required presentation claim constraints"
+    val selectable = selective - fixed
+    val chosen = selectedPaths - fixed
+    val retainedPaths = plan.completeOptions(claims.keys).firstOrNull { option ->
+        option.intersect(selectable) == chosen
     }
-
+    require(retainedPaths != null) {
+        "Select one complete presentation claim alternative"
+    }
     val retainedClaims = claims.filter { (path, claim) -> !claim.selectivelyDisclosable || path in retainedPaths }
     return copy(
         selectedDisclosures = retainedClaims.mapValues { (_, claim) -> claim.value },
@@ -49,21 +48,20 @@ internal fun DcqlMatcher.DcqlMatchResult.selectDisclosures(
 internal fun DcqlMatcher.DcqlMatchResult.toPresentationDisclosures(): List<PresentationDisclosure> {
     val plan = originalQuery.claimSelectionPlan()
     val claims = availablePresentationClaims(plan).orEmpty()
-    // Disclosures presented whatever the user selects; an optional claim needing only these cannot be withheld
-    val requiredDisclosures = claims.filterKeys(plan::isRequired).values.flatMapTo(mutableSetOf()) { it.disclosures }
-    val requested = claims.map { (path, claim) ->
-        val required = plan.isRequired(path)
+    val available = plan.completeOptions(claims.keys).flatten().toSet()
+    val fixed = plan.fixedPaths(claims)
+    val requested = claims.filterKeys { it in available }.map { (path, claim) ->
+        val required = path in fixed
         val value = claim.value
         when {
             claim.selectivelyDisclosable -> {
-                val presentedAnyway = required || claim.disclosures.all { it in requiredDisclosures }
                 PresentationDisclosure(
                     path = path,
                     name = (value as? DcqlDisclosure)?.name ?: claimName(path) ?: path.substringAfterLast('.', path),
                     value = disclosedValue(path, claim),
                     selectivelyDisclosable = true,
-                    required = presentedAnyway,
-                    selectable = plan.isSelectable(path, claim) && !presentedAnyway,
+                    required = required,
+                    selectable = !required,
                 )
             }
             // Clear text, but its own children may be disclosures that are not presented
@@ -131,21 +129,27 @@ private fun DcqlMatcher.DcqlMatchResult.claimName(path: String): String? =
         ?.jsonPrimitive?.content
 
 /** A requested claim with the disclosures presenting it; none when it is visible without disclosures. */
-private class PresentationClaim(val value: Any, val disclosures: List<DcqlDisclosure>) {
-    val selectivelyDisclosable: Boolean get() = disclosures.isNotEmpty()
-}
+private class PresentationClaim(
+    val value: Any,
+    val disclosures: List<DcqlDisclosure>,
+    val selectivelyDisclosable: Boolean,
+)
 
 private fun DcqlMatcher.DcqlMatchResult.availablePresentationClaims(
     plan: ClaimSelectionPlan,
 ): Map<String, PresentationClaim>? {
     val selected = selectedDisclosures ?: return null
-    fun claim(path: String, value: Any) = PresentationClaim(value, disclosuresByPath[path] ?: listOfNotNull(value as? DcqlDisclosure))
+    fun claim(path: String, value: Any): PresentationClaim {
+        val disclosures = disclosuresByPath[path] ?: listOfNotNull(value as? DcqlDisclosure)
+        return PresentationClaim(value, disclosures, credential.format == "mso_mdoc" || disclosures.isNotEmpty())
+    }
     if (plan.optionalPaths.isEmpty()) return selected.mapValues { (path, value) -> claim(path, value) }
 
     val expanded = linkedMapOf<String, PresentationClaim>()
     val selectedByPath = selected.toMutableMap()
     originalQuery.claims.orEmpty().forEach { claim ->
         val path = claim.pathKey()
+        if (path in expanded) return@forEach
         val selectedValue = selectedByPath.remove(path)
         when {
             selectedValue != null -> expanded[path] = claim(path, selectedValue)
@@ -156,11 +160,13 @@ private fun DcqlMatcher.DcqlMatchResult.availablePresentationClaims(
     return expanded
 }
 
-/** An optional claim outside the claim set the matcher chose, offered only if it can be withheld. */
+/** Also match cleartext alternatives. They can satisfy a set without another disclosure. */
 private fun DcqlMatcher.DcqlMatchResult.matchOptionalClaim(claim: ClaimsQuery): PresentationClaim? {
     DcqlMatcher.matchClaim(credential, claim).getOrNull()
-        ?.takeIf { match -> match.disclosures.isNotEmpty() }
-        ?.let { match -> return PresentationClaim(match.value ?: JsonArray(emptyList()), match.disclosures) }
+        ?.let { match ->
+            return PresentationClaim(match.value ?: JsonArray(emptyList()), match.disclosures,
+                credential.format == "mso_mdoc" || match.disclosures.isNotEmpty())
+        }
 
     // Disclosures without a location can only be found by claim name
     val claimName = claim.path
@@ -171,7 +177,7 @@ private fun DcqlMatcher.DcqlMatchResult.matchOptionalClaim(claim: ClaimsQuery): 
     return credential.disclosures?.firstOrNull { disclosure ->
         disclosure.location == null && disclosure.name == claimName &&
             (allowedValues.isEmpty() || disclosure.value in allowedValues)
-    }?.let { PresentationClaim(it, listOf(it)) }
+    }?.let { PresentationClaim(it, listOf(it), true) }
 }
 
 /**
@@ -212,54 +218,62 @@ private fun DcqlMatcher.DcqlMatchResult.disclosedValue(path: String, claim: Pres
     return selectedValues.singleOrNull()?.takeIf { claimPath.lastOrNull() !is JsonNull } ?: JsonArray(selectedValues)
 }
 
-private data class ClaimSelectionPlan(
-    val requiredPaths: Set<String>,
-    val optionalPaths: Set<String>,
-    private val allClaimPaths: Set<String>,
-    private val claimSetOptions: List<Set<String>>?,
-) {
-    fun isRequired(path: String): Boolean = path in requiredPaths
+/**
+ * Complete choices of optional disclosure tokens for this card, in verifier preference order.
+ *
+ * Pass the matching [query] from the same preview. No choices means the request specifies no
+ * alternatives. An empty choice inside the list means the required disclosures alone suffice.
+ * Use exactly one choice for an explicit selection. The wallet checks the current card again at review.
+ * See [OpenID4VP claim selection](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-6.4.1).
+ */
+fun PresentationCredentialOption.disclosureChoices(query: CredentialQuery): List<List<String>> {
+    require(query.id == queryId) { "Use the credential query for this option" }
+    if (query.claimSets.isNullOrEmpty()) return emptyList()
+    val available = disclosures.filter { it.requested }.mapTo(mutableSetOf()) { it.path }
+    val selectable = disclosures.filter { it.selectable }.mapTo(mutableSetOf()) { it.path }
+    val supported = requireNotNull(query.withoutConflictingClaimFilters()) { "No usable claim alternative for this option" }
+    return supported.claimSelectionPlan().completeOptions(available)
+        .map { it.intersect(selectable) }.distinct().map { it.toList() }
+}
 
-    fun isSelectable(path: String, claim: PresentationClaim): Boolean = path in optionalPaths && claim.selectivelyDisclosable
+private class ClaimSelectionPlan(private val options: List<Set<String>>) {
+    private val requiredPaths = options.reduce { a, b -> a intersect b }
+    val optionalPaths = options.flatten().toSet() - requiredPaths
 
-    fun satisfiedBy(selectedPathKeys: Set<String>): Boolean =
-        claimSetOptions
-            ?.any { option -> option.isNotEmpty() && option.all { path -> path in selectedPathKeys } }
-            ?: allClaimPaths.all { path -> path in selectedPathKeys }
+    fun completeOptions(available: Set<String>) = options.filter { available.containsAll(it) }
+
+    // An SD-JWT sibling carried by a required parent cannot be withheld. An mdoc element
+    // has no SD-JWT disclosures and can be withheld independently of other elements.
+    fun fixedPaths(claims: Map<String, PresentationClaim>): Set<String> {
+        val required = claims.filterKeys { it in requiredPaths }.values.flatMapTo(mutableSetOf()) { it.disclosures }
+        return requiredPaths + claims.filterValues { it.disclosures.isNotEmpty() && required.containsAll(it.disclosures) }.keys
+    }
+}
+
+/**
+ * OpenID4VP §6.1 asks wallets to ignore duplicate queries for one claim. Identical filters
+ * already share one path token. Ignore a conflicting later filter and any whole alternative
+ * that needs it. Dropping just that claim from an alternative would weaken the request.
+ */
+internal fun CredentialQuery.withoutConflictingClaimFilters(): CredentialQuery? {
+    val claims = claims ?: return this
+    val first = claims.distinctBy { it.path }
+    if (first.size == claims.size) return this
+    val filters = first.associate { it.path to it.values.orEmpty().toSet() }
+    val retained = claims.filter { it.values.orEmpty().toSet() == filters.getValue(it.path) }
+    if (retained.size == claims.size) return this
+    val ids = retained.mapTo(mutableSetOf()) { it.id }
+    val sets = claimSets?.filter { ids.containsAll(it) }
+    if (sets != null && sets.isEmpty()) return null
+    return copy(claims = retained, claimSets = sets)
 }
 
 private fun CredentialQuery.claimSelectionPlan(): ClaimSelectionPlan {
     val claims = claims.orEmpty()
-    val allClaimPaths = claims.mapTo(linkedSetOf()) { it.pathKey() }
-    val claimSets = claimSets
-    if (claimSets.isNullOrEmpty()) {
-        return ClaimSelectionPlan(
-            requiredPaths = allClaimPaths,
-            optionalPaths = emptySet(),
-            allClaimPaths = allClaimPaths,
-            claimSetOptions = null,
-        )
-    }
-
-    val pathByClaimId = claims
-        .mapNotNull { claim -> claim.id?.let { id -> id to claim.pathKey() } }
-        .toMap()
-    val requiredClaimIds = claimSets
-        .map { ids -> ids.toSet() }
-        .reduceOrNull { required, option -> required intersect option }
-        .orEmpty()
-    val claimIdsInAnySet = claimSets.flatten().toSet()
-
-    return ClaimSelectionPlan(
-        requiredPaths = requiredClaimIds.mapNotNullTo(linkedSetOf()) { id -> pathByClaimId[id] },
-        optionalPaths = (claimIdsInAnySet - requiredClaimIds).mapNotNullTo(linkedSetOf()) { id -> pathByClaimId[id] },
-        allClaimPaths = allClaimPaths,
-        claimSetOptions = claimSets.mapNotNull { optionIds ->
-            optionIds
-                .mapNotNullTo(linkedSetOf()) { id -> pathByClaimId[id] }
-                .takeIf { paths -> paths.size == optionIds.size }
-        },
-    )
+    val sets = claimSets
+    if (sets.isNullOrEmpty()) return ClaimSelectionPlan(listOf(claims.mapTo(linkedSetOf()) { it.pathKey() }))
+    val paths = claims.associate { it.id to it.pathKey() }
+    return ClaimSelectionPlan(sets.map { ids -> ids.mapTo(linkedSetOf()) { paths.getValue(it) } })
 }
 
 private fun ClaimsQuery.pathKey(): String = path.joinToString(".")

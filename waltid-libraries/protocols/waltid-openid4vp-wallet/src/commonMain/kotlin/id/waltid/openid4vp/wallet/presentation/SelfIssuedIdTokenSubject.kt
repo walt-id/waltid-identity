@@ -11,22 +11,23 @@ sealed class SelfIssuedIdTokenSubject {
     /**
      * The verifier receives the holder DID and a reference to its signing key.
      * Some DIDs, including `did:jwk`, encode the public key themselves.
-     *
-     * @property subject Holder DID.
-     * @property keyId DID authentication method sent in the protected `kid` header.
      */
     @ConsistentCopyVisibility
-    data class Did internal constructor(override val subject: String, val keyId: String) : SelfIssuedIdTokenSubject()
+    data class Did internal constructor(
+        /** Holder DID sent as both issuer and subject. */
+        override val subject: String,
+        /** DID authentication method sent in the protected `kid` header. */
+        val keyId: String,
+    ) : SelfIssuedIdTokenSubject()
 
     /**
      * The verifier receives a key-derived identifier and the public key itself.
-     *
-     * @property subject SHA-256 JWK thumbprint URI.
-     * @property publicKeyJwk JSON object sent in the `sub_jwk` claim.
      */
     @ConsistentCopyVisibility
     data class JwkThumbprint internal constructor(
+        /** SHA-256 JWK thumbprint URI sent as both issuer and subject. */
         override val subject: String,
+        /** Public JWK object encoded as JSON and sent in the `sub_jwk` claim. */
         val publicKeyJwk: String,
     ) : SelfIssuedIdTokenSubject()
 

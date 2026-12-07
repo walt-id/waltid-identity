@@ -14,7 +14,7 @@ import kotlinx.serialization.json.Json
  * Issuance integrations supplied by a native Swift wallet.
  *
  * @property attestation Optional client-attestation configuration.
- * @property walletProvider Wallet provider for instance attestation and fallback key attestation.
+ * @property walletProvider Wallet provider for instance attestation and, when no resolver is supplied, key attestation.
  * @property issuerMetadataTrustResolver Host verifier for signed credential issuer metadata.
  * @property receiptAuthoritiesJson Encoded receipt authorities. An absent profile uses ordinary storage.
  */
@@ -25,6 +25,8 @@ public data class WalletBridgeIssuanceConfiguration(
     public val receiptAuthoritiesJson: String? = null,
     /** Native host resolver for issuer-specific key attestations. */
     public val keyAttestationProviderResolver: WalletBridgeKeyAttestationProviderResolver? = null,
+    /** Exact HTTP origins for controlled local tests. Empty requires HTTPS. */
+    public val developmentHttpOrigins: List<String> = emptyList(),
 )
 
 /** Trusted signer details returned after Swift verifies signed Credential Issuer Metadata. */
@@ -65,6 +67,7 @@ public interface WalletBridgeIssuerMetadataTrustResolver {
 
 internal fun WalletBridgeIssuanceConfiguration.toIssuanceConfiguration(): IssuanceConfiguration = IssuanceConfiguration(
     attestation = attestation,
+    developmentHttpOrigins = developmentHttpOrigins.toSet(),
     keyAttestationProviderResolver = keyAttestationProviderResolver?.toKeyAttestationProviderResolver(),
     walletProvider = walletProvider,
     receiptTrust = receiptAuthoritiesJson?.let { CredentialReceiptTrust(Json.decodeFromString<List<CredentialReceiptAuthority>>(it)) },

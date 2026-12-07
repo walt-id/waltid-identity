@@ -11,7 +11,7 @@ public enum IssuanceGrant: Equatable, Sendable {
 
 /// Transaction-code input requested by a pre-authorized credential offer.
 public struct IssuanceTransactionCode: Equatable, Sendable {
-    /// Expected input mode, such as numeric or text.
+    /// Default to numeric input when absent. Keep the code as text to preserve leading zeros.
     public let inputMode: String?
 
     /// Expected number of characters when specified by the issuer.

@@ -1,11 +1,16 @@
 package examples
 
 // doc-snippet:start kotlin-receive-imports
-import id.walt.wallet2.handlers.IssuanceClientIdentification
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
+import id.walt.wallet2.handlers.WalletIssuanceMetadataProvenance
+import id.waltid.openid4vci.wallet.metadata.CredentialIssuerMetadataTrustResolver
+import id.waltid.openid4vci.wallet.metadata.MetadataSignerTrustType
+import id.walt.wallet2.mobile.issuance.offerSessionId
+import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import id.walt.wallet2.handlers.WalletIssuanceSigningReview
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.issuance.CredentialOfferInput
+import id.walt.wallet2.mobile.issuance.IssuanceClientRegistration
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.IssuanceSession
 import id.walt.wallet2.mobile.issuance.IssuanceSessionId
@@ -20,17 +25,30 @@ import id.walt.wallet2.mobile.issuance.deferredId
 // doc-snippet:start kotlin-resume-imports
 import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
 // doc-snippet:end kotlin-resume-imports
+// doc-snippet:start kotlin-trust-imports
+import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.truststore.InMemoryTrustStore
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
+import id.walt.wallet2.issuance.CredentialReceiptAuthority
+import id.walt.wallet2.issuance.CredentialReceiptTrust
+import id.walt.wallet2.mobile.WalletConfiguration
+import id.walt.wallet2.mobile.issuance.IssuanceConfiguration
+import id.walt.wallet2.mobile.presentation.PresentationConfiguration
+// doc-snippet:end kotlin-trust-imports
+import id.walt.wallet2.consent.PaymentCredentialIssuer
+import id.walt.wallet2.mobile.presentation.TransactionDataProfile
 import id.walt.wallet2.handlers.PresentationReviewChangedException
 import id.walt.wallet2.handlers.WalletIssuanceOfferPreview
 import id.walt.wallet2.handlers.WalletIssuanceTransactionCode
-import id.walt.wallet2.mobile.WalletConfiguration
-import id.walt.wallet2.mobile.WalletEvent
 import id.walt.wallet2.mobile.credentials.WalletCredential
+import id.walt.wallet2.mobile.identity.SigningIdentityManager
 import id.walt.wallet2.mobile.identity.SigningIdentityOperationResult
-import id.walt.wallet2.mobile.issuance.IssuanceClientRegistration
-import id.walt.wallet2.mobile.presentation.PresentationConfiguration
+import id.walt.wallet2.mobile.identity.SigningIdentityState
+import id.walt.wallet2.mobile.presentation.ClientIdentificationMethod
+import id.walt.wallet2.mobile.presentation.PresentationCredentialOption
+import id.walt.wallet2.mobile.presentation.PresentationDisclosureSelection
 import id.walt.wallet2.mobile.presentation.PresentationPreview
+import id.walt.wallet2.mobile.presentation.PresentationRequestAuthentication
 import id.walt.wallet2.mobile.presentation.PresentationPreviewResult
 import id.walt.wallet2.mobile.presentation.PresentationRequest
 import id.walt.wallet2.mobile.presentation.PresentationResult
@@ -38,103 +56,149 @@ import id.walt.wallet2.mobile.presentation.PresentationReview
 import id.walt.wallet2.mobile.presentation.PresentationSelection
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// The app implements these UI decisions and delivers each Prepared or Transmitted result.
+// The host owns consent, a durable attempt marker and the last browser or platform handoff.
 private interface Screen {
-    fun progress(event: WalletEvent)
+    // Offer discovery before creating a key. Return null when the holder declines setup.
+    suspend fun chooseIdentity(manager: SigningIdentityManager, state: SigningIdentityState): SigningIdentityOperationResult?
     fun setup(result: SigningIdentityOperationResult)
+    fun permits(session: IssuanceSession): Boolean
     suspend fun accept(offer: WalletIssuanceOfferPreview): Boolean
-    suspend fun code(requirement: WalletIssuanceTransactionCode): String
-    suspend fun saveSession(id: IssuanceSessionId)
-    suspend fun saveAuthorization(id: IssuanceAuthorizationId)
-    suspend fun browser(url: String): String? // A closed browser returns null.
-    suspend fun recordDelivery(stored: List<String>, pending: List<DeferredIssuanceId>)
+    suspend fun code(requirement: WalletIssuanceTransactionCode): String?
+    suspend fun saveSession(session: IssuanceSession)
+    suspend fun saveAuthorization(state: String, session: IssuanceSessionId, id: IssuanceAuthorizationId)
+    suspend fun browser(url: String): String? // Only explicit cancellation returns null.
+    suspend fun recordDelivery(
+        session: IssuanceSessionId?, stored: List<String>, targets: Map<String, CredentialIssuanceTarget>,
+        pending: List<DeferredIssuanceId>,
+    )
+    fun showIssuerWarning()
     fun show(outcome: WalletIssuanceOutcome)
     fun stored(credentials: List<WalletCredential>)
-    suspend fun choose(preview: PresentationPreview): PresentationSelection
-    // Show the destination, disclosures (including any ID token subject), advisories and payment.
+    suspend fun choose(preview: PresentationPreview): PresentationSelection?
+    // Show the destination, disclosures (including any ID token subject), advisories and each item in review.transactions.
     suspend fun confirm(request: PresentationRequest, review: PresentationReview): Boolean
-    fun deliver(result: PresentationResult)
+    suspend fun reportError(error: PresentationPreviewResult.Invalid): Boolean
+    suspend fun notifyRefusal(): Boolean
+    suspend fun recordAttempt()
+    fun openAllowedUrl(url: String, before: kotlin.time.Instant?)
+    fun submitIsolatedForm(html: String, before: kotlin.time.Instant?)
+    fun checkVerifierSession()
+    fun checkDelivery(status: Int?)
     fun reviewChanged()
 }
 
-private suspend fun walletJourney(openWallet: suspend (WalletConfiguration) -> Wallet, offer: String, request: String,
-    registrationFor: (String) -> IssuanceClientRegistration,
-    trust: ClientIdTrustConfiguration, ui: Screen) {
-    val config = WalletConfiguration(walletId = "member", presentation = PresentationConfiguration(verifierTrust = trust))
-    suspend fun useWallet(block: suspend (Wallet) -> Unit) = coroutineScope {
-        val wallet = openWallet(config)
-        val observer = launch { wallet.events.collect(ui::progress) }
-        try {
-            block(wallet)
-        } finally {
-            withContext(NonCancellable) {
-                observer.cancelAndJoin()
-                wallet.close()
-            }
-        }
-    }
+// doc-snippet:start kotlin-trust
+private fun walletConfiguration(
+    walletId: String, issuer: String, sdJwtKey: String, documentSignerKey: String, verifierCA: String,
+): WalletConfiguration {
+    val authorities = listOf(
+        CredentialReceiptAuthority.SdJwtVc(issuer, sdJwtKey),
+        CredentialReceiptAuthority.Mdoc(issuer, documentSignerKey),
+    )
+    val verifierTrust = ClientIdTrustConfiguration(
+        x509TrustAnchors = InMemoryTrustStore(listOf(X509CertificateUtil.parseCertificatePem(verifierCA))),
+    )
+    return WalletConfiguration(
+        walletId = walletId,
+        issuance = IssuanceConfiguration(receiptTrust = CredentialReceiptTrust(authorities)),
+        presentation = PresentationConfiguration(verifierTrust = verifierTrust),
+    )
+}
+// doc-snippet:end kotlin-trust
 
-    useWallet { wallet ->
-        val identity = wallet.signingIdentity.initialize()
-        if (identity !is SigningIdentityOperationResult.Active) {
-            ui.setup(identity)
-            return@useWallet
-        }
-        receiveOffer(wallet, offer, registrationFor, ui)
+// The account owns the open wallet. Keep it available for pending writes and interrupted calls.
+private suspend fun onOffer(
+    wallet: Wallet, offer: String, registrationFor: (String) -> IssuanceClientRegistration, ui: Screen,
+) {
+    val manager = wallet.signingIdentity
+    val identity = when (val state = manager.state()) {
+        is SigningIdentityState.Active -> manager.initialize()
+        else -> ui.chooseIdentity(manager, state) ?: return
     }
+    if (identity !is SigningIdentityOperationResult.Active) {
+        ui.setup(identity)
+        return
+    }
+    receiveOffer(wallet, offer, registrationFor, ui)
+}
 
-    // A later app session opens the same wallet and can present an already stored credential.
-    useWallet { wallet ->
-        ui.stored(wallet.credentials())
-        when (val result = wallet.previewPresentation(request)) {
-            is PresentationPreviewResult.Invalid -> wallet.discardPresentationPreview(result.previewHandle)
-            is PresentationPreviewResult.Ready -> {
-                val preview = result.preview
-                val handle = preview.previewHandle
-                try {
-                    // doc-snippet:start kotlin-review-submit
-                    val selection = ui.choose(preview)
-                    val review = wallet.reviewPresentation(handle, selection)
-                    if (ui.confirm(preview.request, review)) {
+// Start only for a new holder action. This can run on a later open of the same account.
+private suspend fun onPresentationRequest(wallet: Wallet, request: String, ui: Screen) {
+    ui.stored(wallet.credentials())
+    // doc-snippet:start kotlin-review-submit
+    when (val result = wallet.previewPresentation(request)) {
+        is PresentationPreviewResult.Invalid -> {
+            if (ui.reportError(result)) {
+                ui.recordAttempt()
+                ui.deliver(wallet.rejectPresentation(result.previewHandle))
+            } else wallet.discardPresentationPreview(result.previewHandle)
+        }
+        is PresentationPreviewResult.Ready -> {
+            val preview = result.preview
+            val handle = preview.previewHandle
+            try {
+                val selection = ui.choose(preview)
+                val review = selection?.let { wallet.reviewPresentation(handle, it) }
+                when {
+                    review != null && ui.confirm(preview.request, review) -> {
+                        ui.recordAttempt()
                         ui.deliver(wallet.submitPresentation(review))
-                    } else {
-                        wallet.discardPresentationPreview(handle)
                     }
-                    // doc-snippet:end kotlin-review-submit
-                } catch (failure: Exception) {
-                    // A failed submission can already have consumed the handle.
-                    withContext(NonCancellable) { runCatching { wallet.discardPresentationPreview(handle) } }
-                    if (failure is CredentialStatusReviewChangedException || failure is PresentationReviewChangedException) ui.reviewChanged() else throw failure
+                    ui.notifyRefusal() -> {
+                        ui.recordAttempt()
+                        ui.deliver(wallet.rejectPresentation(handle))
+                    }
+                    else -> wallet.discardPresentationPreview(handle)
                 }
+            } catch (failure: Exception) {
+                withContext(NonCancellable) { runCatching { wallet.discardPresentationPreview(handle) } }
+                if (failure is CredentialStatusReviewChangedException || failure is PresentationReviewChangedException) {
+                    ui.reviewChanged()
+                } else throw failure
             }
         }
+    }
+    // doc-snippet:end kotlin-review-submit
+}
+
+// doc-snippet:start kotlin-present-delivery
+private fun Screen.deliver(result: PresentationResult) {
+    when (result) {
+        is PresentationResult.OpenUrl -> openAllowedUrl(result.url, result.deliverBefore)
+        is PresentationResult.SubmitForm -> submitIsolatedForm(result.html, result.deliverBefore)
+        is PresentationResult.Acknowledged -> {
+            result.redirectUrl?.let { openAllowedUrl(it, null) }
+            checkVerifierSession()
+        }
+        is PresentationResult.HttpError -> checkDelivery(result.statusCode)
+        is PresentationResult.Unconfirmed -> checkDelivery(result.statusCode)
     }
 }
+// doc-snippet:end kotlin-present-delivery
+
 
 private suspend fun receiveOffer(
     wallet: Wallet, offerUrl: String, registrationFor: (String) -> IssuanceClientRegistration, ui: Screen,
 ) {
     // doc-snippet:start kotlin-receive-offer
     val session = wallet.startIssuance(IssuanceRequest(CredentialOfferInput.Uri(offerUrl)))
-    ui.saveSession(session.id)
-    if (!ui.accept(session.offer)) {
+    ui.saveSession(session)
+    if (!ui.permits(session) || !ui.accept(session.offer)) {
         ui.received(wallet.cancelIssuance(session.id))
         return
     }
     val outcome = when (session) {
-        is IssuanceSession.PreAuthorized -> session.accept(
-            transactionCode = session.transactionCode?.let { ui.code(it) },
-            clientId = if (session.clientIdentification == IssuanceClientIdentification.CLIENT_ID_REQUIRED)
-                registrationFor(session.authorizationServer).clientId else null,
-        )
+        is IssuanceSession.PreAuthorized -> {
+            val clientId = if (session.requiresClientId())
+                registrationFor(session.authorizationServer).clientId else null
+            val code = session.transactionCode?.let { ui.code(it) ?: return }
+            session.accept(transactionCode = code, clientId = clientId)
+        }
         is IssuanceSession.AuthorizationCode -> {
             val authorization = session.beginAuthorization(registrationFor(session.authorizationServer))
-            ui.saveAuthorization(authorization.id)
+            ui.saveAuthorization(authorization.request.state, session.id, authorization.id)
             val callback = ui.browser(authorization.request.url)
             if (callback == null) wallet.cancelIssuance(session.id) else authorization.complete(callback)
         }
@@ -142,6 +206,45 @@ private suspend fun receiveOffer(
     ui.received(outcome)
     // doc-snippet:end kotlin-receive-offer
 }
+
+// doc-snippet:start kotlin-issuer-policy
+private fun staffIssuance(
+    metadataVerifier: CredentialIssuerMetadataTrustResolver, signingKeys: List<String>,
+) = IssuanceConfiguration(
+    metadataTrustResolver = metadataVerifier,
+    receiptTrust = CredentialReceiptTrust(signingKeys.map {
+        CredentialReceiptAuthority.SdJwtVc(
+            credentialIssuer = "https://issuer.example", publicJwk = it,
+            signedIssuer = "https://authority.example",
+        )
+    }),
+)
+
+private fun permitsStaffOffer(session: IssuanceSession): Boolean {
+    val offer = session.offer
+    val signer = offer.issuer.metadataProvenance as? WalletIssuanceMetadataProvenance.Signed ?: return false
+    return offer.issuer.identifier == "https://issuer.example" &&
+        session.authorizationServer == "https://login.example" &&
+        signer.trustType == MetadataSignerTrustType.TRUSTED_ISSUER &&
+        offer.credentials.isNotEmpty() && offer.credentials.all {
+            it.format == "dc+sd-jwt" && it.vct == "https://issuer.example/staff"
+        }
+}
+// doc-snippet:end kotlin-issuer-policy
+
+// doc-snippet:start kotlin-offer-input
+private fun inlineOffer(json: String) = IssuanceRequest(CredentialOfferInput.InlineJson(json))
+
+private fun registrationFor(server: String): IssuanceClientRegistration = when (server) {
+    "https://login.example", "https://partner.example" ->
+        IssuanceClientRegistration("wallet", "org.example.wallet:/shared")
+    "https://regional.example" -> IssuanceClientRegistration(
+        "regional-wallet", "org.example.wallet:/regional",
+        dedicatedAuthorizationServer = "https://regional.example",
+    )
+    else -> error("No approved registration")
+}
+// doc-snippet:end kotlin-offer-input
 
 // doc-snippet:start kotlin-select-copies
 private fun twoCopies(configurationId: String) = listOf(
@@ -155,18 +258,31 @@ private fun twoCopies(configurationId: String) = listOf(
 // doc-snippet:start kotlin-record-delivery
 private suspend fun Screen.received(outcome: WalletIssuanceOutcome) {
     when (outcome) {
-        is WalletIssuanceOutcome.Stored -> recordDelivery(outcome.credentialIds, emptyList())
+        is WalletIssuanceOutcome.Stored -> recordDelivery(
+            outcome.offerSessionId, outcome.credentialIds, outcome.storedTargets, emptyList(),
+        )
         is WalletIssuanceOutcome.Deferred -> recordDelivery(
-            outcome.storedCredentialIds, outcome.credentials.map { it.deferredId },
+            outcome.offerSessionId, outcome.storedCredentialIds, outcome.storedTargets,
+            outcome.credentials.map { it.deferredId },
         )
         is WalletIssuanceOutcome.Failed -> recordDelivery(
-            outcome.storedCredentialIds, outcome.deferredCredentials.map { it.deferredId },
+            outcome.offerSessionId, outcome.storedCredentialIds, outcome.storedTargets,
+            outcome.deferredCredentials.map { it.deferredId },
         )
         is WalletIssuanceOutcome.Cancelled -> Unit
     }
     show(outcome)
+    if (outcome is WalletIssuanceOutcome.Failed && outcome.error.issuerTrustFailed) showIssuerWarning()
 }
 // doc-snippet:end kotlin-record-delivery
+
+// doc-snippet:start kotlin-recent-results
+private suspend fun savedCards(wallet: Wallet, sessionId: IssuanceSessionId): Set<String> {
+    val results = wallet.recentIssuanceResults(sessionId)
+    val saved = results.flatMap { it.storedCredentialIds }.toSet()
+    return wallet.credentialSummaries().map { it.id }.intersect(saved)
+}
+// doc-snippet:end kotlin-recent-results
 
 // doc-snippet:start kotlin-resume-delivery
 private suspend fun resumeDelivery(wallet: Wallet, id: DeferredIssuanceId, ui: Screen) {
@@ -205,3 +321,42 @@ private suspend fun decideSigning(
     }
 }
 // doc-snippet:end kotlin-resume-signing
+
+// doc-snippet:start kotlin-transactions
+private fun transactionConfiguration(issuer: String, trustedPublicKey: String) =
+    WalletConfiguration(
+        preferredLocales = listOf("de-AT", "en"),
+        presentation = PresentationConfiguration(
+            transactionDataProfiles = listOf(
+                TransactionDataProfile(
+                    type = "urn:example:delivery",
+                    detailsSchemaJson = """{"type":"object","required":["service"],"properties":{"service":{"enum":["post","pickup"]}},"additionalProperties":false}""",
+                    displayName = "Delivery",
+                ),
+                TransactionDataProfile.payment(allowMdoc = true),
+            ),
+            paymentCredentialIssuers = listOf(PaymentCredentialIssuer(issuer, trustedPublicKey)),
+        ),
+    )
+// doc-snippet:end kotlin-transactions
+
+// doc-snippet:start kotlin-present-choice
+private fun selection(
+    chosen: List<Pair<PresentationCredentialOption, List<String>>>,
+): PresentationSelection = PresentationSelection(
+    credentials = chosen.map { (card, _) -> card.selection },
+    disclosures = chosen.flatMap { (card, paths) ->
+        paths.map { path -> PresentationDisclosureSelection(card.queryId, card.credential.id, path) }
+    },
+)
+// doc-snippet:end kotlin-present-choice
+
+// doc-snippet:start kotlin-verifier-policy
+private fun mayReply(
+    clientId: String, destination: String, authentication: PresentationRequestAuthentication,
+): Boolean =
+    authentication is PresentationRequestAuthentication.Authenticated &&
+        authentication.clientIdentificationMethod == ClientIdentificationMethod.X509_SAN_DNS &&
+        clientId == "x509_san_dns:bank.example" &&
+        destination == "https://bank.example/wallet/response"
+// doc-snippet:end kotlin-verifier-policy

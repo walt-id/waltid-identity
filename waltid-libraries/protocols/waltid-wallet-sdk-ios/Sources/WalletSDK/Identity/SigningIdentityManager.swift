@@ -1,48 +1,72 @@
 import Foundation
 
 /// Creates, backs up and restores the wallet's signing identity through the shared Kotlin lifecycle.
-/// iOS recovery uses ordinary Keychain keys; same-key Secure Enclave recovery is not offered.
+/// iOS can restore to ordinary Keychain or eligible software storage. Secure Enclave keys cannot be imported.
+/// See the [backup and recovery guide](https://docs.walt.id/community-stack/mobile-wallet/backup-and-recovery).
+///
+/// Keep setup and recovery in the foreground. One wallet handle at a time can change the identity
+/// or erase its storage. A competing handle throws ``WalletError/storageInUse(_:)``. It can still
+/// read state. A pending operation may still be running, so wait for it to finish before resuming
+/// or cancelling. Read state again after an interruption. Provider callbacks must return before calling this manager again.
 @available(macOS 10.15, *)
 public actor SigningIdentityManager {
-    /// Reopens the selected identity, or creates the recommended identity without recovery with configured defaults.
+    /// Reopens the selected identity and refreshes credential registration. In an empty wallet this creates
+    /// a P-256 identity without recovery and can prompt to prove possession. Read state first and offer
+    /// discovery to returning holders. A healthy identity cannot be replaced by selecting a different backup.
     public func initialize() async throws -> SigningIdentityOperationResult { try await core.initialize() }
     /// Reports each configured recovery provider, including unmet prerequisites.
     public func recoveryProviderStatuses() async throws -> [WalletRecoveryProviderStatus] {
         try await core.recoveryProviderStatuses()
     }
-    /// Lists complete choices compatible with the current native and recovery prerequisites.
+    /// Checks P-256 identity requirements without installing a key. Review every choice, including
+    /// the recommended one, which may use a configured alternative. Localize failures and check provider
+    /// statuses. Refresh choices after reopening the wallet or changing device settings.
     /// - Parameters:
     ///   - intent: Whether the new identity must have a recovery record.
     ///   - attestation: Optional fresh native generation-evidence request.
     public func creationOptions(intent: SigningIdentityIntent = .withoutRecovery, attestation: SigningIdentityAttestationRequest = .none) async throws -> SigningIdentityCreationOptions {
         try await core.creationOptions(intent: intent, attestation: attestation)
     }
-    /// Creates the identity described by an SDK-issued option.
+    /// Creates the selected key in an empty wallet. Signing a proof of possession can prompt. Before
+    /// choosing recovery, show the exact provider ID and protection and obtain consent to send the secret.
+    /// Interrupted setup may have sent it. Reread state before retrying.
     /// - Parameter option: An unmodified choice issued by this service.
     public func create(_ option: SigningIdentityCreationOption) async throws -> SigningIdentityOperationResult {
         try await core.create(option)
     }
-    /// Reads persisted identity state without creating a replacement.
+    /// Reads local state without replacing a key. Call this before automatic setup and after interruptions.
+    /// On an active identity, check earlier recovery observations and unverified custody destinations too.
     public func state() async throws -> SigningIdentityState { try await core.state() }
-    /// Requests deletion of a discovered recovery record.
+    /// Ask the holder before deleting this exact provider record. The local key remains. Check the receipt.
+    /// After interruption, repeat discovery because the provider may already have accepted deletion.
+    /// - Throws: A signing identity wallet error for a stale handle or provider failure.
     /// - Parameter candidate: Record reference issued by this service.
     public func deleteRecovery(_ candidate: SigningIdentityRecoveryCandidate) async throws -> WalletRecoveryReceipt {
         try await core.deleteRecovery(candidate)
     }
-    /// Retries a pending submission or cleans an interrupted key operation.
+    /// Review the pending action before resuming. Cleanup rolls back provisional local state and
+    /// returns cleanedUp. A backup retry can prompt and send the same secret again. A changed route
+    /// blocks submission. Read state again after cleanup, cancellation or a lost reply.
     /// - Parameter identityID: Identifier from a pending lifecycle result.
     public func resumePending(identityID: String) async throws -> SigningIdentityOperationResult {
         try await core.resumePending(identityID: identityID)
     }
-    /// Cancels pending local setup; an already submitted provider record is retained for explicit deletion.
+    /// Rolls back local setup. Save the destination before cancelling because a lost reply leaves
+    /// no local setup record. Discover and separately confirm deletion of any provider copy.
     /// - Parameter identityID: Identifier from a pending lifecycle result.
-    public func cancelPending(identityID: String) async throws { try await core.cancelPending(identityID: identityID) }
-    /// Lists providers that can back up the existing signing secret.
+    /// - Returns: The possible submission destination, or nil when there was no pending submission.
+    ///   Keep this reference if discovery is unavailable. Repeated cancellation returns nil.
+    @discardableResult
+    public func cancelPending(identityID: String) async throws -> IdentityBackupReference? { try await core.cancelPending(identityID: identityID) }
+    /// Lists registered destinations that meet the backup minimum. Requires permitted export and a
+    /// retained secret, a readable prior backup or an exportable key. Check provider statuses if empty.
     /// - Parameter identityID: Active identity identifier.
     public func backupOptions(identityID: String) async throws -> [SigningIdentityBackupOption] {
         try await core.backupOptions(identityID: identityID)
     }
-    /// Submits the original signing identity to the selected provider.
+    /// Sends the signing secret, possibly without another prompt. Match the exact provider ID and obtain
+    /// consent first. The wallet checks readback and the required receipt. After failure or cancellation,
+    /// inspect the latest and earlier recovery observations and discover possible copies before retrying.
     /// - Parameter option: Backup choice issued by this service.
     public func backup(_ option: SigningIdentityBackupOption) async throws -> SigningIdentityOperationResult {
         try await core.backup(option)
@@ -52,19 +76,29 @@ public actor SigningIdentityManager {
     public func custodyOptions(identityID: String) async throws -> [SigningIdentityCustodyOption] {
         try await core.custodyOptions(identityID: identityID)
     }
-    /// Gives the selected custodian an additional key copy; retains the local key and recovery status.
+    /// Sends the private JWK, possibly without a prompt. Confirm the custodian ID first. The wallet
+    /// continues signing locally. If interrupted, check the unverified custodian IDs and compare the
+    /// destination public key at the original key ID before retrying. Custody alone cannot restore a wallet.
     /// - Parameter option: Unmodified choice issued by this service.
     public func copyToCustody(_ option: SigningIdentityCustodyOption) async throws -> SigningIdentityCustodyResult {
         try await core.copyToCustody(option)
     }
-    /// Lists references to discoverable recovery records without exposing secrets.
+    /// Lists references. A provider may need to read secret data to enumerate its records.
+    /// Authorize provider access before discovery. Inspect failures alongside candidates.
+    /// A provider outage can hide records. Discovery grants no authority to overwrite them.
     public func discoverRecovery() async throws -> SigningIdentityRecoveryDiscovery { try await core.discoverRecovery() }
-    /// Validates a recovery record before offering supported signing destinations.
+    /// Retrieves the secret, possibly requiring provider interaction. Checks the original key and DID
+    /// before offering compatible destinations. Restore rechecks the bytes and local identity.
+    /// - Throws: A signing identity wallet error for a stale reference, missing or invalid bytes,
+    ///   incompatible policy, or provider failure. Fetch new handles after reopening.
     /// - Parameter candidate: Recovery reference issued by this service.
     public func restorationOptions(_ candidate: SigningIdentityRecoveryCandidate) async throws -> [SigningIdentityRestorationOption] {
         try await core.restorationOptions(candidate)
     }
-    /// Restores the original key, key identifier, and DID using a validated option.
+    /// Restores the original key, key identifier and DID to an empty wallet or repairs that same missing
+    /// or invalidated key. Signing a possession proof can prompt. Credentials and other keys stay separate.
+    /// A successful restore activates the verified key without uploading it. If provider confirmation
+    /// is required, a subsequent confirmed backup is needed before automatic disposal of the extra copy.
     /// - Parameter option: Restoration choice issued by this service.
     public func restore(_ option: SigningIdentityRestorationOption) async throws -> SigningIdentityOperationResult {
         try await core.restore(option)
@@ -82,7 +116,7 @@ protocol SigningIdentityCore: Sendable {
     func state() async throws -> SigningIdentityState
     func deleteRecovery(_ candidate: SigningIdentityRecoveryCandidate) async throws -> WalletRecoveryReceipt
     func resumePending(identityID: String) async throws -> SigningIdentityOperationResult
-    func cancelPending(identityID: String) async throws
+    func cancelPending(identityID: String) async throws -> IdentityBackupReference?
     func backupOptions(identityID: String) async throws -> [SigningIdentityBackupOption]
     func backup(_ option: SigningIdentityBackupOption) async throws -> SigningIdentityOperationResult
     func custodyOptions(identityID: String) async throws -> [SigningIdentityCustodyOption]
@@ -101,7 +135,7 @@ struct UnavailableSigningIdentityCore: SigningIdentityCore {
     func state() async throws -> SigningIdentityState { throw unavailable() }
     func deleteRecovery(_ candidate: SigningIdentityRecoveryCandidate) async throws -> WalletRecoveryReceipt { throw unavailable() }
     func resumePending(identityID: String) async throws -> SigningIdentityOperationResult { throw unavailable() }
-    func cancelPending(identityID: String) async throws { throw unavailable() }
+    func cancelPending(identityID: String) async throws -> IdentityBackupReference? { throw unavailable() }
     func backupOptions(identityID: String) async throws -> [SigningIdentityBackupOption] { throw unavailable() }
     func backup(_ option: SigningIdentityBackupOption) async throws -> SigningIdentityOperationResult { throw unavailable() }
     func custodyOptions(identityID: String) async throws -> [SigningIdentityCustodyOption] { throw unavailable() }

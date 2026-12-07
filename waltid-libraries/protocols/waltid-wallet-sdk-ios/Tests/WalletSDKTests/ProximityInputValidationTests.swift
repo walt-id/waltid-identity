@@ -33,6 +33,21 @@ final class ProximityInputValidationTests: XCTestCase {
         }
     }
 
+    func testProfileRegistrationCapturesOneValidatedIdentifier() throws {
+        final class Profile: ProximityApplicationProfile, @unchecked Sendable {
+            var id = "registered-v1"
+            func evaluate(_ input: ProximityApplicationProfileInput) async throws -> ProximityApplicationProfileResult {
+                .notRecognized
+            }
+        }
+        let profile = Profile()
+        assertInvalid { try ProximityConfiguration(applicationProfiles: [profile, profile]) }
+        let configuration = try ProximityConfiguration(applicationProfiles: [profile])
+        profile.id = "\u{1c}"
+        XCTAssertEqual(configuration.applicationProfiles.map(\.id), ["registered-v1"])
+        assertInvalid { try ProximityConfiguration(applicationProfiles: [profile]) }
+    }
+
     func testConfigurationRejectsInvalidLimitsAndProfilePolicyRecoverably() throws {
         for limit in [Int.min, 0, 16_777_217, Int.max] {
             assertInvalid { try ProximityConfiguration(maximumMessageBytes: limit) }
@@ -101,6 +116,11 @@ final class ProximityInputValidationTests: XCTestCase {
     func testStoredPolicyCannotDowngradeAProfileThatRequiresTrustedReaders() throws {
         let configuration = try ProximityConfiguration(profile: .eudiARF3FCAF202608, readerPolicy: .requireTrusted)
         assertInvalid { try ProximityReaderTrustSettings().applying(to: configuration) }
+        assertInvalid { try ProximityReaderTrustSettings().applying(to: configuration, replaceReaderPolicy: true) }
+        let strict = try ProximityConfiguration(readerPolicy: .requireTrusted)
+        assertInvalid { try ProximityReaderTrustSettings().applying(to: strict) }
+        XCTAssertEqual(try ProximityReaderTrustSettings().applying(to: strict, replaceReaderPolicy: true).readerPolicy,
+                       .allowAnonymousOrUntrusted)
         XCTAssertEqual(try ProximityReaderTrustSettings(readerPolicy: .requireTrusted)
             .applying(to: configuration).readerPolicy, .requireTrusted)
     }

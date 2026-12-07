@@ -16,7 +16,7 @@ public enum IdentityProviderError: Error, Sendable {
 
 /// Explicitly trusted destination receiving a copy of a private signing key, not a recovery record.
 public protocol IdentityKeyCustodian: Sendable {
-    /// Stable integration identifier, unique within one wallet configuration.
+    /// Bind the ID permanently to one service, tenant and user. Reopen with a new ID when any changes.
     var id: String { get }
     /// Destination label shown before selection.
     var displayName: String { get }
@@ -35,7 +35,7 @@ public struct IdentityCustodyReceipt: Sendable {
     public let publicJWK: String
     /// Reports destination evidence for SDK validation.
     /// - Parameters:
-    ///   - keyReference: Stable destination key resource reference.
+    ///   - keyReference: Nonblank destination reference of at most 2,048 UTF-16 code units.
     ///   - publicJWK: Public JWK returned after import.
     public init(keyReference: String, publicJWK: String) {
         self.keyReference = keyReference
@@ -57,6 +57,8 @@ public struct SigningIdentityCustodyOption: Sendable {
     public let identityID: String
     /// Display name of the trusted destination.
     public let custodianName: String
+    /// Match the registered destination by this ID before consent. Display names can repeat.
+    public let custodianID: String
     let handle: any SigningIdentityHandle
 }
 

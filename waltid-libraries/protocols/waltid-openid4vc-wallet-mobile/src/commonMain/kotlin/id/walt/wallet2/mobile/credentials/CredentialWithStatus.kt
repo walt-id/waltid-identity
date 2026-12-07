@@ -5,9 +5,14 @@ import id.walt.credentials.status.CredentialStatusPresentation
 import id.walt.credentials.status.assess
 import kotlin.time.Instant
 
-/** A composed read preserves the existing credential DTO and its caller metadata. */
+/**
+ * A stored credential and its status at a particular instant. Use [presentation] to display the assessment.
+ *
+ * @constructor Pair the stored credential with observations at [evaluatedAt]. The presentation uses that instant
+ * for freshness.
+ */
 public data class CredentialWithStatus(
-    /** Existing credential and display metadata. */
+    /** Stored credential with its caller-supplied metadata. */
     public val credential: WalletCredential,
     /** Per-reference observations, unsupported methods and failures. */
     public val status: CredentialStatus,

@@ -111,6 +111,9 @@ trust facts, document requests, retention intent, eligible credentials,
 disclosure alternatives, use-case and purpose assertions, and any recognized
 application authorization. These are protocol facts, not UI-derived state.
 
+Display values from `review.issuerClaimsJSON` for the selected credential and
+offered fields in each document. Include required fields, applicable profile
+contributions and the accompanying issuer authentication and device proof.
 Build ``ProximitySubmission`` only from the current review and dispatch
 `.approve(reviewID: review.reviewID, submission: submission)` or
 `.decline(reviewID: review.reviewID)`. A valid decision consumes that identity once;
@@ -162,100 +165,44 @@ current presentation state for each request. `connectedRoute.transport` reports
 the last received message bearer, or the initial connection before any message. Preparation needs one named, authenticated trusted
 reader covering all requested documents; other readers require an interactive
 route. Protected-key authorization remains mandatory and subject to OS prompt
-availability. A completion receipt describes the locally sent selection and
-approval timing; it does not confirm reader-side verification.
+availability. A completion receipt describes the final exchange. After closing,
+read ``ProximitySession/delivery`` even on failure, refusal or cancellation.
+Earlier handoffs remain recorded. Check any unconfirmed exchange with the
+reader before retrying. Only the reader can confirm acceptance.
 
 ### Configure reader trust
 
-Cryptographic reader-authentication validity does not establish application
-trust. Provision Reader CA certificates through an out-of-band application
-channel and inject `ProximityConfiguredReaderTrustEvaluator` when the wallet
-requires a trusted reader:
+Follow [Require a trusted reader and current status](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#require-a-trusted-reader-and-current-status) for the paired
+Kotlin and Swift configuration, consent outcomes, offline behavior and rotation. On iOS with
+WalletCore, install the built-in CRL evaluator directly as the reader status check. A forwarding
+wrapper lacks the validated path. Set `.requireTrusted` as well. Without a status check, a valid
+path can establish trust with unchecked status.
 
-```swift
-let readerTrust = ProximityConfiguredReaderTrustEvaluator(
-    configuration: try ProximityReaderTrustConfiguration(
-        trustAnchors: [
-            ProximityReaderTrustAnchor(
-                certificateDER: readerCA,
-                displayName: "Example reader authority"
-            )
-        ],
-        revocationPolicy: .check(applicationRevocationEvaluator)
-    )
-)
-let configuration = try ProximityConfiguration(
-    readerPolicy: .requireTrusted,
-    readerTrustEvaluator: readerTrust
-)
-```
+Show ``ProximityReview/trustedReaderName`` when available. Otherwise inspect each statement's
+scope, trust and request-local signing certificate index. Keep authority names separate.
 
-The shared evaluator validates the ISO certificate profile, time, and path only
-against explicit application anchors. It performs no hidden network request and
-ships no reader trust list. Certificates carried by the reader are path inputs,
-not implicit anchors. Optional RICAL configuration similarly requires explicit
-provider roots and application-owned signer-revocation and constraint policies.
-A demo can pass a named test anchor through this same initializer; do not ship
-test anchors as production defaults.
+For holder-managed material, read the current account and settings revision before preparing
+``ProximityReaderTrustImportPreview``. Show every proposed root fingerprint and signer policy.
+After independent verification and explicit confirmation, save the encoded proposal only if the
+account and revision still match in the same transaction. Otherwise start a new review.
 
-Use `ProximityCRLRevocationEvaluator` when the application supplies a complete-CRL transport:
+The importer checks new material at import time and limits each file to 1 MiB. Bound aggregate
+storage separately. Decode checks structure and parseability. Block sessions on recovery failure.
+A new evaluator checks current trust and can call live providers repeatedly before disclosure.
 
-```swift
-let crlStatus = try ProximityCRLRevocationEvaluator(
-    issuerCertificatesDER: [readerCA],
-    scope: .validatedPath,
-    fetcher: applicationCRLFetcher
-)
-// Supply crlStatus to ProximityReaderTrustConfiguration(revocationPolicy: .check(crlStatus)).
-```
-
-The `.validatedPath` scope checks certificates below the selected configured anchor on the
-actual direct or RICAL-validated path. Install it through the configured trust evaluator;
-standalone raw evidence returns indeterminate for this scope. The separately explicit
-`.readerCertificateAndIssuingAuthorities` scope retains terminal-authority status checking.
-
-Set `requiredIACAIssuerCertificateDER` to require an exact application-identified IACA direct
-issuer on the validated path and an `issuerAlternativeName` email or URI contact in the reader
-certificate. The application identifies the issuer's IACA role; this restriction does not add trust.
-
-`ProximityCRLFetcher` receives a Foundation `URL` and byte limit and returns
-`ProximityCRLFetchResult.available(der:)` or `.unavailable`. The application owns timeouts,
-redirects, destination restrictions and caching. The shared verifier authenticates direct complete
-v2 CRLs and checks their scope and freshness; unsupported forms or unavailable status stay
-indeterminate. Issuer lookup certificates do not establish trust. Demo trust imports do not install
-a CRL client, and this CRL path does not implement OCSP.
-
-For holder-managed settings, validate and preview public trust material before
-persisting it:
-
-```swift
-let current = ProximityReaderTrustSettings()
-let preview = try await ProximityReaderTrustSettingsCodec.prepareImport(
-    sourceName: selectedURL.lastPathComponent,
-    data: selectedData,
-    existing: current
-)
-showImportReview(preview)
-
-// Only after explicit holder confirmation:
-let encoded = try ProximityReaderTrustSettingsCodec.encode(preview.resultingSettings)
-saveInAppPrivateStorage(encoded)
-```
-
-The importer accepts DER or certificate-only PEM Reader CAs and versioned
-walt.id JSON trust bundles with static signed RICAL configuration. It rejects
-private keys, PKCS#12/PFX, unknown bundle fields or versions, duplicates,
-non-current or invalid trust material, and files larger than 1 MiB. It performs
-no persistence or network request. Load one immutable settings snapshot when a
-new session starts and call ``ProximityReaderTrustSettings/applying(to:)`` so a
-settings change cannot mutate an active session.
+For managed wallets, restrict the accepted sources and call
+``ProximityReaderTrustSettings/trustConfiguration(revocationPolicy:signerRevocationPolicy:requiredIACAIssuerCertificateDER:)``
+with required checks. Reject an empty result. Install the resulting policy and set the session
+threshold explicitly. ``ProximityReaderTrustSettings/applying(to:replaceReaderPolicy:)`` installs
+only stored material. Replacing an evaluator or weakening the threshold requires explicit permission
+and discards deployment checks. The profile can still reject the threshold.
 
 ### Lifecycle
 
 Only one proximity session can be active per wallet. Cancellation is available
-in every non-terminal state where the SDK reports it as legal. Call
-``ProximitySession/close()`` when navigation or app lifecycle ends
-the journey. Closing is idempotent, and a new session always creates fresh
+in every non-terminal state where the SDK reports it as legal. Await
+``ProximitySession/close()`` on exit and before restarting or switching accounts,
+including after a terminal state. Closing is idempotent. A new session creates fresh
 engagement identifiers and ephemeral key material.
 
 An unmatched final request ends in `ProximityState.noData(exchange:unsatisfiedRequest:)`.

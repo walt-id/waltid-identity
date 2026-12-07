@@ -1,9 +1,11 @@
 package id.walt.wallet2.mobile.digitalcredentials
 
-import id.walt.wallet2.consent.PreparedPaymentConsent
 import id.walt.wallet2.handlers.RetainedPresentationReview
 import id.walt.wallet2.handlers.SubmitDcApiPresentationRequest
 import id.walt.wallet2.mobile.presentation.ReviewedPresentationClaims
+import id.walt.wallet2.mobile.presentation.ReviewedTransaction
+import id.walt.wallet2.mobile.presentation.TransactionDataProfile
+import id.walt.wallet2.mobile.presentation.reviewedTransactions
 import id.walt.wallet2.mobile.presentation.toReviewedPresentationClaims
 import id.walt.wallet2.status.WalletCredentialStatus
 
@@ -12,7 +14,9 @@ import id.walt.wallet2.status.WalletCredentialStatus
  * app review. Submit this same object once the holder has approved it. A new review supersedes it.
  */
 public class DigitalCredentialReview internal constructor(
+    internal val requestId: String,
     internal val retained: RetainedPresentationReview<SubmitDcApiPresentationRequest>,
+    profiles: List<TransactionDataProfile>,
 ) {
     /** Exact claims and any additional Self-Issued ID Token identity the verifier will receive. */
     public val claims: ReviewedPresentationClaims = retained.claims.toReviewedPresentationClaims()
@@ -20,8 +24,8 @@ public class DigitalCredentialReview internal constructor(
     /** Cached status advisories for the selected credentials. Review does not refresh them. */
     public val statuses: List<WalletCredentialStatus> get() = retained.status.credentials
 
-    /** Payment terms and warnings to show before approval, when applicable. */
-    public val payment: PreparedPaymentConsent? get() = retained.payment
+    /** Every transaction in request order. Show its selected credential, details and any payment warnings. */
+    public val transactions: List<ReviewedTransaction> = retained.reviewedTransactions(profiles)
 
     /**
      * When true, show the disclosure and obtain a decision in the app. False permits relying on

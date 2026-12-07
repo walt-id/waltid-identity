@@ -65,7 +65,7 @@ actor MockWalletClient: WalletClient {
         claimPreparation: (@Sendable ([PresentationCredentialSelection], [PresentationDisclosureSelection]) async throws -> ReviewedPresentationClaims)? = nil,
         paymentConsent: @escaping @Sendable () async throws -> PaymentConsent? = { nil },
         paymentTransaction: Bool = true,
-        rejectionResult: PresentationResult = .transmitted(.succeeded(verifierResponseJSON: "{}")),
+        rejectionResult: PresentationResult = .acknowledged(verifierResponseJSON: "{}"),
         responseEncryptionRequired: Bool = true,
         idTokenSubject: SelfIssuedIDTokenSubject? = nil,
         mdocMetadata: Bool = false,
@@ -257,22 +257,22 @@ actor MockWalletClient: WalletClient {
 
     func continuePreAuthorizedIssuance(sessionID: IssuanceSessionID, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome {
         try await journeyStep?()
-        return try await finishIssuance(sessionID.rawValue)
+        return try await finishIssuance(sessionID)
     }
 
     func completeAuthorization(_ authorizationID: IssuanceAuthorizationID, callback: URL) async throws -> IssuanceOutcome {
-        try await finishIssuance(authorizationID.rawValue)
+        try await finishIssuance(IssuanceSessionID(rawValue: authorizationID.rawValue)!)
     }
 
-    func approveSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { try await finishIssuance(sessionID.rawValue) }
-    func declineSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { .cancelled(sessionID: sessionID.rawValue) }
-    func cancelIssuance(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { .cancelled(sessionID: sessionID.rawValue) }
+    func approveSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { try await finishIssuance(sessionID) }
+    func declineSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { .cancelled(sessionID: sessionID) }
+    func cancelIssuance(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { .cancelled(sessionID: sessionID) }
 
     func resumeDeferredIssuance(_ id: DeferredIssuanceID) async throws -> IssuanceOutcome {
         .failed(
-            sessionID: "mock-session",
+            sessionID: nil,
             error: .init(code: .invalidSession, message: "No mock deferred credential"),
-            storedCredentialIDs: [], deferredCredentials: []
+            stored: [], deferredCredentials: []
         )
     }
 
@@ -312,7 +312,7 @@ actor MockWalletClient: WalletClient {
         let payment = try await paymentConsent()
         let ids = Set(selection.credentials.map(\.credentialID))
         let statuses = statusSnapshot?.credentials.filter { ids.contains($0.credentialID) } ?? []
-        return DemoPresentationReview(claims: claims, statuses: statuses, payment: payment) {
+        return DemoPresentationReview(claims: claims, statuses: statuses, mockPayment: payment) {
             try await self.submit(disclosures, payment?.revision, ids, statuses)
         }
     }
@@ -328,7 +328,7 @@ actor MockWalletClient: WalletClient {
         submittedClaimSelections.append(selectedDisclosureOptions)
         submittedPaymentConsentRevisions.append(paymentConsentRevision)
         try await delayOperation()
-        return .transmitted(.succeeded(verifierResponseJSON: "{}"))
+        return .acknowledged(verifierResponseJSON: "{}")
     }
 
     func rejectPresentation(previewHandle: PresentationPreviewHandle) async throws -> PresentationResult {
@@ -367,7 +367,7 @@ actor MockWalletClient: WalletClient {
             continuation.onTermination = { [weak self] _ in Task { await self?.removeStatusCollector(id) } }
         }
     }
-    private func finishIssuance(_ sessionID: String) async throws -> IssuanceOutcome {
+    private func finishIssuance(_ sessionID: IssuanceSessionID) async throws -> IssuanceOutcome {
         try await delayOperation()
         if dismissSigningOnce {
             dismissSigningOnce = false
@@ -376,16 +376,16 @@ actor MockWalletClient: WalletClient {
                     targetFailure: .init(target: .init(configurationID: "ExampleCredential", credentialIdentifier: "record-1"),
                                          stage: .proof, notAttempted: [.init(configurationID: "ExampleCredential", credentialIdentifier: "record-2")]),
                     retry: .signing),
-                storedCredentialIDs: [], deferredCredentials: [])
+                stored: [], deferredCredentials: [])
         }
         #if DEBUG
         if receiptRefreshSignal != nil {
             storedCredentials = [receiptCredential(named: "Ada")]
-            return .deferred(sessionID: sessionID, storedCredentialIDs: storedCredentials.map(\.id), credentials: [pendingReceipt])
+            return .deferred(sessionID: sessionID, stored: storedCredentials.map { .init(id: $0.id) }, credentials: [pendingReceipt])
         }
         #endif
         storedCredentials = [mdocMetadata ? Self.photoIDCredential : sampleCredential]
-        return .stored(sessionID: sessionID, credentialIDs: storedCredentials.map(\.id))
+        return .stored(sessionID: sessionID, stored: storedCredentials.map { .init(id: $0.id) })
     }
 
     private func removeStatusCollector(_ id: UUID) { statusCollectors.removeValue(forKey: id) }
@@ -489,7 +489,6 @@ actor MockWalletClient: WalletClient {
         type: "org.waltid.transaction-data.payment-authorization",
         displayName: "Payment Authorization",
         credentialQueryIDs: ["pid"],
-        supportedFields: ["amount", "currency", "payee"],
         rawJSON: """
         {
           "type": "org.waltid.transaction-data.payment-authorization",

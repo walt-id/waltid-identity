@@ -7,6 +7,21 @@ import id.walt.walletdemo.compose.logic.WalletDemoSigningProtectionMode
 import id.walt.walletdemo.compose.logic.WalletDemoSigningProtectionStore
 import id.walt.walletdemo.compose.logic.createAndroidDemoSigningProtectionStore
 
+// This demo integrates the AndroidX Play Services registry. Trust the Google release signing
+// lineage for that broker only. privileged_apps.json independently controls browser delegation.
+internal val credentialBrokers = mapOf(
+    "com.google.android.gms" to buildSet {
+        add("F0:FD:6C:5B:41:0F:25:CB:25:C3:B5:33:46:C8:97:2F:AE:30:F8:EE:74:11:DF:91:04:80:AD:6B:2D:60:DB:83")
+        // The Google APIs emulator uses a separate test signing lineage.
+        if (BuildConfig.DEBUG && BuildConfig.FLAVOR == "preview") {
+            add("19:75:B2:F1:71:77:BC:89:A5:DF:F3:1F:9E:64:A6:CA:E2:81:A5:3D:C1:D1:D5:9B:1D:14:7F:E1:C8:2A:FA:00")
+        }
+    },
+)
+
+/** The coordinated instrumentation sets the exact port before opening any wallet. */
+internal var testIssuerOrigin: String? = null
+
 /**
  * The demo app's build-time wallet configuration, shared by every Android entry point.
  *
@@ -15,6 +30,7 @@ import id.walt.walletdemo.compose.logic.createAndroidDemoSigningProtectionStore
  * different transaction-data or signing-protection policies.
  */
 internal fun demoWalletConfig(): DemoWalletConfig = DemoWalletConfig(
+    developmentHttpOrigins = if (BuildConfig.DEBUG) setOfNotNull(testIssuerOrigin) else emptySet(),
     attestationBaseUrl = BuildConfig.ATTESTATION_BASE_URL,
     attestationAttesterPath = BuildConfig.ATTESTATION_ATTESTER_PATH,
     attestationBearerToken = BuildConfig.ATTESTATION_BEARER_TOKEN,

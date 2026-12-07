@@ -26,7 +26,7 @@ public struct SharingReviewScreen: View {
     private let isSubmitting: Bool
     private let paymentReview: PaymentReviewState
     private let onToggleCredential: (PresentationCredentialSelection) -> Void
-    private let onToggleDisclosure: (PresentationDisclosureSelection) -> Void
+    private let onToggleDisclosure: (Set<PresentationDisclosureSelection>) -> Void
     private let reviewsCredentialStatus: Bool
     private let onSubmit: ([String: String]?) -> Void
     private let requestIdentity: AnyHashable
@@ -52,7 +52,7 @@ public struct SharingReviewScreen: View {
         isSubmitting: Bool = false,
         paymentReview: PaymentReviewState = .notRequired,
         onToggleCredential: @escaping (PresentationCredentialSelection) -> Void,
-        onToggleDisclosure: @escaping (PresentationDisclosureSelection) -> Void,
+        onToggleDisclosure: @escaping (Set<PresentationDisclosureSelection>) -> Void,
         onSubmit: @escaping ([String: String]?) -> Void,
         onReject: (() -> Void)? = nil,
         onCancel: @escaping () -> Void,
@@ -104,8 +104,11 @@ public struct SharingReviewScreen: View {
                         )
                     }
                 } else if let failure {
-                    Text(failure).font(.subheadline).foregroundStyle(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading) {
+                        Text(failure).font(.subheadline).foregroundStyle(.red)
+                        Button(String(localized: "Close", bundle: .module), action: onCancel)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)

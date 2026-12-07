@@ -1759,7 +1759,6 @@ final class CredentialDisplayNormalizerTests: XCTestCase {
                     type: "org.waltid.transaction-data.payment-authorization",
                     displayName: "Payment Authorization",
                     credentialQueryIDs: ["pid", "payment"],
-                    supportedFields: ["merchant_name", "amount", "currency"],
                     rawJSON: """
                     {
                       "type": "org.waltid.transaction-data.payment-authorization",

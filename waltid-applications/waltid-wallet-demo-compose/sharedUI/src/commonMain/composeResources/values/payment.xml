@@ -1,4 +1,8 @@
 <resources>
+    <string name="payment_sd_jwt_notice">The issuer supplies the payment labels. Approve with biometrics to sign with this credential. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method.</string>
+    <string name="payment_mdoc_notice">The wallet labels these terms. Approve with biometrics to sign with this credential. The recipient can verify the device signature and the payment details it covers. The proof does not report the biometric check.</string>
+    <string name="transaction_authorizer">Authorizing credential</string>
+    <string name="transaction_authorizer_ids">Request %1$s · Credential %2$s</string>
     <string name="payment_confirm">Confirm payment</string>
     <string name="payment_decline">Decline payment</string>
     <string name="payment_unsigned_title">Unsigned payment request</string>

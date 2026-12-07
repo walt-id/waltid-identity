@@ -36,9 +36,19 @@ The transaction refers to the DCQL query ID, not a stored credential ID:
 }
 ```
 
-SD-JWT binds hashes of the original encoded transaction entries in the KB-JWT.
-The existing mdoc flow instead uses device-signed transaction data with MSO key
-authorizations. Display normalization must not change either proof's input.
+Both formats bind the original encoded transaction strings. Review every item in
+`review.transactions` with its selected credential. The wallet requires fresh biometric
+approval on that credential’s protected signing operation. Use current-set keys for native
+per-use enforcement. A timed key requires a fresh prompt and a single-use signer for this
+payment, even when the operating system still permits reuse.
+
+`payment()` enables the SD-JWT profile. The KB-JWT binds the transaction hashes and
+reports the authentication methods. Enabling `allowMdoc` also permits an mdoc whose
+issuer authorized the device namespace or elements in the MSO. For `isMdocPayment`,
+show wallet labels and the full validated payload. The recipient can check the device
+signature and payment hash. The mdoc carries no authentication-method claim. The
+issuer display instructions below apply only to SD-JWT. For either payment, show a
+wallet-owned warning and require separate confirmation for an unsigned request.
 
 ## Authoritative consent
 
@@ -77,9 +87,9 @@ This slice supports one SD-JWT authorizing credential plus ordinary disclosures:
   Omitted values remain validated and signed. Ordinary disclosure review and the
   wallet's independent unsigned-request warning remain visible.
 
-Unknown payment fields, unsupported currencies, arbitrary JSON
-Schema and inherited metadata block consent. PaSO, offline metadata caching and Wallet2
-HTTP-service consent are outside this slice. Legacy mdoc uses generic review when enabled.
+Unknown payment fields, unsupported currencies and alternate payment schemas block
+consent. Inherited display metadata requires valid parent integrity references. PaSO,
+offline metadata caching and Wallet2 HTTP-service consent are outside this scope.
 
 The contract pins [TS-12 v1.0.1](https://github.com/eu-digital-identity-wallet/eudi-doc-standards-and-technical-specifications/blob/365f734ac95b858343b09aaf56a80f3e1d684119/docs/technical-specifications/ts12-electronic-payments-SCA-implementation-with-wallet.md)
 and [SD-JWT VC draft 16 metadata](https://www.ietf.org/archive/id/draft-ietf-oauth-sd-jwt-vc-16.html#section-4).
@@ -223,8 +233,7 @@ instructions prevent app-reviewed payment authorization and signing.
 
 ## Physical acceptance
 
-The Android method `ScaPaymentE2ETest.sharesScaSdJwtWithNativeAuthorization` shares
-the existing DC-API harness. Select an enrolled physical device using `ANDROID_SERIAL`
+The Android payment tests share the DC-API harness. Select an enrolled physical device using `ANDROID_SERIAL`
 and a fresh preview installation (`id.walt.wallet.compose.test`):
 
 ```bash
@@ -237,7 +246,14 @@ and a fresh preview installation (`id.walt.wallet.compose.test`):
 The test refuses existing wallet material. It checks holder binding, wallet review
 with previews enabled, native authorization, KB-JWT claims/exact hashes
 and required verifier policies. It uses a signed request with a clear response so
-it can inspect the proof; the OpenAPI example demonstrates response encryption.
+it can inspect the proof. The OpenAPI example demonstrates response encryption.
+
+Running the whole class also exercises the opt-in mdoc payment alongside proof of age.
+Approve issuance of both documents, review the wallet-labelled terms and unsigned
+request warning, then respond to the native prompts. The verifier checks the mdoc
+device signature and transaction hash. Only the operator can confirm the local
+prompt. To run just the SD-JWT cases, append `#sharesScaSdJwtWithNativeAuthorization`
+to the class selector.
 
 Each iOS demo uses `PublicDemoBackendE2ETests/testScaPaymentWithNativeAuthorization`;
 select that method on a physical iPhone with `WALLET_SCA_OPERATOR=approve` in the

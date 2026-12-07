@@ -96,6 +96,7 @@ fun walletDemoViewController(
     attestationBearerToken: String = "",
     attestationHostHeader: String = "",
     transactionDataProfilesUrl: String = "",
+    developmentHttpOrigin: String? = null,
     signingProtectionMode: String = "optional",
     onBackgroundStatusEnrollmentChanged: (String?) -> Unit,
     onCredentialStatusNoticesCleared: () -> Unit,
@@ -118,6 +119,7 @@ fun walletDemoViewController(
         walletProviderBaseUrl = walletProviderBaseUrl,
         walletProviderServicePath = walletProviderServicePath,
         transactionDataProfilesUrl = transactionDataProfilesUrl,
+        developmentHttpOrigins = setOfNotNull(developmentHttpOrigin),
         signingProtectionMode = parsedSigningProtectionMode,
     )
     require(appGroupIdentifier.isNotEmpty()) {

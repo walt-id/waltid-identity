@@ -1,9 +1,11 @@
 package id.walt.wallet2.handlers
 
-import id.walt.credentials.formats.SdJwtCredential
+import id.walt.crypto2.keys.Key
+import id.walt.crypto2.keys.Signer
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.wallet2.consent.PreparedPaymentConsent
 import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.data.boundContent
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletKeyStoreEntry
 import id.walt.wallet2.data.publicKeyThumbprint
@@ -16,9 +18,17 @@ import kotlinx.coroutines.ensureActive
 
 /** Wallet-issued disclosure review, bound to its selected credentials, holder, advisories and payment. */
 class RetainedPresentationReview<R> internal constructor(
+    /** Effective outgoing claims and any additional Self-Issued ID Token identity. */
     val claims: PreparedPresentationReview,
+    /** Advisories captured for the selected records. A material change requires renewed review. */
     val status: WalletCredentialStatusSnapshot,
+    /** Issuer-directed SD-JWT payment terms, if applicable. Inspect transactions for mdoc payments as well. */
     val payment: PreparedPaymentConsent?,
+    /** Each requested transaction in wire order, including the exact credential that will bind it. */
+    val transactions: List<AuthorizedTransaction>,
+    /** True when payment approval needs the wallet's own unsigned-request warning. */
+    val unsigned: Boolean,
+    mdocPaymentSigner: ((Key) -> Signer)?,
     internal val owner: Wallet,
     internal val request: R,
     /** False only for an unambiguous disclosure covered by the same version of the selected registry entry. */
@@ -26,7 +36,8 @@ class RetainedPresentationReview<R> internal constructor(
     internal val checkedInputs: suspend () -> PresentationInputs,
 ) {
     internal val token = Any()
-    internal val guard = PresentationReviewGuard(checkIdTokenSubject = { actual ->
+    internal val requiresPaymentApproval = payment != null || mdocPaymentSigner != null
+    internal val guard = PresentationReviewGuard(mdocPaymentSigner, checkIdTokenSubject = { actual ->
         if (actual != claims.idTokenSubject) throw PresentationReviewChangedException()
     }) { checkedInputs() }
 }
@@ -63,11 +74,7 @@ internal class PresentationInputs(
         }
     }
 
-    private fun credentialIdentities() = records.mapValues { (_, record) ->
-        val credential = record.credential
-        val wire = (credential as? SdJwtCredential)?.signedWithDisclosures ?: credential.signed ?: credential.credentialData.toString()
-        wire to record.holderKeyBinding
-    }
+    private fun credentialIdentities() = records.mapValues { it.value.boundContent() }
 }
 
 internal suspend fun checkedPresentationInputs(
@@ -85,5 +92,9 @@ internal suspend fun checkedPresentationInputs(
     throw PresentationReviewChangedException()
 }
 
-/** The selected credentials or holder changed while preparing to share. Review the current selection again. */
+/**
+ * The selected credentials or holder changed while preparing to share. Review the current selection again.
+ *
+ * @constructor Signals that the previous approval no longer covers this submission. Review again before retrying.
+ */
 class PresentationReviewChangedException : IllegalStateException("Presentation changed. Review the updated selection before sharing.")

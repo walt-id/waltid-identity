@@ -1,6 +1,7 @@
 import Foundation
 
-/// Persisted Reader Authentication policy selected by the holder.
+/// Reader policy selected by the holder. Swift's generated `init(rawValue:)` accepts these case names
+/// and returns nil for unknown input. Use the settings codec for the versioned storage format.
 public enum ProximityStoredReaderPolicy: String, Sendable, CaseIterable, Equatable {
     /// Permit absent or untrusted reader authentication to reach holder review.
     case allowAnonymousOrUntrusted
@@ -8,7 +9,7 @@ public enum ProximityStoredReaderPolicy: String, Sendable, CaseIterable, Equatab
     case requireTrusted
 }
 
-/// One validated Reader CA retained in holder-owned settings.
+/// One stored Reader CA retained in holder-owned settings.
 public struct ProximityStoredReaderTrustAnchor: Sendable, Equatable, Identifiable {
     /// Stable identity derived from the canonical certificate bytes.
     public var id: String { certificateDERBase64URL }
@@ -23,7 +24,7 @@ public struct ProximityStoredReaderTrustAnchor: Sendable, Equatable, Identifiabl
     }
 }
 
-/// One validated static RICAL provider retained in holder-owned settings.
+/// One static RICAL provider retained in holder-owned settings.
 public struct ProximityStoredRICALProvider: Sendable, Equatable, Identifiable {
     /// Stable provider identifier.
     public var id: String { providerID }
@@ -100,13 +101,34 @@ public struct ProximityReaderTrustSettings: Sendable, Equatable {
         )
     }
 
-    /// Applies this immutable settings snapshot to one new proximity session.
-    /// - Throws: A settings-codec or invalid-input error when the snapshot cannot be applied.
-    /// - Parameter configuration: Base presentation configuration to update.
+    /// Uses only the stored threshold, direct anchors and static lists for a new session.
+    /// No status checks or issuer pin are installed. Empty settings leave every reader untrusted.
+    /// - Parameters:
+    ///   - configuration: Session configuration to update.
+    ///   - replaceReaderPolicy: Explicitly discard the existing evaluator and threshold, including
+    ///     deployment checks. Managed wallets can instead build a policy with
+    ///     ``trustConfiguration(revocationPolicy:signerRevocationPolicy:requiredIACAIssuerCertificateDER:)``.
+    /// - Throws: An input error for an implicit override or incompatible profile, or a codec error
+    ///   when stored material cannot be used. Nonempty sources need WalletCore on iOS.
     public func applying(
-        to configuration: ProximityConfiguration = .init()
+        to configuration: ProximityConfiguration = .init(),
+        replaceReaderPolicy: Bool = false
     ) throws -> ProximityConfiguration {
-        let evaluator = try configuredReaderTrustEvaluator(for: self)
+        let weakensPolicy = configuration.readerPolicy == .requireTrusted && readerPolicy != .requireTrusted
+        try requireProximityInput(
+            replaceReaderPolicy || (configuration.readerTrustEvaluator == nil && !weakensPolicy),
+            "Applying these settings would replace deployment reader policy"
+        )
+        let evaluator: (any ProximityReaderTrustEvaluator)?
+        if let policy = try trustConfiguration() {
+            #if canImport(WalletCore) && os(iOS)
+            evaluator = ProximityConfiguredReaderTrustEvaluator(configuration: policy)
+            #else
+            throw ProximityReaderTrustSettingsCodecError.walletCoreUnavailable
+            #endif
+        } else {
+            evaluator = nil
+        }
 
         return try ProximityConfiguration(
             profile: configuration.profile,
@@ -118,6 +140,46 @@ public struct ProximityReaderTrustSettings: Sendable, Equatable {
             applicationProfiles: configuration.applicationProfiles,
             maximumMessageBytes: configuration.maximumMessageBytes,
             approval: configuration.approval
+        )
+    }
+
+    /// Builds one configuration from the selected sources, or returns nil for empty settings.
+    /// Use only sources your deployment permits. Set the session threshold explicitly when installing the evaluator.
+    /// - Parameters:
+    ///   - revocationPolicy: Reader status check for direct and list-derived paths.
+    ///   - signerRevocationPolicy: Separate status check for each static list signer.
+    ///   - requiredIACAIssuerCertificateDER: Optional exact direct issuer and contact restriction.
+    /// - Throws: An input or codec error for malformed stored material.
+    public func trustConfiguration(
+        revocationPolicy: ProximityReaderRevocationPolicy = .notChecked,
+        signerRevocationPolicy: ProximityRICALSignerRevocationPolicy = .notChecked,
+        requiredIACAIssuerCertificateDER: Data? = nil
+    ) throws -> ProximityReaderTrustConfiguration? {
+        guard !trustAnchors.isEmpty || !ricalProviders.isEmpty else { return nil }
+        return try ProximityReaderTrustConfiguration(
+            trustAnchors: trustAnchors.map {
+                try ProximityReaderTrustAnchor(
+                    certificateDER: try validatedBase64URL($0.certificateDERBase64URL),
+                    displayName: $0.displayName
+                )
+            },
+            ricalProviders: ricalProviders.map { provider in
+                try ProximityRICALConfiguration(
+                    providerID: provider.providerID,
+                    provider: StaticProximityRICALProvider(
+                        signedRICAL: try validatedBase64URL(provider.signedRICALBase64URL)
+                    ),
+                    acceptedTypes: provider.acceptedTypes,
+                    providerTrustAnchors: try provider.providerTrustAnchorsDERBase64URL.map {
+                        try ProximityRICALProviderTrustAnchor(certificateDER: try validatedBase64URL($0))
+                    },
+                    acceptedSignerCertificatePolicyOIDs: provider.acceptedSignerCertificatePolicyOIDs,
+                    signerRevocationPolicy: signerRevocationPolicy,
+                    establishReaderTrust: provider.establishesReaderTrust
+                )
+            },
+            revocationPolicy: revocationPolicy,
+            requiredIACAIssuerCertificateDER: requiredIACAIssuerCertificateDER
         )
     }
 
@@ -156,11 +218,12 @@ public struct ProximityReaderTrustAnchorImportPreview: Sendable, Equatable, Iden
     public let validFrom: Date
     /// End of the certificate validity interval.
     public let validUntil: Date
-    /// Validated certificate profile reported by the importer.
+    /// CA type. Import checks current validity and CA basic constraints.
     public let profile: String
 }
 
-/// Display-safe preview of one validated static RICAL provider.
+/// Proposed static RICAL provider. Import checks the signature against roots from the same file.
+/// Verify those roots, accepted types and signer policies independently before confirmation.
 public struct ProximityRICALImportPreview: Sendable, Equatable, Identifiable {
     /// Stable preview identity derived from the provider identifier.
     public var id: String { providerID }
@@ -168,7 +231,7 @@ public struct ProximityRICALImportPreview: Sendable, Equatable, Identifiable {
     public let providerID: String
     /// Holder-visible provider name.
     public let providerName: String
-    /// Validated RICAL type.
+    /// Signed list type matched against the bundle's proposed accepted types.
     public let type: String
     /// Time at which the RICAL was issued.
     public let issuedAt: Date
@@ -178,6 +241,12 @@ public struct ProximityRICALImportPreview: Sendable, Equatable, Identifiable {
     public let validUntil: Date?
     /// Whether the imported provider can establish reader trust.
     public let establishesReaderTrust: Bool
+    /// SHA-256 fingerprints of all proposed provider roots. Verify each through an independent channel.
+    public let providerRootFingerprints: [String]
+    /// Proposed certificate-policy OIDs for the list signer.
+    public let acceptedSignerCertificatePolicyOIDs: Set<String>
+    /// All list types the proposed configuration permits.
+    public let acceptedTypes: Set<String>
 }
 
 /// Immutable import review which must be explicitly confirmed before persistence.
@@ -186,23 +255,26 @@ public struct ProximityReaderTrustImportPreview: Sendable, Equatable {
     public let kind: ProximityReaderTrustImportKind
     /// File name or other holder-visible import source.
     public let sourceName: String
-    /// Validated Reader CA certificates awaiting confirmation.
+    /// Proposed Reader CA certificates awaiting independent fingerprint verification.
     public let readerAuthorities: [ProximityReaderTrustAnchorImportPreview]
-    /// Validated RICAL providers awaiting confirmation.
+    /// Proposed RICAL providers awaiting independent root and policy verification.
     public let ricalProviders: [ProximityRICALImportPreview]
     /// Display-safe description of the resulting policy effect.
     public let policyEffect: String
-    /// Complete settings snapshot to persist after holder confirmation.
+    /// After confirmation, atomically compare the current account and settings revision with the reviewed
+    /// base before persisting this proposal. Start a fresh review if either changed.
     public let resultingSettings: ProximityReaderTrustSettings
 }
 
-/// Shared canonical settings codec and strict Reader CA / RICAL importer.
+/// Settings codec and importer. Each operation requires WalletCore on iOS and throws
+/// ``ProximityReaderTrustSettingsCodecError/walletCoreUnavailable`` elsewhere.
 public enum ProximityReaderTrustSettingsCodec {
     /// Maximum number of bytes accepted from one imported file.
     public static let maximumImportBytes = 1_048_576
 
     /// Encodes settings using the shared versioned persistence schema.
-    /// - Parameter settings: Validated reader-trust settings to encode.
+    /// - Throws: A codec error when WalletCore is unavailable. Requires iOS.
+    /// - Parameter settings: Stored fields. Encoding performs no fresh trust checks or writes.
     public static func encode(_ settings: ProximityReaderTrustSettings) throws -> String {
         #if canImport(WalletCore) && os(iOS)
         WalletCoreRuntime.initializeIfNeeded()
@@ -214,7 +286,9 @@ public enum ProximityReaderTrustSettingsCodec {
         #endif
     }
 
-    /// Decodes and validates the shared versioned persistence schema.
+    /// Checks schema, version, required policy and parseability. Expired material can reopen.
+    /// Bound aggregate size in storage. Block sharing on failure until recovery or confirmed reset.
+    /// - Throws: An error for malformed or unsupported records, or when WalletCore is unavailable. Requires iOS.
     /// - Parameter encoded: Versioned reader-trust settings document.
     public static func decode(_ encoded: String) throws -> ProximityReaderTrustSettings {
         #if canImport(WalletCore) && os(iOS)
@@ -227,7 +301,11 @@ public enum ProximityReaderTrustSettingsCodec {
         #endif
     }
 
-    /// Validates imported bytes and returns a review without persisting any material.
+    /// Checks one file, including current CA validity and basic constraints. A new static list must
+    /// match its proposed roots, signer policy, signature, type and dates, including next update.
+    /// Verify proposed roots independently. Existing settings carry forward without revalidation.
+    /// No network, status check or write occurs.
+    /// - Throws: An error for invalid, duplicate or unsupported material, cancellation or unavailable WalletCore. Requires iOS.
     /// - Parameters:
     ///   - sourceName: File name or other holder-visible import source.
     ///   - data: Reader CA or trust-bundle bytes to validate.
@@ -241,13 +319,20 @@ public enum ProximityReaderTrustSettingsCodec {
     ) async throws -> ProximityReaderTrustImportPreview {
         #if canImport(WalletCore) && os(iOS)
         WalletCoreRuntime.initializeIfNeeded()
-        let preview = try await WalletCore.ProximityReaderTrustSettingsCodec.shared.prepareImport(
-            sourceName: sourceName,
-            bytes: data.toKotlinByteArray(),
-            existing: existing.toKMPSettings(),
-            clock: ReaderTrustImportClock(date: now)
-        )
-        return try preview.toSwiftPreview()
+        try Task.checkCancellation()
+        do {
+            let preview = try await WalletCore.ProximityReaderTrustSettingsCodec.shared.prepareImport(
+                sourceName: sourceName,
+                bytes: data.toKotlinByteArray(),
+                existing: existing.toKMPSettings(),
+                clock: ReaderTrustImportClock(date: now)
+            )
+            try Task.checkCancellation()
+            return try preview.toSwiftPreview()
+        } catch {
+            try Task.checkCancellation()
+            throw error
+        }
         #else
         throw ProximityReaderTrustSettingsCodecError.walletCoreUnavailable
         #endif
@@ -316,40 +401,6 @@ private func validatedBase64URL(_ encoded: String) throws -> Data {
         throw ProximityReaderTrustSettingsCodecError.invalidCoreData
     }
     return data
-}
-
-private func configuredReaderTrustEvaluator(
-    for settings: ProximityReaderTrustSettings
-) throws -> (any ProximityReaderTrustEvaluator)? {
-    guard !settings.trustAnchors.isEmpty || !settings.ricalProviders.isEmpty else { return nil }
-    #if canImport(WalletCore) && os(iOS)
-    return ProximityConfiguredReaderTrustEvaluator(
-        configuration: try ProximityReaderTrustConfiguration(
-            trustAnchors: settings.trustAnchors.map {
-                try ProximityReaderTrustAnchor(
-                    certificateDER: try validatedBase64URL($0.certificateDERBase64URL),
-                    displayName: $0.displayName
-                )
-            },
-            ricalProviders: settings.ricalProviders.map { provider in
-                try ProximityRICALConfiguration(
-                    providerID: provider.providerID,
-                    provider: StaticProximityRICALProvider(
-                        signedRICAL: try validatedBase64URL(provider.signedRICALBase64URL)
-                    ),
-                    acceptedTypes: provider.acceptedTypes,
-                    providerTrustAnchors: try provider.providerTrustAnchorsDERBase64URL.map {
-                        try ProximityRICALProviderTrustAnchor(certificateDER: try validatedBase64URL($0))
-                    },
-                    acceptedSignerCertificatePolicyOIDs: provider.acceptedSignerCertificatePolicyOIDs,
-                    establishReaderTrust: provider.establishesReaderTrust
-                )
-            }
-        )
-    )
-    #else
-    throw ProximityReaderTrustSettingsCodecError.walletCoreUnavailable
-    #endif
 }
 
 #if canImport(WalletCore) && os(iOS)
@@ -425,10 +476,10 @@ private extension WalletCore.ProximityReaderTrustSettings {
             ricalProviders: ricalProviders.map {
                 ProximityStoredRICALProvider(
                     providerID: $0.providerId,
-                    acceptedTypes: stringSet($0.acceptedTypes),
+                    acceptedTypes: $0.acceptedTypes,
                     providerTrustAnchorsDERBase64URL: $0.providerTrustAnchorsDerBase64Url,
                     acceptedSignerCertificatePolicyOIDs:
-                        stringSet($0.acceptedSignerCertificatePolicyOids),
+                        $0.acceptedSignerCertificatePolicyOids,
                     establishesReaderTrust: $0.establishReaderTrust,
                     signedRICALBase64URL: $0.signedRicalBase64Url
                 )
@@ -461,18 +512,15 @@ private extension WalletCore.ProximityReaderTrustImportPreview {
                     issuedAt: $0.issuedAt.toDate(),
                     nextUpdate: $0.nextUpdate?.toDate(),
                     validUntil: $0.validUntil?.toDate(),
-                    establishesReaderTrust: $0.establishesReaderTrust
+                    establishesReaderTrust: $0.establishesReaderTrust,
+                    providerRootFingerprints: $0.providerRootFingerprints,
+                    acceptedSignerCertificatePolicyOIDs: $0.acceptedSignerCertificatePolicyOids,
+                    acceptedTypes: $0.acceptedTypes
                 )
             },
             policyEffect: policyEffect,
             resultingSettings: try resultingSettings.toSwiftSettings()
         )
     }
-}
-
-private func stringSet(_ value: Any) -> Set<String> {
-    if let values = value as? Set<String> { return values }
-    if let values = value as? NSSet { return Set(values.compactMap { $0 as? String }) }
-    return []
 }
 #endif

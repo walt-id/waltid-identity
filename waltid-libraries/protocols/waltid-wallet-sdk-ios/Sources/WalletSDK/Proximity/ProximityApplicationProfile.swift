@@ -146,15 +146,17 @@ public enum ProximityApplicationProfileResult: Sendable, Equatable {
     case notRecognized
     /// The profile recognizes and authorizes the request facts.
     case recognized(ProximityApplicationAuthorization)
-    /// The profile recognizes but rejects the request with a display-safe reason.
+    /// Rejects this request before approval. Supply a nonblank reason safe to show the holder.
+    /// The wallet substitutes a generic rejection if the reason is blank.
     case rejected(reason: String)
 }
 
 /// Versioned Swift-owned interpreter for application-specific request semantics.
 public protocol ProximityApplicationProfile: Sendable {
-    /// Stable versioned profile identifier.
+    /// Stable versioned identifier captured when configuration is created. Return this ID in each authorization.
     var id: String { get }
-    /// Interprets request facts without an implicit SDK lookup.
+    /// Interprets the request before review, before key use and again before release. Return the same
+    /// authorization while the facts hold. Rejection, changed authorization or competing matches stop sharing.
     /// - Parameter input: Exact request, credential, and reader-authentication facts.
     /// - Returns: Recognition and authorization result.
     func evaluate(_ input: ProximityApplicationProfileInput) async throws -> ProximityApplicationProfileResult

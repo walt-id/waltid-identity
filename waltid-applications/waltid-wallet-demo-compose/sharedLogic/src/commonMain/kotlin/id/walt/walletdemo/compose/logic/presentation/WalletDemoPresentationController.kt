@@ -68,18 +68,16 @@ internal class WalletDemoPresentationController(
                 preview = resolvedPreview
                 installCredentialStatuses(wallet.credentialStatusSnapshot())
                 currentCoroutineContext().ensureActive()
+                val ready = (resolvedPreview as? WalletDemoPresentationPreviewResult.Ready)?.preview
+                val credentials = ready?.defaultCredentialSelection().orEmpty()
                 val installed = updatePresentationIfCurrent(request, WalletOperationState.ResolvingPresentation) {
                     it.copy(
                         operation = WalletOperationState.Idle,
                         presentationReview = resolvedPreview,
                         claimReview = if (wallet.supportsClaimReview && resolvedPreview is WalletDemoPresentationPreviewResult.Ready) WalletDemoClaimReview.Loading() else WalletDemoClaimReview.Legacy,
                         paymentReview = if (resolvedPreview is WalletDemoPresentationPreviewResult.Ready && resolvedPreview.preview.requiresPaymentConsent) WalletDemoPaymentReview.Loading else WalletDemoPaymentReview.NotRequired,
-                        selectedPresentationCredentialOptions = when (resolvedPreview) {
-                            is WalletDemoPresentationPreviewResult.Ready ->
-                                resolvedPreview.preview.defaultCredentialSelection()
-                            is WalletDemoPresentationPreviewResult.Invalid -> emptySet()
-                        },
-                        selectedPresentationDisclosureOptions = emptySet(),
+                        selectedPresentationCredentialOptions = credentials,
+                        selectedPresentationDisclosureOptions = ready?.credentialOptions?.initialDisclosures(credentials).orEmpty(),
                     )
                 }
                 if (!installed) {
@@ -142,14 +140,8 @@ internal class WalletDemoPresentationController(
         }
     }
 
-    fun togglePresentationDisclosure(selection: WalletDemoPresentationDisclosureSelection) {
-        updatePresentationSelection { review, current ->
-            val option = review.credentialOptions.firstOrNull {
-                it.queryId == selection.queryId && it.credentialId == selection.credentialId
-            } ?: return@updatePresentationSelection current
-            if (option.selection !in current.credentials || option.disclosures.none { it.path == selection.path && it.selectable }) current
-            else current.toggleDisclosure(selection)
-        }
+    fun togglePresentationDisclosures(changes: Set<WalletDemoPresentationDisclosureSelection>) {
+        updatePresentationSelection { review, current -> current.toggleDisclosures(changes, review.credentialOptions) }
     }
 
     private fun updatePresentationSelection(
@@ -204,8 +196,8 @@ internal class WalletDemoPresentationController(
             } catch (cause: CancellationException) { throw cause
             } catch (cause: Exception) { WalletDemoClaimReview.Failed(cause.message ?: "Couldn't update the information to share.") }
             val review = try {
-                val retained = (information as? WalletDemoClaimReview.Ready)?.review?.retained
-                if (retained != null) retained.payment?.let { WalletDemoPaymentReview.Ready(it) } ?: WalletDemoPaymentReview.NotRequired
+                val prepared = (information as? WalletDemoClaimReview.Ready)?.review
+                if (prepared?.retained != null) prepared.payment
                 else if (preview.requiresPaymentConsent && !information.canConfirm)
                     WalletDemoPaymentReview.Blocked("Payment details are unavailable.")
                 else if (preview.requiresPaymentConsent)

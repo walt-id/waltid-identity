@@ -197,6 +197,7 @@ struct WalletVisualFixtures {
         let value = try object(root, key)
         let origin = try text(value, "origin")
         let all = try array(value, "credentials")
+        let annexC = key == "sharing" && !payment
         let candidates = includeAlternatives ? (multiple ? all : Array(all.prefix(2))) : (payment ? all : Array(all.prefix(1)))
         let options: [PresentationCredentialOption] = try candidates.map { item in
             try PresentationCredentialOption(
@@ -221,15 +222,16 @@ struct WalletVisualFixtures {
                         valueJSON: try XCTUnwrap(String(data: encoded, encoding: .utf8)),
                         disposition: disposition,
                         name: try text(claim, "label"),
-                        displayValue: (value as? String) ?? String(data: encoded, encoding: .utf8)
+                        displayValue: (value as? String) ?? String(data: encoded, encoding: .utf8),
+                        intentToRetain: annexC ? true : nil
                     )
                 }
             )
         }
         return SharingReviewModel(request: SharingRequest(
             requester: SharingRequester(fallbackName: origin, verifiedOrigin: origin),
-            readerTrust: payment ? nil : .pendingVerification,
-            responseProtection: .encrypted(mechanism: payment ? .dcAPIJWT : .annexCHPKE),
+            readerTrust: annexC ? .pendingVerification : nil,
+            responseProtection: .encrypted(mechanism: annexC ? .annexCHPKE : .dcAPIJWT),
             transactionData: payment ? [ClaimGroup(id: "transaction:0", title: "Payment", items: [], transactionType: "urn:eudi:sca:payment:1")] : []),
             credentialOptions: options,
             credentialRequirements: try Set(options.map(\.queryID)).sorted().map { try .init(options: [[$0]]) })

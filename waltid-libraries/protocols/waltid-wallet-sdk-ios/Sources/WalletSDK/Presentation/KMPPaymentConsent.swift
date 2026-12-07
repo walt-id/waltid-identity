@@ -3,11 +3,11 @@ import Foundation
 @preconcurrency import WalletCore
 
 extension Waltid_openid4vc_walletPreparedPaymentConsent {
-    func toSwiftPaymentConsent() -> PaymentConsent {
+    func toSwiftPaymentConsent() throws -> PaymentConsent {
         PaymentConsent(revision: revision, locale: payment.locale, title: payment.title, securityHint: payment.securityHint,
             affirmativeAction: payment.affirmativeAction, denialAction: payment.denialAction,
             requiresUnsignedRequestWarning: requiresUnsignedRequestWarning,
-            fields: swiftArray(payment.fields, of: Waltid_openid4vc_walletPaymentConsentField.self).map { field in
+            fields: try requiredBridgeArray(payment.fields, of: Waltid_openid4vc_walletPaymentConsentField.self).map { field in
                 let placement: PaymentConsentFieldPlacement
                 switch field.placement {
                 case .prominent: placement = .prominent
@@ -16,7 +16,7 @@ extension Waltid_openid4vc_walletPreparedPaymentConsent {
                 case .omitted: placement = .omitted
                 }
                 return PaymentConsentField(label: field.label, description: field.descriptionText, value: field.value,
-                    placement: placement, path: swiftArray(field.path, of: String.self))
+                    placement: placement, path: try requiredBridgeArray(field.path, of: String.self))
             })
     }
 }

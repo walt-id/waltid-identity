@@ -5,6 +5,9 @@ import androidx.fragment.app.FragmentActivity
 import id.walt.wallet2.mobile.AndroidWalletNfcConfiguration
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.WalletConfiguration
+import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialRegistry
+import id.walt.wallet2.mobile.digitalcredentials.AnnexCReaderPolicy
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialsConfiguration
 import id.walt.wallet2.mobile.open
 import id.walt.wallet2.mobile.identity.WalletKeyAuthorization
 import id.walt.wallet2.mobile.issuance.IssuanceConfiguration
@@ -59,6 +62,11 @@ suspend fun openAndroidDemoWallet(
             nfcConfiguration = AndroidWalletNfcConfiguration(DemoMdocHostApduService::class.java),
             config = WalletConfiguration(
                 walletId = config.walletId,
+                // The demo lets the system picker display matching scalar values for simple mdoc requests.
+                digitalCredentials = DigitalCredentialsConfiguration(
+                    annexCReaderPolicy = AnnexCReaderPolicy.AllowUntrusted(),
+                    registry = AndroidDigitalCredentialRegistry(context, includeClaimValues = true),
+                ),
                 keyAuthorization = WalletKeyAuthorization(
                     policy = config.signingProtectionMode.defaultSelection.toKeyUseAuthorizationPolicy(),
                     prompt = KeyUseAuthorizationPrompt(
@@ -75,6 +83,7 @@ suspend fun openAndroidDemoWallet(
                     alternativeAuthorizations = config.signingProtectionMode.alternativeAuthorizations(),
                 ),
                 issuance = IssuanceConfiguration(
+                    developmentHttpOrigins = config.developmentHttpOrigins,
                     attestation = config.toWalletAttestationConfig(),
                     walletProvider = config.toWalletProviderConfig(),
                     keyAttestationProviderResolver = DemoKeyAttestationProviders(),

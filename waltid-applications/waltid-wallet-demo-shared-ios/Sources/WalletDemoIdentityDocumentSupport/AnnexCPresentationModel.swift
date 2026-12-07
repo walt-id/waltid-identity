@@ -49,7 +49,7 @@ public final class AnnexCPresentationModel: ObservableObject {
     /// A failed direct response keeps this request in explicit wallet review.
     @Published public private(set) var directSubmissionFailure: String?
     /// Locks interaction once a response is being sealed or the platform request has ended.
-    public var isSubmitting: Bool { phase == .submitting || phase == .finished }
+    public var isSubmitting: Bool { phase == .submitting || phase == .signing || phase == .sealed || phase == .returning }
     /// What the user is being asked to share, in the wallet's shared review vocabulary.
     ///
     /// Derived from ``preview`` so the review UI never sees the Annex C preview handle, the retained
@@ -72,27 +72,28 @@ public final class AnnexCPresentationModel: ObservableObject {
     @Published public private(set) var selection = SharingSelection()
 
     private let context: any AnnexCRequestContext
-    private let makeWallet: @Sendable () async throws -> any AnnexCPresentationWallet
+    private let readScope: @Sendable () throws -> ProviderDocuments
+    private var reviewedScope: ProviderDocuments?
+    private let makeWallet: @Sendable (String) async throws -> any AnnexCPresentationWallet
     private let log = Logger(subsystem: "id.walt.wallet.identity-document", category: "presentation")
     private var wallet: (any AnnexCPresentationWallet)?
-    private enum Phase { case idle, preparing, reviewing, submitting, finished }
+    private enum Phase { case idle, preparing, reviewing, submitting, signing, sealed, returning, failed, finished }
     @Published private var phase: Phase = .idle
 
-    /// Creates a presentation model.
-    ///
-    /// - Parameters:
-    ///   - context: Apple's request context, or a stand-in in tests.
-    ///   - makeWallet: Opens the shared wallet. Deferred rather than injected as a value because the
-    ///     extension must not touch the encrypted database until it has a request to serve.
+    /// Opens only the wallet named by the current projection. Read it again when Apple releases
+    /// the raw request and before returning bytes, since the host can switch wallets during review.
     public nonisolated init(
         context: any AnnexCRequestContext,
-        makeWallet: @escaping @Sendable () async throws -> any AnnexCPresentationWallet
+        supportedDocumentTypes: Set<String>,
+        projection: @escaping @Sendable () -> DesiredRegistrationProjection,
+        makeWallet: @escaping @Sendable (String) async throws -> any AnnexCPresentationWallet
     ) {
         self.context = context
+        self.readScope = { try ProviderDocuments(projection(), supportedDocumentTypes: supportedDocumentTypes) }
         self.makeWallet = makeWallet
     }
 
-    /// Whether every requested document has a credential chosen for it.
+    /// Whether the selection covers all mandatory documents and contains at least one credential.
     public var hasCompleteSelection: Bool {
         review?.hasCompleteCredentialSelection(selection.credentials) == true
     }
@@ -104,9 +105,9 @@ public final class AnnexCPresentationModel: ObservableObject {
     }
 
     /// Applies a disclosure toggle using the wallet's shared selection rules.
-    public func toggleDisclosure(_ disclosure: PresentationDisclosureSelection) {
+    public func toggleDisclosure(_ disclosure: Set<PresentationDisclosureSelection>) {
         guard phase == .reviewing, let review else { return }
-        selection = review.toggling(disclosure: disclosure, in: selection)
+        selection = review.toggling(disclosures: disclosure, in: selection)
     }
 
     /// Runs stage 1: parses the request, opens the shared wallet, and builds the consent preview.
@@ -117,8 +118,9 @@ public final class AnnexCPresentationModel: ObservableObject {
             guard let origin = context.verifiedOrigin else {
                 throw IdentityDocumentSupportFailure.missingVerifiedOrigin
             }
-            let parsed = try parsedRequest(from: context.requestSnapshot)
-            let wallet = try await makeWallet()
+            let parsed = try context.parsedRequest()
+            let scope = try readScope()
+            let wallet = try await makeWallet(scope.walletID)
             guard phase == .preparing, !Task.isCancelled else {
                 // Opening may finish after the request or preparation task ended. A fresh,
                 // awaited cleanup task can close the wallet even when this task is cancelled.
@@ -128,18 +130,21 @@ public final class AnnexCPresentationModel: ObservableObject {
             }
             self.wallet = wallet
             if reviewStatus { try await startStatusReview(wallet) }
+            guard phase == .preparing else { await close(wallet); return }
             let prepared = try await wallet.previewAnnexCPresentation(
                 parsedRequest: parsed,
                 // The platform-asserted origin is passed through verbatim: it is what the wallet must
                 // bind the response to, and any normalization here could only make it disagree with
                 // what the verifier sees.
                 verifiedOrigin: origin.absoluteString,
-                selectedRegistryEntryIDs: []
+                selectedRegistryEntryIDs: scope.entries.keys.sorted()
             )
             try Task.checkCancellation()
-            guard phase == .preparing else { return }
+            guard phase == .preparing else { await close(wallet); return }
+            guard try readScope() == scope else { throw IdentityDocumentSupportFailure.documentsChanged }
+            reviewedScope = scope
             preview = prepared
-            let review = try prepared.sharingReview()
+            let review = prepared.sharingReview()
             self.review = review
             // The same opening selection every other transport gets, rather than a provider-specific
             // rule: the choice is visible and changeable in the review, and a wallet that pre-selected
@@ -148,9 +153,11 @@ public final class AnnexCPresentationModel: ObservableObject {
             phase = .reviewing
         } catch is CancellationError {
             cancel()
+            if let wallet { await close(wallet) }
         } catch {
+            if let wallet { await close(wallet) }
             guard phase != .finished else { return }
-            log.error("Annex C preview failed: \(error.localizedDescription, privacy: .public)")
+            log.error("Annex C preview failed")
             failure = error.localizedDescription
             phase = .reviewing
         }
@@ -186,7 +193,7 @@ public final class AnnexCPresentationModel: ObservableObject {
 
     /// Runs stage 2: requests the raw request and returns the sealed response to the platform.
     public func submit(reviewedStatus: [String: String]? = nil) async {
-        guard phase == .reviewing, let wallet, let preview else { return }
+        guard phase == .reviewing, let wallet, let preview, let reviewedScope else { return }
         guard reviewedStatus != nil || directSubmissionFailure == nil else { return }
         guard hasCompleteSelection else {
             failure = IdentityDocumentSupportFailure.missingCredentialSelection.localizedDescription
@@ -199,40 +206,47 @@ public final class AnnexCPresentationModel: ObservableObject {
             .filter(selection.credentials.contains)
         phase = .submitting
         do {
-            try await context.sendResponse { rawRequest in
-                let submission = AnnexCSubmission(
-                    preview: preview,
-                    deviceRequestBase64URL: rawRequest.deviceRequest,
-                    encryptionInfoBase64URL: rawRequest.encryptionInfo,
-                    selectedCredentialOptions: selections
+            try await context.sendResponse { [self] rawRequest in
+                try await buildResponse(
+                    wallet: wallet, scope: reviewedScope, submission: AnnexCSubmission(
+                        preview: preview,
+                        deviceRequestBase64URL: rawRequest.deviceRequest,
+                        encryptionInfoBase64URL: rawRequest.encryptionInfo,
+                        selectedCredentialOptions: selections
+                    ), reviewedStatus: reviewedStatus
                 )
-                let response: DigitalCredentialResponse
-                if let reviewedStatus {
-                    response = try await wallet.submitStatusReviewedAnnexCPresentation(submission, reviewedStatus: reviewedStatus)
-                } else {
-                    response = try await wallet.submitAnnexCPresentation(submission)
-                }
-                return try encryptedResponseData(fromResponseJSON: response.dataJSON)
             }
             phase = .finished
-            statusObservation?.cancel()
-            try? await wallet.closeStatusWallet()
+            await close(wallet)
+        } catch where phase == .sealed || phase == .returning {
+            // sendResponse can throw (including cancellation) after accepting the bytes.
+            // The SDK consumed the preview as soon as it produced the response.
+            failure = phase == .returning
+                ? String(localized: "Delivery is uncertain. Check with the requester before starting another request.")
+                : String(localized: "The prepared response could not be returned. Start a new request.")
+            phase = .failed
+            await close(wallet)
+        } catch IdentityDocumentSupportFailure.documentsChanged {
+            phase = .failed
+            failure = IdentityDocumentSupportFailure.documentsChanged.localizedDescription
+            await close(wallet)
         } catch WalletError.credentialStatusReviewChanged {
-            guard !Task.isCancelled else { return }
+            phase = .reviewing
+            guard !Task.isCancelled else { cancel(); return }
             do {
                 let snapshot = try await wallet.cachedCredentialStatuses()
                 try Task.checkCancellation()
                 if let snapshot { installStatuses(snapshot) } else { credentialStatusReadState = .unavailable }
-            } catch is CancellationError { return }
+            } catch is CancellationError { cancel(); return }
             catch { credentialStatusReadState = .unavailable }
+            guard phase == .reviewing else { return }
             statusReviewNotice = credentialStatusAvailable ? WalletError.credentialStatusReviewChanged.localizedDescription
                 : String(localized: "Status changed, but its latest details are unavailable. Try again.")
-            phase = .reviewing
         } catch is CancellationError {
             phase = .reviewing
             cancel()
         } catch {
-            log.error("Annex C response failed: \(error.localizedDescription, privacy: .public)")
+            log.error("Annex C response failed")
             phase = .reviewing
             if reviewedStatus == nil {
                 directSubmissionFailure = error.localizedDescription
@@ -247,6 +261,30 @@ public final class AnnexCPresentationModel: ObservableObject {
         }
     }
 
+    private func buildResponse(
+        wallet: any AnnexCPresentationWallet,
+        scope: ProviderDocuments,
+        submission: AnnexCSubmission,
+        reviewedStatus: [String: String]?
+    ) async throws -> Data {
+        guard phase == .submitting, (try? readScope()) == scope else {
+            throw IdentityDocumentSupportFailure.documentsChanged
+        }
+        phase = .signing
+        let response: DigitalCredentialResponse
+        if let reviewedStatus {
+            response = try await wallet.submitStatusReviewedAnnexCPresentation(submission, reviewedStatus: reviewedStatus)
+        } else {
+            response = try await wallet.submitAnnexCPresentation(submission)
+        }
+        phase = .sealed
+        let bytes = try encryptedResponseData(fromResponseJSON: response.dataJSON)
+        try Task.checkCancellation()
+        guard (try? readScope()) == scope else { throw IdentityDocumentSupportFailure.documentsChanged }
+        phase = .returning
+        return bytes
+    }
+
     private func installStatuses(_ snapshot: CredentialStatusSnapshot) {
         let context = CredentialStatusUIContext(snapshot: snapshot)
         credentialStatuses = context.values
@@ -254,12 +292,25 @@ public final class AnnexCPresentationModel: ObservableObject {
         credentialStatusReadState = .available
     }
 
-    /// Dismisses the request without releasing anything.
+    private func close(_ wallet: any AnnexCPresentationWallet) async {
+        let observation = statusObservation
+        observation?.cancel()
+        self.wallet = nil
+        // Await cleanup even when Apple's task has been cancelled.
+        await Task {
+            await observation?.value
+            try? await wallet.closeStatusWallet()
+        }.value
+    }
+
+    /// Ends the platform request. Closing this dedicated wallet also discards the preview.
     public func cancel() {
-        guard phase != .submitting, phase != .finished else { return }
+        guard !isSubmitting, phase != .finished else { return }
+        let preparing = phase == .preparing
         phase = .finished
         statusObservation?.cancel()
-        if let wallet { Task { try? await wallet.closeStatusWallet() } }
+        // During preparation the wallet can still be opening or reading. Let prepare drain first.
+        if !preparing, let wallet { Task { await close(wallet) } }
         context.cancelRequest()
     }
 }

@@ -38,7 +38,12 @@ import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.cbor.CborElement
 
-/** Explicit application-provisioned Reader CA certificate and optional display label. */
+/**
+ * Explicit application-provisioned Reader CA certificate and optional display label.
+ *
+ * @constructor Supply an X.509 Reader CA certificate as unpadded Base64URL DER. A custom display name must be
+ * nonblank.
+ */
 public data class ProximityReaderTrustAnchor(
     /** DER certificate encoded as unpadded Base64URL. */
     public val certificateDerBase64Url: String,
@@ -55,10 +60,14 @@ public data class ProximityReaderTrustAnchor(
 
 /** Result returned by an application-owned certificate-revocation source. */
 public sealed interface ProximityCertificateRevocationResult {
-    /** The configured source established that the certificate is not revoked. */
+    /** Current evidence cleared every certificate in the configured scope. */
     public data object Good : ProximityCertificateRevocationResult
 
-    /** The configured source established that the certificate is revoked. */
+    /**
+     * The configured source established that the certificate is revoked.
+     *
+     * @constructor Report established revocation. If supplied, the explanation must be nonblank.
+     */
     public data class Revoked(
         /** Optional display-safe reason supplied by the configured revocation source. */
         public val reason: String? = null,
@@ -68,7 +77,11 @@ public sealed interface ProximityCertificateRevocationResult {
         }
     }
 
-    /** The configured source could not establish current revocation status. */
+    /**
+     * The configured source could not establish current revocation status.
+     *
+     * @constructor Supply a nonblank explanation when available evidence cannot settle revocation.
+     */
     public data class Indeterminate(
         /** Display-safe reason why current revocation status could not be established. */
         public val reason: String,
@@ -81,7 +94,11 @@ public sealed interface ProximityCertificateRevocationResult {
 
 /** Explicit application boundary for OCSP, CRL, or another reader-certificate status source. */
 public fun interface ProximityReaderRevocationEvaluator {
-    /** Evaluates the exact verified reader evidence without an implicit SDK network request. */
+    /**
+     * Checks status for the supplied reader chain after a direct or list match. Calls can repeat before
+     * consent and delivery. Bound any I/O, return an indeterminate result on uncertainty and propagate
+     * cancellation. Only the built-in CRL evaluator installed directly receives the validated path.
+     */
     public suspend fun evaluate(
         evidence: ProximityReaderEvidence,
     ): ProximityCertificateRevocationResult
@@ -92,14 +109,23 @@ public sealed interface ProximityReaderRevocationPolicy {
     /** Do not perform revocation lookup; the resulting trust fact remains `NotChecked`. */
     public data object NotChecked : ProximityReaderRevocationPolicy
 
-    /** Require the supplied source to return a conclusive result before the reader can be trusted. */
+    /**
+     * Require the supplied source to return a conclusive result before the reader can be trusted.
+     *
+     * @constructor Supply the application evaluator to consult for reader certificate revocation.
+     */
     public data class Check(
         /** Application-owned reader-certificate revocation source. */
         public val evaluator: ProximityReaderRevocationEvaluator,
     ) : ProximityReaderRevocationPolicy
 }
 
-/** Exact RICAL signer evidence passed to an application-owned revocation source. */
+/**
+ * Exact RICAL signer evidence passed to an application-owned revocation source.
+ *
+ * @constructor Identify the provider with a nonblank ID and supply a nonempty encoded signer chain for
+ * revocation checking.
+ */
 public data class ProximityRicalSignerEvidence(
     /** Stable application-configured identifier for the RICAL provider. */
     public val providerId: String,
@@ -115,7 +141,10 @@ public data class ProximityRicalSignerEvidence(
 
 /** Explicit application boundary for RICAL-signer OCSP, CRL, or another status source. */
 public fun interface ProximityRicalSignerRevocationEvaluator {
-    /** Evaluates the verified signer chain for the selected RICAL provider. */
+    /**
+     * Checks the ordered, signature-verified list signer chain. Only a good result allows this list.
+     * Failure disqualifies the list without marking the reader revoked. Calls may repeat. Propagate cancellation.
+     */
     public suspend fun evaluate(
         evidence: ProximityRicalSignerEvidence,
     ): ProximityCertificateRevocationResult
@@ -126,14 +155,24 @@ public sealed interface ProximityRicalSignerRevocationPolicy {
     /** Do not perform a signer-revocation lookup. */
     public data object NotChecked : ProximityRicalSignerRevocationPolicy
 
-    /** Require the supplied source to establish that the RICAL signer is not revoked. */
+    /**
+     * Require the supplied source to establish that the RICAL signer is not revoked.
+     *
+     * @constructor Supply the evaluator for the list signer's certificate. Reader certificate checks use their
+     * own policy.
+     */
     public data class Check(
         /** Application-owned RICAL-signer revocation source. */
         public val evaluator: ProximityRicalSignerRevocationEvaluator,
     ) : ProximityRicalSignerRevocationPolicy
 }
 
-/** Explicit application-provisioned root for one RICAL provider. */
+/**
+ * Explicit application-provisioned root for one RICAL provider.
+ *
+ * @constructor Supply an X.509 root for the list signer as unpadded Base64URL DER. Reader authorities are
+ * evaluated separately.
+ */
 public data class ProximityRicalProviderTrustAnchor(
     /** DER certificate encoded as unpadded Base64URL. */
     public val certificateDerBase64Url: String,
@@ -147,7 +186,12 @@ public data class ProximityRicalProviderTrustAnchor(
 
 /** Exact active RICAL supplied by an application-owned provider boundary. */
 public sealed interface ProximityRicalProviderResult {
-    /** Untagged COSE_Sign1 bytes encoded as unpadded Base64URL. */
+    /**
+     * Untagged COSE_Sign1 bytes encoded as unpadded Base64URL.
+     *
+     * @constructor Return the current signed list in unpadded Base64URL form for validation against provider
+     * policy.
+     */
     public data class Available(
         /** Untagged COSE_Sign1 bytes encoded as unpadded Base64URL. */
         public val signedRicalBase64Url: String,
@@ -157,7 +201,11 @@ public sealed interface ProximityRicalProviderResult {
         }
     }
 
-    /** No active list is available. */
+    /**
+     * No active list is available.
+     *
+     * @constructor Supply a nonblank explanation when the provider cannot return its current signed list.
+     */
     public data class Unavailable(
         /** Display-safe reason why the provider has no active list. */
         public val reason: String,
@@ -167,7 +215,12 @@ public sealed interface ProximityRicalProviderResult {
         }
     }
 
-    /** The application detected conflicting active list state. */
+    /**
+     * The application detected conflicting active list state.
+     *
+     * @constructor Explain the conflicting list state with a nonblank reason so the caller can resolve it before
+     * relying on the provider.
+     */
     public data class Conflict(
         /** Display-safe description of the conflicting provider state. */
         public val reason: String,
@@ -180,11 +233,18 @@ public sealed interface ProximityRicalProviderResult {
 
 /** Supplies the latest application-selected RICAL without an implicit SDK network request. */
 public fun interface ProximityRicalProvider {
-    /** Returns the application's current provider result for this evaluation. */
+    /**
+     * Return the active signed list, absence or conflict. Own refresh deadlines, rollback protection
+     * and bounded I/O. Calls may repeat before consent. Propagate cancellation.
+     */
     public suspend fun current(): ProximityRicalProviderResult
 }
 
-/** One RICAL trust constraint, with each value CBOR-encoded as unpadded Base64URL. */
+/**
+ * One RICAL trust constraint, with each value CBOR-encoded as unpadded Base64URL.
+ *
+ * @constructor Supply one or more nonblank constraint names paired with their Base64URL-encoded CBOR values.
+ */
 public data class ProximityRicalTrustConstraint(
     /** Constraint name to its CBOR-encoded value, using unpadded Base64URL. */
     public val valuesCborBase64Url: Map<String, String>,
@@ -205,7 +265,12 @@ public fun interface ProximityRicalConstraintEvaluator {
     ): Boolean
 }
 
-/** Immutable policy for one explicitly configured RICAL provider. */
+/**
+ * Policy for one explicitly configured RICAL provider. The configured evaluator snapshots collections.
+ *
+ * @constructor Supply accepted types, distinct signer roots and allowed certificate-policy OIDs. By default
+ * signer revocation is unchecked and a matching list alone grants no reader trust.
+ */
 public data class ProximityRicalConfiguration(
     /** Stable application-configured provider identifier. */
     public val providerId: String,
@@ -240,18 +305,26 @@ public data class ProximityRicalConfiguration(
 }
 
 /**
- * Immutable shared reader-trust policy.
+ * Shared reader policy. See [the restricted deployment guide](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#require-a-trusted-reader-and-current-status).
  *
  * Direct Reader CA anchors and RICAL provider roots are always application-provisioned. Certificates
  * carried by a reader or a RICAL are path inputs only and never become implicit SDK trust anchors.
- * RICAL providers are evaluated in configured order; the first matching authority owns the result.
+ * Direct anchors take precedence over ordered lists. The first matching path controls the result,
+ * even for an evidence-only list or a subsequent failed reader status check.
+ *
+ * @constructor Supply at least one explicit Reader CA or RICAL provider. Anchor certificates and provider IDs
+ * must be unique. Revocation checking defaults to off.
  */
 public data class ProximityReaderTrustConfiguration(
     /** Explicit application-provisioned Reader CA trust anchors. */
     public val trustAnchors: List<ProximityReaderTrustAnchor> = emptyList(),
     /** Ordered application-configured RICAL provider policies. */
     public val ricalProviders: List<ProximityRicalConfiguration> = emptyList(),
-    /** Revocation behavior for a reader chain trusted by a direct Reader CA anchor. */
+    /**
+     * Reader status for the selected direct or list-derived path. The default permits trust without
+     * checking status. Required indeterminate status withholds trust. Verified revocation blocks either
+     * disclosure policy. List signer status is independent.
+     */
     public val revocationPolicy: ProximityReaderRevocationPolicy =
         ProximityReaderRevocationPolicy.NotChecked,
     /**
@@ -276,15 +349,29 @@ public data class ProximityReaderTrustConfiguration(
     }
 }
 
-/** Shared standards-profile, path, revocation, RICAL, and product-trust evaluator. */
+/**
+ * Checks reader certificate evidence after request verification. See the
+ * [restricted deployment guide](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#require-a-trusted-reader-and-current-status) and
+ * [shared Kotlin reader contracts](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#shared-kotlin-reader-integrations).
+ */
 public class ProximityConfiguredReaderTrustEvaluator internal constructor(
     configuration: ProximityReaderTrustConfiguration,
     private val clock: Clock,
 ) : ProximityReaderTrustEvaluator {
+    /**
+     * Captures the supplied policy and uses the system clock. The application owns any configured providers and
+     * revocation checks.
+     */
     public constructor(
         configuration: ProximityReaderTrustConfiguration,
     ) : this(configuration, Clock.System)
 
+    /**
+     * Checks direct anchors first, then ordered lists until a path matches. Applies any issuer pin and
+     * required reader status to that path. A separate failed signer check disqualifies only its list.
+     * This call does not verify a request signature or grant consent. Providers may run on each call.
+     * Ordinary reader status errors become indeterminate. Cancellation propagates.
+     */
     override suspend fun evaluate(
         evidence: ProximityReaderEvidence,
     ): ProximityReaderTrustDecision {
@@ -313,7 +400,8 @@ public class ProximityConfiguredReaderTrustEvaluator internal constructor(
             return decisionForValidatedPath(
                 evidence = ownedEvidence,
                 path = path,
-                displayName = anchor.displayName ?: readerName,
+                readerName = readerName,
+                authorityName = anchor.displayName ?: anchorCert.data.subjectDn.takeIf(String::isNotBlank),
                 rical = ProximityRicalState.NotEvaluated,
                 establishesTrust = true,
             )
@@ -329,14 +417,15 @@ public class ProximityConfiguredReaderTrustEvaluator internal constructor(
                         certificatePath = ProximityReaderCertificatePathState.Valid,
                         revocation = ProximityReaderRevocationState.Revoked,
                         rical = ProximityRicalState.Matched,
-                        displayName = matched.displayName ?: readerName,
+                        authorityName = matched.authorityName,
                         reason = matched.reason ?: "Reader authentication certificate is revoked",
                     )
 
                     is RicalMatch.Valid -> decisionForValidatedPath(
                         evidence = ownedEvidence,
                         path = matched.path,
-                        displayName = matched.displayName ?: readerName,
+                        readerName = readerName,
+                        authorityName = matched.authorityName,
                         rical = ProximityRicalState.Matched,
                         establishesTrust = matched.establishesTrust,
                     )
@@ -365,7 +454,7 @@ public class ProximityConfiguredReaderTrustEvaluator internal constructor(
         configuration: ProximityRicalConfiguration,
         evidence: ProximityReaderEvidence,
     ): RicalAttempt {
-        var validatedPath: List<X509Certificate>? = null
+        var validated: RicalReaderPathResult.Valid? = null
         val evaluator = RicalReaderTrustEvaluator(
             provider = {
                 when (val result = configuration.provider.current()) {
@@ -402,7 +491,7 @@ public class ProximityConfiguredReaderTrustEvaluator internal constructor(
                     .validate(reader, rical)
                     .also { result ->
                         if (result is RicalReaderPathResult.Valid) {
-                            validatedPath = result.validatedPath
+                            validated = result
                         }
                     }
             },
@@ -422,13 +511,13 @@ public class ProximityConfiguredReaderTrustEvaluator internal constructor(
         return when (result.state) {
             RicalEvaluationState.MATCHED -> RicalAttempt(
                 matched = if (result.decision.state == ReaderTrustState.REVOKED) {
-                    RicalMatch.Revoked(result.decision.displayName, result.decision.reason)
+                    RicalMatch.Revoked(null, result.decision.reason)
                 } else {
-                    checkNotNull(validatedPath) { "No validated certificate path" }
+                    val match = checkNotNull(validated) { "No validated certificate path" }
                     RicalMatch.Valid(
-                        result.decision.displayName,
+                        match.authority.name?.takeIf(String::isNotBlank),
                         result.decision.state == ReaderTrustState.TRUSTED,
-                        validatedPath,
+                        match.validatedPath,
                     )
                 }
             )
@@ -486,7 +575,8 @@ public class ProximityConfiguredReaderTrustEvaluator internal constructor(
     private suspend fun decisionForValidatedPath(
         evidence: ProximityReaderEvidence,
         path: List<X509Certificate>,
-        displayName: String,
+        readerName: String,
+        authorityName: String?,
         rical: ProximityRicalState,
         establishesTrust: Boolean,
     ): ProximityReaderTrustDecision {
@@ -511,7 +601,8 @@ public class ProximityConfiguredReaderTrustEvaluator internal constructor(
                 certificatePath = ProximityReaderCertificatePathState.Valid,
                 revocation = revocation.state,
                 rical = rical,
-                displayName = displayName,
+                authorityName = authorityName,
+                displayName = readerName.takeIf { establishesTrust },
                 reason = if (establishesTrust) null
                 else "RICAL evidence is valid but the active policy does not establish reader trust",
             )
@@ -521,7 +612,7 @@ public class ProximityConfiguredReaderTrustEvaluator internal constructor(
                 certificatePath = ProximityReaderCertificatePathState.Valid,
                 revocation = ProximityReaderRevocationState.Revoked,
                 rical = rical,
-                displayName = displayName,
+                authorityName = authorityName,
                 reason = revocation.reason ?: "Reader authentication certificate is revoked",
             )
 
@@ -530,7 +621,7 @@ public class ProximityConfiguredReaderTrustEvaluator internal constructor(
                 certificatePath = ProximityReaderCertificatePathState.Valid,
                 revocation = ProximityReaderRevocationState.Indeterminate,
                 rical = rical,
-                displayName = displayName,
+                authorityName = authorityName,
                 reason = revocation.reason,
             )
         }
@@ -572,16 +663,16 @@ public class ProximityConfiguredReaderTrustEvaluator internal constructor(
     }
 
     private sealed interface RicalMatch {
-        val displayName: String?
+        val authorityName: String?
 
         data class Valid(
-            override val displayName: String?,
+            override val authorityName: String?,
             val establishesTrust: Boolean,
             val path: List<X509Certificate>,
         ) : RicalMatch
 
         data class Revoked(
-            override val displayName: String?,
+            override val authorityName: String?,
             val reason: String?,
         ) : RicalMatch
     }

@@ -1040,6 +1040,10 @@ internal class WalletVisualScenarios(
         onNodeWithTag(WalletUiTestTags.PresentationSubmitButton).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.PresentationVerifierSection).performScrollTo().assertIsDisplayed()
         capture(if (compact) "sharing.provider.compact_dark_large_text" else "sharing.provider.review")
+        onNodeWithText("Reader not authenticated").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Required document").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("org.iso.18013.5.1 / given_name").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("The reader intends to keep this value.", substring = true).performScrollToContent(this).assertIsDisplayed()
     }
 
     fun sharingInformation(alternative: Boolean = false, multiple: Boolean = false, dates: Boolean = false) = with(test) {

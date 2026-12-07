@@ -35,6 +35,30 @@ class WalletDemoSharingReviewControllerTest {
         assertTrue(either.allowsCredentialSelection(other))
         val alternatives = review.copy(credentialOptions = listOf(option, option.copy(credentialId = "second-copy")))
         assertTrue(alternatives.allowsCredentialSelection(option))
+        assertTrue(alternatives.requiresQuery("pid"))
+        val optional = alternatives.copy(credentialRequirements = listOf(
+            WalletDemoPresentationCredentialRequirement(listOf(listOf("pid")), required = false),
+        ))
+        assertFalse(optional.requiresQuery("pid"))
+        assertTrue(optional.defaultCredentialSelection().isEmpty())
+    }
+
+    @Test fun switchingAlternativesReviewsOnlyCompleteChoices() = runTest {
+        val city = name.copy(path = "city")
+        val card = option.copy(
+            disclosures = option.disclosures + option.disclosures.first().copy(path = city.path),
+            disclosureChoices = listOf(listOf(name.path), listOf(city.path)),
+        )
+        val prepared = mutableListOf<Set<WalletDemoPresentationDisclosureSelection>>()
+        val owner = WalletDemoSharingReviewController(review.copy(credentialOptions = listOf(card)), backgroundScope) {
+            prepared += it.disclosures
+            consent("revision-${prepared.size}")
+        }
+        runCurrent()
+        owner.toggleDisclosures(setOf(name, city))
+        runCurrent()
+        assertEquals(listOf(setOf(name), setOf(city)), prepared)
+        owner.close()
     }
 
     @Test fun aStaleRenderedActionCannotAuthorizeANewerResolvedSelection() = runTest {
@@ -42,7 +66,7 @@ class WalletDemoSharingReviewControllerTest {
         val owner = WalletDemoSharingReviewController(review, backgroundScope) { consent("revision-${++revision}") }
         runCurrent()
         val rendered = owner.state.value
-        owner.toggleDisclosure(name)
+        owner.toggleDisclosures(setOf(name))
         runCurrent()
         assertNull(owner.submissionFor(rendered))
         assertEquals("revision-2", assertIs<WalletDemoSharingSelection>(owner.submissionFor(owner.state.value)).paymentConsentRevision)
@@ -57,7 +81,7 @@ class WalletDemoSharingReviewControllerTest {
         }
         runCurrent()
         assertNull(owner.submissionFor(owner.state.value))
-        owner.toggleDisclosure(name)
+        owner.toggleDisclosures(setOf(name))
         runCurrent()
         assertEquals(2, responses.size)
         responses[1].complete(consent("current")); runCurrent()
@@ -73,8 +97,8 @@ class WalletDemoSharingReviewControllerTest {
         val response = CompletableDeferred<WalletDemoPaymentConsent?>()
         val owner = WalletDemoSharingReviewController(review, backgroundScope) { withContext(NonCancellable) { response.await() } }
         runCurrent()
-        owner.toggleDisclosure(name.copy(path = "age"))
-        owner.toggleDisclosure(name.copy(credentialId = "unknown"))
+        owner.toggleDisclosures(setOf(name.copy(path = "age")))
+        owner.toggleDisclosures(setOf(name.copy(credentialId = "unknown")))
         assertTrue(owner.state.value.selection.disclosures.isEmpty())
         owner.close()
         response.complete(consent("late")); runCurrent()
@@ -86,7 +110,7 @@ class WalletDemoSharingReviewControllerTest {
         runCurrent()
         assertIs<WalletDemoPaymentReview.Blocked>(owner.state.value.payment)
         assertNull(owner.submissionFor(owner.state.value))
-        owner.toggleDisclosure(name); runCurrent()
+        owner.toggleDisclosures(setOf(name)); runCurrent()
         assertEquals(setOf(name), owner.state.value.selection.disclosures)
         assertNull(owner.submissionFor(owner.state.value))
         owner.close()
@@ -98,7 +122,7 @@ class WalletDemoSharingReviewControllerTest {
     @Test fun appConfirmationUsesTheSameReviewForClaimsPaymentAndSubmission() = runTest {
         val submitted = mutableListOf<WalletDemoSharingSelection>()
         val owner = WalletDemoSharingReviewController(review, backgroundScope, project = { selection ->
-            WalletDemoProviderReview(claimReview(), WalletDemoCredentialStatuses(), consent("payment"), true) {
+            WalletDemoProviderReview(claimReview().copy(payment = WalletDemoPaymentReview.Ready(consent("payment"))), WalletDemoCredentialStatuses(), true) {
                 submitted += selection
             }
         })
@@ -109,7 +133,7 @@ class WalletDemoSharingReviewControllerTest {
         assertNull(owner.pickerSubmission())
         assertNull(owner.submissionFor(rendered))
         owner.toggleCredential(option.selection)
-        owner.toggleDisclosure(name)
+        owner.toggleDisclosures(setOf(name))
         val current = owner.state.first { it.information is WalletDemoClaimReview.Ready }
         assertNull(owner.submissionFor(rendered))
         assertIs<WalletDemoProviderReview>(owner.submissionFor(current)).submit()
@@ -124,7 +148,7 @@ class WalletDemoSharingReviewControllerTest {
         val submitted = mutableListOf<String>()
         val owner = WalletDemoSharingReviewController(review, backgroundScope, project = {
             val revision = statuses.credentials.getValue("one").advisoryRevision
-            WalletDemoProviderReview(claimReview(), statuses, null, requiresAppReview = revision != "initial") {
+            WalletDemoProviderReview(claimReview(), statuses, requiresAppReview = revision != "initial") {
                 submitted += revision
             }
         })
@@ -147,7 +171,7 @@ class WalletDemoSharingReviewControllerTest {
         val owner = WalletDemoSharingReviewController(review, backgroundScope,
             project = {
                 if (++attempts == 1) error("Request expired")
-                WalletDemoProviderReview(claimReview(), WalletDemoCredentialStatuses(), null, false) {}
+                WalletDemoProviderReview(claimReview(), WalletDemoCredentialStatuses(), false) {}
             })
         assertNull(owner.pickerSubmission())
         val failed = owner.state.first { it.information is WalletDemoClaimReview.Failed }

@@ -5,7 +5,9 @@ import id.walt.crypto2.keys.EdwardsCurve
 import id.walt.crypto2.keys.KeySpec
 
 /**
- * Key algorithms supported when creating the wallet’s signing identity.
+ * Algorithms requested for additional issuance keys and general key preflight. Support depends on the
+ * backend, authorization and issuer. Managed signing identities always use P-256. For those choices,
+ * call [SigningIdentityManager.creationOptions].
  */
 public enum class WalletKeyType {
     /** Ed25519 signing key. */

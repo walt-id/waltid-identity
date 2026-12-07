@@ -6,8 +6,12 @@ extension WalletPersistence {
     func toKMPPersistence() -> WalletBridgePersistence {
         WalletBridgePersistence(
             databaseKeyProvider: databaseKeySource.toKMPDatabaseKeyProvider(),
-            credentialStore: credentialStore.map { KMPWalletCredentialStoreAdapter(store: $0) },
-            didStore: didStore.map { KMPWalletDidStoreAdapter(store: $0) }
+            credentialStore: credentialStore.map { select in
+                { id in KMPWalletCredentialStoreAdapter(store: select(id as String)) }
+            },
+            didStore: didStore.map { select in
+                { id in KMPWalletDidStoreAdapter(store: select(id as String)) }
+            }
         )
     }
 }
@@ -55,6 +59,10 @@ private final class KMPWalletCredentialStoreAdapter: WalletBridgeCredentialStore
         try await store.credential(id: id)?.toKMPStoredCredential()
     }
 
+    func __orderedCredentialIds() async throws -> [String] {
+        try await store.credentialIDs()
+    }
+
     func __listCredentials() async throws -> [WalletBridgeStoredCredential] {
         try await store.credentials().map { $0.toKMPStoredCredential() }
     }
@@ -80,6 +88,10 @@ private final class KMPWalletDidStoreAdapter: WalletBridgeDidStore, WalletBridge
 
     func __getDid(did: String) async throws -> WalletBridgeStoredDid? {
         try await store.did(id: did)?.toKMPStoredDid()
+    }
+
+    func __listDidStrings() async throws -> [String] {
+        try await store.didStrings()
     }
 
     func __listDids() async throws -> [WalletBridgeStoredDid] {

@@ -1,8 +1,18 @@
 import Foundation
 import WalletSDK
 
+extension PresentationDisclosure {
+    /// Keep a namespace distinct from an element even when either name contains periods.
+    var annexCElement: String? {
+        guard intentToRetain != nil else { return nil }
+        let pair = disclosurePathComponents(path, format: "mso_mdoc")
+        return pair.count == 2 ? pair.joined(separator: " / ") : name ?? path
+    }
+}
+
 struct SharingInformationField: Identifiable {
     let item: ClaimItem
+    let annexCElement: String?
     let included: Bool
     let alwaysIncluded: Bool
     let optionalSelections: Set<PresentationDisclosureSelection>
@@ -43,7 +53,7 @@ extension SharingReviewModel {
             let merged = paths.compactMap { path -> SharingInformationField? in
                 guard let fields = byPath[path], let first = fields.first else { return nil }
                 let fixed = fields.contains { $0.alwaysIncluded || ($0.included && $0.optionalSelections.isEmpty) }
-                return SharingInformationField(item: first.item, included: fields.contains { $0.included },
+                return SharingInformationField(item: first.item, annexCElement: first.annexCElement, included: fields.contains { $0.included },
                     alwaysIncluded: fields.contains { $0.alwaysIncluded },
                     optionalSelections: fixed ? [] : Set(fields.flatMap { $0.optionalSelections }), path: first.path)
             }.sorted { ($0.item.displayOrder ?? .max) < ($1.item.displayOrder ?? .max) }
@@ -61,7 +71,7 @@ func informationFields(option: PresentationCredentialOption, details: Credential
         let path = disclosurePathExpression(disclosure.path, format: option.credential.format).segments
         if !disclosure.requested && isCredentialSummaryClaim(path, format: option.credential.format) { return nil }
         let key = PresentationDisclosureSelection(queryID: option.queryID, credentialID: option.credential.id, path: disclosure.path)
-        return SharingInformationField(item: item,
+        return SharingInformationField(item: item, annexCElement: disclosure.annexCElement,
             included: !disclosure.selectivelyDisclosable || disclosure.required || disclosures.contains(key),
             alwaysIncluded: !disclosure.requested,
             optionalSelections: disclosure.selectable ? [key] : [],

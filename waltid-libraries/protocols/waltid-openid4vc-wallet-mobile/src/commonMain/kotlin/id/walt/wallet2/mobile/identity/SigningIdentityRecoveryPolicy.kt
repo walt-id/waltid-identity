@@ -18,5 +18,9 @@ internal fun SigningIdentityConfiguration.recoveryConstraints(record: IdentityRe
 
 internal fun SigningIdentityConfiguration.requiredConfirmation(record: IdentityRecord): RecoveryConfirmation =
     if (recoveryConfirmation == RecoveryConfirmation.ProviderConfirmation ||
-        record.recoveryConfirmation == RecoveryConfirmation.ProviderConfirmation) RecoveryConfirmation.ProviderConfirmation
+        record.recoveryConfirmation == RecoveryConfirmation.ProviderConfirmation ||
+        record.previous?.recoveryConfirmation == RecoveryConfirmation.ProviderConfirmation) RecoveryConfirmation.ProviderConfirmation
     else RecoveryConfirmation.LocalAcceptance
+
+internal fun RecoveryAvailability.Available.supports(required: RecoveryConfirmation): Boolean =
+    required == RecoveryConfirmation.LocalAcceptance || maximumConfirmation == RecoveryConfirmation.ProviderConfirmation

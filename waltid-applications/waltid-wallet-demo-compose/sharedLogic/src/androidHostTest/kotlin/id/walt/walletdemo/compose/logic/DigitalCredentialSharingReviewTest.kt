@@ -36,7 +36,11 @@ class DigitalCredentialSharingReviewTest {
         assertEquals("11.56", review.request.transactionData.single().textValue("Amount"))
         val transaction = review.request.transactionData.single()
         assertTrue(transaction.isPaymentTransaction)
-        val display = WalletDemoPaymentReview.NotRequired.displays(listOf(transaction)).single()
+        assertTrue(WalletDemoPaymentReview.NotRequired.displays(listOf(transaction)).isEmpty())
+        val approval = WalletDemoPaymentReview.Mdoc(unsigned = true)
+        assertTrue(approval.canConfirm && approval.unsigned)
+        val display = approval.displays(listOf(transaction)).single()
+        assertTrue(display.requiresUnsignedRequestWarning)
         assertEquals(listOf(DisplayValue.Text("Super Store"), DisplayValue.NumberValue("11.56"), DisplayValue.Text("EUR")), display.fields
             .filter { it.placement == WalletDemoPaymentFieldPlacement.Prominent }.map { it.item.value })
         assertTrue(display.technical.none { it.pathComponents.getOrNull(1) == "details" })
@@ -279,34 +283,32 @@ class DigitalCredentialSharingReviewTest {
         assertEquals("https://verifier.example", review.request.requester?.verifiedOrigin)
     }
 
-    /**
-     * Annex C requests every listed document, so each becomes its own requirement; otherwise a partial
-     * answer would look complete and Share would enable too early.
-     */
     @Test
-    fun annexCRequiresOneCredentialPerRequestedDocument() {
-        val review = annexCPreview(
+    fun annexCReviewKeepsRetentionAndAllowsOmittingOnlyOptionalDocuments() {
+        val preview = annexCPreview(
             readerAuthentication = DigitalCredentialReaderAuthentication.NotAuthenticated,
             credentialOptions = listOf(
                 credentialOption(queryId = MDL_DOC_TYPE, credentialId = "credential-1"),
                 credentialOption(queryId = PHOTO_ID_DOC_TYPE, credentialId = "credential-2"),
             ),
+        )
+        val documents = preview.parsedRequest.documents
+        val review = preview.copy(
+            parsedRequest = AnnexCParsedRequest(listOf(documents.first(), documents.last().copy(mandatory = false))),
         ).toSharingReview()
+        val (required, optional) = review.credentialOptions
+        assertEquals(true, required.disclosures.single().intentToRetain)
+        assertEquals(listOf(listOf(required.queryId)), review.credentialRequirements.single().options)
+        assertEquals(setOf(required.selection), review.defaultCredentialSelection())
+        assertTrue(review.hasCompleteCredentialSelection(setOf(required.selection, optional.selection)))
+        assertTrue(!review.hasCompleteCredentialSelection(setOf(optional.selection)))
+        assertTrue(review.allowsCredentialSelection(optional))
 
-        assertEquals(
-            listOf(listOf(listOf(MDL_DOC_TYPE)), listOf(listOf(PHOTO_ID_DOC_TYPE))),
-            review.credentialRequirements.map { it.options },
-        )
-        assertTrue(
-            review.hasCompleteCredentialSelection(review.defaultCredentialSelection()),
-            "the default selection does not answer both requested documents",
-        )
-        assertTrue(
-            !review.hasCompleteCredentialSelection(
-                setOf(WalletDemoPresentationCredentialSelection(MDL_DOC_TYPE, "credential-1")),
-            ),
-            "one document out of two counted as a complete answer",
-        )
+        val onlyOptional = review.copy(credentialOptions = listOf(optional), credentialRequirements = emptyList())
+        assertTrue(onlyOptional.defaultCredentialSelection().isEmpty())
+        assertTrue(onlyOptional.allowsCredentialSelection(optional))
+        assertTrue(!onlyOptional.hasCompleteCredentialSelection(emptySet()))
+        assertTrue(onlyOptional.hasCompleteCredentialSelection(setOf(optional.selection)))
     }
 
     private fun digitalCredentialPreview(
@@ -341,14 +343,20 @@ class DigitalCredentialSharingReviewTest {
         requestId = "request-1",
         verifiedOrigin = "https://verifier.example",
         parsedRequest = AnnexCParsedRequest(
-            documents = credentialOptions.map { option ->
+            documents = credentialOptions.distinctBy { it.queryId }.map { option ->
                 AnnexCDocumentRequest(
                     docType = option.queryId,
-                    namespaces = mapOf(MDL_NAMESPACE to listOf("given_name")),
+                    intentToRetain = mapOf(MDL_NAMESPACE to mapOf("given_name" to true)),
+                    mandatory = true,
                 )
             },
         ),
-        credentialOptions = credentialOptions,
+        credentialOptions = credentialOptions.map { option ->
+            PresentationCredentialOption(
+                "${credentialOptions.indexOfFirst { it.queryId == option.queryId }}:${option.queryId}",
+                option.credential, option.multiple, option.disclosures.map { it.copy(intentToRetain = true) },
+            )
+        },
         readerAuthentication = readerAuthentication,
     )
 
@@ -377,7 +385,6 @@ class DigitalCredentialSharingReviewTest {
         type = "org.waltid.transaction-data.${displayName.lowercase().replace(' ', '-')}",
         displayName = displayName,
         credentialQueryIds = listOf("pid"),
-        supportedFields = emptyList(),
         rawJson = detailsJson,
         detailsJson = detailsJson,
     )

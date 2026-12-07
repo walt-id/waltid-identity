@@ -11,7 +11,6 @@ import id.walt.mdoc.proximity.X509RicalSignatureValidator
 import id.walt.wallet2.mobile.proximity.ProximityConfiguration
 import id.walt.wallet2.mobile.proximity.ProximityReaderPolicy
 import id.walt.wallet2.mobile.proximity.UnconfiguredProximityReaderTrustEvaluator
-import id.walt.wallet2.mobile.proximity.snapshot
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
@@ -22,7 +21,12 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** Persisted Reader CA trust material selected by the holder. */
+/**
+ * Persisted Reader CA trust material selected by the holder.
+ *
+ * @constructor Store a nonblank certificate value and display name. Provision the Reader CA through a trusted
+ * channel.
+ */
 public data class ProximityStoredReaderTrustAnchor(
     /** DER certificate encoded as unpadded Base64URL. */
     public val certificateDerBase64Url: String,
@@ -35,7 +39,12 @@ public data class ProximityStoredReaderTrustAnchor(
     }
 }
 
-/** Persisted, already validated static qualification RICAL provider. */
+/**
+ * Persistable static RICAL provider. Construction checks required fields. It does not authenticate the list.
+ *
+ * @constructor Keep the signed list with its accepted types, signer roots, policy OIDs and explicit choice of
+ * whether it may establish reader trust.
+ */
 public data class ProximityStoredRicalProvider(
     /** Stable application-owned identifier for this provider. */
     public val providerId: String,
@@ -62,14 +71,20 @@ public data class ProximityStoredRicalProvider(
     }
 }
 
-/** Complete holder-owned Reader Authentication settings snapshot. */
+/**
+ * Holder-owned Reader Authentication settings. Treat caller-supplied collections as immutable.
+ * The import preview and configured evaluator each retain their own copies.
+ *
+ * @constructor By default anonymous or untrusted readers can reach review and no authorities are configured.
+ * Anchor certificates and provider IDs must be unique.
+ */
 public data class ProximityReaderTrustSettings(
     /** Reader policy applied after the configured trust evidence is evaluated. */
     public val readerPolicy: ProximityReaderPolicy =
         ProximityReaderPolicy.AllowAnonymousOrUntrusted,
-    /** Validated Reader CA trust anchors available to new sessions. */
+    /** Stored Reader CA inputs for new sessions. Path validity is evaluated for each request. */
     public val trustAnchors: List<ProximityStoredReaderTrustAnchor> = emptyList(),
-    /** Validated static RICAL providers available to new sessions. */
+    /** Stored static lists. The app owns refresh and rollback protection. */
     public val ricalProviders: List<ProximityStoredRicalProvider> = emptyList(),
 ) {
     init {
@@ -82,14 +97,50 @@ public data class ProximityReaderTrustSettings(
     }
 
     /**
-     * Applies this settings snapshot, replacing the supplied reader-trust evaluator.
-     * Install application CRL, IACA or custom policy afterward; stored settings do not compose services.
+     * Uses only the stored threshold, direct anchors and static lists for a new session. No status
+     * checks or issuer pin are installed. Empty settings leave every reader untrusted.
+     *
+     * @param replaceReaderPolicy Explicitly discard the existing evaluator and threshold, including
+     * any deployment checks. For a managed wallet build one policy using [trustConfiguration] instead.
+     * @throws IllegalArgumentException if this would replace an evaluator or weaken the threshold
+     * without permission, if the profile forbids the policy, or if stored material is malformed.
      */
     public fun applyTo(
         configuration: ProximityConfiguration,
+        replaceReaderPolicy: Boolean = false,
     ): ProximityConfiguration {
-        val trustConfiguration = if (trustAnchors.isEmpty() && ricalProviders.isEmpty()) null else
+        val hasEvaluator = configuration.readerTrustEvaluator !== UnconfiguredProximityReaderTrustEvaluator
+        val weakensPolicy = configuration.readerPolicy == ProximityReaderPolicy.RequireTrusted &&
+            readerPolicy != ProximityReaderPolicy.RequireTrusted
+        require(replaceReaderPolicy || (!hasEvaluator && !weakensPolicy)) {
+            "Applying these settings would replace deployment reader policy"
+        }
+        return configuration.copy(
+            readerPolicy = readerPolicy,
+            readerTrustEvaluator = trustConfiguration()?.let(::ProximityConfiguredReaderTrustEvaluator)
+                ?: UnconfiguredProximityReaderTrustEvaluator,
+        )
+    }
+
+    /**
+     * Builds a policy from the selected material, or returns null when there are no sources.
+     * Install it in [ProximityConfiguredReaderTrustEvaluator] and set the required session threshold
+     * explicitly. A managed app must first restrict the sources to those its deployment permits.
+     *
+     * @param revocationPolicy Check the matched reader path, whether direct or list-derived.
+     * @param signerRevocationPolicy Check the signer of each static list separately.
+     * @param requiredIacaIssuerCertificateDerBase64Url Optional exact direct issuer and contact restriction.
+     * @throws IllegalArgumentException if the stored sources cannot form a configuration.
+     */
+    public fun trustConfiguration(
+        revocationPolicy: ProximityReaderRevocationPolicy = ProximityReaderRevocationPolicy.NotChecked,
+        signerRevocationPolicy: ProximityRicalSignerRevocationPolicy = ProximityRicalSignerRevocationPolicy.NotChecked,
+        requiredIacaIssuerCertificateDerBase64Url: String? = null,
+    ): ProximityReaderTrustConfiguration? =
+        if (trustAnchors.isEmpty() && ricalProviders.isEmpty()) null else
             ProximityReaderTrustConfiguration(
+                revocationPolicy = revocationPolicy,
+                requiredIacaIssuerCertificateDerBase64Url = requiredIacaIssuerCertificateDerBase64Url,
                 trustAnchors = trustAnchors.map {
                     ProximityReaderTrustAnchor(
                         certificateDerBase64Url = it.certificateDerBase64Url,
@@ -105,6 +156,7 @@ public data class ProximityReaderTrustSettings(
                         },
                         acceptedSignerCertificatePolicyOids =
                             stored.acceptedSignerCertificatePolicyOids,
+                        signerRevocationPolicy = signerRevocationPolicy,
                         establishReaderTrust = stored.establishReaderTrust,
                         provider = ProximityRicalProvider {
                             ProximityRicalProviderResult.Available(
@@ -114,13 +166,7 @@ public data class ProximityReaderTrustSettings(
                     )
                 },
             )
-        return configuration.copy(
-            readerPolicy = readerPolicy,
-            readerTrustEvaluator = trustConfiguration?.let(
-                ::ProximityConfiguredReaderTrustEvaluator
-            ) ?: UnconfiguredProximityReaderTrustEvaluator,
-        )
-    }
+
 }
 
 /** Kind of public reader-trust material represented by an import preview. */
@@ -132,7 +178,12 @@ public enum class ProximityReaderTrustImportKind {
     TrustBundle,
 }
 
-/** Display-safe preview of an imported Reader CA. */
+/**
+ * Display-safe preview of an imported Reader CA.
+ *
+ * @constructor Include the certificate identity, fingerprint and validity period for review before adding the
+ * authority.
+ */
 public data class ProximityReaderTrustAnchorPreview(
     /** Holder-visible authority name proposed for persistence. */
     public val displayName: String,
@@ -146,17 +197,22 @@ public data class ProximityReaderTrustAnchorPreview(
     public val validFrom: Instant,
     /** End of the certificate validity interval. */
     public val validUntil: Instant,
-    /** Certificate type; import checks CA usage and current validity, not an ISO issuing-CA profile. */
+    /** Certificate type. Import checks current validity and CA basic constraints only. */
     public val profile: String = "X.509 CA certificate",
 )
 
-/** Display-safe preview of a validated static RICAL provider. */
+/**
+ * Proposed static RICAL provider. Its roots come from the same file. Verify them independently.
+ *
+ * @constructor Identify the provider and validity information. Show whether its matching authorities can
+ * establish reader trust.
+ */
 public data class ProximityRicalPreview(
     /** Stable provider identifier from the imported bundle. */
     public val providerId: String,
     /** Holder-visible provider name. */
     public val providerName: String,
-    /** Validated RICAL list type. */
+    /** Signed list type matched against the bundle's proposed accepted types. */
     public val type: String,
     /** Time at which the signed list was issued. */
     public val issuedAt: Instant,
@@ -166,24 +222,47 @@ public data class ProximityRicalPreview(
     public val validUntil: Instant?,
     /** Whether this provider is configured to establish reader trust. */
     public val establishesReaderTrust: Boolean,
+    /** SHA-256 fingerprints of every proposed provider root, in file order. Compare through a trusted channel. */
+    public val providerRootFingerprints: List<String>,
+    /** Proposed signer certificate-policy OIDs. Verify them against the deployment policy. */
+    public val acceptedSignerCertificatePolicyOids: Set<String>,
+    /** All list types this configuration permits, including [type][ProximityRicalPreview.type]. */
+    public val acceptedTypes: Set<String>,
 )
 
-/** Import review which must be explicitly confirmed before its settings are persisted. */
-public data class ProximityReaderTrustImportPreview(
+/**
+ * Import review which must be explicitly confirmed before its settings are persisted.
+ *
+ * @constructor Show the proposed authorities and policy effect before applying or saving [resultingSettings][ProximityReaderTrustImportPreview.resultingSettings].
+ */
+public class ProximityReaderTrustImportPreview(
     /** Kind of imported public trust material. */
     public val kind: ProximityReaderTrustImportKind,
     /** Original display-safe file name supplied by the platform picker. */
     public val sourceName: String,
-    /** Reader CA previews added by this import. */
-    public val readerAuthorities: List<ProximityReaderTrustAnchorPreview>,
-    /** RICAL provider previews added by this import. */
-    public val ricalProviders: List<ProximityRicalPreview>,
-    /** Complete immutable settings that will replace the prior value after confirmation. */
-    public val resultingSettings: ProximityReaderTrustSettings,
+    readerAuthorities: List<ProximityReaderTrustAnchorPreview>,
+    ricalProviders: List<ProximityRicalPreview>,
+    resultingSettings: ProximityReaderTrustSettings,
 ) {
-    /** Display-safe description of the policy enforced by [resultingSettings]. */
+    private val authorities = readerAuthorities.toList()
+    private val providers = ricalProviders.map { it.snapshot() }
+    private val proposed = resultingSettings.snapshot()
+
+    /** Reader CAs added by this import. Compare every fingerprint independently. */
+    public val readerAuthorities: List<ProximityReaderTrustAnchorPreview> get() = authorities.toList()
+
+    /** Proposed list providers, including all signer roots and policy choices. */
+    public val ricalProviders: List<ProximityRicalPreview> get() = providers.map { it.snapshot() }
+
+    /**
+     * Detached copy of the complete proposal. After consent, atomically check that the account and
+     * settings revision still match the reviewed base before saving. Otherwise start a fresh review.
+     */
+    public val resultingSettings: ProximityReaderTrustSettings get() = proposed.snapshot()
+
+    /** Effect of the proposed stored threshold. A deployment may impose further checks. */
     public val policyEffect: String
-        get() = when (resultingSettings.readerPolicy) {
+        get() = when (proposed.readerPolicy) {
             ProximityReaderPolicy.AllowAnonymousOrUntrusted ->
                 "Untrusted readers may still reach holder consent"
 
@@ -192,17 +271,36 @@ public data class ProximityReaderTrustImportPreview(
         }
 }
 
+private fun ProximityRicalPreview.snapshot() = copy(
+    providerRootFingerprints = providerRootFingerprints.toList(),
+    acceptedSignerCertificatePolicyOids = acceptedSignerCertificatePolicyOids.toSet(),
+    acceptedTypes = acceptedTypes.toSet(),
+)
+
+private fun ProximityReaderTrustSettings.snapshot() = copy(
+    trustAnchors = trustAnchors.toList(),
+    ricalProviders = ricalProviders.map { provider ->
+        provider.copy(
+            acceptedTypes = provider.acceptedTypes.toSet(),
+            providerTrustAnchorsDerBase64Url = provider.providerTrustAnchorsDerBase64Url.toList(),
+            acceptedSignerCertificatePolicyOids = provider.acceptedSignerCertificatePolicyOids.toSet(),
+        )
+    },
+)
+
 /** Strict codec and importer for holder-owned Reader Authentication settings. */
 public object ProximityReaderTrustSettingsCodec {
-    /** Maximum accepted encoded settings or import-file size in bytes. */
+    /** Maximum bytes in one imported file. Bound aggregate stored data separately in the app. */
     public const val MaximumImportBytes: Int = 1_048_576
 
-    /** Encodes validated settings into the versioned app-private persistence representation. */
+    /** Serializes fields as versioned JSON without checking certificate validity, authenticating lists or writing storage. */
     public fun encode(settings: ProximityReaderTrustSettings): String =
         json.encodeToString(settings.toPersisted())
 
     /**
-     * Decodes and validates the versioned app-private persistence representation.
+     * Checks the version, required policy, structure and parseability of stored certificates and lists.
+     * Expired material can reopen. Evaluation checks current trust. Bound the aggregate size before
+     * decoding and block sharing on failure until recovery or an explicit reset.
      *
      * @throws IllegalArgumentException when the representation is malformed or unsupported.
      */
@@ -216,7 +314,13 @@ public object ProximityReaderTrustSettingsCodec {
     }
 
     /**
-     * Validates imported bytes and prepares an immutable review. This function never persists data.
+     * Checks one DER or PEM CA file or versioned JSON bundle, up to [MaximumImportBytes]. New CAs must
+     * be current with CA basic constraints. New lists must match their proposed provider roots,
+     * signature, type, signer profile and dates, including next update. Unsupported constraints fail.
+     * Existing material is carried forward. No network, status check or persistence occurs.
+     *
+     * @throws IllegalArgumentException for unsupported, duplicate or invalid material.
+     * @throws CancellationException if the operation is cancelled.
      */
     @Throws(IllegalArgumentException::class, CancellationException::class)
     public suspend fun prepareImport(
@@ -232,14 +336,15 @@ public object ProximityReaderTrustSettingsCodec {
         require(!lowercaseName.endsWith(".p12") && !lowercaseName.endsWith(".pfx")) {
             "PKCS#12/PFX files are not accepted; import public trust material only"
         }
+        val base = existing.snapshot()
         val text = bytes.decodeToString()
         require(!text.contains("PRIVATE KEY", ignoreCase = true)) {
             "Private keys are not accepted; import public trust material only"
         }
         if (text.trimStart().startsWith("{")) {
-            prepareBundleImport(sourceName, text, existing, clock)
+            prepareBundleImport(sourceName, text, base, clock)
         } else {
-            prepareCertificateImport(sourceName, bytes, text, existing, clock)
+            prepareCertificateImport(sourceName, bytes, text, base, clock)
         }
     } catch (error: IllegalArgumentException) {
         throw error
@@ -390,6 +495,9 @@ public object ProximityReaderTrustSettingsCodec {
                 nextUpdate = signed.rical.nextUpdate,
                 validUntil = signed.rical.notAfter,
                 establishesReaderTrust = provider.establishReaderTrust,
+                providerRootFingerprints = roots.map { it.previewFingerprint() },
+                acceptedSignerCertificatePolicyOids = provider.acceptedSignerCertificatePolicyOids,
+                acceptedTypes = provider.acceptedTypes,
             )
             ProximityStoredRicalProvider(
                 providerId = provider.providerId,
@@ -467,12 +575,13 @@ public object ProximityReaderTrustSettingsCodec {
             displayName = displayName,
             subject = data.subjectDn,
             issuer = data.issuerDn,
-            sha256Fingerprint = fingerprintSha256Hex
-                .chunked(2)
-                .joinToString(":") { it.uppercase() },
+            sha256Fingerprint = previewFingerprint(),
             validFrom = data.validity.notBefore,
             validUntil = data.validity.notAfter,
         )
+
+    private fun X509Certificate.previewFingerprint() =
+        fingerprintSha256Hex.chunked(2).joinToString(":") { it.uppercase() }
 
     private fun defaultDisplayName(
         sourceName: String,
@@ -497,8 +606,8 @@ public object ProximityReaderTrustSettingsCodec {
 
     @Serializable
     private data class PersistedSettings(
-        val version: Int = SettingsVersion,
-        val readerPolicy: PersistedReaderPolicy = PersistedReaderPolicy.AllowAnonymousOrUntrusted,
+        val version: Int,
+        val readerPolicy: PersistedReaderPolicy,
         val readerAuthorities: List<PersistedReaderAuthority> = emptyList(),
         val ricalProviders: List<PersistedRicalProvider> = emptyList(),
     )
@@ -543,6 +652,7 @@ public object ProximityReaderTrustSettingsCodec {
     )
 
     private fun ProximityReaderTrustSettings.toPersisted() = PersistedSettings(
+        version = SettingsVersion,
         readerPolicy = when (readerPolicy) {
             ProximityReaderPolicy.AllowAnonymousOrUntrusted ->
                 PersistedReaderPolicy.AllowAnonymousOrUntrusted

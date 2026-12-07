@@ -119,7 +119,7 @@ class WalletAttestationChallengeTest {
                     val authorization = (session as IssuanceSession.AuthorizationCode).beginAuthorization(IssuanceClientRegistration("wallet", "openid://callback"))
                     assertNotNull(Url(authorization.request.url).parameters["request_uri"])
                     // A new SDK object must recover freshness and PKCE from the persisted session.
-                    openWallet().completeAuthorization(authorization.id, "openid://callback?code=code&state=${authorization.request.state}")
+                    openWallet().completeAuthorization(authorization.id, "openid://callback?code=code&state=${authorization.request.state}&iss=https%3A%2F%2Fissuer.example")
                 } else (session as IssuanceSession.PreAuthorized).accept(clientId = "wallet")
                 assertIs<WalletIssuanceOutcome.Deferred>(outcome)
                 assertEquals(if (discovery) iteration + 1 else 0, discoveries)

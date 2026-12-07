@@ -44,9 +44,10 @@ final class EnterpriseMobileWalletIntegrationTests: XCTestCase {
                         }
                         outcome = try await grant.accept(transactionCode: offer.txCode, clientID: "wallet-client")
                     }
-                    guard case let .stored(_, credentialIDs) = outcome else {
+                    guard case let .stored(_, issued) = outcome else {
                         return XCTFail("Challenge issuance failed for \(scenarioID): \(outcome)")
                     }
+                    let credentialIDs = issued.map(\.id)
                     XCTAssertEqual(credentialIDs.count, 1)
                     let reopened = try await makeWallet(walletId: walletID, attestation: offer.attestation)
                     let stored = try await reopened.credentials()
@@ -145,9 +146,10 @@ final class EnterpriseMobileWalletIntegrationTests: XCTestCase {
         }
         let outcome = try await grant.accept(credentials: [.init(configurationID: try XCTUnwrap(session.offer.credentials.first).configurationID,
                                 holders: .newKeys(count: 2))], clientID: "eudiw-abca")
-        guard case let .stored(_, credentialIDs) = outcome else {
+        guard case let .stored(_, issued) = outcome else {
             return XCTFail("Expected two stored credentials, got \(outcome)")
         }
+        let credentialIDs = issued.map(\.id)
         XCTAssertEqual(Set(credentialIDs).count, 2)
 
         let reopened = try await makeWallet(walletId: walletID, attestation: nil)
@@ -193,8 +195,8 @@ final class EnterpriseMobileWalletIntegrationTests: XCTestCase {
                 offer: try XCTUnwrap(URL(string: offer.offerUrl))
             )
         )
-        let first = try await wallet.createIssuanceHolderKeys(count: 1, policy: WalletKeyUseAuthorizationPolicy.none)
-        let second = try await wallet.createIssuanceHolderKeys(count: 1, policy: .deviceCredential(timeoutSeconds: 0))
+        let first = try await wallet.createIssuanceHolderKeys(count: 1, policy: .explicit(.none))
+        let second = try await wallet.createIssuanceHolderKeys(count: 1, policy: .explicit(.deviceCredential(timeoutSeconds: 0)))
         guard case .preAuthorized(let grant) = session.grant else {
             throw WalletError.invalidInput("Unexpected grant for this test offer")
         }
@@ -225,20 +227,21 @@ final class EnterpriseMobileWalletIntegrationTests: XCTestCase {
             throw WalletError.invalidInput("Unexpected grant for this test offer")
         }
         let outcome = try await grant.accept(transactionCode: transactionCode, clientID: "eudiw-abca")
-        guard case let .stored(_, credentialIDs) = outcome else {
+        guard case let .stored(_, issued) = outcome else {
             if case let .failed(_, failure, _, _) = outcome {
                 XCTFail("Issuance failed [\(failure.code)]: \(failure.message)")
             }
             throw EnterpriseIssuanceError.unexpectedOutcome
         }
-        return credentialIDs
+        return issued.map(\.id)
     }
 
     private func makeWallet(
         walletId: String,
         attestation: EnterpriseMobileAttestation?
     ) async throws -> Wallet {
-        try await Wallet(
+        let host = try XCTUnwrap(fixtureBaseURL.host)
+        return try await Wallet(
             configuration: WalletConfiguration(
                 walletID: walletId,
                 keyAuthorization: .init(policy: .none),
@@ -250,7 +253,8 @@ final class EnterpriseMobileWalletIntegrationTests: XCTestCase {
                             bearerToken: $0.bearerToken,
                             hostHeader: $0.hostHeader
                         )
-                    }
+                    },
+                    developmentHttpOrigins: Set([33334, 33336, 33337].map { "http://\(host):\($0)" })
                 )
             )
         )
@@ -353,7 +357,7 @@ private func assertTransmittedSuccess(
     file: StaticString = #filePath,
     line: UInt = #line
 ) {
-    guard case .transmitted(.succeeded) = result else {
+    guard case .acknowledged = result else {
         XCTFail(message(), file: file, line: line)
         return
     }

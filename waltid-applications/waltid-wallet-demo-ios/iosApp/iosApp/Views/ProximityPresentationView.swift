@@ -35,6 +35,12 @@ struct ProximityPresentationView: View {
                     onConnectionOptions: onConnectionOptions)
             } else {
                 VStack(alignment: .leading, spacing: 16) {
+                    if earlierResponses > 0 {
+                        Text("Earlier responses sent from this device (\(earlierResponses)). Check the reader before sharing again.")
+                    }
+                    if viewModel.deliveryUncertain {
+                        WarningBannerView(message: String(localized: "A response may have been shared. Check the reader before trying again."))
+                    }
                     if viewModel.review != nil { ReviewChangedNotice(submission) }
                     if let onConnectionOptions {
                         WalletSection { WalletNavigationRow("Connection options", symbol: "network", action: onConnectionOptions)
@@ -51,6 +57,11 @@ struct ProximityPresentationView: View {
             }
         }
         .accessibilityIdentifier(WalletAccessibilityID.proximityScreen)
+    }
+
+    private var earlierResponses: Int {
+        if case .completed(_, _, .some) = viewModel.sessionState { return viewModel.sentResponses - 1 }
+        return viewModel.sentResponses
     }
 
     private var canCancel: Bool {
@@ -194,7 +205,8 @@ struct ProximityPresentationView: View {
                     receipt: receipt, credentialDetailsByID: credentialDetailsByID
                 )
                 .walletSuccessDismissal(key: 0,
-                    enabled: !declined && receipt != nil && viewModel.actionErrorMessage == nil
+                    enabled: !declined && receipt != nil && earlierResponses <= 0 && !viewModel.deliveryUncertain
+                        && viewModel.actionErrorMessage == nil
                         && viewModel.hostActionInProgress == nil, onDone: viewModel.requestClose)
             case .noData(_, let request):
                 VStack(alignment: .leading, spacing: 16) {

@@ -4,15 +4,12 @@ import WalletDemoSharingUI
 @testable import WalletSDK
 import XCTest
 
-/// What the provider extension does with a request, without an iOS 26 request to do it with.
-///
-/// The Apple context is stubbed because Apple's own request type cannot be constructed in a test;
-/// everything below it is the real orchestration the extension runs.
+/// Stub the system-owned request context to exercise both stages of provider consent.
 final class AnnexCPresentationModelTests: XCTestCase {
 
     @MainActor
     func testTheProviderReviewOpensWithOneCredentialChosenForEachRequestedDocument() async {
-        let model = AnnexCPresentationModel(
+        let model = makeModel(
             context: StubRequestContext(),
             makeWallet: { StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"])) }
         )
@@ -29,7 +26,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
 
     @MainActor
     func testEveryRequestedDocumentMustBeAnsweredBeforeShareBecomesAvailable() async {
-        let model = AnnexCPresentationModel(
+        let model = makeModel(
             context: StubRequestContext(),
             makeWallet: {
                 StubWallet(preview: Self.preview(
@@ -55,7 +52,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
 
     @MainActor
     func testDeselectingTheOnlyCredentialWithdrawsShareRatherThanSharingNothing() async {
-        let model = AnnexCPresentationModel(
+        let model = makeModel(
             context: StubRequestContext(),
             makeWallet: { StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"])) }
         )
@@ -73,7 +70,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
     @MainActor
     func testCancellingTellsThePlatformWithoutAskingForTheRawRequest() async {
         let context = StubRequestContext()
-        let model = AnnexCPresentationModel(
+        let model = makeModel(
             context: context,
             makeWallet: { StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"])) }
         )
@@ -96,7 +93,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
             preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL", "eu.europa.ec.eudi.pid.1"]),
             responseJSON: #"{"response":"-_--An8"}"#
         )
-        let model = AnnexCPresentationModel(context: context, makeWallet: { wallet })
+        let model = makeModel(context: context, makeWallet: { wallet })
         await model.prepare()
 
         await model.submit()
@@ -132,7 +129,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
             preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
             submitFailure: StubWalletFailure()
         )
-        let model = AnnexCPresentationModel(context: context, makeWallet: { wallet })
+        let model = makeModel(context: context, makeWallet: { wallet })
         await model.prepare()
 
         await model.submit()
@@ -154,7 +151,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
         let context = StubRequestContext(rawRequest: Self.rawRequestJSON)
         let wallet = StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
             responseJSON: #"{"response":"-_--An8"}"#, statusSnapshot: snapshot)
-        let model = AnnexCPresentationModel(context: context, makeWallet: { wallet })
+        let model = makeModel(context: context, makeWallet: { wallet })
         await model.prepare()
         XCTAssertEqual(model.credentialStatusReadState, .available)
         XCTAssertEqual(model.credentialStatuses["cred-mdl"], status)
@@ -179,7 +176,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
         let context = StubRequestContext(rawRequest: Self.rawRequestJSON)
         let wallet = StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
             responseJSON: #"{"response":"-_--An8"}"#, statusSnapshot: snapshot)
-        let model = AnnexCPresentationModel(context: context, makeWallet: { wallet })
+        let model = makeModel(context: context, makeWallet: { wallet })
 
         await model.prepare(reviewStatus: false)
         await model.submit()
@@ -201,7 +198,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
         let wallet = StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
             responseJSON: #"{"response":"-_--An8"}"#, statusSnapshot: snapshot,
             directSubmitFailure: StubWalletFailure())
-        let model = AnnexCPresentationModel(context: context, makeWallet: { wallet })
+        let model = makeModel(context: context, makeWallet: { wallet })
 
         await model.prepare(reviewStatus: false)
         XCTAssertEqual(wallet.statusReadCount, 0)
@@ -234,7 +231,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
         let context = StubRequestContext(rawRequest: Self.rawRequestJSON)
         let wallet = StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
             directSubmitFailure: StubWalletFailure(), statusReadGate: gate)
-        let model = AnnexCPresentationModel(context: context, makeWallet: { wallet })
+        let model = makeModel(context: context, makeWallet: { wallet })
         await model.prepare(reviewStatus: false)
         let direct = Task { await model.submit() }
         await fulfillment(of: [started], timeout: 5)
@@ -259,7 +256,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
         let wallet = StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
             submitFailure: WalletError.credentialStatusReviewChanged,
             statusSnapshot: snapshot, failStatusReread: true)
-        let model = AnnexCPresentationModel(context: context, makeWallet: { wallet })
+        let model = makeModel(context: context, makeWallet: { wallet })
         await model.prepare()
 
         await model.submit(reviewedStatus: ["cred-mdl": status.presentation.advisoryRevision])
@@ -277,7 +274,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
 
     @MainActor
     func testAMissingVerifiedOriginFailsTheRequestRatherThanReviewingAnAnonymousCaller() async {
-        let model = AnnexCPresentationModel(
+        let model = makeModel(
             context: StubRequestContext(verifiedOrigin: nil),
             makeWallet: { StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"])) }
         )
@@ -296,7 +293,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
             let context = StubRequestContext()
             let wallet = StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
                                     previewGate: pauseAtPreview ? gate : nil)
-            let model = AnnexCPresentationModel(context: context, makeWallet: {
+            let model = makeModel(context: context, makeWallet: {
                 if !pauseAtPreview { await gate.wait() }
                 return wallet
             })
@@ -318,7 +315,91 @@ final class AnnexCPresentationModelTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testProviderUsesOnlyEntitledActiveEntriesAndRechecksTheAccountBeforeSigning() async {
+        let document = DesiredIdentityDocumentRegistration(documentIdentifier: "allowed", documentType: "org.iso.18013.5.1.mDL")
+        let unsupported = DesiredIdentityDocumentRegistration(documentIdentifier: "hidden", documentType: "other")
+        let state = Projection(.published(walletID: "active", registrations: [document, unsupported]))
+        let wallet = StubWallet(preview: Self.preview(documentTypes: [document.documentType]), responseJSON: #"{"response":"AQ"}"#)
+        let context = StubRequestContext(rawRequest: Self.rawRequestJSON)
+        let model = AnnexCPresentationModel(
+            context: context, supportedDocumentTypes: [document.documentType], projection: { state.value },
+            makeWallet: { id in
+                XCTAssertEqual(id, "active")
+                return wallet
+            }
+        )
+        await model.prepare()
+        XCTAssertEqual(wallet.previewIDs, ["allowed"])
+        state.value = .published(walletID: "other", registrations: [document])
+        await model.submit()
+        XCTAssertNotNil(model.failure)
+        XCTAssertEqual(wallet.ordinarySubmissions, 0)
+        XCTAssertNil(context.sentResponse)
+    }
+
+    @MainActor
+    func testNoUsableProjectionNeverOpensTheWholeWallet() async {
+        for projection: DesiredRegistrationProjection in [
+            .missing, .malformed(reason: "corrupt"), .published(walletID: "active", registrations: []),
+            .published(walletID: "active", registrations: [.init(documentIdentifier: "hidden", documentType: "other")])
+        ] {
+            let model = AnnexCPresentationModel(
+                context: StubRequestContext(), supportedDocumentTypes: IdentityDocumentNamespace.demoDocumentTypes,
+                projection: { projection }, makeWallet: { _ in XCTFail("No eligible document"); throw StubWalletFailure() }
+            )
+            await model.prepare()
+            XCTAssertNil(model.review)
+            XCTAssertNotNil(model.failure)
+        }
+    }
+
+    @MainActor
+    func testEncodingAndDeliveryFailureCannotResubmitASealedResponse() async {
+        for deliveredToApple in [false, true] {
+            let context = StubRequestContext(rawRequest: Self.rawRequestJSON, failAfterBuild: true)
+            let wallet = StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
+                                    responseJSON: deliveredToApple ? #"{"response":"AQ"}"# : "{}")
+            let model = makeModel(context: context, makeWallet: { wallet })
+            await model.prepare()
+            await model.submit()
+            await model.submit(reviewedStatus: [:])
+            XCTAssertNotNil(model.failure)
+            XCTAssertEqual(model.failure?.contains("uncertain"), deliveredToApple)
+            XCTAssertEqual(context.sentResponse, deliveredToApple ? Data([1]) : nil)
+            XCTAssertEqual(context.sendResponseCount, 1)
+            XCTAssertEqual(wallet.ordinarySubmissions, 1)
+            XCTAssertNil(wallet.reviewedStatus)
+            XCTAssertEqual(wallet.closed, 1)
+            model.cancel()
+            XCTAssertEqual(context.cancelCount, 1)
+        }
+    }
+
     // MARK: - Stubs
+
+    private final class Projection: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: DesiredRegistrationProjection
+        init(_ value: DesiredRegistrationProjection) { stored = value }
+        var value: DesiredRegistrationProjection {
+            get { lock.withLock { stored } }
+            set { lock.withLock { stored = newValue } }
+        }
+    }
+
+    private func makeModel(
+        context: any AnnexCRequestContext,
+        makeWallet: @escaping @Sendable () async throws -> any AnnexCPresentationWallet
+    ) -> AnnexCPresentationModel {
+        AnnexCPresentationModel(
+            context: context, supportedDocumentTypes: IdentityDocumentNamespace.demoDocumentTypes,
+            projection: { .published(walletID: "active", registrations: [
+                .init(documentIdentifier: "allowed", documentType: "org.iso.18013.5.1.mDL")
+            ]) },
+            makeWallet: { _ in try await makeWallet() }
+        )
+    }
 
     /// Stands in for Apple's context, and for the platform's half of the two-stage flow.
     ///
@@ -328,6 +409,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
     private final class StubRequestContext: AnnexCRequestContext, @unchecked Sendable {
         private let origin: URL?
         private let rawRequest: Data?
+        private let failAfterBuild: Bool
         private let lock = NSLock()
         private var counts = (cancel: 0, sendResponse: 0)
         private var response: Data?
@@ -337,22 +419,20 @@ final class AnnexCPresentationModelTests: XCTestCase {
         /// Bytes the model handed back, or `nil` if it never produced any.
         var sentResponse: Data? { lock.withLock { response } }
 
-        init(verifiedOrigin: URL? = URL(string: "https://reader.example"), rawRequest: Data? = nil) {
+        init(verifiedOrigin: URL? = URL(string: "https://reader.example"), rawRequest: Data? = nil, failAfterBuild: Bool = false) {
+            self.failAfterBuild = failAfterBuild
             origin = verifiedOrigin
             self.rawRequest = rawRequest
         }
 
-        var requestSnapshot: MdocRequestSnapshot {
-            MdocRequestSnapshot(presentments: [
-                MdocPresentmentSnapshot(documentRequestSets: [
-                    MdocRequestSetSnapshot(requests: [
-                        AnnexCDocumentRequest(
-                            documentType: "org.iso.18013.5.1.mDL",
-                            namespaces: ["org.iso.18013.5.1": ["family_name"]]
-                        ),
-                    ]),
-                ]),
-            ])
+        func parsedRequest() -> AnnexCParsedRequest {
+            AnnexCParsedRequest(documents: [
+                AnnexCDocumentRequest(
+                    documentType: "org.iso.18013.5.1.mDL",
+                    intentToRetain: ["org.iso.18013.5.1": ["family_name": false]],
+                    mandatory: true
+                ),
+            ], readerCertificateChains: [])
         }
 
         var verifiedOrigin: URL? { origin }
@@ -370,6 +450,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
             guard let rawRequest else { return }
             let sealed = try await build(RawAnnexCRequest(data: rawRequest))
             lock.withLock { response = sealed }
+            if failAfterBuild { throw CancellationError() }
         }
     }
 
@@ -397,6 +478,8 @@ final class AnnexCPresentationModelTests: XCTestCase {
         private let statusSnapshot: CredentialStatusSnapshot?
         private let failStatusReread: Bool
         private let lock = NSLock()
+        private var selectedIDs = [String]()
+        var previewIDs: [String] { lock.withLock { selectedIDs } }
         private var recorded: SubmittedPresentation?
         private var recordedStatus: [String: String]?
         private var statusReads = 0
@@ -451,6 +534,7 @@ final class AnnexCPresentationModelTests: XCTestCase {
             verifiedOrigin: String,
             selectedRegistryEntryIDs: [String]
         ) async throws -> AnnexCPresentationPreview {
+            lock.withLock { selectedIDs = selectedRegistryEntryIDs }
             await previewGate?.wait()
             return preview
         }
@@ -503,11 +587,15 @@ final class AnnexCPresentationModelTests: XCTestCase {
             verifiedOrigin: "https://reader.example",
             parsedRequest: AnnexCParsedRequest(
                 documents: documentTypes.map {
-                    AnnexCDocumentRequest(documentType: $0, namespaces: ["org.iso.18013.5.1": ["family_name"]])
-                }
+                    AnnexCDocumentRequest(documentType: $0, intentToRetain: ["org.iso.18013.5.1": ["family_name": false]], mandatory: true)
+                },
+                readerCertificateChains: []
             ),
             credentialOptions: credentialOptions ?? documentTypes.enumerated().map { index, _ in
                 option(queryID: "annexC.\(index)", credentialID: index == 0 ? "cred-mdl" : "cred-\(index)")
+            },
+            credentialRequirements: documentTypes.indices.map { index in
+                try! PresentationCredentialRequirement(options: [["annexC.\(index)"]])
             },
             readerTrust: .pendingRawRequest
         )
@@ -518,11 +606,12 @@ final class AnnexCPresentationModelTests: XCTestCase {
             queryID: queryID, credential: .init(id: credentialID, format: "mso_mdoc", issuer: "https://issuer.example", subject: "did:example:holder", label: "Mobile Driving Licence"),
             disclosures: [
                 PresentationDisclosure(
-                    path: "org.iso.18013.5.1.family_name",
+                    path: #"["org.iso.18013.5.1","family_name"]"#,
                     valueJSON: "\"Doe\"",
                     disposition: .requiredSelective,
                     name: "family_name",
-                    displayValue: "Doe"
+                    displayValue: "Doe",
+                    intentToRetain: false
                 ),
             ]
         )

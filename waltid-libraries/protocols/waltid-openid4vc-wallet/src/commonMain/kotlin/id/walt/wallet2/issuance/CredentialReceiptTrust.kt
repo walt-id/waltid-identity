@@ -28,23 +28,38 @@ import kotlin.time.Clock
 /** Independently provisioned P-256 verification key for one OpenID4VCI issuer and credential format. */
 @Serializable
 sealed class CredentialReceiptAuthority {
+    /** Exact OpenID4VCI issuer identifier recorded at receipt. */
     abstract val credentialIssuer: String
+    /** Public P-256 verification JWK encoded as JSON. Exclude private parameters. */
     abstract val publicJwk: String
 
-    /** ES256 SD-JWT VC issuer key. [signedIssuer] is the required signed iss claim. */
+    /**
+     * Verify an SD-JWT VC against an independently trusted issuer key.
+     *
+     * @constructor Supply the OpenID4VCI issuer, signing key and expected signed issuer.
+     */
     @Serializable
     @SerialName("sd-jwt-vc")
     data class SdJwtVc(
+        /** Exact protocol issuer identifier for this credential source. */
         override val credentialIssuer: String,
+        /** Trusted ES256 public JWK for the issuer-signed JWT. */
         override val publicJwk: String,
+        /** Expected signed `iss` value. Defaults to the protocol issuer identifier. */
         val signedIssuer: String = credentialIssuer,
     ) : CredentialReceiptAuthority()
 
-    /** ES256 mdoc document signer key provisioned independently of the credential's certificate chain. */
+    /**
+     * Pin an mdoc document signer directly. This policy does not build a certification path.
+     *
+     * @constructor Pair the OpenID4VCI issuer with a trusted document signer key.
+     */
     @Serializable
     @SerialName("mdoc")
     data class Mdoc(
+        /** Exact protocol issuer identifier for this mdoc source. */
         override val credentialIssuer: String,
+        /** Trusted ES256 public JWK for document signing. */
         override val publicJwk: String,
     ) : CredentialReceiptAuthority()
 }
@@ -53,7 +68,12 @@ sealed class CredentialReceiptAuthority {
 class CredentialReceiptTrustException internal constructor() :
     IllegalArgumentException("Credential issuer trust could not be established")
 
-/** Host-provisioned receipt profile. Each configured key applies to one protocol issuer and format. */
+/**
+ * Authenticate received credentials against pinned issuer keys. Configure every permitted
+ * issuer and format. A missing match fails verification. Credential status is checked separately.
+ *
+ * @constructor Capture the trusted public keys. Include overlapping keys during issuer rotation.
+ */
 class CredentialReceiptTrust(authorities: List<CredentialReceiptAuthority>) {
     /** Rechecks the original issuer-signed credential before publishing an existing record to the OS. */
     suspend fun permitsRegistration(stored: StoredCredential): Boolean = try {

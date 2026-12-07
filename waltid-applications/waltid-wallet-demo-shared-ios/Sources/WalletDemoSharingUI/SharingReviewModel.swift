@@ -237,9 +237,31 @@ public struct SharingSelection: Equatable {
     }
 }
 
+extension PresentationCredentialOption {
+    func selections(for paths: [String]) -> Set<PresentationDisclosureSelection> {
+        Set(paths.map { PresentationDisclosureSelection(queryID: queryID, credentialID: credential.id, path: $0) })
+    }
+
+    // A single optional claim with both choices available can use the ordinary checkbox.
+    var groupedChoices: Bool {
+        !disclosureChoices.isEmpty && disclosureChoices.map(\.count).sorted() != [0, 1]
+    }
+}
+
 public extension SharingReviewModel {
-    /// The selection a review opens with: one credential per query needed to satisfy the request.
+    /// Start each selected card with the first complete alternative the wallet can satisfy.
+    func initialSelection() -> SharingSelection {
+        let credentials = defaultCredentialSelection()
+        let choices = credentialOptions.filter { credentials.contains($0.selection) }
+            .flatMap { $0.selections(for: $0.disclosureChoices.first ?? []) }
+        return SharingSelection(credentials: credentials, disclosures: Set(choices))
+    }
+
+    private var onlyOptionalDocuments: Bool { request.readerTrust != nil && credentialRequirements.isEmpty }
+
+    /// Preselect required matches. Leave an entirely optional Annex C request for the holder to choose.
     func defaultCredentialSelection() -> Set<PresentationCredentialSelection> {
+        if onlyOptionalDocuments { return [] }
         var firstSelectionByQueryID: [String: PresentationCredentialSelection] = [:]
         var orderedQueryIDs: [String] = []
         for option in credentialOptions where firstSelectionByQueryID[option.queryID] == nil {
@@ -252,7 +274,7 @@ public extension SharingReviewModel {
         }
 
         var selectedQueryIDs: [String] = []
-        for requirement in credentialRequirements {
+        for requirement in credentialRequirements where requirement.required {
             let queryIDs = requirement.options.first { option in
                 !option.isEmpty && option.allSatisfy { firstSelectionByQueryID[$0] != nil }
             } ?? requirement.options.first?.filter { firstSelectionByQueryID[$0] != nil }
@@ -263,7 +285,7 @@ public extension SharingReviewModel {
         return Set(selectedQueryIDs.compactMap { firstSelectionByQueryID[$0] })
     }
 
-    /// Whether `selectedCredentialOptions` satisfies every credential requirement exactly once.
+    /// Whether the chosen cards cover the required sets and respect each query's return count.
     func hasCompleteCredentialSelection(
         _ selectedCredentialOptions: Set<PresentationCredentialSelection>
     ) -> Bool {
@@ -282,19 +304,25 @@ public extension SharingReviewModel {
 
         let selectedQueryIDs = Set(selectedOptions.map(\.queryID))
         if credentialRequirements.isEmpty { return true }
-        return credentialRequirements.allSatisfy { requirement in
+        return credentialRequirements.filter(\.required).allSatisfy { requirement in
             requirement.options.contains { option in
                 !option.isEmpty && option.allSatisfy { selectedQueryIDs.contains($0) }
             }
         }
     }
 
-    /// A sole required match is a fact; alternatives and optional credentials remain choices.
+    /// A query is mandatory when no available combination can satisfy a required set without it.
+    func requiresQuery(_ id: String) -> Bool {
+        let available = Set(credentialOptions.map(\.queryID))
+        if credentialRequirements.isEmpty { return !onlyOptionalDocuments && available == [id] }
+        return credentialRequirements.contains { requirement in
+            requirement.required && !requirement.options.contains { !$0.contains(id) && available.isSuperset(of: $0) }
+        }
+    }
+
+    /// A sole mandatory match has no selection control. Other cards remain choices.
     func allowsCredentialSelection(_ option: PresentationCredentialOption) -> Bool {
-        if credentialOptions.filter({ $0.queryID == option.queryID }).count > 1 { return true }
-        let withoutQuery = Dictionary(grouping: credentialOptions.filter { $0.queryID != option.queryID }, by: \.queryID)
-            .values.compactMap { $0.first?.selection }
-        return hasCompleteCredentialSelection(Set(withoutQuery))
+        !requiresQuery(option.queryID) || credentialOptions.filter { $0.queryID == option.queryID }.count > 1
     }
 
     /// Applies a credential toggle.
@@ -318,7 +346,7 @@ public extension SharingReviewModel {
             credentials.insert(selection)
         }
 
-        let retained: Set<PresentationDisclosureSelection>
+        var retained: Set<PresentationDisclosureSelection>
         if option?.multiple == true {
             retained = Set(current.disclosures.filter {
                 $0.queryID != selection.queryID || $0.credentialID != selection.credentialID
@@ -327,26 +355,23 @@ public extension SharingReviewModel {
             retained = Set(current.disclosures.filter { $0.queryID != selection.queryID })
         }
 
+        if let option, credentials.contains(selection) {
+            retained.formUnion(option.selections(for: option.disclosureChoices.first ?? []))
+        }
         return SharingSelection(
             credentials: credentials,
             disclosures: retained.forSelectedCredentials(credentials)
         )
     }
 
-    /// Applies a disclosure toggle, keeping only disclosures that belong to a selected credential.
+    /// Apply a complete choice at once so no intermediate combination becomes a review.
     func toggling(
-        disclosure selection: PresentationDisclosureSelection,
+        disclosures changes: Set<PresentationDisclosureSelection>,
         in current: SharingSelection
     ) -> SharingSelection {
-        var disclosures = current.disclosures
-        if disclosures.contains(selection) {
-            disclosures.remove(selection)
-        } else {
-            disclosures.insert(selection)
-        }
-        return SharingSelection(
+        SharingSelection(
             credentials: current.credentials,
-            disclosures: disclosures.forSelectedCredentials(current.credentials)
+            disclosures: current.disclosures.symmetricDifference(changes).forSelectedCredentials(current.credentials)
         )
     }
 }

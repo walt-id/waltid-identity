@@ -19,6 +19,7 @@ internal suspend fun IssuerMetadataResolver.resolveIssuanceGrant(
     issuer: CredentialIssuerMetadata,
     preferred: WalletIssuanceGrant = WalletIssuanceGrant.AUTHORIZATION_CODE,
     required: WalletIssuanceGrant? = null,
+    endpoints: IssuanceEndpointPolicy? = null,
 ): ResolvedIssuanceGrant {
     val offered = offer?.getGrantTypes().orEmpty()
     val candidates = buildList {
@@ -34,7 +35,10 @@ internal suspend fun IssuerMetadataResolver.resolveIssuanceGrant(
         for (server in grantServers(offer, grant, issuer)) {
             if (server in failures) continue
             val resolution = try {
-                servers.getOrPut(server) { resolveDeclaredServer(server) }
+                servers.getOrPut(server) {
+                    endpoints?.identifier(server)
+                    resolveDeclaredServer(server).also { endpoints?.check(it.metadata) }
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: AuthorizationServerIssuerMismatchException) {

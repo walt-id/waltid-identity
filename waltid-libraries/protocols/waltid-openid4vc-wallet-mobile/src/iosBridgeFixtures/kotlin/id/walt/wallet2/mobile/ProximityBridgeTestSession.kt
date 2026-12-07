@@ -1,6 +1,11 @@
 package id.walt.wallet2.mobile
 
 import id.walt.wallet2.mobile.proximity.ProximityAction
+import id.walt.wallet2.mobile.proximity.ProximityApplicationDocumentRequest
+import id.walt.wallet2.mobile.proximity.ProximityApplicationProfileInput
+import id.walt.wallet2.mobile.proximity.ProximityApplicationProfileResult
+import id.walt.wallet2.mobile.proximity.ProximityConfiguration
+import id.walt.wallet2.mobile.proximity.ProximityDelivery
 import id.walt.wallet2.mobile.proximity.ProximityActionResult
 import id.walt.wallet2.mobile.proximity.ProximityApprovalTiming
 import id.walt.wallet2.mobile.proximity.ProximityCredentialOption
@@ -38,7 +43,21 @@ public class ProximityBridgeTestSession {
         private set
     public val activeCollectors: Int get() = mutableState.subscriptionCount.value
 
+    /** Exercise the registered Swift callback through the actual Kotlin interface. */
+    @Throws(Exception::class)
+    public suspend fun rejection(configuration: ProximityConfiguration): String {
+        val result = configuration.applicationProfiles.profiles.single().evaluate(ProximityApplicationProfileInput(
+            "oA", emptyList(), listOf(ProximityApplicationDocumentRequest(
+                0, review.documents.single().docType, review.documents.single().credentialOptions.single().requestedElements,
+            )), emptyList(),
+        ))
+        return (result as ProximityApplicationProfileResult.Rejected).reason
+    }
+
     public val session: ProximitySession = object : ProximitySession {
+        override val delivery: ProximityDelivery get() = ProximityDelivery(
+            listOfNotNull((mutableState.value as? ProximityState.Completed)?.receipt), null,
+        )
         override val state: StateFlow<ProximityState> = mutableState
         override suspend fun dispatch(action: ProximityAction): ProximityActionResult {
             when (action) {

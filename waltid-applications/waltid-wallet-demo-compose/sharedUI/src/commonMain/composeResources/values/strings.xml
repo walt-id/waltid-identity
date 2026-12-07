@@ -18,6 +18,9 @@
     <string name="proximity_awaiting_next_request">Response sent. Waiting for another request…</string>
     <string name="proximity_awaiting_request">Connected. Waiting for the reader's request…</string>
     <string name="proximity_cancel">Cancel</string>
+    <string name="proximity_previous_sends">Earlier responses sent from this device (%1$d). Check the reader before sharing again.</string>
+    <string name="proximity_delivery_uncertain">A response may have been shared. Check the reader before trying again.</string>
+    <string name="proximity_proof">The reader also gets the issuer’s signature and signed security data, including the device public key, and proof that this wallet holds the matching key.</string>
     <string name="proximity_cancelled_message">The nearby presentation was closed.</string>
     <string name="proximity_cancelled_title">Presentation cancelled</string>
     <string name="proximity_check_again">Check again</string>
@@ -64,9 +67,12 @@
     <string name="proximity_presentation_complete">Presentation complete</string>
     <string name="proximity_presentation_complete_message">The approved credential data was sent to the reader.</string>
     <string name="proximity_qr_accessibility">Device engagement QR code</string>
+    <string name="proximity_reader_mixed_trust">Trusted signatures cover the request. Some additional signatures are untrusted.</string>
     <string name="proximity_reader_authentication_partial">Authentication missing for part of the request</string>
     <string name="proximity_reader_detected">Reader detected</string>
     <string name="proximity_reader_identity_not_provided">Reader identity not provided</string>
+    <string name="proximity_reader_authority">Reader authority: %1$s</string>
+    <string name="proximity_signing_certificate">Signing certificate %1$d in this request</string>
     <string name="proximity_reader_identity_unavailable">Reader identity unavailable</string>
     <string name="proximity_reader_not_authenticated">This request was not signed by the reader.</string>
     <string name="proximity_reader_purpose">Reader-stated purpose</string>
@@ -98,6 +104,7 @@
     <string name="proximity_use_case">Use case %1$d%2$s</string>
     <string name="proximity_use_supported_device">Use a supported device</string>
     <string name="proximity_valid_until">Valid until</string>
+    <string name="proximity_required_device_field">Required device field (CBOR, Base64URL)</string>
     <string name="proximity_validated_application_request">Validated application request</string>
     <string name="proximity_value_preview_unavailable">Value preview unavailable</string>
     <string name="proximity_whole_request">Whole request</string>

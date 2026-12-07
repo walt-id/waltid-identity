@@ -11,19 +11,26 @@ public struct VerifierMetadata: Equatable, Sendable {
     /// Verifier terms-of-service URI.
     public let termsOfServiceURI: String?
 
-    /// Creates typed verifier metadata supplied by an OpenID4VP request.
+    /// True for wallet-configured registration data. False for request-supplied metadata.
+    /// Check request authentication and the destination separately.
+    public let fromRegistration: Bool
+
+    /// Creates typed verifier metadata for presentation review.
     ///
     /// - Parameters:
     ///   - display: Best localized verifier name and logo.
     ///   - clientURI: Verifier information-page URI.
     ///   - policyURI: Verifier privacy-policy URI.
     ///   - termsOfServiceURI: Verifier terms-of-service URI.
+    ///   - fromRegistration: Whether the wallet used locally registered metadata.
     public init(
         display: MetadataDisplay?,
         clientURI: String?,
         policyURI: String?,
-        termsOfServiceURI: String?
+        termsOfServiceURI: String?,
+        fromRegistration: Bool = false
     ) {
+        self.fromRegistration = fromRegistration
         self.display = display
         self.clientURI = clientURI
         self.policyURI = policyURI

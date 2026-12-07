@@ -10,21 +10,24 @@ public enum CredentialStatusMaintenancePreference: String, Sendable {
     case enabled = "ENABLED"
 }
 
-/// The durable preference and its current opaque authorization. A paused enrollment has no binding.
+/// The durable preference and current authorization. Off and paused have no binding.
 public struct CredentialStatusMaintenanceEnrollment: Sendable {
     /// The preference committed to the managed wallet.
     public let preference: CredentialStatusMaintenancePreference
-    /// The opaque grant, available only while maintenance is enabled.
+    /// The private, wallet-specific grant available while enabled. Replace saved work when it changes.
     public let binding: String?
 }
 
 /// An aggregate result. Check failures and original observation times remain available in the local wallet snapshot.
 public enum CredentialStatusMaintenanceResult: Equatable, Sendable {
-    /// The pass ended with counts of completed attempts, unchanged entries, and entries left for a later pass.
+    /// Progress in this rotation. Checked includes failed or unreadable attempts. Unchanged includes
+    /// skipped and removed entries. Remaining includes deferred, interrupted and unexamined work.
+    /// Even zero can require a later rotation. Before alerting on a new durable notice, recheck the
+    /// binding. Reread pending notices on unlock, including after cancellation.
     case finished(checked: Int, unchanged: Int, remaining: Int, hasNewNotice: Bool = false)
-    /// The pass must wait for accessible storage or another execution window.
+    /// Retry when storage is accessible or another execution window is available.
     case deferred
-    /// The supplied binding could not authorize an existing wallet.
+    /// Retire only the matching saved binding. A newer grant may already have replaced it.
     case ineligible
 }
 
@@ -38,6 +41,6 @@ public struct PendingCredentialStatusNotice: Sendable, Equatable {
     public let kind: CredentialStatusIssue
     /// The time of the check that first recorded this notice version.
     public let checkedAt: Date
-    /// Whether the status evidence for this notice is stale when read.
+    /// True when current evidence no longer confirms this warning as fresh.
     public let historical: Bool
 }

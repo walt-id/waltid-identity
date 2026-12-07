@@ -80,10 +80,11 @@ fun WalletDemoHost(
         if (proximity.active && !proximity.closing && !proximity.canChangeConnectionOptions) showingConnectionOptions = false
     }
     val credentialIds = if (showingNearbySheet) displayedProximity.displayedCredentialIds else emptySet()
-    val credentialDetailsById by key(controller, credentialIds) {
+    val displayedReview = displayedProximity.displayedReview
+    val credentialDetailsById by key(controller, displayedReview?.reviewId, credentialIds) {
         produceState<Map<String, CredentialDetails>?>(null) {
             value = withContext(Dispatchers.Default) {
-                loadProximityCredentialDetails(credentialIds, controller::credentialDetails)
+                displayedReview?.let { loadProximityCredentialDetails(it, credentialIds, controller::credentialDetails) }.orEmpty()
             }
         }
     }
@@ -220,7 +221,8 @@ fun WalletDemoHost(
                 }
             }
         } else null,
-        readerTrustPolicySummary = stringResource(if (trustSettings.settings.readerPolicy == id.walt.wallet2.mobile.proximity.ProximityReaderPolicy.RequireTrusted)
+        readerTrustPolicySummary = stringResource(if (trustSettings.needsRecovery || trustSettings.loading) Res.string.settings_unavailable
+            else if (trustSettings.settings.readerPolicy == id.walt.wallet2.mobile.proximity.ProximityReaderPolicy.RequireTrusted)
             Res.string.reader_trust_require_a_trusted_reader else Res.string.reader_trust_allow_anonymous_or_untrusted_readers),
         readerTrustSettingsContent = {
             DemoReaderTrustSettings(

@@ -39,7 +39,7 @@ public enum class SynchronizableKeychainAccessibility {
 public class KeychainIdentityRecovery(
     private val namespace: String,
     private val accessGroup: String,
-    accessibility: SynchronizableKeychainAccessibility = SynchronizableKeychainAccessibility.WhenUnlocked,
+    private val accessibility: SynchronizableKeychainAccessibility = SynchronizableKeychainAccessibility.WhenUnlocked,
 ) : IdentityRecoveryProvider {
     init {
         require(namespace.matches(Regex("[A-Za-z0-9._-]{1,64}"))) { "Invalid recovery namespace" }
@@ -64,9 +64,12 @@ public class KeychainIdentityRecovery(
             query.put(kSecUseAuthenticationUI, kSecUseAuthenticationUIFail)
             when (val status = SecItemCopyMatching(query.ref, null)) {
                 errSecSuccess, errSecItemNotFound -> RecoveryAvailability.Available(
-                    RecoveryProtection.OperatingSystemEndToEnd, RecoveryScope.Cloud)
-                errSecInteractionNotAllowed -> RecoveryAvailability.Unavailable("Unlock the device to access Keychain recovery")
-                else -> RecoveryAvailability.Unavailable("Keychain recovery is unavailable (status $status)")
+                    RecoveryProtection.OperatingSystemEndToEnd, RecoveryScope.Cloud,
+                    accessPolicy = when (accessibility) {
+                        SynchronizableKeychainAccessibility.WhenUnlocked -> "whenUnlocked"
+                        SynchronizableKeychainAccessibility.AfterFirstUnlock -> "afterFirstUnlock"
+                    })
+                else -> RecoveryAvailability.Unavailable(failure(status).failure)
             }
         }
     }

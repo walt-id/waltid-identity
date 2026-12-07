@@ -1,19 +1,15 @@
 package id.walt.wallet2.mobile
 
-import id.walt.wallet2.data.StoredCredential
-import id.walt.wallet2.data.WalletCredentialStore
-import id.walt.wallet2.data.WalletDidEntry
-import id.walt.wallet2.data.WalletDidStore
 import id.walt.wallet2.mobile.persistence.DatabaseKeySource
 import id.walt.wallet2.mobile.persistence.WalletPersistence
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKeyProvider
+import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
+import id.walt.wallet2.stores.inmemory.InMemoryDidStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertSame
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
 
 class WalletPersistenceSnippetsTest {
 
@@ -60,12 +56,12 @@ class WalletPersistenceSnippetsTest {
         val config = WalletConfiguration(
             walletId = "consumer-wallet",
             persistence = WalletPersistence(
-                credentialStore = appCredentialStore
+                credentialStore = appStores::credentials
             )
         )
         // doc-snippet:end kotlin-custom-credential-store
 
-        assertSame(appCredentialStore, config.persistence.credentialStore)
+        assertSame(appCredentialStore, config.persistence.credentialStore?.invoke(config.walletId))
     }
 
     @Test
@@ -74,14 +70,14 @@ class WalletPersistenceSnippetsTest {
         val config = WalletConfiguration(
             walletId = "consumer-wallet",
             persistence = WalletPersistence(
-                credentialStore = appCredentialStore,
-                didStore = appDidStore,
+                credentialStore = appStores::credentials,
+                didStore = appStores::dids,
             )
         )
         // doc-snippet:end kotlin-store-overrides
 
-        assertSame(appCredentialStore, config.persistence.credentialStore)
-        assertSame(appDidStore, config.persistence.didStore)
+        assertSame(appCredentialStore, config.persistence.credentialStore?.invoke(config.walletId))
+        assertSame(appDidStore, config.persistence.didStore?.invoke(config.walletId))
     }
 }
 
@@ -96,22 +92,17 @@ private fun deleteKeyBytes(walletId: String, databaseName: String) {
     require(databaseName.isNotBlank())
 }
 
-private val appCredentialStore = object : WalletCredentialStore {
-    override suspend fun getCredential(id: String): StoredCredential? = null
+private val appStores = object {
+    fun credentials(walletId: String): InMemoryCredentialStore {
+        require(walletId == "consumer-wallet")
+        return appCredentialStore
+    }
 
-    override suspend fun listCredentials(): Flow<StoredCredential> = emptyFlow()
-
-    override suspend fun addCredential(entry: StoredCredential) = Unit
-
-    override suspend fun removeCredential(id: String): Boolean = false
+    fun dids(walletId: String): InMemoryDidStore {
+        require(walletId == "consumer-wallet")
+        return appDidStore
+    }
 }
 
-private val appDidStore = object : WalletDidStore {
-    override suspend fun getDid(did: String): WalletDidEntry? = null
-
-    override suspend fun listDids(): Flow<WalletDidEntry> = emptyFlow()
-
-    override suspend fun addDid(entry: WalletDidEntry) = Unit
-
-    override suspend fun removeDid(did: String): Boolean = false
-}
+private val appCredentialStore = InMemoryCredentialStore()
+private val appDidStore = InMemoryDidStore()

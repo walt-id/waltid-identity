@@ -18,13 +18,16 @@ import platform.Foundation.NSUserDefaults
  * payload, no key material - because the shared App Group container is readable by every process in
  * the group and survives app deletion.
  *
- * @property documentIdentifier `MobileDocumentRegistration.documentIdentifier` for this credential.
- * Always the wallet's stable [RegistryEntry.registryEntryId].
- * @property documentType ISO mdoc doctype registered with Apple, for example `org.iso.18013.5.1.mDL`.
+ * @constructor Pair the stable registry ID with the ISO document type. Keep claims out of the shared projection.
  */
 @Serializable
 public data class IosIdentityDocumentProjectionRecord(
+    /**
+     * `MobileDocumentRegistration.documentIdentifier` for this credential. Always the wallet's stable
+     * [RegistryEntry.registryEntryId].
+     */
     public val documentIdentifier: String,
+    /** ISO mdoc doctype registered with Apple, for example `org.iso.18013.5.1.mDL`. */
     public val documentType: String,
 )
 
@@ -37,12 +40,14 @@ public data class IosIdentityDocumentProjectionRecord(
  * wallet that refreshed last is the active one, and [walletId] names the `wallet_${walletId}` database
  * the extension must open.
  *
- * @property walletId Wallet whose credentials these registrations resolve to.
- * @property registrations Desired registrations, one per presentable mdoc credential.
+ * @constructor Supply all desired registrations for the active wallet. An empty list requests removal of its
+ * managed registrations.
  */
 @Serializable
 public data class IosIdentityDocumentProjectionState(
+    /** Wallet whose credentials these registrations resolve to. */
     public val walletId: String,
+    /** Desired registrations, one per presentable mdoc credential. */
     public val registrations: List<IosIdentityDocumentProjectionRecord>,
 )
 
@@ -60,19 +65,26 @@ public sealed interface IosIdentityDocumentProjectionResult {
     /**
      * A projection exists but could not be decoded, so the wallet's intent is unknown.
      *
-     * @property reason Decoder message.
+     * @constructor Report the decoding problem. Preserve existing registrations when the intended state is
+     * unreadable.
      */
-    public data class Malformed(public val reason: String) : IosIdentityDocumentProjectionResult
+    public data class Malformed(
+        /** Decoder message. */
+        public val reason: String,
+    ) : IosIdentityDocumentProjectionResult
 
     /**
      * The active wallet's authoritative desired state.
      *
-     * An empty [IosIdentityDocumentProjectionState.registrations] is a statement, not an absence:
-     * the wallet holds no presentable mdoc credential, so its managed registrations must go.
+     * An empty [IosIdentityDocumentProjectionState.registrations] instructs the host to remove its
+     * managed registrations, including when the holder withdraws cards that remain in the wallet.
      *
-     * @property state Desired registration state as the wallet published it.
+     * @constructor Supply the complete desired state, including an explicit empty list for removal.
      */
-    public data class Published(public val state: IosIdentityDocumentProjectionState) : IosIdentityDocumentProjectionResult
+    public data class Published(
+        /** Desired registration state as the wallet published it. */
+        public val state: IosIdentityDocumentProjectionState,
+    ) : IosIdentityDocumentProjectionResult
 }
 
 /**
@@ -84,9 +96,10 @@ public sealed interface IosIdentityDocumentProjectionResult {
  * of the reported authorization status, so authorizing the provider later lets
  * `performRegistrationUpdates()` rebuild Apple's registry without reissuing any credential.
  *
+ * @constructor Select one wallet for the shared App Group. The host reconciles the saved projection with Apple's
+ * registration store.
  * @param appGroupIdentifier App Group holding the projection; null disables Apple registration.
  * @param walletId Wallet this registry projects, published with the projection.
- * @property capabilities Current iOS platform and registration availability.
  */
 @OptIn(ExperimentalForeignApi::class)
 public class IosIdentityDocumentRegistry(
@@ -123,17 +136,38 @@ public class IosIdentityDocumentRegistry(
                 )
             }
 
+        save(group, projection)
+    }
+
+    /**
+     * Saves an empty desired set only if the shared projection belongs to this wallet.
+     * A missing, malformed or different wallet's projection is left untouched.
+     * The host must reconcile a saved result with Identity Document Services.
+     */
+    override suspend fun withdraw(registryId: String): CredentialRegistrationResult = projectionMutex.withLock {
+        currentCoroutineContext().ensureActive()
+        val group = appGroupIdentifier
+            ?: return@withLock CredentialRegistrationResult.Unavailable("An App Group is required")
+        val current = readDesiredRegistrations(group)
+        if (current !is IosIdentityDocumentProjectionResult.Published || current.state.walletId != walletId) {
+            return@withLock CredentialRegistrationResult.Unavailable("No readable registration for this wallet in the App Group")
+        }
+        save(group, emptyList())
+    }
+
+    private fun save(group: String, projection: List<IosIdentityDocumentProjectionRecord>): CredentialRegistrationResult {
         val persisted = runCatching { writeProjection(group, projection) }
         persisted.exceptionOrNull()?.let { failure ->
-            return@withLock CredentialRegistrationResult.Unavailable(failure.message ?: "Identity document projection could not be persisted")
+            return CredentialRegistrationResult.Unavailable(failure.message ?: "Identity document projection could not be persisted")
         }
 
-        return@withLock CredentialRegistrationResult.ProjectionSaved(
+        return CredentialRegistrationResult.ProjectionSaved(
             entryCount = projection.size,
             reason = unavailableReason(registrationStatus),
         )
     }
 
+    /** Current iOS platform and registration availability. */
     override val capabilities: DigitalCredentialCapabilities
         get() {
             val status = registrationStatus
@@ -149,7 +183,10 @@ public class IosIdentityDocumentRegistry(
                     DigitalCredentialCapability(
                         protocol = DigitalCredentialProtocols.ISO_MDOC_ANNEX_C,
                         credentialFormats = listOf(DigitalCredentialFormat.MDOC),
-                        requestProtection = listOf(DigitalCredentialRequestProtection.READER_AUTHENTICATED),
+                        requestProtection = listOf(
+                            DigitalCredentialRequestProtection.UNSIGNED,
+                            DigitalCredentialRequestProtection.READER_AUTHENTICATED,
+                        ),
                         responseProtection = listOf(DigitalCredentialResponseProtection.HPKE),
                         supported = registrationAvailable,
                         unsupportedReason = reason,
@@ -252,18 +289,14 @@ public class IosIdentityDocumentRegistry(
         group: String,
         projection: List<IosIdentityDocumentProjectionRecord>,
     ) {
-        // An empty projection is written rather than removed, because "holds no mdoc credential" must
-        // reach the reconciler as an instruction and not as an absent container.
-        NSUserDefaults(suiteName = group).setObject(
-            projectionJson.encodeToString(
-                IosIdentityDocumentProjectionState.serializer(),
-                IosIdentityDocumentProjectionState(
-                    walletId = walletId,
-                    registrations = projection,
-                ),
-            ),
-            forKey = PROJECTION_STATE_KEY,
-        )
+        // The reconciler needs an explicit empty list before it may remove published entries.
+        val defaults = NSUserDefaults(suiteName = group)
+        val desired = IosIdentityDocumentProjectionState(walletId, projection)
+        val encoded = projectionJson.encodeToString(IosIdentityDocumentProjectionState.serializer(), desired)
+        defaults.setObject(encoded, forKey = PROJECTION_STATE_KEY)
+        check(defaults.stringForKey(PROJECTION_STATE_KEY) == encoded) {
+            "Could not read back the desired registrations in the App Group"
+        }
     }
 }
 
@@ -273,10 +306,11 @@ public class IosIdentityDocumentRegistry(
  * Mirrors `IdentityDocumentProviderRegistrationStore.Status`, which only Swift can read. Each
  * [storedValue] is the stable identifier written to the shared App Group container, so it is a
  * cross-language wire value and must not be derived from the enum-entry name.
- *
- * @property storedValue Stable identifier persisted in the shared container.
  */
-public enum class IosIdentityDocumentRegistrationStatus(public val storedValue: String) {
+public enum class IosIdentityDocumentRegistrationStatus(
+    /** Stable identifier persisted in the shared container. */
+    public val storedValue: String,
+) {
     /** The user authorized this wallet as an identity-document provider. */
     AUTHORIZED("authorized"),
     /** The user has not yet been asked. */

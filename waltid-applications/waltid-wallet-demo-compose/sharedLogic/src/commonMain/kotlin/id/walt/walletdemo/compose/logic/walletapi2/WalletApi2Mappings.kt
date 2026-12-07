@@ -203,8 +203,6 @@ internal fun List<PreviewTransactionDataItemDto>.toDemoTransactionDataGroups(): 
                 type = item.type,
                 displayName = item.type,
                 credentialQueryIds = item.credentialQueryIds,
-                supportedFields = emptyList(),
-                rawJson = item.rawJson.toString(),
                 detailsJson = item.details.toString(),
             )
         },

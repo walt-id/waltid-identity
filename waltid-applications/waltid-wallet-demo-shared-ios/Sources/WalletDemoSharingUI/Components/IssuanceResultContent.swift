@@ -14,7 +14,7 @@ public extension EnvironmentValues {
 }
 
 public struct IssuanceResultContent: View {
-    private let receipt: IssuanceReceipt?
+    private let receipt: IssuanceResultSummary?
     private let saved: [CredentialSummary]
     private let credentialRevision: UInt
     private let loadCredential: (String) async throws -> Credential?
@@ -23,7 +23,7 @@ public struct IssuanceResultContent: View {
     private let onResume: (DeferredCredential) -> Void
     private let missingSavedCount: Int
 
-    public init(receipt: IssuanceReceipt?, summaries: [CredentialSummary], credentialRevision: UInt, pending: [DeferredCredential], busy: Bool,
+    public init(receipt: IssuanceResultSummary?, summaries: [CredentialSummary], credentialRevision: UInt, pending: [DeferredCredential], busy: Bool,
                 missingSavedCount: Int = 0, loadCredential: @escaping (String) async throws -> Credential?,
                 onResume: @escaping (DeferredCredential) -> Void) {
         self.receipt = receipt

@@ -74,7 +74,7 @@ OpenID4VP 1.0 verifier implementation. Provides integration-ready components for
 
 ### Wallet Libraries
 
-Learn more about mobile development with walt.id in our [Mobile Development Guide](../../docs/mobile-wallet-development.md) and check out our example applications for [Compose](../../waltid-applications/waltid-wallet-demo-compose) and [iOS](../../waltid-applications/waltid-wallet-demo-ios) Wallets.
+For Android or iOS apps, start with the [mobile wallet guides](https://docs.walt.id/community-stack/mobile-wallet/getting-started), [Kotlin reference](https://sdk.docs.walt.id/wallet-mobile/) and [Swift reference](https://ios-sdk.docs.walt.id/documentation/walletsdk/). The [contributor guide](../../docs/mobile-wallet-development.md) covers building the SDK and the [Compose](../../waltid-applications/waltid-wallet-demo-compose) and [iOS](../../waltid-applications/waltid-wallet-demo-ios) demos.
 
 #### Core Wallet Libraries
 
@@ -120,9 +120,9 @@ Swift facade for the walt.id mobile wallet. See the [native iOS wallet demo](../
 
 ### [🟢 waltid-openid4vc-wallet-persistence-mobile](./waltid-openid4vc-wallet-persistence-mobile)
 
-SQLDelight-based persistence for the Wallet SDK, with SQLCipher-encrypted SQLite storage on Android and iOS.
+Mobile signing key settings and database key contracts exposed through the Wallet SDK.
 
-**Use when:** You need persistent storage for wallet data (keys, credentials, DIDs) that survives application restarts on mobile.
+Configure encrypted local storage or supply your own credential and DID stores through the [mobile SDK](./waltid-openid4vc-wallet-mobile).
 
 ### Helper Libraries:
 

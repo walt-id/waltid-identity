@@ -33,11 +33,17 @@ public enum WalletRecoveryAvailability: Sendable {
     /// The provider currently meets the stated protection and route prerequisites.
     /// - Parameters:
     ///   - protection: Protection required by the provider.
-    ///   - scope: Configured delivery route, not confirmation of delivery.
-    case available(protection: WalletRecoveryProtection, scope: WalletRecoveryScope)
+    ///   - scope: Configured delivery route.
+    ///   - maximumConfirmation: Strongest receipt the provider can eventually supply. Keep the
+    ///     default for providers that can only confirm local acceptance. Check the actual receipt
+    ///     for each write, since remote confirmation can still be pending.
+    ///   - accessPolicy: Stable, nonsecret identifier of any additional access rule. Change it if
+    ///     the rule changes. Keychain reports whenUnlocked or afterFirstUnlock. A change blocks retry.
+    case available(protection: WalletRecoveryProtection, scope: WalletRecoveryScope,
+                   maximumConfirmation: WalletRecoveryConfirmation = .localAcceptance, accessPolicy: String? = nil)
     /// The provider is unavailable for the stated reason.
-    /// - Parameter reason: User-readable prerequisite failure.
-    case unavailable(reason: String)
+    /// - Parameter reason: Safe category to localize without exposing provider diagnostics.
+    case unavailable(reason: IdentityProviderError)
 }
 /// OS writes normally acknowledge local submission only.
 public enum WalletRecoveryReceipt: Sendable {
@@ -50,7 +56,7 @@ public enum WalletRecoveryReceipt: Sendable {
 /// Trusted recovery integration. Protect records in transit and at rest, scope them to the intended
 /// app/user, and reject overwriting different data under an existing ID. Never log the secret bytes.
 public protocol IdentityRecoveryProvider: Sendable {
-    /// Stable provider identifier, unique within a wallet configuration.
+    /// Bind this ID permanently to one service, account, namespace and protection route. Reopen with a new ID if these change.
     var id: String { get }
     /// User-facing provider name.
     var displayName: String { get }
@@ -61,9 +67,9 @@ public protocol IdentityRecoveryProvider: Sendable {
     /// Stores secret recovery bytes idempotently; rejects different bytes under the same identifier.
     /// - Parameters:
     ///   - recordID: Stable record identifier.
-    ///   - data: Secret record bytes to protect without logging.
+    ///   - data: Unencrypted secret record of 1 through 4,096 bytes. Protect it independently and never log it.
     func store(recordID: String, data: Data) async throws -> WalletRecoveryReceipt
-    /// Reads a protected recovery record, or returns nil when absent.
+    /// Returns the exact stored bytes or nil for absence. Throw an IdentityProviderError for a service or access failure.
     /// - Parameter recordID: Provider-local record identifier.
     func retrieve(recordID: String) async throws -> Data?
     /// Requests idempotent deletion within the provider scope.

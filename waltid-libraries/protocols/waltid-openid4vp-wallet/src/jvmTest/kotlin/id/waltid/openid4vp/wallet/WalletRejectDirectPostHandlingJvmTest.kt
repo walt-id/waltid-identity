@@ -84,15 +84,38 @@ class WalletRejectDirectPostHandlingJvmTest {
         }
     }
 
+    @Test
+    fun lostOrInvalidAcknowledgementDoesNotProveNonDelivery() = runTest {
+        for (reply in listOf("lost", "empty", "wrong-type", "invalid-redirect")) {
+            withRecordingServer(reply) { uri, body ->
+                val request = AuthorizationRequest(responseUri = uri, responseMode = OpenID4VPResponseMode.DIRECT_POST)
+                val result = WalletPresentFunctionality2.walletRejectHandling(request)
+                assertEquals("error=access_denied", body.get(), reply)
+                assertEquals(false, result.getOrNull()?.transmissionSuccess, reply)
+                assertNull(result.getOrThrow().redirectTo, reply)
+                assertEquals(if (reply == "lost") null else 200, result.getOrThrow().httpStatus)
+            }
+        }
+    }
+
     private suspend fun withRecordingServer(
+        reply: String = "ok",
         block: suspend (responseUri: String, receivedBody: AtomicReference<String?>) -> Unit,
     ) {
         val receivedBody = AtomicReference<String?>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/response") { exchange ->
             receivedBody.set(exchange.requestBody.readBytes().decodeToString())
-            val response = """{"status":"acknowledged"}""".toByteArray(StandardCharsets.UTF_8)
-            exchange.responseHeaders.add("Content-Type", "application/json")
+            if (reply == "lost") {
+                exchange.close()
+                return@createContext
+            }
+            val response = when (reply) {
+                "empty" -> ""
+                "invalid-redirect" -> """{"redirect_uri":{}}"""
+                else -> """{"status":"acknowledged"}"""
+            }.toByteArray(StandardCharsets.UTF_8)
+            exchange.responseHeaders.add("Content-Type", if (reply == "wrong-type") "text/plain" else "application/json")
             exchange.sendResponseHeaders(200, response.size.toLong())
             exchange.responseBody.use { it.write(response) }
         }

@@ -4,14 +4,17 @@ import WalletSDK
 final class DemoPresentationReview: Sendable {
     let claims: ReviewedPresentationClaims
     let statuses: [CredentialStatusRecord]
-    let payment: PaymentConsent?
+    let mockPayment: PaymentConsent?
+    let transactions: [ReviewedTransaction]?
     let submit: @Sendable () async throws -> PresentationResult
 
-    init(claims: ReviewedPresentationClaims, statuses: [CredentialStatusRecord], payment: PaymentConsent?,
+    init(claims: ReviewedPresentationClaims, statuses: [CredentialStatusRecord], mockPayment: PaymentConsent? = nil,
+         transactions: [ReviewedTransaction]? = nil,
          submit: @escaping @Sendable () async throws -> PresentationResult) {
         self.claims = claims
         self.statuses = statuses
-        self.payment = payment
+        self.mockPayment = mockPayment
+        self.transactions = transactions
         self.submit = submit
     }
 }

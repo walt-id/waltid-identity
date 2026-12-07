@@ -1,71 +1,36 @@
-import Foundation
-
-/// Lifecycle event emitted while issuance or presentation work is running.
-public enum WalletEvent: CaseIterable, Equatable, Sendable {
+/// Progress for an issuance or presentation operation anywhere in this wallet.
+///
+/// Use the raw string value for the stable event name shared with Kotlin. Events can be
+/// missed and carry no session ID. Read the operation result to decide what to show or retry.
+public enum WalletEvent: String, CaseIterable, Sendable {
     /// Credential offer resolution completed.
-    case issuanceOfferResolved
+    case issuanceOfferResolved = "issuance_offer_resolved"
     /// Wallet attestation was obtained.
-    case issuanceAttestationObtained
+    case issuanceAttestationObtained = "issuance_attestation_obtained"
     /// Issuance token was obtained.
-    case issuanceTokenObtained
+    case issuanceTokenObtained = "issuance_token_obtained"
     /// Credential proof was signed.
-    case issuanceProofSigned
+    case issuanceProofSigned = "issuance_proof_signed"
     /// Credential was received from the issuer.
-    case issuanceCredentialReceived
+    case issuanceCredentialReceived = "issuance_credential_received"
     /// Issuance was deferred by the issuer.
-    case issuanceDeferred
+    case issuanceDeferred = "issuance_deferred"
     /// Credential was stored locally.
-    case issuanceCredentialStored
-    /// Issuance completed successfully.
-    case issuanceCompleted
+    case issuanceCredentialStored = "issuance_credential_stored"
+    /// An issuance step finished. Inspect the result for stored IDs and any outstanding work.
+    case issuanceCompleted = "issuance_completed"
     /// Issuance failed.
-    case issuanceFailed
+    case issuanceFailed = "issuance_failed"
     /// Presentation request was parsed.
-    case presentationRequestParsed
+    case presentationRequestParsed = "presentation_request_parsed"
     /// Presentation credentials were selected.
-    case presentationCredentialsSelected
-    /// Presentation was signed.
-    case presentationSigned
+    case presentationCredentialsSelected = "presentation_credentials_selected"
     /// Presentation protocol response was prepared for delivery.
-    case presentationResponsePrepared
-    /// Presentation was submitted.
-    case presentationSubmitted
-    /// Presentation completed successfully.
-    case presentationCompleted
+    case presentationResponsePrepared = "presentation_response_prepared"
+    /// The wallet finished its step. Check whether the app still needs to deliver the response.
+    case presentationCompleted = "presentation_completed"
     /// Presentation failed.
-    case presentationFailed
-
-    /// Creates an event from its stable wallet-core name.
-    ///
-    /// - Parameter name: Stable event name emitted by the wallet core.
-    public init?(name: String) {
-        guard let event = Self.allCases.first(where: { $0.name == name }) else {
-            return nil
-        }
-        self = event
-    }
-
-    /// Stable event name emitted by the wallet core.
-    public var name: String {
-        switch self {
-        case .issuanceOfferResolved: return "issuance_offer_resolved"
-        case .issuanceAttestationObtained: return "issuance_attestation_obtained"
-        case .issuanceTokenObtained: return "issuance_token_obtained"
-        case .issuanceProofSigned: return "issuance_proof_signed"
-        case .issuanceCredentialReceived: return "issuance_credential_received"
-        case .issuanceDeferred: return "issuance_deferred"
-        case .issuanceCredentialStored: return "issuance_credential_stored"
-        case .issuanceCompleted: return "issuance_completed"
-        case .issuanceFailed: return "issuance_failed"
-        case .presentationRequestParsed: return "presentation_request_parsed"
-        case .presentationCredentialsSelected: return "presentation_credentials_selected"
-        case .presentationSigned: return "presentation_signed"
-        case .presentationResponsePrepared: return "presentation_response_prepared"
-        case .presentationSubmitted: return "presentation_submitted"
-        case .presentationCompleted: return "presentation_completed"
-        case .presentationFailed: return "presentation_failed"
-        }
-    }
+    case presentationFailed = "presentation_failed"
 
     /// High-level workflow phase for the event.
     public var phase: WalletEventPhase {
@@ -82,9 +47,7 @@ public enum WalletEvent: CaseIterable, Equatable, Sendable {
             return .issuance
         case .presentationRequestParsed,
              .presentationCredentialsSelected,
-             .presentationSigned,
              .presentationResponsePrepared,
-             .presentationSubmitted,
              .presentationCompleted,
              .presentationFailed:
             return .presentation

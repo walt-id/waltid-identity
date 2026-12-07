@@ -6,10 +6,17 @@ import id.walt.openid4vci.requests.authorization.AuthorizationDetail
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
-/** One dataset/configuration addressed by one Credential Request, regardless of instance count. */
+/**
+ * One [Credential Request](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html#section-8.2)
+ * can return multiple cards for this target. Match saved IDs to the target before counting copies.
+ *
+ * @constructor Pair the selected configuration with the dataset identified by the grant, when supplied.
+ */
 @Serializable
 data class CredentialIssuanceTarget(
+    /** Key in the credential issuer's supported configurations. */
     val credentialConfigurationId: String,
+    /** Issuer dataset ID from the token grant, or null for a configuration-only request. Keep this value private. */
     val credentialIdentifier: String? = null,
 )
 

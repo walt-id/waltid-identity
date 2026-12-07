@@ -156,8 +156,18 @@ public struct ProximityReview: Sendable, Equatable {
     public let readerAuthentication: [ProximityReaderAuthentication]
     /// Shared summary accounting for whole-request and document authentication coverage.
     public let readerAuthenticationSummary: ProximityReaderAuthenticationSummary
+    /// One trusted reader name for the entire review when coverage, signing certificate and name agree.
+    /// Otherwise inspect the scope, reader index and trust of each statement separately.
+    public let trustedReaderName: String?
     /// Parsed ISO use-case metadata.
     public let useCases: [ProximityUseCase]
     /// Recognized application-profile contributions.
     public let applicationAuthorizations: [ProximityApplicationAuthorization]
+    /// Reviewed issuer values by wallet ID, encoded as namespace → element name → JSON value.
+    /// Byte strings appear as numeric arrays. A credential used across requests contains their union.
+    /// Show the offered fields for each document, including alternatives and retention. Use this snapshot
+    /// even if stored data changes. Keep it out of logs. Approval also sends issuer authentication,
+    /// the signed security object with the device public key, a device proof and each profile contribution
+    /// for the selected credential. Show the corresponding profile details before approval.
+    public internal(set) var issuerClaimsJSON: [String: String] = [:]
 }

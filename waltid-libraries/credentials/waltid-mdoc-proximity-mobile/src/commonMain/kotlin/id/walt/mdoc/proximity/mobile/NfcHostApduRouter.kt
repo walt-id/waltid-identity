@@ -2,6 +2,8 @@ package id.walt.mdoc.proximity.mobile
 
 import kotlinx.io.bytestring.ByteString
 import id.walt.mdoc.proximity.ProximityCloseReason
+import id.walt.mdoc.proximity.ProximityError
+import id.walt.mdoc.proximity.ProximityException
 import id.walt.mdoc.proximity.ProximityConnection
 import id.walt.mdoc.proximity.ProximityTransportKind
 import kotlinx.coroutines.CancellationException
@@ -10,6 +12,22 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.Volatile
+
+/**
+ * One command reply. Pass [bytes] unchanged to the platform, then call [delivered].
+ * On failure deactivate the owning router instead. Keep command processing and writes in order.
+ */
+public class NfcHostResponse internal constructor(
+    /** Complete encoded response APDU, including the status word. */
+    public val bytes: ByteString,
+    private val delivery: CompletableDeferred<Result<Unit>>? = null,
+) {
+    /**
+     * Confirms this local write once. Only the last fragment completes a message.
+     * A platform accepting bytes gives no assurance of reader receipt or verification.
+     */
+    public fun delivered() { delivery?.complete(Result.success(Unit)) }
+}
 
 /** One of the three ISO mdoc applications routed through a single host-card session. */
 internal enum class NfcHostApplication { ENGAGEMENT, RETRIEVAL, NFC_V2 }
@@ -47,15 +65,25 @@ public class NfcHostApduRouter internal constructor(
     /**
      * Processes one encoded command APDU and returns the complete encoded response APDU.
      *
+     * Returning the reply counts as handoff to this caller. Hosts that write asynchronously
+     * or can report a platform write error should use [processForDelivery] instead.
      * Calls are serialized. A command received after deactivation is rejected with
      * `CONDITIONS_NOT_SATISFIED` and cannot revive the session.
      */
-    public suspend fun process(encodedCommand: ByteArray): ByteString = process(encodedCommand) {}
+    public suspend fun process(encodedCommand: ByteArray): ByteString =
+        processForDelivery(encodedCommand).also { it.delivered() }.bytes
 
-    internal suspend fun process(
+    /**
+     * Processes one command without assuming the platform accepted its response. Report each
+     * successful write with [NfcHostResponse.delivered] before the next command. Call [deactivate]
+     * on loss, write failure or abandonment so a pending holder send fails promptly.
+     */
+    public suspend fun processForDelivery(encodedCommand: ByteArray): NfcHostResponse = processForDelivery(encodedCommand) {}
+
+    internal suspend fun processForDelivery(
         encodedCommand: ByteArray,
         beforeHandover: suspend () -> Unit,
-    ): ByteString = processMutex.withLock {
+    ): NfcHostResponse = processMutex.withLock {
         if (isDeactivated()) {
             return@withLock status(NfcStatusWord.CONDITIONS_NOT_SATISFIED)
         }
@@ -69,6 +97,9 @@ public class NfcHostApduRouter internal constructor(
             return@withLock status(NfcStatusWord.CONDITIONS_NOT_SATISFIED)
         }
         if (isDeactivated()) return@withLock status(NfcStatusWord.CONDITIONS_NOT_SATISFIED)
+        // A command-chain acknowledgement or a repeated SELECT can also return 9000.
+        // Only a response to a holder request or its GET RESPONSE continuation can finish a send.
+        var carriesResponse = decoded?.instruction?.toInt() == 0xc0
         val response = when (application) {
             NfcHostApplication.ENGAGEMENT -> ByteString(
                 requireNotNull(engagement) { "NFC engagement application is unavailable" }
@@ -84,6 +115,7 @@ public class NfcHostApduRouter internal constructor(
                     result.sessionMessage,
                     retrieval::cancelPendingResponse,
                 ) { identifier, message -> retrieval.completeResponse(identifier, message).toByteArray() }
+                    .also { carriesResponse = true }
             }
             NfcHostApplication.NFC_V2 -> when (
                 val result = requireNotNull(nfcV2) { "NFCv2 application is unavailable" }.process(encodedCommand)
@@ -94,14 +126,21 @@ public class NfcHostApduRouter internal constructor(
                     result.sessionMessage,
                     nfcV2::cancelPendingResponse,
                 ) { identifier, message -> nfcV2.completeResponse(identifier, message).toByteArray() }
+                    .also { carriesResponse = true }
             }
         }
-        if (selection != null && NfcResponseApdu.decode(response.toByteArray()).statusWord == NfcStatusWord.SUCCESS) {
+        val success = NfcResponseApdu.decode(response.toByteArray()).statusWord == NfcStatusWord.SUCCESS
+        if (selection != null && success) {
             if (isDeactivated()) return@withLock status(NfcStatusWord.CONDITIONS_NOT_SATISFIED)
             selectedApplication = selection
             onApplicationSelected(selection)
         }
-        response
+        val delivery = if (!success || !carriesResponse) null else when (application) {
+            NfcHostApplication.RETRIEVAL -> retrievalConnection.delivery
+            NfcHostApplication.NFC_V2 -> nfcV2Connection.delivery
+            NfcHostApplication.ENGAGEMENT -> null
+        }
+        NfcHostResponse(response, delivery)
     }
 
     /**
@@ -176,8 +215,8 @@ public class NfcHostApduRouter internal constructor(
         }
     }
 
-    private fun status(word: UShort): ByteString =
-        ByteString(NfcResponseApdu(statusWord = word).encode())
+    private fun status(word: UShort): NfcHostResponse =
+        NfcHostResponse(ByteString(NfcResponseApdu(statusWord = word).encode()))
 }
 
 /** Message-level connection backed by one NFC ENVELOPE/response exchange at a time. */
@@ -194,7 +233,13 @@ internal class NfcApduProximityConnection : ProximityConnection {
     private val incoming = Channel<ByteString>(capacity = 1)
     private val mutex = Mutex()
     private val pendingExchanges = ArrayDeque<PendingExchange>()
-    private val queuedResponses = ArrayDeque<ByteString>()
+    private class Outgoing(val bytes: ByteString) {
+        val delivered = CompletableDeferred<Result<Unit>>()
+    }
+    private var queuedResponse: Outgoing? = null
+    @Volatile
+    internal var delivery: CompletableDeferred<Result<Unit>>? = null
+        private set
     private var closed = false
     private val closure = CompletableDeferred<ProximityCloseReason>()
 
@@ -210,7 +255,10 @@ internal class NfcApduProximityConnection : ProximityConnection {
         val pending = PendingExchange(identifier, cancel, complete, response)
         val queued = mutex.withLock {
             check(!closed) { "NFC connection is closed" }
-            queuedResponses.removeFirstOrNull() ?: run {
+            queuedResponse?.also {
+                queuedResponse = null
+                delivery = it.delivered
+            } ?: run {
                 pendingExchanges.addLast(pending)
                 null
             }
@@ -239,29 +287,27 @@ internal class NfcApduProximityConnection : ProximityConnection {
     override suspend fun receive(): ByteString? = incoming.receiveCatching().getOrNull()
 
     override suspend fun send(message: ByteString) {
-        val pending = mutex.withLock {
-            check(!closed) { "NFC connection is closed" }
-            requireNotNull(pendingExchanges.removeFirstOrNull()) {
-                "No NFC reader request is awaiting a response"
-            }
-        }
-        complete(pending, message)
+        stage(message, allowQueue = false).await().getOrThrow()
     }
 
-    /** Queues one response when the same NFCv2 request arrived first on the alternate bearer. */
-    internal suspend fun sendOrQueueHybridResponse(message: ByteString) {
+    /** A duplicate NFCv2 request may arrive after the alternate bearer supplied the request. */
+    internal suspend fun sendOrQueueHybridResponse(message: ByteString) = stage(message, allowQueue = true)
+
+    private suspend fun stage(message: ByteString, allowQueue: Boolean): CompletableDeferred<Result<Unit>> {
+        val outgoing = Outgoing(message)
         val pending = mutex.withLock {
             check(!closed) { "NFC connection is closed" }
             pendingExchanges.removeFirstOrNull().also {
-                if (it == null) {
-                    check(queuedResponses.isEmpty()) {
-                        "Only one NFCv2 response may wait for the reader's duplicate NFC request"
-                    }
-                    queuedResponses.addLast(ByteString(message.toByteArray()))
+                if (it != null) delivery = outgoing.delivered
+                else {
+                    require(allowQueue) { "No NFC reader request is awaiting a response" }
+                    check(queuedResponse == null) { "Only one NFCv2 response may wait for a duplicate NFC request" }
+                    queuedResponse = outgoing
                 }
             }
         }
-        pending?.let { complete(it, message) }
+        pending?.let { complete(it, outgoing) }
+        return outgoing.delivered
     }
 
     override suspend fun close(reason: ProximityCloseReason) {
@@ -269,7 +315,12 @@ internal class NfcApduProximityConnection : ProximityConnection {
             if (closed) return
             closed = true
             closure.complete(reason)
-            queuedResponses.clear()
+            val failure = Result.failure<Unit>(ProximityException(ProximityError.Transport(
+                "nfc_delivery_interrupted", "The NFC response may be incomplete. Check the reader before sharing again.",
+            )))
+            delivery?.complete(failure)
+            queuedResponse?.delivered?.complete(failure)
+            queuedResponse = null
             pendingExchanges.toList().also { pendingExchanges.clear() }
         }
         incoming.close()
@@ -281,15 +332,16 @@ internal class NfcApduProximityConnection : ProximityConnection {
         }
     }
 
-    private fun complete(pending: PendingExchange, message: ByteString) {
+    private fun complete(pending: PendingExchange, message: Outgoing) {
         try {
             check(
                 pending.response.complete(
-                    ByteString(pending.complete(pending.identifier, message.toByteArray()))
+                    ByteString(pending.complete(pending.identifier, message.bytes.toByteArray()))
                 )
             ) { "The NFC reader exchange was completed concurrently" }
         } catch (failure: Throwable) {
             pending.cancel(pending.identifier)
+            message.delivered.complete(Result.failure(failure))
             pending.response.completeExceptionally(failure)
             throw failure
         }

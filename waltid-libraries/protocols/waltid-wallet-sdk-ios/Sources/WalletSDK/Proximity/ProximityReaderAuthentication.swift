@@ -49,7 +49,7 @@ public enum ProximityReaderTrustState: Sendable, Equatable {
     case notEvaluated
     /// The reader authentication is valid but the application does not trust it.
     case validButUntrusted
-    /// The reader certificate was revoked.
+    /// A certificate on the selected reader path was revoked. Either policy blocks disclosure.
     case revoked
     /// The application accepts the reader as trusted.
     case trusted
@@ -69,13 +69,13 @@ public enum ProximityReaderCertificatePathState: Sendable, Equatable {
 
 /// Reader-certificate revocation result kept separate from the trust decision.
 public enum ProximityReaderRevocationState: Sendable, Equatable {
-    /// Revocation was not checked.
+    /// Status was unchecked. Policy may still establish trust.
     case notChecked
-    /// The certificate is known not to be revoked.
+    /// Current evidence cleared the configured certificate scope only.
     case good
-    /// The certificate is revoked.
+    /// Verified revocation in the selected reader path blocks disclosure.
     case revoked
-    /// Revocation status could not be established.
+    /// Required status was inconclusive. Trust is withheld. Permissive review may still proceed.
     case indeterminate
 }
 
@@ -102,7 +102,7 @@ public struct ProximityReaderEvidence: Sendable, Equatable {
     /// DER certificates in leaf-first order.
     public let certificateChainDER: [Data]
 
-    /// Creates verified reader evidence for application trust evaluation.
+    /// Packages reader evidence. Direct construction does not verify a request signature.
     /// - Parameters:
     ///   - scope: Portion of the request covered by the authentication.
     ///   - certificateChainDER: Nonempty DER certificate chain in leaf-first order.
@@ -134,8 +134,10 @@ public struct ProximityReaderTrustDecision: Sendable, Equatable {
     public let revocation: ProximityReaderRevocationState
     /// Independently reported RICAL evidence result.
     public let rical: ProximityRICALState
-    /// Display-safe reader name supplied by the application.
+    /// Reader name supplied by policy. Use as identity only for a trusted statement.
     public let displayName: String?
+    /// Matched authority label. A shared Reader CA cannot identify a particular reader.
+    public let authorityName: String?
     /// Display-safe explanation supplied by the application.
     public let reason: String?
 
@@ -148,13 +150,15 @@ public struct ProximityReaderTrustDecision: Sendable, Equatable {
     ///   - rical: RICAL evidence result.
     ///   - displayName: Optional display-safe reader name.
     ///   - reason: Optional display-safe explanation.
+    ///   - authorityName: Optional label of the direct or list authority.
     public init(
         state: ProximityReaderTrustState,
         certificatePath: ProximityReaderCertificatePathState = .notEvaluated,
         revocation: ProximityReaderRevocationState = .notChecked,
         rical: ProximityRICALState = .notEvaluated,
         displayName: String? = nil,
-        reason: String? = nil
+        reason: String? = nil,
+        authorityName: String? = nil
     ) throws {
         try requireProximityInput(state != .notEvaluated, "A trust evaluator must return an evaluated state")
         try requireProximityInput(state != .revoked || revocation == .revoked)
@@ -166,12 +170,14 @@ public struct ProximityReaderTrustDecision: Sendable, Equatable {
         try requireProximityInput(certificatePath != .invalid || revocation == .notChecked)
         try requireProximityInput(state != .trusted || revocation != .indeterminate)
         try requireProximityInput(rical != .matched || certificatePath == .valid)
-        try requireProximityInput(displayName == nil || isProximityNonBlank(displayName!))
-        try requireProximityInput(reason == nil || isProximityNonBlank(reason!))
+        try requireProximityInput(displayName.map(isProximityNonBlank) ?? true)
+        try requireProximityInput(authorityName.map(isProximityNonBlank) ?? true)
+        try requireProximityInput(reason.map(isProximityNonBlank) ?? true)
         self.state = state
         self.certificatePath = certificatePath
         self.revocation = revocation
         self.rical = rical
+        self.authorityName = authorityName
         self.displayName = displayName
         self.reason = reason
     }
@@ -179,7 +185,10 @@ public struct ProximityReaderTrustDecision: Sendable, Equatable {
 
 /// Explicit Swift-owned trust boundary. The SDK performs no network lookup implicitly.
 public protocol ProximityReaderTrustEvaluator: Sendable {
-    /// Evaluates exact verified reader evidence without an implicit SDK lookup.
+    /// Own the checks behind the decision, including independent anchors, certificate profile
+    /// and any required status. Calls may repeat before consent or delivery. Bound I/O and
+    /// propagate cancellation. Return untrusted with a safe explanation for insufficient evidence.
+    /// A thrown policy error stops proximity review.
     /// - Parameter evidence: Verified reader evidence for one authentication scope.
     /// - Returns: The application's coherent trust decision.
     func evaluate(_ evidence: ProximityReaderEvidence) async throws -> ProximityReaderTrustDecision
@@ -193,6 +202,9 @@ public struct ProximityReaderAuthentication: Sendable, Equatable {
     public let outcome: ProximityReaderAuthenticationOutcome
     /// Zero-based statement index within the scope.
     public let authenticationIndex: Int
+    /// Zero-based signing certificate identifier within this request, or nil when unknown.
+    /// Use it to distinguish equal names. Never compare indices across requests.
+    public let readerIndex: Int?
     /// Structural and cryptographic validity derived from the outcome.
     public var validity: ProximityReaderAuthenticationValidity {
         switch outcome {
@@ -210,8 +222,10 @@ public struct ProximityReaderAuthentication: Sendable, Equatable {
     public var revocation: ProximityReaderRevocationState { decision?.revocation ?? .notChecked }
     /// Independently evaluated RICAL fact.
     public var rical: ProximityRICALState { decision?.rical ?? .notEvaluated }
-    /// Reader name established by trust policy.
-    public var displayName: String? { decision?.displayName }
+    /// Reader name only for a trusted statement in this scope.
+    public var displayName: String? { trust == .trusted ? decision?.displayName : nil }
+    /// Label of the matched authority, separate from the reader's identity.
+    public var authorityName: String? { decision?.authorityName }
     /// Display-safe authentication or trust explanation.
     public var reason: String? {
         switch outcome {

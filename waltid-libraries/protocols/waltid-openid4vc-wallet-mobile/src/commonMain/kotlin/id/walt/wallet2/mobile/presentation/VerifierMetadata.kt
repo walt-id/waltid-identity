@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.presentation
 
+import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.waltid.openid4vp.wallet.response.ResponseEncryption
 import kotlin.experimental.ExperimentalObjCName
@@ -11,43 +12,47 @@ import kotlin.native.ObjCName
  * URI values are untrusted protocol input. Applications decide whether and how to load them and
  * must not treat display metadata as evidence of issuer or verifier trust.
  *
- * @property name Best localized human-readable name.
- * @property locale BCP 47 language tag associated with the selected display entry.
- * @property logoUri Issuer- or verifier-provided logo URI.
- * @property logoAltText Accessible alternative text for the logo.
- * @property description Human-readable credential description.
- * @property backgroundColor Suggested credential background color.
- * @property backgroundImageUri Suggested credential background image URI.
- * @property textColor Suggested credential text color.
+ * @constructor Supply any available localized text, colors and artwork references. All fields may be absent.
  */
 @OptIn(ExperimentalObjCName::class)
 public data class MetadataDisplay(
+    /** Best localized human-readable name. */
     public val name: String? = null,
+    /** BCP 47 language tag associated with the selected display entry. */
     public val locale: String? = null,
+    /** Issuer- or verifier-provided logo URI. */
     public val logoUri: String? = null,
+    /** Accessible alternative text for the logo. */
     public val logoAltText: String? = null,
+    /** Human-readable credential description. */
     @ObjCName("descriptionText")
     public val description: String? = null,
+    /** Suggested credential background color. */
     public val backgroundColor: String? = null,
+    /** Suggested credential background image URI. */
     public val backgroundImageUri: String? = null,
+    /** Suggested credential text color. */
     public val textColor: String? = null,
 )
 
 /**
  * Typed OpenID4VP verifier metadata needed by mobile presentation-review interfaces.
  *
- * These values are supplied by the verifier and do not establish trust on their own.
+ * These display values come from registration or the request. Neither source alone establishes permission to share.
  *
- * @property display Best localized verifier name and logo.
- * @property clientUri Verifier information-page URI.
- * @property policyUri Verifier privacy-policy URI.
- * @property termsOfServiceUri Verifier terms-of-service URI.
+ * @constructor Keep optional display text and links alongside the request's separate authentication evidence.
  */
 public data class VerifierMetadata(
+    /** Best localized verifier name and logo. */
     public val display: MetadataDisplay?,
+    /** Verifier information-page URI. */
     public val clientUri: String?,
+    /** Verifier privacy-policy URI. */
     public val policyUri: String?,
+    /** Verifier terms-of-service URI. */
     public val termsOfServiceUri: String?,
+    /** True for wallet-configured client metadata. False for metadata supplied in the request. Check authentication separately. */
+    public val fromRegistration: Boolean = false,
 )
 
 /**
@@ -63,25 +68,38 @@ public sealed interface PresentationResponseEncryption {
     /**
      * The reviewed request requires an encrypted authorization response.
      *
-     * @property keyManagementAlgorithm JWE `alg` value selected by the protocol implementation.
-     * @property contentEncryptionAlgorithm JWE `enc` value selected by the protocol implementation.
-     * @property verifierKeyId Verifier-provided identifier of the selected encryption key.
-     * @property verifierKeyThumbprint RFC 7638 thumbprint of the selected verifier encryption key.
+     * @constructor Identify the selected verifier key by thumbprint even when the verifier omitted a key ID.
+     * Keep both algorithms with the review.
      */
     public data class Required(
+        /** JWE `alg` value selected by the protocol implementation. */
         val keyManagementAlgorithm: String,
+        /** JWE `enc` value selected by the protocol implementation. */
         val contentEncryptionAlgorithm: String,
+        /** Verifier-provided identifier of the selected encryption key. */
         val verifierKeyId: String?,
+        /** RFC 7638 thumbprint of the selected verifier encryption key. */
         val verifierKeyThumbprint: String,
     ) : PresentationResponseEncryption
 }
 
+// Registration forbids inline metadata. Only those two sources can supply effective metadata,
+// independently of whether the request was signed.
+internal fun AuthorizationRequest.verifierMetadata(
+    effective: ClientMetadata?,
+    preferredLocales: List<String>,
+): VerifierMetadata? = (effective ?: clientMetadata)?.toVerifierMetadata(
+    preferredLocales, fromRegistration = clientMetadata == null,
+)
+
 internal fun ClientMetadata.toVerifierMetadata(
     preferredLocales: List<String>,
+    fromRegistration: Boolean = false,
 ): VerifierMetadata {
     val name = selectLocalizedValue(clientName, clientNameI18n, preferredLocales)
     val logo = selectLocalizedValue(logoUri, logoUriI18n, preferredLocales)
     return VerifierMetadata(
+        fromRegistration = fromRegistration,
         display = if (name.value == null && logo.value == null) {
             null
         } else {

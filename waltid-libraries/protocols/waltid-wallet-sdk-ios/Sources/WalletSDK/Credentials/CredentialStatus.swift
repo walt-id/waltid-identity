@@ -70,9 +70,9 @@ public enum CredentialStatusKind: String, Decodable, Sendable {
     public init(from decoder: Decoder) throws { self = try decodeStatusCode(Self.self, from: decoder, fallback: .unknown) }
 }
 
-/// Home uses an icon only for an issue. Absence of an icon does not assert credential validity.
+/// Compact warning for a list row. Inspect the full assessment before showing a clear result.
 public enum CredentialStatusIssue: String, Decodable, Sendable {
-    /// No issue glyph is needed; this does not assert overall validity.
+    /// No compact warning. Includes absent and unchecked status.
     case none = "NONE"
     /// Show a revocation issue.
     case revoked = "REVOKED"
@@ -127,7 +127,7 @@ public enum CredentialStatusRefreshAction: String, Decodable, Sendable {
 public enum CredentialStatusCoverage: String, Decodable, Sendable {
     /// No supplied reference has a usable observation.
     case none = "NONE"
-    /// Every supplied reference has an applicable observation; freshness is separate.
+    /// All references have observations with complete coverage. Check freshness and failed attempts separately.
     case complete = "COMPLETE"
     /// Some references have observations and others remain unresolved or unsupported.
     case partial = "PARTIAL"
@@ -159,7 +159,9 @@ public struct CredentialStatusPresentation: Decodable, Equatable, Sendable {
     /// Whether all supplied references have usable observations.
     public let coverage: CredentialStatusCoverage
 
-    /// Opaque revision from the shared producer. Native clients carry it unchanged.
+    /// Opaque comparison value. Carry it unchanged with the reviewed selection. It binds each
+    /// reference to its meaning, exact status value, freshness and failures. A time update
+    /// that leaves these facts unchanged preserves the revision. Ask again if app policy changes.
     public let advisoryRevision: String
     /// The primary adverse observation is historical rather than a current confirmation.
     public let lastKnown: Bool
@@ -254,7 +256,7 @@ public struct CredentialStatusSnapshot: Equatable, Sendable {
     public let credentials: [CredentialStatusRecord]
     /// Credential IDs with an active refresh owned by this wallet instance.
     public let refreshingCredentialIDs: Set<String>
-    /// Earliest useful IfDue check; the app decides whether its foreground policy permits scheduling.
+    /// Earliest useful due check, or nil if unknown. The app decides when to schedule it.
     public let nextRefreshAt: Date?
     /// Pending adverse changes read with the same local evidence as the credential statuses.
     public let pendingNotices: [PendingCredentialStatusNotice]
@@ -267,7 +269,7 @@ public struct CredentialStatusSnapshot: Equatable, Sendable {
     }
 }
 
-/// A store-scoped record; mobile wallets currently use store index zero.
+/// A store-scoped record. Mobile wallets use store index zero.
 public struct CredentialStatusRecord: Equatable, Sendable {
     /// Stored credential identifier within the indicated store.
     public let credentialID: String
@@ -279,11 +281,11 @@ public struct CredentialStatusRecord: Equatable, Sendable {
 
 /// Outcome of an explicit check for one wallet-owned credential.
 public enum CredentialStatusRefreshOutcome: String, Decodable, Sendable {
-    /// A check completed; inspect metadata for per-reference failures.
+    /// An attempt completed. Inspect metadata for unreadable inputs or per-reference failures.
     case completed = "COMPLETED"
-    /// No check was needed or supported; this is not proof of fresh clear status.
+    /// The record was fresh, ineligible or unsupported. Read its current assessment.
     case unchanged = "UNCHANGED"
-    /// The batch or host admission limits deferred this record.
+    /// A budget or concurrent change prevented completion. Retry later if the row still exists.
     case deferred = "DEFERRED"
     /// The selected record was removed or replaced before a result could commit.
     case removed = "REMOVED"
@@ -294,7 +296,7 @@ public enum CredentialStatusRefreshOutcome: String, Decodable, Sendable {
     public init(from decoder: Decoder) throws { self = try decodeStatusCode(Self.self, from: decoder, fallback: .unknown) }
 }
 
-/// Bounded refresh results include deferred work and preserve metadata for per-credential failures.
+/// Match a refresh attempt by reference. Use the current wallet snapshot for evaluated display facts.
 public struct CredentialStatusRefreshResult: Decodable, Equatable, Sendable {
     /// Store-scoped credential selected for this check.
     public let reference: CredentialStatusReference

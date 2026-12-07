@@ -41,6 +41,12 @@ final class KeychainRecoveryContractTests: XCTestCase {
                 XCTAssertEqual(scoped, [recordID])
                 let changed = try KeychainIdentityRecovery(namespace: namespace, accessGroup: group,
                     accessibility: accessibility == .whenUnlocked ? .afterFirstUnlock : .whenUnlocked)
+                XCTAssertEqual(changed.id, provider.id)
+                guard case .available(_, _, _, let originalPolicy) = try await provider.availability(),
+                      case .available(_, _, _, let changedPolicy) = try await changed.availability() else {
+                    return XCTFail("The entitled test host must expose both Keychain choices")
+                }
+                XCTAssertNotEqual(originalPolicy, changedPolicy)
                 do {
                     _ = try await changed.store(recordID: recordID, data: data)
                     XCTFail("An identical record with different accessibility must conflict")

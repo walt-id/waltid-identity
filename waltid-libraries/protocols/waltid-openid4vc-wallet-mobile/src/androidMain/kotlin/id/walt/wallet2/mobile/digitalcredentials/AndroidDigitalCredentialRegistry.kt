@@ -10,6 +10,9 @@ import androidx.credentials.registry.digitalcredentials.mdoc.MdocField
 import androidx.credentials.registry.digitalcredentials.openid4vp.OpenId4VpRegistry
 import androidx.credentials.registry.digitalcredentials.sdjwt.SdJwtClaim
 import androidx.credentials.registry.digitalcredentials.sdjwt.SdJwtEntry
+import androidx.credentials.registry.provider.ClearCredentialRegistryException
+import androidx.credentials.registry.provider.ClearCredentialRegistryRequest
+import androidx.credentials.registry.provider.ClearCredentialRegistryResponse
 import androidx.credentials.registry.provider.RegisterCreationOptionsException
 import androidx.credentials.registry.provider.RegisterCreationOptionsRequest
 import androidx.credentials.registry.provider.RegisterCreationOptionsResponse
@@ -47,46 +50,119 @@ import kotlinx.serialization.json.putJsonObject
 /**
  * Android Credential Manager metadata registry adapter.
  *
- * Credential Manager owns the registered metadata: a registry published here survives wallet process
- * death and device reboot, and is served to a caller without the wallet ever being launched, so the
- * wallet keeps no copy to replay at startup. Verified on API 37 with Google Play services 26.29.32.
+ * Credential Manager can retain metadata after process death and reboot. The wallet supplies a type
+ * label and the app icon. Claim paths alone support presence queries and require review in the app.
+ * Use the wallet's withdrawal operation to remove earlier entries.
  *
- * @property capabilities Current Android platform and registry availability.
+ * @constructor Select what the wallet may share with Credential Manager.
+ * @param context Android application or activity context.
+ * @param includeClaimValues Send eligible decoded scalars for exact matching and display. This can
+ * include subject identifiers and nested claims. Compound values and recognized media remain paths.
+ * @param fetchRemoteArtwork Allow separate HTTPS requests to credential or issuer artwork servers.
+ * These servers can observe the request. The app icon is available without a download.
  */
 public class AndroidDigitalCredentialRegistry(
     context: Context,
+    includeClaimValues: Boolean = false,
+    fetchRemoteArtwork: Boolean = false,
 ) : CredentialRegistry {
+    internal val projection = RegistryProjection.Android(includeClaimValues, fetchRemoteArtwork)
+
+    // The same adapter can be supplied to wallets with different reader policies. Never mutate
+    // configuration on the shared instance. An empty Annex C replacement retires earlier entries.
+    internal fun forWallet(annexCEnabled: Boolean): CredentialRegistry =
+        if (annexCEnabled) this else object : CredentialRegistry by this {
+            override val capabilities: DigitalCredentialCapabilities
+                get() = this@AndroidDigitalCredentialRegistry.capabilities.let { current ->
+                    current.copy(capabilities = current.capabilities.map {
+                        if (it.protocol == DigitalCredentialProtocols.ISO_MDOC_ANNEX_C) {
+                            it.copy(supported = false, unsupportedReason = "Configure an Annex C reader policy")
+                        } else it
+                    })
+                }
+
+            override suspend fun replace(registryId: String, records: List<RegistryEntry>): CredentialRegistrationResult =
+                this@AndroidDigitalCredentialRegistry.replace(
+                    registryId, records, ::registerCredentials, ::fetchRegistryIconBytes, annexCEnabled = false,
+                )
+        }
+
+    /**
+     * Replaces the entries for [registryId], including clearing them for an empty list. Direct callers
+     * supply picker text and optional icons, so keep personal details out of [RegistryEntry.display].
+     * A direct call publishes both protocols. When opened through Wallet, Annex C receives entries
+     * only when a reader policy was configured.
+     * If enabled, remote artwork can replace thumbnails after initial publication. A failed replacement
+     * can leave earlier entries in one or both registries.
+     */
     override suspend fun replace(
         registryId: String,
         records: List<RegistryEntry>,
+    ): CredentialRegistrationResult = replace(registryId, records, ::registerCredentials, ::fetchRegistryIconBytes)
+
+    internal suspend fun replace(
+        registryId: String,
+        records: List<RegistryEntry>,
+        publish: suspend (RegisterCredentialsRequest) -> Unit,
+        fetchIcon: suspend (String) -> ByteArray?,
+        annexCEnabled: Boolean = true,
     ): CredentialRegistrationResult = replacementMutex.withLock {
         currentCoroutineContext().ensureActive()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            registrationAvailable = false
-            creationRegistrationAvailable = false
-            return@withLock CredentialRegistrationResult.Unavailable("Credential Manager requires API 23")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            presentation = Publication.NONE
+            return@withLock CredentialRegistrationResult.Unavailable("The wallet requires Android 11 (API 30)")
         }
-        val immediate = records.map { it.withLocalThumbnail() }
-        val result = registerRecords(registryId, immediate)
-        if (!result.available || records.none { it.display.iconPng == null && it.display.cardArt.imageUris.isNotEmpty() }) {
+        presentation = Publication.NONE
+        val result = registerRecords(registryId, records, publish, annexCEnabled)
+        if (!projection.fetchRemoteArtwork || !result.available || records.none { it.display.iconPng == null && it.display.cardArt.imageUris.isNotEmpty() }) {
             return@withLock result
         }
         val refreshed = withTimeoutOrNull(RegistryIconFetchTimeoutMs) {
             coroutineScope {
-                records.map { record -> async { record.withResolvedThumbnail() } }.awaitAll()
+                records.map { record -> async { record.withResolvedThumbnail(fetchIcon) } }.awaitAll()
             }
         } ?: return@withLock result
         val changed = refreshed.indices.any { index ->
-            !refreshed[index].display.iconPng.contentEquals(immediate[index].display.iconPng)
+            !refreshed[index].display.iconPng.contentEquals(records[index].display.iconPng)
         }
         if (changed) {
-            val refreshResult = registerRecords(registryId, refreshed)
-            registrationAvailable = registrationAvailableAfterRefresh(
-                initialSucceeded = result.available,
-                refreshSucceeded = refreshResult.available,
-            )
+            // Optional artwork cannot invalidate the already acknowledged metadata.
+            registerRecords(registryId, refreshed, publish, annexCEnabled)
         }
         return@withLock result
+    }
+
+    /**
+     * Clears the two presentation registries for [registryId]. Other wallets and the app-wide
+     * issuance advertisement remain in place. Clearing an already absent registry also succeeds.
+     */
+    override suspend fun withdraw(registryId: String): CredentialRegistrationResult = withdraw(registryId) { request ->
+        publication.publish<ClearCredentialRegistryResponse, ClearCredentialRegistryException> { callback ->
+            registryManager.clearCredentialRegistryAsync(request, Runnable::run, callback)
+        }
+    }
+
+    @OptIn(ExperimentalDigitalCredentialApi::class)
+    internal suspend fun withdraw(
+        registryId: String,
+        clear: suspend (ClearCredentialRegistryRequest) -> Unit,
+    ): CredentialRegistrationResult = replacementMutex.withLock {
+        currentCoroutineContext().ensureActive()
+        val request = ClearCredentialRegistryRequest(
+            ClearCredentialRegistryRequest.PerTypeConfig(
+                isDeleteAll = false,
+                type = DigitalCredential.TYPE_DIGITAL_CREDENTIAL,
+                registryIds = listOf(registryId, "$registryId-annex-c"),
+            ),
+        )
+        presentation = Publication.NONE
+        try {
+            clear(request)
+            CredentialRegistrationResult.Applied(0)
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            CredentialRegistrationResult.Unavailable(failure.message ?: "Credential Manager could not remove entries")
+        }
     }
 
     /**
@@ -96,14 +172,20 @@ public class AndroidDigitalCredentialRegistry(
      * credentials it currently holds.
      */
     @OptIn(ExperimentalDigitalCredentialApi::class)
-    override suspend fun registerCreationOptions(): CredentialRegistrationResult {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            creationRegistrationAvailable = false
-            return CredentialRegistrationResult.Unavailable("Credential Manager requires API 23")
+    override suspend fun registerCreationOptions(): CredentialRegistrationResult =
+        registerCreationOptions(::publishCreationOptions)
+
+    @OptIn(ExperimentalDigitalCredentialApi::class)
+    internal suspend fun registerCreationOptions(
+        publish: suspend (RegisterCreationOptionsRequest) -> Unit,
+    ): CredentialRegistrationResult {
+        creationRegistrationAvailable = false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return CredentialRegistrationResult.Unavailable("The wallet requires Android 11 (API 30)")
         }
         return runCatching {
             val matcher = applicationContext.assets.open(OPENID4VCI_MATCHER_ASSET).use { it.readBytes() }
-            registerCreationOptions(
+            publish(
                 object : RegisterCreationOptionsRequest(
                     creationOptions = encodeOpenId4VciCreationOptions(
                         entryId = OPENID4VCI_CREATION_REGISTRY_ID,
@@ -121,31 +203,28 @@ public class AndroidDigitalCredentialRegistry(
             CredentialRegistrationResult.Applied(1)
         }.getOrElse { error ->
             if (error is CancellationException) throw error
-            creationRegistrationAvailable = false
             CredentialRegistrationResult.Unavailable(error.message ?: error::class.simpleName ?: "Creation-option registration failed")
         }
     }
 
+    /** Current Android platform and registry availability. */
     override val capabilities: DigitalCredentialCapabilities
         get() {
-            val platformAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-            val runtimeAvailable = platformAvailable && registrationAvailable
+            val platformAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+            val acknowledged = presentation
+            val openIdAvailable = platformAvailable && acknowledged != Publication.NONE
+            val annexAvailable = platformAvailable && acknowledged == Publication.BOTH
             val creationAvailable = platformAvailable && creationRegistrationAvailable
-            val unavailableReason = when {
-                !platformAvailable -> "Credential Manager requires Android 6 (API 23)"
-                !registrationAvailable -> "Credential registration has not completed successfully"
-                else -> null
-            }
-            val creationUnavailableReason = when {
-                !platformAvailable -> "Credential Manager requires Android 6 (API 23)"
-                !creationRegistrationAvailable -> "Credential creation registration has not completed successfully"
+            fun reason(available: Boolean, operation: String): String? = when {
+                !platformAvailable -> "The wallet requires Android 11 (API 30)"
+                !available -> "No successful $operation registration in the latest attempt"
                 else -> null
             }
             return DigitalCredentialCapabilities(
                 platform = "Android Credential Manager",
                 platformAvailable = platformAvailable,
-                minimumOsVersion = "Android 6 (API 23)",
-                registrationAvailable = runtimeAvailable,
+                minimumOsVersion = "Android 11 (API 30)",
+                registrationAvailable = annexAvailable,
                 capabilities = listOf(
                     DigitalCredentialCapability(
                         protocol = DigitalCredentialProtocols.OPENID4VP_UNSIGNED,
@@ -159,8 +238,8 @@ public class AndroidDigitalCredentialRegistry(
                             DigitalCredentialResponseProtection.UNENCRYPTED,
                             DigitalCredentialResponseProtection.JWE,
                         ),
-                        supported = runtimeAvailable,
-                        unsupportedReason = unavailableReason,
+                        supported = openIdAvailable,
+                        unsupportedReason = reason(openIdAvailable, "OpenID4VP"),
                     ),
                     DigitalCredentialCapability(
                         protocol = DigitalCredentialProtocols.OPENID4VP_SIGNED,
@@ -173,8 +252,8 @@ public class AndroidDigitalCredentialRegistry(
                             DigitalCredentialResponseProtection.UNENCRYPTED,
                             DigitalCredentialResponseProtection.JWE,
                         ),
-                        supported = runtimeAvailable,
-                        unsupportedReason = unavailableReason,
+                        supported = openIdAvailable,
+                        unsupportedReason = reason(openIdAvailable, "OpenID4VP"),
                     ),
                     DigitalCredentialCapability(
                         protocol = DigitalCredentialProtocols.OPENID4VP_MULTISIGNED,
@@ -190,10 +269,13 @@ public class AndroidDigitalCredentialRegistry(
                     DigitalCredentialCapability(
                         protocol = DigitalCredentialProtocols.ISO_MDOC_ANNEX_C,
                         credentialFormats = listOf(DigitalCredentialFormat.MDOC),
-                        requestProtection = listOf(DigitalCredentialRequestProtection.READER_AUTHENTICATED),
+                        requestProtection = listOf(
+                            DigitalCredentialRequestProtection.UNSIGNED,
+                            DigitalCredentialRequestProtection.READER_AUTHENTICATED,
+                        ),
                         responseProtection = listOf(DigitalCredentialResponseProtection.HPKE),
-                        supported = runtimeAvailable,
-                        unsupportedReason = unavailableReason,
+                        supported = annexAvailable,
+                        unsupportedReason = reason(annexAvailable, "Annex C"),
                     ),
                     DigitalCredentialCapability(
                         protocol = DigitalCredentialProtocols.OPENID4VCI_V1,
@@ -204,7 +286,7 @@ public class AndroidDigitalCredentialRegistry(
                         requestProtection = listOf(DigitalCredentialRequestProtection.UNSIGNED),
                         responseProtection = listOf(DigitalCredentialResponseProtection.UNENCRYPTED),
                         supported = creationAvailable,
-                        unsupportedReason = creationUnavailableReason,
+                        unsupportedReason = reason(creationAvailable, "creation"),
                     ),
                 ),
             )
@@ -231,7 +313,7 @@ public class AndroidDigitalCredentialRegistry(
                                 .groupBy { it.path[0] }
                                 .mapValues { (_, fields) ->
                                     fields.associate { field ->
-                                        val value = field.valueJson.registryScalar()
+                                        val value = field.matcherValue()
                                         val rawValue = value?.content.orEmpty()
                                         field.path[1] to listOf(
                                             field.path[1],
@@ -297,6 +379,9 @@ public class AndroidDigitalCredentialRegistry(
             out.toByteArray()
         }
     }
+    private fun RegistryField.matcherValue(): JsonPrimitive? =
+        if (projection.includeClaimValues) valueJson.registryScalar() else null
+
     internal fun RegistryEntry.toAndroidEntry(): DigitalCredentialEntry {
         val display = setOf(
             VerificationEntryDisplayProperties(
@@ -307,12 +392,13 @@ public class AndroidDigitalCredentialRegistry(
                 null,
             )
         )
+        val pickerId = if (projection.includeClaimValues) registryEntryId else registryLookupId(registryEntryId)
         return when (format) {
             DigitalCredentialFormat.MDOC -> MdocEntry(
                 docType = type,
                 fields = fields.map { field ->
                     require(field.path.size == 2) { "mdoc registry fields require namespace and element paths" }
-                    val value = field.valueJson.registryScalar()
+                    val value = field.matcherValue()
                     MdocField(
                         namespace = field.path[0],
                         identifier = field.path[1],
@@ -323,13 +409,13 @@ public class AndroidDigitalCredentialRegistry(
                     )
                 },
                 entryDisplayPropertySet = display,
-                id = registryEntryId,
+                id = pickerId,
             )
 
             DigitalCredentialFormat.SD_JWT_VC -> SdJwtEntry(
                 verifiableCredentialType = type,
                 claims = fields.map { field ->
-                    val value = field.valueJson.registryScalar()
+                    val value = field.matcherValue()
                     SdJwtClaim(
                         path = field.path,
                         value = value?.toPlatformValue(),
@@ -340,7 +426,7 @@ public class AndroidDigitalCredentialRegistry(
                     )
                 },
                 entryDisplayPropertySet = display,
-                id = registryEntryId,
+                id = pickerId,
             )
         }
     }
@@ -358,19 +444,21 @@ public class AndroidDigitalCredentialRegistry(
 
     private val applicationIconPng: ByteArray = applicationIcon.toPngBytes()
 
-    private var registrationAvailable: Boolean = false
+    // Writes always run in this order. A failed or cancelled second write leaves the first acknowledged.
+    private enum class Publication { NONE, OPEN_ID, BOTH }
 
-    private var creationRegistrationAvailable: Boolean = false
+    @Volatile private var presentation = Publication.NONE
+    @Volatile private var creationRegistrationAvailable = false
 
     private suspend fun registerRecords(
         registryId: String,
         records: List<RegistryEntry>,
+        publish: suspend (RegisterCredentialsRequest) -> Unit,
+        annexCEnabled: Boolean,
     ): CredentialRegistrationResult {
-        val entries = records.map { it.toAndroidEntry() }
         return runCatching {
-            // Signed is always advertised. Unsigned is opt-in so Credential Manager does not route
-            // unauthenticated request objects the hosting application has not permitted. Multisigned
-            // stays off the list so JWS JSON Serialization is ignored rather than routed here to fail.
+            val entries = records.map { it.toAndroidEntry() }
+            // Both signed and unsigned requests are supported. Multisigned requests are unsupported.
             val openId4Vp = OpenId4VpRegistry(
                 credentialEntries = entries,
                 id = registryId,
@@ -378,25 +466,25 @@ public class AndroidDigitalCredentialRegistry(
             )
             // Same registry bytes, different matcher. See OPENID4VP-MATCHER.md for why AndroidX's
             // embedded matcher cannot serve a transaction data request alongside a second credential.
-            registerCredentials(
+            publish(
                 AndroidOpenId4VpRegistry(
                     id = registryId,
                     credentials = openId4Vp.credentials,
                     matcher = applicationContext.assets.open(OPENID4VP_MATCHER_ASSET).use { it.readBytes() },
                 )
             )
-            registerCredentials(
+            if (presentation == Publication.NONE) presentation = Publication.OPEN_ID
+            publish(
                 AndroidAnnexCRegistry(
                     id = "$registryId-annex-c",
-                    credentials = encodeAnnexCCredentialDatabase(records),
+                    credentials = encodeAnnexCCredentialDatabase(if (annexCEnabled) records else emptyList()),
                     matcher = applicationContext.assets.open(ANNEX_C_MATCHER_ASSET).use { it.readBytes() },
                 )
             )
-            registrationAvailable = true
+            presentation = Publication.BOTH
             CredentialRegistrationResult.Applied(records.map { it.registryEntryId }.distinct().size)
         }.getOrElse { error ->
             if (error is CancellationException) throw error
-            registrationAvailable = false
             CredentialRegistrationResult.Unavailable(error.message ?: error::class.simpleName ?: "Credential registration failed")
         }
     }
@@ -407,7 +495,7 @@ public class AndroidDigitalCredentialRegistry(
         }
     }
 
-    private suspend fun registerCreationOptions(request: RegisterCreationOptionsRequest) {
+    private suspend fun publishCreationOptions(request: RegisterCreationOptionsRequest) {
         publication.publish<RegisterCreationOptionsResponse, RegisterCreationOptionsException> { callback ->
             registryManager.registerCreationOptionsAsync(request, null, Runnable::run, callback)
         }
@@ -419,31 +507,17 @@ public class AndroidDigitalCredentialRegistry(
             .toString()
             .ifBlank { applicationContext.packageName }
 
-    private fun RegistryEntry.withLocalThumbnail(): RegistryEntry {
-        if (display.iconPng != null) return this
-        val png = display.cardArt.fallbackPng?.takeIf(::isImageBytes)
-            ?: solidColorPng(parseCssRgb(display.cardArt.backgroundColor) ?: RegistryIcons.DefaultCardBlueRgb)
-        return copy(display = display.withIcon(png))
-    }
-
-    private suspend fun RegistryEntry.withResolvedThumbnail(): RegistryEntry {
-        if (display.cardArt.imageUris.isEmpty()) return withLocalThumbnail()
-        val png = RegistryIcons.resolveIconPng(
-            art = display.cardArt,
-            fetchHttps = ::fetchRegistryIconBytes,
-        )
+    private suspend fun RegistryEntry.withResolvedThumbnail(fetchIcon: suspend (String) -> ByteArray?): RegistryEntry {
+        if (display.iconPng != null || display.cardArt.imageUris.isEmpty()) return this
+        val png = RegistryIcons.resolveIconPng(art = display.cardArt, fetchHttps = fetchIcon)
         return copy(display = display.withIcon(png))
     }
 
     private fun RegistryEntry.entryIconBitmap(): Bitmap =
         this.display.iconPng?.decodeRegistryIcon() ?: applicationIcon
 
-    private fun RegistryEntry.entryIconPng(): ByteArray {
-        val recordIcon = this.display.iconPng
-        return recordIcon?.decodeRegistryIcon()?.toPngBytes()
-            ?: recordIcon
-            ?: applicationIconPng
-    }
+    private fun RegistryEntry.entryIconPng(): ByteArray =
+        display.iconPng?.decodeRegistryIcon()?.toPngBytes() ?: applicationIconPng
 
     private companion object {
         // A process can have multiple wallet handles (main UI and Credential Manager activities).
@@ -476,12 +550,6 @@ internal data class AndroidAnnexCCredential(
     @ByteString val bitmap: ByteArray,
     val mdoc: AndroidAnnexCMdoc,
 )
-
-/** A failed best-effort art refresh must not clear a successful local registration. */
-internal fun registrationAvailableAfterRefresh(
-    initialSucceeded: Boolean,
-    refreshSucceeded: Boolean,
-): Boolean = initialSucceeded || refreshSucceeded
 
 @Serializable
 internal data class AndroidAnnexCCredentialDatabase(

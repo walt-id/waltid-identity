@@ -116,8 +116,8 @@ public enum DesiredRegistrationProjection: Equatable, Sendable {
     case malformed(reason: String)
     /// The active wallet's authoritative desired state.
     ///
-    /// An empty `registrations` array is authoritative too: the wallet holds no presentable mdoc
-    /// credential and its registrations must be removed.
+    /// An empty list requests removal, including when the holder withdraws entries while keeping
+    /// the corresponding credentials in the wallet.
     ///
     /// - Parameters:
     ///   - walletID: Wallet these registrations belong to; the extension must open this wallet.
@@ -150,7 +150,7 @@ public struct DigitalCredentialCapabilities: Equatable, Sendable {
     public let platformAvailable: Bool
     /// Minimum OS version required by the platform adapter.
     public let minimumOSVersion: String
-    /// Whether the wallet can register credential metadata with the platform.
+    /// Whether the last reported platform authorization permits registration. Reconcile entries separately.
     public let registrationAvailable: Bool
     /// Protocol-specific capabilities supported by the platform adapter.
     public let capabilities: [DigitalCredentialCapability]
@@ -162,44 +162,67 @@ public struct DigitalCredentialCapability: Equatable, Sendable {
     public let protocolIdentifier: String
     /// Credential formats accepted for this protocol.
     public let credentialFormats: [String]
-    /// Request protection mechanisms supported by this protocol.
+    /// Possible mechanisms. An Annex C reader may be anonymous unless your policy requires trust.
     public let requestProtection: [String]
     /// Response protection mechanisms supported by this protocol.
     public let responseProtection: [String]
-    /// Whether this protocol is usable on the current platform.
+    /// Whether the adapter reports support. Check entitlement, reconciliation and request policy separately.
     public let supported: Bool
     /// Reason the protocol is unavailable when ``supported`` is `false`.
     public let unsupportedReason: String?
 }
 
+/// Who may receive an Annex C response. Neither choice permits invalid signatures, revoked
+/// readers or a failed evaluation. A verified website origin alone does not establish reader trust.
+public enum AnnexCReaderPolicy: Sendable {
+    /// Require trusted signatures covering the request. On Apple the check finishes after Share.
+    case requireTrusted(any ProximityReaderTrustEvaluator)
+
+    /// Permit unsigned requests and valid signatures without established trust. Explain this at consent.
+    case allowUntrusted(evaluator: (any ProximityReaderTrustEvaluator)? = nil)
+}
+
 /// Parsed ISO 18013-7 request Apple exposes before raw request access is granted.
 public struct AnnexCParsedRequest: Equatable, Sendable {
-    /// Document requests parsed from Apple's pre-consent request.
+    /// Document requests in the order supplied by the platform.
     public let documents: [AnnexCDocumentRequest]
 
-    /// Creates a parsed Annex C request.
+    /// Every platform-reported reader certificate chain, leaf first in DER. These are unverified
+    /// before consent. The wallet compares them with the verified signatures before signing.
+    public let readerCertificateChains: [[Data]]
+
+    /// Describes the request available before the holder approves release.
     ///
-    /// - Parameter documents: Document requests included in the presentation request.
-    public init(documents: [AnnexCDocumentRequest]) {
+    /// - Parameters:
+    ///   - documents: All requested documents, in platform order.
+    ///   - readerCertificateChains: Unverified DER chains, each leaf first. Pass an empty array for an unsigned request.
+    public init(documents: [AnnexCDocumentRequest], readerCertificateChains: [[Data]]) {
         self.documents = documents
+        self.readerCertificateChains = readerCertificateChains
     }
 }
 
-/// Requested document type and namespaces from an Annex C presentation request.
+/// Requested document type, requirement and retention intent from Annex C.
 public struct AnnexCDocumentRequest: Equatable, Sendable {
     /// ISO mdoc document type requested by the verifier.
     public let documentType: String
-    /// Requested elements grouped by namespace.
-    public let namespaces: [String: [String]]
 
-    /// Creates an Annex C document request.
+    /// Each namespace maps element names to the reader's stated intent to retain the value.
+    public let intentToRetain: [String: [String: Bool]]
+
+    /// Whether the holder must select this document. A response always needs at least one document.
+    public let mandatory: Bool
+
+    /// Preserves the platform's request for comparison with the raw request after approval.
     ///
     /// - Parameters:
-    ///   - documentType: ISO mdoc document type requested by the verifier.
-    ///   - namespaces: Requested elements grouped by namespace.
-    public init(documentType: String, namespaces: [String: [String]]) {
+    ///   - documentType: Requested mdoc type.
+    ///   - intentToRetain: Each requested namespace and element with its stated retention flag.
+    ///   - mandatory: Whether the request requires this document.
+    public init(documentType: String, intentToRetain: [String: [String: Bool]], mandatory: Bool) {
         self.documentType = documentType
-        self.namespaces = namespaces
+        self.intentToRetain = intentToRetain
+        self.mandatory = mandatory
     }
 }
 
@@ -216,8 +239,9 @@ public enum ReaderTrust: Equatable, Sendable {
     case notAuthenticated
     /// Not checked yet: IdentityDocumentServices withholds the raw request until the user consents.
     ///
-    /// The signature is verified at submission, before any credential data is released, but that is
-    /// too late for a consent dialog to name the reader.
+    /// The wallet checks any signatures and enforces the configured reader policy at submission.
+    /// A permissive policy also accepts an unsigned request. The consent dialog cannot name a
+    /// verified reader at this stage.
     case pendingRawRequest
     /// The signature is cryptographically valid, but no application trust policy accepts the reader.
     ///
@@ -230,7 +254,8 @@ public enum ReaderTrust: Equatable, Sendable {
 
 /// Consent state retained in the KMP wallet until the raw post-consent request arrives.
 public struct AnnexCPresentationPreview: Equatable, Sendable {
-    /// Wallet-bound handle used to submit the retained preview.
+    /// In-memory handle on the same open wallet. Submit or discard it within ten minutes.
+    /// Earlier eviction is possible. After process loss or reopening, obtain a fresh request.
     public let requestID: String
     /// Verified origin bound to the presentation request.
     public let verifiedOrigin: String
@@ -238,31 +263,33 @@ public struct AnnexCPresentationPreview: Equatable, Sendable {
     public let parsedRequest: AnnexCParsedRequest
     /// Credentials eligible for user consent.
     public let credentialOptions: [PresentationCredentialOption]
+    /// Required document selections. When empty the holder may choose any nonempty subset.
+    public let credentialRequirements: [PresentationCredentialRequirement]
     /// Result of reader-authentication trust evaluation.
     public let readerTrust: ReaderTrust
 
-    /// Creates a retained Annex C consent state.
-    ///
-    /// Public so that consent UI outside this package can be exercised without an iOS 26 device
-    /// request, which no test can construct.
+    /// Creates a value for display or tests. Only a wallet preview creates a usable request ID.
     ///
     /// - Parameters:
     ///   - requestID: Wallet-bound handle used to submit the retained preview.
     ///   - verifiedOrigin: Verified origin bound to the presentation request.
     ///   - parsedRequest: Parsed request the raw post-consent request must match.
     ///   - credentialOptions: Credentials eligible for user consent.
+    ///   - credentialRequirements: Required document selections.
     ///   - readerTrust: Result of reader-authentication trust evaluation.
     public init(
         requestID: String,
         verifiedOrigin: String,
         parsedRequest: AnnexCParsedRequest,
         credentialOptions: [PresentationCredentialOption],
+        credentialRequirements: [PresentationCredentialRequirement],
         readerTrust: ReaderTrust
     ) {
         self.requestID = requestID
         self.verifiedOrigin = verifiedOrigin
         self.parsedRequest = parsedRequest
         self.credentialOptions = credentialOptions
+        self.credentialRequirements = credentialRequirements
         self.readerTrust = readerTrust
     }
 }

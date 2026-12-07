@@ -58,7 +58,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = try await paymentViewModel(client)
         try await waitUntilAsync { await preparation.count == 1 }
         let credential = try XCTUnwrap(viewModel.selectedPresentationCredentialOptions.first)
-        viewModel.togglePresentationDisclosure(.init(queryID: credential.queryID, credentialID: credential.credentialID, path: "$.given_name"))
+        viewModel.togglePresentationDisclosure([.init(queryID: credential.queryID, credentialID: credential.credentialID, path: "$.given_name")])
         try await waitUntilAsync { await preparation.count == 2 }
         await preparation.complete(1)
         try await waitUntil { if case .ready = viewModel.claimReview { true } else { false } }
@@ -118,9 +118,9 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = try await paymentViewModel(client)
         try await waitUntilAsync { await preparation.count == 1 }
         let credential = try XCTUnwrap(viewModel.selectedPresentationCredentialOptions.first)
-        viewModel.togglePresentationDisclosure(PresentationDisclosureSelection(
+        viewModel.togglePresentationDisclosure([PresentationDisclosureSelection(
             queryID: credential.queryID, credentialID: credential.credentialID, path: "$.given_name"
-        ))
+        )])
         XCTAssertEqual(viewModel.paymentReview, .loading)
         try await waitUntilAsync { await preparation.count == 2 }
         await preparation.complete(1, with: .success(paymentConsent("current")))
@@ -277,7 +277,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = WalletViewModel(
             walletID: "reject-presentation-\(UUID().uuidString)",
             walletClient: MockWalletClient(
-                rejectionResult: .prepared(.openURL(continuationURL))
+                rejectionResult: .openURL(continuationURL)
             )
         )
 
@@ -315,7 +315,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = WalletViewModel(
             walletID: "reject-form-post-\(UUID().uuidString)",
             walletClient: MockWalletClient(
-                rejectionResult: .prepared(.submitForm(html: html))
+                rejectionResult: .submitForm(html: html)
             )
         )
 
@@ -347,7 +347,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = WalletViewModel(
             walletID: "lock-continuation-\(UUID().uuidString)",
             walletClient: MockWalletClient(
-                rejectionResult: .prepared(.openURL(continuationURL))
+                rejectionResult: .openURL(continuationURL)
             )
         )
         viewModel.unlockForTests()
@@ -379,7 +379,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = WalletViewModel(
             walletID: "reset-continuation-\(UUID().uuidString)",
             walletClient: MockWalletClient(
-                rejectionResult: .prepared(.openURL(continuationURL))
+                rejectionResult: .openURL(continuationURL)
             )
         )
         viewModel.unlockForTests()
@@ -411,7 +411,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = WalletViewModel(
             walletID: "reset-continuation-delay-\(UUID().uuidString)",
             walletClient: MockWalletClient(
-                rejectionResult: .prepared(.openURL(continuationURL)),
+                rejectionResult: .openURL(continuationURL),
                 deleteLocalDataDelayMilliseconds: 500
             )
         )
@@ -446,7 +446,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
         let viewModel = WalletViewModel(
             walletID: "reset-continuation-fail-\(UUID().uuidString)",
             walletClient: MockWalletClient(
-                rejectionResult: .prepared(.openURL(continuationURL)),
+                rejectionResult: .openURL(continuationURL),
                 deleteLocalDataError: DeleteFailure.boom
             )
         )

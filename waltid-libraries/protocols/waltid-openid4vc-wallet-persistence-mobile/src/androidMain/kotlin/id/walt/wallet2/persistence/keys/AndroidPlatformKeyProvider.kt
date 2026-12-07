@@ -41,7 +41,9 @@ import id.walt.crypto2.signum.SignumManagedKeyProvider
  * Managed-key provider backed by Android KeyStore.
  *
  * Protected Signum operations resolve a current resumed [FragmentActivity] through
- * [interactionContextProvider] at operation time; the provider does not retain an activity.
+ * `interactionContextProvider` at operation time. Avoid capturing a stale activity.
+ *
+ * @constructor Supply an application context and a lookup for the resumed activity when prompts are needed.
  */
 public class AndroidPlatformKeyProvider(
     context: Context,

@@ -6,13 +6,11 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.credentials.provider.ProviderGetCredentialRequest
 import id.walt.wallet2.handlers.PresentationReviewChangedException
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialProvider
-import id.walt.wallet2.mobile.digitalcredentials.AnnexCPreview
-import id.walt.wallet2.mobile.digitalcredentials.AnnexCRequest
-import id.walt.wallet2.mobile.digitalcredentials.AnnexCSubmission
+import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialProviderInput
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialResponse
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
 import id.walt.wallet2.mobile.presentation.PresentationCredentialSelection
 import id.walt.wallet2.mobile.presentation.PresentationDisclosureSelection
@@ -25,10 +23,8 @@ import id.walt.walletdemo.compose.logic.WalletDemoSharingSelection
 import id.walt.walletdemo.compose.logic.WalletDemoSharingSubmission
 import id.walt.walletdemo.compose.logic.WalletDemoStatusReadState
 import id.walt.walletdemo.compose.logic.createAndroidDemoSharingSettingsStore
-import id.walt.walletdemo.compose.logic.defaultCredentialSelection
 import id.walt.walletdemo.compose.logic.openAndroidDemoWallet
 import id.walt.walletdemo.compose.logic.toDemoClaimReview
-import id.walt.walletdemo.compose.logic.toDemoPaymentConsent
 import id.walt.walletdemo.compose.logic.toDemoStatuses
 import id.walt.walletdemo.compose.logic.toSharingReview
 import kotlinx.coroutines.CancellationException
@@ -47,7 +43,6 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
         private set
     private var statusWallet: Wallet? = null
     private val context = context.applicationContext
-    private val resultIntent = Intent()
     private var discardReview: (suspend () -> Unit)? = null
     private var submitAnnexSelection: (suspend (WalletDemoSharingSelection) -> Unit)? = null
     private var owner: WalletDemoSharingReviewController? = null
@@ -60,36 +55,33 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
     var submitting by mutableStateOf(false)
         private set
 
-    override suspend fun prepare(intent: Intent) {
+    override suspend fun prepare() {
         val allowlist = context.assets.open("privileged_apps.json").bufferedReader().use { it.readText() }
-        val input = AndroidDigitalCredentialProvider.extract(intent, allowlist)
+        val input = AndroidDigitalCredentialProvider.extract(requireNotNull(interactionActivity()), credentialBrokers, allowlist)
+        discardReview = input::discard
         val config = demoWalletConfig()
         val created = openAndroidDemoWallet(context, config, ::interactionActivity)
         val wallet = created.wallet
         statusWallet = wallet
         created.bootstrap(config.selectedSigningProtection(context))
         val showPreview = createAndroidDemoSharingSettingsStore(context).showDcApiPresentationPreview()
-        if (input.request.protocol == DigitalCredentialProtocols.ISO_MDOC_ANNEX_C) {
-            val request = wallet.annexCRequest(input.request)
-            val preview = wallet.previewAnnexCPresentation(request)
+        if (input.protocol == DigitalCredentialProtocols.ISO_MDOC_ANNEX_C) {
+            val preview = input.previewAnnexC(wallet)
             currentCoroutineContext().ensureActive()
             if (result != null || released) return
             title = "Share mobile document?"
-            val review = preview.toSharingReview()
-            if (showPreview) {
-                submitAnnexSelection = { selection -> submitAnnexC(wallet, preview, request, selection, input.providerRequest, true) }
-                owner = WalletDemoSharingReviewController(review, scope)
-                showReview()
-            } else {
-                submitting = true
-                val selection = WalletDemoSharingSelection(credentials = review.defaultCredentialSelection())
-                submitAnnexC(wallet, preview, request, selection, input.providerRequest, false)
+            // The Annex C picker cannot show the verified reader decision or enforce the
+            // document choices. Always review those and the selected credentials' status here.
+            submitAnnexSelection = { selection ->
+                val submission = input.annexCSubmission(selection.toCredentialSelections())
+                deliver(input, wallet.submitStatusReviewedAnnexCPresentation(submission, selection.credentialStatusRevisions))
             }
+            owner = WalletDemoSharingReviewController(preview.toSharingReview(), scope)
+            showReview()
             return
         }
 
-        val preview = wallet.previewDigitalCredentialPresentation(input.request)
-        discardReview = { wallet.discardDigitalCredentialPreview(preview.requestId) }
+        val preview = input.previewOpenId4Vp(wallet)
         currentCoroutineContext().ensureActive()
         if (result != null || released) return
         title = "Share digital credential?"
@@ -102,15 +94,11 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
                 ),
             )
             WalletDemoProviderReview(
-                claims = review.claims.toDemoClaimReview(),
+                claims = review.claims.toDemoClaimReview(review.transactions),
                 statuses = review.statuses.toDemoStatuses(),
-                payment = review.payment?.toDemoPaymentConsent(),
                 requiresAppReview = review.requiresAppReview,
             ) {
-                val response = wallet.submitDigitalCredentialPresentation(review)
-                currentCoroutineContext().ensureActive()
-                AndroidDigitalCredentialProvider.setResponse(resultIntent, response, input.providerRequest)
-                finish(resultIntent)
+                deliver(input, wallet.submitDigitalCredentialPresentation(review))
             }
         })
         owner = controller
@@ -147,7 +135,7 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
 
     fun submit(submission: WalletDemoSharingSubmission) {
         val controller = reviewController ?: return
-        if (submitting || result != null || released || !credentialStatuses.available) return
+        if (submitting || result != null || failure != null || released || !credentialStatuses.available) return
         val action = when (submission) {
             is WalletDemoProviderReview -> {
                 if (controller.submissionFor(controller.state.value) !== submission) return
@@ -166,6 +154,7 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
 
     fun cancel() {
         if (submitting) return
+        val resultIntent = Intent()
         if (failure == null) AndroidDigitalCredentialProvider.setCancellation(resultIntent)
         else AndroidDigitalCredentialProvider.setFailure(resultIntent)
         finish(resultIntent)
@@ -173,31 +162,20 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
 
     fun back() { if (!submitting) finish() }
 
-    private suspend fun submitAnnexC(
-        wallet: Wallet,
-        preview: AnnexCPreview,
-        request: AnnexCRequest,
-        selection: WalletDemoSharingSelection,
-        providerRequest: ProviderGetCredentialRequest,
-        statusReviewEnabled: Boolean,
-    ) {
-        val submission = AnnexCSubmission(
-            requestId = preview.requestId,
-            verifiedOrigin = preview.verifiedOrigin,
-            deviceRequestBase64Url = requireNotNull(request.rawRequest).deviceRequestBase64Url,
-            encryptionInfoBase64Url = requireNotNull(request.rawRequest).encryptionInfoBase64Url,
-            selectedCredentialOptions = selection.toCredentialSelections(),
-        )
-        val response = if (statusReviewEnabled) {
-            wallet.submitStatusReviewedAnnexCPresentation(submission, selection.credentialStatusRevisions)
-        } else wallet.submitAnnexCPresentation(submission)
+    private suspend fun deliver(input: AndroidDigitalCredentialProviderInput, response: DigitalCredentialResponse) {
         currentCoroutineContext().ensureActive()
-        AndroidDigitalCredentialProvider.setResponse(resultIntent, response, providerRequest)
-        finish(resultIntent)
+        try {
+            finish(input.response(response))
+        } catch (cause: Exception) {
+            if (cause is CancellationException) throw cause
+            // AndroidX can write a large response outside the intent. Never reuse the partial result.
+            submitting = false
+            failure = "Delivery is uncertain. Check with the requester before starting another request."
+        }
     }
 
     override fun showFailure(cause: Exception) {
-        Log.e("WaltDigitalCredentials", "Digital credential presentation failed (${cause::class.simpleName})", cause)
+        Log.e("WaltDigitalCredentials", "Digital credential presentation failed (${cause::class.simpleName})")
         submitting = false
         if (owner != null && (cause is CredentialStatusReviewChangedException || cause is PresentationReviewChangedException)) {
             statusReviewNotice = cause.message

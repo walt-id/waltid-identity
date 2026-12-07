@@ -3,45 +3,36 @@ import WalletDemoSharingUI
 import WalletSDK
 import WalletDemoIdentityDocumentSupport
 
+extension ProximityReview {
+    var readerLabel: String {
+        if let trustedReaderName { return trustedReaderName }
+        return Set(readerAuthentication.compactMap(\.readerIndex)).count > 1
+            ? String(localized: "Multiple reader identities")
+            : String(localized: "Reader identity unavailable")
+    }
+}
+
 struct ProximityReaderMetadataCard: View {
-    let authentications: [ProximityReaderAuthentication]
-    let summary: ProximityReaderAuthenticationSummary
-    let documents: [ProximityDocumentReview]
+    let review: ProximityReview
     let credentialDetailsByID: [String: CredentialDetails]
     @State private var isExpanded = false
 
     private var suppliedAuthentications: [ProximityReaderAuthentication] {
-        authentications.filter { $0.validity != .absent }
-    }
-
-    private var readerDisplayName: String {
-        let displayNames: Set<String> = Set(suppliedAuthentications.compactMap { authentication -> String? in
-            guard let displayName = authentication.displayName?
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-                !displayName.isEmpty else {
-                return nil
-            }
-            return displayName
-        })
-        switch displayNames.count {
-        case 0:
-            return String(localized: "Reader identity unavailable")
-        case 1:
-            return displayNames.first!
-        default:
-            return String(localized: "Multiple reader identities")
-        }
+        review.readerAuthentication.filter { $0.validity != .absent }
     }
 
     private var authenticationSummary: String {
-        switch summary {
+        switch review.readerAuthenticationSummary {
         case .absent: ProximityReaderAuthenticationValidity.absent.label
         case .malformed: ProximityReaderAuthenticationValidity.malformed.label
         case .invalid: ProximityReaderAuthenticationValidity.invalid.label
         case .revoked: ProximityReaderTrustState.revoked.label
         case .partial: String(localized: "Authentication missing for part of the request")
         case .validButUntrusted: ProximityReaderTrustState.validButUntrusted.label
-        case .trusted: ProximityReaderTrustState.trusted.label
+        case .trusted:
+            suppliedAuthentications.contains { $0.trust != .trusted }
+                ? String(localized: "Trusted signatures cover the request. Some additional signatures are untrusted.")
+                : ProximityReaderTrustState.trusted.label
         }
     }
 
@@ -65,7 +56,7 @@ struct ProximityReaderMetadataCard: View {
                 isExpanded: $isExpanded
             ) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(readerDisplayName)
+                    Text(review.readerLabel)
                         .font(.headline)
                     Text(authenticationSummary)
                         .font(.caption)
@@ -73,10 +64,16 @@ struct ProximityReaderMetadataCard: View {
                 }
             } details: {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(authentications.enumerated()), id: \.offset) { index, authentication in
+                    ForEach(Array(review.readerAuthentication.enumerated()), id: \.offset) { index, authentication in
                         if index > 0 { Divider() }
                         Text(authentication.displayName ?? String(localized: "Reader identity unavailable"))
                             .font(.headline)
+                        if let authority = authentication.authorityName {
+                            Text("Reader authority: \(authority)")
+                        }
+                        if let signer = authentication.readerIndex {
+                            Text("Signing certificate \(signer + 1) in this request")
+                        }
                         MetadataDetailList(
                             items: [
                                 MetadataDetailItem(
@@ -126,7 +123,7 @@ struct ProximityReaderMetadataCard: View {
             return String(localized: "Whole request")
         case .document(let index):
             let requestIndex = index.value
-            if let document = documents.first(where: { $0.requestIndex == requestIndex }) {
+            if let document = review.documents.first(where: { $0.requestIndex == requestIndex }) {
                 let displayName = document.credentialOptions.compactMap { option in
                     credentialDetailsByID[option.credentialID]?.cardSummary.title
                 }.first ?? document.documentType

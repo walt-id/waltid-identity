@@ -71,7 +71,6 @@ class ProximityValidatedTrustPathTest {
                 evaluate(rootDer, true, ProximityCrlScope.ValidatedPath).state
             )
             // The configured intermediate is outside the required revocation path.
-            println()
             assertEquals(
                 ProximityReaderRevocationState.Good,
                 evaluate(intermediateDer, true, ProximityCrlScope.ValidatedPath).revocation
@@ -84,10 +83,17 @@ class ProximityValidatedTrustPathTest {
                     ProximityCrlScope.ReaderCertificateAndIssuingAuthorities
                 ).revocation
             )
+            var rawFetches = 0
             val raw = ProximityCrlRevocationEvaluator(
                 listOf(rootDer), ProximityCrlScope.ValidatedPath,
-                ProximityCrlFetcher { _, _ -> error("Raw evidence must not trigger path-scope fetching") })
+                ProximityCrlFetcher { _, _ -> rawFetches++; ProximityCrlFetchResult.Unavailable })
             assertIs<ProximityCertificateRevocationResult.Indeterminate>(raw.evaluate(evidence))
+            val wrapped = ProximityConfiguredReaderTrustEvaluator(ProximityReaderTrustConfiguration(
+                trustAnchors = listOf(ProximityReaderTrustAnchor(rootDer)),
+                revocationPolicy = ProximityReaderRevocationPolicy.Check { raw.evaluate(it) },
+            )).evaluate(evidence)
+            assertEquals(ProximityReaderRevocationState.Indeterminate, wrapped.revocation)
+            assertEquals(0, rawFetches)
         } finally {
             runtime.close()
         }

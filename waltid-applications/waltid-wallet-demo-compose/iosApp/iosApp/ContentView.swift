@@ -28,6 +28,11 @@ struct ContentView: UIViewControllerRepresentable {
     let backgroundStatusSchedulingAvailable: () -> Bool
 
     func makeUIViewController(context: Context) -> UIViewController {
+        #if DEBUG
+        let testOrigin = ProcessInfo.processInfo.environment["WALLET_TEST_HTTP_ORIGIN"]
+        #else
+        let testOrigin: String? = nil
+        #endif
         let nfcHost = ComposeNfcHostPlatformAdapter()
         return sharedUI.WalletDemoIosKt.walletDemoViewController(
             appGroupIdentifier: appGroupIdentifier,
@@ -42,6 +47,7 @@ struct ContentView: UIViewControllerRepresentable {
             attestationBearerToken: attestationBearerToken,
             attestationHostHeader: attestationHostHeader,
             transactionDataProfilesUrl: transactionDataProfilesUrl,
+            developmentHttpOrigin: testOrigin,
             signingProtectionMode: signingProtectionMode,
             onBackgroundStatusEnrollmentChanged: onBackgroundStatusEnrollmentChanged,
             onCredentialStatusNoticesCleared: onCredentialStatusNoticesCleared,

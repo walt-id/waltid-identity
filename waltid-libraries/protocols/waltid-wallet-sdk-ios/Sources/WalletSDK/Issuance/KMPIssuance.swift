@@ -21,15 +21,27 @@ extension Waltid_openid4vc_walletWalletIssuanceSigningReview {
 
 extension Waltid_openid4vc_walletWalletIssuanceOfferReview {
     func toSwiftOfferReview() throws -> IssuanceOfferReview {
-        let identification: IssuanceClientIdentification
-        switch clientIdentification {
-        case .anonymousAllowed: identification = .anonymousAllowed
-        case .clientIdRequired: identification = .clientIDRequired
-        }
         return IssuanceOfferReview(
             id: session.id,
             offer: try session.offer.toSwiftIssuanceOfferPreview(batchSize: session.batchSize?.intValue, displayMetadata: session.credentialDisplayMetadata),
-            authorizationServer: authorizationServer, clientIdentification: identification
+            authorizationServer: authorizationServer,
+            clientIDRequiredFor: try requiredBridgeSet(clientIdRequiredFor, of: String.self),
+            acceptedCredentials: try acceptedCredentials?.map { prepared in
+                let selection = prepared.selection
+                let holders: IssuanceCredentialHolders
+                if prepared.generatedForOffer {
+                    holders = .newKeys(count: selection.holderBindings.count)
+                } else {
+                    holders = .existing(try selection.holderBindings.map { binding in
+                        guard let id = binding.keyId else {
+                            throw WalletError.internalFailure("An accepted issuance holder has no key ID.")
+                        }
+                        return IssuanceHolderBinding(keyID: id, did: binding.did)
+                    })
+                }
+                return try IssuanceCredentialSelection(configurationID: selection.credentialConfigurationId,
+                    holders: holders, credentialIdentifier: selection.credentialIdentifier)
+            }
         )
     }
 }
@@ -57,23 +69,35 @@ extension Waltid_openid4vc_walletWalletIssuanceAuthorization {
 
 extension Waltid_openid4vc_walletWalletIssuanceOutcome {
     func toSwiftIssuanceOutcome() throws -> IssuanceOutcome {
+        let owner = IssuanceSessionID(rawValue: sessionId)
+        func requiredOwner() throws -> IssuanceSessionID {
+            guard let owner else { throw WalletError.internalFailure("Missing issuance session ID.") }
+            return owner
+        }
+        func saved(_ ids: Any, _ targets: [String: Waltid_openid4vci_walletCredentialIssuanceTarget]) throws -> [IssuedCredential] {
+            try requiredBridgeArray(ids, of: String.self).map { id in
+                IssuedCredential(id: id, target: targets[id].map {
+                    IssuanceCredentialTarget(configurationID: $0.credentialConfigurationId, credentialIdentifier: $0.credentialIdentifier)
+                })
+            }
+        }
         switch onEnum(of: self) {
         case let .stored(value):
             return .stored(
-                sessionID: value.sessionId,
-                credentialIDs: try requiredBridgeArray(value.credentialIds, of: String.self)
+                sessionID: try requiredOwner(),
+                stored: try saved(value.credentialIds, value.storedTargets)
             )
         case let .deferred(value):
             return .deferred(
-                sessionID: value.sessionId,
-                storedCredentialIDs: try requiredBridgeArray(value.storedCredentialIds, of: String.self),
+                sessionID: try requiredOwner(),
+                stored: try saved(value.storedCredentialIds, value.storedTargets),
                 credentials: try requiredBridgeArray(
                     value.credentials,
                     of: Waltid_openid4vc_walletWalletDeferredCredential.self
                 ).map { try $0.toSwiftDeferredCredential() }
             )
-        case let .cancelled(value):
-            return .cancelled(sessionID: value.sessionId)
+        case .cancelled:
+            return .cancelled(sessionID: try requiredOwner())
         case let .failed(value):
             let retry: IssuanceRetry?
             switch value.retry {
@@ -82,14 +106,14 @@ extension Waltid_openid4vc_walletWalletIssuanceOutcome {
             case nil: retry = nil
             }
             return .failed(
-                sessionID: value.sessionId,
+                sessionID: owner,
                 error: IssuanceFailure(
                     code: value.error.issuerTrustFailed ? .issuerTrust : value.error.code.toSwiftIssuanceErrorCode(),
                     message: value.error.message,
                     targetFailure: try value.failure?.toSwiftTargetFailure(),
                     retry: retry
                 ),
-                storedCredentialIDs: try requiredBridgeArray(value.storedCredentialIds, of: String.self),
+                stored: try saved(value.storedCredentialIds, value.storedTargets),
                 deferredCredentials: try requiredBridgeArray(value.deferredCredentials, of: Waltid_openid4vc_walletWalletIssuanceContinuation.self)
                     .map { try $0.toSwiftDeferredCredential() }
             )
@@ -128,7 +152,8 @@ extension Waltid_openid4vc_walletWalletIssuanceContinuation {
         }
         return DeferredCredential(id: id, credentialConfigurationID: credentialConfigurationId,
             intervalSeconds: intervalSeconds?.int64Value, credentialIdentifier: credentialIdentifier,
-            status: status.toSwift(), displayMetadataJSON: displayMetadataJson)
+            status: status.toSwift(), displayMetadataJSON: displayMetadataJson,
+            retention: retention.map { .init(sessionID: $0.sessionId.flatMap(IssuanceSessionID.init(rawValue:)), persisted: $0.persisted) })
     }
 }
 
@@ -218,6 +243,33 @@ private extension Waltid_openid4vc_walletWalletIssuanceTransactionCode {
             length: length.map { Int($0.int32Value) },
             descriptionText: descriptionText
         )
+    }
+}
+
+extension Waltid_openid4vc_walletWalletIssuanceReceipt {
+    func toSwiftReceipt() throws -> IssuanceReceipt {
+        func delivery(_ value: String) throws -> DeferredIssuanceID {
+            guard let id = DeferredIssuanceID(rawValue: value) else {
+                throw WalletError.internalFailure("Wallet core returned an invalid deferred reference")
+            }
+            return id
+        }
+        let step: IssuanceReceipt.Stage
+        switch stage {
+        case .token: step = .token
+        case .credential: step = .credential
+        case .collection: step = .collection
+        case .storage: step = .storage
+        }
+        let result: IssuanceReceipt.Status
+        switch status {
+        case .unconfirmed: result = .unconfirmed
+        case .failed: result = .failed
+        case .pending: result = .pending
+        case .stored: result = .stored
+        }
+        return try IssuanceReceipt(deliveryID: deliveryId.map(delivery), stage: step, status: result,
+            storedCredentialIDs: storedCredentialIds, pendingDeliveryIDs: pendingDeliveryIds.map(delivery))
     }
 }
 

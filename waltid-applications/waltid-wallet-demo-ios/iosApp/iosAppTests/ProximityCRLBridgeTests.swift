@@ -14,13 +14,26 @@ final class ProximityCRLBridgeTests: XCTestCase {
 
     func testRequiredIacaIssuerRequiresContactThroughSwiftBridge() async throws {
         let root = ProximityCRLFixtures.issuerWithoutCdp
-        let anchor = try ProximityReaderTrustAnchor(certificateDER: root)
+        let settings = try await ProximityReaderTrustSettingsCodec.prepareImport(
+            sourceName: "reader.der", data: root, existing: .init(readerPolicy: .requireTrusted)
+        ).resultingSettings
         let fetcher = RecordingCRLFetcher(.available(der: ProximityCRLFixtures.good))
         let crl = try ProximityCRLRevocationEvaluator(issuerCertificatesDER: [root], scope: .validatedPath, fetcher: fetcher)
-        let evaluator = ProximityConfiguredReaderTrustEvaluator(configuration: try .init(
-            trustAnchors: [anchor], revocationPolicy: .check(crl), requiredIACAIssuerCertificateDER: root))
+        let policy = try XCTUnwrap(settings.trustConfiguration(
+            revocationPolicy: .check(crl), requiredIACAIssuerCertificateDER: root
+        ))
+        let evaluator = ProximityConfiguredReaderTrustEvaluator(configuration: policy)
+        let deployment = try ProximityConfiguration(readerPolicy: .requireTrusted, readerTrustEvaluator: evaluator)
+        XCTAssertThrowsError(try settings.applying(to: deployment))
+        XCTAssertThrowsError(try ProximityReaderTrustSettings().applying(to: deployment))
+        let replaced = try settings.applying(to: deployment, replaceReaderPolicy: true)
+        let replacement = try XCTUnwrap(replaced.readerTrustEvaluator)
+        let unchecked = try await replacement.evaluate(.init(scope: .wholeRequest, certificateChainDER: [ProximityCRLFixtures.profileReader]))
+        XCTAssertEqual(unchecked.revocation, .notChecked)
         let valid = try await evaluator.evaluate(.init(scope: .wholeRequest, certificateChainDER: [ProximityCRLFixtures.profileReader]))
         XCTAssertEqual(valid.state, .trusted)
+        XCTAssertEqual(valid.displayName, "Swift profile reader")
+        XCTAssertEqual(valid.authorityName, settings.trustAnchors.first?.displayName)
         XCTAssertEqual(valid.revocation, .good)
         let missingContact = try await evaluator.evaluate(.init(scope: .wholeRequest, certificateChainDER: [ProximityCRLFixtures.profileReaderWithoutContact]))
         XCTAssertEqual(missingContact.certificatePath, .invalid)

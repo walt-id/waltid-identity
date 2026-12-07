@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.SqlDriver
 import id.walt.did.dids.DidService
 import id.walt.did.dids.resolver.LocalResolver
 import id.walt.wallet2.mobile.identity.WalletDidSupport
+import id.walt.wallet2.mobile.isValidWalletId
 import id.walt.wallet2.persistence.db.WalletPersistenceQueries
 import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import id.walt.wallet2.persistence.stores.SqlDelightStatusMaintenanceStore
@@ -32,14 +33,14 @@ public enum class CredentialStatusMaintenancePreference {
     ENABLED,
 }
 
-/**
- * A foreground preference and the opaque binding an authorized host can persist privately.
- *
- * @property preference The preference committed to the managed wallet.
- * @property binding The opaque grant for the current wallet, present only when enabled.
- */
+/** A foreground preference and the opaque binding an authorized host can persist privately. */
 public class CredentialStatusMaintenanceEnrollment internal constructor(
+    /** The preference committed to the managed wallet. */
     public val preference: CredentialStatusMaintenancePreference,
+    /**
+     * Private, wallet-specific authorization for background work, present only while enabled. Replace a saved
+     * binding when enrollment changes.
+     */
     public val binding: String?,
 )
 
@@ -48,22 +49,23 @@ public sealed interface CredentialStatusMaintenanceResult {
     /**
      * Redacted progress from one pass, including work committed before the SDK budget expired.
      *
-     * @property checked Completed attempts, including attempts with per-credential errors.
-     * @property unchanged Entries that required no new observation or lost a concurrent update.
-     * @property remaining Entries deferred or left unexamined in this inventory rotation.
-     * @property hasNewNotice Whether this pass committed a new retainable adverse change.
+     * @constructor Report counts for this pass only. A completed pass can leave work for the next rotation.
      */
     public data class Finished(
+        /** Completed attempts, including attempts with per-credential errors. */
         public val checked: Int,
+        /** Skipped or removed entries in this rotation. */
         public val unchanged: Int,
+        /** Deferred, interrupted or unexamined entries in this rotation. Zero can still require a later pass. */
         public val remaining: Int,
+        /** True after a new durable warning. Recheck the binding before alerting and reread notices on unlock. */
         public val hasNewNotice: Boolean = false,
     ) : CredentialStatusMaintenanceResult
 
-    /** A transient platform/storage failure or the end of the operation's execution budget. */
+    /** Retry when storage is accessible or another execution window is available. */
     public data object Deferred : CredentialStatusMaintenanceResult
 
-    /** The granted wallet is missing, incompatible, or no longer authorized under this binding. */
+    /** Retire only the matching saved binding. A newer grant may already have replaced it. */
     public data object Ineligible : CredentialStatusMaintenanceResult
 }
 
@@ -82,7 +84,7 @@ internal class StatusMaintenanceEnrollmentStore(
     fun retire() = storage.retire()
 
     fun get(): CredentialStatusMaintenanceEnrollment? {
-        if (!isValidMaintenanceWalletId(walletId)) return null
+        if (!isValidWalletId(walletId)) return null
         val resolved = location() ?: return null
         val record = storage.read()
         val preference = when {
@@ -108,14 +110,13 @@ internal class StatusMaintenanceEnrollmentStore(
             CredentialStatusMaintenancePreference.OFF -> storage.retire()
             CredentialStatusMaintenancePreference.PAUSED -> storage.pause()
             CredentialStatusMaintenancePreference.ENABLED -> {
-                if (!isValidMaintenanceWalletId(walletId) || location() == null) return null
+                if (!isValidWalletId(walletId) || location() == null) return null
                 storage.enable()
             }
         }
         return get()
     }
 }
-
 // Bump the version if the built-in status authorization or resolver configuration changes.
 internal suspend fun managedCredentialStatusTrustPolicy(): String? {
     val methods = DidService.resolverMethods.toMap()
@@ -137,7 +138,7 @@ internal suspend fun runCredentialStatusMaintenance(
     } catch (_: SerializationException) {
         return CredentialStatusMaintenanceResult.Ineligible
     }
-    if (!isValidMaintenanceWalletId(authorized.walletId) || authorized.grantId.isBlank()) {
+    if (!isValidWalletId(authorized.walletId) || authorized.grantId.isBlank()) {
         return CredentialStatusMaintenanceResult.Ineligible
     }
     val started = TimeSource.Monotonic.markNow()
@@ -186,6 +187,3 @@ internal suspend fun runCredentialStatusMaintenance(
         CredentialStatusMaintenanceResult.Deferred
     }
 }
-
-private fun isValidMaintenanceWalletId(id: String): Boolean =
-    id.isNotBlank() && id.none { it == '/' || it == '\\' || it == '\u0000' }

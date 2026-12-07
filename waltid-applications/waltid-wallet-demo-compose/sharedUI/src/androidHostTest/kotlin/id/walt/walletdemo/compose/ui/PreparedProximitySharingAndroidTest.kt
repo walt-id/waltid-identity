@@ -79,7 +79,8 @@ class PreparedProximitySharingAndroidTest {
             outcome = ProximityReaderAuthenticationOutcome.Valid(ProximityReaderTrustDecision(
                 ProximityReaderTrustState.Trusted, ProximityReaderCertificatePathState.Valid,
                 displayName = "City service desk",
-            )))), emptyList(), emptyList())
+            )))), emptyList(), emptyList(), mapOf("credential" to
+            """{"org.iso.18013.5.1":{"given_name":"Ada","family_name":"Example","birth_date":"1990-01-01"}}"""))
         val plan = fixturePlan(review)
         val submission = ProximitySubmission(listOf(ProximityDocumentSubmission(0, "credential", setOf(field, secondField))))
         val state = mutableStateOf(WalletDemoProximityUiState(active = true,
@@ -110,7 +111,7 @@ class PreparedProximitySharingAndroidTest {
         details.value = emptyMap()
         onNodeWithText("Credential details unavailable").performScrollTo().assertIsDisplayed()
         onNodeWithText("Approve and get ready").assertIsNotEnabled()
-        details.value = loadProximityCredentialDetails(state.value.displayedCredentialIds) { id ->
+        details.value = loadProximityCredentialDetails(review, state.value.displayedCredentialIds) { id ->
             WalletDemoCredential(id, "mso_mdoc", "Example issuer", label = "Credential",
                 credentialDataJson = """{"org.iso.18013.5.1":{"given_name":"Ada","family_name":"Example"}}""")
         }

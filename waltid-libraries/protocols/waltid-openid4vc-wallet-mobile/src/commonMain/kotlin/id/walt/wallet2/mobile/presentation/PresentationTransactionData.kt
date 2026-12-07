@@ -1,21 +1,20 @@
 package id.walt.wallet2.mobile.presentation
 
 /**
- * Decoded transaction_data item attached to a presentation request.
+ * Decoded transaction candidate in a preview. Show [PresentationReview.transactions] for confirmation.
  *
- * @property type Transaction data type value.
- * @property displayName Human-readable label from the accepted mobile transaction data profile.
- * @property credentialQueryIds Credential query identifiers to which this transaction data applies.
- * @property supportedFields Profile-declared transaction-data fields this wallet accepts for [type].
- * @property rawJson Full transaction data item encoded as JSON.
- * @property detailsJson Decoded transaction data details encoded as JSON.
+ * @constructor Preserve the decoded item and one or more nonblank credential query IDs to which it applies.
  */
 public data class PresentationTransactionData(
+    /** Transaction data type value. */
     val type: String,
+    /** Human-readable label from the accepted mobile transaction data profile. */
     val displayName: String,
+    /** Credential query identifiers to which this transaction data applies. */
     val credentialQueryIds: List<String>,
-    val supportedFields: List<String>,
+    /** Decoded JSON for inspection. Its spelling can differ from the original encoded proof input. */
     val rawJson: String,
+    /** Decoded transaction data details encoded as JSON. */
     val detailsJson: String,
 ) {
     init {

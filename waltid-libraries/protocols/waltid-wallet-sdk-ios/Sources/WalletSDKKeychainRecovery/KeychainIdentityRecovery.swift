@@ -40,6 +40,7 @@ public actor KeychainIdentityRecovery: IdentityRecoveryProvider {
         self.id = "keychain:\(accessGroup):\(namespace)"
         self.service = "id.walt.wallet.identity.recovery.\(namespace)"
         self.accessGroup = accessGroup
+        self.accessPolicy = accessibility == .whenUnlocked ? "whenUnlocked" : "afterFirstUnlock"
         self.accessible = accessibility == .whenUnlocked ? kSecAttrAccessibleWhenUnlocked : kSecAttrAccessibleAfterFirstUnlock
     }
 
@@ -47,12 +48,11 @@ public actor KeychainIdentityRecovery: IdentityRecoveryProvider {
     public func availability() async throws -> WalletRecoveryAvailability {
         var request = query()
         request[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
-        switch SecItemCopyMatching(request as CFDictionary, nil) {
-        case errSecSuccess, errSecItemNotFound:
-            return .available(protection: .operatingSystemEndToEnd, scope: .cloud)
-        case errSecInteractionNotAllowed: return .unavailable(reason: "Unlock the device to access Keychain recovery")
-        default: return .unavailable(reason: "Keychain recovery is unavailable")
+        let status = SecItemCopyMatching(request as CFDictionary, nil)
+        if status == errSecSuccess || status == errSecItemNotFound {
+            return .available(protection: .operatingSystemEndToEnd, scope: .cloud, accessPolicy: accessPolicy)
         }
+        return .unavailable(reason: failure(status))
     }
 
     /// List record IDs currently visible in this namespace. Refresh after synchronization.
@@ -112,6 +112,8 @@ public actor KeychainIdentityRecovery: IdentityRecoveryProvider {
 
     private let accessGroup: String
 
+    private let accessPolicy: String
+
     private let accessible: CFString
 
     private func read(recordID: String, matchAccessibility: Bool = false) throws -> Data? {
@@ -140,12 +142,14 @@ public actor KeychainIdentityRecovery: IdentityRecoveryProvider {
         return result
     }
     private func check(_ status: OSStatus) throws {
+        if status != errSecSuccess { throw failure(status) }
+    }
+    private func failure(_ status: OSStatus) -> IdentityProviderError {
         switch status {
-        case errSecSuccess: return
-        case errSecInteractionNotAllowed, errSecAuthFailed, errSecUserCanceled: throw IdentityProviderError.interactionRequired
-        case errSecMissingEntitlement, errSecParam: throw IdentityProviderError.rejected
-        case errSecDuplicateItem: throw IdentityProviderError.conflict
-        default: throw IdentityProviderError.temporarilyUnavailable
+        case errSecInteractionNotAllowed, errSecAuthFailed, errSecUserCanceled: .interactionRequired
+        case errSecMissingEntitlement, errSecParam: .rejected
+        case errSecDuplicateItem: .conflict
+        default: .temporarilyUnavailable
         }
     }
 }

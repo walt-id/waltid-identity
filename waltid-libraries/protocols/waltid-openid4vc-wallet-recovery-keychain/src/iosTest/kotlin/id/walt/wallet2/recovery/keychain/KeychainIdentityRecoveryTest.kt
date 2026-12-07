@@ -27,11 +27,11 @@ class KeychainIdentityRecoveryTest {
                 if (availability is RecoveryAvailability.Unavailable) {
                     // Standalone simulator runners can lack the synchronization service. Verify that
                     // this is an explicit provider failure, never successful local/cloud submission.
-                    assertTrue(availability.reason.isNotBlank())
+                    assertTrue(availability.reason in setOf(IdentityProviderFailure.Rejected, IdentityProviderFailure.TemporarilyUnavailable, IdentityProviderFailure.InteractionRequired))
                     val failure = assertFailsWith<IdentityProviderException> {
                         provider.store(recordId, IdentityRecoveryData(data))
                     }.failure
-                    assertTrue(failure == IdentityProviderFailure.Rejected || failure == IdentityProviderFailure.TemporarilyUnavailable)
+                    assertTrue(failure in setOf(IdentityProviderFailure.Rejected, IdentityProviderFailure.TemporarilyUnavailable, IdentityProviderFailure.InteractionRequired))
                     continue
                 }
                 assertEquals(RecoveryReceipt.AcceptedLocally, provider.store(recordId, IdentityRecoveryData(data)))
@@ -40,6 +40,9 @@ class KeychainIdentityRecoveryTest {
                 assertNull(isolated.retrieve(recordId))
                 val changed = KeychainIdentityRecovery(namespace, group,
                     SynchronizableKeychainAccessibility.entries.single { it != accessibility })
+                assertEquals(provider.id, changed.id)
+                assertNotEquals(assertIs<RecoveryAvailability.Available>(availability).accessPolicy,
+                    assertIs<RecoveryAvailability.Available>(changed.availability()).accessPolicy)
                 assertEquals(IdentityProviderFailure.Conflict, assertFailsWith<IdentityProviderException> {
                     changed.store(recordId, IdentityRecoveryData(data))
                 }.failure)

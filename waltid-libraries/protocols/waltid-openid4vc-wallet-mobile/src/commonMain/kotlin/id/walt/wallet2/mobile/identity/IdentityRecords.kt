@@ -33,7 +33,9 @@ internal data class IdentityRecord(
     val backup: IdentityBackupReference? = null,
     val recoveryAvailability: RecoveryAvailability.Available? = null,
     val recoveryConfirmation: RecoveryConfirmation = RecoveryConfirmation.LocalAcceptance,
-    val pendingReason: SigningIdentityFailure = SigningIdentityFailure.ProviderUnavailable,
+    val pendingReason: SigningIdentityFailure? = null,
+    // Original portable minimum for each destination, including writes whose reply was lost.
+    val backupConfirmations: Map<String, RecoveryConfirmation> = emptyMap(),
     val previous: IdentityRecord? = null,
     val previousKey: id.walt.crypto2.keys.StoredKey.Managed? = null,
 ) {
@@ -44,6 +46,7 @@ internal data class IdentityRecord(
         if (phase != IdentityPhase.Preparing) requireNotNull(identity) { "Established journal phase requires identity metadata" }
         if (phase == IdentityPhase.AwaitingBackup) {
             requireNotNull(backup) { "Pending backup requires a destination" }
+            requireNotNull(recoveryAvailability) { "Pending backup requires the reviewed destination protection" }
             requireNotNull(recovery) { "Pending backup requires its original record" }
         }
         identity?.let { require(it.id == id && it.keyId == keyId && it.storage == storage) { "Journal identity mismatch" } }
@@ -66,13 +69,13 @@ internal data class IdentityRecord(
         return copy(identity = identity, recovery = recovery)
     }
 
-    fun awaitingBackup(reason: SigningIdentityFailure): IdentityRecord {
+    fun awaitingBackup(reason: SigningIdentityFailure?): IdentityRecord {
         check(phase == IdentityPhase.Preparing || phase == IdentityPhase.AwaitingBackup)
         return copy(phase = IdentityPhase.AwaitingBackup, pendingReason = reason)
     }
 
     fun activated(recovery: RecoveryRecord?, confirmation: RecoveryConfirmation): IdentityRecord =
-        copy(phase = IdentityPhase.Active, recovery = recovery, recoveryConfirmation = confirmation, previous = null, previousKey = null)
+        copy(phase = IdentityPhase.Active, recovery = recovery, recoveryConfirmation = confirmation, pendingReason = null, previous = null, previousKey = null)
 }
 
 @Serializable

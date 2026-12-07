@@ -9,7 +9,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
 /**
- * Factory for creating [WalletSdkBridge] instances with iOS storage and key dependencies.
+ * Internal entry point for the matching Swift adapter. Kotlin applications use [Wallet.open].
+ * Swift applications use [WalletSDK](https://ios-sdk.docs.walt.id/documentation/walletsdk/).
  */
 public class WalletSdkBridgeFactory private constructor(
     private val createDependencies: suspend (WalletConfiguration) -> WalletSdkBridgeDependencies,

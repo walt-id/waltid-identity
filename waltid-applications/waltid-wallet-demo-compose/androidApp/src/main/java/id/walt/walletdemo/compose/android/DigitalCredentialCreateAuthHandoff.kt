@@ -43,6 +43,10 @@ internal object DigitalCredentialCreateAuthHandoff {
             .remove(PREFIX + authorizationId).apply()
     }
 
+    /** The SDK rejected this reply before consuming the pending authorization. */
+    @Synchronized
+    fun release(authorizationId: String) { claimed.remove(authorizationId) }
+
     /** Test-only process-loss simulation: persisted correlation remains available. */
     @Synchronized
     internal fun dropLiveContinuation() { live.clear(); claimed.clear() }
@@ -67,7 +71,7 @@ internal object DigitalCredentialCreateAuthHandoff {
             }
         val authorizationId = matches.keys.singleOrNull()?.removePrefix(PREFIX) ?: return Delivery.Unmatched
         if (!claimed.add(authorizationId)) return Delivery.Duplicate
-        val continuation = live.remove(authorizationId)
+        val continuation = live[authorizationId]
         return if (continuation != null) {
             continuation(uri.toString())
             Delivery.Live

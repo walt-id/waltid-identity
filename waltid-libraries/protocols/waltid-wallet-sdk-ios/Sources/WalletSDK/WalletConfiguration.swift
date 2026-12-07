@@ -2,7 +2,9 @@ import Foundation
 
 /// Configuration captured when a wallet opens.
 public struct WalletConfiguration: Sendable {
-    /// Stable local wallet identifier used by the underlying store.
+    /// Stable, opaque local ID used in storage names. Persist a distinct ID such as a UUID for each account.
+    /// Avoid IDs that differ only in case. Opening rejects blank IDs, path separators and NUL.
+    /// Changing this value on a copy retains its providers, callbacks and captured languages.
     public var walletID: String
 
     /// Wallet-local storage and encryption.
@@ -23,8 +25,13 @@ public struct WalletConfiguration: Sendable {
     /// Shared app container and Keychain settings for a provider extension.
     public var crossProcessAccess: WalletCrossProcessAccess?
 
-    /// Publishes eligible credentials to the platform registry when available. Defaults to true.
+    /// Opt into saving eligible mdoc identifiers and types in the App Group for the host to publish.
+    /// Defaults to false. Shared storage alone leaves registration off. Apple registration uses no artwork.
+    /// To remove earlier entries, call ``Wallet/withdrawDigitalCredentialRegistration()`` and reconcile the saved projection.
     public var registersDigitalCredentials: Bool
+
+    /// Required for ISO 18013-7 Annex C presentation. Nil disables this protocol.
+    public var annexCReaderPolicy: AnnexCReaderPolicy?
 
     /// Ordered BCP 47 languages. Defaults to the device preferences. An empty array skips preferred-language lookup.
     public var preferredLocales: [String]
@@ -38,7 +45,8 @@ public struct WalletConfiguration: Sendable {
     ///   - issuance: Issuer metadata trust and attestation integrations.
     ///   - presentation: Verifier authentication, transaction profiles and trusted payment issuers.
     ///   - crossProcessAccess: Shared app container and Keychain settings for a provider extension.
-    ///   - registersDigitalCredentials: Whether this wallet publishes eligible credentials to the platform.
+    ///   - annexCReaderPolicy: Who may receive Annex C responses after consent. Defaults to nil.
+    ///   - registersDigitalCredentials: Whether to save the desired mdoc registrations after changes. Defaults to false.
     ///   - preferredLocales: Ordered BCP 47 languages. Omit to capture the device's current preferences or pass an empty array to skip preferred-language lookup.
     public init(
         walletID: String = "default",
@@ -48,7 +56,8 @@ public struct WalletConfiguration: Sendable {
         issuance: Issuance = .init(),
         presentation: Presentation = .init(),
         crossProcessAccess: WalletCrossProcessAccess? = nil,
-        registersDigitalCredentials: Bool = true,
+        registersDigitalCredentials: Bool = false,
+        annexCReaderPolicy: AnnexCReaderPolicy? = nil,
         preferredLocales: [String] = Locale.preferredLanguages
     ) {
         self.walletID = walletID
@@ -59,6 +68,7 @@ public struct WalletConfiguration: Sendable {
         self.presentation = presentation
         self.crossProcessAccess = crossProcessAccess
         self.registersDigitalCredentials = registersDigitalCredentials
+        self.annexCReaderPolicy = annexCReaderPolicy
         self.preferredLocales = preferredLocales
     }
 
@@ -92,12 +102,23 @@ public struct WalletConfiguration: Sendable {
         public var walletProvider: WalletProviderConfiguration?
 
         /// Verifier for signed Credential Issuer Metadata. The wallet requests signed metadata only when configured.
+        /// Unsigned JSON can still arrive. Check offer provenance before acceptance if signatures are required.
         public var metadataTrustResolver: (any IssuerMetadataTrustResolver)?
-        /// Optional receipt authorities. An empty configured list denies all credential receipts.
+        /// Issuer keys to require at receipt and system registration. Nil skips this profile.
+        /// An empty list denies every receipt. Supply the current keys each time the wallet opens.
+        /// A session or delivery requiring verification pauses if this profile is missing. Include both the
+        /// old and new keys while rotating a document signer.
         public var receiptAuthorities: [CredentialReceiptAuthority]?
 
-        /// Runtime attester for issuers requiring holder-key attestation. Supply it again when reopening the wallet.
+        /// Selects the trusted proof-key attester for each issuer. Returning `nil` rejects required
+        /// key attestation even when Enterprise is configured. Supply the resolver again on reopen.
+        /// Omit it to use a key-capable Enterprise provider. Instance authentication is independent.
         public var keyAttestationProvider: (any KeyAttestationProviderResolver)?
+
+        /// Exact HTTP origins for controlled local tests, such as `http://127.0.0.1:33334`.
+        /// Use only a scheme, host and optional port from your test setup. Never copy an origin
+        /// from an offer. Leave empty in production. Repeat any test exceptions when reopening.
+        public var developmentHttpOrigins: Set<String>
 
         /// Creates these settings.
         /// - Parameters:
@@ -106,18 +127,21 @@ public struct WalletConfiguration: Sendable {
         ///   - metadataTrustResolver: Verifier for signed Credential Issuer Metadata. The wallet requests signed metadata only when configured.
         ///   - receiptAuthorities: Independently provisioned issuer verification keys. Nil uses ordinary receipt.
         ///   - keyAttestationProvider: Runtime attester for issuers requiring holder-key attestation. Supply it again when reopening the wallet.
+        ///   - developmentHttpOrigins: Explicit local HTTP exceptions. Empty requires HTTPS for issuer endpoints.
         public init(
             attestation: WalletAttestationConfiguration? = nil,
             walletProvider: WalletProviderConfiguration? = nil,
             metadataTrustResolver: (any IssuerMetadataTrustResolver)? = nil,
             receiptAuthorities: [CredentialReceiptAuthority]? = nil,
-            keyAttestationProvider: (any KeyAttestationProviderResolver)? = nil
+            keyAttestationProvider: (any KeyAttestationProviderResolver)? = nil,
+            developmentHttpOrigins: Set<String> = []
         ) {
             self.attestation = attestation
             self.walletProvider = walletProvider
             self.metadataTrustResolver = metadataTrustResolver
             self.receiptAuthorities = receiptAuthorities
             self.keyAttestationProvider = keyAttestationProvider
+            self.developmentHttpOrigins = developmentHttpOrigins
         }
     }
 
@@ -125,16 +149,16 @@ public struct WalletConfiguration: Sendable {
     public struct Presentation: Sendable, Equatable {
         /// Host-controlled anchors and pre-registered verifier metadata.
         public let verifierTrust: WalletClientIDTrustConfiguration
-        /// Accepted transaction profiles. Each type and each field within a profile must be unique.
+        /// Opt-in transaction profiles. Register each type once. An empty list rejects all transactions.
         public let transactionDataProfiles: [WalletTransactionDataProfile]
-        /// Independent issuer verification keys for payment consent.
+        /// Independently trusted SD-JWT payment issuer keys. Configure these separately from receipt and verifier trust.
         public let paymentCredentialIssuers: [WalletPaymentCredentialIssuer]
 
         /// Creates the presentation section. The wallet validates it before opening storage.
         /// - Parameters:
         ///   - verifierTrust: Trust used to authenticate verifier Request Objects.
         ///   - transactionDataProfiles: Transaction data types the host can explain to the user.
-        ///   - paymentCredentialIssuers: Independent keys for strict payment consent.
+        ///   - paymentCredentialIssuers: Keys that authenticate SD-JWT payment credentials before resolving display instructions.
         public init(
             verifierTrust: WalletClientIDTrustConfiguration = .init(),
             transactionDataProfiles: [WalletTransactionDataProfile] = [],

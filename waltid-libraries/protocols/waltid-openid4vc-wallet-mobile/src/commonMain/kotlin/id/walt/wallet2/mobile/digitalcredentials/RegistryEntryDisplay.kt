@@ -2,15 +2,17 @@ package id.walt.wallet2.mobile.digitalcredentials
 
 /**
  * Title, subtitle and artwork displayed by the operating system for a credential.
- * @property name Human-readable picker title.
- * @property subtitle Secondary picker line.
- * @property cardArt Image candidates, color and offline fallback derived from credential metadata.
+ *
+ * @constructor Supply a title and optional artwork. The display copies any resolved PNG bytes.
  * @param iconPng Resolved picker thumbnail, when already available.
  */
 public class RegistryEntryDisplay(
+    /** Human-readable picker title. */
     public val name: String,
+    /** Secondary picker line. */
     public val subtitle: String = "",
     iconPng: ByteArray? = null,
+    /** Image candidates, color and offline fallback derived from credential metadata. */
     public val cardArt: CardArt = CardArt(),
 ) {
     /** A copy of the resolved picker thumbnail. */
@@ -30,12 +32,14 @@ public class RegistryEntryDisplay(
 
 /**
  * Artwork for a platform picker that can fetch or render a credential image.
+ *
+ * @constructor Captures the URI preference order and copies the optional local PNG. Defaults provide no artwork.
  * @param imageUris Ordered remote image candidates supplied by credential metadata.
- * @property backgroundColor Suggested card background color.
  * @param fallbackPng Local thumbnail used when remote artwork is unavailable.
  */
 public class CardArt(
     imageUris: List<String> = emptyList(),
+    /** Suggested card background color. */
     public val backgroundColor: String? = null,
     fallbackPng: ByteArray? = null,
 ) {

@@ -173,8 +173,12 @@ internal object WalletVisualFixtures {
         }
 
     val providerReview: WalletDemoSharingReview get() =
-        WalletDemoSharingReviewFixtures.annexCReview(WalletDemoReaderTrust.PendingVerification,
-            listOf(sharingCredentials.first()))
+        WalletDemoSharingReviewFixtures.annexCReview(
+            WalletDemoReaderTrust.NotAuthenticated,
+            listOf(sharingCredentials.first().let { card ->
+                card.copy(disclosures = card.disclosures.map { it.copy(intentToRetain = true) })
+            }),
+        )
 
     val paymentReview: WalletDemoSharingReview get() {
         val options = sharingCredentials

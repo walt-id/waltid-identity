@@ -204,3 +204,14 @@
 "This result is out of date." = "This result is out of date.";
 "This wallet cannot check this status proof." = "This wallet cannot check this status proof.";
 "Loading status…" = "Loading status…";
+"Authorizing credential" = "Authorizing credential";
+"The wallet labels these terms. Approve with biometrics to sign with this credential. The recipient can verify the device signature and the payment details it covers. The proof does not report the biometric check." = "The wallet labels these terms. Approve with biometrics to sign with this credential. The recipient can verify the device signature and the payment details it covers. The proof does not report the biometric check.";
+"The issuer supplies the payment labels. Approve with biometrics to sign with this credential. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method." = "The issuer supplies the payment labels. Approve with biometrics to sign with this credential. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method.";
+
+/* Annex C consent */
+"Required document" = "Required document";
+"Optional document" = "Optional document";
+"The reader intends to keep this value." = "The reader intends to keep this value.";
+"The reader says it does not intend to keep this value." = "The reader says it does not intend to keep this value.";
+"Reader identity is unknown" = "Reader identity is unknown";
+"This demo allows anonymous and untrusted readers. After Share, the wallet checks any supplied signature and stops if it is invalid." = "This demo allows anonymous and untrusted readers. After Share, the wallet checks any supplied signature and stops if it is invalid.";

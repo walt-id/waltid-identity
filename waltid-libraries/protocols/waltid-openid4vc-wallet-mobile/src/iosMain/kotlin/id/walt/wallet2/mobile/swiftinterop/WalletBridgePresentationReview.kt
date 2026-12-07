@@ -1,6 +1,6 @@
 package id.walt.wallet2.mobile.swiftinterop
 
-import id.walt.wallet2.consent.PreparedPaymentConsent
+import id.walt.wallet2.mobile.presentation.ReviewedTransaction
 import id.walt.wallet2.mobile.presentation.ReviewedPresentationClaims
 import id.walt.wallet2.mobile.presentation.PresentationReview
 
@@ -10,6 +10,6 @@ public class WalletBridgePresentationReview internal constructor(internal val re
     public val claims: ReviewedPresentationClaims get() = review.claims
     /** Selected status records encoded for the native Swift models. */
     public val statusJson: String get() = review.retained.status.toStatusBridgeSnapshot()
-    /** Authenticated payment information for this selection, when required. */
-    public val payment: PreparedPaymentConsent? get() = review.payment
+    /** All reviewed transactions, selected authorizers and any authenticated payment instructions. */
+    public val transactions: List<ReviewedTransaction> get() = review.transactions
 }

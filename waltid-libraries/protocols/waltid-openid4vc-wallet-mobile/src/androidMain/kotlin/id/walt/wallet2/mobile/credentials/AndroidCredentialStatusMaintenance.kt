@@ -9,8 +9,17 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * A cancellable, due-only check for a foreground-enrolled managed wallet. A credential-protected
- * application context and the original opaque [binding] are sufficient. The app owns scheduling.
+ * Runs a due-only pass for an existing managed wallet under its private foreground [binding].
+ * Use the credential-protected application [context]. Locked or device-protected access defers work.
+ * [maxItems] bounds attempts (1 through 1000), including unreadable rows. Fresh rows can be
+ * scanned without spending it. [budget] must be positive and finite. It is cooperative and cannot
+ * interrupt synchronous open or close. Cancellation can follow a commit and yield no counts.
+ *
+ * The app owns scheduling and expiration. Compare the delivered grant with the current one before
+ * retiring a schedule or posting a generic alert. Reconcile local status on unlock even after interruption.
+ * See [background checks](https://docs.walt.id/community-stack/mobile-wallet/check-credential-status#schedule-background-status-checks).
+ *
+ * @throws IllegalArgumentException if an admitted pass has invalid work limits.
  */
 public suspend fun refreshDueStatusesForExistingWallet(
     context: Context,

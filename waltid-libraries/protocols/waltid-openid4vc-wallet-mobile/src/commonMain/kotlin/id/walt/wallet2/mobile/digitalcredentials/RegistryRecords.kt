@@ -25,8 +25,12 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** Registration adapters select their projection at platform factory wiring; presentation uses full records. */
-internal enum class RegistryProjection { Full, MdocIdentity }
+/** Platform factories choose the data needed by their registry. Custom adapters receive full records. */
+internal sealed interface RegistryProjection {
+    data object Full : RegistryProjection
+    data object MdocIdentity : RegistryProjection
+    data class Android(val includeClaimValues: Boolean, val fetchRemoteArtwork: Boolean) : RegistryProjection
+}
 
 internal suspend fun Wallet.registryRecords(
     preferredLocales: List<String>,
@@ -50,41 +54,30 @@ internal suspend fun Wallet.registryRecords(
                 display = RegistryEntryDisplay(""),
             ))
         }
-        val metadata = stored.toMetadata()
         val types = stored.registryTypes()
         if (types.isEmpty()) return@mapNotNull null
-        val registryEntryId = versionedRegistryId(id, stored)
+        val pathsOnly = projection is RegistryProjection.Android && !projection.includeClaimValues
+        // Only a value-bearing registration can establish which version the picker displayed.
+        val registryEntryId = if (pathsOnly) stableRegistryId(id, stored.id) else versionedRegistryId(id, stored)
         val record = when (credential) {
             is MdocsCredential -> {
-                val display = RegistryDisplay.resolve(
-                    format = DigitalCredentialFormat.MDOC,
-                    type = credential.docType,
-                    credentialData = credential.credentialData,
-                    storedLabel = metadata.label,
-                    metadata = stored.metadata,
-                    preferredLocales = preferredLocales,
-                )
-                val cardArt = RegistryIcons.extractCardArt(
-                    metadata = stored.metadata,
-                    credentialData = credential.credentialData,
-                )
                 RegistryEntry(
                     registryEntryId = registryEntryId,
                     credentialId = stored.id,
                     format = DigitalCredentialFormat.MDOC,
                     type = credential.docType,
+                    display = stored.registryDisplay(DigitalCredentialFormat.MDOC, credential.docType, projection, preferredLocales),
                     fields = credential.credentialData
                         .filterKeys { it != "docType" }
                         .flatMap { (namespace, value) ->
                             value.jsonObject.map { (element, elementValue) ->
                                 RegistryField(
                                     path = listOf(namespace, element),
-                                    valueJson = Json.encodeToString(JsonElement.serializer(), elementValue),
+                                    valueJson = if (pathsOnly) "null" else elementValue.toString(),
                                     selectivelyDisclosable = true,
                                 )
                             }
                         },
-                    display = RegistryEntryDisplay(display.title, display.subtitle, cardArt = cardArt),
                 )
             }
             else -> {
@@ -95,37 +88,44 @@ internal suspend fun Wallet.registryRecords(
                     .orEmpty()
                     .mapNotNull { disclosure -> disclosure.location?.toRegistryFieldPath() }
                     .toSet()
-                val display = RegistryDisplay.resolve(
-                    format = DigitalCredentialFormat.SD_JWT_VC,
-                    type = type,
-                    credentialData = data,
-                    storedLabel = metadata.label,
-                    metadata = stored.metadata,
-                    preferredLocales = preferredLocales,
-                )
-                val cardArt = RegistryIcons.extractCardArt(
-                    metadata = stored.metadata,
-                    credentialData = data,
-                )
                 RegistryEntry(
                     registryEntryId = registryEntryId,
                     credentialId = stored.id,
                     format = DigitalCredentialFormat.SD_JWT_VC,
                     type = type,
+                    display = stored.registryDisplay(DigitalCredentialFormat.SD_JWT_VC, type, projection, preferredLocales),
                     fields = data
                         .filterKeys { it !in SD_JWT_INFRASTRUCTURE_CLAIMS }
                         .flatMap { (name, value) ->
                             value.flattenRegistryFields(
                                 path = listOf(name),
                                 selectivelyDisclosablePaths = selectivelyDisclosablePaths,
+                                pathsOnly = pathsOnly,
                             )
                         },
-                    display = RegistryEntryDisplay(display.title, display.subtitle, cardArt = cardArt),
                 )
             }
         }
         types.map { record.copy(type = it) }
     }.toList().flatten()
+
+private fun StoredCredential.registryDisplay(
+    format: DigitalCredentialFormat,
+    type: String,
+    projection: RegistryProjection,
+    locales: List<String>,
+): RegistryEntryDisplay {
+    if (projection is RegistryProjection.Android) {
+        // A label or portrait can reveal claims even if matcher values are suppressed.
+        val noClaims = JsonObject(emptyMap())
+        val title = RegistryDisplay.resolve(format, type, noClaims, storedLabel = null).title
+        val art = if (projection.fetchRemoteArtwork) RegistryIcons.extractCardArt(metadata, noClaims, locales) else CardArt()
+        return RegistryEntryDisplay(title, subtitle = type, cardArt = art)
+    }
+    val display = RegistryDisplay.resolve(format, type, credential.credentialData, toMetadata().label, metadata, locales)
+    val art = RegistryIcons.extractCardArt(metadata, credential.credentialData, locales)
+    return RegistryEntryDisplay(display.title, display.subtitle, cardArt = art)
+}
 
 private fun stableRegistryId(walletId: String, credentialId: String): String =
     "dc-${ShaUtils.calculateSha256Base64Url("$walletId\u0000$credentialId").take(32)}"
@@ -135,7 +135,7 @@ private fun stableRegistryId(walletId: String, credentialId: String): String =
 private const val VERSION_LENGTH = 28
 private val versionedId = Regex("""(dc-[A-Za-z0-9_-]{32})\.[A-Za-z0-9_-]{$VERSION_LENGTH}""")
 
-private fun versionedRegistryId(walletId: String, record: StoredCredential): String {
+internal fun versionedRegistryId(walletId: String, record: StoredCredential): String {
     val credential = record.credential
     val sdJwt = credential as? SelectivelyDisclosableVerifiableCredential
     val version = buildJsonArray {
@@ -158,7 +158,7 @@ private fun versionedRegistryId(walletId: String, record: StoredCredential): Str
 internal fun registryLookupId(entryId: String): String =
     versionedId.matchEntire(entryId)?.groupValues?.get(1) ?: entryId
 
-/** Compare the exact record used for review. Legacy IDs can restrict selection but cannot prove its version. */
+/** Compare the exact record used for review. Path-only IDs restrict selection without proving its version. */
 internal fun matchesRegistrySelection(walletId: String, entryId: String, record: StoredCredential): Boolean =
     versionedId.matches(entryId) && entryId == versionedRegistryId(walletId, record)
 
@@ -251,14 +251,15 @@ private fun List<JsonElement>.toRegistryFieldPath(): List<String> =
 private fun JsonElement.flattenRegistryFields(
     path: List<String>,
     selectivelyDisclosablePaths: Set<List<String>>,
+    pathsOnly: Boolean,
 ): List<RegistryField> = when (this) {
     is JsonObject -> entries.flatMap { (name, value) ->
-        value.flattenRegistryFields(path + name, selectivelyDisclosablePaths)
+        value.flattenRegistryFields(path + name, selectivelyDisclosablePaths, pathsOnly)
     }
     else -> listOf(
         RegistryField(
             path = path,
-            valueJson = Json.encodeToString(JsonElement.serializer(), this),
+            valueJson = if (pathsOnly) "null" else toString(),
             selectivelyDisclosable = path in selectivelyDisclosablePaths,
         )
     )

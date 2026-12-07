@@ -8,19 +8,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** App-private persistence boundary for the canonical Reader Authentication settings JSON. */
 interface DemoReaderTrustSettingsStore {
@@ -53,13 +53,22 @@ internal class PersistentDemoReaderTrustSettingsStore(
     }
 }
 
+enum class ReaderSettingsLoad { Loading, Ready, RecoveryRequired }
+
 data class DemoReaderTrustSettingsUiState(
     val settings: ProximityReaderTrustSettings,
     val importInProgress: Boolean = false,
-    val loading: Boolean = false,
+    val load: ReaderSettingsLoad = ReaderSettingsLoad.Ready,
     val pendingImport: ProximityReaderTrustImportPreview? = null,
     val error: String? = null,
-)
+) {
+    val loading get() = load == ReaderSettingsLoad.Loading
+    val needsRecovery get() = load == ReaderSettingsLoad.RecoveryRequired
+}
+
+// The demo has one app-local settings record. Serialize read/compare/write across its controllers.
+private val writes = Mutex()
+private class StaleReaderSettings : IllegalStateException("Reader settings changed. Reload and review again.")
 
 /** Coordinates review-before-save Reader Authentication settings without owning protocol logic. */
 class DemoReaderTrustSettingsController(
@@ -68,25 +77,38 @@ class DemoReaderTrustSettingsController(
     private val dispatcher: CoroutineDispatcher = Dispatchers.Main,
     private val workerDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    private val mutableState = MutableStateFlow(DemoReaderTrustSettingsUiState(ProximityReaderTrustSettings(), loading = true))
-    private val writes = Mutex()
+    private val mutableState = MutableStateFlow(DemoReaderTrustSettingsUiState(ProximityReaderTrustSettings(), load = ReaderSettingsLoad.Loading))
     private var importJob: Job? = null
     private var pendingWrites = 0
-    private val loadJob = scope.launch(dispatcher) {
+    private var loadJob = load()
+    val state: StateFlow<DemoReaderTrustSettingsUiState> = mutableState.asStateFlow()
+
+    private fun load() = scope.launch(dispatcher) {
         try {
             val settings = withContext(workerDispatcher) { store.load() }
             mutableState.value = DemoReaderTrustSettingsUiState(settings)
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) {
-            mutableState.update { it.copy(loading = false, error = "Stored Reader Authentication settings were invalid and were not loaded: ${error.message}") }
+        } catch (cancelled: CancellationException) {
+            mutableState.update { it.copy(load = ReaderSettingsLoad.RecoveryRequired) }
+            throw cancelled
+        } catch (_: Exception) {
+            mutableState.update { it.copy(load = ReaderSettingsLoad.RecoveryRequired,
+                error = "Stored Reader Authentication settings could not be loaded.") }
         }
     }
-    val state: StateFlow<DemoReaderTrustSettingsUiState> = mutableState.asStateFlow()
 
-    /** Read once by a new proximity session; later settings changes cannot mutate that snapshot. */
+    fun reload() {
+        if (!mutableState.value.needsRecovery || pendingWrites > 0) return
+        mutableState.update { it.copy(load = ReaderSettingsLoad.Loading, error = null) }
+        loadJob = load()
+    }
+
+    /** Only new sessions read this snapshot. A dismissed error does not restore access. */
     fun sessionSnapshot(): ProximityReaderTrustSettings {
-        check(!mutableState.value.loading) { "Reader Authentication settings are still loading" }
-        return mutableState.value.settings
+        val current = mutableState.value
+        check(current.load == ReaderSettingsLoad.Ready && pendingWrites == 0) {
+            "Check Reader authentication in Settings before starting nearby sharing."
+        }
+        return current.settings
     }
 
     fun setReaderPolicy(policy: ProximityReaderPolicy) {
@@ -94,10 +116,11 @@ class DemoReaderTrustSettingsController(
     }
 
     fun prepareImport(sourceName: String, bytes: ByteArray) {
-        if (mutableState.value.importInProgress || mutableState.value.loading) return
+        val current = mutableState.value
+        if (pendingWrites > 0 || current.importInProgress || current.load != ReaderSettingsLoad.Ready) return
         mutableState.update { it.copy(importInProgress = true, pendingImport = null, error = null) }
         val ownedBytes = bytes.copyOf()
-        val existing = mutableState.value.settings
+        val existing = current.settings
         importJob = scope.launch(dispatcher) {
             try {
                 val preview = withContext(workerDispatcher) { ProximityReaderTrustSettingsCodec.prepareImport(
@@ -146,7 +169,7 @@ class DemoReaderTrustSettingsController(
 
     fun reset() {
         cancelImport()
-        persist { ProximityReaderTrustSettings() }
+        persist(reset = true) { ProximityReaderTrustSettings() }
     }
 
     fun dismissError() {
@@ -159,7 +182,8 @@ class DemoReaderTrustSettingsController(
         }
     }
 
-    private fun persist(update: (ProximityReaderTrustSettings) -> ProximityReaderTrustSettings) {
+    private fun persist(reset: Boolean = false, update: (ProximityReaderTrustSettings) -> ProximityReaderTrustSettings) {
+        if (!reset && mutableState.value.needsRecovery) return
         cancelImport()
         pendingWrites += 1
         mutableState.update { it.copy(importInProgress = true) }
@@ -169,13 +193,31 @@ class DemoReaderTrustSettingsController(
                 writes.withLock {
                     // Once a save begins, publish its outcome even if the owning route closes.
                     withContext(NonCancellable) {
-                        val settings = update(mutableState.value.settings)
-                        withContext(workerDispatcher) { store.save(settings) }
-                        mutableState.update { it.copy(settings = settings, pendingImport = null, error = null) }
+                        val current = mutableState.value
+                        if (!reset && current.needsRecovery) return@withContext
+                        val settings = update(current.settings)
+                        withContext(workerDispatcher) {
+                            if (!reset) {
+                                val stored = try {
+                                    store.load()
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    throw StaleReaderSettings()
+                                }
+                                if (stored != current.settings) throw StaleReaderSettings()
+                            }
+                            store.save(settings)
+                        }
+                        mutableState.update {
+                            it.copy(settings = settings, load = ReaderSettingsLoad.Ready, pendingImport = null, error = null)
+                        }
                     }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (error: StaleReaderSettings) {
+                mutableState.update { it.copy(load = ReaderSettingsLoad.RecoveryRequired, error = error.message) }
             } catch (error: Exception) {
                 mutableState.update { it.copy(error = error.message ?: "Reader Authentication settings could not be saved") }
             } finally {

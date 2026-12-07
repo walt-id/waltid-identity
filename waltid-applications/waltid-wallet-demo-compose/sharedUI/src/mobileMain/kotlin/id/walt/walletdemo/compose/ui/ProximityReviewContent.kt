@@ -64,17 +64,6 @@ internal fun ProximityReviewContent(
                 }
             }
         }
-        review.applicationAuthorizations.forEach { authorization ->
-            ReviewMetadataSection(authorization.displayTitle) {
-                Text(
-                    stringResource(Res.string.proximity_validated_application_request),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                MetadataDetailList(
-                    authorization.details.map { detail -> MetadataDetailItem(detail.label, detail.value) }
-                )
-            }
-        }
         WalletSection(title = if (review.documents.any { it.credentialOptions.size > 1 })
             "Select credentials to share" else "Requested credentials") {
             review.documents.forEach { document ->
@@ -95,6 +84,7 @@ internal fun ProximityReviewContent(
                 }
             }
         }
+        ProximityProofDetails(review, selections.map { it.credentialId })
         if (allowContinuation) Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -157,3 +147,22 @@ internal fun humanizedElementIdentifier(identifier: String): String =
         .replace('-', ' ')
         .trim()
         .replaceFirstChar { character -> character.uppercase() }
+
+@Composable
+internal fun ProximityProofDetails(review: ProximityReview, selectedIds: List<String>) {
+    Text(stringResource(Res.string.proximity_proof), style = MaterialTheme.typography.bodySmall)
+    review.applicationAuthorizations.forEach { authorization ->
+        ReviewMetadataSection(authorization.displayTitle) {
+            Text(stringResource(Res.string.proximity_validated_application_request), style = MaterialTheme.typography.labelLarge)
+            MetadataDetailList(authorization.details.map { MetadataDetailItem(it.label, it.value) })
+            authorization.deviceSignedElements.filter { it.credentialId in selectedIds }.forEach { field ->
+                Text(stringResource(Res.string.proximity_required_device_field))
+                review.documents.firstNotNullOfOrNull { document ->
+                    document.credentialOptions.find { it.credentialId == field.credentialId }?.label
+                }?.let { Text(it) }
+                Text("${field.namespace} / ${field.elementIdentifier}")
+                Text(field.valueCborBase64Url, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}

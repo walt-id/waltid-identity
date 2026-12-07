@@ -62,7 +62,7 @@ public enum class WalletBridgeKeyUseAuthorizationPolicyType {
 public data class WalletBridgeKeyPreflight internal constructor(
     /** Whether the requested authorization policy is supported with the reported metadata. */
     public val supported: Boolean,
-    /** The authorization policy that will be effective when [supported] is true. */
+    /** The authorization policy that will be effective when [supported][WalletBridgeKeyPreflight.supported] is true. */
     public val effectivePolicy: WalletBridgeKeyUseAuthorizationPolicy? = null,
     /** The enforcement boundary for timed reuse, when a timed policy is supported. */
     public val reuseEnforcement: WalletBridgeKeyUseAuthorizationReuseEnforcement? = null,

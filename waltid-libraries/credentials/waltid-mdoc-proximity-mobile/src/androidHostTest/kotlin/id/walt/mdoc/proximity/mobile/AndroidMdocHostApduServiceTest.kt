@@ -352,6 +352,36 @@ class AndroidMdocHostApduServiceTest {
     }
 
     @Test
+    fun closeJoinsFieldLossCleanupBeforeFreshAdmission() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val router = object : RecordingRouter() {
+            override suspend fun deactivate(reason: ProximityCloseReason) {
+                entered.complete(Unit)
+                release.await()
+                super.deactivate(reason)
+            }
+        }
+        val first = AndroidNfcSessionRegistry.arm(router, Job())
+        AndroidNfcSessionRegistry.requestDisarm(first, ProximityCloseReason.PEER_DISCONNECTED)
+        try {
+            withTimeout(TEST_TIMEOUT_MILLIS) { entered.await() }
+            assertNull(AndroidNfcSessionRegistry.current())
+            val closing = async(start = CoroutineStart.UNDISPATCHED) {
+                AndroidNfcSessionRegistry.disarm(first, ProximityCloseReason.CANCELLED)
+            }
+            assertTrue(closing.isActive)
+            release.complete(Unit)
+            withTimeout(TEST_TIMEOUT_MILLIS) { closing.await() }
+            assertEquals(listOf(ProximityCloseReason.PEER_DISCONNECTED), router.closeReasons)
+            val next = AndroidNfcSessionRegistry.arm(RecordingRouter(), Job())
+            AndroidNfcSessionRegistry.disarm(next, ProximityCloseReason.CANCELLED)
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
+    @Test
     fun frameworkSendFailureReleasesRoutingAndTheWorkerServesAFreshGeneration() = runBlocking {
         val service = service()
         service.failNextSend = true

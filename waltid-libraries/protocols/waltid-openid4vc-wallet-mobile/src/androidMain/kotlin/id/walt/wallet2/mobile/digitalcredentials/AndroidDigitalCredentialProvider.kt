@@ -1,7 +1,7 @@
 package id.walt.wallet2.mobile.digitalcredentials
 
+import android.app.Activity
 import android.content.Intent
-import android.util.Base64
 import androidx.credentials.DigitalCredential
 import androidx.credentials.ExperimentalDigitalCredentialApi
 import androidx.credentials.GetCredentialResponse
@@ -10,10 +10,11 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.credentials.provider.PendingIntentHandler
 import androidx.credentials.provider.ProviderGetCredentialRequest
+import androidx.credentials.registry.provider.RegistryManager
 import androidx.credentials.registry.provider.selectedCredentialSet
 import id.walt.wallet2.mobile.Wallet
-import id.waltid.openid4vp.wallet.DcApiWallet
-import java.security.MessageDigest
+import id.walt.wallet2.mobile.presentation.PresentationCredentialSelection
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -22,53 +23,128 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Verified Android Credential Manager input after caller and selected-entry extraction.
- *
- * @property request Platform-neutral request derived from Credential Manager data.
- * @property providerRequest Original Credential Manager request needed to complete the response.
+ * One direct Credential Manager selection. Keep this object across activity recreation.
+ * Preview through it and return the matching response once. AndroidX needs the original provider
+ * request for large responses. After process loss obtain a fresh platform request and consent.
  */
-public data class AndroidDigitalCredentialProviderInput(
-    public val request: DigitalCredentialRequest,
-    public val providerRequest: ProviderGetCredentialRequest,
-)
+@OptIn(ExperimentalDigitalCredentialApi::class)
+public class AndroidDigitalCredentialProviderInput internal constructor(
+    internal val request: DigitalCredentialRequest,
+    private val providerRequest: ProviderGetCredentialRequest,
+) {
+    /** Protocol selected by the platform matcher. Use the corresponding preview method below. */
+    public val protocol: String get() = request.protocol
 
-/** Android framework boundary for official holder Activity request and response handling. */
+    private sealed interface State {
+        data object New : State
+        data class Pending(val wallet: Wallet, val id: String, val raw: AnnexCRawRequest?) : State
+        data object Finished : State
+    }
+
+    private val state = AtomicReference<State>(State.New)
+
+    private suspend fun retain(pending: State.Pending) {
+        if (!state.compareAndSet(State.New, pending)) {
+            discard(pending)
+            error("This Credential Manager input already has a preview or reply")
+        }
+    }
+
+    /** End the request locally on dismissal. Return the appropriate platform result separately. */
+    public suspend fun discard() {
+        (state.getAndSet(State.Finished) as? State.Pending)?.let { discard(it) }
+    }
+
+    private suspend fun discard(pending: State.Pending) {
+        if (pending.raw == null) pending.wallet.discardDigitalCredentialPreview(pending.id)
+        else pending.wallet.discardAnnexCPreview(pending.id)
+    }
+
+    /** Retains the OpenID4VP preview ID for [response]. Review and submit on this same wallet. */
+    public suspend fun previewOpenId4Vp(wallet: Wallet): DigitalCredentialPreview {
+        check(state.get() == State.New) { "This request already has a preview or reply" }
+        return wallet.previewDigitalCredentialPresentation(request).also { retain(State.Pending(wallet, it.requestId, null)) }
+    }
+
+    /** Retains the Annex C preview ID and both wire values for [annexCSubmission]. Always review in the app. */
+    public suspend fun previewAnnexC(wallet: Wallet): AnnexCPreview {
+        check(state.get() == State.New) { "This request already has a preview or reply" }
+        val parsed = wallet.annexCRequest(request)
+        return wallet.previewAnnexCPresentation(parsed).also {
+            retain(State.Pending(wallet, it.requestId, checkNotNull(parsed.rawRequest)))
+        }
+    }
+
+    /** Combines the approved selections with this input's original Annex C request. */
+    public fun annexCSubmission(selected: List<PresentationCredentialSelection>): AnnexCSubmission {
+        val review = checkNotNull(state.get() as? State.Pending)
+        val raw = checkNotNull(review.raw)
+        return AnnexCSubmission(
+            review.id, request.verifiedOrigin, raw.deviceRequestBase64Url, raw.encryptionInfoBase64Url, selected.toList(),
+        )
+    }
+
+    /**
+     * Encodes only the wallet response to this input's current preview. Hand it to Android immediately.
+     * A failed encoding can follow signing or a large-response write. Never reuse a partial intent.
+     * @throws IllegalArgumentException for a crossed response or an expired delivery deadline.
+     */
+    public fun response(response: DigitalCredentialResponse): Intent {
+        val pending = state.get() as? State.Pending
+        require(pending != null && response.protocol == protocol && response.requestId == pending.id) {
+            "Response belongs to a different Credential Manager request"
+        }
+        check(state.compareAndSet(pending, State.Finished)) { "Credential Manager request already ended" }
+        return encode(response)
+    }
+
+    /**
+     * Builds a fulfilled OpenID4VP protocol error for this selection, such as `access_denied`.
+     * Follow the protocol's privacy rules. This ends the input and dismisses its retained preview.
+     */
+    public suspend fun errorResponse(wallet: Wallet, error: String): Intent {
+        val response = wallet.digitalCredentialErrorResponse(protocol, error)
+        val previous = state.getAndSet(State.Finished)
+        check(previous != State.Finished) { "Credential Manager request already ended" }
+        if (previous is State.Pending) discard(previous)
+        return encode(response)
+    }
+
+    private fun encode(response: DigitalCredentialResponse): Intent {
+        val json = JsonObject(mapOf("protocol" to JsonPrimitive(protocol), "data" to Json.parseToJsonElement(response.dataJson).jsonObject))
+        require(response.deliverBefore?.let { kotlin.time.Clock.System.now() < it } != false) {
+            "Presentation expired before platform handoff"
+        }
+        return Intent().also {
+            PendingIntentHandler.setGetCredentialResponse(it, GetCredentialResponse(DigitalCredential(json.toString())), providerRequest)
+        }
+    }
+}
+
+/** Android Credential Manager boundary for holder presentation. */
 @OptIn(ExperimentalDigitalCredentialApi::class)
 public object AndroidDigitalCredentialProvider {
     /**
-     * Locates the protocol request Credential Manager's selection belongs to and derives the origin
-     * from authenticated caller data. A populated privileged origin is rejected unless the caller
-     * package and signing certificate match [privilegedAppsJson].
-     *
-     * A selected credential set is mandatory: continuing without one would produce an empty
-     * `selectedRegistryEntryIds`, which [Wallet.previewDigitalCredentialPresentation] reads as
-     * "match the whole wallet".
+     * Accepts a direct GET_CREDENTIAL launch with an unambiguous picker selection. Pass the original
+     * activity. [trustedBrokers] maps each approved broker package to SHA-256 signing certificate
+     * fingerprints in hex, optionally colon-separated. Android checks the installed signing lineage.
+     * [privilegedAppsJson] separately authorizes browser packages and signers to assert web origins.
+     * Refuse a failed check before preview or signing. Never accept broker policy from the intent.
      */
     public fun extract(
-        intent: Intent,
+        activity: Activity,
+        trustedBrokers: Map<String, Set<String>>,
         privilegedAppsJson: String,
-    ): AndroidDigitalCredentialProviderInput {
+    ): AndroidDigitalCredentialProviderInput =
+        parse(activity.credentialIntent(RegistryManager.ACTION_GET_CREDENTIAL, trustedBrokers), privilegedAppsJson)
+
+    internal fun parse(intent: Intent, privilegedAppsJson: String): AndroidDigitalCredentialProviderInput {
         val providerRequest = requireNotNull(PendingIntentHandler.retrieveProviderGetCredentialRequest(intent)) {
             "Missing ProviderGetCredentialRequest"
         }
         val options = providerRequest.credentialOptions.filterIsInstance<GetDigitalCredentialOption>()
         require(options.size == 1) { "Exactly one digital credential option is required" }
-        val callingApp = providerRequest.callingAppInfo
-        val privilegedOrigin = callingApp.getOrigin(privilegedAppsJson)
-        if (callingApp.isOriginPopulated()) {
-            require(!privilegedOrigin.isNullOrBlank()) {
-                "Privileged caller is not present in the configured browser allowlist"
-            }
-        }
-        // Only decides which origin flavour the platform asserted. Canonicalization stays in
-        // DcApiWallet, which the mdoc session transcript is also built from.
-        val assertedOrigin = privilegedOrigin
-            ?: callingApp.signingInfoCompat.signingCertificateHistory.firstOrNull()?.toByteArray()?.let {
-                nativeAppOrigin(it)
-            }
-            ?: throw IllegalArgumentException("Calling application has no signing certificate")
-        val verifiedOrigin = DcApiWallet.canonicalizePlatformOrigin(assertedOrigin)
-
+        val verifiedOrigin = providerRequest.callingAppInfo.verifiedOrigin(privilegedAppsJson)
         val selectedSet = requireNotNull(providerRequest.selectedCredentialSet) {
             "Registry-based Digital Credentials request has no selected credential set"
         }
@@ -84,42 +160,14 @@ public object AndroidDigitalCredentialProvider {
         return AndroidDigitalCredentialProviderInput(request = request, providerRequest = providerRequest)
     }
 
-    /**
-     * Writes the official Credential Manager result payload to [resultIntent].
-     *
-     * [providerRequest] is the request this response answers, taken from
-     * [AndroidDigitalCredentialProviderInput]. Credential Manager needs it to hand back a response
-     * larger than the intent extra limit, which an mdoc carrying a portrait can reach.
-     */
-    public fun setResponse(
-        resultIntent: Intent,
-        response: DigitalCredentialResponse,
-        providerRequest: ProviderGetCredentialRequest,
-    ) {
-        val responseJson = Json.encodeToString(
-            JsonObject.serializer(),
-            JsonObject(
-                mapOf(
-                    "protocol" to JsonPrimitive(response.protocol),
-                    "data" to Json.parseToJsonElement(response.dataJson).jsonObject,
-                )
-            ),
-        )
-        PendingIntentHandler.setGetCredentialResponse(
-            resultIntent,
-            GetCredentialResponse(DigitalCredential(responseJson)),
-            providerRequest,
-        )
-    }
-
     /** Maps explicit user refusal to the platform cancellation exception. */
     public fun setCancellation(resultIntent: Intent) {
         PendingIntentHandler.setGetCredentialException(resultIntent, GetCredentialCancellationException())
     }
 
     /** Maps malformed, unsupported, or failed requests without leaking sensitive inputs. */
-    public fun setFailure(resultIntent: Intent, message: String = "Digital credential presentation failed") {
-        PendingIntentHandler.setGetCredentialException(resultIntent, GetCredentialUnknownException(message))
+    public fun setFailure(resultIntent: Intent) {
+        PendingIntentHandler.setGetCredentialException(resultIntent, GetCredentialUnknownException("Digital credential presentation failed"))
     }
 
     /**
@@ -201,9 +249,6 @@ public object AndroidDigitalCredentialProvider {
             selectedRegistryEntryIds = selection.registryEntryIds,
         )
     }
-
-    internal fun nativeAppOrigin(signingCertificate: ByteArray): String =
-        "android:apk-key-hash:${Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(signingCertificate), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)}"
 
     /**
      * Reduces one selected credential set to the single protocol request it belongs to.

@@ -10,28 +10,32 @@ import id.walt.wallet2.mobile.presentation.PresentationConfiguration
 /**
  * Configuration captured when a [Wallet] opens.
  *
- * @property walletId Stable identifier used for database naming and persisted wallet state.
- * @property persistence Storage and encryption for wallet-local state.
- * @property keyAuthorization Default protection for new keys and prompt for protected operations.
+ * @constructor Choose a stable, nonblank [walletId] per account. The default is `default`. Construction captures
+ * locale and registration lists. The host owns the registered services. Storage opens when you call
+ * `Wallet.open`.
  * @param signingIdentity Signing identity settings and the host's recovery and custody registrations.
- * @property issuance Issuer metadata trust and attestation integrations.
- * @property presentation Verifier authentication, transaction profiles and trusted payment issuers.
- * @property digitalCredentials OS registry, shared storage and reader trust integrations.
  * @param preferredLocales Ordered BCP 47 languages captured from the device by default. An empty list
  * skips preferred-language lookup.
- * @property onEvent Inline suspending hook invoked after broadcasting each event. Its latency and failures
- * participate in the operation. Use [Wallet.events] for independent UI observation.
  */
 public class WalletConfiguration(
+    /**
+     * Stable, opaque account identifier used in storage names. Choose a distinct value per account, such
+     * as a random UUID, and persist it. Blank values, path separators and NUL are invalid. Reopen the
+     * same account with the same ID, stores and key settings. Avoid names that differ only in case.
+     */
     public val walletId: String = "default",
+    /** Storage and encryption for wallet-local state. */
     public val persistence: WalletPersistence = WalletPersistence(),
+    /** Default protection for new keys and prompt for protected operations. */
     public val keyAuthorization: WalletKeyAuthorization = WalletKeyAuthorization(),
     signingIdentity: SigningIdentityConfiguration = SigningIdentityConfiguration(),
+    /** Issuer metadata and receipt trust settings, client authentication and attestation providers. */
     public val issuance: IssuanceConfiguration = IssuanceConfiguration(),
+    /** Verifier authentication, transaction profiles and trusted payment issuers. */
     public val presentation: PresentationConfiguration = PresentationConfiguration(),
+    /** Reader trust and optional shared storage. System picker registration is off unless a registry is selected. */
     public val digitalCredentials: DigitalCredentialsConfiguration = DigitalCredentialsConfiguration(),
     preferredLocales: List<String> = platformPreferredLocales(),
-    public val onEvent: suspend (WalletEvent) -> Unit = {},
 ) {
     /** Captured registrations. The host continues to own each provider and custodian. */
     public val signingIdentity: SigningIdentityConfiguration = signingIdentity.copy(
@@ -48,10 +52,13 @@ public class WalletConfiguration(
     public val preferredLocales: List<String> = buildList { addAll(preferredLocales) }
 
     init {
-        require(walletId.isNotBlank()) { "Wallet ID cannot be blank" }
+        require(isValidWalletId(walletId)) { "Use a nonblank wallet ID without path separators or NUL" }
     }
 
-    /** Derives configuration with the same validation and collection ownership as construction. */
+    /**
+     * Retains the captured languages, providers, callbacks and stores unless replaced. When switching accounts,
+     * supply account-specific dependencies too. Changing [walletId] alone cannot rescope a shared service.
+     */
     public fun copy(
         walletId: String = this.walletId,
         persistence: WalletPersistence = this.persistence,
@@ -61,11 +68,13 @@ public class WalletConfiguration(
         presentation: PresentationConfiguration = this.presentation,
         digitalCredentials: DigitalCredentialsConfiguration = this.digitalCredentials,
         preferredLocales: List<String> = this.preferredLocales,
-        onEvent: suspend (WalletEvent) -> Unit = this.onEvent,
     ): WalletConfiguration = WalletConfiguration(
         walletId, persistence, keyAuthorization, signingIdentity, issuance, presentation,
-        digitalCredentials, preferredLocales, onEvent,
+        digitalCredentials, preferredLocales,
     )
 }
+
+internal fun isValidWalletId(id: String): Boolean =
+    id.isNotBlank() && id.none { it == '/' || it == '\\' || it == '\u0000' }
 
 internal expect fun platformPreferredLocales(): List<String>

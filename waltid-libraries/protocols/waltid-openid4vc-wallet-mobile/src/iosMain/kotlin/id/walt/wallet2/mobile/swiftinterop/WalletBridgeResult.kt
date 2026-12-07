@@ -9,14 +9,15 @@ import id.walt.wallet2.handlers.PreviewSessionException
 import id.walt.wallet2.mobile.presentation.PresentationErrorCode
 import id.walt.wallet2.mobile.presentation.toPresentationErrorCode
 import id.walt.wallet2.mobile.WalletStorageInUseException
+import id.walt.wallet2.mobile.identity.SigningIdentityException
+import id.walt.wallet2.mobile.identity.SigningIdentityFailure
 import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.waltid.openid4vp.wallet.UnsafePresentationErrorResponseException
-import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 
 /**
- * Coarse error category for Swift bridge failures.
+ * Coarse error category for Swift bridge failures. Caller cancellation propagates outside this result.
  */
 @Serializable
 public enum class WalletBridgeErrorCategory {
@@ -26,17 +27,26 @@ public enum class WalletBridgeErrorCategory {
     /** Request validation failed and its error response could not be sent safely. */
     presentationValidation,
 
-    /** Wallet storage access failed. */
-    storage,
+    /** A managed database or wrapped database key exists without its matching key. */
+    databaseKeyMissing,
+
+    /** The SDK recognized a database layout it cannot migrate. */
+    unsupportedDatabaseVersion,
+
+    /** The database could not be opened with the available material. */
+    databaseUnlockFailed,
+
+    /** The platform cannot configure the database or protect its key. */
+    encryptionConfigurationFailed,
 
     /** Storage has another active owner or operation. */
     storageInUse,
 
-    /** The operation was cancelled. */
-    cancelled,
-
     /** Key-use authorization was unavailable or was not completed. */
     authorization,
+
+    /** Recovery inspection or deletion requires a caller decision. */
+    signingIdentity,
 
     /** A payment could not be reviewed or authorized. */
     paymentConsent,
@@ -68,9 +78,10 @@ public data class WalletBridgePresentationValidationFailure(
  * Serializable error returned to Swift callers when a bridge operation fails.
  *
  * @property category Coarse failure category.
- * @property message Human-readable failure message.
+ * @property message Private diagnostic text. Use the category for localization and support records.
  * @property causeClass Kotlin exception class name when available.
  * @property authorizationFailure Stable key-use authorization failure when authorization is the category.
+ * @property signingIdentityFailure Stable recovery outcome without provider diagnostics.
  * @property paymentConsentFailure Stable payment failure when paymentConsent is the category.
  * @property presentationValidationFailure Protocol error and separate response-safety reason.
  */
@@ -80,10 +91,12 @@ public class WalletBridgeError internal constructor(
     public val message: String,
     public val causeClass: String? = null,
     public val authorizationFailure: KeyUseAuthorizationFailure? = null,
+    public val signingIdentityFailure: SigningIdentityFailure? = null,
     public val paymentConsentFailure: PaymentConsentFailure? = null,
     public val presentationValidationFailure: WalletBridgePresentationValidationFailure? = null,
 ) {
     init {
+        require((category == WalletBridgeErrorCategory.signingIdentity) == (signingIdentityFailure != null))
         require((category == WalletBridgeErrorCategory.presentationValidation) == (presentationValidationFailure != null)) {
             "Presentation validation bridge errors must include exactly one validation failure"
         }
@@ -103,13 +116,18 @@ public class WalletBridgeError internal constructor(
                 presentationFailure != null -> WalletBridgeErrorCategory.presentationValidation
                 throwable is PresentationReviewChangedException -> WalletBridgeErrorCategory.presentationReviewChanged
                 throwable is CredentialStatusReviewChangedException -> WalletBridgeErrorCategory.credentialStatusReviewChanged
+                throwable is SigningIdentityException -> WalletBridgeErrorCategory.signingIdentity
                 paymentFailure != null -> WalletBridgeErrorCategory.paymentConsent
                 authorizationFailure != null -> WalletBridgeErrorCategory.authorization
-                throwable is CancellationException -> WalletBridgeErrorCategory.cancelled
                 throwable is IllegalArgumentException -> WalletBridgeErrorCategory.invalidInput
                 throwable is PreviewSessionException -> WalletBridgeErrorCategory.invalidInput
                 throwable is WalletStorageInUseException -> WalletBridgeErrorCategory.storageInUse
-                throwable is WalletPersistenceException -> WalletBridgeErrorCategory.storage
+                throwable is WalletPersistenceException -> when (throwable) {
+                    is WalletPersistenceException.DatabaseKeyMissing -> WalletBridgeErrorCategory.databaseKeyMissing
+                    is WalletPersistenceException.UnsupportedDatabaseVersion -> WalletBridgeErrorCategory.unsupportedDatabaseVersion
+                    is WalletPersistenceException.DatabaseUnlockFailed -> WalletBridgeErrorCategory.databaseUnlockFailed
+                    is WalletPersistenceException.EncryptionConfigurationFailed -> WalletBridgeErrorCategory.encryptionConfigurationFailed
+                }
                 else -> WalletBridgeErrorCategory.internalFailure
             }
 
@@ -118,6 +136,7 @@ public class WalletBridgeError internal constructor(
                 message = throwable.message ?: throwable::class.simpleName ?: "Unknown wallet error",
                 causeClass = throwable::class.simpleName,
                 authorizationFailure = authorizationFailure,
+                signingIdentityFailure = (throwable as? SigningIdentityException)?.reason,
                 paymentConsentFailure = paymentFailure,
                 presentationValidationFailure = presentationFailure?.let {
                     WalletBridgePresentationValidationFailure(

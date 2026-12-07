@@ -25,12 +25,26 @@ final class KMPProximityPresentationSessionBridge:
         return .init(engagement: engagement, transport: transport)
     }
 
+    var delivery: ProximityDelivery {
+        get throws {
+            let value = session.delivery
+            return .init(
+                receipts: try requiredBridgeArray(value.receipts, of: WalletCore.ProximitySharingReceipt.self).map { try $0.toSwiftReceipt() },
+                unconfirmedExchange: value.unconfirmedExchange?.intValue
+            )
+        }
+    }
+
     var sharingPlan: ProximitySharingPlan? { try? session.sharingPlan?.toSwiftSharingPlan() }
 
     var systemPresentationActive: Bool {
-        guard let projected = try? session.state.value.toSwiftState(),
-              projected.legalActions.contains(.cancel) else { return false }
-        return nfcHost.isPresenting
+        guard nfcHost.isPresenting, let projected = try? session.state.value.toSwiftState() else { return false }
+        // The sheet can still own the foreground while a final command drains. A terminal
+        // handle must never claim the sheet opened by a later session on this wallet.
+        switch projected {
+        case .preparationRequired, .completed, .noData, .cancelled, .failed: return false
+        default: return true
+        }
     }
 
     func presentNfc() async {

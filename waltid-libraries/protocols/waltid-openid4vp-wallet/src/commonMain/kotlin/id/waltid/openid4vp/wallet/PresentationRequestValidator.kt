@@ -11,18 +11,29 @@ import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier.openid.transactiondata.validateRequestTransactionData
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
 
-/** Expected OpenID4VP request failure, independent of whether it can be reported remotely. */
+/**
+ * Reason a wallet could not process a presentation request. Check whether the response channel
+ * is safe before reporting anything to a verifier.
+ *
+ * @constructor Record the protocol code and a local explanation.
+ */
 data class PresentationRequestError(
+    /** Error to report if the wallet can safely respond. */
     val code: WalletPresentFunctionality2.OID4VPErrorCode,
+    /** Diagnostic text that can include request data. Avoid logging or displaying it verbatim. */
     val message: String,
 )
 
 /**
- * A protocol error that must remain local because its response channel is unsafe.
- * [error] preserves the request failure; [responseSafetyFailure] explains why it was not sent.
+ * The wallet refused to send an error to an unsafe destination. Keep the failure local and ask for
+ * a fresh request. See [authenticating a verifier](https://docs.walt.id/community-stack/mobile-wallet/security#authenticate-a-remote-verifier).
+ *
+ * @constructor Preserve both the request failure and the separate reason the wallet could not report it.
  */
 class UnsafePresentationErrorResponseException(
+    /** Original protocol failure. */
     val error: PresentationRequestError,
+    /** Failed response-channel check. Also available as the exception cause. */
     val responseSafetyFailure: Exception,
 ) : IllegalArgumentException(
     "${error.code.code}: ${error.message}. Error response was not sent: ${responseSafetyFailure.message}",

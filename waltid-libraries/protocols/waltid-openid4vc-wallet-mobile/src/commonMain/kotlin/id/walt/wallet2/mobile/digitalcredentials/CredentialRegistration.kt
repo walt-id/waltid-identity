@@ -2,6 +2,7 @@ package id.walt.wallet2.mobile.digitalcredentials
 
 import id.walt.crypto.utils.ShaUtils
 import id.walt.wallet2.data.Wallet
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -19,27 +20,28 @@ internal class CredentialRegistration(
     private val registrationProjection: RegistryProjection,
     private val onRegistrationChanged: suspend () -> Unit,
 ) {
+    @Volatile
+    private var enabled = credentialRegistry !is DisabledCredentialRegistry
+
+    val capabilities: DigitalCredentialCapabilities
+        get() = if (enabled) credentialRegistry.capabilities else UnavailableCredentialRegistry.capabilities
+
     val state: StateFlow<CredentialRegistrationResult?> get() = observations
 
     suspend fun refresh(): CredentialRegistrationResult = registrationMutex.withLock {
         currentCoroutineContext().ensureActive()
+        if (!enabled) return@withLock CredentialRegistrationResult.Unavailable("Digital credential registration is disabled")
         val records = try {
-            if (credentialRegistry === UnavailableCredentialRegistry) emptyList()
-            else wallet.registryRecords(preferredLocales, registrationProjection)
+            wallet.registryRecords(preferredLocales, registrationProjection)
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
             lastRegistrationResult.value = CredentialRegistrationResult.Unavailable(failure.message ?: failure::class.simpleName ?: "Credential registration failed")
             throw failure
         }
         currentCoroutineContext().ensureActive()
-        val presentationResult = runCatching {
+        val presentationResult = recordResult {
             credentialRegistry.replace(registryId = digitalCredentialRegistryId(), records = records)
-        }.getOrElse { failure ->
-            if (failure is CancellationException) throw failure
-            CredentialRegistrationResult.Unavailable(failure.message ?: failure::class.simpleName ?: "Credential registration failed")
         }
-        // A completed presentation replacement remains observable if creation is cancelled.
-        lastRegistrationResult.value = presentationResult
         currentCoroutineContext().ensureActive()
         runCatching {
             credentialRegistry.registerCreationOptions()
@@ -48,6 +50,27 @@ internal class CredentialRegistration(
         }
         currentCoroutineContext().ensureActive()
         presentationResult
+    }
+
+    suspend fun withdraw(): CredentialRegistrationResult {
+        currentCoroutineContext().ensureActive()
+        // Stop queued refreshes even if the caller is cancelled while waiting for an earlier write.
+        enabled = false
+        return registrationMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            recordResult { credentialRegistry.withdraw(digitalCredentialRegistryId()) }
+        }
+    }
+
+    private suspend fun recordResult(attempt: suspend () -> CredentialRegistrationResult): CredentialRegistrationResult {
+        val result = try {
+            attempt()
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            CredentialRegistrationResult.Unavailable(failure.message ?: failure::class.simpleName ?: "Credential registration failed")
+        }
+        lastRegistrationResult.value = result
+        return result
     }
 
     /**
@@ -61,6 +84,17 @@ internal class CredentialRegistration(
             if (failure is CancellationException) throw failure
             // The failed snapshot was reported while holding registrationMutex.
         }
+        if (enabled) notifyHost()
+    }
+
+    // The stores may already be closed. Only the wallet ID is needed for withdrawal.
+    suspend fun afterDeletion() {
+        if (!enabled) return
+        withdraw()
+        notifyHost()
+    }
+
+    private suspend fun notifyHost() {
         runCatching { onRegistrationChanged() }.onFailure { failure ->
             if (failure is CancellationException) throw failure
         }

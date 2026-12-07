@@ -6,6 +6,8 @@ Swift-friendly iOS facade for the walt.id mobile wallet SDK.
 
 Open a ``Wallet`` to use the native iOS API. Follow the [integration guide](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk) for setup, [receiving credentials](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials) and [presenting credentials](https://docs.walt.id/community-stack/mobile-wallet/present-credentials). For app-owned keys or stores, see [Keys and storage](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage).
 
+For optional providers, see [Keychain recovery](https://ios-sdk.docs.walt.id/documentation/walletsdkkeychainrecovery/) and [Enterprise key custody](https://ios-sdk.docs.walt.id/documentation/walletsdkenterprisecustody/). Each module has the same API with static or dynamic linkage.
+
 ## Topics
 
 ### Open and configure a wallet
@@ -25,6 +27,10 @@ Open a ``Wallet`` to use the native iOS API. Follow the [integration guide](http
 - ``SigningIdentityManager``
 - ``SigningIdentity``
 - ``SigningIdentityConfiguration``
+- ``SigningIdentityPendingAction``
+- ``SigningIdentityFailure``
+- ``WalletKeyAuthorizationChoice``
+- ``IdentityKeyCustodian``
 - ``IdentityRecoveryProvider``
 - ``WalletKeyType``
 
@@ -57,11 +63,18 @@ Open a ``Wallet`` to use the native iOS API. Follow the [integration guide](http
 - ``IssuanceSigningReview``
 - ``PendingIssuanceTarget``
 - ``Wallet/completeAuthorization(_:callback:)``
+- ``Wallet/recentIssuanceResults(sessionID:)``
+- ``IssuanceReceipt``
+- ``Wallet/listDeferredIssuance()``
+- ``DeferredCredential``
 - ``Wallet/resumeDeferredIssuance(_:)``
+- ``Wallet/discardDeferredIssuance(_:)``
 - ``IssuanceClientRegistration``
 - ``IssuanceRequest``
 - ``IssuanceSession``
 - ``IssuanceOutcome``
+- ``IssuedCredential``
+- ``IssuanceCredentialTarget``
 - ``IssuanceGrantSession``
 - ``CredentialReceiptAuthority``
 - ``MetadataDisplay``
@@ -88,7 +101,6 @@ Open a ``Wallet`` to use the native iOS API. Follow the [integration guide](http
 - ``ProximityReaderTrustImportPreview``
 - ``ProximityConfiguredReaderTrustEvaluator``
 - ``ProximityCRLRevocationEvaluator``
-- ``IOSNfcHostPlatformAdapter``
 
 ### System credential providers
 
@@ -96,7 +108,16 @@ Open a ``Wallet`` to use the native iOS API. Follow the [integration guide](http
 - ``DigitalCredentialRegistrationStorage``
 - ``CredentialRegistrationResult``
 - ``Wallet/refreshDigitalCredentialRegistration()``
+- ``Wallet/withdrawDigitalCredentialRegistration()``
 - ``WalletCrossProcessAccess``
+- ``Wallet/digitalCredentialCapabilities()``
+- ``Wallet/previewAnnexCPresentation(parsedRequest:verifiedOrigin:selectedRegistryEntryIDs:)``
+- ``Wallet/discardAnnexCPreview(requestID:)``
+- ``Wallet/submitAnnexCPresentation(_:)``
+- ``Wallet/submitStatusReviewedAnnexCPresentation(_:reviewedStatus:)``
+- ``AnnexCReaderPolicy``
+- ``AnnexCParsedRequest``
+- ``AnnexCDocumentRequest``
 - ``AnnexCPresentationPreview``
 - ``AnnexCSubmission``
 - ``DigitalCredentialResponse``

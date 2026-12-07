@@ -54,7 +54,7 @@ enum class WalletDemoContinuationStatus {
 fun WalletDemoDeferredCredential.credentialDisplay(preferredLocales: List<String> = platformPreferredLocales()): WalletDemoMetadataDisplay? =
     StoredCredentialMetadataParser.credentialDisplay(displayMetadataJson, preferredLocales)
 
-enum class WalletDemoIssuanceFailureKind { General, Storage, RemoteOutcomeUncertain, StorageOutcomeUncertain }
+enum class WalletDemoIssuanceFailureKind { General, InvalidCallback, Storage, RemoteOutcomeUncertain, StorageOutcomeUncertain }
 
 data class WalletDemoIssuanceProblem(
     val message: String,
@@ -78,6 +78,11 @@ sealed interface WalletDemoIssuanceRetry {
 }
 
 sealed interface WalletDemoIssuanceOutcome {
+    /** An unrelated reply or failed session read can leave the original browser return pending. */
+    val retainsBrowserAuthorization: Boolean
+        get() = this is Failed && (kind == WalletDemoIssuanceFailureKind.InvalidCallback ||
+            (kind == WalletDemoIssuanceFailureKind.Storage && retry == null && storedCredentialIds.isEmpty() && deferredCredentials.isEmpty()))
+
     data class Stored(val credentialIds: List<String>) : WalletDemoIssuanceOutcome
     data class Deferred(
         val storedCredentialIds: List<String>,

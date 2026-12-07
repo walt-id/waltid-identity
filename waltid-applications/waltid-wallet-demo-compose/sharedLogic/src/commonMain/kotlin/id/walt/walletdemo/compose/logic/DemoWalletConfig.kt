@@ -2,6 +2,7 @@ package id.walt.walletdemo.compose.logic
 
 data class DemoWalletConfig(
     val walletId: String = "default",
+    val developmentHttpOrigins: Set<String> = emptySet(),
     val attestationBaseUrl: String = DemoPublicBackendDefaults.attestationBaseUrl,
     val attestationAttesterPath: String = DemoPublicBackendDefaults.attestationAttesterPath,
     val attestationBearerToken: String = DemoPublicBackendDefaults.attestationBearerToken,

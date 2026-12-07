@@ -97,6 +97,16 @@ public enum CredentialDisplayNormalizer {
     }
 
     public static func transactionDataGroups(for transactionData: [PresentationTransactionData]) -> [ClaimGroup] {
+        transactionGroups(transactionData.map { ($0.type, $0.displayName, $0.credentialQueryIDs, $0.detailsJSON, nil) })
+    }
+
+    static func reviewedTransactions(_ items: [ReviewedTransaction]) -> [ClaimGroup] {
+        transactionGroups(items.map { ($0.type, $0.displayName, [], $0.payment == nil ? $0.detailsJSON : "{}", $0.authorizer) })
+    }
+
+    private static func transactionGroups(_ transactionData: [
+        (type: String, displayName: String, credentialQueryIDs: [String], detailsJSON: String, authorizer: PresentationCredentialSelection?)
+    ]) -> [ClaimGroup] {
         let baseTitles = transactionData.map { item in
             item.displayName.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
                 ?? CredentialDisplayVocabulary.transactionDataTitle
@@ -147,7 +157,7 @@ public enum CredentialDisplayNormalizer {
                 )
             }
 
-            return ClaimGroup(id: "transaction:\(index)", title: title, items: items, transactionType: item.type)
+            return ClaimGroup(id: "transaction:\(index)", title: title, items: items, transactionType: item.type, authorizer: item.authorizer)
         }
     }
 

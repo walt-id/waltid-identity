@@ -7,9 +7,10 @@ Wallet operations expose native Swift progress and failure signals through
 
 ### Observe Progress
 
-``Wallet/events`` is an `AsyncStream` of ``WalletEvent`` values. Observe it from
-a task owned by the host app and cancel the task when the UI no longer needs
-wallet progress.
+``Wallet/events`` is an `AsyncStream` of live ``WalletEvent`` values across the wallet.
+Events have no operation ID. A new observer receives no history and a slow one can miss
+events. Use operation results for outcomes and read stored records again after interruption.
+Observe from a task owned by the app and cancel it when the UI stops showing progress.
 
 ```swift
 let eventsTask = Task {
@@ -20,36 +21,57 @@ let eventsTask = Task {
         )
     }
 }
-
-// Later, when the screen or coordinator is done observing:
-eventsTask.cancel()
 ```
 
 Use ``WalletEventPhase`` and ``WalletEventStatus`` for high-level UI state, and
-``WalletEvent/name`` when the app needs lower-level event detail.
+the event’s `rawValue` when the app needs lower-level event detail.
 
 ### Handle Failures
 
-The public API throws ``WalletError`` so Swift consumers can handle SDK failures
-without depending on generated Kotlin exception types.
+Select a localized message by error case. Keep support records to the operation and a
+category your app assigns. Offer URLs can grant access to credentials. Exception text, HTTP
+headers and bodies, session identifiers and host callback errors can all contain private data.
+Keep HTTP logging and Ktor client trace logging off for real offers. A transport trace
+can include request URLs even when the wallet disables its HTTP logger.
 
 ```swift
 do {
     let session = try await wallet.startIssuance(.init(offer: credentialOfferURL))
     await showOffer(session.offer)
-
-} catch let error as WalletError {
-    showWalletError(error.localizedDescription)
+} catch is CancellationError {
+    // Let the caller stop this task without showing an ordinary failure.
+    throw CancellationError()
+} catch WalletError.invalidInput {
+    recordSupportEvent(operation: "startIssuance", category: "invalidInput")
+    showWalletError(String(localized: "Check the offer link with the issuer."))
 } catch {
-    showWalletError(error.localizedDescription)
+    recordSupportEvent(operation: "startIssuance", category: "unavailable")
+    showWalletError(String(localized: "Could not open this credential offer. Try again later."))
 }
 ```
 
-When an invalid OpenID4VP request has an unsafe response channel, the SDK throws
-`WalletError.presentationValidation(code:message:responseSafetyFailure:)`. The
-protocol code and validation message describe the request failure;
-`responseSafetyFailure` explains why no error response was sent to the verifier.
-`localizedDescription` includes both reasons for demo and application diagnostics.
-The response-destination safety checks still apply before any remote reporting.
+For `WalletError.presentationValidation(code:message:responseSafetyFailure:)`, the
+protocol code and validation message explain the request failure. The separate
+`responseSafetyFailure` explains why the wallet withheld the error response from the verifier.
+A changed presentation or credential-status review needs fresh holder review.
 
-Inspect ``IssuanceOutcome`` after accepting an offer. Its failed and deferred cases carry any credentials already stored and the remaining continuations. A thrown storage, validation, or key-authorization error describes the operation that threw it. A retained presentation or credential-status review that changed must be shown to the holder again. Host callbacks can throw their own Swift errors, and a cancelled task can throw `CancellationError`.
+### Handle interruption
+
+Cancelling a task during an offer fetch or decode throws `CancellationError`. At that point
+there is no retained offer or redeemed grant. To decline an offer you already hold, call
+``Wallet/cancelIssuance(sessionID:)`` and inspect the returned ``IssuanceOutcome``.
+A refused key authorization has its own reason or signing recovery outcome.
+
+An interruption after acceptance can leave work committed. Before retrying, reconcile stored
+credentials and outstanding continuations. A returned failed or deferred outcome can also
+carry earlier deliveries. Persist its saved identifiers and remaining references.
+
+When the wallet owner finishes, cancel and await its observers and operations. If the owner
+itself was cancelled, await cleanup in a fresh task.
+
+```swift
+eventsTask.cancel()
+await eventsTask.value
+// Await any other wallet work before closing.
+try await Task { try await wallet.close() }.value
+```

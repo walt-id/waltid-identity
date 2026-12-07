@@ -16,6 +16,7 @@ import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.KeyProtectionLevel
 import id.walt.walletdemo.compose.logic.openAndroidDemoWallet
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.clickByTag
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -41,6 +42,57 @@ internal class ScaPaymentE2ETest : DigitalCredentialSharingE2E() {
     @Test
     fun sharesScaSdJwtWithNativeAuthorization() = runBlocking {
         for (payment in DemoPayment.entries) sharePayment(payment)
+    }
+
+    /** Exercise the positive two-mdoc path on the same isolated, biometric-only wallet. */
+    @Test
+    fun sharesMdocPaymentWithNativeAuthorizationAndSecondCredential() = runBlocking {
+        val fixture = fixture()
+        val payment = DemoTestBackend.presentationScenarios.first { it.id == "sca-payment-card" }
+        val age = DemoTestBackend.presentationScenarios.first { it.id == "eu-age-verification" }
+        val added = mutableSetOf<String>()
+        try {
+            for (scenario in listOf(payment, age)) {
+                val offer = DemoTestBackend.createOffer(scenario)
+                WalletComposeE2EHelper.receiveThroughApp(fixture.device, offer.offerUrl)
+                withTimeout(OPERATOR_TIMEOUT) {
+                    while (true) {
+                        val newIDs = wallet.credentials().map { it.id }.toSet() - issuedCredentialIds - added
+                        if (newIDs.isNotEmpty()) {
+                            added += newIDs.single()
+                            break
+                        }
+                        delay(250)
+                    }
+                }
+            }
+            check(wallet.refreshDigitalCredentialRegistration().available)
+            fixture.device.pressHome()
+            val session = DemoTestBackend.createDcApiVerifierSession(
+                credentialQueries = listOf(payment.verifierCredentialQuery, age.verifierCredentialQuery),
+                expectedOrigins = listOf(nativeAppOrigin(fixture.context)),
+                transactionData = listOf(DemoTestBackend.scaPaymentTransactionData("sca_payment_card")),
+            )
+            val request = fixture.startCredentialRequest(session.requestJson)
+            fixture.enterProviderReview(request, "eu.europa.ec.eudi.sca.payment_card.1")
+            WalletComposeE2EHelper.assertTextContainingVisibleAfterScrolling(
+                fixture.device, "does not report the biometric check", "Missing mdoc payment explanation",
+            )
+            clickByTag(fixture.device, WALLET_SHARE_BUTTON_TAG)
+            println("SCA_OPERATOR: approve the native prompts for the payment and age credentials")
+            clickByTag(fixture.device, "payment-unsigned-confirm")
+            val result = withTimeout(OPERATOR_TIMEOUT) { request.await() }
+            val credential = result.getOrThrow().credential as DigitalCredential
+            val info = assertVerifierAccepted(
+                session.sessionId, credential.credentialJson, "sca_payment_card",
+                listOf("mso_mdoc/device-auth", "mso_mdoc/issuer_auth", "mso_mdoc/transaction-data-hash-check"),
+            )
+            val presented = info.getValue("presented_credentials").jsonObject
+            check("proof_of_age" in presented)
+        } finally {
+            added.forEach { check(wallet.deleteCredential(it)) }
+            check(wallet.refreshDigitalCredentialRegistration().available)
+        }
     }
 
     private suspend fun sharePayment(payment: DemoPayment) {

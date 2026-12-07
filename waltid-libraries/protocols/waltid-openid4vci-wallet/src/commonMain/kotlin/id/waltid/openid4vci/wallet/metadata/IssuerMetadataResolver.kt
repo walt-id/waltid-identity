@@ -35,7 +35,7 @@ data class ResolvedAuthorizationServerMetadata(val metadata: AuthorizationServer
  * Resolves unsigned or signed Credential Issuer Metadata from its well-known endpoint.
  *
  * Implements OpenID4VCI 1.0 section 12.2 and signed metadata in section 12.2.3.
- * A signed response is accepted only after [metadataTrustResolver] independently establishes
+ * A signed response is accepted only after the configured `metadataTrustResolver` independently establishes
  * both the JWS signature and the signer's authority for the credential issuer.
  *
  * Direct callers receive detailed resolution errors, including attempted endpoints and underlying

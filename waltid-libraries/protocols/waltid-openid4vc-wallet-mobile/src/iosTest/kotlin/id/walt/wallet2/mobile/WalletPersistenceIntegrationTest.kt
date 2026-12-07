@@ -5,14 +5,15 @@ import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.formats.SdJwtCredential
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.WalletCredentialStore
+import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationResult
+import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationTarget
+import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistry
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialsConfiguration
+import id.walt.wallet2.mobile.digitalcredentials.IosIdentityDocumentRegistry
+import id.walt.wallet2.mobile.digitalcredentials.RegistryEntry
+import id.walt.wallet2.mobile.digitalcredentials.UnavailableCredentialRegistry
 import id.walt.wallet2.mobile.persistence.DatabaseKeySource
 import id.walt.wallet2.mobile.persistence.WalletPersistence
-import id.walt.wallet2.mobile.digitalcredentials.IosIdentityDocumentRegistry
-import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationResult
-import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistry
-import id.walt.wallet2.mobile.digitalcredentials.RegistryEntry
-import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialsConfiguration
-import id.walt.wallet2.mobile.digitalcredentials.UnavailableCredentialRegistry
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKeyProvider
 import kotlin.test.Test
@@ -32,14 +33,14 @@ class WalletPersistenceIntegrationTest {
     @Test
     fun nativeIosRegistriesNeverReadClaimsOrArtworkDuringRegistration() = runTest {
         // Any map lookup or traversal fails, including display-name and image extraction. Both
-        // factory-default and explicitly supplied native adapters must select the minimal path.
+        // platform-selected and explicitly supplied native adapters must select the minimal path.
         val unreadableData = JsonObject(object : AbstractMap<String, JsonElement>() {
             override val entries: Set<Map.Entry<String, JsonElement>>
                 get() = error("Native iOS registration must not inspect credential payloads")
         })
         for (registry in listOf(
             null,
-            UnavailableCredentialRegistry,
+            CredentialRegistrationTarget.Platform,
             IosIdentityDocumentRegistry(appGroupIdentifier = null, walletId = "explicit-registry-wallet"),
         )) {
             val credentials = listOf(
@@ -61,7 +62,7 @@ class WalletPersistenceIntegrationTest {
             )
             val wallet = Wallet.open(registryConfig(registry, credentials))
             try {
-                val expected = if (registry === UnavailableCredentialRegistry) "Digital credential registration is unavailable" else "An App Group is required"
+                val expected = if (registry == null) "Digital credential registration is disabled" else "An App Group is required"
                 assertEquals(expected, wallet.refreshDigitalCredentialRegistration().reason)
             } finally {
                 wallet.deleteLocalData()
@@ -162,7 +163,7 @@ class WalletPersistenceIntegrationTest {
             walletId = walletId,
             persistence = WalletPersistence(
                 databaseKeySource = DatabaseKeySource.Provided(databaseKeyProvider),
-                credentialStore = credentialStore,
+                credentialStore = { credentialStore },
             ),
         )
 
@@ -178,7 +179,7 @@ class WalletPersistenceIntegrationTest {
     }
 
     private fun registryConfig(
-        registry: CredentialRegistry?,
+        registry: CredentialRegistrationTarget?,
         credentials: List<StoredCredential>,
     ): WalletConfiguration = WalletConfiguration(
         walletId = "ios-registry-projection-${Uuid.random()}",
@@ -186,7 +187,7 @@ class WalletPersistenceIntegrationTest {
             databaseKeySource = DatabaseKeySource.Provided(
                 RecordingDatabaseKeyProvider(DatabaseEncryptionKey("provided-key", ByteArray(32) { 11 })),
             ),
-            credentialStore = RecordingCredentialStore(credentials),
+            credentialStore = { RecordingCredentialStore(credentials) },
         ),
         digitalCredentials = DigitalCredentialsConfiguration(registry = registry),
     )

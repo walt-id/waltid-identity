@@ -151,8 +151,7 @@ actor IOSCardSessionCore {
 
     func close(reason: IOSNfcHostBridgeCloseReason) async {
         if reason == .completed || reason == .handoverCompleted {
-            // The common message send stages an APDU response before Core NFC has transmitted it.
-            // Drain all GET RESPONSE fragments. For NFC retrieval, Core NFC returning from
+            // Handover can still have outstanding APDUs. For NFC retrieval, Core NFC returning from
             // respond does not guarantee the reader received the bytes; keep RF alive until deselection.
             successfulCloseRequested = true
             if reason == .completed && presenting && !closed {
@@ -204,6 +203,8 @@ actor IOSCardSessionCore {
 
     private var responseDeliveryWaiters: [CheckedContinuation<Void, Never>] = []
 
+    private var cleanupComplete = false
+    private var cleanupWaiters: [CheckedContinuation<Void, Never>] = []
     private var apduDrainWaiters: [CheckedContinuation<Void, Never>] = []
 
     private func prepareResources() async throws {
@@ -312,9 +313,9 @@ actor IOSCardSessionCore {
     }
 
     private func process(apdu: any IOSNfcCardSessionAPDU) async {
-        let response: Data
+        let reply: IOSNfcHostReply
         do {
-            response = try await router.process(apdu.payload)
+            reply = try await router.process(apdu.payload)
         } catch is CancellationError {
             if !closed {
                 await respondIgnoringFailure(Self.unknownErrorResponse, to: apdu)
@@ -335,6 +336,7 @@ actor IOSCardSessionCore {
             finishAPDU()
             return
         }
+        let response = reply.bytes
         do {
             try await send(response, to: apdu)
         } catch {
@@ -342,11 +344,17 @@ actor IOSCardSessionCore {
             await finish(reason: .peerDisconnected, emulationStatus: .failure, invalidate: true)
             return
         }
+        // An invalidation or cancellation may have won while CardSession was writing.
+        guard !closed else {
+            finishAPDU()
+            return
+        }
         if response.count >= 2 {
             let status = response.suffix(2)
             if status.first == 0x61 { responseContinuationExpected = true }
             else if status.elementsEqual([0x90, 0x00]) { responseContinuationExpected = false }
         }
+        reply.delivered()
         finishAPDU()
         if !responseContinuationExpected && !waitingForReaderDeselection { resumeResponseDeliveryWaiters() }
     }
@@ -372,7 +380,12 @@ actor IOSCardSessionCore {
         emulationStatus: IOSNfcEmulationStatus?,
         invalidate: Bool
     ) async {
-        guard !closed else { return }
+        if closed {
+            if !cleanupComplete {
+                await withCheckedContinuation { cleanupWaiters.append($0) }
+            }
+            return
+        }
         closed = true
 
         let task = eventTask
@@ -397,6 +410,9 @@ actor IOSCardSessionCore {
         await awaitAPDUDrain()
         await router.deactivate(reason: reason)
         await onClose(generation)
+        cleanupComplete = true
+        cleanupWaiters.forEach { $0.resume() }
+        cleanupWaiters.removeAll()
         resumeResponseDeliveryWaiters()
     }
 

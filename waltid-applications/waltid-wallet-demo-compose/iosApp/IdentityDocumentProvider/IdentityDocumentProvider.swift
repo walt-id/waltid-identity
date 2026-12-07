@@ -21,10 +21,9 @@ struct ComposeIdentityDocumentProvider: IdentityDocumentProvider {
                 context: context,
                 showDcApiPresentationPreview: DemoSharingSettings.showDcApiPresentationPreview(
                     appGroupIdentifier: Self.namespace.appGroupIdentifier
-                )
-            ) {
-                try await Self.namespace.providerWallet()
-            }
+                ),
+                namespace: Self.namespace
+            )
         }
     }
 

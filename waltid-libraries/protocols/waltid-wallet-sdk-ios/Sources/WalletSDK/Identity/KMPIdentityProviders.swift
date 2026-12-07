@@ -8,8 +8,8 @@ final class KMPRecoveryProvider: WalletCore.IdentityRecoveryProvider, @unchecked
     var displayName: String { provider.displayName }
     func __availability() async throws -> any WalletCore.RecoveryAvailability {
         switch try await identityProviderCall({ try await provider.availability() }) {
-        case .unavailable(let reason): return WalletCore.RecoveryAvailabilityUnavailable(reason: reason)
-        case .available(let protection, let scope):
+        case .unavailable(let reason): return WalletCore.RecoveryAvailabilityUnavailable(reason: reason.toKMP())
+        case .available(let protection, let scope, let maximumConfirmation, let accessPolicy):
             let coreProtection: WalletCore.RecoveryProtection
             switch protection {
             case .operatingSystemProtected: coreProtection = .operatingSystemProtected
@@ -18,7 +18,9 @@ final class KMPRecoveryProvider: WalletCore.IdentityRecoveryProvider, @unchecked
             }
             let coreScope: WalletCore.RecoveryScope
             switch scope { case .cloud: coreScope = .cloud; case .deviceTransfer: coreScope = .deviceTransfer; case .custom: coreScope = .custom }
-            return WalletCore.RecoveryAvailabilityAvailable(protection: coreProtection, scope: coreScope)
+            return WalletCore.RecoveryAvailabilityAvailable(
+                protection: coreProtection, scope: coreScope, maximumConfirmation: maximumConfirmation.toKMP(), accessPolicy: accessPolicy
+            )
         }
     }
     func __list() async throws -> [String] { try await identityProviderCall { try await provider.list() } }
@@ -28,9 +30,11 @@ final class KMPRecoveryProvider: WalletCore.IdentityRecoveryProvider, @unchecked
         return try await identityProviderCall { try await provider.store(recordID: recordId, data: data) }.toKMPReceipt()
     }
     func __retrieve(recordId: String) async throws -> WalletCore.IdentityRecoveryData? {
-        guard let data = try await identityProviderCall({ try await provider.retrieve(recordID: recordId) }) else { return nil }
-        guard (1...4096).contains(data.count) else { throw WalletError.internalFailure("Invalid recovery record size") }
-        return WalletCore.IdentityRecoveryData(bytes: data.toKotlinByteArray())
+        try await identityProviderCall {
+            guard let data = try await provider.retrieve(recordID: recordId) else { return nil }
+            guard (1...4096).contains(data.count) else { throw IdentityProviderError.rejected }
+            return WalletCore.IdentityRecoveryData(bytes: data.toKotlinByteArray())
+        }
     }
     func __delete(recordId: String) async throws -> WalletCore.RecoveryReceipt {
         try await identityProviderCall { try await provider.delete(recordID: recordId) }.toKMPReceipt()
@@ -47,6 +51,12 @@ final class KMPCustodian: WalletCore.IdentityKeyCustodian, @unchecked Sendable {
         let receipt = try await identityProviderCall {
             try await custodian.importKey(identity: KMPSigningIdentityCore.identity(identity), privateJWK: data)
         }
+        // Kotlin validates the constructor before the bridge can translate a thrown exception.
+        guard !receipt.keyReference.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              receipt.keyReference.utf16.count <= 2048 else {
+            try WalletCore.WalletIdentityProviderErrors.shared.raise(failure: .rejected)
+            throw IdentityProviderError.rejected
+        }
         return .init(keyReference: receipt.keyReference, publicJwk: receipt.publicJWK)
     }
     private let custodian: any IdentityKeyCustodian
@@ -61,6 +71,15 @@ extension WalletCore.RecoveryReceipt {
     }
 }
 
+extension WalletRecoveryConfirmation {
+    func toKMP() -> WalletCore.RecoveryConfirmation {
+        switch self {
+        case .localAcceptance: return .localAcceptance
+        case .providerConfirmation: return .providerConfirmation
+        }
+    }
+}
+
 extension WalletRecoveryReceipt {
     func toKMPReceipt() -> WalletCore.RecoveryReceipt {
         switch self {
@@ -70,20 +89,40 @@ extension WalletRecoveryReceipt {
     }
 }
 
+extension WalletCore.IdentityProviderFailure {
+    func toSwiftProviderError() -> IdentityProviderError {
+        switch self {
+        case .temporarilyUnavailable: return .temporarilyUnavailable
+        case .interactionRequired: return .interactionRequired
+        case .rejected: return .rejected
+        case .conflict: return .conflict
+        case .confirmationPending: return .confirmationPending
+        }
+    }
+}
+
+private extension IdentityProviderError {
+    func toKMP() -> WalletCore.IdentityProviderFailure {
+        switch self {
+        case .temporarilyUnavailable: return .temporarilyUnavailable
+        case .interactionRequired: return .interactionRequired
+        case .rejected: return .rejected
+        case .conflict: return .conflict
+        case .confirmationPending: return .confirmationPending
+        }
+    }
+}
+
 private func identityProviderCall<T>(_ operation: () async throws -> T) async throws -> T {
     do { return try await operation() }
-    catch let error as IdentityProviderError {
-        let failure: WalletCore.IdentityProviderFailure
-        switch error {
-        case .temporarilyUnavailable: failure = .temporarilyUnavailable
-        case .interactionRequired: failure = .interactionRequired
-        case .rejected: failure = .rejected
-        case .conflict: failure = .conflict
-        case .confirmationPending: failure = .confirmationPending
-        }
-        try WalletCore.WalletIdentityProviderErrors.shared.raise(failure: failure)
+    catch is CancellationError {
+        try WalletCore.WalletIdentityProviderErrors.shared.cancel()
+        throw CancellationError()
+    } catch {
+        let safe = error as? IdentityProviderError ?? .temporarilyUnavailable
+        try WalletCore.WalletIdentityProviderErrors.shared.raise(failure: safe.toKMP())
         // Kotlin Nothing is not imported as Swift Never.
-        throw error
+        throw safe
     }
 }
 #endif

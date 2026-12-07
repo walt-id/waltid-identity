@@ -18,9 +18,7 @@ struct ProximityReviewContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             ProximityReaderMetadataCard(
-                authentications: review.readerAuthentication,
-                summary: review.readerAuthenticationSummary,
-                documents: review.documents,
+                review: review,
                 credentialDetailsByID: credentialDetailsByID
             )
 
@@ -35,18 +33,6 @@ struct ProximityReviewContent: View {
                             Text("\(hint.type): \(hint.code) (claimed by reader)")
                         }
                     }
-                }
-            }
-
-            ForEach(review.applicationAuthorizations, id: \.profileID) { authorization in
-                ReviewMetadataSection(title: authorization.displayTitle) {
-                    Text("Validated application request")
-                        .font(.headline)
-                    MetadataDetailList(
-                        items: authorization.details.map {
-                            MetadataDetailItem(label: $0.label, value: $0.value)
-                        }
-                    )
                 }
             }
 
@@ -90,6 +76,8 @@ struct ProximityReviewContent: View {
                 }
             }.accessibilityIdentifier("review-information-to-share")
 
+            ProximityProofDetails(review: review, selectedIDs: selections.map(\.credentialID))
+
             if allowContinuation { Toggle(
                 isOn: Binding(
                     get: { continueAfterResponse },
@@ -119,5 +107,36 @@ extension CredentialDetails {
                 claim.pathComponents.first == namespace
                     && claim.pathComponents.dropFirst().first == elementIdentifier
             }
+    }
+}
+
+struct ProximityProofDetails: View {
+    let review: ProximityReview
+    let selectedIDs: [String]
+
+    var body: some View {
+        Text("The reader also gets the issuer’s signature and signed security data, including the device public key, and proof that this wallet holds the matching key.")
+            .font(.footnote)
+        ForEach(review.applicationAuthorizations, id: \.profileID) { authorization in
+            ReviewMetadataSection(title: authorization.displayTitle) {
+                Text("Validated application request").font(.headline)
+                MetadataDetailList(items: authorization.details.map { MetadataDetailItem(label: $0.label, value: $0.value) })
+                ForEach(Array(authorization.deviceSignedElements.enumerated()), id: \.offset) { _, field in
+                    if selectedIDs.contains(field.credentialID) {
+                        Text("Required device field (CBOR, Base64URL)")
+                        if let label = review.documents.flatMap(\.credentialOptions)
+                            .first(where: { $0.credentialID == field.credentialID })?.label {
+                            Text(verbatim: label)
+                        }
+                        Text(verbatim: "\(field.namespace) / \(field.elementIdentifier)")
+                        Text(verbatim: field.valueCBOR.base64EncodedString()
+                            .replacingOccurrences(of: "+", with: "-")
+                            .replacingOccurrences(of: "/", with: "_")
+                            .replacingOccurrences(of: "=", with: ""))
+                            .font(.footnote)
+                    }
+                }
+            }
+        }
     }
 }

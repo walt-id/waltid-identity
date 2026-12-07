@@ -436,10 +436,11 @@ class WalletDemoProximityControllerTest {
 
         controller.selectCredential(requestIndex = 0, credentialId = "credential-b")
         val details = withTimeout(1_000) {
-            loadProximityCredentialDetails(controller.state.value.displayedCredentialIds) { id ->
+            loadProximityCredentialDetails(controller.state.value.displayedReview!!, controller.state.value.displayedCredentialIds) { id ->
                 if (id == "credential-a") awaitCancellation()
+                if (id == "proof-credential") return@loadProximityCredentialDetails null
                 WalletDemoCredential(id, "mso_mdoc", null, label = id,
-                    credentialDataJson = """{"org.iso.18013.5.1":{"family_name":"Example"}}""")
+                    credentialDataJson = """{"org.iso.18013.5.1":{"family_name":"Replaced"}}""")
             }
         }
         assertEquals(setOf("credential-b", "proof-credential"), details.keys)
@@ -653,6 +654,24 @@ class WalletDemoProximityControllerTest {
         assertFalse(controller.state.value.active)
         assertNull(controller.state.value.sessionState)
         assertTrue(controller.state.value.selections.isEmpty())
+    }
+
+    @Test
+    fun `an unreadable policy stops startup and restart before the wallet opens a session`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val settings = DemoReaderTrustSettingsController(
+            PersistentDemoReaderTrustSettingsStore({ "invalid" }, {}), this, dispatcher, dispatcher,
+        )
+        val backend = FakeBackend(FakeSession(ProximityState.Completed(1, declined = false)))
+        val controller = WalletDemoProximityController(wallet = backend,
+            readerTrustSettingsProvider = settings::sessionSnapshot, scope = this, dispatcher = dispatcher)
+        advanceUntilIdle()
+        settings.dismissError()
+        controller.start()
+        controller.restart()
+        advanceUntilIdle()
+        assertEquals("reader_settings_unavailable", assertIs<ProximityState.Failed>(controller.state.value.sessionState).error.code)
+        assertEquals(0, backend.startCalls)
     }
 
     @Test
@@ -1362,6 +1381,8 @@ private fun review(): ProximityReview = ProximityReview(
     readerAuthentication = emptyList(),
     useCases = emptyList(),
     applicationAuthorizations = emptyList(),
+    issuerClaimsJson = mapOf("credential-b" to """{"org.iso.18013.5.1":{"family_name":"Example"}}""",
+        "proof-credential" to """{"org.waltid.example":{"eligible":true}}"""),
 )
 
 private fun credential(

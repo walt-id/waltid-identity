@@ -12,15 +12,21 @@ import id.walt.wallet2.mobile.presentation.VerifierMetadata
 /**
  * Platform-neutral request passed by Android Credential Manager or an Apple provider extension.
  *
- * @property protocol Platform protocol identifier.
- * @property dataJson Protocol request data encoded as JSON.
- * @property verifiedOrigin Authenticated origin reported by the platform.
- * @property selectedRegistryEntryIds Entries selected by the platform matcher.
+ * @constructor Supply a platform-authenticated origin. An empty selection lets the wallet match across all
+ * eligible credentials.
  */
 public data class DigitalCredentialRequest(
+    /** Platform protocol identifier. */
     public val protocol: String,
+    /** Protocol request data encoded as JSON. */
     public val dataJson: String,
+    /** Authenticated origin reported by the platform. */
     public val verifiedOrigin: String,
+    /**
+     * Nonempty matcher IDs restrict review to currently eligible entries. A missing card fails
+     * the request. A changed OpenID4VP card needs app review. Empty searches the whole wallet,
+     * including unregistered cards. Never substitute it for a missing or stale picker selection.
+     */
     public val selectedRegistryEntryIds: List<String> = emptyList(),
 )
 
@@ -33,17 +39,22 @@ public data class DigitalCredentialRequest(
  * is exposed separately by [DigitalCredentialPreview.verifiedOrigin] and is the
  * authoritative requester identity for those requests.
  *
- * @property clientId Authenticated signed-request client identifier, or null for unsigned requests.
- * @property verifierMetadata Typed verifier metadata supplied by the request, when available.
- * @property nonce Required OpenID4VP nonce value supplied by the verifier.
- * @property responseMode Serialized OpenID4VP DC API response mode, when provided.
- * @property transactionData Decoded transaction data items requested by the verifier.
+ * @constructor Require a nonblank nonce. Omit the client ID for unsigned requests and use the platform origin
+ * when identifying the requester.
  */
 public data class DigitalCredentialRequestInfo(
+    /**
+     * Authenticated signed-request client ID, or null for unsigned requests. Show
+     * [DigitalCredentialPreview.verifiedOrigin] for those requests.
+     */
     public val clientId: String?,
+    /** Typed verifier metadata supplied by the request, when available. */
     public val verifierMetadata: VerifierMetadata?,
+    /** Required OpenID4VP nonce value supplied by the verifier. */
     public val nonce: String,
+    /** Serialized OpenID4VP DC API response mode, when provided. */
     public val responseMode: String?,
+    /** Decoded transaction data items requested by the verifier. */
     public val transactionData: List<PresentationTransactionData> = emptyList(),
 ) {
     init {
@@ -57,21 +68,27 @@ public data class DigitalCredentialRequestInfo(
 /**
  * Consent preview retained by the SDK until [Wallet.submitDigitalCredentialPresentation].
  *
- * @property requestId Opaque identifier binding the later submission to this preview.
- * @property protocol Platform protocol identifier.
- * @property verifiedOrigin Authenticated requesting origin.
- * @property request Parsed presentation request metadata.
- * @property credentialOptions Matching wallet credentials.
- * @property credentialRequirements Required credential-query combinations.
- * @property readerAuthentication Whether and how the reader authenticated the request.
+ * @constructor Keep the retained request ID with its platform origin and the exact options offered for review.
  */
 public data class DigitalCredentialPreview(
+    /**
+     * Opaque token for [Wallet.reviewDigitalCredentialPresentation] or local dismissal on the same open wallet.
+     * Keep it private and preview again after reopening.
+     */
     public val requestId: String,
+    /** Platform protocol identifier. */
     public val protocol: String,
+    /**
+     * Requester origin authenticated by the platform. Show it even when the unsigned request has no client ID.
+     */
     public val verifiedOrigin: String,
+    /** Parsed presentation request metadata. */
     public val request: DigitalCredentialRequestInfo,
+    /** Matching wallet credentials. */
     public val credentialOptions: List<PresentationCredentialOption>,
+    /** DCQL credential sets, including optional sets. Respect each requirement’s required flag. */
     public val credentialRequirements: List<PresentationCredentialRequirement>,
+    /** Whether and how the reader authenticated the request. */
     public val readerAuthentication: DigitalCredentialReaderAuthentication,
 )
 
@@ -93,34 +110,50 @@ public sealed class DigitalCredentialReaderAuthentication {
      * Reader authentication has not been checked yet because the platform withholds the raw request
      * until the user consents.
      *
-     * Apple's IdentityDocumentServices exposes only a parsed request before consent. The signature is
-     * still verified before any credential data is released, but that happens at submission, so a
-     * consent dialog cannot yet name the reader.
+     * Apple exposes only a parsed request before consent. At submission the wallet checks any
+     * signatures and applies the reader policy, which can permit an unsigned request. A consent
+     * dialog cannot yet name a verified reader.
      */
     public data object PendingRawRequest : DigitalCredentialReaderAuthentication()
 
     /**
      * Every reader authentication signature verified.
-     * @property trust The configured reader trust policy's decision for the verified signer.
+     *
+     * @constructor Supply the trust decision after verifying signatures. Only a trusted decision identifies the
+     * reader.
      */
-    public data class Verified(public val trust: ReaderTrustDecision) : DigitalCredentialReaderAuthentication()
+    public data class Verified(
+        /** The configured reader trust policy's decision for the verified signer. */
+        public val trust: ReaderTrustDecision,
+    ) : DigitalCredentialReaderAuthentication()
 }
 
 /**
  * OS-mediated response. [dataJson] is returned to the platform and is never direct-posted over HTTP.
- *
- * @property protocol Protocol identifier from the request.
- * @property dataJson Platform response data encoded as JSON.
+ * Successful preparation consumes the review before the host delivers these bytes. Keep the
+ * original response with its request. Local preparation cannot establish verifier acceptance.
  */
-public data class DigitalCredentialResponse(
+public class DigitalCredentialResponse internal constructor(
+    internal val requestId: String?,
+    /** Protocol identifier from the request. */
     public val protocol: String,
+    /** Platform response data encoded as JSON. */
     public val dataJson: String,
-)
+    /** Hand back before this instant. Null when the request supplied no deadline. */
+    public val deliverBefore: kotlin.time.Instant? = null,
+) {
+    /** Omits the protocol response. */
+    override fun toString(): String = "DigitalCredentialResponse(<redacted>)"
+}
 
 /**
  * Selected platform registry entry no longer maps to a current wallet credential.
  *
- * @property registryEntryId Stale platform registry entry identifier.
+ * @constructor Identify the obsolete picker entry so the host can refresh registrations and ask for a new
+ * selection.
  */
-public class StaleRegistryEntryException(public val registryEntryId: String) :
+public class StaleRegistryEntryException(
+    /** Stale platform registry entry identifier. */
+    public val registryEntryId: String,
+) :
     IllegalArgumentException("Selected credential registry entry is stale")

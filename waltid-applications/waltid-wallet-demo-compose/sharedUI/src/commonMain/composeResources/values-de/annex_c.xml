@@ -1,0 +1,8 @@
+<resources>
+    <string name="annex_required">Erforderliches Dokument</string>
+    <string name="annex_optional">Optionales Dokument</string>
+    <string name="annex_keep">Die prüfende Stelle beabsichtigt, diesen Wert zu speichern.</string>
+    <string name="annex_discard">Die prüfende Stelle gibt an, diesen Wert nicht speichern zu wollen.</string>
+    <string name="annex_pending">Identität der prüfenden Stelle unbekannt</string>
+    <string name="annex_allow_untrusted">Diese Demo lässt anonyme und nicht vertrauenswürdige Prüfstellen zu. Nach der Freigabe prüft die Wallet eine vorhandene Signatur und bricht bei einer ungültigen Signatur ab.</string>
+</resources>

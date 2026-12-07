@@ -122,7 +122,7 @@ fun WalletDemoSharingReviewScreen(
                 enabled = enabled,
                 compact = compact,
                 onToggleCredential = owner::toggleCredential,
-                onToggleDisclosure = owner::toggleDisclosure,
+                onToggleDisclosures = owner::toggleDisclosures,
             )
         }
     }

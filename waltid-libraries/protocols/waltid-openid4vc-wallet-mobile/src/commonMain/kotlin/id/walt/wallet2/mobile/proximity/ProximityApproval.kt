@@ -22,7 +22,11 @@ public sealed interface ProximityApproval {
     /** Authenticate a reader and collect its request without disclosure, then approve before reconnecting. */
     public data object PrepareBeforeSharing : ProximityApproval
 
-    /** Use an explicit, wallet-bound approval once. Changed requests require another holder decision. */
+    /**
+     * Use an explicit, wallet-bound approval once. Changed requests require another holder decision.
+     *
+     * @constructor Supply the one-use approval from the same wallet. A changed request requires fresh review.
+     */
     public data class Prepared(
         /** One-use approval created from the holder's reviewed sharing plan. */
         public val sharing: ProximityPreparedSharing,
@@ -31,13 +35,34 @@ public sealed interface ProximityApproval {
 
 /** Why a request needs a fresh review. */
 public enum class ProximityReviewReason {
+    /** A new request needs the holder's decision. */
     RequestReceived,
     /** The reader or request differs from the exact scope approved before connecting. */
     PreparedSharingChanged,
 }
 
 /** Timing of the holder's deliberate approval for a locally completed response. */
-public enum class ProximityApprovalTiming { DuringConnection, BeforeConnection }
+public enum class ProximityApprovalTiming {
+    /** The holder reviewed and approved this request while connected to the reader. */
+    DuringConnection,
+    /** The wallet used a one-use approval prepared before connecting to the matching reader request. */
+    BeforeConnection,
+}
+
+/**
+ * In-memory disclosure history for one session, including a session that ended unsuccessfully.
+ * Check the reader before repeating any exchange. The wallet does not persist this history.
+ */
+public class ProximityDelivery internal constructor(
+    receipts: List<ProximitySharingReceipt>,
+    /** One-based exchange being sent, or left uncertain by interruption. Null when no such attempt exists. */
+    public val unconfirmedExchange: Int?,
+) {
+    /** Local handoffs in exchange order. Each receipt identifies the approved selection and time of handoff. */
+    public val receipts: List<ProximitySharingReceipt> get() = owned.toList()
+
+    private val owned = receipts.toList()
+}
 
 /** Display-only receipt. Its data is not an authorization token and cannot be replayed. */
 public class ProximitySharingReceipt internal constructor(
@@ -74,7 +99,10 @@ public class ProximitySharingPlan internal constructor(
      */
     public fun approve(submission: ProximitySubmission): ProximityPreparationResult = approveInternal(submission, null)
 
-    /** Captures the semantic warnings displayed for this one-use prepared selection. */
+    /**
+     * Like [approve], also bind each selected wallet credential ID to the cached `advisoryRevision`
+     * shown to the holder. The wallet rechecks the captured revisions when using the approval.
+     */
     public fun approveStatusReviewed(submission: ProximitySubmission, reviewedStatus: Map<String, String>): ProximityPreparationResult =
         approveInternal(submission, reviewedStatus.toMap())
 
@@ -84,7 +112,7 @@ public class ProximitySharingPlan internal constructor(
     /** Exact certificate identity; display names or CA membership alone never identify the recipient. */
     public val readerCertificateSha256: String get() = scope.readerCertificateSha256
 
-    /** Whether the request is still recent enough to prepare. It is checked again during approval. */
+    /** True once the ten-minute preparation window ends. Reconnect to obtain a fresh request. */
     public val isExpired: Boolean get() = created.elapsedNow() >= PLAN_LIFETIME
 
     /** Display deadline for this recent request. Authoritative expiry uses monotonic time. */
@@ -103,9 +131,6 @@ public class ProximitySharingPlan internal constructor(
             return preparationRejected("prepared_sharing_single_use", "Prepared sharing allows one request only.")
         }
         validateProximitySubmission(ownedReview, owned)?.let { return ProximityPreparationResult.Rejected(it) }
-        if (!owned.disclosesRequestedPortrait(ownedReview)) {
-            return preparationRejected("portrait_required", "This identity request requires the portrait. Include it or decline sharing.")
-        }
         return ProximityPreparationResult.Prepared(
             ProximityPreparedSharing(this, owned, now(), timeSource.markNow(), reviewedStatus),
         )
@@ -114,13 +139,22 @@ public class ProximitySharingPlan internal constructor(
 
 /** Result of an explicit holder decision made before connection. */
 public sealed interface ProximityPreparationResult {
-    /** The reviewed selection was accepted for one subsequent connection attempt. */
+    /**
+     * The reviewed selection was accepted for one subsequent connection attempt.
+     *
+     * @constructor Return the wallet-issued approval for the next matching connection. The holder can still
+     * revoke it.
+     */
     public data class Prepared(
         /** Wallet-bound approval to supply through [ProximityApproval.Prepared]. */
         public val sharing: ProximityPreparedSharing,
     ) : ProximityPreparationResult
 
-    /** The plan or selection could not be approved; no sharing approval was created. */
+    /**
+     * The plan or selection could not be approved; no sharing approval was created.
+     *
+     * @constructor Supply the failure and its recovery guidance. The caller has no approval to reuse.
+     */
     public data class Rejected(
         /** Reason preparation failed and the available recovery action. */
         public val error: ProximityError,
@@ -135,7 +169,7 @@ public class ProximityPreparedSharing internal constructor(
     private val approved: TimeMark,
     internal val reviewedStatus: Map<String, String>? = null,
 ) {
-    /** Revokes future release. Cancellation cannot undo a response already authorized and sent. */
+    /** Revokes an unused approval. Also close the live session after a match. A sent response cannot be withdrawn. */
     public suspend fun revoke(): Unit = mutex.withLock { mutableRevoked.value = true }
 
     /** Original reader request to render together with the exact holder selection. */
@@ -165,7 +199,8 @@ public class ProximityPreparedSharing internal constructor(
         if (!claimed || mutableRevoked.value || remaining <= Duration.ZERO || !plan.scope.matches(scope, ownedSubmission)) {
             return@withLock null
         }
-        if (validateProximitySubmission(review, ownedSubmission) != null) return@withLock null
+        if (plan.review.readerAuthentication != review.readerAuthentication ||
+            validateProximitySubmission(review, ownedSubmission) != null) return@withLock null
         mutableRevoked.value = true // An accepted decision is also permanently unavailable to every later request.
         ownedSubmission.snapshot()
     }
@@ -214,23 +249,17 @@ internal fun validateProximitySubmission(
         val offered = credential.requestedElements.map {
             ProximityElementReference(it.namespace, it.elementIdentifier)
         }.toSet()
+        // ISO/IEC 18013-5:2021 §7.2.1 and the edition-2 DIS §13.4.2. Refusing a requested
+        // mDL portrait means declining the request, including any device-signed contributions.
+        if (!selected.disclosedElements.containsAll(document.requiredElements)) {
+            return ProximityError(ProximityErrorCategory.Policy, "portrait_required",
+                "This identity request requires the portrait. Include it or decline sharing.", ProximityRecovery.None)
+        }
         if (!selected.disclosedElements.all { it in offered }) {
             return invalidSubmission("A submitted disclosure was not offered by the current review")
         }
     }
     return null
-}
-
-/** Matches the mDL response builder's existing all-or-nothing rule when a requested portrait is declined. */
-internal fun ProximitySubmission.disclosesRequestedPortrait(review: ProximityReview): Boolean {
-    val portrait = ProximityElementReference("org.iso.18013.5.1", "portrait")
-    return documents.all { selected ->
-        val document = review.documents.single { it.requestIndex == selected.requestIndex }
-        val credential = document.credentialOptions.single { it.credentialId == selected.credentialId }
-        document.requiredElements.all { it in selected.disclosedElements } && (credential.requestedElements.none {
-            it.namespace == portrait.namespace && it.elementIdentifier == portrait.elementIdentifier
-        } || portrait in selected.disclosedElements)
-    }
 }
 
 internal fun approvalError(code: String, message: String): ProximityError = ProximityError(

@@ -110,13 +110,15 @@ extension WalletCore.ProximityReview {
                 of: WalletCore.ProximityReaderAuthentication.self
             ).map { try $0.toSwiftAuthentication() },
             readerAuthenticationSummary: readerAuthenticationSummary.toSwiftSummary(),
+            trustedReaderName: trustedReaderName,
             useCases: requiredBridgeArray(useCases, of: WalletCore.ProximityUseCase.self).map {
                 try $0.toSwiftUseCase()
             },
             applicationAuthorizations: try requiredBridgeArray(
                 applicationAuthorizations,
                 of: WalletCore.ProximityApplicationAuthorization.self
-            ).map { try $0.toSwiftAuthorization() }
+            ).map { try $0.toSwiftAuthorization() },
+            issuerClaimsJSON: issuerClaimsJson
         )
     }
 }
@@ -171,20 +173,13 @@ extension WalletCore.ProximityReaderAuthentication {
         case let .malformed(value): result = .malformed(reason: value.reason)
         case let .invalid(value): result = .invalid(reason: value.reason)
         case let .valid(value):
-            let trust = value.trust
-            result = .valid(try ProximityReaderTrustDecision(
-                state: trust.state.toSwiftTrust(),
-                certificatePath: trust.certificatePath.toSwiftPath(),
-                revocation: trust.revocation.toSwiftRevocation(),
-                rical: trust.rical.toSwiftRICAL(),
-                displayName: trust.displayName,
-                reason: trust.reason
-            ))
+            result = .valid(try value.trust.toSwiftDecision())
         }
         return ProximityReaderAuthentication(
             scope: try scope.toSwiftScope(),
             outcome: result,
-            authenticationIndex: Int(authenticationIndex)
+            authenticationIndex: Int(authenticationIndex),
+            readerIndex: readerIndex?.intValue
         )
     }
 }

@@ -27,6 +27,7 @@ internal suspend fun PreviewPresentationResult.toPresentationPreviewResult(
         )
 
     is PreviewPresentationResult.Ready -> {
+        val query = requireNotNull(authorizationRequest.dcqlQuery)
         PresentationPreviewResult.Ready(
             PresentationPreview(
                 previewHandle = PresentationPreviewHandle(handle.value),
@@ -36,8 +37,8 @@ internal suspend fun PreviewPresentationResult.toPresentationPreviewResult(
                     responseEncryption = responseEncryption,
                     transactionData = transactionData.toPresentationTransactionData(transactionDataProfiles),
                 ),
-                credentialOptions = credentialOptions.map { it.toPresentationCredentialOption() },
-                credentialRequirements = credentialRequirements.map { it.toPresentationCredentialRequirement() },
+                credentialOptions = credentialOptions.map { it.toPresentationCredentialOption(query) },
+                credentialRequirements = query.mobileRequirements(credentialRequirements),
             )
         )
     }
@@ -52,8 +53,7 @@ internal fun List<PresentationTransactionDataItem>.toPresentationTransactionData
         PresentationTransactionData(
             type = item.type,
             displayName = profile?.displayName ?: item.type,
-            credentialQueryIds = item.credentialQueryIds,
-            supportedFields = profile?.fields.orEmpty(),
+            credentialQueryIds = buildList { addAll(item.credentialQueryIds) },
             rawJson = item.rawJson.encodeJsonObject(),
             detailsJson = item.details.encodeJsonObject(),
         )

@@ -79,7 +79,7 @@ internal fun ProximityEngagementContent(
                 else -> Res.string.proximity_share_in_person
             }), style = MaterialTheme.typography.titleLarge)
             if (sharing != null) {
-                Text(sharing.review.readerAuthentication.mapNotNull { it.displayName }.distinct().joinToString(),
+                Text(sharing.review.readerLabel(),
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 ProximityPreparedSharingCountdown(sharing)
             }

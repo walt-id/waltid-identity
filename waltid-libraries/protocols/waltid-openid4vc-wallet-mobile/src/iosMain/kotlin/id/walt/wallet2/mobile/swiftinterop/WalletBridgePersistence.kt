@@ -1,14 +1,15 @@
 package id.walt.wallet2.mobile.swiftinterop
 
 import id.walt.credentials.CredentialParser
-import id.walt.credentials.formats.DigitalCredential
-import id.walt.credentials.signatures.sdjwt.SelectivelyDisclosableVerifiableCredential
 import id.walt.wallet2.data.HolderKeyBinding
 import id.walt.wallet2.data.HolderKeyBindingErrorCode
 import id.walt.wallet2.data.HolderKeyBindingException
 import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.data.serializedCredential
+import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidEntry
+import id.walt.wallet2.data.WalletDidIndex
 import id.walt.wallet2.data.WalletDidStore
 import id.walt.wallet2.mobile.WalletStoreAdapter
 import id.walt.wallet2.mobile.WalletStoreOwner
@@ -27,13 +28,13 @@ import kotlinx.serialization.json.jsonObject
  * Persistence configuration exposed to the Swift wallet bridge.
  *
  * @property databaseKeyProvider Supplies the encrypted database key. The platform manages it when absent.
- * @property credentialStore Optional credential-store override exposed by the Swift facade.
- * @property didStore Optional DID-store override exposed by the Swift facade.
+ * @property credentialStore Selects the Swift credential view for the requested wallet ID, if supplied.
+ * @property didStore Selects the Swift DID view for the requested wallet ID, if supplied.
  */
 public data class WalletBridgePersistence(
     public val databaseKeyProvider: WalletBridgeDatabaseEncryptionKeyProvider? = null,
-    public val credentialStore: WalletBridgeCredentialStore? = null,
-    public val didStore: WalletBridgeDidStore? = null,
+    public val credentialStore: ((walletId: String) -> WalletBridgeCredentialStore)? = null,
+    public val didStore: ((walletId: String) -> WalletBridgeDidStore)? = null,
 )
 
 /**
@@ -106,6 +107,9 @@ public interface WalletBridgeCredentialStore {
      */
     public suspend fun listCredentials(): List<WalletBridgeStoredCredential>
 
+    /** Lists wallet-local IDs in store order, including unreadable records. */
+    public suspend fun orderedCredentialIds(): List<String>
+
     /**
      * Adds or replaces a credential entry.
      */
@@ -144,6 +148,9 @@ public interface WalletBridgeDidStore {
      */
     public suspend fun listDids(): List<WalletBridgeStoredDid>
 
+    /** Lists DIDs for erasure without parsing their documents. */
+    public suspend fun listDidStrings(): List<String>
+
     /**
      * Adds or replaces a DID document entry.
      */
@@ -160,8 +167,8 @@ public interface WalletBridgeDidStore {
 internal fun WalletBridgePersistence.toWalletPersistence(): WalletPersistence = WalletPersistence(
     databaseKeySource = databaseKeyProvider?.let { DatabaseKeySource.Provided(BridgeDatabaseEncryptionKeyProvider(it)) }
         ?: DatabaseKeySource.Managed,
-    credentialStore = credentialStore?.let(::BridgeCredentialStore),
-    didStore = didStore?.let(::BridgeDidStore),
+    credentialStore = credentialStore?.let { select -> { id -> BridgeCredentialStore(select(id)) } },
+    didStore = didStore?.let { select -> { id -> BridgeDidStore(select(id)) } },
 )
 
 private class BridgeDatabaseEncryptionKeyProvider(
@@ -182,7 +189,9 @@ private class BridgeDatabaseEncryptionKeyProvider(
 
 private class BridgeCredentialStore(
     private val bridgeStore: WalletBridgeCredentialStore,
-) : WalletCredentialStore, WalletStoreAdapter {
+) : WalletCredentialStore, WalletCredentialIdIndex, WalletStoreAdapter {
+    override suspend fun orderedCredentialIds(): List<String> = bridgeStore.orderedCredentialIds()
+
     override val storeOwner = WalletStoreOwner(bridgeStore, (bridgeStore as? WalletBridgeStoreIdentity)?.storageOwnerId)
 
     override suspend fun getCredential(id: String): StoredCredential? =
@@ -201,7 +210,9 @@ private class BridgeCredentialStore(
 
 private class BridgeDidStore(
     private val bridgeStore: WalletBridgeDidStore,
-) : WalletDidStore, WalletStoreAdapter {
+) : WalletDidStore, WalletDidIndex, WalletStoreAdapter {
+    override suspend fun listDidStrings(): List<String> = bridgeStore.listDidStrings()
+
     override val storeOwner = WalletStoreOwner(bridgeStore, (bridgeStore as? WalletBridgeStoreIdentity)?.storageOwnerId)
 
     override suspend fun getDid(did: String): WalletDidEntry? =
@@ -243,18 +254,13 @@ private suspend fun WalletBridgeStoredCredential.toStoredCredential(): StoredCre
 
 private fun StoredCredential.toBridgeStoredCredential() = WalletBridgeStoredCredential(
     id = id,
-    serializedCredential = credential.serializedForBridgeStorage(),
+    serializedCredential = this.serializedCredential,
     format = credential.format,
     label = label,
     addedAt = addedAt?.toString(),
     holderKeyBindingJson = holderKeyBinding?.let { Json.encodeToString(HolderKeyBinding.serializer(), it) },
     metadataJson = metadata?.let { Json.encodeToString(JsonObject.serializer(), it) },
 )
-
-private fun DigitalCredential.serializedForBridgeStorage(): String =
-    (this as? SelectivelyDisclosableVerifiableCredential)?.signedWithDisclosures?.takeIf { it.isNotBlank() }
-        ?: signed?.takeIf { it.isNotBlank() }
-        ?: credentialData.toString()
 
 private fun WalletBridgeStoredDid.toWalletDidEntry() = WalletDidEntry(
     did = did,

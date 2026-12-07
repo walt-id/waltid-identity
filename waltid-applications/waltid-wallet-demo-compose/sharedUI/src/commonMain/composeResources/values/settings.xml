@@ -20,7 +20,7 @@
     <string name="settings_review_off">Status checks off</string>
     <string name="settings_review_off_android">Review in the wallet when needed</string>
     <string name="settings_review_description">When enabled, the wallet skips warnings about suspended or revoked credentials.</string>
-    <string name="settings_review_description_android">For OpenID4VP, only simple requests can finish in the picker. The wallet still shows choices, extra information, plans to keep data, payments and status warnings. For ISO Annex C, enabling this skips wallet review and status warnings.</string>
+    <string name="settings_review_description_android">Only simple OpenID4VP requests can finish in the picker. It may hide values under “View details”. The wallet cannot tell if you opened them. Leave this off to see every value in the wallet before sharing. You still review choices, plans to keep data, payments and status warnings. ISO Annex C always requires wallet review.</string>
     <string name="settings_lock">Lock wallet</string>
     <string name="settings_reset">Reset wallet</string>
     <string name="settings_reset_question">Reset wallet?</string>
@@ -112,6 +112,11 @@
     <string name="reader_trust_issuer">Issuer</string>
     <string name="reader_trust_valid_from">Valid from</string>
     <string name="reader_trust_valid_until">Valid until</string>
+    <string name="reader_trust_recovery">Nearby sharing is blocked. Reload the saved reader settings or reset them to allow anonymous readers.</string>
+    <string name="reader_trust_check_provider">Check every root fingerprint, accepted type and signer policy through an independent trusted source before importing.</string>
+    <string name="reader_trust_provider_root">Provider root SHA-256 fingerprint</string>
+    <string name="reader_trust_signer_policies">Signer policy OIDs</string>
+    <string name="reader_trust_accepted_types">Accepted list types</string>
     <string name="reader_trust_fingerprint">SHA-256 fingerprint</string>
     <string name="reader_trust_copy_fingerprint">Copy fingerprint for %1$s</string>
     <string name="reader_trust_provider_id">Provider ID</string>
