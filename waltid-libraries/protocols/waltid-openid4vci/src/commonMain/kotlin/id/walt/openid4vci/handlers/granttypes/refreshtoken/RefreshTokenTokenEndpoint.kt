@@ -143,6 +143,12 @@ class RefreshTokenTokenEndpoint(
             val storedAttestationKey = readSessionClientAttestation(session)?.confirmationKeyThumbprint()
                 ?: session.customAttributes[REFRESH_TOKEN_ATTESTATION_KEY_THUMBPRINT]
             val currentAttestationKey = request.authenticatedClient?.attestation?.confirmationKeyThumbprint()
+            if (record.dpopJwkThumbprint != null && storedAttestationKey == null && currentAttestationKey != null) {
+                return AccessTokenResponseResult.Failure(
+                    resolvedRequest,
+                    OAuthError(OAuthErrorCodes.INVALID_GRANT, "A new grant is required to add client attestation to a DPoP-bound refresh token"),
+                )
+            }
             if (storedAttestationKey != null) {
                 if (currentAttestationKey == null) {
                     return AccessTokenResponseResult.Failure(

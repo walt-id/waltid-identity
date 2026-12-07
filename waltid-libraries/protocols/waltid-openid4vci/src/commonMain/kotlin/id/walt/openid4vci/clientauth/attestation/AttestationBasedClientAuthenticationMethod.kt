@@ -313,8 +313,10 @@ class AttestationBasedClientAuthenticationMethod(
                 OAuthError(OAuthErrorCodes.SERVER_ERROR, "Client attestation replay protection is unavailable"),
             )
         }
+        val completedAt = clock()
         return when {
-            clock() >= proofExpiresAt -> failure("Client attestation PoP has expired")
+            !attestation.lifetime.clientAttestationValidAt(completedAt) -> failure("Client attestation is outside its validity window")
+            completedAt >= proofExpiresAt -> failure("Client attestation PoP has expired")
             !firstUse -> failure("Client attestation PoP has already been used")
             else -> null
         }

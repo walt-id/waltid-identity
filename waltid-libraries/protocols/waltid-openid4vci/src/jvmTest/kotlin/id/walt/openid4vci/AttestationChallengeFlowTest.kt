@@ -93,6 +93,39 @@ class AttestationChallengeFlowTest {
     }
 
     @Test
+    fun `adding client attestation to an existing DPoP grant requires a new grant`() = runTest {
+        val fixture = Fixture().apply { initialize() }
+        val originalConfig = createTestConfig(
+            refreshTokenIssuer = fixture.config.refreshTokenIssuer,
+            refreshTokenVerifier = fixture.config.refreshTokenVerifier,
+            refreshTokenRepository = fixture.config.refreshTokenRepository,
+        )
+        val originalProvider = buildOAuth2Provider(originalConfig)
+        val code = originalConfig.preAuthorizedCodeIssuer.issue(PreAuthorizedCodeIssueRequest(
+            session = DefaultSession(subject = "holder"),
+        )).code
+        val initial = assertIs<AccessTokenRequestResult.Success>(originalProvider.createAccessTokenRequest(mapOf(
+            "grant_type" to listOf(GrantType.PreAuthorizedCode.value),
+            "pre-authorized_code" to listOf(code),
+            "client_id" to listOf("wallet"),
+        ))).request.withIssuer(fixture.issuer).withDpopJwkThumbprint("original-dpop-key")
+        val response = assertIs<AccessTokenResponseResult.Success>(originalProvider.createAccessTokenResponse(initial))
+        val token = assertNotNull(response.response.refreshToken)
+        val signature = fixture.config.refreshTokenIssuer.signature(token)
+        val original = assertNotNull(fixture.config.refreshTokenRepository.get(signature))
+        assertEquals("original-dpop-key", original.dpopJwkThumbprint)
+
+        val attested = assertIs<AccessTokenRequestResult.Success>(fixture.provider.createAccessTokenRequest(
+            mapOf("grant_type" to listOf(GrantType.RefreshToken.value), "refresh_token" to listOf(token), "client_id" to listOf("wallet")),
+            fixture.headers(fixture.challenge()),
+        )).request.withIssuer(fixture.issuer).withDpopJwkThumbprint(original.dpopJwkThumbprint)
+        val rejected = assertIs<AccessTokenResponseResult.Failure>(fixture.provider.createAccessTokenResponse(attested))
+        assertEquals("invalid_grant", rejected.error.error)
+        assertEquals("A new grant is required to add client attestation to a DPoP-bound refresh token", rejected.error.description)
+        assertEquals(original, fixture.config.refreshTokenRepository.get(signature))
+    }
+
+    @Test
     fun `expired attested refresh token rejects a fresh proof`() = runTest {
         val fixture = Fixture().apply { initialize() }
         val session = DefaultSession(subject = "holder")
@@ -185,6 +218,23 @@ class AttestationChallengeFlowTest {
         assertEquals(proofExpiresAt + 60.seconds, deadlines.single())
     }
 
+    @Test
+    fun `authentication rejects an attestation that expires while claiming a fresh proof`() = runTest {
+        val fixture = Fixture()
+        fixture.initialize(ProofReplayRepository { _, _, _, _ ->
+            fixture.time += 1.seconds
+            true
+        })
+        val headers = fixture.headers(fixture.challenge(), attestationExpiresAt = fixture.time.epochSeconds - 60)
+        val result = fixture.provider.createAccessTokenRequest(
+            mapOf("grant_type" to listOf(GrantType.RefreshToken.value), "client_id" to listOf("wallet")),
+            headers,
+        )
+        val failure = assertIs<AccessTokenRequestResult.Failure>(result)
+        assertEquals("invalid_client", failure.error.error)
+        assertEquals("Client attestation is outside its validity window", failure.error.description)
+    }
+
     private class Fixture {
         var issuer = "https://issuer.example"
         var time = Clock.System.now()
@@ -222,6 +272,7 @@ class AttestationChallengeFlowTest {
             challenge: String? = null,
             proofKey: JWKKey = instanceKey,
             jwtId: String = Uuid.random().toString(),
+            attestationExpiresAt: Long = time.epochSeconds + 3600,
         ): Map<String, List<String>> {
             val jwk = buildJsonObject {
                 proofKey.getPublicKey().exportJWKObject().forEach { (name, value) -> put(name, value) }
@@ -230,7 +281,7 @@ class AttestationChallengeFlowTest {
             }
             val attestation = attester.signJws(buildJsonObject {
                 put("sub", "wallet")
-                put("exp", time.epochSeconds + 3600)
+                put("exp", attestationExpiresAt)
                 putJsonObject("cnf") { put("jwk", jwk) }
             }.toString().encodeToByteArray(), mapOf("typ" to JsonPrimitive(ClientAttestationJwtTypes.CLIENT_ATTESTATION)))
             val pop = proofKey.signJws(buildJsonObject {
