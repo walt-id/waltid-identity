@@ -42,7 +42,7 @@ class JwtStatusReferenceTest {
 
     @Test
     fun `only clear current lists signed by the referenced JWT issuer pass`() = runTest {
-        val issuer = JWKKey.generate(KeyType.secp256r1)
+        val issuer = JWKKey.generate(KeyType.Ed25519)
         var body = token(issuer)
         var calls = 0
         val http = HttpClient(MockEngine(MockEngineConfig().apply {
@@ -58,7 +58,7 @@ class JwtStatusReferenceTest {
         }
         try {
             requireClearJwtStatus(reference(), issuer.getPublicKey(), http)
-            for (invalid in listOf(token(issuer, value = 1), token(JWKKey.generate(KeyType.secp256r1)),
+            for (invalid in listOf(token(issuer, value = 1), token(JWKKey.generate(KeyType.Ed25519)),
                 token(issuer, subject = "https://registrar.example/other"), token(issuer, expired = true), "not-a-token")) {
                 body = invalid
                 assertFailsWith<IllegalArgumentException> { requireClearJwtStatus(reference(), issuer.getPublicKey(), http) }
@@ -74,7 +74,7 @@ class JwtStatusReferenceTest {
 
     @Test
     fun `transport and decompression limits stay enforced and redirects are not followed`() = runTest {
-        val issuer = JWKKey.generate(KeyType.secp256r1)
+        val issuer = JWKKey.generate(KeyType.Ed25519)
         var body = token(issuer)
         var redirect = false
         var calls = 0
