@@ -22,6 +22,11 @@ import kotlin.time.Instant
 class DefaultDPoPProofVerifierTest {
 
     @Test
+    fun `released JVM callers can construct the verifier without arguments`() {
+        DefaultDPoPProofVerifier::class.java.getConstructor().newInstance()
+    }
+
+    @Test
     fun `released JVM default argument bridges construct and copy requests without losing the key binding`() {
         val type = DPoPProofVerificationRequest::class.java
         val string = String::class.java

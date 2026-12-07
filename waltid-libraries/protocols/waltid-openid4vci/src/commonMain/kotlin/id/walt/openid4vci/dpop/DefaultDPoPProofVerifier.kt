@@ -14,25 +14,26 @@ import id.walt.openid4vci.tokens.jwt.JwtPayloadClaims
 import io.ktor.http.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
-import kotlin.jvm.JvmOverloads
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /** Default RFC 9449 DPoP proof verifier supporting ES256 with P-256 keys. */
-class DefaultDPoPProofVerifier @JvmOverloads constructor(
+class DefaultDPoPProofVerifier(
     private val replayRepository: DPoPProofReplayRepository,
     private val proofMaxAgeSeconds: Long = DEFAULT_PROOF_MAX_AGE_SECONDS,
     private val clockSkewSeconds: Long = DEFAULT_CLOCK_SKEW_SECONDS,
     private val now: () -> Instant = { Clock.System.now() },
 ) : DPoPProofVerifier {
 
-    @JvmOverloads
     constructor(
         proofMaxAgeSeconds: Long = DEFAULT_PROOF_MAX_AGE_SECONDS,
         clockSkewSeconds: Long = DEFAULT_CLOCK_SKEW_SECONDS,
         now: () -> Instant = { Clock.System.now() },
     ) : this(InMemoryDPoPProofReplayRepository(), proofMaxAgeSeconds, clockSkewSeconds, now)
+
+    // Preserve the published no-argument JVM constructor.
+    constructor() : this(InMemoryDPoPProofReplayRepository())
 
     private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
 
