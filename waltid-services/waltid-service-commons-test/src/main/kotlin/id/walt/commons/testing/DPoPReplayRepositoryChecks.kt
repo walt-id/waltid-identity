@@ -28,7 +28,7 @@ import kotlin.uuid.Uuid
 suspend fun checkDPoPReplayAcrossReplicas(
     first: DPoPProofReplayRepository,
     second: DPoPProofReplayRepository,
-    afterRestart: () -> DPoPProofReplayRepository,
+    newRepository: () -> DPoPProofReplayRepository,
 ) {
     val key = JWKKey.generate(KeyType.secp256r1)
     val publicKey = key.getPublicKey()
@@ -72,9 +72,9 @@ suspend fun checkDPoPReplayAcrossReplicas(
     }
     assertEquals(thumbprint, results.single { it.isSuccess }.getOrThrow())
     assertEquals("DPoP proof has already been used", results.single { it.isFailure }.exceptionOrNull()?.message)
-    val restarted = DefaultDPoPProofVerifier(afterRestart())
+    val newVerifier = DefaultDPoPProofVerifier(newRepository())
     assertEquals("DPoP proof has already been used", assertFailsWith<IllegalArgumentException> {
-        restarted.verify(proof(issued + 1.seconds))
+        newVerifier.verify(proof(issued + 1.seconds))
     }.message)
 
     // Redis expires keys on its server clock. Cross a real deadline on every backend.
