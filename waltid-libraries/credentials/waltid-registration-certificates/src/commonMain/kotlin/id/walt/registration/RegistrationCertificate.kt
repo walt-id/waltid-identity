@@ -5,6 +5,8 @@ import id.walt.certificate.x509.X509CertificateTrustStore
 import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.crypto.keys.Key
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.crypto2.keys.Key as Crypto2Key
+import id.walt.crypto2.jose.preferredJwsAlgorithm
 import id.walt.crypto2.jose.CompactJws
 import id.walt.dcql.models.DcqlQuery
 import kotlinx.datetime.DateTimeUnit
@@ -100,11 +102,20 @@ class RegistrationCertificate private constructor(
         }
 
         /** Generates a compact registration JWT from registry values, using a registrar-owned signing key. */
-        suspend fun generate(claims: JsonObject, signingKey: Key, x5c: List<String>): String {
+        suspend fun generate(claims: JsonObject, signingKey: Key, x5c: List<String>): String =
+            generateSigned(claims, x5c) { headers -> signingKey.signJws(claims.toString().encodeToByteArray(), headers) }
+
+        /** Supports software and managed crypto2 signers without requiring an application keychain. */
+        suspend fun generate(claims: JsonObject, signingKey: Crypto2Key, x5c: List<String>): String =
+            generateSigned(claims, x5c) { headers ->
+                CompactJws.sign(claims.toString().encodeToByteArray(), signingKey, signingKey.preferredJwsAlgorithm(), headers)
+            }
+
+        private suspend fun generateSigned(claims: JsonObject, x5c: List<String>, sign: suspend (JsonObject) -> String): String {
             validateClaims(claims)
             claims.timestamp("iat")
             require(x5c.isNotEmpty()) { "Registrar certificate chain is required" }
-            val jwt = signingKey.signJws(claims.toString().encodeToByteArray(), buildJsonObject {
+            val jwt = sign(buildJsonObject {
                 put("typ", TYPE)
                 put("x5c", JsonArray(x5c.map(::JsonPrimitive)))
             })
