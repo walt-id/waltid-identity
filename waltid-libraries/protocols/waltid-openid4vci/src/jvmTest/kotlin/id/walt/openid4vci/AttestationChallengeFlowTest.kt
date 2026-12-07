@@ -11,9 +11,9 @@ import id.walt.openid4vci.clientauth.attestation.challenge.JwtAttestationChallen
 import id.walt.openid4vci.clientauth.attestation.verifier.*
 import id.walt.openid4vci.core.*
 import id.walt.openid4vci.preauthorized.PreAuthorizedCodeIssueRequest
-import id.walt.openid4vci.replay.InMemoryProofReplayRepository
-import id.walt.openid4vci.replay.ProofReplayNamespace
-import id.walt.openid4vci.replay.ProofReplayRepository
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayNamespace
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.requests.token.AccessTokenRequestResult

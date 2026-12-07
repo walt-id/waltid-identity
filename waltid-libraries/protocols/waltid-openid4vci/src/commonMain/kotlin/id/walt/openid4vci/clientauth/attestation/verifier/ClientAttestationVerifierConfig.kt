@@ -7,7 +7,7 @@ import id.walt.openid4vci.attestation.AttestationStatusResolver
 
 import id.walt.credentials.keyresolver.Crypto2JwtKeyResolver
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationConfig
-import id.walt.openid4vci.replay.ProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import id.walt.trust.decision.TrustDecisionEvaluator
 import id.walt.trust.model.TrustedEntityType
 import kotlinx.serialization.SerialName

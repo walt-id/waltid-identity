@@ -9,7 +9,7 @@ import id.walt.openid4vci.clientauth.*
 import id.walt.openid4vci.clientauth.attestation.*
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeService
 import id.walt.openid4vci.clientauth.attestation.verifier.Crypto2KeyBasedClientAttestationVerifier
-import id.walt.openid4vci.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
 import id.walt.statuslist.codec.TokenStatusListCodec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest

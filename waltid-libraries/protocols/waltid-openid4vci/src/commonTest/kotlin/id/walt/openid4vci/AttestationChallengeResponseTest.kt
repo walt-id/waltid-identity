@@ -7,7 +7,7 @@ import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeS
 import kotlinx.coroutines.test.runTest
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.errors.OAuthError
-import id.walt.openid4vci.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
 import id.walt.openid4vci.responses.challenge.AttestationChallengeResponse
 import kotlinx.serialization.json.*
 import kotlin.test.*

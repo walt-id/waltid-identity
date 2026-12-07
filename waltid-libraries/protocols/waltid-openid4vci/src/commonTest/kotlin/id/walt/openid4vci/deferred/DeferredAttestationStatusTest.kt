@@ -16,7 +16,7 @@ import id.walt.openid4vci.errors.CredentialProtocolException
 import id.walt.openid4vci.metadata.issuer.*
 import id.walt.openid4vci.proofs.*
 import id.walt.openid4vci.proofs.attestation.*
-import id.walt.openid4vci.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
 import id.walt.openid4vci.requests.credential.*
 import id.walt.openid4vci.requests.credential.encryption.CredentialResponseEncryptionParameters
 import id.walt.openid4vci.responses.credential.*
