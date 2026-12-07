@@ -1027,6 +1027,8 @@ data class GenerateAuthorizationUrlRequest(
      * issuer to publish a `scope` on the configuration, and some profiles (HAIP among them) require it.
      */
     val useScope: Boolean = false,
+    /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
+    val useDpop: Boolean = false,
 ) : CredentialOfferSource {
     init {
         checkOfferSource()
@@ -1053,6 +1055,8 @@ data class GenerateBatchAuthorizationUrlRequest(
     val clientId: String = DEFAULT_CLIENT_ID,
     val redirectUri: Url = Url("openid://"),
     val usePkce: Boolean = true,
+    /** Bind required PAR to the wallet signing key when it supports an advertised DPoP algorithm. */
+    val useDpop: Boolean = false,
 ) : CredentialOfferSource {
     init {
         require(credentialConfigurationIds == null || (credentialConfigurationIds.isNotEmpty() &&
@@ -2215,10 +2219,9 @@ object WalletIssuanceHandler {
         attestationAssembler: ClientAttestationAssembler?,
         httpClient: HttpClient,
     ): GenerateBatchAuthorizationUrlResult {
-        // Binds the eventual access token to this wallet's key at authorization time (RFC 9449
-        // Section 10). Only offered when the key can actually sign an advertised algorithm.
+        // RFC 9449 Section 10 binds the authorization code to the wallet signing key.
         val dpopJkt = keyMaterial
-            ?.takeIf { usableDpopAlgorithms(asMetadata, it) != null }
+            ?.takeIf { request.useDpop && usableDpopAlgorithms(asMetadata, it) != null }
             ?.jwkThumbprint()
 
         val pushed = authBuilder.buildPushedAuthorizationRequestStateForCredentialConfigurations(
@@ -2491,8 +2494,8 @@ object WalletIssuanceHandler {
      * authenticated.
      *
      * Prefer this over the [wallet]-less overload: only this one can perform a pushed authorization
-     * request (RFC 9126), because PAR needs a key to authenticate the client and to bind the DPoP
-     * proof (`dpop_jkt`). An authorization server that advertises
+     * request (RFC 9126) with a wallet key for client authentication and optional DPoP binding
+     * (`dpop_jkt`). An authorization server that advertises
      * `require_pushed_authorization_requests` rejects a plain authorization request outright.
      */
     suspend fun generateAuthorizationUrl(
@@ -2538,7 +2541,7 @@ object WalletIssuanceHandler {
         val result = generateAuthorizationUrl(
             wallet = wallet,
             request = GenerateBatchAuthorizationUrlRequest(offerUrl = request.offerUrl, offerJson = request.offerJson,
-                clientId = request.clientId, redirectUri = request.redirectUri, usePkce = request.usePkce),
+                clientId = request.clientId, redirectUri = request.redirectUri, usePkce = request.usePkce, useDpop = request.useDpop),
             keyMaterial = keyMaterial, attestationAssembler = attestationAssembler, httpClient = httpClient,
             selection = AuthorizationSelection.ReleasedSingle(request.useScope),
         )

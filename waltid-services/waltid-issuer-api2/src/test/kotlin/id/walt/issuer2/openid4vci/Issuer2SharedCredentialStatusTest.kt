@@ -39,6 +39,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import id.walt.ktornotifications.SseNotifier
 import id.walt.mdoc.objects.document.IssuerSigned
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.metadata.issuer.BatchCredentialIssuance
@@ -398,6 +399,7 @@ class Issuer2SharedCredentialStatusTest {
             fixture.authorizationCodes.save(DefaultAuthorizationCodeRecord(
                 issuedAt = kotlin.time.Clock.System.now(),
                 pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+                dpopBinding = DPoPBinding.Unbound,
                 code = code, clientId = "issuer2-wallet-test", redirectUri = "https://wallet.example/callback",
                 grantedScopes = setOf(scenario.credentialConfigurationId), grantedAudience = emptySet(),
                 session = DefaultSession(subject = sessionId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to saved.expiresAt)),
@@ -724,6 +726,7 @@ class Issuer2SharedCredentialStatusTest {
             fixture.authorizationCodes.save(DefaultAuthorizationCodeRecord(
                 issuedAt = kotlin.time.Clock.System.now(),
                 pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+                dpopBinding = DPoPBinding.Unbound,
                 code = code, clientId = "issuer2-wallet-test", redirectUri = "https://wallet.example/callback",
                 grantedScopes = setOf(configurationId), grantedAudience = emptySet(),
                 session = DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to saved.expiresAt)),

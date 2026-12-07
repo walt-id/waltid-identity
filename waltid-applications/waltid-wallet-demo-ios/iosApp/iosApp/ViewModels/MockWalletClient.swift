@@ -27,6 +27,7 @@ actor MockWalletClient: WalletClient {
     private let duplicatePresentationOptions: Bool
     private let emptyPresentationOptions: Bool
     private let transactionCodeRequired: Bool
+    private var dismissSigningOnce: Bool
     private let issuanceGrant: IssuanceGrant
     private let presentationPreviewResultOverride: PresentationPreviewResult?
     private let claimPreparation: (@Sendable ([PresentationCredentialSelection], [PresentationDisclosureSelection]) async throws -> PreparedPresentationReview)?
@@ -53,6 +54,7 @@ actor MockWalletClient: WalletClient {
         duplicatePresentationOptions: Bool = false,
         emptyPresentationOptions: Bool = false,
         transactionCodeRequired: Bool = false,
+        dismissSigningOnce: Bool = false,
         issuanceGrant: IssuanceGrant = .preAuthorizedCode,
         presentationPreviewResult: PresentationPreviewResult? = nil,
         claimPreparation: (@Sendable ([PresentationCredentialSelection], [PresentationDisclosureSelection]) async throws -> PreparedPresentationReview)? = nil,
@@ -77,6 +79,7 @@ actor MockWalletClient: WalletClient {
         self.duplicatePresentationOptions = duplicatePresentationOptions
         self.emptyPresentationOptions = emptyPresentationOptions
         self.transactionCodeRequired = transactionCodeRequired
+        self.dismissSigningOnce = dismissSigningOnce
         self.issuanceGrant = issuanceGrant
         self.presentationPreviewResultOverride = presentationPreviewResult
         self.claimPreparation = claimPreparation
@@ -202,6 +205,15 @@ actor MockWalletClient: WalletClient {
 
     func continuePreAuthorizedIssuance(sessionID: String, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome {
         try await delayOperation()
+        if dismissSigningOnce {
+            dismissSigningOnce = false
+            return .failed(sessionID: sessionID,
+                error: .init(code: .crypto, message: "Signing approval was not completed.",
+                    targetFailure: .init(target: .init(configurationID: "ExampleCredential", credentialIdentifier: "record-1"),
+                                         stage: .proof, notAttempted: [.init(configurationID: "ExampleCredential", credentialIdentifier: "record-2")]),
+                    signingApprovalRequired: true),
+                storedCredentialIDs: [], deferredCredentials: [])
+        }
         storedCredentials = [mdocMetadata ? Self.photoIDCredential : sampleCredential]
         return .stored(sessionID: sessionID, credentialIDs: storedCredentials.map(\.id))
     }

@@ -55,7 +55,7 @@ struct HomeView: View {
                     WalletScanView(onBack: returnHome, onOpen: openLink)
                 }
             }
-            .interactiveDismissDisabled(showingOnlineFlow && !viewModel.canDismissExternalFlow)
+            .interactiveDismissDisabled(showingOnlineFlow && (!viewModel.canDismissExternalFlow || viewModel.awaitingSigning))
         }
         .sheet(isPresented: Binding(get: { nearbySheet.isPresented }, set: { if !$0 { dismissNearbySheet() } }),
             onDismiss: nearbySheetDidDismiss) {
@@ -150,6 +150,7 @@ struct HomeView: View {
     private func returnHome() {
         showingScanner = false
         if viewModel.externalFlow != nil { viewModel.closeExternalFlow(); return }
+        if viewModel.awaitingSigning { viewModel.declineOffer(); return }
         viewModel.startNewReceiveFlow()
         viewModel.startNewPresentationFlow()
         viewModel.proximityPresentation.dismiss()

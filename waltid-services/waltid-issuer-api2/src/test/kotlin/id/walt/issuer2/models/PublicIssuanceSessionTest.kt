@@ -8,6 +8,7 @@ import id.walt.issuer2.testsupport.decodePublicSession
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.requests.notification.IssuedCredentialNotification
 import id.walt.openid4vci.requests.notification.NotificationEvent
+import kotlinx.serialization.descriptors.elementNames
 import kotlinx.serialization.json.*
 import org.junit.jupiter.api.Test
 import kotlin.test.*
@@ -15,6 +16,23 @@ import kotlin.time.Instant
 
 class PublicIssuanceSessionTest {
     private val redactedIssuerKey = buildJsonObject { put("type", "redacted") }
+
+    @Test
+    fun `external login flag stays private after authorization state is cleared`() {
+        val original = IssuanceSessionStorageCodec.decode(Json.encodeToString(baseline()))
+        val single = original.copy(externalAuthorizationState = null, externalLoginStarted = true)
+        val batch = single.copy(issuanceRequests = single.issuanceRequests + single.issuanceRequests.single().copy(credentialIdentifier = "B"))
+        for (session in listOf(single, batch)) {
+            val restored = IssuanceSessionStorageCodec.decode(Json.encodeToString(session))
+            assertNull(restored.externalAuthorizationState)
+            assertTrue(restored.externalLoginStarted)
+            for (json in listOf(Json, Json { encodeDefaults = true })) {
+                assertFalse("externalLoginStarted" in restored.toPublicJson(json))
+            }
+        }
+        assertFalse("externalLoginStarted" in singleIssuanceSessionDescriptor.elementNames)
+        assertFalse("externalLoginStarted" in multiIssuanceSessionDescriptor.elementNames)
+    }
 
     @Test
     fun preallocatedInventoryAndPreparedResponsesArePrivateInBothSessionViews() {
@@ -128,6 +146,7 @@ class PublicIssuanceSessionTest {
                 add("deferredState")
                 add("issuanceClaimId")
                 add("credentialStatusIssuance")
+                add("externalLoginStarted")
                 if (batch.deferredStatus == null) add("deferredStatus")
             }) + mapOf(
                 "issuanceResults" to buildJsonObject { put("configuration", publicResult) },

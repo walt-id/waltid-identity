@@ -44,12 +44,14 @@ private val publicIssuanceRequestDescriptor: SerialDescriptor =
         }
     }
 
+private val privateSessionFields = setOf("deferredState", "issuanceClaimId", "credentialStatusIssuance", "externalLoginStarted")
+
 val multiIssuanceSessionDescriptor: SerialDescriptor =
     buildClassSerialDescriptor("id.walt.issuer2.models.MultiIssuanceSession") {
         val session = IssuanceSession.serializer().descriptor
         for (index in 0 until session.elementsCount) {
             val name = session.getElementName(index)
-            if (name !in setOf("deferredState", "issuanceClaimId", "credentialStatusIssuance")) element(
+            if (name !in privateSessionFields) element(
                 name,
                 when (name) {
                     "issuanceRequests" -> listSerialDescriptor(publicIssuanceRequestDescriptor)
@@ -67,7 +69,7 @@ val singleIssuanceSessionDescriptor: SerialDescriptor =
         val session = IssuanceSession.serializer().descriptor
         for (index in 0 until session.elementsCount) {
             val name = session.getElementName(index)
-            if (name !in setOf("issuanceRequests", "issuanceResults", "authorizedCredentialIdentifiers", "deferredState", "issuanceClaimId", "credentialStatusIssuance"))
+            if (name !in privateSessionFields && name !in setOf("issuanceRequests", "issuanceResults", "authorizedCredentialIdentifiers"))
                 element(name, session.getElementDescriptor(index), isOptional = session.isElementOptional(index))
         }
         val request = publicIssuanceRequestDescriptor
@@ -104,9 +106,7 @@ fun IssuanceSession.toPublicJson(json: Json = Json): JsonObject {
     }
     val publicSnapshot = copy(issuanceRequests = publicRequests, notifications = publicNotifications)
     val encoded = JsonObject(json.encodeToJsonElement(publicSnapshot).jsonObject - buildSet {
-        add("deferredState")
-        add("issuanceClaimId")
-        add("credentialStatusIssuance")
+        addAll(privateSessionFields)
         if (deferredStatus == null) add("deferredStatus")
     })
     fun publicRequest(request: IssuanceRequest): JsonObject {

@@ -1,7 +1,14 @@
 package id.walt.mdoc.proximity.mobile
 
 import kotlinx.io.bytestring.ByteString
+import android.content.Intent
 import android.nfc.cardemulation.HostApduService
+import android.os.Binder
+import android.os.Bundle
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.Parcel
 import id.walt.mdoc.proximity.ProximityCloseReason
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
@@ -18,7 +25,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -26,6 +35,7 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
+@LooperMode(LooperMode.Mode.PAUSED)
 class AndroidMdocHostApduServiceTest {
     @After
     fun cleanRegistry() = runBlocking {
@@ -95,6 +105,135 @@ class AndroidMdocHostApduServiceTest {
         eventually { router.closeReasons == listOf(ProximityCloseReason.PEER_DISCONNECTED) }
         router.release.complete(Unit)
         assertTrue(service.responses.isEmpty())
+    }
+
+    @Test
+    fun resumableFieldLossRequiresFreshApplicationSelection() = runBlocking {
+        val service = service()
+        val generation = AndroidNfcSessionRegistry.arm(engagementRouter(), Job())
+        try {
+            assertContentEquals("9000".hexToByteArray(), service.processCommandApdu(SELECT_NDEF, null))
+
+            service.onDeactivated(HostApduService.DEACTIVATION_LINK_LOSS)
+
+            assertTrue(AndroidNfcSessionRegistry.isCurrent(generation))
+            assertContentEquals(
+                "6985".hexToByteArray(),
+                service.processCommandApdu("00a4000c02e103".hexToByteArray(), null),
+            )
+            assertContentEquals("9000".hexToByteArray(), service.processCommandApdu(SELECT_NDEF, null))
+        } finally {
+            service.onDestroy()
+        }
+    }
+
+    @Test
+    fun applicationDeselectionDisarmsAnOtherwiseResumableSession() = runBlocking {
+        val service = service()
+        AndroidNfcSessionRegistry.arm(engagementRouter(), Job())
+        try {
+            assertContentEquals("9000".hexToByteArray(), service.processCommandApdu(SELECT_NDEF, null))
+
+            service.onDeactivated(HostApduService.DEACTIVATION_DESELECTED)
+
+            assertNull(AndroidNfcSessionRegistry.current())
+        } finally {
+            service.onDestroy()
+        }
+    }
+
+    @Test
+    fun queuedCapabilityContainerReplyDoesNotReachTheNextNfcField() = runBlocking {
+        val controller = Robolectric.buildService(FrameworkQueueMdocHostApduService::class.java).create()
+        val service = controller.get()
+        val framework = Messenger(service.onBind(Intent()))
+        val mainLooper = shadowOf(Looper.getMainLooper())
+        val firstField = FrameworkReader()
+        val nextField = FrameworkReader()
+        val selectCapabilityContainer = "00a4000c02e103".hexToByteArray()
+        val readCapabilityContainer = "00b000000f".hexToByteArray()
+        val success = "9000".hexToByteArray()
+        val generation = AndroidNfcSessionRegistry.arm(engagementRouter(), Job())
+        try {
+            for (command in listOf(SELECT_NDEF, selectCapabilityContainer)) {
+                firstField.sendCommand(framework, command)
+                eventually {
+                    mainLooper.idle()
+                    firstField.responses.isNotEmpty()
+                }
+                assertContentEquals(success, firstField.responses.single())
+                firstField.responses.clear()
+            }
+
+            firstField.sendCommand(framework, readCapabilityContainer)
+            framework.send(Message.obtain(null, MSG_DEACTIVATED, HostApduService.DEACTIVATION_LINK_LOSS, 0))
+            nextField.sendCommand(framework, SELECT_NDEF)
+            mainLooper.runOneTask() // Dispatch READ BINARY while link loss and SELECT remain queued.
+            if (firstField.responses.isEmpty()) {
+                withTimeout(TEST_TIMEOUT_MILLIS) { service.capabilityContainerQueued.await() }
+            }
+
+            eventually {
+                mainLooper.idle()
+                nextField.responses.any { it.contentEquals(success) }
+            }
+
+            assertContentEquals(success, nextField.responses.first(), "First reply to the fresh SELECT")
+            assertEquals(1, nextField.responses.size)
+            assertTrue(AndroidNfcSessionRegistry.isCurrent(generation))
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun finalStaticHandoverReadAwaitsHandoverOffTheFrameworkThread() = runBlocking {
+        val service = service()
+        val handoverEntered = CompletableDeferred<Boolean>()
+        val finishHandover = CompletableDeferred<Unit>()
+        val handoverSelect = NfcHandoverCodec.encodeSelect(
+            listOf(
+                NfcHandoverCarrier(
+                    carrierRecord = NdefRecord(
+                        NdefTypeNameFormat.MIME_MEDIA,
+                        ByteString("application/example".encodeToByteArray()),
+                        ByteString(byteArrayOf(0x30)),
+                        ByteString(byteArrayOf(1)),
+                    ),
+                    auxiliaryRecords = emptyList(),
+                ),
+            ),
+        )
+        val router = NfcHostApduRouter(
+            engagement = NfcEngagementApduProcessor(
+                NfcEngagementConfiguration.Static(ByteString(handoverSelect)),
+                onHandover = {
+                    handoverEntered.complete(Looper.myLooper() != Looper.getMainLooper())
+                    finishHandover.await()
+                },
+            ),
+            retrieval = null,
+            nfcV2 = null,
+        )
+        val generation = AndroidNfcSessionRegistry.arm(router, Job())
+        val success = "9000".hexToByteArray()
+        try {
+            assertContentEquals(success, service.processCommandApdu(SELECT_NDEF, null))
+            assertContentEquals(success, service.processCommandApdu("00a4000c02e104".hexToByteArray(), null))
+            assertNull(service.processCommandApdu("00b0000000".hexToByteArray(), null))
+            assertTrue(withTimeout(TEST_TIMEOUT_MILLIS) { handoverEntered.await() })
+            assertTrue(service.responses.isEmpty())
+
+            finishHandover.complete(Unit)
+            withTimeout(TEST_TIMEOUT_MILLIS) { service.responded.await() }
+            val response = NfcResponseApdu.decode(service.responses.single())
+            assertEquals(NfcStatusWord.SUCCESS, response.statusWord)
+            assertContentEquals(handoverSelect, response.data.toByteArray().drop(2).toByteArray())
+        } finally {
+            finishHandover.complete(Unit)
+            AndroidNfcSessionRegistry.disarm(generation, ProximityCloseReason.CANCELLED)
+            service.onDestroy()
+        }
     }
 
     @Test
@@ -231,6 +370,14 @@ class AndroidMdocHostApduServiceTest {
         AndroidNfcSessionRegistry.disarm(fresh, ProximityCloseReason.COMPLETED)
     }
 
+    private fun engagementRouter() = NfcHostApduRouter(
+        engagement = NfcEngagementApduProcessor(
+            NfcEngagementConfiguration.Negotiated { error("No handover was requested") },
+        ),
+        retrieval = null,
+        nfcV2 = null,
+    )
+
     private fun service(): RecordingMdocHostApduService =
         Robolectric.buildService(RecordingMdocHostApduService::class.java).create().get()
 
@@ -285,8 +432,37 @@ class AndroidMdocHostApduServiceTest {
         override suspend fun deactivate(reason: ProximityCloseReason) = Unit
     }
 
+    private class FrameworkReader {
+        val responses = mutableListOf<ByteArray>()
+        // Use the Binder proxy so Android parcels the reply as it would for the NFC system process.
+        private val messenger = Messenger(object : Binder() {
+            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                if (code != FIRST_CALL_TRANSACTION) return super.onTransact(code, data, reply, flags)
+                data.enforceInterface("android.os.IMessenger")
+                val message = requireNotNull(data.readTypedObject(Message.CREATOR))
+                assertEquals(MSG_RESPONSE_APDU, message.what)
+                responses += requireNotNull(message.data.getByteArray(KEY_DATA))
+                return true
+            }
+        })
+
+        fun sendCommand(framework: Messenger, command: ByteArray) {
+            framework.send(Message.obtain(null, MSG_COMMAND_APDU).apply {
+                replyTo = messenger
+                data = Bundle().apply { putByteArray(KEY_DATA, command) }
+            })
+        }
+    }
+
     private companion object {
         const val TEST_TIMEOUT_MILLIS = 2_000L
+        val SELECT_NDEF = "00a4040007d276000085010100".hexToByteArray()
+
+        // HostApduService's Messenger protocol on the Robolectric API 35 framework.
+        const val MSG_COMMAND_APDU = 0
+        const val MSG_RESPONSE_APDU = 1
+        const val MSG_DEACTIVATED = 2
+        const val KEY_DATA = "data"
     }
 }
 
@@ -303,5 +479,14 @@ class RecordingMdocHostApduService : AndroidMdocHostApduService() {
         }
         responses += response.copyOf()
         responded.complete(Unit)
+    }
+}
+
+class FrameworkQueueMdocHostApduService : AndroidMdocHostApduService() {
+    val capabilityContainerQueued = CompletableDeferred<Unit>()
+
+    override fun sendResponse(response: ByteArray) {
+        super.sendResponse(response)
+        if (response.size > 2) capabilityContainerQueued.complete(Unit)
     }
 }
