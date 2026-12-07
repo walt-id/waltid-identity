@@ -271,15 +271,24 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
     }
 
     func credentials() async throws -> [Credential] {
-        let result = try await bridge.credentialReads()
-        let value = try Self.successAnyValue(result, operation: "list credentials")
-        let reads: [WalletBridgeCredentialRead]
-        if let values = value as? [WalletBridgeCredentialRead] { reads = values }
-        else if let values = value as? NSArray {
-            reads = values.compactMap { $0 as? WalletBridgeCredentialRead }
-            guard reads.count == values.count else { throw WalletError.internalFailure("Invalid credential read result") }
-        } else { throw WalletError.internalFailure("Unexpected credentials result type") }
-        return try reads.map { try $0.toSwiftCredential() }
+        let result = try await bridge.credentialsWithStatus()
+        return try requiredBridgeArray(Self.successAnyValue(result, operation: "list credentials"),
+                                       of: WalletBridgeCredentialRead.self).map { try $0.toSwiftCredential() }
+    }
+
+    func credentialSummaries() async throws -> [CredentialSummary] {
+        let result = try await bridge.credentialSummaries()
+        return try requiredBridgeArray(Self.successAnyValue(result, operation: "list credential summaries"),
+                                       of: WalletCore.CredentialSummary.self).map { $0.toSwiftSummary() }
+    }
+
+    func credential(id: String) async throws -> Credential? {
+        let result = try await bridge.credentialWithStatus(credentialId: id)
+        guard let value = try Self.successOptionalValue(result, operation: "read credential") else { return nil }
+        guard let read = value as? WalletBridgeCredentialRead else {
+            throw WalletError.internalFailure("Unexpected credential detail result")
+        }
+        return try read.toSwiftCredential()
     }
 
     func deleteCredential(id: String) async throws -> Bool {
@@ -483,17 +492,20 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
         _ result: any WalletBridgeResult,
         operation: String
     ) throws -> Any {
+        guard let value = try successOptionalValue(result, operation: operation) else {
+            throw WalletError.internalFailure("Wallet bridge returned an empty \(operation) result.")
+        }
+        return value
+    }
+
+    private static func successOptionalValue(_ result: any WalletBridgeResult, operation: String) throws -> Any? {
         if let failure = result as? WalletBridgeResultFailure {
             throw failure.error.toSwiftWalletError()
         }
         guard let success = result as? WalletBridgeResultSuccess<AnyObject> else {
             throw WalletError.internalFailure("Unexpected \(operation) result wrapper: \(type(of: result))")
         }
-        guard let value = success.value else {
-            throw WalletError.internalFailure("Wallet bridge returned an empty \(operation) result.")
-        }
-
-        return value
+        return success.value
     }
 }
 

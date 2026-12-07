@@ -167,8 +167,8 @@ final class ProximityPresentationViewModelTests: XCTestCase {
         let load = Task {
             details = await loadProximityCredentialDetails(for: viewModel.displayedCredentialIDs) { id in
                 if id == "payment-b" { try await Task.sleep(nanoseconds: 60_000_000_000) }
-                return Credential(id: id, format: "mso_mdoc", issuer: nil, subject: nil, label: id, addedAt: nil,
-                    credentialDataJSON: #"{"org.iso.18013.5.1":{"family_name":"Example"}}"#)
+                return Credential(id: id, format: "mso_mdoc",
+                    credentialDataJSON: #"{"org.iso.18013.5.1":{"family_name":"Example"}}"#, label: id)
             }
         }
         defer { load.cancel() }
@@ -614,8 +614,9 @@ final class ProximityPresentationViewModelTests: XCTestCase {
         let first = FakeProximitySession(connectedRoute: .init(engagement: .nfc, transport: .nfc))
         let next = FakeProximitySession()
         let client = FakeProximityWalletClient(session: first, nextSession: next)
-        let stored = Credential(id: "credential", format: "mso_mdoc", issuer: "Example issuer", subject: nil,
-            label: "Credential", addedAt: nil, credentialDataJSON: #"{"org.iso.18013.5.1":{"given_name":"Ada"}}"#)
+        let stored = Credential(id: "credential", format: "mso_mdoc",
+            credentialDataJSON: #"{"org.iso.18013.5.1":{"given_name":"Ada"}}"#,
+            issuer: "Example issuer", label: "Credential")
         let wallet = WalletViewModel(walletID: "proximity-ui-fixture",
             walletClient: MockWalletClient(storedCredentials: [stored]), proximityWalletClient: client)
         await wallet.readerTrustSettings.awaitPendingOperations()

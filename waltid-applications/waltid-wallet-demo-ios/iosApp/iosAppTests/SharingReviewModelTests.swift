@@ -12,7 +12,7 @@ final class SharingReviewModelTests: XCTestCase {
     func testEffectiveConsentUsesDetailsLocaleForTreeChoicesAndInclusionReasons() throws {
         let city = #""home_address"."city""#
         let option = try PresentationCredentialOption(
-            queryID: "employee", credential: .init(id: "one", format: "dc+sd-jwt", credentialDataJSON: #"{"home_address":{"city":"Vienna","country":"AT","postal_code":"1010"}}"#, issuer: nil, subject: nil, label: "Identity", metadataJSON: #"{"credentialClaims":[{"path":["home_address"],"display":[{"locale":"en","name":"Address"},{"locale":"de","name":"Anschrift"}]},{"path":["home_address","city"],"display":[{"locale":"en","name":"City"},{"locale":"de","name":"Wohnort"}]},{"path":["home_address","country"],"display":[{"locale":"en","name":"Country"},{"locale":"de","name":"Land"}]},{"path":["home_address","postal_code"],"display":[{"locale":"en","name":"Postal code"},{"locale":"de","name":"Postleitzahl"}]}]}"#),
+            queryID: "employee", credential: .init(id: "one", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "Identity", metadataJSON: #"{"credentialClaims":[{"path":["home_address"],"display":[{"locale":"en","name":"Address"},{"locale":"de","name":"Anschrift"}]},{"path":["home_address","city"],"display":[{"locale":"en","name":"City"},{"locale":"de","name":"Wohnort"}]},{"path":["home_address","country"],"display":[{"locale":"en","name":"Country"},{"locale":"de","name":"Land"}]},{"path":["home_address","postal_code"],"display":[{"locale":"en","name":"Postal code"},{"locale":"de","name":"Postleitzahl"}]}]}"#),
             disclosures: [
                 .init(path: city, valueJSON: #""Vienna""#, disposition: .requiredSelective, name: "City"),
                 .init(path: #""home_address"."country""#, valueJSON: #""AT""#, disposition: .selectable, name: "Country"),
@@ -270,7 +270,7 @@ final class SharingReviewModelTests: XCTestCase {
         for locations in [[], [.init(sourcePathJSON: "[null]", receivedPathJSON: "[]", sharedBy: [], alwaysCarried: true)],
                           [.init(sourcePathJSON: "[]", receivedPathJSON: "[]", sharedBy: [], alwaysCarried: true)]] as [[PresentationClaimLocation]] {
             let prepared = ReviewedPresentationClaims(credentials: [.init(queryID: "employee", credentialID: "one",
-                format: option.format, claimsJSON: #"{"name":"Maya"}"#, wholeCredential: false, locations: locations)])
+                format: option.credential.format, claimsJSON: #"{"name":"Maya"}"#, wholeCredential: false, locations: locations)])
             XCTAssertThrowsError(try effectiveReview(prepared, option))
         }
         let model = SharingReviewModel(request: .init(requester: nil), credentialOptions: [option])
@@ -292,7 +292,7 @@ final class SharingReviewModelTests: XCTestCase {
     func testOptionalArrayControlUsesIssuerMetadataAtItsOriginalIndex() throws {
         let base = effectiveOption()
         let option = try PresentationCredentialOption(
-            queryID: base.queryID, credential: .init(id: base.credentialID, format: base.format, credentialDataJSON: base.credentialDataJSON, issuer: nil, subject: nil, label: base.label, metadataJSON: base.metadataJSON),
+            queryID: base.queryID, credential: base.credential,
             disclosures: [.init(
                 path: #""certifications".1"#,
                 valueJSON: #"{"name":"Cloud security"}"#,
@@ -312,7 +312,7 @@ final class SharingReviewModelTests: XCTestCase {
         let base = effectiveOption()
         func option(_ query: String, index: Int) -> PresentationCredentialOption {
             try! PresentationCredentialOption(
-                queryID: query, credential: .init(id: base.credentialID, format: base.format, credentialDataJSON: base.credentialDataJSON, issuer: nil, subject: nil, label: base.label, metadataJSON: base.metadataJSON),
+                queryID: query, credential: base.credential,
                 disclosures: [.init(
                     path: "\"certifications\".\(index)",
                     valueJSON: #"{"name":"Cloud security"}"#,
@@ -368,7 +368,7 @@ final class SharingReviewModelTests: XCTestCase {
             .init(path: #""home_address"."city""#, valueJSON: #""Bengaluru""#, disposition: .selectable, name: "City"),
         ]
         return try! PresentationCredentialOption(
-            queryID: "employee", credential: .init(id: "one", format: "dc+sd-jwt", credentialDataJSON: #"{"employment":{"job_title":"Engineer","manager_name":"Withheld"},"certifications":[{}, {"name":"Cloud security"}]}"#, issuer: nil, subject: nil, label: "Employee", metadataJSON: #"{"credentialClaims":[{"path":["certifications",1],"display":[{"name":"Cloud security"}]}]}"#),
+            queryID: "employee", credential: .init(id: "one", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "Employee", metadataJSON: #"{"credentialClaims":[{"path":["certifications",1],"display":[{"name":"Cloud security"}]}]}"#),
             disclosures: disclosures
         )
     }
@@ -1019,7 +1019,7 @@ final class SharingReviewModelTests: XCTestCase {
     private func informationOption(id: String = "one", query: String = "pid", name: String, required: Bool = true,
         extra: [PresentationDisclosure] = [], replacing: [PresentationDisclosure]? = nil) -> PresentationCredentialOption {
         try! PresentationCredentialOption(
-            queryID: query, credential: .init(id: id, format: "dc+sd-jwt", credentialDataJSON: #"{"given_name":"Ada","family_name":"Lovelace","birth_date":"1815-12-10"}"#, issuer: "Issuer", subject: nil, label: "Identity"),
+            queryID: query, credential: .init(id: id, format: "dc+sd-jwt", issuer: "Issuer", subject: nil, label: "Identity"),
             disclosures: replacing ?? [.init(
                 path: "given_name",
                 valueJSON: "\"\(name)\"",
@@ -1095,7 +1095,7 @@ final class SharingReviewModelTests: XCTestCase {
         ]
     ) -> PresentationCredentialOption {
         try! PresentationCredentialOption(
-            queryID: queryID, credential: .init(id: credentialID, format: "mso_mdoc", credentialDataJSON: #"{"org.iso.18013.5.1":{"family_name":"Doe","given_name":"Ada"}}"#, issuer: "https://issuer.example", subject: "did:example:holder", label: "Mobile Driving Licence"),
+            queryID: queryID, credential: .init(id: credentialID, format: "mso_mdoc", issuer: "https://issuer.example", subject: "did:example:holder", label: "Mobile Driving Licence"),
             disclosures: disclosures
         )
     }

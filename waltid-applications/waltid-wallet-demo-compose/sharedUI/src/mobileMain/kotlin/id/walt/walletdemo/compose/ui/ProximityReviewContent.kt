@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.dp
 import id.walt.wallet2.mobile.proximity.ProximityCredentialOption
 import id.walt.wallet2.mobile.proximity.ProximityElementReference
 import id.walt.wallet2.mobile.proximity.ProximityReview
+import id.walt.walletdemo.compose.logic.WalletDemoCredential
+import id.walt.walletdemo.compose.logic.toCardDisplayData
 import id.walt.walletdemo.compose.logic.ClaimItem
 import id.walt.walletdemo.compose.logic.CredentialDetails
 import id.walt.walletdemo.compose.logic.WalletDemoProximityDocumentSelection

@@ -24,38 +24,20 @@ public struct PresentationCredentialOption: Equatable, Identifiable, Sendable {
 
     /// Selection value to pass back when this option is shared.
     public var selection: PresentationCredentialSelection {
-        PresentationCredentialSelection(queryID: queryID, credentialID: credentialID)
+        PresentationCredentialSelection(queryID: queryID, credentialID: credential.id)
     }
 
     /// DCQL credential query identifier.
     public let queryID: String
 
-    /// Wallet-local credential identifier.
-    public let credentialID: String
+    /// Card metadata for the match. Use the reviewed claims for consent.
+    public let credential: CredentialSummary
 
     /// Whether the DCQL credential query allows sharing multiple matching credentials.
     public let multiple: Bool
 
-    /// Credential format.
-    public let format: String
-
-    /// Issuer identifier when available.
-    public let issuer: String?
-
-    /// Subject identifier when available.
-    public let subject: String?
-
-    /// User-facing label when available.
-    public let label: String?
-
-    /// Parsed credential data encoded as JSON.
-    public let credentialDataJSON: String
-
-    /// Requested credential values shown for informed consent.
+    /// Claims available for review.
     public let disclosures: [PresentationDisclosure]
-
-    /// Optional stored display metadata encoded as JSON, including issuer and credential card art.
-    public let metadataJSON: String?
 
     /// Creates the review option for one credential that matches the query.
     /// - Parameters:
@@ -63,19 +45,13 @@ public struct PresentationCredentialOption: Equatable, Identifiable, Sendable {
     ///   - credential: Wallet credential with its display data and stored metadata.
     ///   - multiple: Whether the query accepts more than one credential.
     ///   - disclosures: Claims available to review for this match.
-    public init(queryID: String, credential: Credential, multiple: Bool = false,
+    public init(queryID: String, credential: CredentialSummary, multiple: Bool = false,
                 disclosures: [PresentationDisclosure] = []) throws {
         guard isPresentationIdentifierNonBlank(queryID) else { throw WalletError.invalidInput("A credential query ID is required") }
         self.queryID = queryID
-        self.credentialID = credential.id
+        self.credential = credential
         self.multiple = multiple
-        self.format = credential.format
-        self.issuer = credential.issuer
-        self.subject = credential.subject
-        self.label = credential.label
-        self.credentialDataJSON = credential.credentialDataJSON
         self.disclosures = disclosures
-        self.metadataJSON = credential.metadataJSON
     }
 }
 

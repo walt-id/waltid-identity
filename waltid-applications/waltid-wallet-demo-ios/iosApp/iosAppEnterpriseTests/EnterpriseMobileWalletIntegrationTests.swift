@@ -113,7 +113,7 @@ final class EnterpriseMobileWalletIntegrationTests: XCTestCase {
         guard case let .ready(preview) = try await wallet2.previewPresentation(request: presentationURL) else {
             return XCTFail("Expected a presentation preview for the issued credential")
         }
-        let selection = try XCTUnwrap(preview.credentialOptions.first { credentialIDs.contains($0.credentialID) }).selection
+        let selection = try XCTUnwrap(preview.credentialOptions.first { credentialIDs.contains($0.credential.id) }).selection
         let review = try await wallet2.reviewPresentation(
             previewHandle: preview.previewHandle,
             selection: .init(credentials: [selection]),
@@ -162,7 +162,7 @@ final class EnterpriseMobileWalletIntegrationTests: XCTestCase {
             guard case let .ready(preview) = previewResult else {
                 return XCTFail("Expected a presentation preview")
             }
-            let option = try XCTUnwrap(preview.credentialOptions.first { $0.credentialID == credentialID })
+            let option = try XCTUnwrap(preview.credentialOptions.first { $0.credential.id == credentialID })
             // No holder-key override: the reopened wallet must use each credential's persisted binding.
             let review = try await reopened.reviewPresentation(
                 previewHandle: preview.previewHandle,
@@ -316,7 +316,7 @@ final class EnterpriseMobileWalletIntegrationTests: XCTestCase {
         guard case let .ready(preview) = try await wallet.previewPresentation(request: presentationURL) else {
             return XCTFail("Expected a presentation preview for the issued credential")
         }
-        let selection = try XCTUnwrap(preview.credentialOptions.first { credentialIDs.contains($0.credentialID) }).selection
+        let selection = try XCTUnwrap(preview.credentialOptions.first { credentialIDs.contains($0.credential.id) }).selection
         let review = try await wallet.reviewPresentation(
             previewHandle: preview.previewHandle,
             selection: .init(credentials: [selection]),

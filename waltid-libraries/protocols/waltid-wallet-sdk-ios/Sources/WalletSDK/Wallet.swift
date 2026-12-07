@@ -117,7 +117,8 @@ public actor Wallet {
         try await bridge.refreshCredentialStatuses(ids: ids, force: force)
     }
 
-    /// Closes this instance and its status work while preserving persisted wallet data.
+    /// Stops wallet work and releases owned resources. Stored credentials and resumable issuance survive.
+    /// Closing invalidates pending previews and reviews. Preview again after reopening.
     /// Finish or cancel and await active wallet operations before closing.
     public func close() async throws { try await bridge.close() }
 
@@ -224,9 +225,9 @@ public actor Wallet {
         try await bridge.resumeDeferredIssuance(deferredCredentialID: id.rawValue)
     }
 
-    /// Lists credentials currently known to the wallet.
+    /// Loads every full credential. Use ``credentialSummaries()`` for card lists.
     ///
-    /// - Returns: Credential metadata currently stored by the wallet.
+    /// - Returns: Stored credentials with local status when available.
     /// - Throws: ``WalletError`` when local storage cannot be read.
     public func credentials() async throws -> [Credential] {
         try await bridge.credentials()
@@ -237,7 +238,7 @@ public actor Wallet {
         try await bridge.credentialSummaries()
     }
 
-    /// Reads the full credential and its local status when opening a detail view.
+    /// Reads one full credential with available local status. Returns nil if the record is absent.
     /// - Parameter id: The stored credential identifier.
     public func credential(id: String) async throws -> Credential? {
         try await bridge.credential(id: id)
@@ -269,12 +270,6 @@ public actor Wallet {
     /// - Throws: ``WalletError`` when the request cannot be resolved safely or a local wallet operation fails.
     public func previewPresentation(request: URL) async throws -> PresentationPreviewResult {
         try await bridge.previewPresentation(request: request)
-    }
-
-    /// Returns type metadata for selective options with requested claims. Use the prepared claim review to render consent.
-    /// - Parameter request: The OpenID4VP authorization request URL.
-    public func previewPresentationForClaimReview(request: URL) async throws -> PresentationPreviewResult {
-        try await bridge.previewPresentationForClaimReview(request: request)
     }
 
     /// Prepares the effective claims for this selection without signing or sending credentials.

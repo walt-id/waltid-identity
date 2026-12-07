@@ -47,7 +47,7 @@ private final class MockAnnexCRequest: ObservableObject, AnnexCRequestContext, A
     func previewAnnexCPresentation(parsedRequest: AnnexCParsedRequest, verifiedOrigin: String,
                                    selectedRegistryEntryIDs: [String]) async throws -> AnnexCPresentationPreview {
         let credential = Credential(id: "cred-1", format: "mso_mdoc", credentialDataJSON: "{}", label: "Mobile Driving Licence")
-        let option = try PresentationCredentialOption(queryID: "annexC.0", credential: credential, disclosures: [
+        let option = try PresentationCredentialOption(queryID: "annexC.0", credential: CredentialSummary(credential), disclosures: [
             .init(path: "family_name", valueJSON: #""Example""#, disposition: .requiredSelective,
                   name: "Family name", displayValue: "Example")
         ])

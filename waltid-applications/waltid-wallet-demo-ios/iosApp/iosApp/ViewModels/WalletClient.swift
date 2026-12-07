@@ -38,7 +38,6 @@ protocol WalletClient {
     func signingProtectionAvailability(
         _ signingProtection: WalletDemoSigningProtection
     ) async throws -> WalletDemoSigningProtectionAvailability
-    func credentials() async throws -> [Credential]
     func credentialSummaries() async throws -> [CredentialSummary]
     func credential(id: String) async throws -> Credential?
     func listDeferredIssuance() async throws -> [DeferredCredential]
@@ -134,10 +133,6 @@ final class SDKWalletClient: WalletClient {
     func credentialSummaries() async throws -> [CredentialSummary] { try await wallet().credentialSummaries() }
     func credential(id: String) async throws -> Credential? { try await wallet().credential(id: id) }
 
-    func credentials() async throws -> [Credential] {
-        try await wallet().credentials()
-    }
-
     func listDeferredIssuance() async throws -> [DeferredCredential] { try await wallet().listDeferredIssuance() }
     func startIssuance(_ request: IssuanceRequest) async throws -> ReviewedIssuanceOffer {
         let session = try await wallet().startIssuance(request)
@@ -180,7 +175,7 @@ final class SDKWalletClient: WalletClient {
     func resumeDeferredIssuance(_ id: DeferredIssuanceID) async throws -> IssuanceOutcome { try await wallet().resumeDeferredIssuance(id) }
 
     func previewPresentation(request: URL) async throws -> PresentationPreviewResult {
-        try await wallet().previewPresentationForClaimReview(request: request)
+        try await wallet().previewPresentation(request: request)
     }
 
     func rejectPresentation(previewHandle: PresentationPreviewHandle) async throws -> PresentationResult {

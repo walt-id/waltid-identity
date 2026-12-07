@@ -355,7 +355,6 @@ final class WalletAPITests: XCTestCase {
                     credential: .init(
                         id: "credential-1",
                         format: "vc+sd-jwt",
-                        credentialDataJSON: #"{"given_name":"Ada"}"#,
                         issuer: "https://issuer.example",
                         subject: "did:key:subject",
                         label: "PID",
@@ -379,7 +378,7 @@ final class WalletAPITests: XCTestCase {
 
         acceptsSendable(preview)
         XCTAssertEqual(preview.request.responseEncryption, .notRequired)
-        XCTAssertEqual(preview.credentialOptions.single?.credentialID, "credential-1")
+        XCTAssertEqual(preview.credentialOptions.single?.credential.id, "credential-1")
         XCTAssertEqual(preview.credentialOptions.single?.multiple, true)
         XCTAssertEqual(preview.credentialOptions.single?.selection, PresentationCredentialSelection(queryID: "pid", credentialID: "credential-1"))
         XCTAssertEqual(preview.credentialOptions.single?.id, preview.credentialOptions.single?.selection.id)
@@ -894,7 +893,6 @@ final class WalletAPITests: XCTestCase {
                         credential: .init(
                             id: "credential-1",
                             format: "vc+sd-jwt",
-                            credentialDataJSON: "{}",
                             label: "PID",
                         ),
                         multiple: true,
@@ -922,13 +920,9 @@ final class WalletAPITests: XCTestCase {
                 )
             )
         )
-        XCTAssertEqual(preview.credentialOptions.single?.credentialID, "credential-1")
+        XCTAssertEqual(preview.credentialOptions.single?.credential.id, "credential-1")
         XCTAssertEqual(preview.credentialOptions.single?.multiple, true)
-        let compact = try await wallet.previewPresentationForClaimReview(request: request)
-        guard case .ready(let compactPreview) = compact else { return XCTFail("Expected a compact preview") }
-        XCTAssertEqual(compactPreview.previewHandle, preview.previewHandle)
         XCTAssertEqual(bridge.previewCalls, [request])
-        XCTAssertEqual(bridge.claimReviewPreviewCalls, [request])
     }
 
     func testPreviewPresentationReturnsTypedProtocolError() async throws {
@@ -1402,7 +1396,6 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
     private(set) var deleteCredentialCalls: [String] = []
     var deleteCredentialResult = true
     private(set) var previewCalls: [URL] = []
-    private(set) var claimReviewPreviewCalls: [URL] = []
     private(set) var submitCalls: [SubmitCall] = []
     private(set) var rejectCalls: [RejectCall] = []
     private(set) var annexCPreviewCalls: [AnnexCPreviewCall] = []
@@ -1502,6 +1495,9 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
         resumedDeferredCredentialIDs.append(deferredCredentialID)
         return issuanceOutcomeResult
     }
+
+    func credentialSummaries() async throws -> [CredentialSummary] { try await credentials().map(CredentialSummary.init) }
+    func credential(id: String) async throws -> Credential? { try await credentials().first { $0.id == id } }
 
     func credentials() async throws -> [Credential] {
         if let error {

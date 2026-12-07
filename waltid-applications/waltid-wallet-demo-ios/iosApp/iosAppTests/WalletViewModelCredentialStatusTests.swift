@@ -109,7 +109,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
         }
         await client.setStatusRefreshResults([], waitFor: { await barrier.wait() })
         let preview = try XCTUnwrap(model.presentationPreview)
-        let credentialID = try XCTUnwrap(preview.credentialOptions.first?.credentialID)
+        let credentialID = try XCTUnwrap(preview.credentialOptions.first?.credential.id)
         let credentials = model.selectedPresentationCredentialOptions
         let disclosures = model.selectedPresentationDisclosureOptions
         let initialCalls = await client.statusRefreshCalls
@@ -147,7 +147,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
             Task { await barrier.resume() }
         }
         await client.setStatusRefreshResults([], waitFor: { await barrier.wait() })
-        model.checkCredentialStatuses(ids: [try XCTUnwrap(model.presentationPreview?.credentialOptions.first?.credentialID)])
+        model.checkCredentialStatuses(ids: [try XCTUnwrap(model.presentationPreview?.credentialOptions.first?.credential.id)])
         try await waitUntil { await barrier.started }
         XCTAssertTrue(model.checkingCredentialStatuses)
         XCTAssertNil(model.presentationStatusRefresh)
@@ -168,7 +168,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
         model.credentialStatusSummary = report
         await client.setStatusRefreshResults([], fails: true)
         let preview = try XCTUnwrap(model.presentationPreview)
-        model.checkPresentationCredentialStatus(try XCTUnwrap(preview.credentialOptions.first?.credentialID),
+        model.checkPresentationCredentialStatus(try XCTUnwrap(preview.credentialOptions.first?.credential.id),
             handle: preview.previewHandle, navigationKey: model.presentationNavigationResetKey)
         try await waitUntil { model.presentationStatusRefresh?.phase == .awaitingRender }
         XCTAssertEqual(model.credentialStatuses, previous)
@@ -193,7 +193,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
             await client.setStatusRefreshResults([], waitFor: { await barrier.wait() })
             let preview = try XCTUnwrap(model.presentationPreview)
             let key = model.presentationNavigationResetKey
-            model.checkPresentationCredentialStatus(try XCTUnwrap(preview.credentialOptions.first?.credentialID), handle: preview.previewHandle, navigationKey: key)
+            model.checkPresentationCredentialStatus(try XCTUnwrap(preview.credentialOptions.first?.credential.id), handle: preview.previewHandle, navigationKey: key)
             try await waitUntil { await barrier.started }
             model.releasePresentationStatusRefresh(handle: try! PresentationPreviewHandle(value: "foreign"), navigationKey: key)
             XCTAssertNotNil(model.presentationStatusRefresh)
@@ -229,7 +229,7 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
         model.presentationRequestUrl = "openid4vp://mock"
         model.previewPresentation()
         try await waitUntil { model.presentationReviewEnabled && model.paymentReview.canConfirm }
-        let credentialID = try XCTUnwrap(model.presentationPreview?.credentialOptions.first?.credentialID)
+        let credentialID = try XCTUnwrap(model.presentationPreview?.credentialOptions.first?.credential.id)
         let clear = try WalletVisualFixtures().credentialStatus("clear")
         await client.setCredentialStatusSnapshot(CredentialStatusSnapshot(evaluatedAt: Date(), credentials: [
             .init(credentialID: credentialID, storeIndex: 0, value: clear),

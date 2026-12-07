@@ -31,6 +31,10 @@ Open a ``Wallet`` to use the native iOS API. Follow the [integration guide](http
 ### Stored credentials and status
 
 - <doc:CheckingCredentialStatus>
+- ``Wallet/credentialSummaries()``
+- ``Wallet/credential(id:)``
+- ``Wallet/credentials()``
+- ``CredentialSummary``
 - ``Credential``
 - ``CredentialStatusRecord``
 - ``WalletPersistence``

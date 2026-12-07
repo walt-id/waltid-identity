@@ -159,7 +159,15 @@ actor MockWalletClient: WalletClient {
         .available
     }
 
-    func credentials() async throws -> [Credential] {
+    func credentialSummaries() async throws -> [CredentialSummary] {
+        try await visibleCredentials().map(CredentialSummary.init)
+    }
+
+    func credential(id: String) async throws -> Credential? {
+        try await visibleCredentials().first { $0.id == id }
+    }
+
+    private func visibleCredentials() async throws -> [Credential] {
         if let initialCredentialRead {
             self.initialCredentialRead = nil
             await initialCredentialRead()
@@ -170,13 +178,13 @@ actor MockWalletClient: WalletClient {
 
     #if DEBUG
     private let receiptRefreshSignal = ProcessInfo.processInfo.environment["E2E_MOCK_RECEIPT_REFRESH_SIGNAL"]
-    private let pendingReceipt = DeferredCredential(id: "pending", credentialConfigurationID: "ExampleCredential",
+    private let pendingReceipt = DeferredCredential(id: DeferredIssuanceID(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential",
         intervalSeconds: nil, status: .awaitingIssuer)
     private var returnedPendingReceipt = false
 
     private func receiptCredential(named name: String) -> Credential {
-        Credential(id: "cred-1", format: "jwt_vc_json", issuer: "Example Issuer", subject: nil,
-            label: "Example Credential", addedAt: nil, credentialDataJSON: #"{"given_name":"\#(name)"}"#)
+        Credential(id: "cred-1", format: "jwt_vc_json", credentialDataJSON: #"{"given_name":"\#(name)"}"#,
+            issuer: "Example Issuer", label: "Example Credential")
     }
     #endif
 
@@ -354,6 +362,12 @@ actor MockWalletClient: WalletClient {
                     retry: .signing),
                 storedCredentialIDs: [], deferredCredentials: [])
         }
+        #if DEBUG
+        if receiptRefreshSignal != nil {
+            storedCredentials = [receiptCredential(named: "Ada")]
+            return .deferred(sessionID: sessionID, storedCredentialIDs: storedCredentials.map(\.id), credentials: [pendingReceipt])
+        }
+        #endif
         storedCredentials = [mdocMetadata ? Self.photoIDCredential : sampleCredential]
         return .stored(sessionID: sessionID, credentialIDs: storedCredentials.map(\.id))
     }
@@ -499,7 +513,7 @@ actor MockWalletClient: WalletClient {
             }
             let data = try JSONSerialization.data(withJSONObject: values, options: .sortedKeys)
             return PresentationCredentialClaims(queryID: selected.queryID, credentialID: selected.credentialID,
-                format: option.format, claimsJSON: String(decoding: data, as: UTF8.self), wholeCredential: false, locations: locations)
+                format: option.credential.format, claimsJSON: String(decoding: data, as: UTF8.self), wholeCredential: false, locations: locations)
         }
         return ReviewedPresentationClaims(credentials: contributions)
     }
@@ -522,14 +536,14 @@ actor MockWalletClient: WalletClient {
             ))
         }
         return try PresentationCredentialOption(
-            queryID: "pid", credential: sampleCredential,
+            queryID: "pid", credential: CredentialSummary(sampleCredential),
             disclosures: disclosures
         )
     }
 
     private func makeDuplicateOptions() throws -> [PresentationCredentialOption] {
         [
-            try PresentationCredentialOption(queryID: "identity", credential: sampleCredential, disclosures: [
+            try PresentationCredentialOption(queryID: "identity", credential: CredentialSummary(sampleCredential), disclosures: [
                 PresentationDisclosure(
                     path: "$.given_name",
                     valueJSON: "\"Ada\"",
@@ -538,7 +552,7 @@ actor MockWalletClient: WalletClient {
                     displayValue: "Ada"
                 )
             ]),
-            try PresentationCredentialOption(queryID: "age", credential: sampleCredential, disclosures: [
+            try PresentationCredentialOption(queryID: "age", credential: CredentialSummary(sampleCredential), disclosures: [
                 PresentationDisclosure(
                     path: "$.age_over_18",
                     valueJSON: "\"Over 18\"",

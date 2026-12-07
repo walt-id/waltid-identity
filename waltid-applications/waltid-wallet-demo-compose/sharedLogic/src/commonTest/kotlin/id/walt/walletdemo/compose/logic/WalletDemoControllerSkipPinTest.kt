@@ -189,7 +189,9 @@ internal class RecordingDemoWallet : DemoWallet {
 
     override fun pendingAuthorizationId(): String? = pendingSession?.id
 
-    override suspend fun listCredentials(): List<WalletDemoCredential> = credentials
+    override suspend fun credential(id: String): WalletDemoCredential? = credentials.firstOrNull { it.id == id }
+
+    override suspend fun listCredentialSummaries(): List<WalletDemoCredential> = credentials
     override suspend fun startIssuance(offerUrl: String, redirectUri: String, did: String?) =
         error("unused")
     override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>) = error("unused")

@@ -100,7 +100,13 @@ internal class WalletApi2DemoWallet(
         statuses.refresh(ids, force)
     }
 
-    override suspend fun listCredentials(): List<WalletDemoCredential> = useWallet {
+    override suspend fun credential(id: String): WalletDemoCredential? = useWallet {
+        client.listCredentialMetadata(walletId).firstOrNull { it.id == id }?.let { metadata ->
+            client.getCredential(walletId, id).toDemoCredential(metadata)
+        }
+    }
+
+    override suspend fun listCredentialSummaries(): List<WalletDemoCredential> = useWallet {
         client.listCredentialMetadata(walletId).map { metadata ->
             runCatching { client.getCredential(walletId, metadata.id).toDemoCredential(metadata) }
                 .getOrDefault(metadata.toDemoCredential())
