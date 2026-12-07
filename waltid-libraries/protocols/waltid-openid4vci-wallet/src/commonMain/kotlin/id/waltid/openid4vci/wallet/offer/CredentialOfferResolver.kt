@@ -1,133 +1,76 @@
 package id.waltid.openid4vci.wallet.offer
 
 import id.walt.openid4vci.offers.CredentialOffer
-import io.github.oshai.kotlinlogging.KotlinLogging
-import io.ktor.client.*
-import io.ktor.client.call.*
-import io.ktor.client.request.*
-import io.ktor.client.statement.*
-import io.ktor.http.*
-import kotlinx.serialization.json.Json
-
-private val log = KotlinLogging.logger {}
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.plugins.expectSuccess
+import io.ktor.client.request.get
+import io.ktor.http.Url
+import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
- * Resolves credential offer URIs by fetching them via HTTP.
- * Implements §4.2 of OpenID4VCI 1.0 specification (Credential Offer Endpoint).
- * 
- * @property httpClient The HTTP client to use for fetching offers
+ * Resolves inline and referenced OpenID4VCI credential offers.
+ *
+ * @property httpClient Client configured to decode [CredentialOffer]. Keep request and response
+ * logging disabled on this client. Both the reference and the returned offer can grant access.
  */
 class CredentialOfferResolver(
     private val httpClient: HttpClient,
 ) {
-
-    private val json = Json {
-        ignoreUnknownKeys = true
-        prettyPrint = false
-    }
-
     /**
-     * Resolves a credential offer URI to a CredentialOffer object
-     * 
-     * @param credentialOfferUri The URI to fetch the credential offer from
-     * @return The resolved CredentialOffer
-     * @throws IllegalArgumentException if URI is invalid
-     * @throws Exception if HTTP request fails or response is invalid
+     * Fetches the offer at [credentialOfferUri]. Failures identify the step and, when available,
+     * the HTTP status. Transport and decoder exceptions can contain the offer and are omitted.
+     *
+     * @throws IllegalArgumentException if the reference is blank or malformed.
+     * @throws CancellationException if the caller cancels discovery.
+     * @throws Exception if fetching or decoding fails.
      */
     suspend fun resolveCredentialOfferUri(credentialOfferUri: String): CredentialOffer {
         require(credentialOfferUri.isNotBlank()) { "Credential offer URI cannot be blank" }
-
-        log.info { "Resolving credential offer from URI" }
-        log.trace { "Credential offer URI: $credentialOfferUri" }
-
-        // Validate URI format
         val url = try {
             Url(credentialOfferUri)
-        } catch (e: Exception) {
-            log.error(e) { "Invalid credential offer URI format: $credentialOfferUri" }
-            throw IllegalArgumentException("Invalid credential offer URI: $credentialOfferUri", e)
+        } catch (_: Exception) {
+            throw IllegalArgumentException("Invalid credential offer URI")
         }
-
-        log.trace { "Validated URI format, preparing HTTP request" }
-
-        // Fetch the credential offer
-        val response: HttpResponse = try {
-            log.debug { "Fetching credential offer from: ${url.host}" }
-            httpClient.get(url)
-        } catch (e: Exception) {
-            log.error(e) { "Network error while fetching credential offer from: ${url.host}" }
-            throw Exception("Failed to fetch credential offer from URI: $credentialOfferUri", e)
+        val response = try {
+            httpClient.get(url) { expectSuccess = false }
+        } catch (error: Exception) {
+            failDiscovery(error, "Failed to fetch credential offer")
         }
-
-        // Check response status
         if (!response.status.isSuccess()) {
-            val errorBody = response.bodyAsText()
-            log.error {
-                "Credential offer fetch failed - Status: ${response.status.value} ${response.status.description}, " +
-                "Response body: ${errorBody.take(200)}${if (errorBody.length > 200) "..." else ""}"
-            }
-            throw Exception("Failed to fetch credential offer. Status: ${response.status}")
+            throw Exception("Failed to fetch credential offer (HTTP ${response.status.value})")
         }
-
-        log.trace { "Received successful response (${response.status.value}), parsing credential offer" }
-
-        // Parse the response
-        val credentialOffer = try {
+        return try {
             response.body<CredentialOffer>()
-        } catch (e: Exception) {
-            val responseBody = response.bodyAsText()
-            log.error(e) {
-                "Failed to parse credential offer response - " +
-                "Body preview: ${responseBody.take(200)}${if (responseBody.length > 200) "..." else ""}"
-            }
-            throw Exception("Failed to parse credential offer response", e)
+        } catch (error: Exception) {
+            failDiscovery(error, "Failed to parse credential offer response")
         }
+    }
 
-        log.info {
-            "Successfully resolved credential offer - " +
-            "Issuer: ${credentialOffer.credentialIssuer}, " +
-            "Credentials: ${credentialOffer.credentialConfigurationIds.size}"
-        }
-        log.trace { "Credential configuration IDs: ${credentialOffer.credentialConfigurationIds.joinToString()}" }
-        
-        return credentialOffer
+    private suspend fun failDiscovery(error: Exception, message: String): Nothing {
+        // A transport timeout can expire while the caller is still active.
+        currentCoroutineContext().ensureActive()
+        if (error is CancellationException && error !is TimeoutCancellationException) throw error
+        throw Exception(message)
     }
 
     /**
-     * Resolves a credential offer from either inline data or URI reference
-     * 
-     * @param credentialOffer The inline credential offer (if present)
-     * @param credentialOfferUri The credential offer URI (if present)
-     * @return The resolved CredentialOffer
-     * @throws IllegalArgumentException if both parameters are null or both are provided
+     * Returns [credentialOffer] as supplied or fetches [credentialOfferUri] with [resolveCredentialOfferUri].
+     *
+     * @throws IllegalArgumentException unless exactly one input is supplied.
      */
     suspend fun resolveCredentialOffer(
         credentialOffer: CredentialOffer?,
         credentialOfferUri: String?,
-    ): CredentialOffer {
-        log.trace { "Resolving credential offer - Inline: ${credentialOffer != null}, URI: ${credentialOfferUri != null}" }
-        
-        return when {
-            credentialOffer != null && credentialOfferUri == null -> {
-                log.info { "Using inline credential offer - Issuer: ${credentialOffer.credentialIssuer}" }
-                log.trace { "Inline offer credentials: ${credentialOffer.credentialConfigurationIds.size}" }
-                credentialOffer
-            }
-
-            credentialOffer == null && credentialOfferUri != null -> {
-                log.info { "Resolving credential offer from URI reference" }
-                resolveCredentialOfferUri(credentialOfferUri)
-            }
-
-            credentialOffer != null && credentialOfferUri != null -> {
-                log.error { "Invalid credential offer request: both inline offer and URI provided" }
-                throw IllegalArgumentException("Cannot provide both inline credential offer and URI")
-            }
-
-            else -> {
-                log.error { "Invalid credential offer request: neither inline offer nor URI provided" }
-                throw IllegalArgumentException("Must provide either inline credential offer or URI")
-            }
-        }
+    ): CredentialOffer = when {
+        credentialOffer != null && credentialOfferUri != null ->
+            throw IllegalArgumentException("Cannot provide both inline credential offer and URI")
+        credentialOffer != null -> credentialOffer
+        credentialOfferUri != null -> resolveCredentialOfferUri(credentialOfferUri)
+        else -> throw IllegalArgumentException("Must provide either inline credential offer or URI")
     }
 }

@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 /**
  * Parser for OpenID4VCI credential offer URLs.
  * Implements §4.1 of OpenID4VCI 1.0 specification.
+ * Parser exceptions can include the original offer in their causes. Keep them private.
  */
 object CredentialOfferParser {
 
