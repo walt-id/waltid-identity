@@ -303,11 +303,8 @@ class OpenId4VciController(
                             description = "credential_request_denied or invalid_transaction_id, including expired and consumed transactions"
                             body<id.walt.openid4vci.errors.CredentialError>()
                         }
-                        HttpStatusCode.Unauthorized to { body<id.walt.openid4vci.errors.OAuthError>() }
-                        HttpStatusCode.ServiceUnavailable to {
-                            description = OpenId4VciRoutesDocs.DPOP_UNAVAILABLE
-                            body<id.walt.openid4vci.errors.OAuthError>()
-                        }
+                        HttpStatusCode.Unauthorized to OpenId4VciRoutesDocs.protectedResourceUnauthorized
+                        HttpStatusCode.ServiceUnavailable to OpenId4VciRoutesDocs.replayUnavailable
                     }
                 }) {
                     val response = protocolService.processDeferredCredentialRequest(
