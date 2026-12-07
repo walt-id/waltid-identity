@@ -86,7 +86,7 @@ object CredentialParser {
         is JsonNull -> null
         is JsonObject -> this.getString("id")
         is JsonPrimitive -> this.content
-        else -> throw UnsupportedOperationException("Unsupported JSON type: $this")
+        else -> throw UnsupportedOperationException("Expected an identifier or an object with an id")
     }
 
     fun getCredentialDataIssuer(data: JsonObject) =
@@ -157,20 +157,7 @@ object CredentialParser {
     }
 
     suspend fun handleMdocs(credential: String, base64: Boolean = false): Pair<CredentialDetectionResult, MdocsCredential> {
-        log.trace { "Handle mdocs, string: $credential" }
-
-        // --- New mdocs handling ---
-
-        // vvvv
         val deviceResponseBytes = if (base64) credential.decodeFromBase64Url() else credential.hexToByteArray()
-        // ^^^^
-
-        // Parse DeviceResponse or Document into Document
-
-        // vvvv
-        //val document = MdocParser.parseToDocument(credential)
-        // ^^^^
-
         val document = runCatching {
             val deviceResponse = coseCompliantCbor.decodeFromByteArray<DeviceResponse>(deviceResponseBytes)
             val document =
@@ -189,10 +176,9 @@ object CredentialParser {
             log.trace { "Mdoc could not be parsed as document, trying as IssuerSigned (OID4VCI credential response format)" }
             val issuerSigned = coseCompliantCbor.decodeFromByteArray<IssuerSigned>(deviceResponseBytes)
             val docType = issuerSigned.decodeMobileSecurityObject().docType
-            log.trace { "Mdoc parsed (from IssuerSigned), docType=$docType" }
+            log.trace { "Mdoc parsed (from IssuerSigned)" }
             Document(docType = docType, issuerSigned = issuerSigned)
         }.getOrThrow()
-
 
         return handleMdocDocument(credential, document)
     }
@@ -222,55 +208,22 @@ object CredentialParser {
                 putJsonObject(namespace) {
                     val issuerSignedItems = issuerSignedList.entries.map { it.value }
                     issuerSignedItems.forEach { item: IssuerSignedItem ->
-                        log.trace { "$namespace - ${item.elementIdentifier} -> ${item.elementValue} (${item.elementValue::class.simpleName})" }
-
                         val serialized = runCatching {
                             item.elementValue.toSerializedJsonElement()
                         }.getOrElse {
                             throw IllegalArgumentException(
-                                "Could not serialize element ${item.digestId} in $namespace: ${item.elementIdentifier} (value ${item.elementValue}), due to: ${it.message}",
+                                "Could not convert an issuer-signed mdoc element to JSON",
                                 it
                             )
                         }
 
-                        /* Previous serialization:
-                        val serialized: JsonElement = MdocsCborSerializer.lookupSerializer(namespace, item.elementIdentifier)
-                            ?.runCatching {
-                                Json.encodeToJsonElement(this as KSerializer<Any?>, item.elementValue)
-                            }?.getOrElse { log.warn { "Error encoding with custom serializer: ${it.stackTraceToString()}" }; null }
-                            ?: item.elementValue.toJsonElement()
-                        */
-
-                        log.trace { "-> as JsonElement: $serialized" }
                         put(item.elementIdentifier, serialized)
                     }
 
                 }
             }
-            //put(namespace, Json.encodeToJsonElement(issuerSignedList))
         }
-
-        // TODO: Issuer currently issues incorrect Mdocs, so old mdocs lib is used.
-        // TODO: When issuer is updated, remove the old mdocs lib usage below.
-
         val hasSd = !document.issuerSigned.namespaces.isNullOrEmpty()
-
-        // --- Old mdocs handling ---
-
-
-//        val mapElement =
-//            if (base64) Cbor.decodeFromByteArray<MapElement>(base64Url.decode(credential)) else Cbor.decodeFromHexString<MapElement>(
-//                credential
-//            )
-//        // detect if this is the issuer-signed structure or the full mdoc
-//        if (!mapElement.value.keys.containsAll(listOf(MapKey("docType"), MapKey("issuerSigned"))))
-//            throw NotImplementedError("Invalid mdoc structure: $credential, only full mdocs are currently supported. If this is an issuer signed structure, like returned by an OpenID4VCI issuer, the doc type is additionally required to restore the full mdoc.")
-//        val mdoc = MDoc.fromMapElement(mapElement)
-//        val hasSd = !(mdoc.issuerSigned.nameSpaces?.values?.flatten().isNullOrEmpty())
-//
-//
-        // --- Return ---
-
         val parsedIssuerAuth = document.issuerSigned.getParsedIssuerAuth()
         val x5CList = X5CList(parsedIssuerAuth.x5c.map { X5CCertificateString(it) })
 
@@ -284,13 +237,7 @@ object CredentialParser {
                 x5cList = x5CList,
                 signerKey = DirectSerializedKey(parsedIssuerAuth.signerKey)
             ),
-            //credentialData = credentialData,
-            //credentialDataOld = mdoc.issuerSigned.toUIJson(),
-            credentialData = credentialData /*JsonObject(credentialData
-                mdoc.issuerSigned.toUIJson().toMutableMap().apply {
-                    put("docType", JsonPrimitive(document.docType))
-                }
-            )*/,
+            credentialData = credentialData,
             signed = credential,
             docType = document.docType
         )
@@ -438,35 +385,26 @@ object CredentialParser {
             }
 
             else -> {
-                throw NotImplementedError(unknownSdJwtReason(header, payload) + " Credential: $credential")
+                val expectsVct = type == "dc+sd-jwt" || type == "vc+sd-jwt" || type == "vc+sd_jwt"
+                val reason = if (expectsVct && "vct" !in payload) {
+                    "SD-JWT VC is missing the required 'vct' claim"
+                } else {
+                    "Expected an SD-JWT VC with 'vct' or a supported W3C credential"
+                }
+                throw IllegalArgumentException(reason)
             }
         }
     }
 
-    /**
-     * Builds a human-readable reason explaining why an SD-JWT-signed credential could not be
-     * classified into a known credential type (SD-JWT VC or W3C VC). The token is signature-bearing
-     * SD-JWT, but its payload lacks the markers needed to identify what it is.
-     */
-    private fun unknownSdJwtReason(header: JsonObject, payload: JsonObject): String {
-        val typ = header["typ"]?.jsonPrimitive?.contentOrNull
-        val looksLikeSdJwtVc = typ == "dc+sd-jwt" || typ == "vc+sd-jwt" || typ == "vc+sd_jwt"
-        return when {
-            // Clearly intended as an SD-JWT VC (by typ) but missing the mandatory vct claim.
-            looksLikeSdJwtVc && !payload.containsKey("vct") ->
-                "Unknown SD-JWT-signed credential: typ is '$typ' (SD-JWT VC) but the mandatory 'vct' claim is missing (SD-JWT VC requires 'vct')."
-
-            // No vct, no @context, no vc wrapper -> cannot be classified as SD-JWT VC or W3C VC.
-            !payload.containsKey("vct") && !payload.containsKey("@context") && !payload.containsKey("vc") ->
-                "Unknown SD-JWT-signed credential: payload has neither a 'vct' claim (SD-JWT VC) nor '@context'/'vc' (W3C VC), so the credential type cannot be determined.${typ?.let { " (typ='$it')" } ?: ""}."
-
-            else ->
-                "Unknown SD-JWT-signed credential: could not determine the credential type from the payload${typ?.let { " (typ='$it')" } ?: ""}."
-        }
-    }
-
+    /** Parses a supported credential without verifying issuer trust. See [detectAndParse] for failures. */
     suspend fun parseOnly(rawCredential: String) = detectAndParse(rawCredential).second
 
+    /**
+     * Detects a credential's format and decodes it. Verify its signature and trust separately.
+     * Treat decoder failures as sensitive because nested parsers may include input details.
+     *
+     * @throws IllegalArgumentException for unrecognized input, proof types or SD-JWT claim sets.
+     */
     suspend fun detectAndParse(rawCredential: String): Pair<CredentialDetectionResult, DigitalCredential> {
         val credential = rawCredential.trim()
 
@@ -533,7 +471,7 @@ object CredentialParser {
                                 }
                             }
 
-                            else -> throw NotImplementedError("Unknown W3C proofType: $proofType")
+                            else -> throw IllegalArgumentException("Expected a W3C DataIntegrityProof")
                         }
                     }
 
@@ -609,7 +547,7 @@ object CredentialParser {
                         ) to credential
                     }
 
-                    else -> throw NotImplementedError("unknown: $credential")
+                    else -> throw IllegalArgumentException("Expected a supported W3C or SD-JWT VC claim set")
                 }
             }
 
@@ -638,7 +576,7 @@ object CredentialParser {
                                 signature = JwtCredentialSignature(signature, header)
                             )
 
-                            else -> throw NotImplementedError("unknown credential with JOSE signature: $parsedCred")
+                            else -> throw IllegalArgumentException("Unsupported credential model in JOSE payload")
                         }
 
                         unsignedCredentialDetection.copy(
@@ -658,7 +596,7 @@ object CredentialParser {
             credential.matchesHex() -> handleMdocs(credential, base64 = false)
             credential.matchesBase64Url() -> handleMdocs(credential, base64 = true)
 
-            else -> throw NotImplementedError("CredentialParser - Unknown credential, cannot parse: $credential")
+            else -> throw IllegalArgumentException("Expected a JSON credential, JWT, SD-JWT or encoded mdoc")
         }
     }
 }

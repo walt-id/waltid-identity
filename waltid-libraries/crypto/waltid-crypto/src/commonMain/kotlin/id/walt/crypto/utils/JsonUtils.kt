@@ -232,8 +232,8 @@ const val MAX_STORED_JSON_ARRAY: Int = 64
 /**
  * A copy of this element with bulk leaves replaced by `{type, length, truncated, prefix}` descriptors.
  *
- * Lives beside [JsonByteArray] because this is the fix for what that creates. A CBOR byte string becomes
- * one JSON number per byte (see `toJsonElement`), which costs nothing in memory - [JsonByteArray] is a
+ * Lives beside `JsonByteArray` because this is the fix for what that creates. A CBOR byte string becomes
+ * one JSON number per byte (see `toJsonElement`), which costs nothing in memory - `JsonByteArray` is a
  * facade over the bytes - but on **serialisation** a 250 KB portrait becomes a 250,000 element array:
  * 912,135 characters of JSON, and 3,232,078 bytes of BSON once Mongo adds a key and a type tag per
  * element. Measured, not estimated.

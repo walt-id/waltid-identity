@@ -6,7 +6,11 @@ package id.walt.mdoc.readertrust
  * Scope is part of the statement identity; whole-request statements have no document index.
  */
 sealed interface ReaderAuthenticationScope {
-    /** A per-document `ReaderAuth` statement, which signs only that document request's `ItemsRequest`. */
+    /**
+     * A per-document `ReaderAuth` statement, which signs only that document request's `ItemsRequest`.
+     *
+     * @constructor Use the original nonnegative document index, including for repeated document types.
+     */
     data class Document(
         /** Zero-based index of the signed document request within the `DeviceRequest`'s `docRequests`. */
         val index: Int,

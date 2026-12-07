@@ -6,25 +6,20 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Represents the device authentication data within a `DeviceSigned` structure.
+ * Device proof for a presentation under [ISO/IEC 18013-5:2021](https://www.iso.org/standard/69084.html)
+ * §9.1.3. Verify it against the session transcript, document type and exact device namespace encoding.
  *
- * This structure provides proof of possession of the mdoc private key, which prevents cloning
- * and mitigates Man-in-the-Middle (MITM) attacks. It contains either a digital signature
- * (`deviceSignature`) or a message authentication code (`deviceMac`), but never both.
- *
- * The choice between a signature and a MAC has privacy implications; a MAC is not
- * non-repudiable, which can be preferable for the holder's privacy.
- *
- * @see ISO/IEC 18013-5:xxxx(E), 8.3.2.1.2.3 (DeviceResponse CDDL structure)
- * @see ISO/IEC 18013-5:xxxx(E), 9.1.3 (mdoc authentication mechanism)
- *
- * @property deviceSignature The COSE_Sign1 structure if authentication is performed via digital signature. Null otherwise.
- * @property deviceMac The COSE_Mac0 structure if authentication is performed via a Message Authentication Code. Null otherwise.
+ * @constructor Supply exactly one signature or MAC. An empty choice or both together throws.
  */
 @Serializable
 data class DeviceAuth(
+    /** Device COSE_Sign1 proof, or null in MAC mode. */
     @SerialName("deviceSignature")
     val deviceSignature: CoseSign1? = null, // ByteArray
+    /**
+     * Device COSE_Mac0 proof, or null in signature mode. The reader also knows the shared authentication
+     * key.
+     */
     @SerialName("deviceMac")
     val deviceMac: CoseMac0? = null, // ByteArray
 ) {

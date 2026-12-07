@@ -7,53 +7,49 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 /**
- * Defines the temporal validity of the Mobile Security Object (MSO) and its signature.
+ * Issuer timestamps for the MSO under [ISO/IEC 18013-5:2021](https://www.iso.org/standard/69084.html)
+ * §9.1.2.4. The wire format uses whole UTC seconds. Issuers can reduce timestamp precision further to limit
+ * correlation.
  *
- * This structure is critical for a verifier to determine if an mdoc is current and not expired,
- * even in an offline context.
- *
- * @see ISO/IEC 18013-5:xxxx(E), 9.1.2.4 (Signing method and structure for MSO)
- *
- * @property signed The timestamp at which the MSO signature was created by the issuing authority. A verifier
- * must check that this time is within the validity period of the MSO's signing certificate.
- * @property validFrom The timestamp on or after which the MSO is considered valid. This must be equal to or later
- * than the `signed` timestamp.
- * @property validUntil The timestamp after which the MSO is no longer considered valid and should be rejected by a verifier.
- * This value must be later than `validFrom` and should be on or before the expiration date of the signing
- * certificate.
- * @property expectedUpdate An optional timestamp indicating when the issuing authority expects to re-sign the MSO,
- * potentially with updated data elements. This can serve as a hint for the mdoc application to
- * seek an update.
- *
- * @note Privacy Consideration: To prevent timestamps from becoming a tracking vector, the specification
- * recommends that issuing authorities reduce their precision (e.g., by setting hour/minute/second values
- * consistently across all provisioned mdocs).
+ * @constructor Supply ordered bounds. Use precheck for structural validation and validate for the
+ *   inspection time.
  */
 @OptIn(ExperimentalUnsignedTypes::class)
 @Serializable
 data class ValidityInfo(
+    /** When the issuer signed the MSO. Check this instant against the signer certificate validity. */
     @SerialName("signed")
     @Serializable(with = MdocTDateInstantSerializer::class)
     val signed: Instant,
 
+    /** First valid instant. It may equal the signing time or follow it. */
     @SerialName("validFrom")
     @Serializable(with = MdocTDateInstantSerializer::class)
     val validFrom: Instant,
 
+    /**
+     * Last valid instant. It must follow validFrom and should fall within the signing certificate’s
+     * validity.
+     */
     @SerialName("validUntil")
     @Serializable(with = MdocTDateInstantSerializer::class)
     val validUntil: Instant,
 
+    /** Optional time when the issuer expects to refresh the MSO. A planned update does not change expiry. */
     @SerialName("expectedUpdate")
     @Serializable(with = MdocTDateInstantSerializer::class)
     val expectedUpdate: Instant? = null
 ) {
     /**
-     * Inspection-time check: the MSO is currently valid. A future-valid structure can still be issued;
-     * presentation before [validFrom] fails here, not in [precheck].
+     * Checks the inclusive validity window at the current system time. A future start or past expiry
+     * throws.
      */
     fun validate() = validate(Clock.System.now())
 
+    /**
+     * Rejects inspection times outside the inclusive validity window. Check timestamp ordering separately
+     * with precheck.
+     */
     fun validate(now: Instant) {
         require(validFrom <= now) { "MSO is not yet valid (becomes valid in ${validFrom - now})" }
         require(validUntil >= now) { "MSO is no longer valid (expired ${now - validUntil} ago)" }

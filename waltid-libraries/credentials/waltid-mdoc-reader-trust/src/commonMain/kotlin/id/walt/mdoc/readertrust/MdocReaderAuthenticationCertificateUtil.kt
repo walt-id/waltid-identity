@@ -10,12 +10,12 @@ import id.walt.certificate.x509.validation.validator.X509CertificateValidator
 import id.walt.certificate.x509.validation.validator.X509CertificateValidityValidator
 import kotlin.time.Clock
 
+/** Factories for the certificate checks shared by ISO mdoc reader verifiers. */
 object MdocReaderAuthenticationCertificateUtil {
 
     /**
-     * creates a X509CertificateUtil for validation of a certificate chain with
-     * Mdoc Reader Certificate as leaf. Trust needs to be provided, can be RICAL
-     * or other configured trust
+     * Builds a leaf-first chain validator for the ISO reader profile, issuer signatures and validity at `clock`.
+     * Supply independent Reader CA roots when validating. Check request signatures and status separately.
      */
     fun mdocReaderAuthentication(clock: Clock): X509CertificateUtil =
         X509CertificateUtil {
