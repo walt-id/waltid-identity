@@ -640,7 +640,9 @@ Use Redis `maxmemory-policy noeviction` so live proof IDs survive memory pressur
 In-memory mode keeps a bounded replay cache for the lifetime of the issuer process.
 Use a fresh DPoP proof for each credential request, deferred poll, and notification
 retry. A repeated proof returns `401 invalid_dpop_proof` with a DPoP challenge.
-An unavailable or full replay store returns `503 temporarily_unavailable`.
+If replay storage is unavailable or full, wallets should use HTTP 503 to recognize
+a temporary outage and retry with a fresh proof. On these three endpoints,
+`temporarily_unavailable` in the JSON body is an Issuer2-specific diagnostic.
 
 The issuer2 `check` and `build` tasks run the Redis repository tests in a separate test JVM.
 Start Docker before running them. Testcontainers starts and stops Redis 7 for the suite.
