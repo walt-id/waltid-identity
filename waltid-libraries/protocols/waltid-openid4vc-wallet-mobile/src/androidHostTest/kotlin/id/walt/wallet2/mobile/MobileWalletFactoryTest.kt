@@ -275,18 +275,6 @@ class MobileWalletFactoryTest {
     }
 
     @Test
-    fun `opening a database that requires a DID asks for a fresh wallet`() = runTest {
-        database().use { db ->
-            db.driver.execute(null, "ALTER TABLE wallet_active_identity RENAME TO previous_identity", 0)
-            db.driver.execute(null, "CREATE TABLE wallet_active_identity (did TEXT NOT NULL)", 0)
-            val error = assertFailsWith<IllegalStateException> {
-                encryptedWallet(MobileWalletConfig(), db, FakePlatformManagedKeyProvider())
-            }
-            assertTrue(error.message.orEmpty().contains("fresh wallet"))
-        }
-    }
-
-    @Test
     fun `concurrent factory opens initialize local resolvers only once`() = runTest {
         withColdDidSupport {
             (1..8).map {

@@ -1602,7 +1602,12 @@ class WalletIssuanceSessionService(
                 attestationHeadersFactory = attestationJwt?.let { reusableAttestationJwt ->
                     { buildAttestationHeaders(active, reusableAttestationJwt) }
                 },
-                onResponseHeaders = { headers -> rememberAttestationChallenge(active, headers) },
+                onResponseHeaders = { headers ->
+                    rememberAttestationChallenge(
+                        active,
+                        headers,
+                    )
+                },
             )
             val browserUrl = URLBuilder(endpoint).apply {
                 parameters.append("client_id", request.clientId)

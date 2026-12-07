@@ -120,6 +120,8 @@ The mobile schema includes the following tables:
 
 Schema 5 adds the inventory inside the encrypted database. The first inventory read fills missing rows from existing credentials in bounded batches. Writes maintain the index, and the original signed credentials remain in `credentials`. SDKs limited to schema 4 or earlier reject the upgraded database. Update apps and extensions that share a database together.
 
+Pre-release databases that required a holder DID need a new wallet ID. The SDK rejects them before migration so the original wallet remains available to its earlier build.
+
 ## API documentation
 
 Generate the mobile persistence API reference with Dokka:
