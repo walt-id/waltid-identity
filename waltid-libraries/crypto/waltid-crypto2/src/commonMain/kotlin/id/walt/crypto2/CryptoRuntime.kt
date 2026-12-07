@@ -19,6 +19,13 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
+/**
+ * Owns registered key providers and serializes generation, restoration and close. Avoid calling those operations
+ * recursively from provider callbacks. Close the runtime after its handles are no longer needed.
+ *
+ * @constructor Register at least one provider. Identifiers must be unique within each provider list. Software
+ * registration order determines automatic selection.
+ */
 class CryptoRuntime(
     softwareProviders: List<SoftwareKeyProvider>,
     managedProviders: List<ManagedKeyProvider> = emptyList(),
@@ -39,6 +46,11 @@ class CryptoRuntime(
         }
     }
 
+    /**
+     * Generates with the first permitted provider supporting the requested key and encoding. Checks returned ID,
+     * specification and usages. Fails if closed or unsupported. Provider errors propagate without trying a second
+     * provider.
+     */
     suspend fun generateSoftwareKey(
         request: GenerateSoftwareKeyRequest,
         selection: ProviderSelection = ProviderSelection.Automatic,
@@ -58,16 +70,29 @@ class CryptoRuntime(
         generated
     }
 
+    /**
+     * Reopens a stored descriptor. Software restoration selects a compatible importer. Managed restoration requires
+     * the original provider to be registered and permitted. A closed runtime, invalid descriptor or inaccessible key
+     * can fail.
+     */
     suspend fun restore(
         stored: StoredKey,
         selection: ProviderSelection = ProviderSelection.Automatic,
     ): Key = withOpenRuntime { restoreStored(stored, selection) }
 
+    /**
+     * Imports this handle’s stored material into the first permitted compatible software provider. Returns an
+     * operational handle. Unsupported or invalid material fails restoration.
+     */
     suspend fun restore(
         softwareKey: SoftwareKey,
         selection: ProviderSelection = ProviderSelection.Automatic,
     ): SoftwareKey = withOpenRuntime { restoreSoftwareKey(softwareKey.storedKey, selection) }
 
+    /**
+     * Opens the existing provider key. Selection must permit the recorded provider. Missing access or inconsistent
+     * key details fail restoration.
+     */
     suspend fun restore(
         managedKey: ManagedKey,
         selection: ProviderSelection = ProviderSelection.Automatic,
@@ -79,6 +104,10 @@ class CryptoRuntime(
         selection: ProviderSelection = ProviderSelection.Automatic,
     ): Key = withOpenRuntime { restoreStored(storableKey.storedKey, selection) }
 
+    /**
+     * Creates a key with the named registered provider and checks the returned provider, ID, specification and
+     * usages. If interrupted, check the provider for an existing key before repeating creation.
+     */
     suspend fun generateManagedKey(provider: ProviderId, request: GenerateManagedKeyRequest): ManagedKey = withOpenRuntime {
         val generated = requireNotNull(managedProvidersById[provider]) {
             "Managed key provider is not registered: ${provider.value}"
@@ -91,6 +120,11 @@ class CryptoRuntime(
         generated
     }
 
+    /**
+     * Waits for runtime creation and restoration calls, marks the runtime closed and attempts to close every
+     * provider even on cancellation. Propagates the first failure with later ones suppressed. Subsequent closes
+     * return without retrying.
+     */
     suspend fun close() = withContext(NonCancellable) {
         lifecycleMutex.lock()
         try {
@@ -113,6 +147,10 @@ class CryptoRuntime(
         }
     }
 
+    /**
+     * Returns the first registered candidate that reports support, or throws if none qualifies. The lookup leaves
+     * keys unopened and does not check whether the runtime has closed.
+     */
     fun resolveSoftwareProvider(
         requirement: CryptoRequirement,
         selection: ProviderSelection = ProviderSelection.Automatic,
