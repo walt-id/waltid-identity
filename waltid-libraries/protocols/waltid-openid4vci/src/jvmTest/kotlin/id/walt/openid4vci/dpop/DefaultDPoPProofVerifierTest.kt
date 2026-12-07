@@ -98,8 +98,8 @@ class DefaultDPoPProofVerifierTest {
     fun `a faster store retains the bound proof through its last valid second`() = runTest {
         var time = NOW
         val inMemoryRepository = InMemoryDPoPProofReplayRepository()
-        val store = DPoPProofReplayRepository { id, _, retainUntil ->
-            inMemoryRepository.recordIfUnused(id, time + 15.seconds, retainUntil)
+        val store = DPoPProofReplayRepository { replayKey, _, retainUntil ->
+            inMemoryRepository.recordIfUnused(replayKey, time + 15.seconds, retainUntil)
         }
         fun replica() = DefaultDPoPProofVerifier(store, now = { time })
         val key = JWKKey.generate(KeyType.secp256r1)

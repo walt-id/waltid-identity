@@ -142,12 +142,12 @@ class DefaultDPoPProofVerifier @JvmOverloads constructor(
         }
 
         // The SHA-256 JWK thumbprint has fixed length. The jti may contain arbitrary text.
-        val proofId = ShaUtils.calculateSha256Base64Url("$thumbprint:$jti")
+        val replayKey = ShaUtils.calculateSha256Base64Url("$thumbprint:$jti")
         val proofExpiresAt = Instant.fromEpochSeconds(issuedAt + proofMaxAgeSeconds + clockSkewSeconds + 1)
         // A faster replica or database clock can expire a claim while a slower verifier still accepts the proof.
         val retainUntil = proofExpiresAt + REPLAY_RETENTION_MARGIN
         val recorded = try {
-            replayRepository.recordIfUnused(proofId, currentTime, retainUntil)
+            replayRepository.recordIfUnused(replayKey, currentTime, retainUntil)
         } catch (e: CancellationException) {
             throw e
         } catch (e: DPoPReplayStoreUnavailableException) {

@@ -24,10 +24,10 @@ internal class ConfiguredDPoPProofReplayRepository(issuer: String) : AutoCloseab
 
 internal fun redisDPoPProofReplayRepository(pool: UnifiedJedis, issuer: String): DPoPProofReplayRepository {
     val prefix = "issuer2_dpop_replay:" + ShaUtils.calculateSha256Base64Url(issuer) + ":"
-    return DPoPProofReplayRepository { proofId, _, expiresAt ->
+    return DPoPProofReplayRepository { replayKey, _, retainUntil ->
         withContext(Dispatchers.IO) {
             // One key and one command work identically on standalone Redis and Redis Cluster.
-            pool.set(prefix + proofId, "1", SetParams.setParams().nx().pxAt(expiresAt.toEpochMilliseconds())) == "OK"
+            pool.set(prefix + replayKey, "1", SetParams.setParams().nx().pxAt(retainUntil.toEpochMilliseconds())) == "OK"
         }
     }
 }

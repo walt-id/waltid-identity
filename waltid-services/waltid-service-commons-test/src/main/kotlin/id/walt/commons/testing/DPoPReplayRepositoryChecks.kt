@@ -34,12 +34,12 @@ suspend fun checkDPoPReplayAcrossReplicas(
     val publicKey = key.getPublicKey()
     val jwk = publicKey.exportJWKObject()
     val thumbprint = publicKey.getThumbprint()
-    val id = Uuid.random().toString()
+    val jti = Uuid.random().toString()
     val target = "https://issuer.example/credential"
     val token = "test-access-token"
     suspend fun proof(time: Instant): DPoPProofVerificationRequest {
         val claims = buildJsonObject {
-            put("jti", id)
+            put("jti", jti)
             put("iat", time.epochSeconds)
             put("htm", "POST")
             put("htu", target)
@@ -78,11 +78,11 @@ suspend fun checkDPoPReplayAcrossReplicas(
     }.message)
 
     // Redis expires keys on its server clock. Cross a real deadline on every backend.
-    val boundaryId = Uuid.random().toString()
+    val boundaryReplayKey = Uuid.random().toString()
     val now = Clock.System.now()
-    val expiresAt = Instant.fromEpochSeconds(now.epochSeconds + 2)
-    assertEquals(true, first.recordIfUnused(boundaryId, now, expiresAt))
-    assertEquals(false, second.recordIfUnused(boundaryId, expiresAt - 1.nanoseconds, expiresAt + 1.seconds))
-    delay(expiresAt - Clock.System.now() + 50.milliseconds)
-    assertEquals(true, second.recordIfUnused(boundaryId, Clock.System.now(), expiresAt + 10.seconds))
+    val retainUntil = Instant.fromEpochSeconds(now.epochSeconds + 2)
+    assertEquals(true, first.recordIfUnused(boundaryReplayKey, now, retainUntil))
+    assertEquals(false, second.recordIfUnused(boundaryReplayKey, retainUntil - 1.nanoseconds, retainUntil + 1.seconds))
+    delay(retainUntil - Clock.System.now() + 50.milliseconds)
+    assertEquals(true, second.recordIfUnused(boundaryReplayKey, Clock.System.now(), retainUntil + 10.seconds))
 }
