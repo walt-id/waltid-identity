@@ -78,9 +78,12 @@ class DefaultDPoPProofVerifierTest {
     }
 
     @Test
-    fun `only a valid bound proof consumes the jti through its last valid second`() = runTest {
+    fun `a faster store retains the bound proof through its last valid second`() = runTest {
         var time = NOW
-        val store = DPoPProofReplayCache()
+        val cache = DPoPProofReplayCache()
+        val store = DPoPProofReplayRepository { id, _, retainUntil ->
+            cache.recordIfUnused(id, time + 15.seconds, retainUntil)
+        }
         fun replica() = DefaultDPoPProofVerifier(store, now = { time })
         val key = JWKKey.generate(KeyType.secp256r1)
         val thumbprint = key.getPublicKey().getThumbprint()
@@ -182,10 +185,16 @@ class DefaultDPoPProofVerifierTest {
     @Test
     fun `a proof expiring during storage cannot be accepted`() = runTest {
         var time = NOW
-        val verifier = DefaultDPoPProofVerifier(DPoPProofReplayRepository { _, _, expiresAt ->
-            time = expiresAt
-            true
-        }, now = { time })
+        val proofExpiresAt = NOW + 61.seconds
+        val verifier = DefaultDPoPProofVerifier(
+            replayRepository = DPoPProofReplayRepository { _, _, retainUntil ->
+                assertEquals(proofExpiresAt + 15.seconds, retainUntil)
+                time = proofExpiresAt
+                true
+            },
+            clockSkewSeconds = 0,
+            now = { time },
+        )
         val key = JWKKey.generate(KeyType.secp256r1)
         val proof = createProof(key, CREDENTIAL_ENDPOINT_URI, ACCESS_TOKEN)
         assertFailsWith<IllegalArgumentException> {
