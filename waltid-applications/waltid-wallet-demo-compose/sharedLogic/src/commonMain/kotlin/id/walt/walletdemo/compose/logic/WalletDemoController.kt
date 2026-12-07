@@ -1707,7 +1707,7 @@ class WalletDemoController(
         receiveJob = scope.launch(dispatcher) {
             try {
                 current.issuanceReceipt?.pendingSigning?.let {
-                    completeIssuanceOutcome(ready, request, it)
+                    completeIssuanceOutcome(current.session, request, it)
                     return@launch
                 }
                 val pending = wallet.listDeferredIssuance()

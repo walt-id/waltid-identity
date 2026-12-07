@@ -86,7 +86,6 @@ import id.walt.walletdemo.compose.logic.WalletDemoIdentitySetup
 import id.walt.walletdemo.compose.logic.WalletDemoIdentityDetails
 import id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen
 import id.walt.walletdemo.compose.logic.DemoWallet
-import id.walt.walletdemo.compose.logic.DemoWalletInventory
 import id.walt.walletdemo.compose.logic.CredentialContent
 import id.walt.walletdemo.compose.logic.InMemoryDemoPinStore
 import id.walt.walletdemo.compose.logic.InMemoryDemoReaderTrustSettingsStore
@@ -1931,7 +1930,7 @@ class WalletDemoAppTestScenarios(
     fun credentialDetailsCanCopyAndDelete() = runComposeUiTest {
         val wallet = WalletUiTestWallet(credentials = listOf(sampleCredential))
         val summary = sampleCredential.copy(content = CredentialContent.Inventory("{}"))
-        val inventory = object : DemoWallet by wallet, DemoWalletInventory {
+        val inventory = object : DemoWallet by wallet {
             override suspend fun listCredentialSummaries() = wallet.credentials.map { summary }
             override suspend fun credential(id: String) = wallet.credentials.singleOrNull { it.id == id }
         }
@@ -2436,7 +2435,9 @@ internal class WalletUiTestWallet(
         signingProtection: WalletDemoSigningProtection,
     ): WalletDemoSigningProtectionAvailability = signingProtectionAvailability
 
-    override suspend fun listCredentials(): List<WalletDemoCredential> {
+    override suspend fun credential(id: String): WalletDemoCredential? = credentials.firstOrNull { it.id == id }
+
+    override suspend fun listCredentialSummaries(): List<WalletDemoCredential> {
         credentialsGate?.await()
         return credentials
     }

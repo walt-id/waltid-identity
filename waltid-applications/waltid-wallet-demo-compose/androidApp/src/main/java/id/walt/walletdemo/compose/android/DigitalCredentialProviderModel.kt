@@ -49,7 +49,6 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
     var statusReviewNotice by mutableStateOf<String?>(null)
         private set
     private var statusWallet: Wallet? = null
-    private var statusObservation: Job? = null
     private var statusReviewEnabled = false
     private val context = context.applicationContext
     private val resultIntent = Intent()
@@ -99,7 +98,7 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
                 submitAnnexC(wallet, preview, request, selection, input.providerRequest)
             }
         } else {
-            val preview = wallet.previewDigitalCredentialPresentationForClaimReview(input.request)
+            val preview = wallet.previewDigitalCredentialPresentation(input.request)
             discardReview = { wallet.discardDigitalCredentialPreview(preview.requestId) }
             currentCoroutineContext().ensureActive()
             install(preview.toSharingReview(), "Share digital credential?", showPreview,

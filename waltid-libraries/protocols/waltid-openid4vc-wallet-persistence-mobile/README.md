@@ -113,7 +113,9 @@ Even when an app supplies both a credential store and a DID store, opening the w
 
 ## Database Schema
 
-The [SQLDelight schema](src/commonMain/sqldelight/id/walt/wallet2/persistence/db/WalletPersistence.sq) contains key references, credentials, DIDs, credential-status snapshots and maintenance state, issuance sessions, and the signing-identity journal and active binding. The foreground driver applies the versioned SQLDelight migrations when opening the database.
+The [SQLDelight schema](src/commonMain/sqldelight/id/walt/wallet2/persistence/db/WalletPersistence.sq) contains key references, credentials, DIDs, credential-status snapshots and maintenance state, issuance sessions, and the signing-identity journal and active binding. The foreground driver applies versioned migrations on open.
+
+Schema 5 adds `credential_inventory` inside the encrypted database. The first list read backfills missing summaries in batches. Writes keep the index current. Signed records remain in `credentials`. Upgrade the app and all extensions sharing the database together. SDKs supporting only schema 4 or earlier reject the upgraded database.
 
 ## API documentation
 

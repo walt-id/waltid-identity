@@ -53,7 +53,6 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -108,7 +107,6 @@ value class PresentationPreviewHandle(val value: String) {
  */
 object WalletPresentationHandler {
     internal sealed interface PreviewedPresentation {
-        val owner: Wallet?
         val requestUrl: Url
         val resolvedAuthorizationRequest: ResolvedAuthorizationRequest
 
@@ -120,9 +118,9 @@ object WalletPresentationHandler {
              * key so that the request was validated against the key that actually signs the response.
              */
             val keyId: String,
-            override val owner: Wallet? = null,
         ) : PreviewedPresentation {
-            internal var review: RetainedPresentationReview? = null
+            // The review guard captures the wallet. Only its identity belongs in the preview cache.
+            internal var reviewToken: Any? = null
             internal val paymentConsent = RetainedPaymentConsent()
         }
 
@@ -130,7 +128,6 @@ object WalletPresentationHandler {
             override val requestUrl: Url,
             override val resolvedAuthorizationRequest: ResolvedAuthorizationRequest,
             val error: PresentationRequestError,
-            override val owner: Wallet? = null,
         ) : PreviewedPresentation
     }
 
@@ -140,7 +137,6 @@ object WalletPresentationHandler {
         PreviewSessionStore<PreviewedDcApiRequest>(sessionName = "Digital Credentials presentation")
 
     private data class PreviewedDcApiRequest(
-        val owner: Wallet,
         val request: ResolvedDcApiRequest,
         val allowedCredentialIds: Set<String>,
     ) {
@@ -547,7 +543,6 @@ object WalletPresentationHandler {
             val handle = rememberPreviewedAuthorizationRequest(
                 wallet = wallet,
                 preview = PreviewedPresentation.Invalid(
-                    owner = wallet,
                     requestUrl = request.requestUrl,
                     resolvedAuthorizationRequest = resolvedAuthorizationRequest,
                     error = validation.error,
@@ -592,7 +587,6 @@ object WalletPresentationHandler {
             val handle = rememberPreviewedAuthorizationRequest(
                 wallet = wallet,
                 preview = PreviewedPresentation.Invalid(
-                    owner = wallet,
                     requestUrl = request.requestUrl,
                     resolvedAuthorizationRequest = resolvedAuthorizationRequest,
                     error = availabilityError,
@@ -623,7 +617,6 @@ object WalletPresentationHandler {
         val handle = rememberPreviewedAuthorizationRequest(
             wallet = wallet,
             preview = PreviewedPresentation.Ready(
-                owner = wallet,
                 requestUrl = request.requestUrl,
                 resolvedAuthorizationRequest = resolvedAuthorizationRequest,
                 keyId = executionKey().keyId,
@@ -798,9 +791,9 @@ object WalletPresentationHandler {
     /** Captures the complete remote disclosure under one exclusive preview lease. */
     suspend fun retainPresentationReview(
         wallet: Wallet, selection: SubmitPresentationRequest, policy: PaymentConsentPolicy,
-    ): RetainedPresentationReview = previewedAuthorizationRequests.prepare(wallet.id, selection.previewHandle.value) { preview ->
-        require(preview is PreviewedPresentation.Ready && preview.owner === wallet) { "Presentation belongs to another wallet instance" }
-        preview.review = null
+    ): RetainedPresentationReview = previewedAuthorizationRequests.prepare(wallet.presentationScope, selection.previewHandle.value) { preview ->
+        require(preview is PreviewedPresentation.Ready) { "Cannot review an invalid presentation" }
+        preview.reviewToken = null
         require(selection.keyId == null || selection.keyId == preview.keyId) { "The signing key must match the preview" }
         val request = selection.copy(selectedCredentialOptions = selection.selectedCredentialOptions.toList(),
             selectedDisclosureOptions = selection.selectedDisclosureOptions?.toList())
@@ -817,8 +810,7 @@ object WalletPresentationHandler {
         val thumbprint = key.publicKeyThumbprint()
         val ids = request.selectedCredentialOptions.mapTo(mutableSetOf()) { it.credentialId }
         val statusService = wallet.credentialStatuses()
-        val snapshot = statusService.snapshot()
-        val statuses = snapshot.credentials.filter { it.reference.credentialId in ids }
+        val statuses = statusService.selectedStatuses(ids)
         val statusGuard = statusService.reviewGuard(ids, statuses.associate { it.reference.credentialId to it.presentation.advisoryRevision })
         statusGuard.check()
         val payment = preview.paymentConsent.prepare(authorization, selected.matches, request.selectedCredentialOptions,
@@ -843,8 +835,8 @@ object WalletPresentationHandler {
             preview.paymentConsent.confirm(payment?.revision, authorization, current.matches, request.selectedCredentialOptions,
                 request.selectedDisclosureOptions, currentKey, policy, holderDid = did, consume = false)
         }
-        RetainedPresentationReview(claims, WalletCredentialStatusSnapshot(snapshot.evaluatedAt, statuses), payment, wallet, request.copy(paymentConsentRevision = payment?.revision), guard)
-            .also { preview.review = it }
+        RetainedPresentationReview(claims, WalletCredentialStatusSnapshot(statuses.first().evaluatedAt, statuses), payment, wallet, request.copy(paymentConsentRevision = payment?.revision), guard)
+            .also { preview.reviewToken = it.token }
     }
 
     private fun CredentialSelection.credentialIdentities(): Map<String, List<Pair<String, String>>> =
@@ -858,7 +850,7 @@ object WalletPresentationHandler {
     suspend fun reviewPresentation(
         wallet: Wallet,
         request: SubmitPresentationRequest,
-    ): PreparedPresentationReview = previewedAuthorizationRequests.prepare(wallet.id, request.previewHandle.value) { preview ->
+    ): PreparedPresentationReview = previewedAuthorizationRequests.prepare(wallet.presentationScope, request.previewHandle.value) { preview ->
         require(preview is PreviewedPresentation.Ready) { "Cannot review an invalid presentation" }
         require(request.keyId == null || request.keyId == preview.keyId) { "The signing key must match the reviewed key" }
         val authorization = preview.resolvedAuthorizationRequest.authorizationRequest
@@ -872,7 +864,7 @@ object WalletPresentationHandler {
     suspend fun reviewDcApiPresentation(
         wallet: Wallet,
         request: SubmitDcApiPresentationRequest,
-    ): PreparedPresentationReview = previewedDcApiRequests.prepare(wallet.id, request.requestId) { preview ->
+    ): PreparedPresentationReview = previewedDcApiRequests.prepare(wallet.presentationScope, request.requestId) { preview ->
         require(request.selectedCredentialOptions.all { it.credentialId in preview.allowedCredentialIds }) {
             "A selected credential was not offered by the retained Digital Credentials preview"
         }
@@ -888,7 +880,7 @@ object WalletPresentationHandler {
         wallet: Wallet,
         request: SubmitPresentationRequest,
         policy: PaymentConsentPolicy,
-    ): PreparedPaymentConsent? = previewedAuthorizationRequests.prepare(wallet.id, request.previewHandle.value) { preview ->
+    ): PreparedPaymentConsent? = previewedAuthorizationRequests.prepare(wallet.presentationScope, request.previewHandle.value) { preview ->
         require(preview is PreviewedPresentation.Ready) { "Cannot prepare an invalid presentation" }
         require(request.keyId == null || request.keyId == preview.keyId) { "The signing key must match the reviewed key" }
         val authorization = preview.resolvedAuthorizationRequest.authorizationRequest
@@ -908,7 +900,7 @@ object WalletPresentationHandler {
         wallet: Wallet,
         request: SubmitDcApiPresentationRequest,
         policy: PaymentConsentPolicy,
-    ): PreparedPaymentConsent? = previewedDcApiRequests.prepare(wallet.id, request.requestId) { preview ->
+    ): PreparedPaymentConsent? = previewedDcApiRequests.prepare(wallet.presentationScope, request.requestId) { preview ->
         require(request.selectedCredentialOptions.all { it.credentialId in preview.allowedCredentialIds }) {
             "A selected credential was not offered by the retained Digital Credentials preview"
         }
@@ -926,21 +918,8 @@ object WalletPresentationHandler {
 
     /** Dismissal cancels any active DC API authorization and invalidates its consent. */
     suspend fun discardDcApiPreview(wallet: Wallet, requestId: String) {
-        previewedDcApiRequests.discard(wallet.id, requestId)
+        previewedDcApiRequests.discard(wallet.presentationScope, requestId)
     }
-
-    // A null selection means discovery. Once selected, re-read only those records for each review or submission.
-    private suspend fun Wallet.presentationCredentials(ids: Set<String>?): List<StoredCredential> =
-        if (ids == null) streamAllCredentials().toList()
-        else credentialStores.flatMap { store ->
-            // DCQL can keep only the first match. Preserve store order when several IDs are eligible.
-            val orderedIds = when {
-                ids.size <= 1 -> ids
-                store is WalletCredentialIdIndex -> store.orderedCredentialIds().filter { it in ids }
-                else -> return@flatMap store.listCredentials().filter { it.id in ids }.toList()
-            }
-            orderedIds.mapNotNull { id -> store.getCredential(id)?.also { require(it.id == id) } }
-        }
 
     private suspend fun selectReviewedCredentials(
         wallet: Wallet,
@@ -1023,10 +1002,10 @@ object WalletPresentationHandler {
         request.selectedCredentialOptions.requireValidPresentationCredentialSelection()
         val statusReviewed = currentCoroutineContext()[PresentationReviewGuard] != null
         suspend fun execute(block: suspend (PreviewedPresentation) -> WalletPresentResult): WalletPresentResult =
-            if (statusReviewed) previewedAuthorizationRequests.useStatusReviewedOnce(wallet.id, request.previewHandle.value, validate = {
-                if (review != null && (it as? PreviewedPresentation.Ready)?.review !== review) throw PresentationReviewChangedException()
+            if (statusReviewed) previewedAuthorizationRequests.useStatusReviewedOnce(wallet.presentationScope, request.previewHandle.value, validate = {
+                if (review != null && (it as? PreviewedPresentation.Ready)?.reviewToken !== review.token) throw PresentationReviewChangedException()
             }, block = block)
-            else previewedAuthorizationRequests.useOnce(wallet.id, request.previewHandle.value, validate = { cached ->
+            else previewedAuthorizationRequests.useOnce(wallet.presentationScope, request.previewHandle.value, validate = { cached ->
                 require(cached is PreviewedPresentation.Ready) { "Cannot submit an invalid presentation request; reject it or dismiss it locally" }
             }, block = block)
         return execute { preview ->
@@ -1080,23 +1059,8 @@ object WalletPresentationHandler {
         wallet: Wallet,
         request: RejectPresentationRequest,
         onEvent: suspend (WalletSessionEvent) -> Unit = {},
-    ): WalletPresentResult = rejectPreview(wallet, request, onEvent) {}
-
-    /** Rejects a preview issued by this exact open wallet instance. */
-    suspend fun rejectInstancePresentation(
-        wallet: Wallet,
-        request: RejectPresentationRequest,
-        onEvent: suspend (WalletSessionEvent) -> Unit = {},
-    ): WalletPresentResult = rejectPreview(wallet, request, onEvent) { require(it.owner === wallet) { "Preview belongs to another wallet instance" } }
-
-    private suspend fun rejectPreview(
-        wallet: Wallet,
-        request: RejectPresentationRequest,
-        onEvent: suspend (WalletSessionEvent) -> Unit,
-        validateOwner: (PreviewedPresentation) -> Unit,
     ): WalletPresentResult {
         val preview = consumePreviewedAuthorizationRequest(wallet, request.previewHandle) { cached ->
-            validateOwner(cached)
             val detectedCode = (cached as? PreviewedPresentation.Invalid)?.error?.code?.code
             require(detectedCode == null || request.errorCode == null || request.errorCode == detectedCode) {
                 "The error code for an invalid presentation request is determined by the wallet"
@@ -1273,7 +1237,7 @@ object WalletPresentationHandler {
         paymentConsentPolicy: PaymentConsentPolicy? = null,
     ): DcApiCredentialResponse {
         request.selectedCredentialOptions.requireValidPresentationCredentialSelection()
-        return previewedDcApiRequests.usePreparedRetainingOnFailure(wallet.id, request.requestId) { previewedRequest ->
+        return previewedDcApiRequests.usePreparedRetainingOnFailure(wallet.presentationScope, request.requestId) { previewedRequest ->
             require(request.selectedCredentialOptions.all { it.credentialId in previewedRequest.allowedCredentialIds }) {
                 "A selected credential was not offered by the retained Digital Credentials preview"
             }
@@ -1749,7 +1713,7 @@ object WalletPresentationHandler {
         preview: PreviewedPresentation,
     ): PresentationPreviewHandle = PresentationPreviewHandle(
         previewedAuthorizationRequests.create(
-            walletId = wallet.id,
+            walletId = wallet.presentationScope,
             value = preview,
         )
     )
@@ -1759,37 +1723,27 @@ object WalletPresentationHandler {
         handle: PresentationPreviewHandle,
         validate: (PreviewedPresentation) -> Unit = {},
     ): PreviewedPresentation = previewedAuthorizationRequests.consume(
-        walletId = wallet.id,
+        walletId = wallet.presentationScope,
         id = handle.value,
         validate = validate,
     )
 
     /** Explicitly discards a reviewed presentation without contacting the verifier. */
     suspend fun discardPreview(wallet: Wallet, handle: PresentationPreviewHandle) {
-        previewedAuthorizationRequests.discard(walletId = wallet.id, id = handle.value)
+        previewedAuthorizationRequests.discard(walletId = wallet.presentationScope, id = handle.value)
     }
 
-    /** Discards only a preview issued by this exact open wallet instance. */
-    suspend fun discardInstancePreview(wallet: Wallet, handle: PresentationPreviewHandle) {
-        previewedAuthorizationRequests.discard(wallet.id, handle.value) { require(it.owner === wallet) { "Preview belongs to another wallet instance" } }
-    }
-
-    /** Releases the previews belonging to one closing wallet instance. */
-    suspend fun closeInstancePreviews(wallet: Wallet) {
-        previewedAuthorizationRequests.clearInstance(wallet.id) { it.owner === wallet }
-        previewedDcApiRequests.clearInstance(wallet.id) { it.owner === wallet }
-    }
-
+    /** Drops all pending requests in this wallet’s presentation scope. */
     suspend fun clearPreviews(wallet: Wallet) {
-        previewedAuthorizationRequests.clearWallet(wallet.id)
-        previewedDcApiRequests.clearWallet(wallet.id)
+        previewedAuthorizationRequests.clearWallet(wallet.presentationScope)
+        previewedDcApiRequests.clearWallet(wallet.presentationScope)
     }
 
     private suspend fun rememberPreviewedDcApiRequest(
         wallet: Wallet,
         request: ResolvedDcApiRequest,
         allowedCredentialIds: Set<String>,
-    ): String = previewedDcApiRequests.create(wallet.id, PreviewedDcApiRequest(wallet, request, allowedCredentialIds))
+    ): String = previewedDcApiRequests.create(wallet.presentationScope, PreviewedDcApiRequest(request, allowedCredentialIds))
 }
 
 internal fun BuildVpTokenRequest.resolveSelectedCredentialOptions(): List<PresentationCredentialSelection> =

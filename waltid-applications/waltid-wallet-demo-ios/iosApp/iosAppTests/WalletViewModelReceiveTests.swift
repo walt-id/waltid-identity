@@ -695,8 +695,8 @@ final class WalletViewModelReceiveTests: XCTestCase {
 
     func testConcurrentFirstUseOpensOneWalletAndReleasesItsStorageOnErase() async throws {
         let client = SDKWalletClient(configuration: .success(.init(walletID: UUID().uuidString)))
-        async let first = client.credentials()
-        async let second = client.credentials()
+        async let first = client.credentialSummaries()
+        async let second = client.credentialSummaries()
         _ = try await (first, second)
         try await client.deleteLocalData()
     }
@@ -1352,7 +1352,15 @@ private actor TransactionCodeWalletClient: WalletClient {
         nextReportedSigningProtection = protection
     }
 
-    func credentials() async throws -> [Credential] {
+    func credentialSummaries() async throws -> [CredentialSummary] {
+        try await visibleCredentials().map(CredentialSummary.init)
+    }
+
+    func credential(id: String) async throws -> Credential? {
+        try await visibleCredentials().first { $0.id == id }
+    }
+
+    private func visibleCredentials() async throws -> [Credential] {
         if credentialReadFailure { throw WalletError.internalFailure("Storage read unavailable") }
         let available = startsWithCredential || credentialIssued ? storedCredentialIDs.map { id in
             Credential(
@@ -1482,7 +1490,7 @@ private actor TransactionCodeWalletClient: WalletClient {
                 ),
                 credentialOptions: [
                     try! PresentationCredentialOption(
-                        queryID: "pid", credential: .init(id: Self.credential.id, format: Self.credential.format, credentialDataJSON: Self.credential.credentialDataJSON, issuer: Self.credential.issuer, subject: Self.credential.subject, label: Self.credential.label),
+                        queryID: "pid", credential: .init(id: Self.credential.id, format: Self.credential.format, issuer: Self.credential.issuer, subject: Self.credential.subject, label: Self.credential.label),
                         disclosures: []
                     )
                 ]
@@ -1517,7 +1525,7 @@ private actor TransactionCodeWalletClient: WalletClient {
     }
 
     func deleteCredential(id: String) async throws -> Bool {
-        let existed = (try await credentials()).contains { $0.id == id }
+        let existed = try await credential(id: id) != nil
         if existed {
             deletedCredentialIDs.insert(id)
         }

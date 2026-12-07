@@ -166,7 +166,7 @@ final class WalletViewModelPresentationTests: XCTestCase {
 
     private func claimClient(_ preparation: PendingClaimPreparation) throws -> MockWalletClient {
         let option = try PresentationCredentialOption(
-            queryID: "pid", credential: .init(id: "claim-credential", format: "dc+sd-jwt", credentialDataJSON: #"{"given_name":"Ada"}"#, issuer: nil, subject: nil, label: "Employee"),
+            queryID: "pid", credential: .init(id: "claim-credential", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "Employee"),
             disclosures: [.init(
                 path: "$.given_name",
                 valueJSON: #""Ada""#,

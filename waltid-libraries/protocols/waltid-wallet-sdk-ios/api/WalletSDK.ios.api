@@ -282,6 +282,18 @@ public struct CredentialStatusSnapshot : Equatable, Sendable {
     public let nextRefreshAt: Date?
     public let pendingNotices: [WalletSDK.PendingCredentialStatusNotice]
 }
+public struct CredentialSummary : Identifiable, Equatable, Sendable {
+    public let id: String
+    public let format: String
+    public let issuer: String?
+    public let subject: String?
+    public let label: String?
+    public let addedAt: Date?
+    public let typeMetadataJSON: String
+    public let metadataJSON: String?
+    public init(id: String, format: String, issuer: String? = nil, subject: String? = nil, label: String? = nil, addedAt: Date? = nil, typeMetadataJSON: String = "{}", metadataJSON: String? = nil)
+    public init(_ credential: WalletSDK.Credential)
+}
 public enum CredentialTitles {
     public static func displayName(format: String, credentialDataJSON: String?, displayName: String? = nil, fallback: String? = nil) -> String
     public static func displayName(for credential: WalletSDK.IssuanceCredentialPreview) -> String
@@ -788,16 +800,10 @@ public struct PresentationCredentialOption : Equatable, Identifiable, Sendable {
     public var id: String { get }
     public var selection: WalletSDK.PresentationCredentialSelection { get }
     public let queryID: String
-    public let credentialID: String
+    public let credential: WalletSDK.CredentialSummary
     public let multiple: Bool
-    public let format: String
-    public let issuer: String?
-    public let subject: String?
-    public let label: String?
-    public let credentialDataJSON: String
     public let disclosures: [WalletSDK.PresentationDisclosure]
-    public let metadataJSON: String?
-    public init(queryID: String, credential: WalletSDK.Credential, multiple: Bool = false, disclosures: [WalletSDK.PresentationDisclosure] = []) throws
+    public init(queryID: String, credential: WalletSDK.CredentialSummary, multiple: Bool = false, disclosures: [WalletSDK.PresentationDisclosure] = []) throws
 }
 public struct PresentationCredentialRequirement : Equatable, Sendable {
     public let options: [[String]]
@@ -1782,6 +1788,8 @@ public actor Wallet {
     public func listDeferredIssuance() async throws -> [WalletSDK.DeferredCredential]
     public func resumeDeferredIssuance(_ id: WalletSDK.DeferredIssuanceID) async throws -> WalletSDK.IssuanceOutcome
     public func credentials() async throws -> [WalletSDK.Credential]
+    public func credentialSummaries() async throws -> [WalletSDK.CredentialSummary]
+    public func credential(id: String) async throws -> WalletSDK.Credential?
     public func deleteCredential(id: String) async throws -> Bool
     public func deleteLocalData() async throws
     public func previewPresentation(request: URL) async throws -> WalletSDK.PresentationPreviewResult

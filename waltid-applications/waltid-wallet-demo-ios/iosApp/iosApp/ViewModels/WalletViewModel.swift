@@ -660,7 +660,7 @@ class WalletViewModel: ObservableObject {
     func checkPresentationCredentialStatus(_ credentialID: String, handle: PresentationPreviewHandle, navigationKey: Int) {
         let owner = StatusReviewOwner(handle: handle, navigationKey: navigationKey, generation: credentialStatusGeneration)
         guard isCurrentStatusReview(owner), presentationReviewEnabled,
-              presentationPreview?.credentialOptions.contains(where: { $0.credentialID == credentialID }) == true else { return }
+              presentationPreview?.credentialOptions.contains(where: { $0.credential.id == credentialID }) == true else { return }
         startCredentialStatusRefresh(ids: [credentialID], force: true, reviewOwner: owner)
     }
 
@@ -2221,7 +2221,7 @@ class WalletViewModel: ObservableObject {
             )
         }
 
-        logE2E("Bootstrap: calling wallet.credentials()")
+        logE2E("Bootstrap: calling wallet.credentialSummaries()")
         let list = try await walletClient.credentialSummaries()
         logE2E("Bootstrap: listCredentials returned \(list.count) credentials")
 
