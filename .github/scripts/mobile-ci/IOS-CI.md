@@ -60,10 +60,9 @@ Promotion and manual TestFlight runs use the same Xcode 27.2 toolchain and
 WalletCore producer as mobile CI. Both apps restore the verified framework from
 that run. Keep the TestFlight Xcode pin aligned when updating the producer.
 
-The native archive uses the standard runner. Only the Compose archive uses the
-[billable `xcode-27-xlarge` runner](https://docs.github.com/en/actions/reference/runners/larger-runners).
-Its Kotlin/Native release link runs inside Gradle with a 12 GiB heap limit and
-one worker. The repository must have access to that runner before promotion.
+Both archives use the standard `xcode-27` runner. Only the Compose archive
+links the Kotlin/Native shared UI. Its Gradle process uses a 12 GiB heap limit
+and one worker.
 
 Xcode resolves Swift packages before archiving. If Xcode crashes while registering
 package references, the script retries resolution once using the same DerivedData

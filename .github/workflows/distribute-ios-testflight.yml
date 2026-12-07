@@ -67,8 +67,7 @@ jobs:
   testflight:
     name: testflight-${{ matrix.app }}
     needs: wallet-core
-    # Only Compose links the Kotlin/Native shared UI during archive.
-    runs-on: ${{ matrix.app == 'compose' && 'xcode-27-xlarge' || 'xcode-27' }}
+    runs-on: xcode-27
     env:
       # The WalletCore restore checks this against the producer's Xcode build.
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
