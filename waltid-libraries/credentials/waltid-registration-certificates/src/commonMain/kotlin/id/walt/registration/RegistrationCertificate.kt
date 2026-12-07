@@ -1,0 +1,137 @@
+package id.walt.registration
+
+import id.walt.certificate.x509.X509Certificate
+import id.walt.certificate.x509.X509CertificateTrustStore
+import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.crypto.keys.Key
+import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.crypto2.jose.CompactJws
+import id.walt.dcql.models.DcqlQuery
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.plus
+import kotlinx.io.bytestring.ByteString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+/**
+ * A signed rc-wrp+jwt. Parsing establishes structure only; use [validate] before trusting permissions.
+ * Fields not interpreted here are preserved so registry identity, purpose and status are not lost.
+ * ETSI TS 119 475 V1.2.1, clauses 5.2.2 and 5.2.4.
+ */
+class RegistrationCertificate private constructor(
+    val jwt: String,
+    val claims: JsonObject,
+    val certificateChain: List<X509Certificate>,
+) {
+    val subject: String get() = requireNotNull(claims.string("sub"))
+    val credentials: List<RegistrationCredential> get() = (claims["credentials"] as? JsonArray).orEmpty().map {
+        RegistrationCredential.fromJson(it.jsonObject)
+    }
+
+    fun requireAuthorizedRequest(query: DcqlQuery) {
+        require(JsonPrimitive(SERVICE_PROVIDER) in (claims["entitlements"] as JsonArray)) {
+            "Registration certificate does not grant the service provider entitlement"
+        }
+        credentials.requireCovers(query)
+    }
+
+    /** Signature validation alone does not establish registrar trust or check revocation. */
+    suspend fun verifySignature() {
+        val key = JWKKey.importFromDerCertificate(certificateChain.first().encodedDer.toByteArray()).getOrThrow()
+        require(key.verifyJws(jwt).isSuccess) { "Registration certificate signature is invalid" }
+    }
+
+    /**
+     * The caller supplies wallet-controlled registrar trust and the authenticated relying-party identity.
+     * A status reference requires a status checker: it must authenticate the list and reject non-zero status.
+     */
+    suspend fun validate(
+        trustStore: X509CertificateTrustStore,
+        expectedSubject: String,
+        now: Instant = Clock.System.now(),
+        checkStatus: (suspend (RegistrationCertificate) -> Unit)? = null,
+    ) {
+        require(subject == expectedSubject) { "Registration certificate subject does not match the authenticated relying party" }
+        verifySignature()
+        require(X509CertificateUtil.validateCertificateChain(certificateChain, trustStore).valid) {
+            "Registration certificate signer does not reach a trusted registrar"
+        }
+        require(certificateChain.all { now >= it.data.validity.notBefore && now < it.data.validity.notAfter }) {
+            "Registration certificate signing chain is outside its validity interval"
+        }
+        val issuedAt = claims.timestamp("iat")
+        require(issuedAt <= now) { "Registration certificate was issued in the future" }
+        claims["exp"]?.let {
+            val expiresAt = claims.timestamp("exp")
+            require(expiresAt > issuedAt && now < expiresAt && expiresAt <= issuedAt.plus(1, DateTimeUnit.YEAR, TimeZone.UTC)) {
+                "Registration certificate is expired or has an invalid validity interval"
+            }
+        }
+        claims["nbf"]?.let { require(claims.timestamp("nbf") <= now) { "Registration certificate is not yet valid" } }
+        if ("status" in claims) requireNotNull(checkStatus) {
+            "A registration certificate status checker is required"
+        }(this)
+    }
+
+    companion object {
+        const val TYPE = "rc-wrp+jwt"
+        const val SERVICE_PROVIDER = "https://uri.etsi.org/19475/Entitlement/Service_Provider"
+
+        fun parse(jwt: String): RegistrationCertificate {
+            val decoded = CompactJws.decodeUnverified(jwt)
+            require(decoded.protectedHeader.string("typ") == TYPE) { "Expected rc-wrp+jwt" }
+            val chain = requireNotNull(decoded.protectedHeader["x5c"] as? JsonArray) { "Registration certificate requires x5c" }
+            require(chain.isNotEmpty()) { "Registration certificate requires a non-empty x5c chain" }
+            val certificates = chain.map { value ->
+                val encoded = requireNotNull((value as? JsonPrimitive)?.takeIf { it.isString }?.content) { "Invalid x5c certificate" }
+                X509CertificateUtil.parseCertificateDerEncoded(ByteString(encoded.decodeFromBase64()))
+            }
+            val claims = Json.parseToJsonElement(decoded.payload.decodeToString(throwOnInvalidSequence = true)).jsonObject
+            validateClaims(claims)
+            return RegistrationCertificate(jwt, claims, certificates)
+        }
+
+        /** Generates a compact registration JWT from registry values, using a registrar-owned signing key. */
+        suspend fun generate(claims: JsonObject, signingKey: Key, x5c: List<String>): String {
+            validateClaims(claims)
+            claims.timestamp("iat")
+            require(x5c.isNotEmpty()) { "Registrar certificate chain is required" }
+            val jwt = signingKey.signJws(claims.toString().encodeToByteArray(), buildJsonObject {
+                put("typ", TYPE)
+                put("x5c", JsonArray(x5c.map(::JsonPrimitive)))
+            })
+            parse(jwt).verifySignature() // Refuse a signing key that does not match the supplied leaf.
+            return jwt
+        }
+
+        private fun validateClaims(claims: JsonObject) {
+            require(!claims.string("sub").isNullOrBlank()) { "Registration certificate requires a registered sub" }
+            val entitlements = claims["entitlements"] as? JsonArray
+            require(!entitlements.isNullOrEmpty() && entitlements.all { it is JsonPrimitive && it.isString && it.content.isNotBlank() }) {
+                "Registration certificate requires non-empty entitlements"
+            }
+            claims["credentials"]?.let { value ->
+                require(value is JsonArray) { "Registered credentials must be an array" }
+                value.forEach { RegistrationCredential.fromJson(it.jsonObject) }
+            }
+        }
+    }
+}
+
+private fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonObject.timestamp(key: String): Instant {
+    val value = get(key) as? JsonPrimitive
+    val seconds = value?.takeUnless { it.isString }?.content?.toLongOrNull()
+    require(seconds != null && seconds >= 0) { "Registration certificate requires an integer $key" }
+    return Instant.fromEpochSeconds(seconds)
+}
