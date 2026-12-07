@@ -633,8 +633,10 @@ nodes = [{ host = "127.0.0.1", port = 6379 }]
 ```
 
 For DPoP replay protection across replicas, configure the same issuer base URL and
-Redis or Redis Cluster backend on every replica. Keep the clocks synchronized and
-use Redis `maxmemory-policy noeviction` so live proof IDs survive memory pressure.
+Redis or Redis Cluster backend on every replica. Keep the clocks on all replicas
+and Redis nodes within 15 seconds of one another. Issuer2 retains each proof ID
+for 15 seconds after the proof expires to cover that clock difference.
+Use Redis `maxmemory-policy noeviction` so live proof IDs survive memory pressure.
 In-memory mode keeps a bounded replay cache for the lifetime of the issuer process.
 Use a fresh DPoP proof for each credential request, deferred poll, and notification
 retry. A repeated proof returns `401 invalid_dpop_proof` with a DPoP challenge.
