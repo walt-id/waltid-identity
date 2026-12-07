@@ -639,6 +639,9 @@ for 15 seconds after the proof expires to cover that clock difference.
 Use Redis `maxmemory-policy noeviction` so live proof IDs survive memory pressure.
 Redis Cluster replicates writes asynchronously. After failover, the promoted replica can be missing
 a recently acknowledged proof ID, allowing the same proof to be accepted again before it expires.
+If single use must survive a promotion, gate DPoP requests at ingress with HTTP 503 before
+switching primaries. Reopen traffic once every proof accepted by the former primary has
+expired on all issuer replicas, accounting for clock skew.
 See [Redis Cluster write safety](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/#write-safety).
 In-memory mode keeps a bounded replay cache for the lifetime of the issuer process.
 Use a fresh DPoP proof for each credential request, deferred poll, and notification
