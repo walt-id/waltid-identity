@@ -22,6 +22,7 @@ import id.walt.openid4vci.clientauth.attestation.verifier.KeyBasedClientAttestat
 import id.walt.openid4vci.clientauth.oauthHeaderValues
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
+import id.walt.openid4vci.replay.ProofReplayRepository
 import id.walt.openid4vci.tokens.jwt.JwtConfirmationClaims
 import id.walt.openid4vci.tokens.jwt.JwtHeaderParams
 import id.walt.openid4vci.tokens.jwt.JwtPayloadClaims
@@ -38,20 +39,44 @@ import kotlinx.serialization.json.longOrNull
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-class AttestationBasedClientAuthenticationMethod(
+class AttestationBasedClientAuthenticationMethod internal constructor(
+    internal val proofReplayRepository: ProofReplayRepository?,
     private val attestationVerifier: ClientAttestationVerifier,
-    private val acceptedAttestationSigningAlgorithms: Set<String> =
-        ClientAttestationSigningAlgorithms.SUPPORTED_JWS_ALGORITHMS,
-    private val acceptedPopSigningAlgorithms: Set<String> =
-        ClientAttestationSigningAlgorithms.SUPPORTED_JWS_ALGORITHMS,
-    private val clock: () -> Instant = { Clock.System.now() },
-    private val clockSkewSeconds: Long = 60,
-    private val popMaxAgeSeconds: Long = 300,
-    private val challengeService: AttestationChallengeService? = null,
-    val statusPolicy: AttestationStatusPolicy = AttestationStatusPolicy(),
-    private val statusResolver: AttestationStatusResolver? = null,
+    private val acceptedAttestationSigningAlgorithms: Set<String>,
+    private val acceptedPopSigningAlgorithms: Set<String>,
+    private val clock: () -> Instant,
+    private val clockSkewSeconds: Long,
+    private val popMaxAgeSeconds: Long,
+    private val challengeService: AttestationChallengeService?,
+    val statusPolicy: AttestationStatusPolicy,
+    private val statusResolver: AttestationStatusResolver?,
 ) : ClientAuthenticationMethod {
     private val inlineJwkResolver = Crypto2JwtKeyResolver(allowInlineJwk = true)
+
+    constructor(
+        attestationVerifier: ClientAttestationVerifier,
+        acceptedAttestationSigningAlgorithms: Set<String> =
+            ClientAttestationSigningAlgorithms.SUPPORTED_JWS_ALGORITHMS,
+        acceptedPopSigningAlgorithms: Set<String> =
+            ClientAttestationSigningAlgorithms.SUPPORTED_JWS_ALGORITHMS,
+        clock: () -> Instant = { Clock.System.now() },
+        clockSkewSeconds: Long = 60,
+        popMaxAgeSeconds: Long = 300,
+        challengeService: AttestationChallengeService? = null,
+        statusPolicy: AttestationStatusPolicy = AttestationStatusPolicy(),
+        statusResolver: AttestationStatusResolver? = null,
+    ) : this(
+        proofReplayRepository = null,
+        attestationVerifier = attestationVerifier,
+        acceptedAttestationSigningAlgorithms = acceptedAttestationSigningAlgorithms,
+        acceptedPopSigningAlgorithms = acceptedPopSigningAlgorithms,
+        clock = clock,
+        clockSkewSeconds = clockSkewSeconds,
+        popMaxAgeSeconds = popMaxAgeSeconds,
+        challengeService = challengeService,
+        statusPolicy = statusPolicy,
+        statusResolver = statusResolver,
+    )
 
     constructor(
         trustedAttesterKeys: suspend (
@@ -92,6 +117,7 @@ class AttestationBasedClientAuthenticationMethod(
         transform: (ClientAttestationVerifier) -> ClientAttestationVerifier,
     ): AttestationBasedClientAuthenticationMethod = AttestationBasedClientAuthenticationMethod(
         attestationVerifier = transform(attestationVerifier),
+        proofReplayRepository = proofReplayRepository,
         acceptedAttestationSigningAlgorithms = acceptedAttestationSigningAlgorithms,
         acceptedPopSigningAlgorithms = acceptedPopSigningAlgorithms,
         clock = clock,
