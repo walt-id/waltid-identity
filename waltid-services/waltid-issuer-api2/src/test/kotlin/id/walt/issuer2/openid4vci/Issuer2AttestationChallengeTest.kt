@@ -49,8 +49,8 @@ import id.walt.openid4vci.proofs.CredentialNonceBinding
 import id.walt.openid4vci.proofs.CredentialNonceValidationResult
 import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.pkce.Pkce
-import id.walt.openid4vci.replay.InMemoryProofReplayRepository
-import id.walt.openid4vci.replay.ProofReplayRepository
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
@@ -389,7 +389,7 @@ class Issuer2AttestationChallengeTest {
 
     @Test
     fun `replay store failure returns server error without issuing tokens`() = testApplication {
-        val fixture = fixture(replayRepository = ProofReplayRepository { _, _, _, _ ->
+        val fixture = fixture(proofReplayRepository = ProofReplayRepository { _, _, _, _ ->
             error("Private replay store failure")
         })
         val client = install(fixture)
@@ -499,7 +499,7 @@ class Issuer2AttestationChallengeTest {
             val legacy = Fixture(
                 original.config.copy(ciTokenKey = JsonObject(serialized + ("type" to JsonPrimitive(backend))).toString()),
                 original.tokenKey, original.material, original.instanceKey,
-                replayRepository = InMemoryProofReplayRepository(),
+                proofReplayRepository = InMemoryProofReplayRepository(),
             )
             assertNull(legacy.module.crypto2TokenSigningKey)
             val challenge = legacy.challenges.issue(legacy.issuer)
@@ -538,7 +538,7 @@ class Issuer2AttestationChallengeTest {
         storedKey: String? = null,
         requirePkce: Boolean = false,
         codeLifetimeSeconds: Long = AuthorizationCodeConfig.DEFAULT_LIFETIME_SECONDS,
-        replayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
+        proofReplayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
     ): Fixture {
         val resolvedTokenKey = tokenKey ?: JWKKey.generate(KeyType.secp256r1)
         val material = createIssuer2ClientAttestationTestMaterial()
@@ -551,7 +551,7 @@ class Issuer2AttestationChallengeTest {
             authorizationCodeLifetimeSeconds = codeLifetimeSeconds,
             clientAuthenticationConfig = auth.copy(supportedMethods = auth.supportedMethods +
                     if (anonymous) listOf(ClientAuthenticationMethodConfig.PreAuthAnonymous) else emptyList()),
-        ), resolvedTokenKey, material, generateIssuer2WalletInstanceKey(), replayRepository)
+        ), resolvedTokenKey, material, generateIssuer2WalletInstanceKey(), proofReplayRepository)
     }
 
     private fun ApplicationTestBuilder.install(
@@ -579,7 +579,7 @@ class Issuer2AttestationChallengeTest {
         val tokenKey: JWKKey,
         val material: Issuer2ClientAttestationTestMaterial,
         val instanceKey: Key,
-        replayRepository: ProofReplayRepository,
+        proofReplayRepository: ProofReplayRepository,
     ) {
         val issuer = config.openId4VciBaseUrl()
         var codeConsumptions = 0
@@ -600,7 +600,7 @@ class Issuer2AttestationChallengeTest {
         val module = OpenId4VciModule.create(
             config, codes, preAuthorizedCodes, InMemoryPARRepository(), InMemoryRefreshTokenRepository(),
             metadataResolver = typeMetadata,
-            replayRepository = replayRepository,
+            proofReplayRepository = proofReplayRepository,
         )
         val challenges get() = assertNotNull(module.attestationChallengeService)
 
