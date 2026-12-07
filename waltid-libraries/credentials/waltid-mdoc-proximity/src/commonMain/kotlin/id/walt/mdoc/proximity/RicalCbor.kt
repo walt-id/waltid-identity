@@ -22,9 +22,15 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlin.time.Instant
 
+/**
+ * CBOR wire codec used by `Rical.serializer()`. Use [SignedRical.Companion.decode] to preserve bytes for signature
+ * verification.
+ */
 object RicalSerializer : KSerializer<Rical> {
+    /** The generic CBOR element descriptor accommodates extension and reserved fields. */
     override val descriptor: SerialDescriptor = CborElement.serializer().descriptor
 
+    /** Writes the list as a CBOR map including preserved fields. Re-encoding may change bytes. */
     override fun serialize(encoder: Encoder, value: Rical) {
         val fields = linkedMapOf<String, CborElement>(
             "version" to CborString(value.version),
@@ -42,6 +48,10 @@ object RicalSerializer : KSerializer<Rical> {
         encoder.encodeSerializableValue(CborElement.serializer(), fields.toTextMap())
     }
 
+    /**
+     * Reads the list and checks required fields and structural invariants. Malformed data throws.
+     * Authentication and freshness remain separate checks.
+     */
     override fun deserialize(decoder: Decoder): Rical {
         val fields = decoder.decodeSerializableValue(CborElement.serializer()).asTextFields("RICAL")
         return Rical(

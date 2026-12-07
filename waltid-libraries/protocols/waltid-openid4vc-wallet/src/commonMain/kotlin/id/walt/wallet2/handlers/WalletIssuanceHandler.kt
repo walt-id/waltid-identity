@@ -25,6 +25,8 @@ import id.walt.wallet2.handlers.WalletIssuanceHandler.pollDeferredFlow
 import id.walt.wallet2.handlers.WalletIssuanceHandler.resolveOffer
 import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetcherId
+import id.walt.webdatafetching.WebDataFetchingConfiguration
+import id.walt.webdatafetching.config.LoggingConfiguration
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationAssembler
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationChallengeContext
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationHeaders
@@ -61,6 +63,7 @@ import kotlinx.serialization.json.*
 
 private val log = KotlinLogging.logger {}
 
+/** Default client ID for the shared examples. Supply your deployment's registered ID for a real exchange. */
 const val Wallet2DefaultClientId = "eudiw-abca"
 private const val DEFAULT_CLIENT_ID = Wallet2DefaultClientId
 
@@ -90,8 +93,20 @@ internal fun attestationAssemblerForTokenMethods(
     return null
 }
 
+// Even header-only HTTP logging prints offer references.
+internal fun newIssuanceFetcher(): WebDataFetcher = WebDataFetcher(
+    WebDataFetcherId.WALLET2_ISSUANCE_HANDLER,
+    WebDataFetchingConfiguration(logging = LoggingConfiguration(enable = false)),
+)
+
 /**
  * OpenID4VCI 1.0 credential issuance logic.
+ *
+ * Shared server and isolated protocol operations. The caller owns validation of isolated inputs,
+ * callback correlation, secret storage and retry decisions. Collecting a cold issuance flow again
+ * can repeat network requests. Mobile apps should use the
+ * [wallet-bound receive flow](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials).
+ * See [OpenID4VCI 1.0](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html).
  *
  * Orchestrates the wallet-side steps using waltid-openid4vci-wallet primitives.
  * Returns a [Flow] of [StoredCredential] for the full flow so callers can
@@ -116,7 +131,7 @@ object WalletIssuanceHandler {
      * Enterprise can inject a custom client; they fall back to this shared instance by default.
      */
     private val httpClient: HttpClient by lazy {
-        WebDataFetcher(WebDataFetcherId.WALLET2_ISSUANCE_HANDLER).httpClient
+        newIssuanceFetcher().httpClient
     }
 
     /**
@@ -145,8 +160,8 @@ object WalletIssuanceHandler {
         httpClient: HttpClient = WalletIssuanceHandler.httpClient,
         /**
          * Called whenever the issuer defers a credential.
-         * [credentialConfigurationId] identifies which credential was deferred;
-         * [transactionId] should be stored and passed to [pollDeferredFlow] later.
+         * Use `credentialConfigurationId` to identify the deferred request. Protect the issuer's
+         * `transactionId` in storage and pass it to [pollDeferredFlow] when collection is due.
          */
         onDeferredTransactionId: suspend (credentialConfigurationId: String, transactionId: String) -> Unit = { _, _ -> },
         /** Called with the exact response batch size before any credential of that batch is persisted. */
@@ -165,7 +180,11 @@ object WalletIssuanceHandler {
         metadataTrustResolver = metadataTrustResolver,
     )
 
-    /** Streams issuance with the complete target and holder context for each deferred request. */
+    /**
+     * Resolves and redeems a pre-authorized offer when the flow is collected. Collect once.
+     * Save each [onDeferredTarget] value privately for [pollDeferredFlow]. A later failure can follow
+     * earlier successful [onCredentialStored] calls.
+     */
     fun receiveCredentialFlow(
         wallet: Wallet,
         request: ReceiveCredentialRequest,
@@ -306,7 +325,6 @@ object WalletIssuanceHandler {
         val issuerMetadata = effectiveResolvedOffer.resolvedIssuerMetadata.metadata
         val offeredCredentials = effectiveResolvedOffer.offeredCredentials
         val asMetadata = effectiveResolvedOffer.authorizationServerMetadata
-        log.trace { "Resolved offer: issuer=${offer.credentialIssuer}, configIds=${offer.credentialConfigurationIds}" }
         onEvent.emitSafely(WalletSessionEvent.issuance_offer_resolved)
 
         val selections = wallet.resolveCredentialSelections(request.credentials, offer.credentialConfigurationIds,
@@ -316,7 +334,6 @@ object WalletIssuanceHandler {
         // 4. Request token
         val tokenEndpoint = asMetadata.tokenEndpoint
             ?: error("Authorization server metadata contains no token_endpoint")
-        log.trace { "Requesting token from $tokenEndpoint" }
 
         val tokenAttestation = if (manualAttestation == null) clientAttestationForRequest(
             wallet = wallet,
@@ -386,7 +403,7 @@ object WalletIssuanceHandler {
                 walletClientId = request.clientId),
             sessions = wallet.issuanceSessions(httpClient), requestMetadata = requestMetadata, onEvent = onEvent,
             beforeCredentialsStored = beforeCredentialsStored,
-            onCredentialStored = { entry ->
+            onCredentialStored = { entry, _ ->
                 onCredentialStored(entry)
                 onEvent.emitSafely(WalletSessionEvent.issuance_credential_stored)
                 send(entry)
@@ -422,6 +439,7 @@ object WalletIssuanceHandler {
         metadataTrustResolver = metadataTrustResolver,
     ).let(::ReceiveCredentialResult)
 
+    /** Redeems the retained preview. Inspect [CredentialReceiveException.result] if the single-result format cannot represent progress. */
     suspend fun receiveCredential(
         wallet: Wallet,
         request: ReceiveCredentialFromPreviewRequest,
@@ -610,9 +628,11 @@ object WalletIssuanceHandler {
         )
     }
 
+    /** Redeems the grant without wallet-managed authentication. Use [requestTokenDetailed] to keep granted dataset IDs. */
     suspend fun requestToken(request: RequestTokenRequest): RequestTokenResult =
         requestTokenDetailed(request).toReleasedResult()
 
+    /** Redeems the grant with wallet authentication when required. Use [requestTokenDetailed] for the granted scope and datasets. */
     suspend fun requestToken(
         wallet: Wallet,
         request: RequestTokenRequest,
@@ -621,6 +641,7 @@ object WalletIssuanceHandler {
         onAttestationObtained: suspend () -> Unit = {},
     ): RequestTokenResult = requestTokenDetailed(wallet, request, attestationAssembler, httpClient, onAttestationObtained).toReleasedResult()
 
+    /** Exchanges a pre-authorized code using caller-provided authentication. Protect the token and its granted dataset IDs. */
     suspend fun requestTokenDetailed(request: RequestTokenRequest): RequestTokenDetailedResult {
         parseManualClientAttestationHeaders(request.tokenRequestHeaders)
         return requestTokenDetailed(
@@ -630,6 +651,7 @@ object WalletIssuanceHandler {
         )
     }
 
+    /** Exchanges the grant with wallet-assisted authentication. Use the returned authorization details to constrain later requests. */
     suspend fun requestTokenDetailed(
         wallet: Wallet,
         request: RequestTokenRequest,
@@ -718,6 +740,7 @@ object WalletIssuanceHandler {
         )
     }
 
+    /** Discovers the issuer nonce endpoint and requests a fresh challenge when advertised. Propagate discovery or request failures. */
     suspend fun requestNonce(
         request: RequestNonceRequest,
         httpClient: HttpClient = WalletIssuanceHandler.httpClient,
@@ -769,10 +792,11 @@ object WalletIssuanceHandler {
         nonce: String?,
         clientId: String?,
         providerClientId: String? = clientId,
+        selectedProvider: KeyAttestationProvider? = null,
     ): Proofs {
         val requirements = configuration.proofTypesSupported?.get("jwt")?.keyAttestationsRequired
-        val provider = if (requirements != null) {
-            wallet.keyAttestationProviderFor(issuer) ?: throw WalletProviderRequiredException()
+        val provider = if (requirements != null) requireNotNull(selectedProvider ?: wallet.keyAttestationProviderFor(issuer)) {
+            "No key-attestation provider is configured for this credential issuer"
         } else null
         val algorithms = requireNotNull(supportedJwtProofAlgorithms(configuration.proofTypesSupported, provider != null)) {
             "Credential configuration does not support JWT proofs"
@@ -789,6 +813,7 @@ object WalletIssuanceHandler {
         })
     }
 
+    /** Fetches without a wallet. On deferral inspect [CredentialFetchException.result] instead of repeating the request. */
     suspend fun fetchCredential(request: FetchCredentialRequest): FetchCredentialResult =
         FetchCredentialResult(fetchCredentials(request))
 
@@ -1246,6 +1271,7 @@ object WalletIssuanceHandler {
         httpClient = httpClient,
     )
 
+    /** Builds a single-target browser request without wallet keys. Protect state and the verifier until callback validation and exchange. */
     suspend fun generateAuthorizationUrl(request: GenerateAuthorizationUrlRequest): GenerateAuthorizationUrlResult =
         generateAuthorizationUrl(request = request, keyMaterial = null)
 
@@ -1263,6 +1289,7 @@ object WalletIssuanceHandler {
         httpClient = httpClient,
     )
 
+    /** Builds the selected browser request without wallet keys. Validate the complete callback before exchanging its code. */
     suspend fun generateBatchAuthorizationUrl(request: GenerateBatchAuthorizationUrlRequest): GenerateBatchAuthorizationUrlResult =
         generateAuthorizationUrl(request = request, keyMaterial = null)
 
@@ -1388,6 +1415,7 @@ object WalletIssuanceHandler {
     suspend fun exchangeCode(request: ExchangeCodeRequest): RequestTokenResult =
         exchangeCodeDetailed(request).toReleasedResult()
 
+    /** Exchanges a checked code with wallet-assisted authentication. Use [exchangeCodeDetailed] for the granted datasets. */
     suspend fun exchangeCode(
         wallet: Wallet,
         request: ExchangeCodeRequest,
@@ -1400,6 +1428,7 @@ object WalletIssuanceHandler {
         wallet, request, attestationAssembler, httpClient, onAttestationObtained, keyMaterial, useDpop,
     ).toReleasedResult()
 
+    /** Exchanges a checked browser code using caller-managed authentication. Reuse the original redirect and PKCE verifier. */
     suspend fun exchangeCodeDetailed(request: ExchangeCodeRequest): RequestTokenDetailedResult {
         parseManualClientAttestationHeaders(request.tokenRequestHeaders)
         val httpClient = httpClient
@@ -1415,6 +1444,7 @@ object WalletIssuanceHandler {
         )
     }
 
+    /** Exchanges a checked code with wallet-assisted authentication. Keep the sender key available for a DPoP-bound token. */
     suspend fun exchangeCodeDetailed(
         wallet: Wallet,
         request: ExchangeCodeRequest,
@@ -1568,6 +1598,7 @@ object WalletIssuanceHandler {
         onPending = {},
     )
 
+    /** Polls once per collection. The pending callback supplies the next wait. A failed local write can throw [CredentialStorageException]. */
     fun pollDeferredFlow(
         wallet: Wallet,
         request: PollDeferredRequest,
@@ -1655,6 +1686,7 @@ object WalletIssuanceHandler {
         onEvent.emitSafely(WalletSessionEvent.issuance_completed)
     }
 
+    /** Polls once. Inspect the next wait, saved IDs and any local recovery handle before scheduling more work. */
     suspend fun pollDeferred(
         wallet: Wallet,
         request: PollDeferredRequest,
@@ -1816,7 +1848,7 @@ object WalletIssuanceHandler {
             sessions = wallet.issuanceSessions(httpClient), requestMetadata = request.metadata,
             labelFor = { request.label ?: issuerMetadata.credentialConfigurationsSupported.getValue(it).credentialMetadata?.display?.firstOrNull()?.name },
             onEvent = onEvent, beforeCredentialsStored = beforeCredentialsStored,
-            onCredentialStored = { entry ->
+            onCredentialStored = { entry, _ ->
                 onCredentialStored(entry)
                 onEvent.emitSafely(WalletSessionEvent.issuance_credential_stored)
                 send(entry)
@@ -1848,6 +1880,7 @@ object WalletIssuanceHandler {
         attestationAssembler = attestationAssembler, onEvent = onEvent, httpClient = httpClient,
     ).let(::ReceiveCredentialResult)
 
+    /** Exchanges a checked code and collects granted targets. Inspect partial saves, deferrals and any stopped request before retrying. */
     suspend fun receiveCredentialsAuthCode(
         wallet: Wallet,
         request: ReceiveAuthorizedCredentialsRequest,

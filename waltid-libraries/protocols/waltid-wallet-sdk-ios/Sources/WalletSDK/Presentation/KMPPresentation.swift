@@ -76,7 +76,8 @@ extension WalletCore.PresentationCredentialOption {
             credential: credential.toSwiftSummary(),
             multiple: multiple,
             disclosures: requiredBridgeArray(disclosures, of: WalletCore.PresentationDisclosure.self)
-                .map { $0.toSwiftDisclosure() }
+                .map { $0.toSwiftDisclosure() },
+            disclosureChoices: requiredBridgeArray(disclosureChoices, of: [String].self)
         )
     }
 }
@@ -151,28 +152,23 @@ extension WalletCore.PresentationErrorCode {
 extension WalletCore.PresentationResult {
     func toSwiftPresentationResult() throws -> PresentationResult {
         switch self {
-        case let result as WalletCore.PresentationResultTransmittedSucceeded:
-            let redirectURL: URL?
-            if let value = result.redirectUrl {
-                guard let url = URL(string: value) else {
-                    throw WalletError.invalidInput("Invalid presentation redirect URL: \(value)")
-                }
-                redirectURL = url
-            } else {
-                redirectURL = nil
+        case let result as WalletCore.PresentationResultAcknowledged:
+            let redirect: URL?
+            do {
+                redirect = try result.redirectUrl.map(exactResponseURL)
+            } catch {
+                // The POST already happened. Never surface a local input failure or echo a response code.
+                return .unconfirmed(statusCode: 200)
             }
-            return .transmitted(
-                .succeeded(
-                    verifierResponseJSON: result.verifierResponseJson,
-                    redirectURL: redirectURL
-                )
-            )
-        case let result as WalletCore.PresentationResultPreparedOpenUrl:
-            return .prepared(.openURL(try exactResponseURL(result.url)))
-        case let result as WalletCore.PresentationResultPreparedSubmitForm:
-            return .prepared(.submitForm(html: result.html))
-        case let result as WalletCore.PresentationResultTransmittedFailed:
-            return .transmitted(.failed(verifierResponseJSON: result.verifierResponseJson))
+            return .acknowledged(verifierResponseJSON: result.verifierResponseJson, redirectURL: redirect)
+        case let result as WalletCore.PresentationResultOpenUrl:
+            return .openURL(try exactResponseURL(result.url), deliverBefore: result.deliverBefore?.toDate())
+        case let result as WalletCore.PresentationResultSubmitForm:
+            return .submitForm(html: result.html, deliverBefore: result.deliverBefore?.toDate())
+        case let result as WalletCore.PresentationResultHttpError:
+            return .httpError(statusCode: Int(result.statusCode), verifierResponseJSON: result.verifierResponseJson)
+        case let result as WalletCore.PresentationResultUnconfirmed:
+            return .unconfirmed(statusCode: result.statusCode?.intValue)
         default:
             throw WalletError.internalFailure("Unknown presentation result type: \(type(of: self))")
         }
@@ -220,7 +216,7 @@ private extension WalletCore.PresentationRequestAuthentication {
                 compactRequestObject: authenticated.compactRequestObject,
                 algorithm: authenticated.algorithm,
                 keyID: authenticated.keyId,
-                clientIDScheme: authenticated.clientIdScheme.toSwiftClientIDScheme()
+                clientIdentificationMethod: authenticated.clientIdentificationMethod.toSwiftClientIdentificationMethod()
             )
         default:
             throw WalletError.internalFailure("Unsupported request authentication: \(type(of: self))")
@@ -228,13 +224,11 @@ private extension WalletCore.PresentationRequestAuthentication {
     }
 }
 
-private extension WalletCore.PresentationClientIdScheme {
-    func toSwiftClientIDScheme() -> PresentationClientIDScheme {
+private extension WalletCore.ClientIdentificationMethod {
+    func toSwiftClientIdentificationMethod() -> ClientIdentificationMethod {
         switch self {
         case .preRegistered:
             return .preRegistered
-        case .redirectUri:
-            return .redirectURI
         case .x509SanDns:
             return .x509SanDNS
         case .x509Hash:
@@ -243,8 +237,6 @@ private extension WalletCore.PresentationClientIdScheme {
             return .decentralizedIdentifier
         case .verifierAttestation:
             return .verifierAttestation
-        case .openidFederation:
-            return .openIDFederation
         }
     }
 }
@@ -267,7 +259,7 @@ private extension WalletCore.PresentationResponseEncryption {
     }
 }
 
-private extension WalletCore.MetadataDisplay {
+extension WalletCore.MetadataDisplay {
     func toSwiftMetadataDisplay() -> MetadataDisplay {
         MetadataDisplay(
             name: name,
@@ -288,16 +280,17 @@ private extension WalletCore.VerifierMetadata {
             display: display?.toSwiftMetadataDisplay(),
             clientURI: clientUri,
             policyURI: policyUri,
-            termsOfServiceURI: termsOfServiceUri
+            termsOfServiceURI: termsOfServiceUri,
+            fromRegistration: fromRegistration
         )
     }
 }
 
-private extension WalletCore.PresentationCredentialRequirement {
+extension WalletCore.PresentationCredentialRequirement {
     func toSwiftCredentialRequirement() throws -> PresentationCredentialRequirement {
         let options = try requiredBridgeArray(options, of: [String].self)
         guard PresentationCredentialRequirement.hasValidOptions(options) else { throw WalletError.internalFailure("Invalid credential requirement") }
-        return try PresentationCredentialRequirement(options: options)
+        return try PresentationCredentialRequirement(options: options, required: required)
     }
 }
 
@@ -317,7 +310,8 @@ private extension WalletCore.PresentationDisclosure {
             valueJSON: valueJson,
             disposition: inclusion,
             name: name,
-            displayValue: displayValue
+            displayValue: displayValue,
+            intentToRetain: intentToRetain?.boolValue
         )
     }
 }
@@ -328,7 +322,6 @@ private extension WalletCore.PresentationTransactionData {
             type: type,
             displayName: displayName,
             credentialQueryIDs: try requiredBridgeArray(credentialQueryIds, of: String.self),
-            supportedFields: try requiredBridgeArray(supportedFields, of: String.self),
             rawJSON: rawJson,
             detailsJSON: detailsJson
         )

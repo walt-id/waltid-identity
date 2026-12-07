@@ -17,6 +17,8 @@ import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import io.ktor.http.auth.HttpAuthHeader
+import io.ktor.http.auth.parseAuthorizationHeaders
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -482,7 +484,11 @@ class TokenRequestBuilder private constructor(
             if (!response.status.isSuccess()) {
                 val errorResponse = response.oauthError()
                 val oauthError = errorResponse?.error
-                if (!staticAttestation && !dpopRetried && dpopProofFactory != null && oauthError == USE_DPOP_NONCE && suppliedNonce != null) {
+                // RFC 9449 §8 uses HTTP 400. Also accept the 401 challenge used by existing servers.
+                if (!staticAttestation && !dpopRetried && dpopProofFactory != null && suppliedNonce != null &&
+                    (response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.Unauthorized) &&
+                    oauthError == USE_DPOP_NONCE
+                ) {
                     dpopRetried = true
                     return@repeat
                 }
@@ -575,13 +581,18 @@ class TokenRequestBuilder private constructor(
         return send(location).also { onResponseHeaders(it.headers) }
     }
 
+@OptIn(io.ktor.utils.io.InternalAPI::class) // Ktor's single-challenge parser rejects combined WWW-Authenticate fields.
 private suspend fun HttpResponse.oauthError(): OAuthError? {
-    if (headers[HttpHeaders.WWWAuthenticate]?.contains(USE_DPOP_NONCE, ignoreCase = true) == true) {
-        return OAuthError(USE_DPOP_NONCE)
+    if (status == HttpStatusCode.Unauthorized) {
+        for (value in headers.getAll(HttpHeaders.WWWAuthenticate).orEmpty()) {
+            val challenges = runCatching { parseAuthorizationHeaders(value) }.getOrNull() ?: continue
+            if (challenges.any { it is HttpAuthHeader.Parameterized && it.authScheme.equals(DPOP_HEADER, ignoreCase = true) &&
+                    it.parameter("error") == USE_DPOP_NONCE }) return OAuthError(USE_DPOP_NONCE)
+        }
     }
     return try {
         val body = Json.parseToJsonElement(bodyAsText()).jsonObject
-        body["error"]?.jsonPrimitive?.contentOrNull?.let { error ->
+        body["error"]?.jsonPrimitive?.takeIf { it.isString }?.contentOrNull?.let { error ->
             OAuthError(error, body["error_description"]?.jsonPrimitive?.contentOrNull)
         }
     } catch (e: CancellationException) {

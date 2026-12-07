@@ -4,7 +4,12 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** User or host action accepted by a proximity session. */
 public sealed interface ProximityAction {
-    /** Approves the current immutable review with the exact [submission]. */
+    /**
+     * Approves the current immutable review with the exact [submission].
+     *
+     * @constructor Pair the exact review ID shown to the holder with the choices they approved. Dispatch the
+     * action to the same session.
+     */
     public data class Approve(
         /** Identity of the review the holder approved. */
         public val reviewId: ProximityReviewId,
@@ -13,7 +18,11 @@ public sealed interface ProximityAction {
     ) :
         ProximityAction
 
-    /** Declines the current review and terminates the session without disclosure. */
+    /**
+     * Declines the current review and terminates the session without disclosure.
+     *
+     * @constructor Use the current review ID to refuse this request. Declining cannot undo earlier disclosures.
+     */
     public data class Decline(
         /** Identity of the review the holder declined. */
         public val reviewId: ProximityReviewId,
@@ -25,7 +34,12 @@ public sealed interface ProximityAction {
     /** Rechecks side-effect-free prerequisites after host remediation. */
     public data object RetryPrerequisites : ProximityAction
 
-    /** Reports the privacy-safe outcome of a requested host remediation. */
+    /**
+     * Reports the privacy-safe outcome of a requested host remediation.
+     *
+     * @constructor Report only the action and its outcome. Recheck prerequisites before assuming the route is
+     * usable.
+     */
     public data class ReportRemediation(
         /** Remediation action whose outcome is being reported. */
         public val action: ProximityRemediationAction,
@@ -36,14 +50,22 @@ public sealed interface ProximityAction {
 
 /** Privacy-safe outcome of a system surface performed by the host application. */
 public enum class ProximityHostActionResult {
+    /** The host completed the requested action. Recheck prerequisites to see whether it worked. */
     Completed,
+    /** The user or host dismissed the action before completion. */
     Cancelled,
+    /** The host could not complete the requested remediation. */
     Failed,
 }
 
 /** Prepared engagement presented by the host UI. */
 public sealed interface ProximityEngagement {
-    /** ISO mdoc device-engagement URI for QR rendering. */
+    /**
+     * ISO mdoc device-engagement URI for QR rendering.
+     *
+     * @constructor Supply the complete engagement URI beginning with `mdoc:`. Encode it unchanged in the QR
+     * code.
+     */
     public data class Qr(
         /** Complete `mdoc:` URI that the host must encode without transformation. */
         public val payload: String,
@@ -58,13 +80,15 @@ public sealed interface ProximityEngagement {
 /**
  * One protected-key operation required by a frozen approved document response.
  *
- * @property requestIndex Reviewed document request requiring authorization.
- * @property credentialId Credential whose protected holder key will be used.
- * @property deviceAuthentication Frozen signature or MAC operation.
+ * @constructor Identify the reviewed document by its zero-based index and nonblank credential ID. Preserve the
+ * approved authentication method.
  */
 public data class ProximityHolderAuthorizationRequest(
+    /** Zero-based index of the reviewed document request requiring key authorization. */
     public val requestIndex: Int,
+    /** Credential whose protected holder key will be used. */
     public val credentialId: String,
+    /** Frozen signature or MAC operation. */
     public val deviceAuthentication: ProximityDeviceAuthenticationMethod,
 ) {
     init {
@@ -75,13 +99,15 @@ public data class ProximityHolderAuthorizationRequest(
 /**
  * Exact holder-key authorization context for a frozen approved submission.
  *
- * @property exchange Request exchange whose response is frozen.
- * @property requests Protected-key operations required by the approved response.
+ * @constructor Keep the consumed review ID and positive exchange number with one or more operations, at most one
+ * per document index.
  */
 public data class ProximityHolderAuthorization(
     /** Identity of the consumed review whose accepted choices require key authorization. */
     public val reviewId: ProximityReviewId,
+    /** One-based exchange whose approved response requires key authorization. */
     public val exchange: Int,
+    /** Protected-key operations required by the approved response. */
     public val requests: List<ProximityHolderAuthorizationRequest>,
 ) {
     init {
@@ -95,7 +121,12 @@ public sealed interface ProximityActionResult {
     /** The action was legal for the current state and was accepted exactly once. */
     public data object Accepted : ProximityActionResult
 
-    /** The action was illegal, stale, or invalid and had no side effects. */
+    /**
+     * The action was illegal, stale, or invalid and had no side effects.
+     *
+     * @constructor Return the reason the action had no effect. Read the current state before choosing another
+     * action.
+     */
     public data class Rejected(
         /** Stable reason the action was rejected. */
         public val error: ProximityError,
@@ -105,19 +136,32 @@ public sealed interface ProximityActionResult {
 
 /** Public Wallet SDK session state; each variant carries only data valid for that phase. */
 public sealed interface ProximityState {
-    /** Prerequisites are being evaluated or require host remediation. */
+    /**
+     * Prerequisites are being evaluated or require host remediation.
+     *
+     * @constructor Expose the latest capability check so the host can resolve missing prerequisites and retry.
+     */
     public data class CheckingPrerequisites(
         /** Latest side-effect-free prerequisite snapshot. */
         public val capabilities: ProximityCapabilities,
     ) : ProximityState
 
-    /** Session material and selected transports are being prepared. */
+    /**
+     * Session material and selected transports are being prepared.
+     *
+     * @constructor Identify the profile fixed for this session while the wallet prepares engagement and
+     * transport.
+     */
     public data class Preparing(
         /** Profile frozen for this single-use session. */
         public val profile: ProximityProfile,
     ) : ProximityState
 
-    /** Engagement data is ready for presentation to the reader. */
+    /**
+     * Engagement data is ready for presentation to the reader.
+     *
+     * @constructor Supply at least one prepared engagement, at most one per method, for the host to present.
+     */
     public data class EngagementReady(
         /** Prepared engagement methods the host may present. */
         public val engagements: List<ProximityEngagement>,
@@ -125,7 +169,12 @@ public sealed interface ProximityState {
         init { require(engagements.isNotEmpty() && engagements.distinctBy { it::class }.size == engagements.size) }
     }
 
-    /** The reader has consumed engagement data and transport connection is in progress. */
+    /**
+     * The reader has consumed engagement data and transport connection is in progress.
+     *
+     * @constructor Keep one entry per active engagement method while the reader connects. The list must be
+     * nonempty.
+     */
     public data class Connecting(
         /** Engagement methods that initiated the connection attempt. */
         public val engagements: List<ProximityEngagement>,
@@ -133,7 +182,11 @@ public sealed interface ProximityState {
         init { require(engagements.isNotEmpty() && engagements.distinctBy { it::class }.size == engagements.size) }
     }
 
-    /** Transport is connected and awaiting the next device request. */
+    /**
+     * Transport is connected and awaiting the next device request.
+     *
+     * @constructor Identify the next expected exchange, counting from one on this connection.
+     */
     public data class AwaitingRequest(
         /** One-based exchange number expected next. */
         public val exchange: Int,
@@ -141,7 +194,12 @@ public sealed interface ProximityState {
         init { require(exchange > 0) }
     }
 
-    /** An immutable request snapshot requires explicit holder consent. */
+    /**
+     * An immutable request snapshot requires explicit holder consent.
+     *
+     * @constructor Present the exact review and why consent is needed. A changed prepared request needs a new
+     * decision.
+     */
     public data class ReviewRequired(
         /** Exact review snapshot to render and approve or decline. */
         public val review: ProximityReview,
@@ -150,7 +208,12 @@ public sealed interface ProximityState {
     ) :
         ProximityState
 
-    /** Connection ended without disclosure. Review this verified request before explicitly preparing a new connection. */
+    /**
+     * Connection ended without disclosure. Review this verified request before explicitly preparing a new connection.
+     *
+     * @constructor Provide the plan to review before reconnecting. This connection ended without sharing the
+     * requested data.
+     */
     public data class PreparationRequired(
         /** Verified request to review and explicitly approve before reconnecting. */
         public val plan: ProximitySharingPlan,
@@ -158,13 +221,21 @@ public sealed interface ProximityState {
         public val reason: ProximityReviewReason = ProximityReviewReason.RequestReceived,
     ) : ProximityState
 
-    /** The approved response is awaiting protected holder-key authorization. */
+    /**
+     * The approved response is awaiting protected holder-key authorization.
+     *
+     * @constructor Keep the already approved selection fixed while the holder authorizes these key operations.
+     */
     public data class AuthorizingHolderKey(
         /** Exact protected-key operations frozen by holder consent. */
         public val authorization: ProximityHolderAuthorization,
     ) : ProximityState
 
-    /** The approved and authorized response is being sent. */
+    /**
+     * The approved and authorized response is being sent.
+     *
+     * @constructor Identify the one-based exchange being sent. This state can precede a delivery failure.
+     */
     public data class SendingResponse(
         /** One-based exchange number being answered. */
         public val exchange: Int,
@@ -172,7 +243,11 @@ public sealed interface ProximityState {
         init { require(exchange > 0) }
     }
 
-    /** One response completed and the session remains open for another request. */
+    /**
+     * One response completed and the session remains open for another request.
+     *
+     * @constructor Report the positive number of completed exchanges while keeping this connection open.
+     */
     public data class AwaitingNextRequest(
         /** Number of exchanges completed successfully. */
         public val completedExchanges: Int,
@@ -180,7 +255,11 @@ public sealed interface ProximityState {
         init { require(completedExchanges > 0) }
     }
 
-    /** Session termination is being sent after the final exchange. */
+    /**
+     * Session termination is being sent after the final exchange.
+     *
+     * @constructor Identify the one-based final exchange while the wallet closes the connection.
+     */
     public data class Terminating(
         /** One-based exchange number after which termination occurs. */
         public val exchange: Int,
@@ -191,6 +270,9 @@ public sealed interface ProximityState {
     /**
      * Matching could not satisfy the final request; its original requested information is retained.
      * No credential data was shared for this request. Earlier exchanges may already have shared data.
+     *
+     * @constructor Pair the one-based final exchange with the original unmatched request. Earlier exchanges may
+     * already have disclosed data.
      */
     public data class NoData(
         /** One-based final request exchange number. */
@@ -201,23 +283,33 @@ public sealed interface ProximityState {
         init { require(exchange > 0) }
     }
 
-    /** Session reached a normal terminal state after disclosure or holder decline. */
+    /**
+     * Session reached a normal terminal state after disclosure or holder decline.
+     *
+     * @constructor Report the positive number of handled requests and whether the last was declined. An optional
+     * local receipt leaves reader acceptance unknown.
+     */
     public data class Completed(
         /** Number of requests handled before termination. */
         public val exchanges: Int,
         /** Whether the holder declined the final reviewed request. */
         public val declined: Boolean,
-        /** Last locally completed response; does not assert that the reader verified or accepted it. */
+        /** Receipt for the final exchange only. See [ProximitySession.delivery] for all local handoffs. */
         public val receipt: ProximitySharingReceipt? = null,
     ) :
         ProximityState {
         init { require(exchanges > 0) }
     }
 
-    /** Session was cancelled locally and all owned resources were released. */
+    /** Local cancellation was requested. Await [ProximitySession.close] and check [ProximitySession.delivery]. */
     public data object Cancelled : ProximityState
 
-    /** Session terminated because of a stable Wallet SDK failure. */
+    /**
+     * Session terminated because of a stable Wallet SDK failure.
+     *
+     * @constructor Report the terminal failure. Start a new session if its recovery guidance permits another
+     * attempt.
+     */
     public data class Failed(
         /** Display-safe terminal failure. */
         public val error: ProximityError,
@@ -254,26 +346,45 @@ public val ProximityState.legalActions: Set<ProximityActionType>
 
 /** Action kinds used for state-derived UI affordances without constructing an action payload. */
 public enum class ProximityActionType {
+    /** The current review accepts an explicit selection tied to its review ID. */
     Approve,
+    /** The holder can reject the current review without sharing its data. */
     Decline,
+    /** The host can end the active session and release its resources. */
     Cancel,
+    /** The host can request a fresh capability check after remediation. */
     RetryPrerequisites,
+    /** The host can report the outcome of a requested system action. */
     ReportRemediation,
 }
 
 /** Engagement that actually won the reader connection. */
-public enum class ProximityEngagementMethod { Qr, Nfc }
+public enum class ProximityEngagementMethod {
+    /** The reader started the connection using the displayed QR code. */
+    Qr,
+    /** The reader started the connection by NFC handover. Retrieval may use a different bearer. */
+    Nfc,
+}
 
 /** Bearer actually carrying the connected session. */
-public enum class ProximityTransport { BluetoothLowEnergy, Nfc, WifiAware }
+public enum class ProximityTransport {
+    /** The session carries device messages over Bluetooth Low Energy. */
+    BluetoothLowEnergy,
+    /** The session exchanges messages over the NFC channel. */
+    Nfc,
+    /** The session uses a Wi-Fi Aware connection for retrieval. */
+    WifiAware,
+}
 
 /**
  * Actual connected route, independent of the methods configured or advertised.
- * @property engagement Engagement that won the reader connection.
- * @property transport Bearer of the last received message, or the initial connection before any message.
+ *
+ * @constructor Report the winning engagement separately from the bearer carrying the latest message.
  */
 public data class ProximityConnectedRoute(
+    /** Engagement that won the reader connection. */
     public val engagement: ProximityEngagementMethod,
+    /** Bearer of the last received message, or the initial connection before any message. */
     public val transport: ProximityTransport,
 )
 
@@ -285,16 +396,29 @@ public interface ProximitySession {
     /** Most recent request eligible for explicit preparation. Never authorizes disclosure by itself. */
     public val sharingPlan: ProximitySharingPlan? get() = null
 
-    /** Hot state stream whose variants define the only legal phase data and actions. */
+    /**
+     * Local handoffs and any uncertain send. Read again after [close], even on cancellation,
+     * refusal, no match or failure. Earlier exchanges may have disclosed data.
+     */
+    public val delivery: ProximityDelivery get() = ProximityDelivery(emptyList(), null)
+
+    /** Latest state and legal actions. Slow observers may skip phases. Use [delivery] for disclosure history. */
     public val state: StateFlow<ProximityState>
 
     /** Dispatches one state-bound action. Illegal or stale actions are rejected without side effects. */
     public suspend fun dispatch(action: ProximityAction): ProximityActionResult
 
-    /** Opt-in host review of selected cached credential-status warnings; performs no status requests. */
+    /**
+     * For approval, map each selected wallet credential ID to the cached `advisoryRevision` shown to
+     * the holder. The wallet checks those revisions without requesting fresh status. Other actions
+     * follow [dispatch]. Observe [state] for the eventual outcome even when dispatch succeeds.
+     *
+     * @throws UnsupportedOperationException if the session implementation has no status review support.
+     */
     public suspend fun dispatchStatusReviewed(action: ProximityAction, reviewedStatus: Map<String, String>): ProximityActionResult =
         throw UnsupportedOperationException("Status-reviewed proximity dispatch is unavailable")
 
-    /** Idempotently cancels an active session and releases all session-owned resources. */
+    /** Cancels active work and waits for cleanup and wallet admission to be released. Await this even
+     * after a terminal state before restarting or switching accounts. Repeated calls wait for the same cleanup. */
     public suspend fun close()
 }

@@ -48,6 +48,11 @@ extension PaymentDisplayField {
 }
 
 extension PaymentReviewState {
+    private var isReviewedMdoc: Bool {
+        if case .mdoc = self { return true }
+        return false
+    }
+
     func displays(transactions: [ClaimGroup]) -> [PaymentDisplay] {
         var displays: [PaymentDisplay] = []
         if let consent {
@@ -60,8 +65,8 @@ extension PaymentReviewState {
                 }))
         }
         // An unresolved/rejected TS-12 consent must never fall back to transaction values.
-        for transaction in transactions where self == .notRequired || transaction.transactionType != "urn:eudi:sca:payment:1" {
-            displays.append(PaymentDisplay(id: transaction.id, title: nil, securityHint: nil, requiresUnsignedRequestWarning: false,
+        for transaction in transactions where transaction.transactionType != "urn:eudi:sca:payment:1" || isReviewedMdoc {
+            displays.append(PaymentDisplay(id: transaction.id, title: nil, securityHint: nil, requiresUnsignedRequestWarning: unsigned,
                 fields: transaction.items.filter { $0.pathComponents.dropFirst().first == "details" }.map {
                     PaymentDisplayField(item: $0, placement: $0.isPaymentSummary ? .prominent : .main)
                 }, technical: transaction.items.filter { $0.pathComponents.dropFirst().first != "details" }))

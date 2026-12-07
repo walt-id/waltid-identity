@@ -18,7 +18,7 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
     }
 
     var events: AsyncStream<WalletEvent> {
-        AsyncStream(bufferingPolicy: .bufferingNewest(42)) { continuation in
+        AsyncStream(bufferingPolicy: .bufferingNewest(32)) { continuation in
             let task = Task { [self] in
                 let flow = SkieSwiftFlow<WalletCore.WalletEvent>(
                     SkieKotlinFlow(bridge.events)
@@ -84,6 +84,12 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
             .map { IssuanceHolderBinding(keyID: $0.keyId, did: $0.did) }
     }
 
+    func recentIssuanceResults(sessionID: IssuanceSessionID) async throws -> [IssuanceReceipt] {
+        let result = try await bridge.recentIssuanceResults(sessionId: sessionID.rawValue)
+        return try requiredBridgeArray(Self.successAnyValue(result, operation: "read issuance results"),
+            of: Waltid_openid4vc_walletWalletIssuanceReceipt.self).map { try $0.toSwiftReceipt() }
+    }
+
     func listDeferredIssuance() async throws -> [DeferredCredential] {
         let result = try await bridge.listDeferredIssuance()
         return try requiredBridgeArray(Self.successAnyValue(result, operation: "list deferred issuance"),
@@ -115,7 +121,9 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
 
     func beginAuthorizationIssuance(sessionID: String, registration: IssuanceClientRegistration, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceAuthorization {
         let result = try await bridge.beginAuthorizationIssuance(sessionId: sessionID,
-            registration: WalletCore.IssuanceClientRegistration(clientId: registration.clientID, redirectUri: registration.redirectURI.absoluteString),
+            registration: WalletCore.IssuanceClientRegistration(clientId: registration.clientID,
+                redirectUri: registration.redirectURI.absoluteString,
+                dedicatedAuthorizationServer: registration.dedicatedAuthorizationServer),
             credentials: try credentials?.map { try $0.toKMPSelection() })
         let value = try Self.successValue(
             result,
@@ -170,6 +178,11 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
     func cancelIssuance(sessionID: String) async throws -> IssuanceOutcome {
         let result = try await bridge.cancelIssuance(sessionId: sessionID)
         return try Self.issuanceOutcome(result, operation: "cancel issuance")
+    }
+
+    func discardDeferredIssuance(deferredCredentialID: String) async throws {
+        let result = try await bridge.discardDeferredIssuance(deferredCredentialId: deferredCredentialID)
+        _ = try Self.successAnyValue(result, operation: "discard deferred issuance")
     }
 
     func resumeDeferredIssuance(deferredCredentialID: String) async throws -> IssuanceOutcome {
@@ -334,7 +347,13 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
         let value = try Self.successValue(result, as: WalletBridgePresentationReview.self, operation: "review presentation")
         let claims = value.claims.toSwiftClaims()
         let statuses = try decodeCredentialStatusSnapshot(value.statusJson).credentials
-        return PresentationReview(claims: claims, statuses: statuses, payment: value.payment?.toSwiftPaymentConsent(), owner: owner) { [self] in
+        let transactions = try requiredBridgeArray(value.transactions, of: WalletCore.ReviewedTransaction.self).map {
+            ReviewedTransaction(type: $0.type, displayName: $0.displayName,
+                authorizer: .init(queryID: $0.authorizer.queryId, credentialID: $0.authorizer.credentialId),
+                detailsJSON: $0.detailsJson, payment: try $0.payment?.toSwiftPaymentConsent(),
+                isMdocPayment: $0.isMdocPayment, requiresUnsignedRequestWarning: $0.requiresUnsignedRequestWarning)
+        }
+        return PresentationReview(claims: claims, statuses: statuses, transactions: transactions, owner: owner) { [self] in
             let result = try await bridge.submitReviewedPresentation(review: value)
             return try Self.successValue(result, as: WalletCore.PresentationResult.self, operation: "submit reviewed presentation").toSwiftPresentationResult()
         }
@@ -394,8 +413,18 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
     }
 
     func refreshDigitalCredentialRegistration() async throws -> CredentialRegistrationResult {
-        let result = try await bridge.refreshDigitalCredentialRegistration()
-        switch try Self.successAnyValue(result, operation: "refresh digital credential registration") {
+        try Self.registrationResult(await bridge.refreshDigitalCredentialRegistration(), operation: "refresh digital credential registration")
+    }
+
+    func withdrawDigitalCredentialRegistration() async throws -> CredentialRegistrationResult {
+        try Self.registrationResult(await bridge.withdrawDigitalCredentialRegistration(), operation: "withdraw digital credential registration")
+    }
+
+    private static func registrationResult(
+        _ result: any WalletBridgeResult,
+        operation: String
+    ) throws -> CredentialRegistrationResult {
+        switch try successAnyValue(result, operation: operation) {
         case let applied as WalletCore.CredentialRegistrationResultApplied:
             return .applied(entryCount: Int(applied.entryCount))
         case let saved as WalletCore.CredentialRegistrationResultProjectionSaved:
@@ -409,6 +438,11 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
 
     func digitalCredentialCapabilities() -> DigitalCredentialCapabilities {
         bridge.digitalCredentialCapabilities().toSwiftCapabilities()
+    }
+
+    func discardAnnexCPreview(requestID: String) async throws {
+        let result = try await bridge.discardAnnexCPreview(requestId: requestID)
+        _ = try Self.successAnyValue(result, operation: "discard Annex C preview")
     }
 
     func previewAnnexCPresentation(
@@ -494,7 +528,7 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
         return value
     }
 
-    private static func successOptionalValue(_ result: any WalletBridgeResult, operation: String) throws -> Any? {
+    static func successOptionalValue(_ result: any WalletBridgeResult, operation: String) throws -> Any? {
         if let failure = result as? WalletBridgeResultFailure {
             throw failure.error.toSwiftWalletError()
         }

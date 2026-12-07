@@ -9,13 +9,13 @@ import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.crypto2.keys.KeyUseAuthorizationUnsupportedReason
 import id.walt.wallet2.handlers.PreviewSessionException
 import id.walt.wallet2.handlers.PreviewSessionFailureReason
+import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationTarget
 import id.walt.wallet2.mobile.digitalcredentials.WalletAppGroupAccess
 import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlinx.coroutines.CancellationException
 
 class WalletSdkBridgeModelsTest {
     @Test
@@ -64,7 +64,6 @@ class WalletSdkBridgeModelsTest {
     @Test
     fun mapsThrowableCategoriesWithoutLeakingRawKotlinExceptionTypesAsTheApi() {
         val invalid = WalletBridgeError.fromThrowable(IllegalArgumentException("bad offer"))
-        val cancelled = WalletBridgeError.fromThrowable(CancellationException("cancelled"))
         val unknown = WalletBridgeError.fromThrowable(IllegalStateException("boom"))
         val stalePreview = WalletBridgeError.fromThrowable(
             PreviewSessionException(PreviewSessionFailureReason.EXPIRED, "Preview expired")
@@ -74,9 +73,6 @@ class WalletSdkBridgeModelsTest {
         assertEquals("bad offer", invalid.message)
         assertEquals("IllegalArgumentException", invalid.causeClass)
 
-        assertEquals(WalletBridgeErrorCategory.cancelled, cancelled.category)
-        assertEquals("cancelled", cancelled.message)
-
         assertEquals(WalletBridgeErrorCategory.internalFailure, unknown.category)
         assertEquals("boom", unknown.message)
         assertEquals(WalletBridgeErrorCategory.invalidInput, stalePreview.category)
@@ -84,12 +80,24 @@ class WalletSdkBridgeModelsTest {
     }
 
     @Test
-    fun mapsPersistenceFailuresToStorageCategory() {
+    fun distinguishesMissingKeyFromUnlockAndConfigurationFailures() {
         val error = WalletBridgeError.fromThrowable(
             WalletPersistenceException.DatabaseUnlockFailed(walletId = "wallet-1")
         )
 
-        assertEquals(WalletBridgeErrorCategory.storage, error.category)
+        assertEquals(WalletBridgeErrorCategory.databaseUnlockFailed, error.category)
+        assertEquals(
+            WalletBridgeErrorCategory.databaseKeyMissing,
+            WalletBridgeError.fromThrowable(WalletPersistenceException.DatabaseKeyMissing("wallet-1")).category,
+        )
+        assertEquals(
+            WalletBridgeErrorCategory.unsupportedDatabaseVersion,
+            WalletBridgeError.fromThrowable(WalletPersistenceException.UnsupportedDatabaseVersion(4)).category,
+        )
+        assertEquals(
+            WalletBridgeErrorCategory.encryptionConfigurationFailed,
+            WalletBridgeError.fromThrowable(WalletPersistenceException.EncryptionConfigurationFailed("wallet-1")).category,
+        )
         assertEquals("Wallet 'wallet-1' database could not be unlocked", error.message)
         assertEquals("DatabaseUnlockFailed", error.causeClass)
         val busy = WalletBridgeError.fromThrowable(id.walt.wallet2.mobile.WalletStorageInUseException("still open"))
@@ -203,6 +211,9 @@ class WalletSdkBridgeModelsTest {
         val config = WalletBridgeConfiguration(crossProcessAccess = access).toWalletConfiguration()
 
         assertEquals(access, config.digitalCredentials.crossProcessAccess)
+        assertEquals(null, config.digitalCredentials.registry)
+        val enabled = WalletBridgeConfiguration(crossProcessAccess = access, registersDigitalCredentials = true)
+        assertEquals(CredentialRegistrationTarget.Platform, enabled.toWalletConfiguration().digitalCredentials.registry)
         assertEquals(null, WalletBridgeConfiguration().toWalletConfiguration().digitalCredentials.crossProcessAccess)
     }
 }

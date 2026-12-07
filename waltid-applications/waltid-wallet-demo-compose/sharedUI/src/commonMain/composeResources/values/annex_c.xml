@@ -1,0 +1,8 @@
+<resources>
+    <string name="annex_required">Required document</string>
+    <string name="annex_optional">Optional document</string>
+    <string name="annex_keep">The reader intends to keep this value.</string>
+    <string name="annex_discard">The reader says it does not intend to keep this value.</string>
+    <string name="annex_pending">Reader identity is unknown</string>
+    <string name="annex_allow_untrusted">This demo allows anonymous and untrusted readers. After Share, the wallet checks any supplied signature and stops if it is invalid.</string>
+</resources>

@@ -1,9 +1,11 @@
 package id.walt.wallet2.mobile
 
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.Signature
 import android.content.pm.SigningInfo
 import android.os.Bundle
+import android.os.ResultReceiver
 import android.service.credentials.CredentialProviderService
 import androidx.credentials.DigitalCredential
 import androidx.credentials.ExperimentalDigitalCredentialApi
@@ -11,11 +13,15 @@ import androidx.credentials.GetDigitalCredentialOption
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.credentials.provider.PendingIntentHandler
+import androidx.credentials.registry.provider.RegistryManager
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialResponse
 import id.walt.wallet2.mobile.digitalcredentials.AndroidDigitalCredentialProvider
 import id.walt.wallet2.mobile.digitalcredentials.MatcherCredentialSelection
 import id.walt.wallet2.mobile.digitalcredentials.MatcherSelectedRequest
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
-import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialResponse
+import id.walt.wallet2.mobile.digitalcredentials.nativeAppOrigin
+import id.walt.wallet2.mobile.presentation.PresentationSelection
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -24,11 +30,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowSigningInfo
@@ -55,11 +62,11 @@ class AndroidDigitalCredentialProviderTest {
             selectedCredentialSet = selectedCredentialSetExtras(),
         )
 
-        val input = AndroidDigitalCredentialProvider.extract(intent, """{"apps":[]}""")
+        val input = AndroidDigitalCredentialProvider.parse(intent, """{"apps":[]}""")
 
-        assertEquals("id.walt.caller", input.providerRequest.callingAppInfo.packageName)
+        assertEquals(listOf("opaque-entry"), input.request.selectedRegistryEntryIds)
         assertEquals(
-            AndroidDigitalCredentialProvider.nativeAppOrigin(signature.toByteArray()),
+            nativeAppOrigin(signature.toByteArray()),
             input.request.verifiedOrigin,
         )
         assertEquals(DigitalCredentialProtocols.OPENID4VP_UNSIGNED, input.request.protocol)
@@ -76,7 +83,7 @@ class AndroidDigitalCredentialProviderTest {
         )
 
         assertFailsWith<IllegalStateException> {
-            AndroidDigitalCredentialProvider.extract(intent, """{"apps":[]}""")
+            AndroidDigitalCredentialProvider.parse(intent, """{"apps":[]}""")
         }
     }
 
@@ -101,7 +108,7 @@ class AndroidDigitalCredentialProviderTest {
         )
 
         assertFailsWith<IllegalArgumentException> {
-            AndroidDigitalCredentialProvider.extract(intent, """{"apps":[]}""")
+            AndroidDigitalCredentialProvider.parse(intent, """{"apps":[]}""")
         }
     }
 
@@ -113,7 +120,7 @@ class AndroidDigitalCredentialProviderTest {
     @Test
     fun refusesAMissingSelectionBeforeProducingAnyPlatformNeutralRequest() {
         val extraction = runCatching {
-            AndroidDigitalCredentialProvider.extract(
+            AndroidDigitalCredentialProvider.parse(
                 providerIntent(
                     requestJson = """{"protocol":"openid4vp-v1-unsigned","data":{"nonce":"n"}}""",
                     packageName = "id.walt.caller",
@@ -127,7 +134,7 @@ class AndroidDigitalCredentialProviderTest {
         // And the same intent with a selection added does produce one, so the absence is what failed.
         assertEquals(
             listOf("opaque-entry"),
-            AndroidDigitalCredentialProvider.extract(
+            AndroidDigitalCredentialProvider.parse(
                 providerIntent(
                     requestJson = """{"protocol":"openid4vp-v1-unsigned","data":{"nonce":"n"}}""",
                     packageName = "id.walt.caller",
@@ -141,42 +148,74 @@ class AndroidDigitalCredentialProviderTest {
 
     @OptIn(ExperimentalDigitalCredentialApi::class)
     @Test
-    fun writesOfficialCredentialManagerResponsesCancellationAndFailures() {
-        // Credential Manager needs the answered request to return a response too large for an
-        // intent extra, so the response is written against a genuinely extracted one.
-        val providerRequest = AndroidDigitalCredentialProvider.extract(
+    fun repliesStayWithTheirSelectedRequestEvenWhenBothOfferTheSameProtocol() = runTest {
+        val (wallet, request) = WalletDigitalCredentialPresentationTest().registeredMdocRequest()
+        val deliveries = mutableListOf<String>()
+        fun input(id: String) = AndroidDigitalCredentialProvider.parse(
             providerIntent(
-                requestJson = """{"protocol":"openid4vp-v1-unsigned","data":{"nonce":"n"}}""",
+                requestJson = """{"protocol":"${request.protocol}","data":${request.dataJson}}""",
                 packageName = "id.walt.caller",
                 signingInfo = signingInfo(Signature(byteArrayOf(1, 2, 3, 4))),
-                selectedCredentialSet = selectedCredentialSetExtras(),
+                selectedCredentialSet = selectedCredentialSetExtras(credentials = listOf(request.selectedRegistryEntryIds.single() to null)),
+                receiver = object : ResultReceiver(null) {
+                    override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                        deliveries += id
+                    }
+                },
             ),
             """{"apps":[]}""",
-        ).providerRequest
-        val responseIntent = Intent()
-        AndroidDigitalCredentialProvider.setResponse(
-            responseIntent,
-            DigitalCredentialResponse(
-                protocol = DigitalCredentialProtocols.OPENID4VP_UNSIGNED,
-                dataJson = """{"vp_token":{"pid":["presentation"]}}""",
-            ),
-            providerRequest,
         )
+        try {
+            val first = input("first")
+            val second = input("second")
+            val preview = first.previewOpenId4Vp(wallet)
+            val other = second.previewOpenId4Vp(wallet)
+            val review = wallet.reviewDigitalCredentialPresentation(
+                preview.requestId, PresentationSelection(listOf(preview.credentialOptions.single().selection)),
+            )
+            val response = wallet.submitDigitalCredentialPresentation(review)
+            assertFailsWith<IllegalArgumentException> { second.response(response) }
+            val reply = assertNotNull(PendingIntentHandler.retrieveGetCredentialResponse(first.response(response)))
+            val json = Json.parseToJsonElement(assertIs<DigitalCredential>(reply.credential).credentialJson).jsonObject
+            assertEquals(request.protocol, json["protocol"]?.jsonPrimitive?.content)
+            assertEquals(Json.parseToJsonElement(response.dataJson), json["data"])
+            assertTrue("vp_token" in json.getValue("data").jsonObject)
+            assertFailsWith<IllegalArgumentException> { first.response(response) }
 
-        val response = assertNotNull(PendingIntentHandler.retrieveGetCredentialResponse(responseIntent))
-        val credential = assertIs<DigitalCredential>(response.credential)
-        val responseJson = Json.parseToJsonElement(credential.credentialJson).jsonObject
-        assertEquals(
-            DigitalCredentialProtocols.OPENID4VP_UNSIGNED,
-            responseJson["protocol"]?.jsonPrimitive?.content,
-        )
-        assertEquals(
-            "presentation",
-            responseJson["data"]?.jsonObject
-                ?.get("vp_token")?.jsonObject
-                ?.get("pid")?.jsonArray?.single()?.jsonPrimitive?.content,
-        )
+            val refusal = second.errorResponse(wallet, "access_denied")
+            val error = assertNotNull(PendingIntentHandler.retrieveGetCredentialResponse(refusal))
+            val envelope = Json.parseToJsonElement(assertIs<DigitalCredential>(error.credential).credentialJson).jsonObject
+            assertEquals(request.protocol, envelope["protocol"]?.jsonPrimitive?.content)
+            assertEquals("""{"error":"access_denied"}""", envelope.getValue("data").toString())
+            assertFailsWith<IllegalStateException> {
+                wallet.reviewDigitalCredentialPresentation(other.requestId, PresentationSelection(listOf(other.credentialOptions.single().selection)))
+            }
+            val largeInput = input("large")
+            val largeID = largeInput.previewOpenId4Vp(wallet).requestId
+            val large = DigitalCredentialResponse(largeID, request.protocol, """{"vp_token":"${"A".repeat(250_000)}"}""")
+            val result = largeInput.response(large)
+            assertTrue(result.getBooleanExtra("androidx.credentials.provider.EXTRA_PASS_IT_BY_RESULT_RECEIVER", false))
+            assertFailsWith<IllegalArgumentException> { largeInput.response(large) }
+            assertEquals(listOf("large"), deliveries)
 
+            val late = input("late")
+            val previewID = late.previewOpenId4Vp(wallet).requestId
+            val expired = DigitalCredentialResponse(previewID, request.protocol, response.dataJson, kotlin.time.Instant.DISTANT_PAST)
+            assertFailsWith<IllegalArgumentException> { late.response(expired) }
+            // A delivery error ends the operation, even if the host later receives a good result.
+            assertFailsWith<IllegalArgumentException> {
+                late.response(DigitalCredentialResponse(previewID, request.protocol, response.dataJson))
+            }
+            val dismissed = input("dismissed")
+            dismissed.previewOpenId4Vp(wallet)
+            dismissed.discard()
+            assertFailsWith<IllegalStateException> { dismissed.errorResponse(wallet, "access_denied") }
+            assertFailsWith<IllegalStateException> { dismissed.previewOpenId4Vp(wallet) }
+        } finally { wallet.close() }
+    }
+
+    @Test
+    fun writesOfficialCredentialManagerCancellationAndFailures() {
         val cancellationIntent = Intent()
         AndroidDigitalCredentialProvider.setCancellation(cancellationIntent)
         assertIs<GetCredentialCancellationException>(
@@ -184,11 +223,11 @@ class AndroidDigitalCredentialProviderTest {
         )
 
         val failureIntent = Intent()
-        AndroidDigitalCredentialProvider.setFailure(failureIntent, "safe failure")
+        AndroidDigitalCredentialProvider.setFailure(failureIntent)
         val failure = assertIs<GetCredentialUnknownException>(
             PendingIntentHandler.retrieveGetCredentialException(failureIntent),
         )
-        assertEquals("safe failure", failure.errorMessage)
+        assertEquals("Digital credential presentation failed", failure.errorMessage)
     }
 
     @OptIn(ExperimentalDigitalCredentialApi::class)
@@ -198,8 +237,12 @@ class AndroidDigitalCredentialProviderTest {
         signingInfo: SigningInfo,
         origin: String? = null,
         selectedCredentialSet: Bundle? = null,
+        receiver: ResultReceiver? = null,
     ): Intent {
         val option = GetDigitalCredentialOption(requestJson)
+        if (receiver != null) {
+            option.requestData.putParcelable("androidx.credentials.provider.EXTRA_LARGE_PAYLOAD_RESULT_RECEIVER", receiver)
+        }
         val frameworkOption = android.credentials.CredentialOption.Builder(
             option.type,
             option.requestData,
@@ -578,7 +621,7 @@ class AndroidDigitalCredentialProviderTest {
 
     @Test
     fun bindsTheNativeCallerSigningCertificateIntoTheOrigin() {
-        assertTrue(AndroidDigitalCredentialProvider.nativeAppOrigin(byteArrayOf(1, 2, 3)).startsWith("android:apk-key-hash:"))
+        assertTrue(nativeAppOrigin(byteArrayOf(1, 2, 3)).startsWith("android:apk-key-hash:"))
     }
 
     /**
@@ -600,12 +643,23 @@ class AndroidDigitalCredentialProviderTest {
             selectedCredentialSet = selectedCredentialSetExtras(),
         )
 
-        val input = AndroidDigitalCredentialProvider.extract(
-            intent,
-            """{"apps":[{"type":"android","info":{"package_name":"id.walt.browser","signatures":[{"build":"release","cert_fingerprint_sha256":"$fingerprint"}]}}]}""",
-        )
-
-        assertEquals("https://verifier.example", input.request.verifiedOrigin)
+        val browserPolicy = """{"apps":[{"type":"android","info":{"package_name":"id.walt.browser","signatures":[{"build":"release","cert_fingerprint_sha256":"$fingerprint"}]}}]}"""
+        // A valid browser assertion cannot authenticate the result recipient. Robolectric lacks
+        // PackageManager.hasSigningCertificate, so positive broker lineage uses the device tests.
+        assertEquals("https://verifier.example", AndroidDigitalCredentialProvider.parse(intent, browserPolicy).request.verifiedOrigin)
+        val broker = "example.broker"
+        val trusted = mapOf(broker to setOf(fingerprint))
+        intent.action = RegistryManager.ACTION_GET_CREDENTIAL
+        Robolectric.buildActivity(Activity::class.java, intent).setup().use { controller ->
+            val activity = controller.get()
+            fun extract() = AndroidDigitalCredentialProvider.extract(activity, trusted, browserPolicy)
+            assertFailsWith<SecurityException> { extract() }
+            shadowOf(activity).setCallingPackage("untrusted.app")
+            assertFailsWith<SecurityException> { extract() }
+            shadowOf(activity).setCallingPackage(broker)
+            activity.intent.addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
+            assertFailsWith<SecurityException> { extract() }
+        }
     }
 
     /**

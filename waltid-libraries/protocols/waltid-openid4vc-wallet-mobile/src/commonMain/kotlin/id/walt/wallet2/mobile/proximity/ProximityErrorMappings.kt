@@ -45,11 +45,11 @@ internal fun String.toRemediationActions(): List<ProximityRemediationAction> = w
 
 internal fun EngineProximityError.toWalletError(): ProximityError = ProximityError(
     category = when (code) {
-        "changed_submission", "stale_consent", "stale_submission" ->
+        "credential_status_review_changed", "changed_submission", "stale_consent", "stale_submission" ->
             ProximityErrorCategory.StaleSubmission
         "engagement_timeout" -> ProximityErrorCategory.Engagement
         "invalid_reader_authentication" -> ProximityErrorCategory.ReaderAuthentication
-        "reader_revoked", "trusted_reader_required" -> ProximityErrorCategory.Trust
+        "reader_revoked", "reader_trust_unavailable", "trusted_reader_required" -> ProximityErrorCategory.Trust
         "credential_unavailable", "request_unsatisfied" -> ProximityErrorCategory.Credential
         "holder_key_unavailable" -> ProximityErrorCategory.HolderKey
         "application_profile_rejected",
@@ -67,7 +67,7 @@ internal fun EngineProximityError.toWalletError(): ProximityError = ProximityErr
     },
     code = code,
     message = message,
-    recovery = if (this is EngineProximityError.Transport || this is EngineProximityError.Capability || code in setOf("request_processing_failed", "response_processing_failed", "changed_submission", "stale_consent", "stale_submission")) {
+    recovery = if (this is EngineProximityError.Transport || this is EngineProximityError.Capability || code in setOf("request_processing_failed", "response_processing_failed", "credential_status_review_changed", "changed_submission", "stale_consent", "stale_submission")) {
         ProximityRecovery.StartNewSession
     } else {
         ProximityRecovery.None

@@ -29,6 +29,9 @@ import id.walt.crypto2.algorithms.SignatureAlgorithm
 import id.walt.crypto2.keys.EcCurve
 import id.walt.crypto2.keys.EdwardsCurve
 import id.walt.crypto2.keys.EncodedKey
+import id.walt.crypto2.hpke.Hpke
+import id.walt.crypto2.keys.HpkeCiphertext
+import id.walt.crypto2.serialization.BinaryData
 import id.walt.crypto2.keys.Key
 import id.walt.crypto2.keys.KeyCapabilities
 import id.walt.crypto2.keys.KeyId
@@ -47,6 +50,10 @@ import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.edition2.deviceretrieval.DeviceRequest
 import id.walt.mdoc.objects.edition2.deviceretrieval.DeviceRequestInfo
 import id.walt.mdoc.objects.edition2.deviceretrieval.DeviceResponse
+import id.walt.mdoc.objects.edition2.deviceretrieval.EncryptionParameters
+import id.walt.mdoc.objects.edition2.deviceretrieval.EncryptedDocumentsPlaintext
+import id.walt.mdoc.objects.edition2.document.IssuerSigned as Edition2IssuerSigned
+import id.walt.mdoc.parser.MdocParser
 import id.walt.mdoc.objects.edition2.deviceretrieval.DocRequest
 import id.walt.mdoc.objects.edition2.deviceretrieval.DocRequestInfo
 import id.walt.mdoc.objects.edition2.deviceretrieval.ReaderAuthenticationPayloads
@@ -106,6 +113,7 @@ import id.walt.wallet2.mobile.proximity.ProximityProfile
 import id.walt.wallet2.mobile.proximity.ProximityReaderAuthenticationScope
 import id.walt.wallet2.mobile.proximity.ProximityReaderCertificatePathState
 import id.walt.wallet2.mobile.proximity.ProximityReaderPolicy
+import id.walt.wallet2.mobile.proximity.ProximityReaderRevocationState
 import id.walt.wallet2.mobile.proximity.trust.ProximityReaderRevocationEvaluator
 import id.walt.wallet2.mobile.proximity.trust.ProximityReaderRevocationPolicy
 import id.walt.wallet2.mobile.proximity.trust.ProximityReaderTrustAnchor
@@ -114,6 +122,9 @@ import id.walt.wallet2.mobile.proximity.ProximityReaderTrustDecision
 import id.walt.wallet2.mobile.proximity.ProximityReaderTrustEvaluator
 import id.walt.wallet2.mobile.proximity.ProximityReaderTrustState
 import id.walt.wallet2.mobile.proximity.ProximityRecovery
+import id.walt.wallet2.status.WalletCredentialStatusService
+import id.walt.mdoc.objects.mso.Status
+import id.walt.mdoc.objects.mso.UniformResourceIdentifier
 import id.walt.wallet2.mobile.proximity.ProximityRequestProcessor
 import id.walt.wallet2.mobile.proximity.ProximityRequestedElement
 import id.walt.wallet2.mobile.proximity.ProximityReview
@@ -127,6 +138,7 @@ import id.walt.wallet2.mobile.proximity.ProximityUnsatisfiedRequest
 import id.walt.wallet2.mobile.proximity.approvalError
 import id.walt.wallet2.mobile.proximity.documentRequestIndex
 import id.walt.wallet2.mobile.proximity.legalActions
+import id.walt.wallet2.mobile.presentation.toReviewValueOrNull
 import id.walt.wallet2.mobile.proximity.toWalletError
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import id.walt.wallet2.stores.inmemory.InMemoryKeyStore
@@ -201,12 +213,6 @@ class ProximityRequestProcessorTest {
                 requested = listOf("given_name", "family_name"),
                 disclosed = setOf("given_name"),
                 expected = setOf("given_name"),
-            ),
-            Scenario(
-                id = "UC_PORTRAIT_DENIAL",
-                requested = listOf("portrait", "given_name"),
-                disclosed = setOf("given_name"),
-                expected = emptySet(),
             ),
         )
 
@@ -327,6 +333,94 @@ class ProximityRequestProcessorTest {
                 returnedIdentifiers.distinct().size,
                 "UC_DOMESTIC_DATA:no duplicate identifier within namespace",
             )
+        }
+    }
+
+    @Test
+    fun `nested signed fields cannot hide each other in the review`() {
+        fun claims(name: String) = CborArray(listOf(CborMap(mapOf(
+            CborInteger(1) to CborString("first"), CborString(name) to CborString("second"),
+        ))))
+        assertEquals("""[{"1":"first","2":"second"}]""", claims("2").toReviewValueOrNull().toString())
+        assertEquals(null, claims("1").toReviewValueOrNull())
+    }
+
+    @Test
+    fun `ordinary and encrypted replies exclude stored extensions and preserve exact approved items`() = runTest {
+        withFixture { fixture ->
+            val recipient = fixture.runtime.generateSoftwareKey(GenerateSoftwareKeyRequest(
+                KeyId("recipient"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.KEY_AGREEMENT),
+            ))
+            val publicKey = assertIs<EncodedKey.Jwk>(recipient.capabilities.publicKeyExporter!!.exportPublicKey())
+            val params = EncryptionParameters(publicKey.toCoseKey())
+            val encoded = coseCompliantCbor.encodeToByteArray(params)
+            val ordinary = unsignedRequest().docRequests.single()
+            val encrypted = ordinary.copy(itemsRequest = ByteStringWrapper(ordinary.itemsRequest.value.copy(
+                requestInfo = DocRequestInfo(docResponseEncryption = ByteStringWrapper(params, encoded)),
+            )))
+            val context = requestContext(DeviceRequest(DeviceRequest.VERSION, listOf(ordinary, encrypted)),
+                transcript(), fixture.readerEphemeralKey)
+            val expected = listOf("mdl-1", "mdl-2").mapIndexed { index, id ->
+                val stored = fixture.wallet.findCredential(id)!!
+                val source = MdocParser.parseToEdition2Document(requireNotNull(stored.credential.signed))
+                val issuer = Edition2IssuerSigned.fromIssuerSignedLists(
+                    source.issuerSigned.namespaces!!, source.issuerSigned.issuerAuth,
+                    extensions = mapOf("issuerTracking" to CborString("private-$id")),
+                )
+                val bytes = if (index == 0) coseCompliantCbor.encodeToByteArray(source.copy(
+                    issuerSigned = issuer, extensions = mapOf("documentTracking" to CborString("private-document")),
+                )) else coseCompliantCbor.encodeToByteArray(issuer)
+                val raw = bytes.encodeToBase64Url()
+                fixture.wallet.addCredential(stored.copy(credential = CredentialParser.detectAndParse(raw).second))
+                assertTrue(MdocParser.parseToEdition2Document(raw).issuerSigned.extensions.isNotEmpty())
+                issuer.namespaces!!.getValue("org.iso.18013.5.1").entries.single { it.value.elementIdentifier == "given_name" }
+            }
+            val ids = setOf("mdl-1", "mdl-2")
+            val profile = TestProfile("amount") {
+                ProximityApplicationProfileResult.Recognized(profileAuthorization("amount").copy(
+                    compatibleCredentialIds = ids,
+                    deviceSignedElements = ids.mapIndexed { index, id ->
+                        ProximityDeviceSignedElement(id, "org.example.application", "amount",
+                            byteArrayOf((index + 1).toByte()).encodeToBase64Url())
+                    },
+                ))
+            }
+            val processor = processor(fixture, ProximityConfiguration(
+                applicationProfiles = ProximityApplicationProfileRegistry(listOf(profile)),
+            ))
+            val preview = processor.preview(context)
+            val prompt = prompt(preview, 1)
+            val review = processor.review(prompt)
+            assertTrue("Ada" !in review.toString())
+            assertEquals(mapOf(
+                "mdl-1" to """{"org.iso.18013.5.1":{"given_name":"Ada"}}""",
+                "mdl-2" to """{"org.iso.18013.5.1":{"given_name":"Grace"}}""",
+            ), review.issuerClaimsJson)
+            val choice = ProximitySubmission(review.documents.mapIndexed { index, document ->
+                ProximityDocumentSubmission(document.requestIndex, "mdl-${index + 1}",
+                    setOf(ProximityElementReference("org.iso.18013.5.1", "given_name")))
+            })
+            assertNull(processor.accept(prompt, review.reviewId, choice))
+            val response = decodeResponse(assertIs<MdocResponseResolution.Send>(processor.resolve(context, preview)))
+            val sealed = response.encryptedDocuments!!.single()
+            val opened = Hpke.openBase(
+                recipientKey = recipient,
+                ciphertext = HpkeCiphertext(Hpke.P256_HKDF_SHA256_AES_128_GCM, BinaryData(sealed.enc), BinaryData(sealed.cipherText)),
+                info = coseCompliantCbor.encodeToByteArray(transcript().withDocumentEncryptionParameters(encoded)),
+            )
+            val decrypted = coseCompliantCbor.decodeFromByteArray<EncryptedDocumentsPlaintext>(opened)
+            val documents = listOf(response.documents!!.single(), decrypted.documents!!.single())
+            documents.forEachIndexed { index, document ->
+                val item = document.issuerSigned.namespaces!!.values.single().entries.single()
+                assertTrue(expected[index].serialized.contentEquals(item.serialized))
+                val fields = document.deviceSigned!!.namespaces.value.entries
+                assertEquals(setOf("org.example.application"), fields.keys)
+                val amount = fields.values.single().entries
+                assertEquals("amount", amount.single().key)
+                assertEquals(index + 1L, (amount.single().value as Number).toLong())
+            }
+            assertEquals(listOf(emptySet(), emptySet()), documents.map { it.extensions.keys })
+            assertEquals(listOf(emptySet(), emptySet()), documents.map { it.issuerSigned.extensions.keys })
         }
     }
 
@@ -595,6 +689,54 @@ class ProximityRequestProcessorTest {
     }
 
     @Test
+    fun `equal leaf names under one authority stay distinct across document and whole request signatures`() = runTest {
+        withFixture { fixture ->
+            val first = ReaderCertificateProfileFixture.create(fixture.runtime)
+            val second = ReaderCertificateProfileFixture.create(fixture.runtime, parent = first)
+            val policy = ProximityConfiguredReaderTrustEvaluator(ProximityReaderTrustConfiguration(
+                trustAnchors = listOf(ProximityReaderTrustAnchor(first.root.encodedDer.toByteArray().encodeToBase64Url(), "Shared CA"))
+            ))
+            val transcript = transcript()
+            val document = authenticateDocument(requestWithNames("given_name"), transcript, second.readerKey,
+                listOf(second.leaf, second.root).map { it.encodedDer.toByteArray() })
+            val whole = CoseSign1.createAndSignDetached(
+                protectedHeaders = CoseHeaders(algorithm = Cose.Algorithm.ES256),
+                unprotectedHeaders = CoseHeaders(x5chain = listOf(CoseCertificate(first.leaf.encodedDer.toByteArray()))),
+                detachedPayload = ReaderAuthenticationPayloads.forAllDocuments(
+                    transcript, document.docRequests.map { it.itemsRequest }, document.deviceRequestInfo,
+                ),
+                key = first.readerKey,
+            )
+            val context = requestContext(document.copy(version = DeviceRequest.VERSION_WITH_SIGNING, readerAuthAll = listOf(whole)),
+                transcript, fixture.readerEphemeralKey)
+            val unavailable = processor(fixture, ProximityConfiguration(
+                readerTrustEvaluator = ProximityReaderTrustEvaluator { error("private diagnostic") },
+            ))
+            val failure = assertIs<MdocRequestPreparation.Rejected>(unavailable.prepare(context)).error.toWalletError()
+            assertEquals(ProximityErrorCategory.Trust, failure.category)
+            assertEquals("reader_trust_unavailable", failure.code)
+            assertTrue("private diagnostic" !in failure.message)
+            for (trustDocument in listOf(true, false)) {
+                val processor = processor(fixture, ProximityConfiguration(
+                    readerPolicy = ProximityReaderPolicy.RequireTrusted,
+                    readerTrustEvaluator = ProximityReaderTrustEvaluator { evidence ->
+                        if (!trustDocument && evidence.scope is ProximityReaderAuthenticationScope.Document)
+                            ProximityReaderTrustDecision(ProximityReaderTrustState.ValidButUntrusted, displayName = "Claimed name")
+                        else policy.evaluate(evidence)
+                    },
+                ))
+                val review = processor.review(prompt(processor.preview(context), context.exchange))
+                val (doc, all) = review.readerAuthentication
+                assertEquals("Profile reader", all.displayName)
+                assertEquals("Shared CA", all.authorityName)
+                assertEquals(if (trustDocument) "Profile reader" else null, doc.displayName)
+                assertTrue(doc.readerIndex != null && all.readerIndex != null && doc.readerIndex != all.readerIndex)
+                assertEquals(null, review.trustedReaderName)
+            }
+        }
+    }
+
+    @Test
     fun `multiple whole-request authentications retain independent trust decisions`() = runTest {
         withFixture { fixture ->
             val observedIndices = mutableListOf<Int>()
@@ -632,6 +774,7 @@ class ProximityRequestProcessorTest {
                 it.scope == ProximityReaderAuthenticationScope.WholeRequest
             }
             assertEquals(listOf(0, 1), wholeRequest.map { it.authenticationIndex })
+            assertEquals(listOf(0, 0), wholeRequest.map { it.readerIndex })
             assertEquals(
                 listOf(
                     ProximityReaderTrustState.Trusted,
@@ -976,6 +1119,102 @@ class ProximityRequestProcessorTest {
     }
 
     @Test
+    fun `a cached warning changing during signing stops release with the same typed reason as a stale action`() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val fixture = fixture(
+            status = Status(statusList = Status.StatusListInfo(0u, UniformResourceIdentifier("https://issuer.example/status"))),
+            holderTransform = { original ->
+                object : Key by original {
+                    override val capabilities = original.capabilities.copy(signer = Signer { data, algorithm ->
+                        entered.complete(Unit)
+                        resume.await()
+                        requireNotNull(original.capabilities.signer).sign(data, algorithm)
+                    })
+                }
+            },
+        )
+        val client = HttpClient(MockEngine { respond("", HttpStatusCode.ServiceUnavailable) })
+        try {
+            fixture.wallet.configureCredentialStatusService { WalletCredentialStatusService(it, client = client) }
+            val statuses = fixture.wallet.credentialStatuses()
+            val context = requestContext(fixture.readerEphemeralKey)
+            val processor = processor(fixture)
+            val preview = processor.preview(context)
+            val prompt = prompt(preview, 1)
+            val review = processor.review(prompt)
+            val option = review.documents.single().credentialOptions.first()
+            val choice = submissionFor(review, option)
+            val ids = setOf(option.credentialId)
+            val initial = statuses.selectedStatuses(ids).single()
+            val stale = assertNotNull(processor.accept(prompt, review.reviewId, choice, mapOf(option.credentialId to "obsolete")))
+            assertEquals("credential_status_review_changed", stale.code)
+            assertEquals(ProximityErrorCategory.StaleSubmission, stale.category)
+            assertEquals(ProximityRecovery.None, stale.recovery)
+            assertNull(processor.accept(prompt, review.reviewId, choice, mapOf(option.credentialId to initial.presentation.advisoryRevision)))
+            val failure = async { assertFailsWith<ProximityException> { processor.resolve(context, preview) } }
+            entered.await()
+            statuses.refresh(setOf(initial.reference))
+            assertTrue(initial.presentation.advisoryRevision != statuses.selectedStatuses(ids).single().presentation.advisoryRevision)
+            resume.complete(Unit)
+            val terminal = failure.await().error.toWalletError()
+            assertEquals(stale.code, terminal.code)
+            assertEquals(stale.category, terminal.category)
+            assertEquals(ProximityRecovery.StartNewSession, terminal.recovery)
+        } finally {
+            resume.complete(Unit)
+            fixture.wallet.awaitCredentialStatusServiceClose()
+            client.close()
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `policy changes during protected signing prevent release`() = runTest {
+        var afterPrompt: () -> Unit = {}
+        withFixture(holderTransform = { original ->
+            object : Key by original {
+                override val capabilities = original.capabilities.copy(signer = Signer { data, algorithm ->
+                    afterPrompt()
+                    requireNotNull(original.capabilities.signer).sign(data, algorithm)
+                })
+            }
+        }) { fixture ->
+            val context = signedWholeRequestContext(fixture)
+            for (change in listOf("unchanged", "status", "reader", "authorization")) {
+                var signed = false
+                afterPrompt = { signed = true }
+                val profile = TestProfile("test") {
+                    val title = if (signed && change == "authorization") "Changed" else "Original"
+                    ProximityApplicationProfileResult.Recognized(profileAuthorization("test").copy(displayTitle = title))
+                }
+                val processor = processor(fixture, ProximityConfiguration(
+                    credentialStatusEvaluator = ProximityCredentialStatusEvaluator {
+                        if (signed && change == "status" && it.credentialId == "mdl-1") ProximityCredentialStatus.Revoked
+                        else ProximityCredentialStatus.Valid
+                    },
+                    readerTrustEvaluator = ProximityReaderTrustEvaluator {
+                        ProximityReaderTrustDecision(state = ProximityReaderTrustState.Trusted,
+                            certificatePath = ProximityReaderCertificatePathState.Valid,
+                            displayName = if (signed && change == "reader") "Changed" else "Reader")
+                    },
+                    applicationProfiles = ProximityApplicationProfileRegistry(listOf(profile)),
+                ))
+                val preview = processor.preview(context)
+                val prompt = prompt(preview, 1)
+                val review = processor.review(prompt)
+                assertNull(processor.accept(prompt, review.reviewId, submissionFor(review, review.documents.single().credentialOptions.single())))
+                if (change == "unchanged") assertIs<MdocResponseResolution.Send>(processor.resolve(context, preview))
+                else {
+                    val failure = assertFailsWith<ProximityException>(change) { processor.resolve(context, preview) }
+                    assertEquals(if (change == "status") "application_profile_invalid" else "changed_submission", failure.error.code)
+                }
+                assertTrue(signed, change)
+            }
+        }
+    }
+
+    @Test
     fun `cancellation during protected signing clears approval and allows a fresh session`() = runTest {
         val signingEntered = CompletableDeferred<Unit>()
         val releaseSigning = CompletableDeferred<Unit>()
@@ -1034,13 +1273,15 @@ class ProximityRequestProcessorTest {
                 "mdl-1", "org.example.application", "amount", byteArrayOf(0x01).encodeToBase64Url(),
             ))
             val returned = profileAuthorization("owned-profile").copy(details = details, compatibleCredentialIds = compatible, deviceSignedElements = elements)
-            var evaluations = 0
+            val unchanged = returned.copy(details = details.toList(), compatibleCredentialIds = compatible.toSet(),
+                deviceSignedElements = elements.toList())
             val profile = object : ProximityApplicationProfile {
                 override val id = "owned-profile"
                 override suspend fun evaluate(input: ProximityApplicationProfileInput): ProximityApplicationProfileResult {
-                    evaluations++
                     runCatching { (input.readerAuthentication as MutableList).clear() }
-                    return ProximityApplicationProfileResult.Recognized(returned)
+                    // The app still authorizes the original facts on the last check. Mutating previously
+                    // returned collections must not change the retained selection or signed bytes.
+                    return ProximityApplicationProfileResult.Recognized(if (releaseSigning.isCompleted) unchanged else returned)
                 }
             }
             val processor = processor(fixture, ProximityConfiguration(applicationProfiles = ProximityApplicationProfileRegistry(listOf(profile))))
@@ -1063,7 +1304,6 @@ class ProximityRequestProcessorTest {
             val deviceValues = decodeResponse(sent).documents!!.single().deviceSigned!!.namespaces.value.entries.getValue("org.example.application").entries
             assertEquals("amount", deviceValues.single().key)
             assertEquals(1L, (deviceValues.single().value as Number).toLong())
-            assertEquals(2, evaluations)
         }
     }
 
@@ -1383,13 +1623,15 @@ class ProximityRequestProcessorTest {
                     }),
                 )),
             )
-            val result = wireExchange(fixture, requestWithNames("given_name"), configuration,
-                authenticate = { request, transcript -> authenticateDocument(request, transcript, certificates.readerKey, chain) })
-            assertEquals("reader_revoked", assertIs<MdocHolderSessionResult.Failed>(result.result).error.code)
-            assertEquals(1, revocationCalls)
-            assertEquals(0, result.consentCalls)
-            assertEquals(0u, result.response.status)
-            assertEquals(null, result.response.documents)
+            for (policy in ProximityReaderPolicy.entries) {
+                val result = wireExchange(fixture, requestWithNames("given_name"), configuration.copy(readerPolicy = policy),
+                    authenticate = { request, transcript -> authenticateDocument(request, transcript, certificates.readerKey, chain) })
+                assertEquals("reader_revoked", assertIs<MdocHolderSessionResult.Failed>(result.result).error.code)
+                assertEquals(0, result.consentCalls)
+                assertEquals(0u, result.response.status)
+                assertEquals(null, result.response.documents)
+            }
+            assertEquals(ProximityReaderPolicy.entries.size, revocationCalls)
         }
     }
 
@@ -1443,6 +1685,18 @@ class ProximityRequestProcessorTest {
                     val result = wireExchange(fixture, requestWithNames("given_name"), configuration,
                         authenticate = { request, transcript -> authenticateDocument(request, transcript, certificates.readerKey,
                             listOf(certificates.leaf.encodedDer.toByteArray())) })
+                    if (scenario == CrlScenario.Unavailable) {
+                        val permissive = wireExchange(
+                            fixture, requestWithNames("given_name"),
+                            configuration.copy(readerPolicy = ProximityReaderPolicy.AllowAnonymousOrUntrusted),
+                            authenticate = { request, transcript ->
+                                authenticateDocument(request, transcript, certificates.readerKey,
+                                    listOf(certificates.leaf.encodedDer.toByteArray()))
+                            },
+                        )
+                        assertEquals(1, permissive.consentCalls)
+                        assertEquals(1, permissive.response.documents!!.size)
+                    }
                     assertEquals(setOf("https://reader.example/crl", "https://reader.example/ca-crl"), requests.toSet(), scenario.name)
                     assertEquals(0u, result.response.status, scenario.name)
                     if (scenario == CrlScenario.Good) {
@@ -1482,6 +1736,7 @@ class ProximityRequestProcessorTest {
             firstOwner.publish(ProximityState.Completed(1, declined = true))
             val plan = assertIs<ProximityState.PreparationRequired>(firstOwner.state.value).plan
             val review = plan.review
+            assertEquals("Verified reader", review.trustedReaderName)
             val selected = review.documents.single().credentialOptions.single { it.credentialId == "mdl-2" }
             val selection = submissionFor(review, selected).let { it.copy(documents = it.documents.map { document ->
                 document.copy(disclosedElements = document.disclosedElements.filter { field -> field.elementIdentifier == "given_name" }.toSet())
@@ -1498,8 +1753,11 @@ class ProximityRequestProcessorTest {
             val data = response.documents!!.single().issuerSigned.namespaces!!.getValue("org.iso.18013.5.1").entries
             assertEquals(listOf("given_name"), data.map { it.value.elementIdentifier })
             assertEquals("Grace", assertIs<CborString>(data.single().value.elementValue).value)
+            nextOwner.sending(1)
+            nextOwner.sent(1)
             nextOwner.publish(ProximityState.Completed(1, declined = false))
             val receipt = assertNotNull(assertIs<ProximityState.Completed>(nextOwner.state.value).receipt)
+            assertEquals(plan.review, receipt.review)
             assertEquals(ProximityApprovalTiming.BeforeConnection, receipt.approvalTiming)
             assertEquals("mdl-2", receipt.submission.documents.single().credentialId)
             assertEquals("prepared_sharing_used", sharing.claim(fixture.wallet)?.code)
@@ -1683,7 +1941,53 @@ class ProximityRequestProcessorTest {
             val denied = complete.copy(documents = complete.documents.map { it.copy(disclosedElements = it.disclosedElements - portrait) })
             assertEquals("portrait_required", assertIs<ProximityPreparationResult.Rejected>(plan.approve(denied)).error.code)
             assertIs<ProximityPreparationResult.Prepared>(plan.approve(complete))
+            val live = processor(fixture, preparationConfiguration())
+            val prompt = prompt(live.preview(context), 1)
+            val owner = owner(fixture, live)
+            val decision = async(start = CoroutineStart.UNDISPATCHED) { owner.decide(prompt) }
+            val reviewId = assertIs<ProximityState.ReviewRequired>(owner.state.value).review.reviewId
+            val rejected = assertIs<ProximityActionResult.Rejected>(owner.dispatch(ProximityAction.Approve(reviewId, denied)))
+            assertEquals("portrait_required", rejected.error.code)
+            assertEquals(ProximityActionResult.Accepted, owner.dispatch(ProximityAction.Decline(reviewId)))
+            assertIs<MdocConsentDecision.Deny>(decision.await())
             processor.cancel()
+        }
+    }
+
+    @Test
+    fun `same trusted certificate with changed coverage or name requires another decision on either route`() = runTest {
+        withFixture { fixture ->
+            val context = signedWholeRequestContext(fixture)
+            val original = ProximityReaderTrustDecision(
+                state = ProximityReaderTrustState.Trusted, certificatePath = ProximityReaderCertificatePathState.Valid,
+                revocation = ProximityReaderRevocationState.Good, displayName = "Verified reader",
+            )
+            var trust = original
+            val configuration = ProximityConfiguration(readerTrustEvaluator = ProximityReaderTrustEvaluator { trust })
+            val processor = processor(fixture, configuration)
+            val plan = assertNotNull(processor.sharingPlan(prompt(processor.preview(context), 1)))
+            val selection = submissionFor(plan.review, plan.review.documents.single().credentialOptions.first())
+            for (changed in listOf(original.copy(revocation = ProximityReaderRevocationState.NotChecked),
+                original.copy(displayName = "Renamed reader"))) {
+                trust = changed
+                for (interactive in listOf(false, true)) {
+                    val sharing = assertIs<ProximityPreparationResult.Prepared>(plan.approve(selection)).sharing
+                    assertNull(sharing.claim(fixture.wallet))
+                    val next = processor(fixture, configuration)
+                    val nextPrompt = prompt(next.preview(context), 1)
+                    val owner = owner(fixture, next, ProximityApproval.Prepared(sharing), canReview = { interactive })
+                    val decision = async(start = CoroutineStart.UNDISPATCHED) { owner.decide(nextPrompt) }
+                    if (interactive) {
+                        val pending = assertIs<ProximityState.ReviewRequired>(owner.state.value)
+                        assertEquals(ProximityReviewReason.PreparedSharingChanged, pending.reason)
+                        owner.dispatch(ProximityAction.Decline(pending.review.reviewId))
+                    }
+                    assertIs<MdocConsentDecision.Deny>(decision.await())
+                    owner.publish(ProximityState.Completed(1, declined = true))
+                    if (!interactive) assertEquals(ProximityReviewReason.PreparedSharingChanged,
+                        assertIs<ProximityState.PreparationRequired>(owner.state.value).reason)
+                }
+            }
         }
     }
 
@@ -1840,6 +2144,7 @@ class ProximityRequestProcessorTest {
         holderSpec: KeySpec = KeySpec.Edwards(EdwardsCurve.ED25519),
         holderUsages: Set<KeyUsage> = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
         holderTransform: (Key) -> Key = { it },
+        status: Status? = null,
     ): Fixture {
         val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
         val holderKey = holderTransform(runtime.generateSoftwareKey(
@@ -1899,7 +2204,7 @@ class ProximityRequestProcessorTest {
         listOf("mdl-1", "mdl-2").forEach { credentialId ->
             wallet.addCredential(
                 wallet.withImportedHolderKeyBinding(
-                    issueCredential(credentialId, holderKey, issuerKey, documentSignerCertificate)
+                    issueCredential(credentialId, holderKey, issuerKey, documentSignerCertificate, status)
                 )
             )
         }
@@ -1935,6 +2240,7 @@ class ProximityRequestProcessorTest {
         holderKey: Key,
         issuerKey: Key,
         documentSignerCertificate: X509Certificate,
+        status: Status?,
     ): StoredCredential {
         val holderPublicJwk = assertIs<EncodedKey.Jwk>(
             assertNotNull(holderKey.capabilities.publicKeyExporter).exportPublicKey()
@@ -1946,6 +2252,7 @@ class ProximityRequestProcessorTest {
             holderKey = holderPublicJwk.toCoseKey(),
             docType = "org.iso.18013.5.1.mDL",
             keyAuthorizations = KeyAuthorization(namespaces = listOf("org.example.application")),
+            status = status,
             data = MdocIssuer.MdocUniversalIssuanceData(
                 namespaces = mapOf(
                     "org.iso.18013.5.1" to JsonObject(

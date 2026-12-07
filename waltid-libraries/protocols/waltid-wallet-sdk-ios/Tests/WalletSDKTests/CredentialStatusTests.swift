@@ -7,6 +7,28 @@ import WalletCore
 
 final class CredentialStatusTests: XCTestCase {
 #if canImport(WalletCore) && os(iOS)
+    func testStoredDisplayUsesSharedLanguageAndPathRulesWithoutDetailReads() throws {
+        let row = WalletSDK.CredentialSummary(id: "one", format: "jwt_vc_json", metadataJSON: #"""
+        {
+            "issuerDisplay":[{"name":"Default"},{"name":"Amt","locale":"de"}],
+            "credentialDisplay":[{"name":"Karte","locale":"de","logo":{"uri":"file:///private","alt_text":"Wappen"}},
+                {"name":"Card","logo":{"uri":"https://issuer.example/logo"}}],
+            "credentialClaims":[{"path":["home","name"],"display":[{"name":"Home"}]},
+                {"path":["work",null,"name"],"mandatory":true,"display":[{"name":"Dienst","locale":"de"}]}]
+        }
+        """#)
+        let locales = ["de_AT", "en"]
+        let card = row.display(preferredLocales: locales)
+        XCTAssertEqual(card.title, "Karte")
+        XCTAssertEqual(card.issuer?.name, "Amt")
+        XCTAssertNil(card.credential?.logoURI)
+        XCTAssertEqual(row.display().credential?.logoURI, "https://issuer.example/logo")
+        let labels = row.claimLabels(preferredLocales: locales)
+        XCTAssertEqual(labels.map(\.pathJSON), [#"["home","name"]"#, #"["work",null,"name"]"#])
+        XCTAssertEqual(labels.map(\.name), ["Home", "Dienst"])
+        XCTAssertEqual(labels.last?.mandatory, true)
+    }
+
     func testUnreadableAdvisoryCannotHideAReadableCredentialAtTheActualBridgeBoundary() throws {
         let stored = WalletCore.WalletCredential(
             id: "identity",

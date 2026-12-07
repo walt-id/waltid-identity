@@ -255,7 +255,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
         try await waitUntil { model.isReady }
         let pending = DeferredCredential(id: .init(rawValue: "pending")!, credentialConfigurationID: "ExampleCredential", intervalSeconds: 5)
         model.deferredCredentials = [pending]
-        model.issuanceReceipt = IssuanceReceipt(pendingIDs: [.init(rawValue: "pending")!])
+        model.issuanceReceipt = IssuanceResultSummary(pendingIDs: [.init(rawValue: "pending")!])
         model.lastReceivedCredentialIDs = ["earlier-saved"]
         model.resumeDeferredCredential(pending)
         try await waitUntil { !model.isLoading }
@@ -268,10 +268,10 @@ final class WalletViewModelReceiveTests: XCTestCase {
 
     func testRetainedPresentationDoesNotEraseNewIntervalOrUncertainFailure() {
         let pending = DeferredCredential(id: .init(rawValue: "pending")!, credentialConfigurationID: "pid", intervalSeconds: 15)
-        let lost = IssuanceOutcome.failed(sessionID: "session", error: .init(code: .remoteOutcomeUncertain, message: "Response lost"),
-            storedCredentialIDs: ["saved"], deferredCredentials: [pending])
+        let lost = IssuanceOutcome.failed(sessionID: IssuanceSessionID(rawValue: "session")!, error: .init(code: .remoteOutcomeUncertain, message: "Response lost"),
+            stored: [.init(id: "saved")], deferredCredentials: [pending])
         guard case let .failed(_, _, saved, blocked) = lost.withContinuations([], resumingID: pending.id) else { return XCTFail() }
-        XCTAssertEqual(saved, ["saved"])
+        XCTAssertEqual(saved.map(\.id), ["saved"])
         XCTAssertEqual(blocked.first?.status, .remoteOutcomeUncertain)
         let retained = DeferredCredential(id: pending.id, credentialConfigurationID: "pid", intervalSeconds: 5,
             status: .awaitingLocalSave, displayMetadataJSON: "{}")
@@ -605,8 +605,8 @@ final class WalletViewModelReceiveTests: XCTestCase {
         let (model, client) = try await signingReview()
         let sessionID = "transaction-code-session"
         let storageFailure = IssuanceOutcome.failed(
-            sessionID: sessionID, error: .init(code: .storage, message: "Storage temporarily unavailable"),
-            storedCredentialIDs: [], deferredCredentials: []
+            sessionID: IssuanceSessionID(rawValue: sessionID), error: .init(code: .storage, message: "Storage temporarily unavailable"),
+            stored: [], deferredCredentials: []
         )
         let original = model.externalFlow
         for link in ["openid-credential-offer://different", "openid4vp://verifier"] {
@@ -721,16 +721,39 @@ final class WalletViewModelReceiveTests: XCTestCase {
 
         let callback = try XCTUnwrap(URL(string: "openid://callback?code=code&state=expected"))
         let reopened = WalletViewModel(walletID: walletID, walletClient: client, identityDocumentRegistrationUpdate: {})
-        reopened.handleDeepLink(callback)
+        reopened.handleDeepLink(try XCTUnwrap(URL(string: "openid://callback?code=code&state=unrelated")))
         XCTAssertNil(reopened.externalFlow)
         let callsBeforeUnlock = await client.issuanceContinuationCalls
         XCTAssertEqual(callsBeforeUnlock, 0)
         reopened.unlockForTests()
+        try await waitUntil { reopened.isError && !reopened.isLoading }
+        XCTAssertNil(reopened.issuanceReceipt)
+        reopened.handleDeepLink(callback)
         try await waitUntil { reopened.receiveCompleted }
         let starts = await client.issuanceStartCalls
         XCTAssertEqual(starts, 1)
         reopened.handleDeepLink(callback)
         XCTAssertEqual(reopened.externalFlow, .unavailableCallback(callback))
+    }
+
+    func testOfferStatusUsesOnlyTheFailureCategory() async throws {
+        let client = TransactionCodeWalletClient()
+        let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
+        model.unlockForTests()
+        try await waitUntil { model.isReady && !model.isLoading }
+        model.offerUrl = "openid-credential-offer://issuer.example/private-reference"
+        for (error, message) in [
+            (WalletError.invalidInput("private-input"), "Could not read this credential offer. Check the link with the issuer."),
+            (.internalFailure("private-response"), "Could not open this credential offer. Try again or contact the issuer."),
+            (.storageInUse("private-storage"), "Wallet storage is unavailable. Try opening the offer again later.")
+        ] {
+            await client.failNextOffer(error)
+            model.previewOffer()
+            try await waitUntil { !model.isLoading }
+            XCTAssertTrue(model.isError)
+            XCTAssertNil(model.offerPreview)
+            XCTAssertEqual(model.statusMessage, message)
+        }
     }
 
     func testStaleIssuanceStartCannotOverwriteIncomingDeepLink() async throws {
@@ -742,7 +765,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
         viewModel.offerUrl = "openid-credential-offer://issuer.example/original"
         viewModel.previewOffer()
         viewModel.handleDeepLink(URL(string: "openid-credential-offer://issuer.example/replacement")!)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await waitUntilAsync { await client.cancelledIssuanceSessionIDs.count == 1 }
 
         XCTAssertEqual(viewModel.offerUrl, "openid-credential-offer://issuer.example/replacement")
         XCTAssertNil(viewModel.offerPreview?.transactionCode)
@@ -1229,14 +1252,14 @@ private actor TransactionCodeWalletClient: WalletClient {
         signingApprovals += 1
         if let pending = nextSigningDeliveries {
             nextSigningDeliveries = nil
-            return .deferred(sessionID: sessionID.rawValue, storedCredentialIDs: [Self.credential.id], credentials: pending)
+            return .deferred(sessionID: sessionID, stored: [.init(id: Self.credential.id)], credentials: pending)
         }
         if let failure = nextSigningApprovalFailure {
             nextSigningApprovalFailure = nil
-            return .failed(sessionID: sessionID.rawValue, error: failure, storedCredentialIDs: [], deferredCredentials: [])
+            return .failed(sessionID: sessionID, error: failure, stored: [], deferredCredentials: [])
         }
         credentialIssued = true
-        return .stored(sessionID: sessionID.rawValue, credentialIDs: [Self.credential.id])
+        return .stored(sessionID: sessionID, stored: [.init(id: Self.credential.id)])
     }
 
     private(set) var signingDeclineSessionIDs: [String] = []
@@ -1250,7 +1273,7 @@ private actor TransactionCodeWalletClient: WalletClient {
         signingDeclineSessionIDs.append(sessionID.rawValue)
         let reply = nextSigningDecline
         nextSigningDecline = nil
-        return try reply?.get() ?? .cancelled(sessionID: sessionID.rawValue)
+        return try reply?.get() ?? .cancelled(sessionID: sessionID)
     }
 
     private(set) var issuanceContinuationCalls = 0
@@ -1392,8 +1415,15 @@ private actor TransactionCodeWalletClient: WalletClient {
         return reportedPending
     }
 
+    private var offerFailure: WalletError?
+    func failNextOffer(_ error: WalletError) { offerFailure = error }
+
     func startIssuance(_ request: IssuanceRequest) async throws -> ReviewedIssuanceOffer {
         issuanceStartCalls += 1
+        if let offerFailure {
+            self.offerFailure = nil
+            throw offerFailure
+        }
         if issuanceStartDelayNanoseconds > 0 {
             try? await Task.sleep(nanoseconds: issuanceStartDelayNanoseconds)
         }
@@ -1448,29 +1478,35 @@ private actor TransactionCodeWalletClient: WalletClient {
     }
 
     func continuePreAuthorizedIssuance(sessionID: IssuanceSessionID, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome {
-        try await finishIssuance(sessionID.rawValue, transactionCode: transactionCode, credentials: credentials)
+        try await finishIssuance(sessionID, transactionCode: transactionCode, credentials: credentials)
     }
 
     func completeAuthorization(_ authorizationID: IssuanceAuthorizationID, callback: URL) async throws -> IssuanceOutcome {
-        try await finishIssuance(authorizationID.rawValue, transactionCode: nil, credentials: nil)
+        let id = IssuanceSessionID(rawValue: authorizationID.rawValue)!
+        if callback.query?.contains("state=unrelated") == true {
+            return .failed(sessionID: id, error: .init(code: .invalidCallback, message: "Unrelated return"),
+                           stored: [], deferredCredentials: [])
+        }
+        return try await finishIssuance(id, transactionCode: nil, credentials: nil)
     }
 
     func cancelIssuance(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome {
+        try Task.checkCancellation()
         cancelledIssuanceSessionIDs.append(sessionID.rawValue)
-        return .cancelled(sessionID: sessionID.rawValue)
+        return .cancelled(sessionID: sessionID)
     }
 
     func resumeDeferredIssuance(_ id: DeferredIssuanceID) async throws -> IssuanceOutcome {
         resumedDeferredCredentialIDs.append(id.rawValue)
         if deferWithProgress {
             credentialIssued = true
-            return .deferred(sessionID: "session", storedCredentialIDs: [Self.credential.id],
+            return .deferred(sessionID: IssuanceSessionID(rawValue: "session")!, stored: [.init(id: Self.credential.id)],
                 credentials: try await listDeferredIssuance())
         }
         return .failed(
-            sessionID: "transaction-code-session",
+            sessionID: nil,
             error: .init(code: .invalidSession, message: "No deferred credential in this test"),
-            storedCredentialIDs: [], deferredCredentials: []
+            stored: [], deferredCredentials: []
         )
     }
 
@@ -1505,7 +1541,7 @@ private actor TransactionCodeWalletClient: WalletClient {
                 format: Self.credential.format, claimsJSON: Self.credential.credentialDataJSON, wholeCredential: false,
                 locations: [.init(sourcePathJSON: "[]", receivedPathJSON: "[]", sharedBy: [], alwaysCarried: false)])
         }
-        return DemoPresentationReview(claims: .init(credentials: claims), statuses: [], payment: nil) { try await self.submit() }
+        return DemoPresentationReview(claims: .init(credentials: claims), statuses: []) { try await self.submit() }
     }
 
     private func submit() async throws -> PresentationResult {
@@ -1513,12 +1549,12 @@ private actor TransactionCodeWalletClient: WalletClient {
         if presentationActionDelayNanoseconds > 0 {
             try? await Task.sleep(nanoseconds: presentationActionDelayNanoseconds)
         }
-        return .transmitted(.succeeded(verifierResponseJSON: "{}"))
+        return .acknowledged(verifierResponseJSON: "{}")
     }
 
     func rejectPresentation(previewHandle: PresentationPreviewHandle) async throws -> PresentationResult {
         presentationRejectCalls += 1
-        return .transmitted(.succeeded(verifierResponseJSON: "{}"))
+        return .acknowledged(verifierResponseJSON: "{}")
     }
 
     func discardPresentationPreview(_ previewHandle: PresentationPreviewHandle) async throws {
@@ -1539,28 +1575,28 @@ private actor TransactionCodeWalletClient: WalletClient {
         deletedCredentialIDs.insert(Self.credential.id)
     }
 
-    private func finishIssuance(_ sessionID: String, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome {
+    private func finishIssuance(_ sessionID: IssuanceSessionID, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome {
         issuanceContinuationCalls += 1
         receivedIssuanceSelections.append(credentials)
         receivedTxCodes.append(transactionCode ?? "")
         if let failure = firstAcceptanceFailure {
             firstAcceptanceFailure = nil
             credentialIssued = failWithProgress
-            return .failed(sessionID: sessionID, error: failure, storedCredentialIDs: credentialIssued ? [Self.credential.id] : [], deferredCredentials: reportedPending)
+            return .failed(sessionID: sessionID, error: failure, stored: credentialIssued ? [.init(id: Self.credential.id)] : [], deferredCredentials: reportedPending)
         }
         credentialIssued = true
         deletedCredentialIDs.remove(Self.credential.id)
         if deferWithProgress {
-            return .deferred(sessionID: sessionID, storedCredentialIDs: [Self.credential.id],
+            return .deferred(sessionID: sessionID, stored: [.init(id: Self.credential.id)],
                 credentials: try await listDeferredIssuance())
         }
         if failWithProgress {
             return .failed(sessionID: sessionID, error: .init(code: .network, message: "Later target failed",
                 targetFailure: .init(target: .init(configurationID: "ExampleCredential", credentialIdentifier: "second"),
-                    stage: .request, notAttempted: [.init(configurationID: "OtherCredential"), .init(configurationID: "AnotherCredential")])), storedCredentialIDs: [Self.credential.id],
+                    stage: .request, notAttempted: [.init(configurationID: "OtherCredential"), .init(configurationID: "AnotherCredential")])), stored: [.init(id: Self.credential.id)],
                 deferredCredentials: try await listDeferredIssuance())
         }
-        return .stored(sessionID: sessionID, credentialIDs: storedCredentialIDs)
+        return .stored(sessionID: sessionID, stored: storedCredentialIDs.map { .init(id: $0) })
     }
 
     private var deletedCredentialIDs: Set<String> = []

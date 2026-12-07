@@ -231,13 +231,15 @@ class PaymentConsentSubmissionTest {
         val consent = prepare(request)
         cancelAuthorization = true
         assertFailsWith<CancellationException> { submit(request.copy(paymentConsentRevision = consent.revision)) }
-        assertEquals(1, signatures) // The ordinary proof was built first; no payment proof or response was released.
+        assertEquals(0, signatures)
+        assertEquals(1, authorizations)
         cancelAuthorization = false
         assertFailure(PaymentConsentFailure.CONSENT_REQUIRED) { submit(request.copy(paymentConsentRevision = consent.revision)) }
         val retry = prepare(request)
         assertNotEquals(consent.revision, retry.revision)
         WalletPresentationHandler.discardDcApiPreview(wallet, request.requestId)
         assertFailsWith<PreviewSessionException> { submit(request.copy(paymentConsentRevision = retry.revision)) }
-        assertEquals(1, signatures) // The ordinary proof was built first; no payment proof or response was released.
+        assertEquals(1, authorizations)
+        assertEquals(0, signatures)
     }
 }

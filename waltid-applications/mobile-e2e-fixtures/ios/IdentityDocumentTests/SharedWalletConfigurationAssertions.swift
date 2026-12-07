@@ -167,9 +167,9 @@ public func assertProviderResolvesThePublishedWalletID(
 ) async throws {
     XCTAssertNotEqual(walletID, "default", "This assertion is meaningless against the default wallet id", file: file, line: line)
 
-    // Initializing the signing key publishes the projection: it synchronizes the platform registry afterwards,
-    // and the iOS registry writes the wallet id it was built with into the App Group.
+    // Only the host opts into publishing its wallet ID when the signing identity is initialized.
     var hostConfiguration = try namespace.walletConfiguration(walletID: walletID)
+    hostConfiguration.registersDigitalCredentials = true
     // This assertion covers publishing the selected wallet identifier, not biometric enforcement.
     hostConfiguration.keyAuthorization.policy = .none
     let hostWallet = try await Wallet(configuration: hostConfiguration)

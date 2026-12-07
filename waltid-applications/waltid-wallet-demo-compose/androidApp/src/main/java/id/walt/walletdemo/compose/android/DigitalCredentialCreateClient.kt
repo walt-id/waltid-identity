@@ -20,9 +20,14 @@ import kotlinx.coroutines.ensureActive
 
 /** Android provider boundary; all protocol validation and issuance behavior remain in the SDK. */
 internal interface DigitalCredentialCreateClient {
-    data class Offer(val protocol: String, val session: WalletDemoIssuanceSession, val holder: WalletDemoHolderBinding)
+    data class Offer(
+        val origin: String,
+        val session: WalletDemoIssuanceSession,
+        val holder: WalletDemoHolderBinding,
+        val acknowledge: () -> Intent,
+    )
     data class Authorization(val id: IssuanceAuthorizationId, val request: WalletIssuanceAuthorization)
-    suspend fun prepare(intent: Intent): Offer
+    suspend fun prepare(): Offer
     suspend fun approveSigning(id: String): WalletDemoIssuanceOutcome
     suspend fun declineSigning(id: String): WalletDemoIssuanceOutcome
     suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>): WalletDemoIssuanceOutcome
@@ -43,9 +48,9 @@ internal class WalletDigitalCredentialCreateClient(
     private var wallet: Wallet? = null
     private fun wallet() = requireNotNull(wallet) { "Wallet has not opened" }
 
-    override suspend fun prepare(intent: Intent): DigitalCredentialCreateClient.Offer {
+    override suspend fun prepare(): DigitalCredentialCreateClient.Offer {
         val allowlist = context.assets.open("privileged_apps.json").bufferedReader().use { it.readText() }
-        val input = AndroidDigitalCredentialCreateProvider.extract(intent, allowlist)
+        val input = AndroidDigitalCredentialCreateProvider.extract(requireNotNull(activity()), credentialBrokers, allowlist)
         val config = demoWalletConfig()
         val created = openAndroidDemoWallet(context, config, activity)
         wallet = created.wallet
@@ -53,9 +58,11 @@ internal class WalletDigitalCredentialCreateClient(
         val identity = created.bootstrap(config.selectedSigningProtection(context))
         currentCoroutineContext().ensureActive()
         val session = created.wallet.startIssuance(IssuanceRequest(
-            offer = CredentialOfferInput.InlineJson(input.request.offerJson),
+            offer = CredentialOfferInput.InlineJson(input.offerJson),
         )).toDemoIssuanceSession()
-        return DigitalCredentialCreateClient.Offer(input.request.protocol, session, WalletDemoHolderBinding(identity.keyId, identity.did))
+        return DigitalCredentialCreateClient.Offer(
+            input.verifiedOrigin, session, WalletDemoHolderBinding(identity.keyId, identity.did), input::acknowledgment,
+        )
     }
 
     override suspend fun approveSigning(id: String) = wallet().retryIssuanceSigning(IssuanceSessionId(id)).toDemoIssuanceOutcome()

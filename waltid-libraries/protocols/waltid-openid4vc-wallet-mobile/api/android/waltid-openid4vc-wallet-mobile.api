@@ -16,7 +16,6 @@ public final class id/walt/wallet2/mobile/OpenWalletKt {
 
 public final class id/walt/wallet2/mobile/Wallet {
 	public static final field Companion Lid/walt/wallet2/mobile/Wallet$Companion;
-	public synthetic fun <init> (Ljava/lang/String;Lid/walt/wallet2/persistence/keys/PolicyAwareWalletKeyStore;Lid/walt/wallet2/data/WalletDidStore;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/handlers/WalletIssuanceSessionStore;Lkotlin/jvm/functions/Function3;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lkotlin/jvm/functions/Function3;Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/waltid/openid4vci/wallet/attestation/WalletAttestationProvider;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;Ljava/util/List;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Ljava/util/List;Lid/walt/openid4vp/clientidprefix/ClientIdTrustConfiguration;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistry;Lid/walt/wallet2/mobile/digitalcredentials/RegistryProjection;Lid/walt/mdoc/readertrust/ReaderTrustEvaluator;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;Lid/walt/wallet2/mobile/WalletPersistenceOwner;Lkotlin/jvm/functions/Function1;Lid/walt/wallet2/mobile/credentials/StatusMaintenanceEnrollmentStore;ZLid/walt/mdoc/proximity/mobile/BleProximityTransportFactory;Lid/walt/mdoc/proximity/mobile/NfcHostPlatformAdapter;Lid/walt/mdoc/proximity/mobile/WifiAwareProximityTransportFactory;Lio/ktor/client/HttpClient;Lid/walt/wallet2/handlers/WalletScaPresentationAuthorizer;Ljava/util/List;Lio/ktor/client/HttpClient;Lkotlin/jvm/functions/Function2;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun acknowledgeCredentialStatusNotice (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun annexCRequest (Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialRequest;)Lid/walt/wallet2/mobile/digitalcredentials/AnnexCRequest;
 	public final fun cancelIssuance (Lid/walt/wallet2/mobile/issuance/IssuanceSessionId;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -35,6 +34,8 @@ public final class id/walt/wallet2/mobile/Wallet {
 	public final fun deleteLocalData (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun digitalCredentialCapabilities ()Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialCapabilities;
 	public final fun digitalCredentialErrorResponse (Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialResponse;
+	public final fun discardAnnexCPreview (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun discardDeferredIssuance (Lid/walt/wallet2/mobile/issuance/DeferredIssuanceId;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun discardDigitalCredentialPreview (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun discardPresentationPreview (Lid/walt/wallet2/mobile/presentation/PresentationPreviewHandle;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getCredentialStatuses ()Lkotlinx/coroutines/flow/Flow;
@@ -52,6 +53,7 @@ public final class id/walt/wallet2/mobile/Wallet {
 	public final fun previewPresentation (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun proximityPresentationCapabilities (Lid/walt/wallet2/mobile/proximity/ProximityConfiguration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun proximityPresentationCapabilities$default (Lid/walt/wallet2/mobile/Wallet;Lid/walt/wallet2/mobile/proximity/ProximityConfiguration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun recentIssuanceResults (Lid/walt/wallet2/mobile/issuance/IssuanceSessionId;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun reconcileCredentialStatusMaintenance (ZZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun reconcileCredentialStatusMaintenance$default (Lid/walt/wallet2/mobile/Wallet;ZZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun refreshCredentialStatuses (Ljava/util/List;Lid/walt/wallet2/status/CredentialStatusRefreshMode;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -74,6 +76,7 @@ public final class id/walt/wallet2/mobile/Wallet {
 	public final fun submitDigitalCredentialPresentation (Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialReview;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun submitPresentation (Lid/walt/wallet2/mobile/presentation/PresentationReview;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun submitStatusReviewedAnnexCPresentation (Lid/walt/wallet2/mobile/digitalcredentials/AnnexCSubmission;Ljava/util/Map;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun withdrawDigitalCredentialRegistration (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class id/walt/wallet2/mobile/Wallet$Companion {
@@ -81,14 +84,13 @@ public final class id/walt/wallet2/mobile/Wallet$Companion {
 
 public final class id/walt/wallet2/mobile/WalletConfiguration {
 	public fun <init> ()V
-	public fun <init> (Ljava/lang/String;Lid/walt/wallet2/mobile/persistence/WalletPersistence;Lid/walt/wallet2/mobile/identity/WalletKeyAuthorization;Lid/walt/wallet2/mobile/identity/SigningIdentityConfiguration;Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;Lid/walt/wallet2/mobile/presentation/PresentationConfiguration;Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;Ljava/util/List;Lkotlin/jvm/functions/Function2;)V
-	public synthetic fun <init> (Ljava/lang/String;Lid/walt/wallet2/mobile/persistence/WalletPersistence;Lid/walt/wallet2/mobile/identity/WalletKeyAuthorization;Lid/walt/wallet2/mobile/identity/SigningIdentityConfiguration;Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;Lid/walt/wallet2/mobile/presentation/PresentationConfiguration;Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;Ljava/util/List;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun copy (Ljava/lang/String;Lid/walt/wallet2/mobile/persistence/WalletPersistence;Lid/walt/wallet2/mobile/identity/WalletKeyAuthorization;Lid/walt/wallet2/mobile/identity/SigningIdentityConfiguration;Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;Lid/walt/wallet2/mobile/presentation/PresentationConfiguration;Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;Ljava/util/List;Lkotlin/jvm/functions/Function2;)Lid/walt/wallet2/mobile/WalletConfiguration;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/WalletConfiguration;Ljava/lang/String;Lid/walt/wallet2/mobile/persistence/WalletPersistence;Lid/walt/wallet2/mobile/identity/WalletKeyAuthorization;Lid/walt/wallet2/mobile/identity/SigningIdentityConfiguration;Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;Lid/walt/wallet2/mobile/presentation/PresentationConfiguration;Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;Ljava/util/List;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lid/walt/wallet2/mobile/WalletConfiguration;
+	public fun <init> (Ljava/lang/String;Lid/walt/wallet2/mobile/persistence/WalletPersistence;Lid/walt/wallet2/mobile/identity/WalletKeyAuthorization;Lid/walt/wallet2/mobile/identity/SigningIdentityConfiguration;Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;Lid/walt/wallet2/mobile/presentation/PresentationConfiguration;Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;Lid/walt/wallet2/mobile/persistence/WalletPersistence;Lid/walt/wallet2/mobile/identity/WalletKeyAuthorization;Lid/walt/wallet2/mobile/identity/SigningIdentityConfiguration;Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;Lid/walt/wallet2/mobile/presentation/PresentationConfiguration;Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun copy (Ljava/lang/String;Lid/walt/wallet2/mobile/persistence/WalletPersistence;Lid/walt/wallet2/mobile/identity/WalletKeyAuthorization;Lid/walt/wallet2/mobile/identity/SigningIdentityConfiguration;Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;Lid/walt/wallet2/mobile/presentation/PresentationConfiguration;Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;Ljava/util/List;)Lid/walt/wallet2/mobile/WalletConfiguration;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/WalletConfiguration;Ljava/lang/String;Lid/walt/wallet2/mobile/persistence/WalletPersistence;Lid/walt/wallet2/mobile/identity/WalletKeyAuthorization;Lid/walt/wallet2/mobile/identity/SigningIdentityConfiguration;Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;Lid/walt/wallet2/mobile/presentation/PresentationConfiguration;Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;Ljava/util/List;ILjava/lang/Object;)Lid/walt/wallet2/mobile/WalletConfiguration;
 	public final fun getDigitalCredentials ()Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;
 	public final fun getIssuance ()Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;
 	public final fun getKeyAuthorization ()Lid/walt/wallet2/mobile/identity/WalletKeyAuthorization;
-	public final fun getOnEvent ()Lkotlin/jvm/functions/Function2;
 	public final fun getPersistence ()Lid/walt/wallet2/mobile/persistence/WalletPersistence;
 	public final fun getPreferredLocales ()Ljava/util/List;
 	public final fun getPresentation ()Lid/walt/wallet2/mobile/presentation/PresentationConfiguration;
@@ -111,8 +113,6 @@ public final class id/walt/wallet2/mobile/WalletEvent : java/lang/Enum {
 	public static final field PresentationFailed Lid/walt/wallet2/mobile/WalletEvent;
 	public static final field PresentationRequestParsed Lid/walt/wallet2/mobile/WalletEvent;
 	public static final field PresentationResponsePrepared Lid/walt/wallet2/mobile/WalletEvent;
-	public static final field PresentationSigned Lid/walt/wallet2/mobile/WalletEvent;
-	public static final field PresentationSubmitted Lid/walt/wallet2/mobile/WalletEvent;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public final fun getIdentifier ()Ljava/lang/String;
 	public final fun getPhase ()Lid/walt/wallet2/mobile/WalletEventPhase;
@@ -144,6 +144,18 @@ public final class id/walt/wallet2/mobile/WalletStorageInUseException : java/lan
 public final class id/walt/wallet2/mobile/credentials/AndroidCredentialStatusMaintenanceKt {
 	public static final fun refreshDueStatusesForExistingWallet-zkXUZaI (Landroid/content/Context;Ljava/lang/String;IJLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun refreshDueStatusesForExistingWallet-zkXUZaI$default (Landroid/content/Context;Ljava/lang/String;IJLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class id/walt/wallet2/mobile/credentials/CredentialCard {
+	public final fun getCredential ()Lid/walt/wallet2/mobile/presentation/MetadataDisplay;
+	public final fun getIssuer ()Lid/walt/wallet2/mobile/presentation/MetadataDisplay;
+	public final fun getTitle ()Ljava/lang/String;
+}
+
+public final class id/walt/wallet2/mobile/credentials/CredentialClaimLabel {
+	public final fun getMandatory ()Ljava/lang/Boolean;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getPathJson ()Ljava/lang/String;
 }
 
 public final class id/walt/wallet2/mobile/credentials/CredentialStatusMaintenanceEnrollment {
@@ -198,6 +210,8 @@ public final class id/walt/wallet2/mobile/credentials/CredentialStatusMaintenanc
 public final class id/walt/wallet2/mobile/credentials/CredentialSummary {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun claimLabels (Ljava/util/List;)Ljava/util/List;
+	public static synthetic fun claimLabels$default (Lid/walt/wallet2/mobile/credentials/CredentialSummary;Ljava/util/List;ILjava/lang/Object;)Ljava/util/List;
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
@@ -208,6 +222,8 @@ public final class id/walt/wallet2/mobile/credentials/CredentialSummary {
 	public final fun component8 ()Ljava/lang/String;
 	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/credentials/CredentialSummary;
 	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/credentials/CredentialSummary;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/credentials/CredentialSummary;
+	public final fun display (Ljava/util/List;)Lid/walt/wallet2/mobile/credentials/CredentialCard;
+	public static synthetic fun display$default (Lid/walt/wallet2/mobile/credentials/CredentialSummary;Ljava/util/List;ILjava/lang/Object;)Lid/walt/wallet2/mobile/credentials/CredentialCard;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAddedAt ()Ljava/lang/String;
 	public final fun getFormat ()Ljava/lang/String;
@@ -265,112 +281,69 @@ public final class id/walt/wallet2/mobile/credentials/WalletCredential {
 
 public final class id/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateProvider {
 	public static final field INSTANCE Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateProvider;
-	public final fun extract (Landroid/content/Intent;Ljava/lang/String;)Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateProviderInput;
+	public final fun extract (Landroid/app/Activity;Ljava/util/Map;Ljava/lang/String;)Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateRequest;
 	public final fun setCancellation (Landroid/content/Intent;)V
-	public final fun setFailure (Landroid/content/Intent;Ljava/lang/String;)V
-	public static synthetic fun setFailure$default (Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateProvider;Landroid/content/Intent;Ljava/lang/String;ILjava/lang/Object;)V
-	public final fun setResponse (Landroid/content/Intent;Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateResponse;)V
-	public static synthetic fun setResponse$default (Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateProvider;Landroid/content/Intent;Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateResponse;ILjava/lang/Object;)V
-}
-
-public final class id/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateProviderInput {
-	public fun <init> (Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateRequest;Landroidx/credentials/provider/ProviderCreateCredentialRequest;)V
-	public final fun component1 ()Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateRequest;
-	public final fun component2 ()Landroidx/credentials/provider/ProviderCreateCredentialRequest;
-	public final fun copy (Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateRequest;Landroidx/credentials/provider/ProviderCreateCredentialRequest;)Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateProviderInput;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateProviderInput;Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateRequest;Landroidx/credentials/provider/ProviderCreateCredentialRequest;ILjava/lang/Object;)Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateProviderInput;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getProviderRequest ()Landroidx/credentials/provider/ProviderCreateCredentialRequest;
-	public final fun getRequest ()Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateRequest;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
+	public final fun setFailure (Landroid/content/Intent;)V
 }
 
 public final class id/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateRequest {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateRequest;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateRequest;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateRequest;
-	public fun equals (Ljava/lang/Object;)Z
+	public final fun acknowledgment ()Landroid/content/Intent;
 	public final fun getOfferJson ()Ljava/lang/String;
 	public final fun getProtocol ()Ljava/lang/String;
 	public final fun getVerifiedOrigin ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class id/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateResponse {
-	public static final field Companion Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateResponse$Companion;
-	public fun <init> ()V
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateResponse;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateResponse;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateResponse;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getDataJson ()Ljava/lang/String;
-	public final fun getProtocol ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class id/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateResponse$Companion {
-	public final fun acknowledgment (Ljava/lang/String;)Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateResponse;
-	public static synthetic fun acknowledgment$default (Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateResponse$Companion;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialCreateResponse;
 }
 
 public final class id/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialProvider {
 	public static final field INSTANCE Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialProvider;
-	public final fun extract (Landroid/content/Intent;Ljava/lang/String;)Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialProviderInput;
+	public final fun extract (Landroid/app/Activity;Ljava/util/Map;Ljava/lang/String;)Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialProviderInput;
 	public final fun setCancellation (Landroid/content/Intent;)V
-	public final fun setFailure (Landroid/content/Intent;Ljava/lang/String;)V
-	public static synthetic fun setFailure$default (Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialProvider;Landroid/content/Intent;Ljava/lang/String;ILjava/lang/Object;)V
-	public final fun setResponse (Landroid/content/Intent;Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialResponse;Landroidx/credentials/provider/ProviderGetCredentialRequest;)V
+	public final fun setFailure (Landroid/content/Intent;)V
 }
 
 public final class id/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialProviderInput {
-	public fun <init> (Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialRequest;Landroidx/credentials/provider/ProviderGetCredentialRequest;)V
-	public final fun component1 ()Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialRequest;
-	public final fun component2 ()Landroidx/credentials/provider/ProviderGetCredentialRequest;
-	public final fun copy (Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialRequest;Landroidx/credentials/provider/ProviderGetCredentialRequest;)Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialProviderInput;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialProviderInput;Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialRequest;Landroidx/credentials/provider/ProviderGetCredentialRequest;ILjava/lang/Object;)Lid/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialProviderInput;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getProviderRequest ()Landroidx/credentials/provider/ProviderGetCredentialRequest;
-	public final fun getRequest ()Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialRequest;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
+	public final fun annexCSubmission (Ljava/util/List;)Lid/walt/wallet2/mobile/digitalcredentials/AnnexCSubmission;
+	public final fun discard (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun errorResponse (Lid/walt/wallet2/mobile/Wallet;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getProtocol ()Ljava/lang/String;
+	public final fun previewAnnexC (Lid/walt/wallet2/mobile/Wallet;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun previewOpenId4Vp (Lid/walt/wallet2/mobile/Wallet;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun response (Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialResponse;)Landroid/content/Intent;
 }
 
 public final class id/walt/wallet2/mobile/digitalcredentials/AndroidDigitalCredentialRegistry : id/walt/wallet2/mobile/digitalcredentials/CredentialRegistry {
-	public fun <init> (Landroid/content/Context;)V
+	public fun <init> (Landroid/content/Context;ZZ)V
+	public synthetic fun <init> (Landroid/content/Context;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun getCapabilities ()Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialCapabilities;
 	public fun registerCreationOptions (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun replace (Ljava/lang/String;Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun withdraw (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class id/walt/wallet2/mobile/digitalcredentials/AnnexCDocumentRequest {
-	public fun <init> (Ljava/lang/String;Ljava/util/Map;)V
+	public fun <init> (Ljava/lang/String;Ljava/util/Map;Z)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/util/Map;
-	public final fun copy (Ljava/lang/String;Ljava/util/Map;)Lid/walt/wallet2/mobile/digitalcredentials/AnnexCDocumentRequest;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/digitalcredentials/AnnexCDocumentRequest;Ljava/lang/String;Ljava/util/Map;ILjava/lang/Object;)Lid/walt/wallet2/mobile/digitalcredentials/AnnexCDocumentRequest;
+	public final fun component3 ()Z
+	public final fun copy (Ljava/lang/String;Ljava/util/Map;Z)Lid/walt/wallet2/mobile/digitalcredentials/AnnexCDocumentRequest;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/digitalcredentials/AnnexCDocumentRequest;Ljava/lang/String;Ljava/util/Map;ZILjava/lang/Object;)Lid/walt/wallet2/mobile/digitalcredentials/AnnexCDocumentRequest;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDocType ()Ljava/lang/String;
-	public final fun getNamespaces ()Ljava/util/Map;
+	public final fun getIntentToRetain ()Ljava/util/Map;
+	public final fun getMandatory ()Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class id/walt/wallet2/mobile/digitalcredentials/AnnexCParsedRequest {
-	public fun <init> (Ljava/util/List;)V
+	public fun <init> (Ljava/util/List;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/util/List;
-	public final fun copy (Ljava/util/List;)Lid/walt/wallet2/mobile/digitalcredentials/AnnexCParsedRequest;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/digitalcredentials/AnnexCParsedRequest;Ljava/util/List;ILjava/lang/Object;)Lid/walt/wallet2/mobile/digitalcredentials/AnnexCParsedRequest;
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (Ljava/util/List;Ljava/util/List;)Lid/walt/wallet2/mobile/digitalcredentials/AnnexCParsedRequest;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/digitalcredentials/AnnexCParsedRequest;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lid/walt/wallet2/mobile/digitalcredentials/AnnexCParsedRequest;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDocuments ()Ljava/util/List;
+	public final fun getReaderCertificateChains ()Ljava/util/List;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -386,6 +359,7 @@ public final class id/walt/wallet2/mobile/digitalcredentials/AnnexCPreview {
 	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/digitalcredentials/AnnexCPreview;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/digitalcredentials/AnnexCParsedRequest;Ljava/util/List;Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialReaderAuthentication;ILjava/lang/Object;)Lid/walt/wallet2/mobile/digitalcredentials/AnnexCPreview;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCredentialOptions ()Ljava/util/List;
+	public final fun getCredentialRequirements ()Ljava/util/List;
 	public final fun getParsedRequest ()Lid/walt/wallet2/mobile/digitalcredentials/AnnexCParsedRequest;
 	public final fun getReaderAuthentication ()Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialReaderAuthentication;
 	public final fun getRequestId ()Ljava/lang/String;
@@ -405,6 +379,22 @@ public final class id/walt/wallet2/mobile/digitalcredentials/AnnexCRawRequest {
 	public final fun getEncryptionInfoBase64Url ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public abstract class id/walt/wallet2/mobile/digitalcredentials/AnnexCReaderPolicy {
+	public abstract fun getEvaluator ()Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustEvaluator;
+}
+
+public final class id/walt/wallet2/mobile/digitalcredentials/AnnexCReaderPolicy$AllowUntrusted : id/walt/wallet2/mobile/digitalcredentials/AnnexCReaderPolicy {
+	public fun <init> ()V
+	public fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustEvaluator;)V
+	public synthetic fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustEvaluator;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun getEvaluator ()Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustEvaluator;
+}
+
+public final class id/walt/wallet2/mobile/digitalcredentials/AnnexCReaderPolicy$RequireTrusted : id/walt/wallet2/mobile/digitalcredentials/AnnexCReaderPolicy {
+	public fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustEvaluator;)V
+	public fun getEvaluator ()Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustEvaluator;
 }
 
 public final class id/walt/wallet2/mobile/digitalcredentials/AnnexCRequest {
@@ -502,14 +492,26 @@ public final class id/walt/wallet2/mobile/digitalcredentials/CredentialRegistrat
 	public fun toString ()Ljava/lang/String;
 }
 
-public abstract interface class id/walt/wallet2/mobile/digitalcredentials/CredentialRegistry {
+public abstract interface class id/walt/wallet2/mobile/digitalcredentials/CredentialRegistrationTarget {
+}
+
+public final class id/walt/wallet2/mobile/digitalcredentials/CredentialRegistrationTarget$Platform : id/walt/wallet2/mobile/digitalcredentials/CredentialRegistrationTarget {
+	public static final field INSTANCE Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistrationTarget$Platform;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class id/walt/wallet2/mobile/digitalcredentials/CredentialRegistry : id/walt/wallet2/mobile/digitalcredentials/CredentialRegistrationTarget {
 	public abstract fun getCapabilities ()Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialCapabilities;
 	public fun registerCreationOptions (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun replace (Ljava/lang/String;Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun withdraw (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class id/walt/wallet2/mobile/digitalcredentials/CredentialRegistry$DefaultImpls {
 	public static fun registerCreationOptions (Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistry;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun withdraw (Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistry;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class id/walt/wallet2/mobile/digitalcredentials/DigitalCredentialCapabilities {
@@ -679,15 +681,9 @@ public final class id/walt/wallet2/mobile/digitalcredentials/DigitalCredentialRe
 }
 
 public final class id/walt/wallet2/mobile/digitalcredentials/DigitalCredentialResponse {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialResponse;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialResponse;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialResponse;
-	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDataJson ()Ljava/lang/String;
+	public final fun getDeliverBefore ()Lkotlin/time/Instant;
 	public final fun getProtocol ()Ljava/lang/String;
-	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -703,26 +699,26 @@ public final class id/walt/wallet2/mobile/digitalcredentials/DigitalCredentialRe
 
 public final class id/walt/wallet2/mobile/digitalcredentials/DigitalCredentialReview {
 	public final fun getClaims ()Lid/walt/wallet2/mobile/presentation/ReviewedPresentationClaims;
-	public final fun getPayment ()Lid/walt/wallet2/consent/PreparedPaymentConsent;
 	public final fun getRequiresAppReview ()Z
 	public final fun getStatuses ()Ljava/util/List;
+	public final fun getTransactions ()Ljava/util/List;
 }
 
 public final class id/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration {
 	public fun <init> ()V
-	public fun <init> (Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistry;Lid/walt/mdoc/readertrust/ReaderTrustEvaluator;Lid/walt/wallet2/mobile/digitalcredentials/WalletAppGroupAccess;Lkotlin/jvm/functions/Function1;)V
-	public synthetic fun <init> (Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistry;Lid/walt/mdoc/readertrust/ReaderTrustEvaluator;Lid/walt/wallet2/mobile/digitalcredentials/WalletAppGroupAccess;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistry;
-	public final fun component2 ()Lid/walt/mdoc/readertrust/ReaderTrustEvaluator;
+	public fun <init> (Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistrationTarget;Lid/walt/wallet2/mobile/digitalcredentials/AnnexCReaderPolicy;Lid/walt/wallet2/mobile/digitalcredentials/WalletAppGroupAccess;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistrationTarget;Lid/walt/wallet2/mobile/digitalcredentials/AnnexCReaderPolicy;Lid/walt/wallet2/mobile/digitalcredentials/WalletAppGroupAccess;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistrationTarget;
+	public final fun component2 ()Lid/walt/wallet2/mobile/digitalcredentials/AnnexCReaderPolicy;
 	public final fun component3 ()Lid/walt/wallet2/mobile/digitalcredentials/WalletAppGroupAccess;
 	public final fun component4 ()Lkotlin/jvm/functions/Function1;
-	public final fun copy (Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistry;Lid/walt/mdoc/readertrust/ReaderTrustEvaluator;Lid/walt/wallet2/mobile/digitalcredentials/WalletAppGroupAccess;Lkotlin/jvm/functions/Function1;)Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistry;Lid/walt/mdoc/readertrust/ReaderTrustEvaluator;Lid/walt/wallet2/mobile/digitalcredentials/WalletAppGroupAccess;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;
+	public final fun copy (Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistrationTarget;Lid/walt/wallet2/mobile/digitalcredentials/AnnexCReaderPolicy;Lid/walt/wallet2/mobile/digitalcredentials/WalletAppGroupAccess;Lkotlin/jvm/functions/Function1;)Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistrationTarget;Lid/walt/wallet2/mobile/digitalcredentials/AnnexCReaderPolicy;Lid/walt/wallet2/mobile/digitalcredentials/WalletAppGroupAccess;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialsConfiguration;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAnnexCReaderPolicy ()Lid/walt/wallet2/mobile/digitalcredentials/AnnexCReaderPolicy;
 	public final fun getCrossProcessAccess ()Lid/walt/wallet2/mobile/digitalcredentials/WalletAppGroupAccess;
 	public final fun getOnRegistrationChanged ()Lkotlin/jvm/functions/Function1;
-	public final fun getReaderTrustEvaluator ()Lid/walt/mdoc/readertrust/ReaderTrustEvaluator;
-	public final fun getRegistry ()Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistry;
+	public final fun getRegistry ()Lid/walt/wallet2/mobile/digitalcredentials/CredentialRegistrationTarget;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -777,13 +773,6 @@ public final class id/walt/wallet2/mobile/digitalcredentials/RegistryField {
 public final class id/walt/wallet2/mobile/digitalcredentials/StaleRegistryEntryException : java/lang/IllegalArgumentException {
 	public fun <init> (Ljava/lang/String;)V
 	public final fun getRegistryEntryId ()Ljava/lang/String;
-}
-
-public final class id/walt/wallet2/mobile/digitalcredentials/UnavailableCredentialRegistry : id/walt/wallet2/mobile/digitalcredentials/CredentialRegistry {
-	public static final field INSTANCE Lid/walt/wallet2/mobile/digitalcredentials/UnavailableCredentialRegistry;
-	public fun getCapabilities ()Lid/walt/wallet2/mobile/digitalcredentials/DigitalCredentialCapabilities;
-	public fun registerCreationOptions (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public fun replace (Ljava/lang/String;Ljava/util/List;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class id/walt/wallet2/mobile/digitalcredentials/WalletAppGroupAccess {
@@ -882,6 +871,7 @@ public final class id/walt/wallet2/mobile/identity/IdentityProviderException : j
 }
 
 public final class id/walt/wallet2/mobile/identity/IdentityProviderFailure : java/lang/Enum {
+	public static final field Companion Lid/walt/wallet2/mobile/identity/IdentityProviderFailure$Companion;
 	public static final field ConfirmationPending Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
 	public static final field Conflict Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
 	public static final field InteractionRequired Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
@@ -890,6 +880,10 @@ public final class id/walt/wallet2/mobile/identity/IdentityProviderFailure : jav
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
 	public static fun values ()[Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
+}
+
+public final class id/walt/wallet2/mobile/identity/IdentityProviderFailure$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
 public final class id/walt/wallet2/mobile/identity/IdentityRecoveryData {
@@ -942,12 +936,17 @@ public abstract interface class id/walt/wallet2/mobile/identity/RecoveryAvailabi
 
 public final class id/walt/wallet2/mobile/identity/RecoveryAvailability$Available : id/walt/wallet2/mobile/identity/RecoveryAvailability {
 	public static final field Companion Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available$Companion;
-	public fun <init> (Lid/walt/wallet2/mobile/identity/RecoveryProtection;Lid/walt/wallet2/mobile/identity/RecoveryScope;)V
+	public fun <init> (Lid/walt/wallet2/mobile/identity/RecoveryProtection;Lid/walt/wallet2/mobile/identity/RecoveryScope;Lid/walt/wallet2/mobile/identity/RecoveryConfirmation;Ljava/lang/String;)V
+	public synthetic fun <init> (Lid/walt/wallet2/mobile/identity/RecoveryProtection;Lid/walt/wallet2/mobile/identity/RecoveryScope;Lid/walt/wallet2/mobile/identity/RecoveryConfirmation;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lid/walt/wallet2/mobile/identity/RecoveryProtection;
 	public final fun component2 ()Lid/walt/wallet2/mobile/identity/RecoveryScope;
-	public final fun copy (Lid/walt/wallet2/mobile/identity/RecoveryProtection;Lid/walt/wallet2/mobile/identity/RecoveryScope;)Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available;Lid/walt/wallet2/mobile/identity/RecoveryProtection;Lid/walt/wallet2/mobile/identity/RecoveryScope;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available;
+	public final fun component3 ()Lid/walt/wallet2/mobile/identity/RecoveryConfirmation;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun copy (Lid/walt/wallet2/mobile/identity/RecoveryProtection;Lid/walt/wallet2/mobile/identity/RecoveryScope;Lid/walt/wallet2/mobile/identity/RecoveryConfirmation;Ljava/lang/String;)Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available;Lid/walt/wallet2/mobile/identity/RecoveryProtection;Lid/walt/wallet2/mobile/identity/RecoveryScope;Lid/walt/wallet2/mobile/identity/RecoveryConfirmation;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAccessPolicy ()Ljava/lang/String;
+	public final fun getMaximumConfirmation ()Lid/walt/wallet2/mobile/identity/RecoveryConfirmation;
 	public final fun getProtection ()Lid/walt/wallet2/mobile/identity/RecoveryProtection;
 	public final fun getScope ()Lid/walt/wallet2/mobile/identity/RecoveryScope;
 	public fun hashCode ()I
@@ -975,12 +974,12 @@ public final class id/walt/wallet2/mobile/identity/RecoveryAvailability$Companio
 
 public final class id/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable : id/walt/wallet2/mobile/identity/RecoveryAvailability {
 	public static final field Companion Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable$Companion;
-	public fun <init> (Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;)Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable;
+	public fun <init> (Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;)V
+	public final fun component1 ()Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
+	public final fun copy (Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;)Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable;Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Unavailable;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getReason ()Ljava/lang/String;
+	public final fun getReason ()Lid/walt/wallet2/mobile/identity/IdentityProviderFailure;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -1056,9 +1055,11 @@ public final class id/walt/wallet2/mobile/identity/RecoveryScope$Companion {
 
 public final class id/walt/wallet2/mobile/identity/SigningIdentity {
 	public static final field Companion Lid/walt/wallet2/mobile/identity/SigningIdentity$Companion;
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lid/walt/crypto2/keys/PlatformKeyFacts;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;Ljava/util/List;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lid/walt/crypto2/keys/PlatformKeyFacts;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lid/walt/crypto2/keys/PlatformKeyFacts;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;Ljava/util/List;Ljava/util/List;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lid/walt/crypto2/keys/PlatformKeyFacts;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;Ljava/util/List;Ljava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
+	public final fun component10 ()Ljava/util/List;
+	public final fun component11 ()Ljava/util/List;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/lang/String;
@@ -1067,18 +1068,20 @@ public final class id/walt/wallet2/mobile/identity/SigningIdentity {
 	public final fun component7 ()Lid/walt/crypto2/keys/PlatformKeyFacts;
 	public final fun component8 ()Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;
 	public final fun component9 ()Ljava/util/List;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lid/walt/crypto2/keys/PlatformKeyFacts;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;Ljava/util/List;)Lid/walt/wallet2/mobile/identity/SigningIdentity;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/SigningIdentity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lid/walt/crypto2/keys/PlatformKeyFacts;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;Ljava/util/List;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/SigningIdentity;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lid/walt/crypto2/keys/PlatformKeyFacts;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;Ljava/util/List;Ljava/util/List;Ljava/util/List;)Lid/walt/wallet2/mobile/identity/SigningIdentity;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/SigningIdentity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;Lid/walt/crypto2/keys/PlatformKeyFacts;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;Ljava/util/List;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/SigningIdentity;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAuthorization ()Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;
 	public final fun getCustody ()Ljava/util/List;
 	public final fun getDid ()Ljava/lang/String;
+	public final fun getEarlierRecovery ()Ljava/util/List;
 	public final fun getId ()Ljava/lang/String;
 	public final fun getKeyFacts ()Lid/walt/crypto2/keys/PlatformKeyFacts;
 	public final fun getKeyId ()Ljava/lang/String;
 	public final fun getPublicJwk ()Ljava/lang/String;
 	public final fun getRecovery ()Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState;
 	public final fun getStorage ()Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;
+	public final fun getUnverifiedCustodianIds ()Ljava/util/List;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -1142,6 +1145,7 @@ public final class id/walt/wallet2/mobile/identity/SigningIdentityAuthorization$
 
 public final class id/walt/wallet2/mobile/identity/SigningIdentityBackupOption {
 	public final fun getIdentityId ()Ljava/lang/String;
+	public final fun getProviderId ()Ljava/lang/String;
 	public final fun getProviderName ()Ljava/lang/String;
 	public final fun getRecoveryAvailability ()Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available;
 }
@@ -1176,6 +1180,7 @@ public final class id/walt/wallet2/mobile/identity/SigningIdentityConfiguration 
 public final class id/walt/wallet2/mobile/identity/SigningIdentityCreationOption {
 	public final fun getAttestation ()Lid/walt/wallet2/mobile/identity/SigningIdentityAttestationRequest;
 	public final fun getAuthorization ()Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;
+	public final fun getProviderId ()Ljava/lang/String;
 	public final fun getRecoverable ()Z
 	public final fun getRecoveryAvailability ()Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available;
 	public final fun getRecoveryProviderName ()Ljava/lang/String;
@@ -1202,6 +1207,7 @@ public final class id/walt/wallet2/mobile/identity/SigningIdentityCreationOption
 }
 
 public final class id/walt/wallet2/mobile/identity/SigningIdentityCustodyOption {
+	public final fun getCustodianId ()Ljava/lang/String;
 	public final fun getCustodianName ()Ljava/lang/String;
 	public final fun getIdentityId ()Ljava/lang/String;
 }
@@ -1231,8 +1237,15 @@ public final class id/walt/wallet2/mobile/identity/SigningIdentityCustodyResult$
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class id/walt/wallet2/mobile/identity/SigningIdentityException : java/lang/Exception {
+	public final fun getReason ()Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
+}
+
 public final class id/walt/wallet2/mobile/identity/SigningIdentityFailure : java/lang/Enum {
 	public static final field AuthorizationNotCompleted Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
+	public static final field BiometricNotEnrolled Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
+	public static final field BiometricUnavailable Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
+	public static final field DeviceCredentialNotSet Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
 	public static final field ExistingIdentity Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
 	public static final field InvalidRecoveryRecord Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
 	public static final field KeyUnavailable Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
@@ -1242,6 +1255,7 @@ public final class id/walt/wallet2/mobile/identity/SigningIdentityFailure : java
 	public static final field ProviderInteractionRequired Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
 	public static final field ProviderRejected Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
 	public static final field ProviderUnavailable Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
+	public static final field RecoveryRecordMissing Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
 	public static final field StaleOption Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
 	public static final field UnsupportedPolicy Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
@@ -1318,6 +1332,13 @@ public final class id/walt/wallet2/mobile/identity/SigningIdentityOperationResul
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class id/walt/wallet2/mobile/identity/SigningIdentityOperationResult$CleanedUp : id/walt/wallet2/mobile/identity/SigningIdentityOperationResult {
+	public static final field INSTANCE Lid/walt/wallet2/mobile/identity/SigningIdentityOperationResult$CleanedUp;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class id/walt/wallet2/mobile/identity/SigningIdentityOperationResult$Failed : id/walt/wallet2/mobile/identity/SigningIdentityOperationResult {
 	public fun <init> (Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;)V
 	public final fun component1 ()Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
@@ -1330,16 +1351,33 @@ public final class id/walt/wallet2/mobile/identity/SigningIdentityOperationResul
 }
 
 public final class id/walt/wallet2/mobile/identity/SigningIdentityOperationResult$Pending : id/walt/wallet2/mobile/identity/SigningIdentityOperationResult {
-	public fun <init> (Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;)V
+	public fun <init> (Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityPendingAction;)V
 	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
-	public final fun copy (Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;)Lid/walt/wallet2/mobile/identity/SigningIdentityOperationResult$Pending;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/SigningIdentityOperationResult$Pending;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/SigningIdentityOperationResult$Pending;
+	public final fun component2 ()Lid/walt/wallet2/mobile/identity/SigningIdentityPendingAction;
+	public final fun copy (Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityPendingAction;)Lid/walt/wallet2/mobile/identity/SigningIdentityOperationResult$Pending;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/SigningIdentityOperationResult$Pending;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityPendingAction;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/SigningIdentityOperationResult$Pending;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAction ()Lid/walt/wallet2/mobile/identity/SigningIdentityPendingAction;
 	public final fun getIdentityId ()Ljava/lang/String;
-	public final fun getReason ()Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class id/walt/wallet2/mobile/identity/SigningIdentityPendingAction {
+}
+
+public final class id/walt/wallet2/mobile/identity/SigningIdentityPendingAction$CleanUp : id/walt/wallet2/mobile/identity/SigningIdentityPendingAction {
+	public static final field INSTANCE Lid/walt/wallet2/mobile/identity/SigningIdentityPendingAction$CleanUp;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class id/walt/wallet2/mobile/identity/SigningIdentityPendingAction$RetryBackup : id/walt/wallet2/mobile/identity/SigningIdentityPendingAction {
+	public final fun getAvailability ()Lid/walt/wallet2/mobile/identity/RecoveryAvailability$Available;
+	public final fun getConfirmation ()Lid/walt/wallet2/mobile/identity/RecoveryConfirmation;
+	public final fun getReason ()Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
+	public final fun getReference ()Lid/walt/wallet2/mobile/identity/IdentityBackupReference;
 }
 
 public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryCandidate {
@@ -1449,6 +1487,33 @@ public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$SubmissionUncertain : id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState {
+	public static final field Companion Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$SubmissionUncertain$Companion;
+	public fun <init> (Lid/walt/wallet2/mobile/identity/IdentityBackupReference;)V
+	public final fun component1 ()Lid/walt/wallet2/mobile/identity/IdentityBackupReference;
+	public final fun copy (Lid/walt/wallet2/mobile/identity/IdentityBackupReference;)Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$SubmissionUncertain;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$SubmissionUncertain;Lid/walt/wallet2/mobile/identity/IdentityBackupReference;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$SubmissionUncertain;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReference ()Lid/walt/wallet2/mobile/identity/IdentityBackupReference;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$SubmissionUncertain$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$SubmissionUncertain$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$SubmissionUncertain;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$SubmissionUncertain;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$SubmissionUncertain$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
 public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Submitted : id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState {
 	public static final field Companion Lid/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$Submitted$Companion;
 	public fun <init> (Lid/walt/wallet2/mobile/identity/IdentityBackupReference;Lid/walt/wallet2/mobile/identity/RecoveryReceipt;)V
@@ -1481,6 +1546,7 @@ public final class id/walt/wallet2/mobile/identity/SigningIdentityRecoveryState$
 public final class id/walt/wallet2/mobile/identity/SigningIdentityRestorationOption {
 	public final fun getAuthorization ()Lid/walt/crypto2/keys/KeyUseAuthorizationPolicy;
 	public final fun getDid ()Ljava/lang/String;
+	public final fun getReference ()Lid/walt/wallet2/mobile/identity/IdentityBackupReference;
 	public final fun getStorage ()Lid/walt/wallet2/mobile/identity/SigningIdentityKeyStorage;
 }
 
@@ -1506,14 +1572,14 @@ public final class id/walt/wallet2/mobile/identity/SigningIdentityState$Active :
 }
 
 public final class id/walt/wallet2/mobile/identity/SigningIdentityState$Pending : id/walt/wallet2/mobile/identity/SigningIdentityState {
-	public fun <init> (Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;)V
+	public fun <init> (Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityPendingAction;)V
 	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
-	public final fun copy (Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;)Lid/walt/wallet2/mobile/identity/SigningIdentityState$Pending;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/SigningIdentityState$Pending;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/SigningIdentityState$Pending;
+	public final fun component2 ()Lid/walt/wallet2/mobile/identity/SigningIdentityPendingAction;
+	public final fun copy (Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityPendingAction;)Lid/walt/wallet2/mobile/identity/SigningIdentityState$Pending;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/identity/SigningIdentityState$Pending;Ljava/lang/String;Lid/walt/wallet2/mobile/identity/SigningIdentityPendingAction;ILjava/lang/Object;)Lid/walt/wallet2/mobile/identity/SigningIdentityState$Pending;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAction ()Lid/walt/wallet2/mobile/identity/SigningIdentityPendingAction;
 	public final fun getIdentityId ()Ljava/lang/String;
-	public final fun getReason ()Lid/walt/wallet2/mobile/identity/SigningIdentityFailure;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -1612,13 +1678,16 @@ public final class id/walt/wallet2/mobile/issuance/IssuanceAuthorizationId {
 }
 
 public final class id/walt/wallet2/mobile/issuance/IssuanceClientRegistration {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/issuance/IssuanceClientRegistration;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/issuance/IssuanceClientRegistration;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/issuance/IssuanceClientRegistration;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/issuance/IssuanceClientRegistration;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/issuance/IssuanceClientRegistration;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/issuance/IssuanceClientRegistration;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getClientId ()Ljava/lang/String;
+	public final fun getDedicatedAuthorizationServer ()Ljava/lang/String;
 	public final fun getRedirectUri ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -1626,17 +1695,19 @@ public final class id/walt/wallet2/mobile/issuance/IssuanceClientRegistration {
 
 public final class id/walt/wallet2/mobile/issuance/IssuanceConfiguration {
 	public fun <init> ()V
-	public fun <init> (Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;)V
-	public synthetic fun <init> (Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;Ljava/util/Set;)V
+	public synthetic fun <init> (Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;
 	public final fun component2 ()Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;
 	public final fun component3 ()Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;
 	public final fun component4 ()Lid/walt/wallet2/issuance/CredentialReceiptTrust;
 	public final fun component5 ()Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;
-	public final fun copy (Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;)Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;ILjava/lang/Object;)Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;
+	public final fun component6 ()Ljava/util/Set;
+	public final fun copy (Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;Ljava/util/Set;)Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;Ljava/util/Set;ILjava/lang/Object;)Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAttestation ()Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;
+	public final fun getDevelopmentHttpOrigins ()Ljava/util/Set;
 	public final fun getKeyAttestationProviderResolver ()Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;
 	public final fun getMetadataTrustResolver ()Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;
 	public final fun getReceiptTrust ()Lid/walt/wallet2/issuance/CredentialReceiptTrust;
@@ -1715,6 +1786,7 @@ public final class id/walt/wallet2/mobile/issuance/IssuanceRequest {
 }
 
 public abstract class id/walt/wallet2/mobile/issuance/IssuanceSession {
+	public final fun getAcceptedCredentials ()Ljava/util/List;
 	public final fun getAuthorizationServer ()Ljava/lang/String;
 	public final fun getBatchSize ()Ljava/lang/Integer;
 	public final fun getCredentialDisplayMetadata ()Ljava/util/Map;
@@ -1730,8 +1802,9 @@ public final class id/walt/wallet2/mobile/issuance/IssuanceSession$Authorization
 public final class id/walt/wallet2/mobile/issuance/IssuanceSession$PreAuthorized : id/walt/wallet2/mobile/issuance/IssuanceSession {
 	public final fun accept (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun accept$default (Lid/walt/wallet2/mobile/issuance/IssuanceSession$PreAuthorized;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public final fun getClientIdentification ()Lid/walt/wallet2/handlers/IssuanceClientIdentification;
 	public final fun getTransactionCode ()Lid/walt/wallet2/handlers/WalletIssuanceTransactionCode;
+	public final fun requiresClientId (Ljava/util/List;)Z
+	public static synthetic fun requiresClientId$default (Lid/walt/wallet2/mobile/issuance/IssuanceSession$PreAuthorized;Ljava/util/List;ILjava/lang/Object;)Z
 }
 
 public final class id/walt/wallet2/mobile/issuance/IssuanceSessionId {
@@ -1743,6 +1816,11 @@ public final class id/walt/wallet2/mobile/issuance/IssuanceSessionId {
 	public final fun getValue ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class id/walt/wallet2/mobile/issuance/IssuanceSessionKt {
+	public static final fun getOfferSessionId (Lid/walt/wallet2/handlers/WalletIssuanceContinuation;)Lid/walt/wallet2/mobile/issuance/IssuanceSessionId;
+	public static final fun getOfferSessionId (Lid/walt/wallet2/handlers/WalletIssuanceOutcome;)Lid/walt/wallet2/mobile/issuance/IssuanceSessionId;
 }
 
 public final class id/walt/wallet2/mobile/issuance/PendingIssuanceAuthorization {
@@ -1821,19 +1899,30 @@ public final class id/walt/wallet2/mobile/persistence/DatabaseKeySource$Provided
 
 public final class id/walt/wallet2/mobile/persistence/WalletPersistence {
 	public fun <init> ()V
-	public fun <init> (Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/data/WalletDidStore;)V
-	public synthetic fun <init> (Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/data/WalletDidStore;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;
-	public final fun component2 ()Lid/walt/wallet2/data/WalletCredentialStore;
-	public final fun component3 ()Lid/walt/wallet2/data/WalletDidStore;
-	public final fun copy (Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/data/WalletDidStore;)Lid/walt/wallet2/mobile/persistence/WalletPersistence;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/persistence/WalletPersistence;Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lid/walt/wallet2/data/WalletCredentialStore;Lid/walt/wallet2/data/WalletDidStore;ILjava/lang/Object;)Lid/walt/wallet2/mobile/persistence/WalletPersistence;
+	public final fun component2 ()Lkotlin/jvm/functions/Function1;
+	public final fun component3 ()Lkotlin/jvm/functions/Function1;
+	public final fun copy (Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Lid/walt/wallet2/mobile/persistence/WalletPersistence;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/persistence/WalletPersistence;Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lid/walt/wallet2/mobile/persistence/WalletPersistence;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getCredentialStore ()Lid/walt/wallet2/data/WalletCredentialStore;
+	public final fun getCredentialStore ()Lkotlin/jvm/functions/Function1;
 	public final fun getDatabaseKeySource ()Lid/walt/wallet2/mobile/persistence/DatabaseKeySource;
-	public final fun getDidStore ()Lid/walt/wallet2/data/WalletDidStore;
+	public final fun getDidStore ()Lkotlin/jvm/functions/Function1;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class id/walt/wallet2/mobile/presentation/ClientIdentificationMethod : java/lang/Enum {
+	public static final field DECENTRALIZED_IDENTIFIER Lid/walt/wallet2/mobile/presentation/ClientIdentificationMethod;
+	public static final field PRE_REGISTERED Lid/walt/wallet2/mobile/presentation/ClientIdentificationMethod;
+	public static final field VERIFIER_ATTESTATION Lid/walt/wallet2/mobile/presentation/ClientIdentificationMethod;
+	public static final field X509_HASH Lid/walt/wallet2/mobile/presentation/ClientIdentificationMethod;
+	public static final field X509_SAN_DNS Lid/walt/wallet2/mobile/presentation/ClientIdentificationMethod;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lid/walt/wallet2/mobile/presentation/ClientIdentificationMethod;
+	public static fun values ()[Lid/walt/wallet2/mobile/presentation/ClientIdentificationMethod;
 }
 
 public final class id/walt/wallet2/mobile/presentation/DisclosureDisposition : java/lang/Enum {
@@ -1925,19 +2014,6 @@ public final class id/walt/wallet2/mobile/presentation/PresentationClaimLocation
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class id/walt/wallet2/mobile/presentation/PresentationClientIdScheme : java/lang/Enum {
-	public static final field DECENTRALIZED_IDENTIFIER Lid/walt/wallet2/mobile/presentation/PresentationClientIdScheme;
-	public static final field OPENID_FEDERATION Lid/walt/wallet2/mobile/presentation/PresentationClientIdScheme;
-	public static final field PRE_REGISTERED Lid/walt/wallet2/mobile/presentation/PresentationClientIdScheme;
-	public static final field REDIRECT_URI Lid/walt/wallet2/mobile/presentation/PresentationClientIdScheme;
-	public static final field VERIFIER_ATTESTATION Lid/walt/wallet2/mobile/presentation/PresentationClientIdScheme;
-	public static final field X509_HASH Lid/walt/wallet2/mobile/presentation/PresentationClientIdScheme;
-	public static final field X509_SAN_DNS Lid/walt/wallet2/mobile/presentation/PresentationClientIdScheme;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lid/walt/wallet2/mobile/presentation/PresentationClientIdScheme;
-	public static fun values ()[Lid/walt/wallet2/mobile/presentation/PresentationClientIdScheme;
-}
-
 public final class id/walt/wallet2/mobile/presentation/PresentationConfiguration {
 	public fun <init> ()V
 	public fun <init> (Lid/walt/openid4vp/clientidprefix/ClientIdTrustConfiguration;Ljava/util/List;Ljava/util/List;)V
@@ -1969,10 +2045,11 @@ public final class id/walt/wallet2/mobile/presentation/PresentationCredentialCla
 }
 
 public final class id/walt/wallet2/mobile/presentation/PresentationCredentialOption {
-	public fun <init> (Ljava/lang/String;Lid/walt/wallet2/mobile/credentials/CredentialSummary;ZLjava/util/List;)V
-	public synthetic fun <init> (Ljava/lang/String;Lid/walt/wallet2/mobile/credentials/CredentialSummary;ZLjava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Lid/walt/wallet2/mobile/credentials/CredentialSummary;ZLjava/util/List;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;Lid/walt/wallet2/mobile/credentials/CredentialSummary;ZLjava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCredential ()Lid/walt/wallet2/mobile/credentials/CredentialSummary;
+	public final fun getDisclosureChoices ()Ljava/util/List;
 	public final fun getDisclosures ()Ljava/util/List;
 	public final fun getMultiple ()Z
 	public final fun getQueryId ()Ljava/lang/String;
@@ -1981,9 +2058,11 @@ public final class id/walt/wallet2/mobile/presentation/PresentationCredentialOpt
 }
 
 public final class id/walt/wallet2/mobile/presentation/PresentationCredentialRequirement {
-	public fun <init> (Ljava/util/List;)V
+	public fun <init> (Ljava/util/List;Z)V
+	public synthetic fun <init> (Ljava/util/List;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getOptions ()Ljava/util/List;
+	public final fun getRequired ()Z
 	public fun hashCode ()I
 }
 
@@ -2001,18 +2080,20 @@ public final class id/walt/wallet2/mobile/presentation/PresentationCredentialSel
 }
 
 public final class id/walt/wallet2/mobile/presentation/PresentationDisclosure {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/DisclosureDisposition;Ljava/lang/String;Ljava/lang/String;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/DisclosureDisposition;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/DisclosureDisposition;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/DisclosureDisposition;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Lid/walt/wallet2/mobile/presentation/DisclosureDisposition;
 	public final fun component4 ()Ljava/lang/String;
 	public final fun component5 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/DisclosureDisposition;Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/presentation/PresentationDisclosure;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationDisclosure;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/DisclosureDisposition;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationDisclosure;
+	public final fun component6 ()Ljava/lang/Boolean;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/DisclosureDisposition;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;)Lid/walt/wallet2/mobile/presentation/PresentationDisclosure;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationDisclosure;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/DisclosureDisposition;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Boolean;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationDisclosure;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDisplayValue ()Ljava/lang/String;
 	public final fun getDisposition ()Lid/walt/wallet2/mobile/presentation/DisclosureDisposition;
+	public final fun getIntentToRetain ()Ljava/lang/Boolean;
 	public final fun getName ()Ljava/lang/String;
 	public final fun getPath ()Ljava/lang/String;
 	public final fun getRequested ()Z
@@ -2150,16 +2231,16 @@ public abstract interface class id/walt/wallet2/mobile/presentation/Presentation
 }
 
 public final class id/walt/wallet2/mobile/presentation/PresentationRequestAuthentication$Authenticated : id/walt/wallet2/mobile/presentation/PresentationRequestAuthentication {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/PresentationClientIdScheme;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/ClientIdentificationMethod;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
-	public final fun component4 ()Lid/walt/wallet2/mobile/presentation/PresentationClientIdScheme;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/PresentationClientIdScheme;)Lid/walt/wallet2/mobile/presentation/PresentationRequestAuthentication$Authenticated;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationRequestAuthentication$Authenticated;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/PresentationClientIdScheme;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationRequestAuthentication$Authenticated;
+	public final fun component4 ()Lid/walt/wallet2/mobile/presentation/ClientIdentificationMethod;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/ClientIdentificationMethod;)Lid/walt/wallet2/mobile/presentation/PresentationRequestAuthentication$Authenticated;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationRequestAuthentication$Authenticated;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/presentation/ClientIdentificationMethod;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationRequestAuthentication$Authenticated;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlgorithm ()Ljava/lang/String;
-	public final fun getClientIdScheme ()Lid/walt/wallet2/mobile/presentation/PresentationClientIdScheme;
+	public final fun getClientIdentificationMethod ()Lid/walt/wallet2/mobile/presentation/ClientIdentificationMethod;
 	public final fun getCompactRequestObject ()Ljava/lang/String;
 	public final fun getKeyId ()Ljava/lang/String;
 	public fun hashCode ()I
@@ -2203,64 +2284,77 @@ public final class id/walt/wallet2/mobile/presentation/PresentationResponseEncry
 public abstract interface class id/walt/wallet2/mobile/presentation/PresentationResult {
 }
 
-public abstract interface class id/walt/wallet2/mobile/presentation/PresentationResult$Prepared : id/walt/wallet2/mobile/presentation/PresentationResult {
+public final class id/walt/wallet2/mobile/presentation/PresentationResult$Acknowledged : id/walt/wallet2/mobile/presentation/PresentationResult {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/presentation/PresentationResult$Acknowledged;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationResult$Acknowledged;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationResult$Acknowledged;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getRedirectUrl ()Ljava/lang/String;
+	public final fun getVerifierResponseJson ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
-public final class id/walt/wallet2/mobile/presentation/PresentationResult$Prepared$OpenUrl : id/walt/wallet2/mobile/presentation/PresentationResult$Prepared {
-	public fun <init> (Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;)Lid/walt/wallet2/mobile/presentation/PresentationResult$Prepared$OpenUrl;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationResult$Prepared$OpenUrl;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationResult$Prepared$OpenUrl;
+public final class id/walt/wallet2/mobile/presentation/PresentationResult$HttpError : id/walt/wallet2/mobile/presentation/PresentationResult {
+	public fun <init> (ILjava/lang/String;)V
+	public synthetic fun <init> (ILjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (ILjava/lang/String;)Lid/walt/wallet2/mobile/presentation/PresentationResult$HttpError;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationResult$HttpError;ILjava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationResult$HttpError;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getStatusCode ()I
+	public final fun getVerifierResponseJson ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class id/walt/wallet2/mobile/presentation/PresentationResult$OpenUrl : id/walt/wallet2/mobile/presentation/PresentationResult {
+	public fun <init> (Ljava/lang/String;Lkotlin/time/Instant;)V
+	public synthetic fun <init> (Ljava/lang/String;Lkotlin/time/Instant;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lkotlin/time/Instant;
+	public final fun copy (Ljava/lang/String;Lkotlin/time/Instant;)Lid/walt/wallet2/mobile/presentation/PresentationResult$OpenUrl;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationResult$OpenUrl;Ljava/lang/String;Lkotlin/time/Instant;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationResult$OpenUrl;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDeliverBefore ()Lkotlin/time/Instant;
 	public final fun getUrl ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class id/walt/wallet2/mobile/presentation/PresentationResult$Prepared$SubmitForm : id/walt/wallet2/mobile/presentation/PresentationResult$Prepared {
-	public fun <init> (Ljava/lang/String;)V
+public final class id/walt/wallet2/mobile/presentation/PresentationResult$SubmitForm : id/walt/wallet2/mobile/presentation/PresentationResult {
+	public fun <init> (Ljava/lang/String;Lkotlin/time/Instant;)V
+	public synthetic fun <init> (Ljava/lang/String;Lkotlin/time/Instant;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;)Lid/walt/wallet2/mobile/presentation/PresentationResult$Prepared$SubmitForm;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationResult$Prepared$SubmitForm;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationResult$Prepared$SubmitForm;
+	public final fun component2 ()Lkotlin/time/Instant;
+	public final fun copy (Ljava/lang/String;Lkotlin/time/Instant;)Lid/walt/wallet2/mobile/presentation/PresentationResult$SubmitForm;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationResult$SubmitForm;Ljava/lang/String;Lkotlin/time/Instant;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationResult$SubmitForm;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDeliverBefore ()Lkotlin/time/Instant;
 	public final fun getHtml ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public abstract interface class id/walt/wallet2/mobile/presentation/PresentationResult$Transmitted : id/walt/wallet2/mobile/presentation/PresentationResult {
-	public abstract fun getVerifierResponseJson ()Ljava/lang/String;
-}
-
-public final class id/walt/wallet2/mobile/presentation/PresentationResult$Transmitted$Failed : id/walt/wallet2/mobile/presentation/PresentationResult$Transmitted {
-	public fun <init> (Ljava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;)Lid/walt/wallet2/mobile/presentation/PresentationResult$Transmitted$Failed;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationResult$Transmitted$Failed;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationResult$Transmitted$Failed;
+public final class id/walt/wallet2/mobile/presentation/PresentationResult$Unconfirmed : id/walt/wallet2/mobile/presentation/PresentationResult {
+	public fun <init> (Ljava/lang/Integer;)V
+	public final fun component1 ()Ljava/lang/Integer;
+	public final fun copy (Ljava/lang/Integer;)Lid/walt/wallet2/mobile/presentation/PresentationResult$Unconfirmed;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationResult$Unconfirmed;Ljava/lang/Integer;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationResult$Unconfirmed;
 	public fun equals (Ljava/lang/Object;)Z
-	public fun getVerifierResponseJson ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class id/walt/wallet2/mobile/presentation/PresentationResult$Transmitted$Succeeded : id/walt/wallet2/mobile/presentation/PresentationResult$Transmitted {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/presentation/PresentationResult$Transmitted$Succeeded;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationResult$Transmitted$Succeeded;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationResult$Transmitted$Succeeded;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getRedirectUrl ()Ljava/lang/String;
-	public fun getVerifierResponseJson ()Ljava/lang/String;
+	public final fun getStatusCode ()Ljava/lang/Integer;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class id/walt/wallet2/mobile/presentation/PresentationReview {
 	public final fun getClaims ()Lid/walt/wallet2/mobile/presentation/ReviewedPresentationClaims;
-	public final fun getPayment ()Lid/walt/wallet2/consent/PreparedPaymentConsent;
 	public final fun getStatuses ()Ljava/util/List;
+	public final fun getTransactions ()Ljava/util/List;
 }
 
 public final class id/walt/wallet2/mobile/presentation/PresentationSelection {
@@ -2271,21 +2365,19 @@ public final class id/walt/wallet2/mobile/presentation/PresentationSelection {
 }
 
 public final class id/walt/wallet2/mobile/presentation/PresentationTransactionData {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/util/List;
-	public final fun component4 ()Ljava/util/List;
+	public final fun component4 ()Ljava/lang/String;
 	public final fun component5 ()Ljava/lang/String;
-	public final fun component6 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/presentation/PresentationTransactionData;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationTransactionData;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationTransactionData;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/presentation/PresentationTransactionData;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/PresentationTransactionData;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/PresentationTransactionData;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCredentialQueryIds ()Ljava/util/List;
 	public final fun getDetailsJson ()Ljava/lang/String;
 	public final fun getDisplayName ()Ljava/lang/String;
 	public final fun getRawJson ()Ljava/lang/String;
-	public final fun getSupportedFields ()Ljava/util/List;
 	public final fun getType ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -2305,33 +2397,43 @@ public final class id/walt/wallet2/mobile/presentation/ReviewedPresentationClaim
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class id/walt/wallet2/mobile/presentation/TransactionDataProfile {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Ljava/util/List;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;)Lid/walt/wallet2/mobile/presentation/TransactionDataProfile;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/TransactionDataProfile;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/TransactionDataProfile;
-	public fun equals (Ljava/lang/Object;)Z
+public final class id/walt/wallet2/mobile/presentation/ReviewedTransaction {
+	public final fun getAuthorizer ()Lid/walt/wallet2/mobile/presentation/PresentationCredentialSelection;
+	public final fun getDetailsJson ()Ljava/lang/String;
 	public final fun getDisplayName ()Ljava/lang/String;
-	public final fun getFields ()Ljava/util/List;
+	public final fun getPayment ()Lid/walt/wallet2/consent/PreparedPaymentConsent;
+	public final fun getRequiresUnsignedRequestWarning ()Z
 	public final fun getType ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
+	public final fun isMdocPayment ()Z
+}
+
+public final class id/walt/wallet2/mobile/presentation/TransactionDataProfile {
+	public static final field Companion Lid/walt/wallet2/mobile/presentation/TransactionDataProfile$Companion;
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getDisplayName ()Ljava/lang/String;
+	public final fun getType ()Ljava/lang/String;
+}
+
+public final class id/walt/wallet2/mobile/presentation/TransactionDataProfile$Companion {
+	public final fun payment (Z)Lid/walt/wallet2/mobile/presentation/TransactionDataProfile;
+	public static synthetic fun payment$default (Lid/walt/wallet2/mobile/presentation/TransactionDataProfile$Companion;ZILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/TransactionDataProfile;
 }
 
 public final class id/walt/wallet2/mobile/presentation/VerifierMetadata {
-	public fun <init> (Lid/walt/wallet2/mobile/presentation/MetadataDisplay;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Lid/walt/wallet2/mobile/presentation/MetadataDisplay;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V
+	public synthetic fun <init> (Lid/walt/wallet2/mobile/presentation/MetadataDisplay;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lid/walt/wallet2/mobile/presentation/MetadataDisplay;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/lang/String;
-	public final fun copy (Lid/walt/wallet2/mobile/presentation/MetadataDisplay;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/presentation/VerifierMetadata;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/VerifierMetadata;Lid/walt/wallet2/mobile/presentation/MetadataDisplay;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/VerifierMetadata;
+	public final fun component5 ()Z
+	public final fun copy (Lid/walt/wallet2/mobile/presentation/MetadataDisplay;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Lid/walt/wallet2/mobile/presentation/VerifierMetadata;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/presentation/VerifierMetadata;Lid/walt/wallet2/mobile/presentation/MetadataDisplay;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZILjava/lang/Object;)Lid/walt/wallet2/mobile/presentation/VerifierMetadata;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getClientUri ()Ljava/lang/String;
 	public final fun getDisplay ()Lid/walt/wallet2/mobile/presentation/MetadataDisplay;
+	public final fun getFromRegistration ()Z
 	public final fun getPolicyUri ()Ljava/lang/String;
 	public final fun getTermsOfServiceUri ()Ljava/lang/String;
 	public fun hashCode ()I
@@ -2747,6 +2849,11 @@ public final class id/walt/wallet2/mobile/proximity/ProximityCredentialStatusInp
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class id/walt/wallet2/mobile/proximity/ProximityDelivery {
+	public final fun getReceipts ()Ljava/util/List;
+	public final fun getUnconfirmedExchange ()Ljava/lang/Integer;
+}
+
 public final class id/walt/wallet2/mobile/proximity/ProximityDeviceAuthenticationMethod : java/lang/Enum {
 	public static final field Mac Lid/walt/wallet2/mobile/proximity/ProximityDeviceAuthenticationMethod;
 	public static final field Signature Lid/walt/wallet2/mobile/proximity/ProximityDeviceAuthenticationMethod;
@@ -3015,18 +3122,21 @@ public final class id/walt/wallet2/mobile/proximity/ProximityPurposeHint {
 }
 
 public final class id/walt/wallet2/mobile/proximity/ProximityReaderAuthentication {
-	public fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationScope;Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationOutcome;I)V
-	public synthetic fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationScope;Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationOutcome;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationScope;Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationOutcome;ILjava/lang/Integer;)V
+	public synthetic fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationScope;Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationOutcome;ILjava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationScope;
 	public final fun component2 ()Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationOutcome;
 	public final fun component3 ()I
-	public final fun copy (Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationScope;Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationOutcome;I)Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthentication;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthentication;Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationScope;Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationOutcome;IILjava/lang/Object;)Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthentication;
+	public final fun component4 ()Ljava/lang/Integer;
+	public final fun copy (Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationScope;Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationOutcome;ILjava/lang/Integer;)Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthentication;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthentication;Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationScope;Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationOutcome;ILjava/lang/Integer;ILjava/lang/Object;)Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthentication;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAuthenticationIndex ()I
+	public final fun getAuthorityName ()Ljava/lang/String;
 	public final fun getCertificatePath ()Lid/walt/wallet2/mobile/proximity/ProximityReaderCertificatePathState;
 	public final fun getDisplayName ()Ljava/lang/String;
 	public final fun getOutcome ()Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationOutcome;
+	public final fun getReaderIndex ()Ljava/lang/Integer;
 	public final fun getReason ()Ljava/lang/String;
 	public final fun getRevocation ()Lid/walt/wallet2/mobile/proximity/ProximityReaderRevocationState;
 	public final fun getRical ()Lid/walt/wallet2/mobile/proximity/ProximityRicalState;
@@ -3169,17 +3279,19 @@ public final class id/walt/wallet2/mobile/proximity/ProximityReaderRevocationSta
 }
 
 public final class id/walt/wallet2/mobile/proximity/ProximityReaderTrustDecision {
-	public fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustState;Lid/walt/wallet2/mobile/proximity/ProximityReaderCertificatePathState;Lid/walt/wallet2/mobile/proximity/ProximityReaderRevocationState;Lid/walt/wallet2/mobile/proximity/ProximityRicalState;Ljava/lang/String;Ljava/lang/String;)V
-	public synthetic fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustState;Lid/walt/wallet2/mobile/proximity/ProximityReaderCertificatePathState;Lid/walt/wallet2/mobile/proximity/ProximityReaderRevocationState;Lid/walt/wallet2/mobile/proximity/ProximityRicalState;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustState;Lid/walt/wallet2/mobile/proximity/ProximityReaderCertificatePathState;Lid/walt/wallet2/mobile/proximity/ProximityReaderRevocationState;Lid/walt/wallet2/mobile/proximity/ProximityRicalState;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustState;Lid/walt/wallet2/mobile/proximity/ProximityReaderCertificatePathState;Lid/walt/wallet2/mobile/proximity/ProximityReaderRevocationState;Lid/walt/wallet2/mobile/proximity/ProximityRicalState;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustState;
 	public final fun component2 ()Lid/walt/wallet2/mobile/proximity/ProximityReaderCertificatePathState;
 	public final fun component3 ()Lid/walt/wallet2/mobile/proximity/ProximityReaderRevocationState;
 	public final fun component4 ()Lid/walt/wallet2/mobile/proximity/ProximityRicalState;
 	public final fun component5 ()Ljava/lang/String;
 	public final fun component6 ()Ljava/lang/String;
-	public final fun copy (Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustState;Lid/walt/wallet2/mobile/proximity/ProximityReaderCertificatePathState;Lid/walt/wallet2/mobile/proximity/ProximityReaderRevocationState;Lid/walt/wallet2/mobile/proximity/ProximityRicalState;Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustDecision;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustDecision;Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustState;Lid/walt/wallet2/mobile/proximity/ProximityReaderCertificatePathState;Lid/walt/wallet2/mobile/proximity/ProximityReaderRevocationState;Lid/walt/wallet2/mobile/proximity/ProximityRicalState;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustDecision;
+	public final fun component7 ()Ljava/lang/String;
+	public final fun copy (Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustState;Lid/walt/wallet2/mobile/proximity/ProximityReaderCertificatePathState;Lid/walt/wallet2/mobile/proximity/ProximityReaderRevocationState;Lid/walt/wallet2/mobile/proximity/ProximityRicalState;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustDecision;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustDecision;Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustState;Lid/walt/wallet2/mobile/proximity/ProximityReaderCertificatePathState;Lid/walt/wallet2/mobile/proximity/ProximityReaderRevocationState;Lid/walt/wallet2/mobile/proximity/ProximityRicalState;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/proximity/ProximityReaderTrustDecision;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAuthorityName ()Ljava/lang/String;
 	public final fun getCertificatePath ()Lid/walt/wallet2/mobile/proximity/ProximityReaderCertificatePathState;
 	public final fun getDisplayName ()Ljava/lang/String;
 	public final fun getReason ()Ljava/lang/String;
@@ -3264,22 +3376,26 @@ public final class id/walt/wallet2/mobile/proximity/ProximityRetrievalOptions {
 }
 
 public final class id/walt/wallet2/mobile/proximity/ProximityReview {
-	public fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReviewId;ILjava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;)V
+	public fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReviewId;ILjava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Map;)V
+	public synthetic fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReviewId;ILjava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lid/walt/wallet2/mobile/proximity/ProximityReviewId;
 	public final fun component2 ()I
 	public final fun component3 ()Ljava/util/List;
 	public final fun component4 ()Ljava/util/List;
 	public final fun component5 ()Ljava/util/List;
 	public final fun component6 ()Ljava/util/List;
-	public final fun copy (Lid/walt/wallet2/mobile/proximity/ProximityReviewId;ILjava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;)Lid/walt/wallet2/mobile/proximity/ProximityReview;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/proximity/ProximityReview;Lid/walt/wallet2/mobile/proximity/ProximityReviewId;ILjava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lid/walt/wallet2/mobile/proximity/ProximityReview;
+	public final fun component7 ()Ljava/util/Map;
+	public final fun copy (Lid/walt/wallet2/mobile/proximity/ProximityReviewId;ILjava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Map;)Lid/walt/wallet2/mobile/proximity/ProximityReview;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/proximity/ProximityReview;Lid/walt/wallet2/mobile/proximity/ProximityReviewId;ILjava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Map;ILjava/lang/Object;)Lid/walt/wallet2/mobile/proximity/ProximityReview;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getApplicationAuthorizations ()Ljava/util/List;
 	public final fun getDocuments ()Ljava/util/List;
 	public final fun getExchange ()I
+	public final fun getIssuerClaimsJson ()Ljava/util/Map;
 	public final fun getReaderAuthentication ()Ljava/util/List;
 	public final fun getReaderAuthenticationSummary ()Lid/walt/wallet2/mobile/proximity/ProximityReaderAuthenticationSummary;
 	public final fun getReviewId ()Lid/walt/wallet2/mobile/proximity/ProximityReviewId;
+	public final fun getTrustedReaderName ()Ljava/lang/String;
 	public final fun getUseCases ()Ljava/util/List;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -3351,6 +3467,7 @@ public abstract interface class id/walt/wallet2/mobile/proximity/ProximitySessio
 	public abstract fun dispatch (Lid/walt/wallet2/mobile/proximity/ProximityAction;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun dispatchStatusReviewed (Lid/walt/wallet2/mobile/proximity/ProximityAction;Ljava/util/Map;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun getConnectedRoute ()Lid/walt/wallet2/mobile/proximity/ProximityConnectedRoute;
+	public fun getDelivery ()Lid/walt/wallet2/mobile/proximity/ProximityDelivery;
 	public fun getSharingPlan ()Lid/walt/wallet2/mobile/proximity/ProximitySharingPlan;
 	public abstract fun getState ()Lkotlinx/coroutines/flow/StateFlow;
 }
@@ -3358,6 +3475,7 @@ public abstract interface class id/walt/wallet2/mobile/proximity/ProximitySessio
 public final class id/walt/wallet2/mobile/proximity/ProximitySession$DefaultImpls {
 	public static fun dispatchStatusReviewed (Lid/walt/wallet2/mobile/proximity/ProximitySession;Lid/walt/wallet2/mobile/proximity/ProximityAction;Ljava/util/Map;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun getConnectedRoute (Lid/walt/wallet2/mobile/proximity/ProximitySession;)Lid/walt/wallet2/mobile/proximity/ProximityConnectedRoute;
+	public static fun getDelivery (Lid/walt/wallet2/mobile/proximity/ProximitySession;)Lid/walt/wallet2/mobile/proximity/ProximityDelivery;
 	public static fun getSharingPlan (Lid/walt/wallet2/mobile/proximity/ProximitySession;)Lid/walt/wallet2/mobile/proximity/ProximitySharingPlan;
 }
 
@@ -3863,29 +3981,20 @@ public final class id/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustIm
 
 public final class id/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustImportPreview {
 	public fun <init> (Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustImportKind;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustSettings;)V
-	public final fun component1 ()Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustImportKind;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Ljava/util/List;
-	public final fun component4 ()Ljava/util/List;
-	public final fun component5 ()Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustSettings;
-	public final fun copy (Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustImportKind;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustSettings;)Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustImportPreview;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustImportPreview;Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustImportKind;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustSettings;ILjava/lang/Object;)Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustImportPreview;
-	public fun equals (Ljava/lang/Object;)Z
 	public final fun getKind ()Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustImportKind;
 	public final fun getPolicyEffect ()Ljava/lang/String;
 	public final fun getReaderAuthorities ()Ljava/util/List;
 	public final fun getResultingSettings ()Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustSettings;
 	public final fun getRicalProviders ()Ljava/util/List;
 	public final fun getSourceName ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
 }
 
 public final class id/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustSettings {
 	public fun <init> ()V
 	public fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReaderPolicy;Ljava/util/List;Ljava/util/List;)V
 	public synthetic fun <init> (Lid/walt/wallet2/mobile/proximity/ProximityReaderPolicy;Ljava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun applyTo (Lid/walt/wallet2/mobile/proximity/ProximityConfiguration;)Lid/walt/wallet2/mobile/proximity/ProximityConfiguration;
+	public final fun applyTo (Lid/walt/wallet2/mobile/proximity/ProximityConfiguration;Z)Lid/walt/wallet2/mobile/proximity/ProximityConfiguration;
+	public static synthetic fun applyTo$default (Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustSettings;Lid/walt/wallet2/mobile/proximity/ProximityConfiguration;ZILjava/lang/Object;)Lid/walt/wallet2/mobile/proximity/ProximityConfiguration;
 	public final fun component1 ()Lid/walt/wallet2/mobile/proximity/ProximityReaderPolicy;
 	public final fun component2 ()Ljava/util/List;
 	public final fun component3 ()Ljava/util/List;
@@ -3897,6 +4006,8 @@ public final class id/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustSe
 	public final fun getTrustAnchors ()Ljava/util/List;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+	public final fun trustConfiguration (Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderRevocationPolicy;Lid/walt/wallet2/mobile/proximity/trust/ProximityRicalSignerRevocationPolicy;Ljava/lang/String;)Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustConfiguration;
+	public static synthetic fun trustConfiguration$default (Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustSettings;Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderRevocationPolicy;Lid/walt/wallet2/mobile/proximity/trust/ProximityRicalSignerRevocationPolicy;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustConfiguration;
 }
 
 public final class id/walt/wallet2/mobile/proximity/trust/ProximityReaderTrustSettingsCodec {
@@ -3939,22 +4050,28 @@ public abstract interface class id/walt/wallet2/mobile/proximity/trust/Proximity
 }
 
 public final class id/walt/wallet2/mobile/proximity/trust/ProximityRicalPreview {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Lkotlin/time/Instant;Z)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Lkotlin/time/Instant;ZLjava/util/List;Ljava/util/Set;Ljava/util/Set;)V
 	public final fun component1 ()Ljava/lang/String;
+	public final fun component10 ()Ljava/util/Set;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Lkotlin/time/Instant;
 	public final fun component5 ()Lkotlin/time/Instant;
 	public final fun component6 ()Lkotlin/time/Instant;
 	public final fun component7 ()Z
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Lkotlin/time/Instant;Z)Lid/walt/wallet2/mobile/proximity/trust/ProximityRicalPreview;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/proximity/trust/ProximityRicalPreview;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Lkotlin/time/Instant;ZILjava/lang/Object;)Lid/walt/wallet2/mobile/proximity/trust/ProximityRicalPreview;
+	public final fun component8 ()Ljava/util/List;
+	public final fun component9 ()Ljava/util/Set;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Lkotlin/time/Instant;ZLjava/util/List;Ljava/util/Set;Ljava/util/Set;)Lid/walt/wallet2/mobile/proximity/trust/ProximityRicalPreview;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/proximity/trust/ProximityRicalPreview;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Lkotlin/time/Instant;ZLjava/util/List;Ljava/util/Set;Ljava/util/Set;ILjava/lang/Object;)Lid/walt/wallet2/mobile/proximity/trust/ProximityRicalPreview;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAcceptedSignerCertificatePolicyOids ()Ljava/util/Set;
+	public final fun getAcceptedTypes ()Ljava/util/Set;
 	public final fun getEstablishesReaderTrust ()Z
 	public final fun getIssuedAt ()Lkotlin/time/Instant;
 	public final fun getNextUpdate ()Lkotlin/time/Instant;
 	public final fun getProviderId ()Ljava/lang/String;
 	public final fun getProviderName ()Ljava/lang/String;
+	public final fun getProviderRootFingerprints ()Ljava/util/List;
 	public final fun getType ()Ljava/lang/String;
 	public final fun getValidUntil ()Lkotlin/time/Instant;
 	public fun hashCode ()I

@@ -1,10 +1,11 @@
 import Foundation
 
-/// Reader-authentication policy applied before disclosure review.
+/// Minimum coverage before interactive review. Malformed or invalid signatures and verified
+/// reader-path revocation always block disclosure. Configure required status checks separately.
 public enum ProximityReaderPolicy: Sendable, Equatable {
     /// Allow absent or untrusted reader authentication and expose its exact state for review.
     case allowAnonymousOrUntrusted
-    /// Require a reader that the application trust policy accepts.
+    /// Require a trusted whole-request signature or trusted signature coverage for every reviewed document.
     case requireTrusted
 }
 
@@ -20,6 +21,15 @@ public enum ProximityDeviceAuthenticationPolicy: Sendable, Equatable {
     case preferMAC
 }
 
+private struct RegisteredProfile: ProximityApplicationProfile {
+    let id: String
+    let profile: any ProximityApplicationProfile
+
+    func evaluate(_ input: ProximityApplicationProfileInput) async throws -> ProximityApplicationProfileResult {
+        try await profile.evaluate(input)
+    }
+}
+
 /// Swift-native immutable configuration for one single-use session.
 public struct ProximityConfiguration: Sendable {
     /// Versioned interoperability profile.
@@ -30,18 +40,21 @@ public struct ProximityConfiguration: Sendable {
     public let readerPolicy: ProximityReaderPolicy
     /// Holder-authentication policy frozen before review.
     public let deviceAuthenticationPolicy: ProximityDeviceAuthenticationPolicy
-    /// Optional application-owned reader-trust evaluator.
+    /// Application policy for verified signatures. Without an evaluator, no reader is trusted.
     public let readerTrustEvaluator: (any ProximityReaderTrustEvaluator)?
     /// Optional application-owned credential-status evaluator.
     public let credentialStatusEvaluator: (any ProximityCredentialStatusEvaluator)?
     /// Ordered application-specific request interpreters.
     public let applicationProfiles: [any ProximityApplicationProfile]
-    /// Maximum accepted protocol message size in bytes.
+    /// Bearer limit in bytes, from 1 through 16 MiB. Defaults to 1 MiB. Independent request, response, session and reader limits also apply.
     public let maximumMessageBytes: Int
     /// Explicit holder-approval behavior; a stored preference never creates an approval.
     public private(set) var approval: ProximityApproval
 
-    /// Creates the built-in valid configuration without application-supplied values.
+    /// Uses the edition 2 draft, QR engagement, dual Bluetooth roles, device signatures and a new decision for each request.
+    /// Anonymous and valid untrusted readers can reach review. No reader authorities, custom credential status checks
+    /// or application profiles are installed. For a restricted deployment see
+    /// [Configure Reader Trust](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#configure-reader-trust).
     public init() {
         // Only fixed SDK defaults enter this construction path.
         try! self.init(profile: .iso180135Edition2DIS2026)
@@ -78,6 +91,7 @@ public struct ProximityConfiguration: Sendable {
             profile != .iso1801352021 || !session.usesProvisionalNFCV2,
             "NFC Engagement v2 is not part of the ISO/IEC 18013-5:2021 compatibility profile"
         )
+        let applicationProfiles = applicationProfiles.map { RegisteredProfile(id: $0.id, profile: $0) }
         try requireProximityInput(applicationProfiles.allSatisfy { isProximityNonBlank($0.id) })
         try requireProximityInput(Set(applicationProfiles.map(\.id)).count == applicationProfiles.count)
         self.profile = profile

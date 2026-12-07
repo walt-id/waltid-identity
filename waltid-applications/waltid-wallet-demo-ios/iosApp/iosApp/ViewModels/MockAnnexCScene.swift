@@ -10,7 +10,13 @@ struct MockAnnexCScene: View {
 
     var body: some View {
         VStack {
-            AnnexCReviewView(context: request, showDcApiPresentationPreview: false, makeWallet: { request })
+            AnnexCReviewView(model: AnnexCPresentationModel(
+                context: request, supportedDocumentTypes: IdentityDocumentNamespace.demoDocumentTypes,
+                projection: { .published(walletID: "test", registrations: [
+                    .init(documentIdentifier: "card", documentType: "org.iso.18013.5.1.mDL")
+                ]) },
+                makeWallet: { _ in request }
+            ), showDcApiPresentationPreview: false)
             Text("Response calls: \(request.responseCalls)")
             Text("Cancelled: \(request.cancelled ? "yes" : "no")")
             Text("Delivered responses: \(request.delivered)")
@@ -24,10 +30,10 @@ private final class MockAnnexCRequest: ObservableObject, AnnexCRequestContext, A
     @Published private(set) var cancelled = false
     @Published private(set) var delivered = 0
     nonisolated var verifiedOrigin: URL? { URL(string: "https://reader.example") }
-    nonisolated var requestSnapshot: MdocRequestSnapshot {
-        .init(presentments: [.init(documentRequestSets: [.init(requests: [
-            .init(documentType: "org.iso.18013.5.1.mDL", namespaces: ["org.iso.18013.5.1": ["family_name"]])
-        ])])])
+    nonisolated func parsedRequest() -> AnnexCParsedRequest {
+        .init(documents: [
+            .init(documentType: "org.iso.18013.5.1.mDL", intentToRetain: ["org.iso.18013.5.1": ["family_name": false]], mandatory: true)
+        ], readerCertificateChains: [])
     }
 
     nonisolated func cancelRequest() { Task { @MainActor in cancelled = true } }
@@ -48,11 +54,13 @@ private final class MockAnnexCRequest: ObservableObject, AnnexCRequestContext, A
                                    selectedRegistryEntryIDs: [String]) async throws -> AnnexCPresentationPreview {
         let credential = Credential(id: "cred-1", format: "mso_mdoc", credentialDataJSON: "{}", label: "Mobile Driving Licence")
         let option = try PresentationCredentialOption(queryID: "annexC.0", credential: CredentialSummary(credential), disclosures: [
-            .init(path: "family_name", valueJSON: #""Example""#, disposition: .requiredSelective,
-                  name: "Family name", displayValue: "Example")
+            .init(path: #"["org.iso.18013.5.1","family_name"]"#, valueJSON: #""Example""#, disposition: .requiredSelective,
+                  name: "Family name", displayValue: "Example", intentToRetain: false)
         ])
         return AnnexCPresentationPreview(requestID: "annex-c-test", verifiedOrigin: verifiedOrigin,
-            parsedRequest: parsedRequest, credentialOptions: [option], readerTrust: .pendingRawRequest)
+            parsedRequest: parsedRequest, credentialOptions: [option],
+            credentialRequirements: [try PresentationCredentialRequirement(options: [[option.queryID]])],
+            readerTrust: .pendingRawRequest)
     }
 
     func submitAnnexCPresentation(_ submission: AnnexCSubmission) async throws -> DigitalCredentialResponse {

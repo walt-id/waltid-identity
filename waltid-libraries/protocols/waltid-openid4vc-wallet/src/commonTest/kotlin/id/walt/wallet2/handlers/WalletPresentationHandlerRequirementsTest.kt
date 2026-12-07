@@ -93,6 +93,21 @@ class WalletPresentationHandlerRequirementsTest {
     }
 
     @Test
+    fun aSelectionCanShareAQueryAcrossRequirementsButCannotIncludeHalfAnOptionalSet() {
+        val query = DcqlQuery(
+            credentials = listOf("id", "address", "photo").map { credentialQuery(it) },
+            credentialSets = listOf(
+                CredentialSetQuery(options = listOf(listOf("id"))),
+                CredentialSetQuery(required = false, options = listOf(listOf("id", "address", "photo"))),
+            ),
+        )
+        assertTrue(query.acceptsSelection(setOf("id")))
+        assertTrue(query.acceptsSelection(setOf("id", "address", "photo")))
+        assertFalse(query.acceptsSelection(setOf("id", "address")))
+        assertFalse(query.acceptsSelection(setOf("address", "photo")))
+    }
+
+    @Test
     fun presentationRequirementsHonorRequiredCredentialSetAlternatives() {
         val query = DcqlQuery(
             credentials = listOf(
@@ -1072,32 +1087,14 @@ class WalletPresentationHandlerRequirementsTest {
     }
 
     @Test
-    fun transactionDataSelectionRejectsMoreThanOneReferencedCredential() {
-        val transactionData = transactionDataForCredentialIds("identity", "payment")
-
-        assertFailsWith<IllegalArgumentException> {
-            validateSelectedTransactionDataCredentials(
-                transactionData = listOf(transactionData),
-                selectedQueryIds = setOf("identity", "payment"),
-            )
-        }
-
-        validateSelectedTransactionDataCredentials(
-            transactionData = listOf(transactionData),
-            selectedQueryIds = setOf("identity"),
-        )
-    }
-
-    @Test
-    fun transactionDataSelectionRejectsMissingReferencedCredential() {
-        val transactionData = transactionDataForCredentialIds("identity", "payment")
-
-        assertFailsWith<IllegalArgumentException> {
-            validateSelectedTransactionDataCredentials(
-                transactionData = listOf(transactionData),
-                selectedQueryIds = setOf("profile"),
-            )
-        }
+    fun eachTransactionNeedsOneAuthorizerAndAllowsUnrelatedSelections() {
+        val items = listOf(transactionDataForCredentialIds("identity", "payment"))
+        val identity = PresentationCredentialSelection("identity", "identity-card")
+        val payment = PresentationCredentialSelection("payment", "payment-card")
+        val unrelated = PresentationCredentialSelection("profile", "profile-card")
+        assertFailsWith<IllegalArgumentException> { selectedTransactions(items, listOf(identity, payment)) }
+        assertFailsWith<IllegalArgumentException> { selectedTransactions(items, listOf(unrelated)) }
+        assertEquals(payment, selectedTransactions(items, listOf(payment, unrelated)).single().authorizer)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.presentation
 
+import id.walt.dcql.models.DcqlQuery
 import id.walt.wallet2.data.credentialTypeMetadata
 import id.walt.wallet2.mobile.internal.encodeJsonObject
 import id.walt.openid4vp.clientidprefix.prefixes.ClientId
@@ -16,6 +17,7 @@ import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.wallet2.handlers.PreparedPresentationReview
 import id.walt.wallet2.handlers.PresentationCredentialOption as CorePresentationCredentialOption
 import id.walt.wallet2.handlers.PresentationCredentialRequirement as CorePresentationCredentialRequirement
+import id.walt.wallet2.handlers.disclosureChoices
 import id.walt.wallet2.mobile.credentials.CredentialSummary
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.WalletPresentResult
@@ -28,7 +30,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-internal fun CorePresentationCredentialOption.toPresentationCredentialOption(): PresentationCredentialOption =
+internal fun CorePresentationCredentialOption.toPresentationCredentialOption(query: DcqlQuery): PresentationCredentialOption =
     PresentationCredentialOption(
         queryId = queryId,
         credential = CredentialSummary(
@@ -41,6 +43,7 @@ internal fun CorePresentationCredentialOption.toPresentationCredentialOption(): 
             metadataJson = metadata?.encodeJsonObject(),
         ),
         multiple = multiple,
+        disclosureChoices = disclosureChoices(query.credentials.first { it.id == queryId }),
         disclosures = disclosures.map { disclosure ->
             PresentationDisclosure(
                 path = disclosure.path,
@@ -52,49 +55,30 @@ internal fun CorePresentationCredentialOption.toPresentationCredentialOption(): 
         },
     )
 
-internal fun CorePresentationCredentialRequirement.toPresentationCredentialRequirement(): PresentationCredentialRequirement =
-    PresentationCredentialRequirement(options = options)
+internal fun DcqlQuery.mobileRequirements(
+    required: List<CorePresentationCredentialRequirement>,
+): List<PresentationCredentialRequirement> =
+    credentialSets?.takeIf { it.isNotEmpty() }?.map { PresentationCredentialRequirement(it.options, it.required) }
+        ?: required.map { PresentationCredentialRequirement(it.options) }
 
-internal fun WalletPresentResult.toPresentationResult(): PresentationResult =
-    verifierResponse?.let { Json.encodeToString(JsonElement.serializer(), it) }.let { responseJson ->
-        val responseUrl = getUrl
-        val formHtml = formPostHtml
-        when {
-            responseUrl != null -> {
-                require(
-                    transmissionSuccess == null &&
-                        formHtml == null &&
-                        responseJson == null &&
-                        redirectTo == null
-                ) {
-                    "Prepared URL result contains incompatible protocol fields"
-                }
-                PresentationResult.Prepared.OpenUrl(responseUrl)
-            }
-
-            formHtml != null -> {
-                require(transmissionSuccess == null && responseJson == null && redirectTo == null) {
-                    "Prepared form result contains incompatible protocol fields"
-                }
-                PresentationResult.Prepared.SubmitForm(formHtml)
-            }
-
-            transmissionSuccess == true -> PresentationResult.Transmitted.Succeeded(
-                verifierResponseJson = requireNotNull(responseJson) {
-                    "Transmitted presentation result is missing the verifier response"
-                },
-                redirectUrl = redirectTo,
-            )
-
-            transmissionSuccess == false -> PresentationResult.Transmitted.Failed(
-                verifierResponseJson = requireNotNull(responseJson) {
-                    "Failed presentation transmission is missing the verifier response"
-                },
-            )
-
-            else -> error("Presentation result has no protocol outcome")
-        }
+internal fun WalletPresentResult.toPresentationResult(): PresentationResult {
+    val json = verifierResponse?.let { Json.encodeToString(JsonElement.serializer(), it) }
+    val status = httpStatus
+    getUrl?.let {
+        require(formPostHtml == null && transmissionSuccess == null && json == null && redirectTo == null && status == null)
+        return PresentationResult.OpenUrl(it, deliverBefore)
     }
+    formPostHtml?.let {
+        require(transmissionSuccess == null && json == null && redirectTo == null && status == null)
+        return PresentationResult.SubmitForm(it, deliverBefore)
+    }
+    return when {
+        transmissionSuccess == true -> PresentationResult.Acknowledged(requireNotNull(json), redirectTo)
+        status != null && status in 400..599 -> PresentationResult.HttpError(status, json)
+        transmissionSuccess == false -> PresentationResult.Unconfirmed(status)
+        else -> error("Presentation result has no protocol outcome")
+    }
+}
 
 internal fun AuthorizationRequest.toPresentationRequest(
     preferredLocales: List<String>,
@@ -107,7 +91,7 @@ internal fun AuthorizationRequest.toPresentationRequest(
         }
     return PresentationRequest(
         clientId = verifiedClientId,
-        verifierMetadata = resolvedAuthorizationRequest.effectiveClientMetadata?.toVerifierMetadata(preferredLocales),
+        verifierMetadata = verifierMetadata(resolvedAuthorizationRequest.effectiveClientMetadata, preferredLocales),
         requestAuthentication = resolvedAuthorizationRequest.toPresentationRequestAuthentication(),
         responseUri = requireNotNull(resolvedAuthorizationRequest.client.boundResponseDestination),
         state = state,
@@ -132,7 +116,7 @@ internal fun AuthorizationRequest.toPartialPresentationRequest(
         }
     return PartialPresentationRequest(
         clientId = verifiedClientId,
-        verifierMetadata = resolvedAuthorizationRequest.effectiveClientMetadata?.toVerifierMetadata(preferredLocales),
+        verifierMetadata = verifierMetadata(resolvedAuthorizationRequest.effectiveClientMetadata, preferredLocales),
         requestAuthentication = resolvedAuthorizationRequest.toPresentationRequestAuthentication(),
         responseUri = requireNotNull(resolvedAuthorizationRequest.client.boundResponseDestination),
         state = state,
@@ -149,7 +133,7 @@ internal fun ResolvedAuthorizationRequest.toPresentationRequestAuthentication():
             compactRequestObject = requestObject,
             algorithm = authentication.algorithm,
             keyId = authentication.keyId,
-            clientIdScheme = authentication.clientId.toPresentationClientIdScheme(),
+            clientIdentificationMethod = authentication.clientId.toClientIdentificationMethod(),
         )
     }
 
@@ -194,13 +178,11 @@ private fun JsonElement.displayValue(): String? =
         else -> toString()
     }
 
-private fun ClientId.toPresentationClientIdScheme(): PresentationClientIdScheme = when (this) {
-    is PreRegistered -> PresentationClientIdScheme.PRE_REGISTERED
-    is RedirectUri -> PresentationClientIdScheme.REDIRECT_URI
-    is X509SanDns -> PresentationClientIdScheme.X509_SAN_DNS
-    is X509Hash -> PresentationClientIdScheme.X509_HASH
-    is DecentralizedIdentifier -> PresentationClientIdScheme.DECENTRALIZED_IDENTIFIER
-    is VerifierAttestation -> PresentationClientIdScheme.VERIFIER_ATTESTATION
-    is OpenIdFederation -> PresentationClientIdScheme.OPENID_FEDERATION
-    is Unsupported -> error("Unsupported client identifier cannot be authenticated: $prefix")
+private fun ClientId.toClientIdentificationMethod(): ClientIdentificationMethod = when (this) {
+    is PreRegistered -> ClientIdentificationMethod.PRE_REGISTERED
+    is X509SanDns -> ClientIdentificationMethod.X509_SAN_DNS
+    is X509Hash -> ClientIdentificationMethod.X509_HASH
+    is DecentralizedIdentifier -> ClientIdentificationMethod.DECENTRALIZED_IDENTIFIER
+    is VerifierAttestation -> ClientIdentificationMethod.VERIFIER_ATTESTATION
+    is RedirectUri, is OpenIdFederation, is Unsupported -> error("Unexpected client identifier for an authenticated request")
 }

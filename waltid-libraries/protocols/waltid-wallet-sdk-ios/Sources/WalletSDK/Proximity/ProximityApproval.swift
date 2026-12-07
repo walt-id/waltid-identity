@@ -26,7 +26,16 @@ public enum ProximityApprovalTiming: Sendable, Equatable {
     case beforeConnection
 }
 
-/// Display-only receipt; it neither authorizes reuse nor asserts reader-side verification.
+/// In-memory disclosure history retained for one live session, even after close.
+/// Check the reader before repeating any exchange. The wallet does not persist this history.
+public struct ProximityDelivery: Sendable, Equatable {
+    /// Local handoffs in exchange order. A handoff cannot establish reader receipt or verification.
+    public let receipts: [ProximitySharingReceipt]
+    /// One-based exchange being sent or left uncertain after interruption. Nil when there is no such attempt.
+    public let unconfirmedExchange: Int?
+}
+
+/// Display-only receipt. it neither authorizes reuse nor asserts reader-side verification.
 public struct ProximitySharingReceipt: Sendable, Equatable {
     /// Reader request reviewed for the locally completed response.
     public let review: ProximityReview
@@ -49,10 +58,11 @@ public struct ProximitySharingPlan: Sendable, Equatable {
     /// Whether the wallet considers the request too old to prepare for sharing.
     public var isExpired: Bool { bridge.isExpired }
 
-    /// Call after showing and deliberately approving these exact choices. No radio or key operation starts here.
-    /// - Parameter submission: Exact credential and field choices deliberately approved by the holder.
-    /// Captures the semantic status warnings shown for this one-use prepared selection.
-    /// - Parameter reviewedStatus: Selected credential IDs mapped to the semantic revisions actually shown during consent.
+    /// Bind the approved selection and the displayed status revisions to one reconnection attempt.
+    /// - Parameters:
+    ///   - submission: Exact choices the holder reviewed and approved.
+    ///   - reviewedStatus: Selected credential IDs mapped to the advisory revisions shown during consent.
+    /// - Returns: A one-use approval or a rejection. Revisit changed warnings before seeking approval again.
     public func approveStatusReviewed(_ submission: ProximitySubmission, reviewedStatus: [String: String]) throws -> ProximityPreparationResult {
         try bridge.approveStatusReviewed(submission, reviewedStatus: reviewedStatus)
     }
@@ -65,7 +75,7 @@ public struct ProximitySharingPlan: Sendable, Equatable {
 
     /// Compares the review, display deadline and reader certificate fingerprint.
     ///
-    /// Equal plans can expire independently. Check ``isExpired`` on the plan you intend to approve.
+    /// Equality grants no permission to share. Equal plans can expire independently. Check ``isExpired`` on the plan you intend to approve.
     /// - Parameters:
     ///   - lhs: First plan to compare.
     ///   - rhs: Second plan to compare.
@@ -97,7 +107,7 @@ public final class ProximityPreparedSharing: Sendable {
     /// Uses the wallet's monotonic deadline; changing the wall clock cannot extend permission.
     public var remainingSeconds: Int { bridge.remainingSeconds }
 
-    /// Cancels future use. An already sent response cannot be withdrawn.
+    /// Revokes an unused approval. Also close the live session to interrupt work after a match. A sent response cannot be withdrawn.
     public func revoke() async { await bridge.revoke() }
 
     let bridge: any ProximityPreparedSharingBridge

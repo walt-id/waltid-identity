@@ -98,7 +98,7 @@ class WalletDemoOfferReviewTestScenarios {
             WalletDemoTransactionCodeRequirement(WalletDemoTransactionCodeInputMode.Numeric, 4, null),
             batchSize = 3,
         )
-        val state = mutableStateOf(WalletDemoOfferCreateUiState.Review(preview))
+        val state = mutableStateOf(WalletDemoOfferCreateUiState.Review(preview, requestingOrigin = "https://requester.example"))
         val visible = mutableStateOf(true)
         val draft = WalletDemoOfferDraft()
         val accepted = mutableListOf<Pair<String?, Map<String, Int>>>()
@@ -110,6 +110,7 @@ class WalletDemoOfferReviewTestScenarios {
                     state.value = state.value.copy(submitting = true)
                 }, onDecline = {}, onDismiss = { dismissed++ }, onCancelAuthorization = {})
         }
+        onNodeWithText("Requested by https://requester.example").performScrollToContent(this).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.OfferAcceptButton).assertIsNotEnabled()
         onNodeWithTag("issuance-select-mdl").performScrollToContent(this).performClick()
         onNodeWithTag("issuance-select-pid").performScrollToContent(this).performClick()

@@ -8,10 +8,16 @@ It never replaces a missing key or rebinds existing credentials automatically.
 
 ### Defaults
 
-`try await wallet.signingIdentity.initialize()` reopens the selected identity or creates a
-P-256 / `did:jwk` identity without recovery with the configured authorization. Handle
-``SigningIdentityOperationResult/pending(identityID:reason:)`` and failure before continuing.
-Recovery integrations are absent by default. Alternatives require explicit selection.
+Read ``SigningIdentityManager/state()`` first. Reuse the active identity. When the wallet
+has none, offer restore before creating one. Use ``SigningIdentityManager/initialize()`` when
+a new P-256 / `did:jwk` identity with the primary authorization and no backup is acceptable.
+
+For ``SigningIdentityOperationResult/pending(identityID:action:)``, show the requested action.
+Resume to complete local cleanup or retry backup at the original destination. Read state again
+after cleanup. Before cancelling setup, save and show any outstanding provider reference.
+Cancellation returns that possible reference and removes local setup. A provider copy may remain.
+See [Backup and Recovery](https://docs.walt.id/community-stack/mobile-wallet/backup-and-recovery)
+for examples and recovery decisions after an interruption.
 
 To customize the authorization prompt when opening the wallet:
 
@@ -32,7 +38,8 @@ let wallet = try await Wallet(
 )
 ```
 
-Use ``Wallet/keyUseAuthorizationPreflight(keyType:policy:)`` to check a protected request before creating a key. [Platform requirements and policy choices](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#key-use-authorization).
+For an additional key, use ``Wallet/keyUseAuthorizationPreflight(keyType:policy:)`` with `.walletDefault`
+or a specific authorization such as `.explicit(.none)`. For a managed signing identity, request creation options. [Platform requirements and policy choices](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#key-use-authorization).
 
 ### Explicit choices
 
@@ -42,7 +49,7 @@ switch try await identities.creationOptions(intent: .recoverable) {
 case .available(let recommended, let alternatives):
     // Present the public metadata for these SDK-issued choices to the user.
     // Pass the selected, unmodified option to identities.create(_:).
-    print(recommended.storage, alternatives.count)
+    print(recommended.storage, recommended.providerID as Any, alternatives.count)
 case .unavailable(let reasons):
     print(reasons)
 }
@@ -84,7 +91,9 @@ Deleting wallet data and deleting provider recovery records are separate actions
 For a single executable, add `WalletSDKEnterpriseCustodyStatic`. The dynamic product is
 `WalletSDKEnterpriseCustody`. Import `WalletSDKEnterpriseCustody` for either linkage and
 register `EnterpriseIdentityKeyCustodian` in ``SigningIdentityConfiguration/keyCustodians``.
-Hosts supply the HTTPS KMS resource and an authorizer for a body-free request.
+Hosts supply a stable ID for each account and destination, the HTTPS KMS resource and an authorizer
+for a body-free request. If an import is unverified, check that account for the exact key ID and
+public key before retrying.
 Select an option from ``SigningIdentityManager/custodyOptions(identityID:)``
 and pass it to ``SigningIdentityManager/copyToCustody(_:)`` to import the original signing key.
 The SDK verifies the destination public key and records a public reference. The local key remains
@@ -98,7 +107,7 @@ Disabling backup and custody does not establish physical non-exportability.
 ``SigningIdentity/authorizationEvidence`` distinguishes native attribute inspection from an SDK
 creation record bound to the native entry. iOS access-control flags and ACL-protected accessibility
 cannot be independently read back through the public Security API. The SDK rejects unowned keys,
-policy changes and replaced native entries; creation records are not attestation.
+policy changes and replaced native entries. Creation records alone cannot prove hardware origin.
 
 Supported generated Secure Enclave configurations use published stable Signum. Import/export,
 explicit access groups, passcode-set-only accessibility and per-key timed reuse use the Apple
@@ -109,7 +118,9 @@ configuration and failure types apply to both implementations.
 
 ``SigningIdentityKeyPolicy`` expresses application constraints, not EUDI, HAIP or eIDAS
 certification. ``IssuanceRequest/keyPolicy`` requires the selected identity to already retain
-the requested restriction before issuance starts; apps interpret issuer/profile requirements. Imported keys retain imported origin even when a platform supports
+the requested restriction before issuance starts. A restricted request uses that identity for
+every proof, including after reopening. Only general-purpose requests allow separate proof keys
+or copies because the wallet lacks equivalent policy evidence for those keys. Imported keys retain imported origin even when a platform supports
 hardware execution. Native key evidence is not an OpenID4VCI key-attestation JWT.
 Credential synchronization and reissuance remain separate from signing-key recovery.
 

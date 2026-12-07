@@ -835,7 +835,7 @@ final class WalletVisualTests: XCTestCase {
         let problem: IssuanceFailure? = failure ? .init(code: .issuerResponse, message: "The issuer could not finish this request.",
             targetFailure: .init(target: .init(configurationID: "failed"), stage: .request,
                 notAttempted: [.init(configurationID: "unattempted-1"), .init(configurationID: "unattempted-2")])) : nil
-        model.issuanceReceipt = IssuanceReceipt(issuer: try fixtures.offer().issuer, pendingIDs: Set(model.deferredCredentials.map(\.id)), problem: problem)
+        model.issuanceReceipt = IssuanceResultSummary(issuer: try fixtures.offer().issuer, pendingIDs: Set(model.deferredCredentials.map(\.id)), problem: problem)
         if failure { model.statusMessage = problem?.message ?? ""; model.isError = true }
         XCTAssertEqual(model.credentials.count, 1)
         XCTAssertEqual(model.deferredCredentials.count, failure || missingDetails ? 0 : 1)

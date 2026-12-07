@@ -7,7 +7,7 @@ package id.walt.wallet2.stores
  * behaviour means auth-disabled deployments (stateless, store-per-wallet,
  * or externally managed auth) require zero changes to adopt wallet2.
  *
- * The OSS [InMemoryWalletStore] implements this directly for the full-standalone
+ * The OSS [id.walt.wallet2.stores.inmemory.InMemoryWalletStore] implements this directly for the full-standalone
  * use case. Persistent implementations provide a separate table/collection.
  * The Enterprise omits this entirely (its permission system handles ownership).
  */

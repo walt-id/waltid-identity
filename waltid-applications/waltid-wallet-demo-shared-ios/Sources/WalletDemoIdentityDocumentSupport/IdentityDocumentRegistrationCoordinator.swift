@@ -63,11 +63,15 @@ public struct IdentityDocumentRegistrationCoordinator: Sendable {
         // Fails closed on anything short of a published projection: the plan below may remove every
         // registration, so an absent or undecodable projection must not be read as "the wallet wants
         // nothing".
-        guard let desired = try desiredRegistrations(
-            from: DigitalCredentialRegistrationStorage.desiredRegistrations(
-                appGroupIdentifier: namespace.appGroupIdentifier
-            )
-        ) else {
+        func readProjection() -> DesiredRegistrationProjection {
+            DigitalCredentialRegistrationStorage.desiredRegistrations(appGroupIdentifier: namespace.appGroupIdentifier)
+        }
+        let projection = readProjection()
+        func checkCurrent() throws {
+            try Task.checkCancellation()
+            guard readProjection() == projection else { throw IdentityDocumentSupportFailure.documentsChanged }
+        }
+        guard let desired = try desiredRegistrations(from: projection) else {
             log.info("No desired registration state in App Group \(namespace.appGroupIdentifier, privacy: .public); leaving Apple's registrations untouched")
             return RegistrationPlan(toAdd: [], toRemove: [])
         }
@@ -78,30 +82,27 @@ public struct IdentityDocumentRegistrationCoordinator: Sendable {
             }
         }
 
-        let existing = try await store.registrations.map { registration in
-            // `IdentityDocumentRegistration` exposes only the identifier. A registration that is not
-            // a mobile document gets an unmatchable doctype, so the planner treats it as stale rather
-            // than as satisfying a desired mdoc registration under the same identifier.
-            ExistingRegistration(
-                documentIdentifier: registration.documentIdentifier,
-                documentType: (registration as? MobileDocumentRegistration)?.mobileDocumentType ?? ""
-            )
+        func remainingChanges() async throws -> RegistrationPlan {
+            let existing = try await store.registrations.map { registration in
+                ExistingRegistration(
+                    documentIdentifier: registration.documentIdentifier,
+                    documentType: (registration as? MobileDocumentRegistration)?.mobileDocumentType ?? ""
+                )
+            }
+            try checkCurrent()
+            return reconciliationPlan(desired: desired, existing: existing, supportedDocumentTypes: namespace.supportedDocumentTypes)
         }
-        let plan = reconciliationPlan(
-            desired: desired,
-            existing: existing,
-            supportedDocumentTypes: namespace.supportedDocumentTypes
-        )
+        let plan = try await remainingChanges()
         guard !plan.isEmpty else { return plan }
 
         // Removals run first so a doctype replacement under an unchanged identifier cannot collide
         // with the registration it replaces.
         for documentIdentifier in plan.toRemove {
-            log.info("Removing registration \(documentIdentifier, privacy: .public)")
+            try checkCurrent()
             try await store.removeRegistration(forDocumentIdentifier: documentIdentifier)
         }
         for registration in plan.toAdd {
-            log.info("Adding registration \(registration.documentIdentifier, privacy: .public) for \(registration.documentType, privacy: .public)")
+            try checkCurrent()
             try await store.addRegistration(
                 MobileDocumentRegistration(
                     mobileDocumentType: registration.documentType,
@@ -109,6 +110,9 @@ public struct IdentityDocumentRegistrationCoordinator: Sendable {
                     documentIdentifier: registration.documentIdentifier
                 )
             )
+        }
+        guard try await remainingChanges().isEmpty else {
+            throw IdentityDocumentSupportFailure.documentsChanged
         }
         return plan
     }
@@ -136,7 +140,7 @@ public struct IdentityDocumentRegistrationCoordinator: Sendable {
         }
 
         do {
-            log.info("Requesting provider authorization by registering \(first.documentIdentifier, privacy: .public)")
+            try Task.checkCancellation()
             try await store.addRegistration(
                 MobileDocumentRegistration(
                     mobileDocumentType: first.documentType,

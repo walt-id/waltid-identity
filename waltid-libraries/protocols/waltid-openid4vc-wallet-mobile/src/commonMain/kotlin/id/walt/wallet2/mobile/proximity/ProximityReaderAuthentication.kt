@@ -4,9 +4,14 @@ package id.walt.wallet2.mobile.proximity
 public sealed interface ProximityReaderAuthenticationScope {
     /**
      * A verified or attempted statement for exactly one document request.
-     * @property index Nonnegative zero-based document request index.
+     *
+     * @constructor Use the nonnegative, zero-based index in the reader's request, including when several
+     * documents have the same type.
      */
-    public data class Document(public val index: Int) : ProximityReaderAuthenticationScope {
+    public data class Document(
+        /** Nonnegative zero-based document request index. */
+        public val index: Int,
+    ) : ProximityReaderAuthenticationScope {
         init { require(index >= 0) }
     }
 
@@ -16,9 +21,15 @@ public sealed interface ProximityReaderAuthenticationScope {
 
 /** Cryptographic validity of reader authentication, kept separate from trust. */
 public enum class ProximityReaderAuthenticationValidity {
+    /** The request supplied no authentication statement for this scope. */
     Absent,
+    /** The wallet could not parse the supplied statement. */
     Malformed,
+    /** The statement parsed but failed cryptographic verification. */
     Invalid,
+    /**
+     * The statement verified for its scope. Inspect the separate trust decision before identifying the reader.
+     */
     Valid,
 }
 
@@ -42,43 +53,64 @@ public enum class ProximityReaderAuthenticationSummary {
 
 /** Trust outcome after valid reader authentication. */
 public enum class ProximityReaderTrustState {
+    /** No trust decision applies, for example when the request has no valid reader signature. */
     NotEvaluated,
+    /** The signature verified but the configured policy did not establish trust. */
     ValidButUntrusted,
+    /** A certificate in the selected reader path is revoked. This blocks disclosure under either policy. */
     Revoked,
+    /** The configured policy accepts this authenticated reader. Check which requests the statement covers. */
     Trusted,
 }
 
 /** Result of validating the reader certificate path against explicitly configured trust material. */
 public enum class ProximityReaderCertificatePathState {
+    /** The trust evaluator did not assess the certificate path. */
     NotEvaluated,
+    /** The path could not be linked to a configured authority. */
     UnknownAuthority,
+    /** The path failed certificate validation. */
     Invalid,
+    /**
+     * The path validated against a configured authority. Revocation and product trust are separate decisions.
+     */
     Valid,
 }
 
 /** Reader-certificate revocation fact, kept independent from path validity and product trust. */
 public enum class ProximityReaderRevocationState {
+    /** No reader status check ran. The configured policy can still establish trust. */
     NotChecked,
+    /** Current evidence cleared the configured scope only. List signer status is separate. */
     Good,
+    /** The evaluator found revocation evidence for a certificate on the reader path. */
     Revoked,
+    /** Required status was inconclusive. Trust is withheld, so only permissive review can rely on this statement. */
     Indeterminate,
 }
 
 /** Optional RICAL evidence fact. A match never establishes product trust by itself. */
 public enum class ProximityRicalState {
+    /** No reader certificate list evaluation was performed. */
     NotEvaluated,
+    /** The configured reader certificate list could not be obtained. */
     Unavailable,
+    /** The supplied reader certificate list failed validation. */
     Invalid,
+    /** The list supplied no matching authority for this reader. */
     NoMatchingAuthority,
+    /** The evaluator matched an authority in the list. Consult the separate trust decision. */
     Matched,
 }
 
 /**
- * Exact verified reader evidence supplied to an application-owned trust policy.
+ * The wallet supplies this evidence after verifying a request signature. Direct construction verifies nothing.
  *
- * @property scope Request scope covered by the verified statement.
+ * @constructor Supply the verified scope and a nonempty, leaf-first certificate chain. Number statements from
+ * zero within that scope.
  */
 public data class ProximityReaderEvidence(
+    /** Request scope covered by the verified statement. */
     public val scope: ProximityReaderAuthenticationScope,
     /** DER certificates in leaf-first order, encoded as unpadded Base64URL. */
     public val certificateChainDerBase64Url: List<String>,
@@ -99,33 +131,45 @@ public data class ProximityReaderEvidence(
 /**
  * Trust decision supplied by the hosting wallet application.
  *
- * @property state Product trust outcome.
- * @property certificatePath Result of path validation against configured trust material.
- * @property revocation Independently evaluated certificate revocation fact.
- * @property rical Optional RICAL evidence fact.
- * @property displayName Display-safe reader name established by the trust policy.
- * @property reason Display-safe explanation of the decision.
+ * @constructor Report an evaluated decision. Trusted and revoked outcomes require a valid path. Revoked status
+ * must agree with the revocation evidence, and indeterminate revocation precludes trust.
  */
 public data class ProximityReaderTrustDecision(
+    /** Product trust outcome. */
     public val state: ProximityReaderTrustState,
+    /** Result of path validation against configured trust material. */
     public val certificatePath: ProximityReaderCertificatePathState =
         ProximityReaderCertificatePathState.NotEvaluated,
+    /** Independently evaluated certificate revocation fact. */
     public val revocation: ProximityReaderRevocationState =
         ProximityReaderRevocationState.NotChecked,
+    /** Optional RICAL evidence fact. */
     public val rical: ProximityRicalState = ProximityRicalState.NotEvaluated,
+    /** Reader name from the verified leaf or app policy. Identify the reader only for [ProximityReaderTrustState.Trusted]. */
     public val displayName: String? = null,
+    /** Display-safe explanation of the decision. */
     public val reason: String? = null,
+    /** Label of the matched Reader CA or list authority. Never use this as the reader's identity. */
+    public val authorityName: String? = null,
 ) {
     init {
+        require(authorityName == null || authorityName.isNotBlank())
         require(displayName == null || displayName.isNotBlank())
         require(reason == null || reason.isNotBlank())
         validateReaderTrustFacts(state, certificatePath, revocation, rical)
     }
 }
 
-/** Explicit trust boundary for verified reader certificate evidence. */
+/**
+ * Application policy after request signature verification. See
+ * [the reader deployment guide](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#require-a-trusted-reader-and-current-status).
+ */
 public fun interface ProximityReaderTrustEvaluator {
-    /** Evaluates product trust from already verified reader certificate [evidence]. */
+    /**
+     * Own the checks behind the decision, including independent anchors, certificate profile and any
+     * required status. Calls may repeat before consent or delivery. Bound I/O and propagate cancellation.
+     * Return untrusted for insufficient evidence, with a safe explanation. A thrown exception stops review.
+     */
     public suspend fun evaluate(
         evidence: ProximityReaderEvidence,
     ): ProximityReaderTrustDecision
@@ -134,23 +178,26 @@ public fun interface ProximityReaderTrustEvaluator {
 /**
  * Display-safe reader authentication and trust fact for holder consent.
  *
- * @property scope Request scope covered by this authentication statement.
- * @property validity Cryptographic validity, independent of product trust.
- * @property trust Product trust outcome after valid authentication.
- * @property certificatePath Certificate-path validation result.
- * @property revocation Certificate revocation fact.
- * @property rical Optional RICAL evidence fact.
- * @property displayName Display-safe authenticated reader name, when established.
- * @property reason Display-safe explanation of validity or trust.
+ * @constructor Associate an outcome with its precise scope and zero-based position. Only verified statements can
+ * carry a trust decision.
  */
 public data class ProximityReaderAuthentication(
+    /** Request scope covered by this authentication statement. */
     public val scope: ProximityReaderAuthenticationScope,
     /** Only valid authentication carries evaluated trust facts. */
     public val outcome: ProximityReaderAuthenticationOutcome,
     /** Zero-based statement index within the authentication scope. */
     public val authenticationIndex: Int = 0,
+    /**
+     * Zero-based identifier for the signing leaf within this request. Equal values group signatures
+     * by certificate even when names collide. Null means no known signer. Never compare across requests.
+     */
+    public val readerIndex: Int? = null,
 ) {
-    init { require(authenticationIndex >= 0) }
+    init {
+        require(authenticationIndex >= 0)
+        require(readerIndex == null || (readerIndex >= 0 && outcome is ProximityReaderAuthenticationOutcome.Valid))
+    }
 
     /** Display validity derived from the outcome. */
     public val validity: ProximityReaderAuthenticationValidity
@@ -177,8 +224,11 @@ public data class ProximityReaderAuthentication(
     public val rical: ProximityRicalState
         get() = decision?.rical ?: ProximityRicalState.NotEvaluated
 
-    /** Reader name established by the trust policy. */
-    public val displayName: String? get() = decision?.displayName
+    /** Reader name only for a trusted statement. Check [scope] before using it for a document. */
+    public val displayName: String? get() = decision?.takeIf { it.state == ProximityReaderTrustState.Trusted }?.displayName
+
+    /** Matched authority label, separate from the reader's identity and trust state. */
+    public val authorityName: String? get() = decision?.authorityName
 
     /** Display-safe authentication or trust explanation. */
     public val reason: String?
@@ -199,25 +249,38 @@ public sealed interface ProximityReaderAuthenticationOutcome {
     public data object Absent : ProximityReaderAuthenticationOutcome
     /**
      * The statement could not be parsed.
-     * @property reason Display-safe parsing failure.
+     *
+     * @constructor Give a nonblank display-safe reason why the statement could not be parsed.
      */
-    public data class Malformed(public val reason: String) : ProximityReaderAuthenticationOutcome {
+    public data class Malformed(
+        /** Display-safe parsing failure. */
+        public val reason: String,
+    ) : ProximityReaderAuthenticationOutcome {
         init { require(reason.isNotBlank()) }
     }
 
     /**
      * Cryptographic authentication failed.
-     * @property reason Display-safe verification failure.
+     *
+     * @constructor Give a nonblank display-safe reason why the parsed statement failed verification.
      */
-    public data class Invalid(public val reason: String) : ProximityReaderAuthenticationOutcome {
+    public data class Invalid(
+        /** Display-safe verification failure. */
+        public val reason: String,
+    ) : ProximityReaderAuthenticationOutcome {
         init { require(reason.isNotBlank()) }
     }
 
     /**
      * Verified authentication with independent application trust facts.
-     * @property trust Evaluated application trust, or the explicit not-evaluated default.
+     *
+     * @constructor Attach the app's trust decision after cryptographic verification. A verified reader can still
+     * be untrusted.
      */
-    public data class Valid(public val trust: ProximityReaderTrustDecision) :
+    public data class Valid(
+        /** Evaluated application trust, or the explicit not-evaluated default. */
+        public val trust: ProximityReaderTrustDecision,
+    ) :
         ProximityReaderAuthenticationOutcome
 }
 

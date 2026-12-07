@@ -15,7 +15,7 @@ public struct SharingReviewView: View {
     private let isLoading: Bool
     private let isReadOnly: Bool
     private let onToggleCredential: (PresentationCredentialSelection) -> Void
-    private let onToggleDisclosure: (PresentationDisclosureSelection) -> Void
+    private let onToggleDisclosure: (Set<PresentationDisclosureSelection>) -> Void
     private let onSubmit: ([String: String]) -> Void
     private let requestIdentity: AnyHashable?
     private let onReject: (() -> Void)?
@@ -58,7 +58,7 @@ public struct SharingReviewView: View {
         isLoading: Bool = false,
         isReadOnly: Bool = false,
         onToggleCredential: @escaping (PresentationCredentialSelection) -> Void,
-        onToggleDisclosure: @escaping (PresentationDisclosureSelection) -> Void,
+        onToggleDisclosure: @escaping (Set<PresentationDisclosureSelection>) -> Void,
         onSubmit: @escaping ([String: String]) -> Void,
         onReject: (() -> Void)? = nil,
         onCancel: @escaping () -> Void,
@@ -89,10 +89,64 @@ public struct SharingReviewView: View {
         self.requestIdentity = requestIdentity
     }
 
+    @ViewBuilder
+    private func disclosureChoices(_ option: PresentationCredentialOption) -> some View {
+        let current = selection.disclosures.forSelectedCredentials([option.selection])
+        ForEach(option.disclosureChoices.indices, id: \.self) { index in
+            let paths = option.disclosureChoices[index]
+            let choice = option.selections(for: paths)
+            let names = paths.map { path in option.disclosures.first { $0.path == path }?.name ?? path }
+            let details = names.isEmpty ? "Required information only" : names.joined(separator: ", ")
+            let title = "Option \(index + 1) · \(details)"
+            if isReadOnly || option.disclosureChoices.count == 1 {
+                if current == choice { Text(verbatim: title).padding() }
+            } else {
+                Button {
+                    if current != choice { onToggleDisclosure(current.symmetricDifference(choice)) }
+                } label: {
+                    Label(title, systemImage: current == choice ? "largecircle.fill.circle" : "circle")
+                        .frame(maxWidth: .infinity, alignment: .leading).padding()
+                }
+                .accessibilityAddTraits(current == choice ? .isSelected : [])
+                .disabled(isLoading)
+            }
+        }
+    }
+
+    private var queryLabels: [String: String] {
+        guard review.request.readerTrust == nil,
+              review.credentialRequirements.contains(where: { !$0.required || $0.options.count > 1 }) else { return [:] }
+        var labels: [String: String] = [:]
+        for option in review.credentialOptions where labels[option.queryID] == nil {
+            labels[option.queryID] = "Group \(labels.count + 1)"
+        }
+        return labels
+    }
+
+    @ViewBuilder
+    private func credentialGroups(_ labels: [String: String]) -> some View {
+        ForEach(review.credentialRequirements.indices, id: \.self) { index in
+            let requirement = review.credentialRequirements[index]
+            let choices = requirement.options.compactMap { ids -> String? in
+                let names = ids.compactMap { labels[$0] }
+                return names.count == ids.count ? names.joined(separator: " and ") : nil
+            }
+            if !choices.isEmpty {
+                let role = requirement.required ? "Required" : "Optional"
+                Text(verbatim: role + " · " + choices.joined(separator: " or "))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 4)
+            }
+        }
+    }
+
     public var body: some View {
+        let labels = queryLabels
         VStack(alignment: .leading, spacing: 14) {
             if showActions { ReviewChangedNotice(submission) }
-            SharingRequestSections(request: review.request, paymentReview: paymentReview)
+            SharingRequestSections(request: review.request, paymentReview: paymentReview,
+                                   transactions: claimReview.canConfirm ? claimReview.previous?.transactions : nil,
+                                   options: review.credentialOptions)
 
             if !review.credentialOptions.isEmpty && credentialDetails.isEmpty {
                 WalletProgressRow("Loading credentials…")
@@ -104,15 +158,43 @@ public struct SharingReviewView: View {
                     if review.credentialOptions.isEmpty {
                         Text("No credentials available").font(.caption).foregroundStyle(.secondary).padding(16)
                     }
+                    if !labels.isEmpty { credentialGroups(labels) }
                     ForEach(Array(review.credentialOptions.enumerated()), id: \.element.id) { index, option in
                         if let details = credentialDetails.first(where: { $0.id == option.selection.id }) {
                             if index > 0 { Divider() }
+                            let annexC = review.request.readerTrust != nil
+                            let required = review.requiresQuery(option.queryID)
+                            if let label = labels[option.queryID] {
+                                Text(verbatim: label).font(.subheadline.weight(.semibold))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 16).padding(.vertical, 8)
+                            }
+                            if annexC {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(required ? "Required document" : "Optional document", bundle: .module)
+                                        .font(.subheadline.weight(.semibold))
+                                    ForEach(option.disclosures) { field in
+                                        if let retain = field.intentToRetain, let element = field.annexCElement {
+                                            let intent = retain
+                                                ? String(localized: "The reader intends to keep this value.", bundle: .module)
+                                                : String(localized: "The reader says it does not intend to keep this value.", bundle: .module)
+                                            Text(verbatim: "\(element) · \(intent)").font(.caption)
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                            }
                             SharingCredentialRow(option: option, details: details, selection: selection,
                                 isLoading: isLoading, isReadOnly: isReadOnly || !review.allowsCredentialSelection(option),
                                 onToggleCredential: onToggleCredential,
-                                hasAlternatives: review.credentialOptions.filter { $0.queryID == option.queryID }.count > 1,
+                                hasAlternatives: required &&
+                                    review.credentialOptions.filter { $0.queryID == option.queryID }.count > 1,
                                 showsCredentialStatus: showsCredentialStatus,
                                 showAdditionalInformationHint: usesLegacyClaimReview)
+                            if option.groupedChoices && selection.credentials.contains(option.selection) {
+                                disclosureChoices(option)
+                            }
                         }
                     }
                 }
@@ -132,8 +214,7 @@ public struct SharingReviewView: View {
                                 if index > 0 { Divider() }
                                 if !field.optionalSelections.isEmpty && !isReadOnly {
                                     Toggle(isOn: Binding(get: { field.included }, set: { include in
-                                        field.optionalSelections.filter { selection.disclosures.contains($0) != include }
-                                            .forEach(onToggleDisclosure)
+                                        onToggleDisclosure(Set(field.optionalSelections.filter { selection.disclosures.contains($0) != include }))
                                     })) { fieldContent(field) }
                                     .toggleStyle(ReviewCheckboxToggleStyle()).disabled(isLoading)
                                     .accessibilityIdentifier(WalletAccessibilityID.presentationDisclosureToggle(field.optionalSelections.sorted { $0.id < $1.id }[0].id))
@@ -147,7 +228,7 @@ public struct SharingReviewView: View {
                 .accessibilityIdentifier("review-information-to-share")
             } else {
                 EffectiveSharingInformationView(state: claimReview, enabled: !isLoading, readOnly: isReadOnly,
-                    onToggle: onToggleDisclosure, onRetry: onRetryClaimReview)
+                    onToggle: { onToggleDisclosure([$0]) }, onRetry: onRetryClaimReview)
             }
 
             if !isReadOnly && showActions {
@@ -181,6 +262,9 @@ public struct SharingReviewView: View {
     private func fieldContent(_ field: SharingInformationField) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             ClaimValueRow(item: field.item)
+            if let element = field.annexCElement {
+                Text(verbatim: element).font(.footnote).foregroundStyle(.secondary)
+            }
             if field.alwaysIncluded || !field.optionalSelections.isEmpty {
                 Text(!field.included ? "Not shared" : field.alwaysIncluded ? "Always included by this credential" : "Optional")
                     .font(.footnote).foregroundStyle(.secondary)

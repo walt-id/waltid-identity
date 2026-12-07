@@ -5,7 +5,9 @@ public struct IssuanceRequest: Equatable, Sendable, CustomStringConvertible {
     /// Printable form for diagnostics that omits the credential offer.
     public var description: String { "IssuanceRequest(<redacted>)" }
 
-    /// Credential-offer URL to resolve.
+    /// OpenID4VCI offer URL. For an inline JSON offer, encode it once as the `credential_offer`
+    /// query value. See the [inline offer example](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#configure-browser-returns).
+    /// Treat the whole URL as a secret. It can contain a grant.
     public let offer: URL
 
     /// Optional identifier of the holder key used for DPoP and credential proofs.
@@ -13,7 +15,9 @@ public struct IssuanceRequest: Equatable, Sendable, CustomStringConvertible {
 
     /// Optional holder DID URL used when the credential requires DID binding.
     public let did: String?
-    /// Minimum host/issuer policy required of the identity's retained key policy.
+    /// Minimum policy for the OAuth key and every credential proof, rechecked on resume.
+    /// Restricted requests require the active managed identity for all targets. The wallet cannot
+    /// establish equivalent protection for separate keys or generated copies.
     public let keyPolicy: SigningIdentityKeyPolicy
 
     /// Creates an issuance request.
@@ -22,7 +26,7 @@ public struct IssuanceRequest: Equatable, Sendable, CustomStringConvertible {
     ///   - offer: Credential-offer URL to resolve.
     ///   - keyID: Optional identifier of the selected holder key.
     ///   - did: Optional holder DID URL identifying the selected key.
-    ///   - keyPolicy: Minimum required identity policy; this does not claim ecosystem certification.
+    ///   - keyPolicy: Minimum protection for the selected identity and every proof holder.
     public init(
         offer: URL,
         keyID: String? = nil,
@@ -42,13 +46,20 @@ public struct IssuanceClientRegistration: Equatable, Sendable {
     public let clientID: String
     /// Exact callback URI registered with the authorization server.
     public let redirectURI: URL
+    /// Exact server identifier for a redirect registered exclusively to that server. The wallet
+    /// checks it against discovery before launch. Leave nil for a shared redirect, which requires
+    /// a matching `iss` on every reply. A dedicated redirect also requires `iss` when advertised
+    /// and checks it whenever present.
+    public let dedicatedAuthorizationServer: String?
 
     /// Creates an application-owned registration.
     /// - Parameters:
     ///   - clientID: Identifier of the registered OAuth client.
     ///   - redirectURI: Registered callback URI handled by the app.
-    public init(clientID: String, redirectURI: URL) {
+    ///   - dedicatedAuthorizationServer: The only server registered for this redirect, or nil for shared callbacks.
+    public init(clientID: String, redirectURI: URL, dedicatedAuthorizationServer: String? = nil) {
         self.clientID = clientID
         self.redirectURI = redirectURI
+        self.dedicatedAuthorizationServer = dedicatedAuthorizationServer
     }
 }

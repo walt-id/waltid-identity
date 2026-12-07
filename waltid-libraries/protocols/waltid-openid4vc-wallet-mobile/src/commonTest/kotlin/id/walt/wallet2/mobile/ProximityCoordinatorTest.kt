@@ -90,10 +90,13 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TestTimeSource
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -389,18 +392,14 @@ class ProximityCoordinatorTest {
     @Test
     fun `unimplemented Wi-Fi Aware remains truthful without blocking or instantiating BLE fallback`() = runTest {
         val ble = RecordingTransportFactory(BleProximityAvailability.Available)
-        val wifiAware = RecordingWifiAwareTransportFactory(
-            WifiAwareProximityAvailability.Unavailable(
-                implemented = false,
-                code = "wifi_aware_ios_api_unsupported",
-                message = "Wi-Fi Aware is unavailable through public iOS APIs",
-            )
-        )
         val coordinator = ProximityCoordinator(
             wallet = Wallet("wifi-aware-ios-fallback"),
             bleTransportFactory = ble,
-            wifiAwareTransportFactory = wifiAware,
         )
+        val unselected = coordinator.capabilities(ProximityConfiguration(profile = ProximityProfile.Iso1801352021))
+        assertFalse(unselected.wifiAwareRetrieval.implemented)
+        assertIs<ProximityRuntimeObservation.NotChecked>(unselected.wifiAwareRetrieval.runtime)
+        assertFalse(unselected.nfcV2Retrieval.profilePermitted)
         val session = coordinator.start(
             ProximityConfiguration(
                 session = ProximitySessionConfiguration.Qr(ProximityRetrievalOptions(
@@ -410,11 +409,20 @@ class ProximityCoordinatorTest {
         )
 
         val engagements = session.awaitEngagements()
-        assertEquals(1, wifiAware.capabilityCalls)
         assertTrue(ble.configurations.isNotEmpty())
-        assertTrue(wifiAware.configurations.isEmpty())
         assertTrue(engagements.any { it is ProximityEngagement.Qr })
         session.close()
+
+        val only = ProximityConfiguration(session = ProximitySessionConfiguration.Qr(
+            ProximityRetrievalOptions(bluetoothLowEnergy = null, wifiAware = true)))
+        val capabilities = coordinator.capabilities(only)
+        assertFalse(capabilities.wifiAwareRetrieval.implemented)
+        assertEquals("wifi_aware_platform_unsupported", capabilities.wifiAwareRetrieval.unavailable?.code)
+        assertTrue(capabilities.remediationActions.isEmpty())
+        val unsupported = coordinator.start(only)
+        val failed = assertIs<ProximityState.Failed>(unsupported.state.first { it is ProximityState.Failed })
+        assertEquals("wifi_aware_platform_unsupported", failed.error.code)
+        unsupported.close()
     }
 
     @Test
@@ -582,6 +590,40 @@ class ProximityCoordinatorTest {
     }
 
     @Test
+    fun `both close callers wait for platform cleanup even when the first caller is cancelled`() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val nfc = RecordingNfcHostAdapter(NfcHostAvailability.Available) {
+            entered.complete(Unit)
+            release.await()
+        }
+        val coordinator = ProximityCoordinator(Wallet("drain"), null, nfc)
+        val configuration = ProximityConfiguration(session = ProximitySessionConfiguration.ProvisionalNfcV2())
+        val session = coordinator.start(configuration)
+        session.awaitEngagements()
+        val first = launch(start = CoroutineStart.UNDISPATCHED) { session.close() }
+        try {
+            entered.await()
+            first.cancel()
+            val second = launch(start = CoroutineStart.UNDISPATCHED) { session.close() }
+            runCurrent()
+            assertFalse(first.isCompleted)
+            assertFalse(second.isCompleted)
+            assertFailsWith<IllegalStateException> { coordinator.start(configuration) }
+            release.complete(Unit)
+            second.join()
+            val fresh = coordinator.start(configuration)
+            fresh.awaitEngagements()
+            fresh.close()
+            first.join()
+            assertEquals(2, nfc.prepareCalls)
+        } finally {
+            release.complete(Unit)
+            session.close()
+        }
+    }
+
+    @Test
     fun `wallet admits one active session and rotates session key and UUIDs`() = runTest {
         val factory = RecordingTransportFactory(BleProximityAvailability.Available)
         val coordinator = ProximityCoordinator(Wallet("single-session"), factory)
@@ -742,6 +784,7 @@ class ProximityCoordinatorTest {
 
     private class RecordingNfcHostAdapter(
         var availability: NfcHostAvailability,
+        private val onClose: suspend () -> Unit = {},
     ) : NfcHostPlatformAdapter {
         var capabilityCalls: Int = 0
         var prepareCalls: Int = 0
@@ -760,7 +803,7 @@ class ProximityCoordinatorTest {
             routers += router
             return NfcHostPreparation.Ready(
                 object : PreparedNfcHostSession {
-                    override suspend fun close(reason: ProximityCloseReason) = Unit
+                    override suspend fun close(reason: ProximityCloseReason) = onClose()
                 }
             )
         }

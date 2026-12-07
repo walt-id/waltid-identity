@@ -2,7 +2,7 @@ package id.waltid.openid4vci.wallet.authorization
 
 import id.waltid.openid4vci.wallet.oauth.StateManager
 import io.github.oshai.kotlinlogging.KotlinLogging
-import io.ktor.http.*
+import io.ktor.http.decodeURLQueryComponent
 
 private val log = KotlinLogging.logger {}
 
@@ -33,7 +33,7 @@ object AuthorizationResponseParser {
     /**
      * Parses an authorization response from a redirect URI
      * 
-     * @param redirectUri The full redirect URI with query parameters or fragment
+     * @param redirectUri The full redirect URI with query parameters
      * @param expectedState The expected state value for CSRF validation
      * @return AuthorizationResponse on success
      * @throws IllegalArgumentException on parsing errors or state mismatch
@@ -66,8 +66,9 @@ object AuthorizationResponseParser {
     /**
      * Parses an authorization response and validates RFC 9207 issuer identification when present.
      *
-     * [expectedIssuer] is compared exactly after URI parsing; [requireIssuer] should reflect the
-     * authorization server's `authorization_response_iss_parameter_supported` metadata.
+     * Compare [expectedIssuer] exactly with the decoded response issuer. Set [requireIssuer] when
+     * the server advertises issuer identification or several servers share this redirect.
+     * Unrecognized extensions are ignored. Registered query parameters must still match.
      */
     fun parseAuthorizationResponse(
         redirectUri: String,
@@ -79,35 +80,30 @@ object AuthorizationResponseParser {
         require(redirectUri.isNotBlank()) { "Redirect URI cannot be blank" }
         require(expectedState.isNotBlank()) { "Expected state cannot be blank" }
 
-        val url = try {
-            Url(redirectUri)
-        } catch (e: Exception) {
-            throw IllegalArgumentException("Invalid authorization callback URI", e)
-        }
-
-        require(url.fragment.isBlank()) {
-            "Authorization code callbacks must use query parameters"
-        }
+        val parameters = query(redirectUri)
         expectedRedirectUri?.let { expected ->
-            require(matchesRedirectTarget(expected, url)) {
+            val fixed = registeredParameters(expected)
+            require(redirectUri.substringBefore('?') == expected.substringBefore('?') &&
+                fixed.all { (name, values) -> parameters[name] == values }) {
                 "Authorization callback redirect URI does not match the issuance session"
             }
         }
-
-        val parameters = url.parameters
-        listOf("code", "state", "error", "error_description", "error_uri", "iss").forEach { name ->
-            require(parameters.getAll(name).orEmpty().size <= 1) {
+        require(parameters.keys.none { it in otherResponseTypes }) {
+            "Expected an authorization code response"
+        }
+        for (name in responseParameters) {
+            require(parameters[name].orEmpty().size <= 1) {
                 "Authorization callback contains duplicate '$name' parameters"
             }
         }
 
-        val state = parameters["state"]
+        val state = parameters["state"]?.single()
             ?: throw IllegalArgumentException("Authorization response missing 'state' parameter")
         if (!StateManager.validateState(expectedState, state)) {
             throw IllegalArgumentException("State validation failed")
         }
 
-        val issuer = parameters["iss"]
+        val issuer = parameters["iss"]?.single()
         require(!requireIssuer || issuer != null) {
             "Authorization response missing required 'iss' parameter"
         }
@@ -120,47 +116,51 @@ object AuthorizationResponseParser {
             }
         }
 
-        // Check for error response first
-        val error = parameters["error"]
+        val error = parameters["error"]?.single()
         if (error != null) {
-            val authError = AuthorizationError(
-                error = error,
-                errorDescription = parameters["error_description"],
-                errorUri = parameters["error_uri"],
-                state = parameters["state"]
-            )
-            throw AuthorizationErrorException(authError)
+            require(error.isNotBlank() && "code" !in parameters) { "Ambiguous authorization error" }
+            throw AuthorizationErrorException(AuthorizationError(
+                error, parameters["error_description"]?.single(), parameters["error_uri"]?.single(), state,
+            ))
         }
-
-        // Extract code and state
-        val code = parameters["code"]
-            ?: throw IllegalArgumentException("Authorization response missing 'code' parameter")
-
+        val code = parameters["code"]?.single()
+        require(!code.isNullOrBlank() && "error_description" !in parameters && "error_uri" !in parameters) {
+            "Expected a nonblank authorization code without error parameters"
+        }
         log.debug { "Successfully parsed authorization response" }
         return AuthorizationResponse(code = code, state = state)
     }
 
-    private fun matchesRedirectTarget(expectedRedirectUri: String, callback: Url): Boolean {
-        val expected = try {
-            Url(expectedRedirectUri)
-        } catch (e: Exception) {
-            throw IllegalArgumentException("Invalid expected redirect URI", e)
-        }
-        if (expected.fragment.isNotBlank()) return false
-        if (expected.protocol != callback.protocol ||
-            !expected.host.equals(callback.host, ignoreCase = true) ||
-            expected.port != callback.port ||
-            expected.encodedPath != callback.encodedPath
-        ) {
-            return false
-        }
+    /** Check the registered target before opening the browser. OAuth response names cannot be fixed parameters. */
+    fun validateRedirectUri(redirectUri: String) {
+        registeredParameters(redirectUri)
+    }
 
-        val responseParameters = setOf("code", "state", "error", "error_description", "error_uri", "iss")
-        val callbackBaseNames = callback.parameters.names() - responseParameters
-        if (callbackBaseNames != expected.parameters.names()) return false
-        return callbackBaseNames.all { name ->
-            callback.parameters.getAll(name) == expected.parameters.getAll(name)
+    private val responseParameters = setOf("code", "state", "error", "error_description", "error_uri", "iss")
+    private val otherResponseTypes = setOf("access_token", "id_token", "refresh_token", "token_type", "response")
+    private val scheme = Regex("[A-Za-z][A-Za-z0-9+.-]*")
+
+    private fun registeredParameters(uri: String) = query(uri).also { fixed ->
+        require(fixed.keys.none { it in responseParameters || it in otherResponseTypes }) {
+            "Registered redirect contains OAuth response parameters"
         }
+    }
+
+    // Preserve case-sensitive OAuth names and every occurrence, including a bare second state.
+    // URL normalization can turn a native single-slash redirect into a different authority.
+    private fun query(uri: String): Map<String, List<String>> {
+        require(scheme.matches(uri.substringBefore(':', "")) && '#' !in uri &&
+            uri.none { it.isWhitespace() || it.isISOControl() || it == '\\' }) {
+            "Expected an absolute authorization callback URI without a fragment"
+        }
+        fun decode(value: String) = try {
+            value.decodeURLQueryComponent(plusIsSpace = true)
+        } catch (_: Exception) {
+            throw IllegalArgumentException("Invalid authorization callback query encoding")
+        }
+        return uri.substringAfter('?', "").split('&').filter(String::isNotEmpty).groupBy(
+            { decode(it.substringBefore('=')) }, { decode(it.substringAfter('=', "")) },
+        )
     }
 
     /**

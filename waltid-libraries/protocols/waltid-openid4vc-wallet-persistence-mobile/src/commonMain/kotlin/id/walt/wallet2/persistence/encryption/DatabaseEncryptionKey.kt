@@ -3,20 +3,29 @@ package id.walt.wallet2.persistence.encryption
 /**
  * Raw key material used to unlock one encrypted wallet database.
  *
- * @property keyId Stable identifier for the database key.
- * @property material Defensive copy of the raw SQLCipher key material.
+ * Supply high-entropy bytes, for example 32 bytes from a cryptographically secure random source.
+ * Android passes the bytes directly to SQLCipher. iOS uses their lowercase hexadecimal encoding.
+ * Keep the same bytes for every open on that platform.
+ *
+ * @constructor Pair a stable identifier with nonempty secret bytes. The constructor copies the input.
+ * @throws IllegalArgumentException if `material` is empty.
  */
 public class DatabaseEncryptionKey(
+    /** Stable key identifier. Keep the associated bytes available across opens. */
     public val keyId: String,
     material: ByteArray,
 ) {
+    init {
+        require(material.isNotEmpty()) { "Database encryption key material must not be empty" }
+    }
+
     /**
-     * Raw SQLCipher key material.
+     * A defensive copy of the raw SQLCipher key material. Keep it out of diagnostics.
      */
     public val material: ByteArray get() = materialBytes.copyOf()
 
     /**
-     * Returns a new key value with optional replacements.
+     * Returns a new key value with optional replacements. Empty [material] is rejected.
      */
     public fun copy(
         keyId: String = this.keyId,

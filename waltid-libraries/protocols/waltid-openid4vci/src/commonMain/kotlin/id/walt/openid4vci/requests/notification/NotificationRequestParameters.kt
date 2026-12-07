@@ -1,6 +1,6 @@
 package id.walt.openid4vci.requests.notification
 
-import id.walt.openid4vci.json.jsonHasDuplicateMembers
+import id.walt.crypto.utils.jsonHasDuplicateMembers
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

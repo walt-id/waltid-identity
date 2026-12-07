@@ -13,12 +13,9 @@ import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.createKeyBindingJw
 import id.waltid.openid4vp.wallet.WalletCrypto2KeyAdapter
 import id.waltid.openid4vp.wallet.WalletPresentationFormatRegistry
 import id.waltid.openid4vp.wallet.supportedPresentationAlgorithms
-import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.json.JsonPrimitive
 
 object W3CPresenter {
-
-    private val log = KotlinLogging.logger { }
 
     @Deprecated("Use the Crypto2Key overload")
     suspend fun presentW3C(
@@ -86,7 +83,6 @@ object W3CPresenter {
         if (digitalCredential is SelectivelyDisclosableVerifiableCredential && digitalCredential.disclosables != null && digitalCredential.disclosables?.isNotEmpty() == true) {
             // This W3C JWT VC uses SD-JWT mechanism internally
             val disclosuresToPresent = digitalCredential.disclosuresToPresent(matchResult)
-            log.debug { "Handling W3C JWT VC (${digitalCredential} with claims $disclosuresToPresent) with SD mechanism" }
 
             val disclosed = digitalCredential.disclose(digitalCredential, disclosuresToPresent)
 
@@ -126,7 +122,6 @@ object W3CPresenter {
             return JsonPrimitive(sdPresentationString)
         } else {
             // Standard W3C VP JWT wrapping this non-SD W3C VC JWT
-            log.debug { "Handling standard W3C JWT VC (${digitalCredential})" }
             val presentationBuilder = PresentationBuilder().apply {
                 this.did = holderDid
                 this.nonce = authorizationRequest.nonce!!

@@ -2,69 +2,7 @@ import XCTest
 import WalletDemoIdentityDocumentSupport
 import WalletSDK
 
-/// Pure provider mappings: Apple request to parsed request, and response envelope to sealed bytes.
-///
-/// These are the transformations the extension would otherwise hide behind an iOS 26 request that no
-/// test can construct.
 final class IdentityDocumentProviderMappingTests: XCTestCase {
-    private let mdl = "org.iso.18013.5.1.mDL"
-    private let pid = "eu.europa.ec.eudi.pid.1"
-
-    func testEveryPresentmentContributesItsRequestedElements() throws {
-        let snapshot = MdocRequestSnapshot(presentments: [
-            MdocPresentmentSnapshot(documentRequestSets: [
-                MdocRequestSetSnapshot(requests: [
-                    AnnexCDocumentRequest(
-                        documentType: mdl,
-                        namespaces: ["org.iso.18013.5.1": ["family_name", "portrait"]]
-                    ),
-                ]),
-            ]),
-            MdocPresentmentSnapshot(documentRequestSets: [
-                MdocRequestSetSnapshot(requests: [
-                    AnnexCDocumentRequest(
-                        documentType: pid,
-                        namespaces: ["eu.europa.ec.eudi.pid.1": ["birth_date"]]
-                    ),
-                ]),
-            ]),
-        ])
-
-        let parsed = try parsedRequest(from: snapshot)
-
-        XCTAssertEqual(parsed.documents.map(\.documentType), [mdl, pid])
-        XCTAssertEqual(parsed.documents[0].namespaces["org.iso.18013.5.1"], ["family_name", "portrait"])
-    }
-
-    func testAlternativeRequestSetsAreRejectedRatherThanSilentlyNarrowed() {
-        let snapshot = MdocRequestSnapshot(presentments: [
-            MdocPresentmentSnapshot(documentRequestSets: [
-                MdocRequestSetSnapshot(requests: [
-                    AnnexCDocumentRequest(documentType: mdl, namespaces: [:]),
-                ]),
-                MdocRequestSetSnapshot(requests: [
-                    AnnexCDocumentRequest(documentType: pid, namespaces: [:]),
-                ]),
-            ]),
-        ])
-
-        XCTAssertThrowsError(try parsedRequest(from: snapshot)) { error in
-            XCTAssertEqual(
-                error as? IdentityDocumentSupportFailure,
-                .alternativeRequestSetsUnsupported,
-                "Choosing a branch for the user would disclose more than the consent screen showed"
-            )
-        }
-    }
-
-    func testEmptyRequestIsRejected() {
-        XCTAssertThrowsError(
-            try parsedRequest(from: MdocRequestSnapshot(presentments: []))
-        ) { error in
-            XCTAssertEqual(error as? IdentityDocumentSupportFailure, .emptyRequest)
-        }
-    }
-
     func testSealedResponseBytesAreDecodedFromTheAnnexCEnvelope() throws {
         let sealed = Data([0xDE, 0xAD, 0xBE, 0xEF, 0xFA])
         let encoded = sealed.base64EncodedString()

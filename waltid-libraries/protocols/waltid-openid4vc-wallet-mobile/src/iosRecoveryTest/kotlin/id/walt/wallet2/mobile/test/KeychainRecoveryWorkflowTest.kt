@@ -2,7 +2,6 @@ package id.walt.wallet2.mobile.test
 
 import id.walt.wallet2.mobile.identity.SigningIdentityKeyStorage
 import id.walt.wallet2.mobile.identity.SigningIdentity
-import id.walt.wallet2.persistence.encryption.IosDatabaseEncryptionKeyProvider
 import id.walt.wallet2.persistence.keys.IosPlatformKeyProvider
 import id.walt.wallet2.persistence.stores.DriverFactory
 import id.walt.wallet2.recovery.keychain.KeychainIdentityRecovery
@@ -49,7 +48,7 @@ class KeychainRecoveryWorkflowTest {
         val provider = KeychainIdentityRecovery("wal749-$runId", accessGroup)
         val drivers = DriverFactory()
         val workflow = RecoveryWorkflow(provider) {
-            RecoveryTestWallet.open(runId, provider, IosDatabaseEncryptionKeyProvider(), IosPlatformKeyProvider(),
+            RecoveryTestWallet.open(runId, provider, drivers.managedKeyProvider(), IosPlatformKeyProvider(),
                 drivers::createEncryptedDriver, drivers::deleteDatabase)
         }
         fun expected() = Json.decodeFromString<SigningIdentity>(Base64.decode(argument("recoveryExpected")).decodeToString())

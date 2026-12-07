@@ -167,7 +167,7 @@ for the exact issuer allowlist, configuration, test reuse and assurance limits.
 
 ## Local wallet data
 
-The demo uses the default managed encrypted local persistence. Wallet database files are SQLCipher-encrypted, and managed database keys live in iOS Keychain. During local development, reset wallet state by calling `Wallet.deleteLocalData()` from the SDK facade, deleting the app from the simulator/device, or removing the app's local data.
+The demo uses the default managed encrypted local persistence. Wallet database files are SQLCipher-encrypted, and managed database keys live in iOS Keychain. Use **Settings → Reset wallet** for a holder-approved local reset. Uninstalling can leave Keychain items, shared data and external copies behind. See the [erasure procedure](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#close-or-erase-a-wallet) and [preview installation limits](https://docs.walt.id/community-stack/mobile-wallet/troubleshooting#install-or-upgrade).
 
 The UI stays focused on the production default. Non-default persistence options, including provided database keys and custom credential stores, are documented and covered by SDK and demo integration tests.
 

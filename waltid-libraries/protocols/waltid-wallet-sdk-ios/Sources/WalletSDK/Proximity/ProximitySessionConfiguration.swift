@@ -6,7 +6,7 @@ public enum ProximityProfile: String, Sendable, CaseIterable, Equatable {
     case iso1801352021
     /// ISO/IEC 18013-5 second-edition DIS behavior.
     case iso180135Edition2DIS2026
-    /// EUDI ARF 3.0 / Common Acceptance Framework profile behavior.
+    /// EUDI ARF 3.0 / Functional Conformance Assessment Framework profile behavior.
     case eudiARF3FCAF202608
 }
 

@@ -1,6 +1,7 @@
 import Foundation
 
-/// Key algorithms supported by the wallet bridge.
+/// Algorithms to request for additional holder keys and general preflight. Support depends on the
+/// backend, authorization and issuer. Managed signing identities always use P-256.
 public enum WalletKeyType: Equatable, Sendable {
     /// Ed25519 elliptic curve key.
     case ed25519

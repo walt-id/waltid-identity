@@ -13,13 +13,13 @@ let package = Package(
     )
   ],
   dependencies: [
-    .package(path: "subpackages/_waltid_libraries_protocols_waltid_openid4vc_wallet_persistence_mobile")
+    .package(path: "subpackages/_waltid_libraries_protocols_waltid_openid4vc_wallet_mobile")
   ],
   targets: [
     .target(
       name: "KotlinMultiplatformLinkedPackage",
       dependencies: [
-        .product(name: "_waltid_libraries_protocols_waltid_openid4vc_wallet_persistence_mobile", package: "_waltid_libraries_protocols_waltid_openid4vc_wallet_persistence_mobile")
+        .product(name: "_waltid_libraries_protocols_waltid_openid4vc_wallet_mobile", package: "_waltid_libraries_protocols_waltid_openid4vc_wallet_mobile")
       ]
     )
   ]

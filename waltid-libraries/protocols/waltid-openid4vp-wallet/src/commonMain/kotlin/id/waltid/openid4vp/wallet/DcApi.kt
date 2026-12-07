@@ -1,6 +1,10 @@
 package id.waltid.openid4vp.wallet
 
 import kotlin.time.Clock
+import kotlin.time.Instant
+import id.waltid.openid4vp.wallet.presentation.requireCurrentPresentationReview
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
@@ -60,10 +64,14 @@ public data class ResolvedDcApiRequest(
 }
 
 /** A DigitalCredential response returned to the operating system. */
+@OptIn(ExperimentalVersionOverloading::class)
 @Serializable
 public data class DcApiCredentialResponse(
     public val protocol: String,
     public val data: JsonObject,
+    /** Pass to the platform before this instant. Local only. Never included in the protocol envelope. */
+    @IntroducedAt("2") @kotlinx.serialization.Transient
+    public val deliverBefore: Instant? = null,
 )
 
 /**
@@ -141,7 +149,7 @@ public object DcApiWallet {
         clock: Clock,
     ): DcApiCredentialResponse {
         val authorizationRequest = request.authorizationRequest
-        val requireCurrentPayment = paymentDeadlineCheck(authorizationRequest, clock)
+        val checkRelease = authorizationRequest.releaseCheck(clock)
         val members = buildJsonObject {
             put("vp_token", Json.parseToJsonElement(vpToken))
             idToken?.let { put("id_token", JsonPrimitive(it)) }
@@ -173,8 +181,9 @@ public object DcApiWallet {
                 "DC API response builder cannot handle response_mode=$responseMode",
             )
         }
-        requireCurrentPayment()
-        return DcApiCredentialResponse(protocol = request.protocol.value, data = data)
+        requireCurrentPresentationReview()
+        currentCoroutineContext().ensureActive()
+        return DcApiCredentialResponse(protocol = request.protocol.value, data = data, deliverBefore = checkRelease())
     }
 
     /** OpenID4VP protocol errors are fulfilled DC API responses, not transport failures. */

@@ -17,6 +17,7 @@ import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.DcqlQuery
 import id.walt.dcql.models.meta.NoMeta
 import id.walt.mobile.test.backend.DemoTestBackend
+import id.walt.walletdemo.transactions.demoTransactionProfiles
 import id.walt.mobile.test.backend.EudiTestBackend
 import id.walt.mobile.test.backend.PublicDemoSignedRequestContractUnavailable
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
@@ -35,7 +36,7 @@ import id.walt.wallet2.mobile.identity.SigningIdentityOperationResult
 import id.walt.wallet2.mobile.issuance.CredentialOfferInput
 import id.walt.wallet2.mobile.issuance.IssuanceConfiguration
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
-import id.walt.wallet2.mobile.presentation.PresentationClientIdScheme
+import id.walt.wallet2.mobile.presentation.ClientIdentificationMethod
 import id.walt.wallet2.mobile.presentation.PresentationConfiguration
 import id.walt.wallet2.mobile.presentation.PresentationCredentialSelection
 import id.walt.wallet2.mobile.presentation.PresentationDisclosureSelection
@@ -92,8 +93,8 @@ class WalletIntegrationTest {
         private const val EUDI_PID_SD_JWT_CREDENTIAL_ID = "eu.europa.ec.eudi.pid_vc_sd_jwt"
         private const val EUDI_EHIC_SD_JWT_CREDENTIAL_ID = "eu.europa.ec.eudi.ehic_sd_jwt_vc"
 
-        private val DEMO_TRANSACTION_DATA_PROFILES = demoTransactionDataProfiles(
-            paymentAuthorizationFields = listOf("merchant_name", "amount", "currency"),
+        private val DEMO_TRANSACTION_DATA_PROFILES = demoTransactionProfiles(
+            setOf(PAYMENT_AUTHORIZATION_TYPE, "org.waltid.transaction-data.account-access"),
         )
 
         private val DEMO_VERIFIER_TRUST = ClientIdTrustConfiguration(
@@ -104,20 +105,6 @@ class WalletIntegrationTest {
             ),
         )
 
-        private fun demoTransactionDataProfiles(
-            paymentAuthorizationFields: Iterable<String>,
-        ) = listOf(
-            TransactionDataProfile(
-                type = PAYMENT_AUTHORIZATION_TYPE,
-                displayName = "Payment Authorization",
-                fields = paymentAuthorizationFields.toList(),
-            ),
-            TransactionDataProfile(
-                type = "org.waltid.transaction-data.account-access",
-                displayName = "Account Access",
-                fields = listOf("account_identifier", "access_scope"),
-            ),
-        )
     }
 
     private val context: Context
@@ -202,14 +189,14 @@ class WalletIntegrationTest {
         assertTrue(verifierAuthentication.compactRequestObject.isNotBlank())
         assertEquals("ES256", verifierAuthentication.algorithm)
         assertNotNull(verifierAuthentication.keyId)
-        assertEquals(PresentationClientIdScheme.PRE_REGISTERED, verifierAuthentication.clientIdScheme)
+        assertEquals(ClientIdentificationMethod.PRE_REGISTERED, verifierAuthentication.clientIdentificationMethod)
 
         val result = client.submitPresentation(client.reviewPresentation(
             previewHandle = preview.previewHandle,
             selection = PresentationSelection(credentials = preview.credentialOptions.map { it.selection }),
             did = bootstrap.did,
         ))
-        assertIs<PresentationResult.Transmitted.Succeeded>(result)
+        assertIs<PresentationResult.Acknowledged>(result)
         DemoTestBackend.waitForVerifierSuccess(signedSession.sessionId)
     }
 
@@ -251,11 +238,10 @@ class WalletIntegrationTest {
     @Test
     fun previewAndSubmitTransactionDataAgainstDemoIssuer2AndVerifier2() = runBlocking {
         val scenario = DemoTestBackend.transactionDataPresentationScenario
-        val paymentAuthorizationFields = DemoTestBackend.transactionDataProfileFields(PAYMENT_AUTHORIZATION_TYPE)
         val client = Wallet.open(context,
             walletConfig(
                 prefix = "transaction-data-${scenario.id}",
-                transactionDataProfiles = demoTransactionDataProfiles(paymentAuthorizationFields),
+                transactionDataProfiles = DEMO_TRANSACTION_DATA_PROFILES,
             ),
         )
         val bootstrapResult = client.signingIdentity.initialize().activeIdentity()
@@ -279,14 +265,18 @@ class WalletIntegrationTest {
                 transactionData.detailsJson.contains("\"merchant_name\":\"ACME Corp\""),
             "Preview should expose readable payment details: ${transactionData.detailsJson}",
         )
-        val result = client.submitPresentation(client.reviewPresentation(
+        val review = client.reviewPresentation(
             previewHandle = preview.previewHandle,
             selection = PresentationSelection(
                 credentials = preview.credentialOptions.map { option -> option.selection },
             ),
             did = bootstrapResult.did,
-        ))
-        assertIs<PresentationResult.Transmitted.Succeeded>(
+        )
+        val reviewed = review.transactions.single()
+        assertEquals(preview.credentialOptions.single().selection, reviewed.authorizer)
+        assertEquals(transactionData.detailsJson, reviewed.detailsJson)
+        val result = client.submitPresentation(review)
+        assertIs<PresentationResult.Acknowledged>(
             result,
             "public demo verifier2 transaction-data presentation should succeed: preview=$preview, result=$result",
         )
@@ -307,7 +297,7 @@ class WalletIntegrationTest {
         }
         val result = client.rejectPresentation(previewHandle)
 
-        assertIs<PresentationResult.Transmitted.Succeeded>(
+        assertIs<PresentationResult.Acknowledged>(
             result,
             "Wallet should deliver access_denied to public demo verifier2: $result",
         )
@@ -331,7 +321,7 @@ class WalletIntegrationTest {
         assertEquals(PresentationErrorCode.invalidTransactionData, preview.errorCode)
         assertEquals("redirect_uri:https://verifier.example/callback", preview.request.clientId)
 
-        val result = assertIs<PresentationResult.Prepared.OpenUrl>(
+        val result = assertIs<PresentationResult.OpenUrl>(
             client.rejectPresentation(preview.previewHandle),
         )
         assertEquals(
@@ -378,7 +368,7 @@ class WalletIntegrationTest {
             ),
             did = bootstrapResult.did,
         ))
-        assertIs<PresentationResult.Transmitted.Succeeded>(
+        assertIs<PresentationResult.Acknowledged>(
             defaultOffResult,
             "Optional-off presentation should succeed against public demo verifier2: preview=$defaultOffPreview, result=$defaultOffResult",
         )
@@ -423,7 +413,7 @@ class WalletIntegrationTest {
             ),
             did = bootstrapResult.did,
         ))
-        assertIs<PresentationResult.Transmitted.Succeeded>(
+        assertIs<PresentationResult.Acknowledged>(
             selectedResult,
             "Optional-selected presentation should succeed against public demo verifier2: preview=$selectedPreview, result=$selectedResult",
         )
@@ -515,7 +505,6 @@ class WalletIntegrationTest {
         walletId = "android-demo-$prefix-${UUID.randomUUID()}",
         keyAuthorization = WalletKeyAuthorization(policy = KeyUseAuthorizationPolicy.None),
         presentation = PresentationConfiguration(verifierTrust, transactionDataProfiles),
-        onEvent = { event -> println("WALLET EVENT: $event") },
     )
 
     private suspend fun Wallet.receiveCredential(
@@ -571,7 +560,7 @@ class WalletIntegrationTest {
             PresentationSelection(credentials = listOf(selection)),
             did = bootstrapResult.did,
         ))
-        assertIs<PresentationResult.Transmitted.Succeeded>(
+        assertIs<PresentationResult.Acknowledged>(
             presentResult,
             "EUDI presentation should succeed for $credentialId: credentials=$credentials, result=$presentResult",
         )
@@ -618,7 +607,7 @@ class WalletIntegrationTest {
             ),
             did = bootstrapResult.did,
         ))
-        assertIs<PresentationResult.Transmitted.Succeeded>(
+        assertIs<PresentationResult.Acknowledged>(
             result,
             "EUDI stepwise presentation should succeed for $credentialId: preview=$preview, result=$result",
         )
@@ -659,7 +648,7 @@ class WalletIntegrationTest {
                 selection = PresentationSelection(credentials = preview.credentialOptions.map { it.selection }),
                 did = bootstrapResult.did,
             ))
-            assertIs<PresentationResult.Transmitted.Succeeded>(
+            assertIs<PresentationResult.Acknowledged>(
                 result,
                 "public demo verifier2 presentation should succeed for ${scenario.id}/$mode: credentials=$credentials, result=$result",
             )

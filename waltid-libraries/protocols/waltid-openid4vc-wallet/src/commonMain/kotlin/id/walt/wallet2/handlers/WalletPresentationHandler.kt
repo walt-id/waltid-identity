@@ -76,14 +76,22 @@ private suspend fun Result<WalletPresentResult>.emitPresentationOutcome(
     return getOrThrow().also { result -> onEvent(result.presentationOutcomeEvent()) }
 }
 
-/** Opaque identifier binding a presentation action to one reviewed request resolution. */
+/**
+ * Opaque identifier binding a presentation action to one resolved request.
+ *
+ * @constructor Preserve the nonblank token returned by the wallet. Wrapping a string creates no session.
+ */
 @Serializable
 @JvmInline
-value class PresentationPreviewHandle(val value: String) {
+value class PresentationPreviewHandle(
+    /** Private, short-lived lookup token for the same open wallet. */
+    val value: String,
+) {
     init {
         require(value.isNotBlank()) { "Presentation preview handle must not be blank" }
     }
 
+    /** Redacts the private token. */
     override fun toString(): String = "PresentationPreviewHandle(<redacted>)"
 }
 
@@ -92,16 +100,24 @@ value class PresentationPreviewHandle(val value: String) {
 // ---------------------------------------------------------------------------
 
 /**
- * OpenID4VP 1.0 credential presentation logic.
+ * Shared OpenID4VP 1.0 handlers for wallet engines and server integrations.
  *
- * Delegates to [WalletPresentFunctionality2] from waltid-openid4vp-wallet,
- * exactly as the Enterprise wallet does. The wallet-specific work here is:
- * - resolving the holder key and DID from the [Wallet]
- * - providing the selectCredentialsForQuery lambda that streams from [Wallet.credentialStores]
- * - providing holder policies (currently none; extendable)
+ * Mobile apps should use the [wallet presentation flow](https://docs.walt.id/community-stack/mobile-wallet/present-credentials).
+ * Keep its wallet-issued review with the recipient and ask the holder before submitting it.
  *
- * Works exclusively with DCQL (OpenID4VP 1.0). Presentation Exchange is not
- * supported here by design.
+ * - [previewPresentationWithTrust], [retainPresentationReview] and [submitReviewedPresentation] reuse
+ *   one resolution and check the approved inputs. Use [discardPreview] for silent dismissal.
+ * - [presentCredential] and its isolated variants select and sign automatically. The caller owns consent.
+ *   Only overloads accepting a policy flow install holder policies.
+ * - [previewPresentationStateless], [buildVpToken] and [sendAuthorizationResponse] resolve the URL on
+ *   separate calls. A referenced request can change. Use this path only if the caller independently binds
+ *   each resolution, proof and destination to the approved terms.
+ *
+ * A preview can fetch the request, resolve verifier identity and look up credential type metadata.
+ * A direct post can reach the verifier even when no usable reply returns. Reconcile uncertain delivery
+ * before retrying. Deliver a prepared URL or form separately and check verifier acceptance in either case.
+ * See [OpenID4VP selection](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-6.4)
+ * and [response modes](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-8).
  */
 object WalletPresentationHandler {
     internal sealed interface PreviewedPresentation {
@@ -144,8 +160,8 @@ object WalletPresentationHandler {
     }
 
     /**
-     * Full presentation flow: resolve VP request → DCQL-match credentials
-     * from wallet stores → sign → submit to verifier's response_uri.
+     * Automatically selects from the wallet stores, signs and posts or prepares a handoff.
+     * The caller must authorize this use before calling. Uses default trust and transaction settings.
      */
     suspend fun presentCredential(
         wallet: Wallet,
@@ -155,6 +171,11 @@ object WalletPresentationHandler {
         wallet, request, onEvent, TransactionDataTypeRegistry(), beforeCredentialsUsed = {},
     )
 
+    /**
+     * Automatically selects from the wallet stores, signs and posts or prepares a handoff.
+     * The caller must authorize this use before calling. Uses default settings.
+     * [beforeCredentialsUsed] receives the selected count before proof construction. Throw to stop.
+     */
     suspend fun presentCredential(
         wallet: Wallet,
         request: PresentCredentialRequest,
@@ -164,6 +185,10 @@ object WalletPresentationHandler {
         wallet, request, onEvent, TransactionDataTypeRegistry(), beforeCredentialsUsed,
     )
 
+    /**
+     * Automatically selects from the wallet stores, signs and posts or prepares a handoff.
+     * The caller must authorize this use before calling. [transactionDataTypeRegistry] selects the supported profiles.
+     */
     suspend fun presentCredential(
         wallet: Wallet,
         request: PresentCredentialRequest,
@@ -179,6 +204,11 @@ object WalletPresentationHandler {
         ClientIdTrustConfiguration(),
     )
 
+    /**
+     * Automatically selects from the wallet stores, signs and posts or prepares a handoff.
+     * The caller must authorize this use before calling. Supply the accepted transaction profiles.
+     * [beforeCredentialsUsed] receives the selected count before proof construction. Throw to stop.
+     */
     suspend fun presentCredential(
         wallet: Wallet,
         request: PresentCredentialRequest,
@@ -194,6 +224,11 @@ object WalletPresentationHandler {
         beforeCredentialsUsed,
     )
 
+    /**
+     * Automatically selects from the wallet stores, signs and posts or prepares a handoff.
+     * The caller must authorize this use before calling. Configure verifier trust, audience and unsigned request policy explicitly.
+     * No holder policy flow is installed. [beforeCredentialsUsed] receives the selected count before proof construction. Throw to stop.
+     */
     suspend fun presentCredentialWithTrust(
         wallet: Wallet,
         request: PresentCredentialRequest,
@@ -209,7 +244,12 @@ object WalletPresentationHandler {
         clientIdTrustConfiguration, beforeCredentialsUsed, expectedRequestObjectAudience, unsignedRequestObjectPolicy,
     )
 
-    /** When requested and supplied, [holderPoliciesToRun] must allow the selected stored credentials. */
+    /**
+     * Automatically selects from the wallet stores, signs and posts or prepares a handoff.
+     * The caller must authorize this use before calling. Configure verifier trust, audience and unsigned request policy explicitly.
+     * Supplied holder policies are evaluated. Set [PresentCredentialRequest.runPolicies] to true to enforce denial.
+     * [beforeCredentialsUsed] receives the selected count before proof construction. Throw to stop.
+     */
     suspend fun presentCredentialWithTrust(
         wallet: Wallet,
         request: PresentCredentialRequest,
@@ -256,7 +296,8 @@ object WalletPresentationHandler {
     }
 
     /**
-     * Isolated (stateless) presentation: caller supplies credentials inline.
+     * Automatically selects from the supplied inline records, signs and posts or prepares a handoff.
+     * The caller must authorize this use before calling. Uses default trust and transaction settings.
      */
     suspend fun presentCredentialIsolated(
         wallet: Wallet,
@@ -266,6 +307,11 @@ object WalletPresentationHandler {
         wallet, request, onEvent, TransactionDataTypeRegistry(), beforeCredentialsUsed = {},
     )
 
+    /**
+     * Automatically selects from the supplied inline records, signs and posts or prepares a handoff.
+     * The caller must authorize this use before calling. Uses default settings.
+     * [beforeCredentialsUsed] receives the selected count before proof construction. Throw to stop.
+     */
     suspend fun presentCredentialIsolated(
         wallet: Wallet,
         request: PresentCredentialIsolatedRequest,
@@ -275,6 +321,10 @@ object WalletPresentationHandler {
         wallet, request, onEvent, TransactionDataTypeRegistry(), beforeCredentialsUsed,
     )
 
+    /**
+     * Automatically selects from the supplied inline records, signs and posts or prepares a handoff.
+     * The caller must authorize this use before calling. [transactionDataTypeRegistry] selects the supported profiles.
+     */
     suspend fun presentCredentialIsolated(
         wallet: Wallet,
         request: PresentCredentialIsolatedRequest,
@@ -290,6 +340,11 @@ object WalletPresentationHandler {
         ClientIdTrustConfiguration(),
     )
 
+    /**
+     * Automatically selects from the supplied inline records, signs and posts or prepares a handoff.
+     * The caller must authorize this use before calling. Supply the accepted transaction profiles.
+     * [beforeCredentialsUsed] receives the selected count before proof construction. Throw to stop.
+     */
     suspend fun presentCredentialIsolated(
         wallet: Wallet,
         request: PresentCredentialIsolatedRequest,
@@ -305,6 +360,11 @@ object WalletPresentationHandler {
         beforeCredentialsUsed,
     )
 
+    /**
+     * Automatically selects from the supplied inline records, signs and posts or prepares a handoff.
+     * The caller must authorize this use before calling. Configure verifier trust, audience and unsigned request policy explicitly.
+     * No holder policy flow is installed. [beforeCredentialsUsed] receives the selected count before proof construction. Throw to stop.
+     */
     suspend fun presentCredentialIsolatedWithTrust(
         wallet: Wallet,
         request: PresentCredentialIsolatedRequest,
@@ -320,7 +380,12 @@ object WalletPresentationHandler {
         clientIdTrustConfiguration, beforeCredentialsUsed, expectedRequestObjectAudience, unsignedRequestObjectPolicy,
     )
 
-    /** When supplied, [holderPoliciesToRun] must allow the selected inline credentials. */
+    /**
+     * Automatically selects from the supplied inline records, signs and posts or prepares a handoff.
+     * The caller must authorize this use before calling. Configure verifier trust, audience and unsigned request policy explicitly.
+     * [holderPoliciesToRun] must allow the selected inline records when supplied.
+     * [beforeCredentialsUsed] receives the selected count before proof construction. Throw to stop.
+     */
     suspend fun presentCredentialIsolatedWithTrust(
         wallet: Wallet,
         request: PresentCredentialIsolatedRequest,
@@ -365,6 +430,10 @@ object WalletPresentationHandler {
         return result.emitPresentationOutcome(onEvent)
     }
 
+    /**
+     * Resolves a URL once with default verifier trust and retains it for this wallet. Matching can read stores
+     * and fetch type metadata before the holder chooses. Use [previewPresentationWithTrust] for custom trust.
+     */
     suspend fun previewPresentation(
         wallet: Wallet,
         request: PreviewPresentationRequest,
@@ -378,6 +447,11 @@ object WalletPresentationHandler {
         ClientIdTrustConfiguration(),
     )
 
+    /**
+     * Resolves and retains a request under the supplied verifier policy. The unsigned policy permits supported
+     * plain requests by default. Inspect the resolved authentication and bound destination before offering a reply.
+     * Use [retainPresentationReview] for approval, [rejectPresentation] for an explicit refusal or [discardPreview] locally.
+     */
     suspend fun previewPresentationWithTrust(
         wallet: Wallet,
         request: PreviewPresentationRequest,
@@ -632,6 +706,10 @@ object WalletPresentationHandler {
         )
     }
 
+    /**
+     * Validates the platform request and its origin, then offers eligible cards for app review.
+     * Use [retainDcApiPresentationReview] before preparing a platform response.
+     */
     suspend fun previewDcApiPresentation(
         wallet: Wallet,
         request: PreviewDcApiPresentationRequest,
@@ -803,7 +881,11 @@ object WalletPresentationHandler {
         )
     }
 
-    /** Captures the complete remote disclosure under one exclusive preview lease. */
+    /**
+     * Captures the effective disclosure, status, identity and transaction terms for one retained request.
+     * Payment review can fetch issuer instructions. Beginning a new review supersedes earlier approval, even on failure.
+     * Show these values with the original recipient and pass only the approved review to [submitReviewedPresentation].
+     */
     suspend fun retainPresentationReview(
         wallet: Wallet, selection: SubmitPresentationRequest, policy: PaymentConsentPolicy,
     ): RetainedPresentationReview<SubmitPresentationRequest> = previewedAuthorizationRequests.prepare(wallet.presentationScope, selection.previewHandle.value) { preview ->
@@ -852,7 +934,7 @@ object WalletPresentationHandler {
         suspend fun load() = presentationInputs(wallet, query, credentials, disclosures, keyId, did)
         val inputs = load()
         val selected = inputs.selected
-        validateSelectedTransactionDataCredentials(authorization.transactionData.orEmpty(), selected.matches.keys)
+        val transactions = selectedTransactions(authorization.transactionData.orEmpty(), credentials)
         val claims = inputs.review(authorization)
         val checkDisclosure = inputs.retainedCheck(claims)
         val ids = credentials.mapTo(mutableSetOf()) { it.credentialId }
@@ -864,6 +946,9 @@ object WalletPresentationHandler {
         val consent = RetainedPaymentConsent()
         val payment = consent.prepare(authorization, selected.matches, credentials, disclosures, inputs.key, policy,
             holderDid = inputs.did, requiresUnsignedRequestWarning = unsigned, typeMetadataSnapshots = selected.typeMetadataSnapshots)
+        val mdocSigner = if (payment == null && transactions.any { it.type == TS12_PAYMENT_TYPE }) {
+            policy.mdocPaymentSigner ?: consentFailure(PaymentConsentFailure.UNSUPPORTED_PAYMENT)
+        } else null
         val record = inputs.records.values.singleOrNull()
         val contribution = claims.credentials.singleOrNull()
         val covered = pickerCoversDisclosure != null && record != null && contribution != null &&
@@ -871,7 +956,7 @@ object WalletPresentationHandler {
             statuses.singleOrNull()?.presentation?.issue == CredentialStatusIssue.NONE &&
             pickerCoversDisclosure(authorization, record, contribution)
         return RetainedPresentationReview(
-            claims, snapshot, payment, wallet, request, requiresAppReview = !covered,
+            claims, snapshot, payment, transactions, unsigned, mdocSigner, wallet, request, requiresAppReview = !covered,
         ) {
             statusGuard.check()
             val current = checkedPresentationInputs(::load, checkDisclosure)
@@ -881,7 +966,10 @@ object WalletPresentationHandler {
         }
     }
 
-    /** Recomputes effective claims under the existing preview lease without signing or consuming it. */
+    /**
+     * Projects effective claims without signing or consuming the preview. The projection gives no submission authority.
+     * Use [retainPresentationReview] to bind consent to the selected records, identity, advisories and payment.
+     */
     suspend fun reviewPresentation(
         wallet: Wallet,
         request: SubmitPresentationRequest,
@@ -891,11 +979,14 @@ object WalletPresentationHandler {
         val authorization = preview.resolvedAuthorizationRequest.requestWithEffectiveMetadata
         val inputs = presentationInputs(wallet, requireNotNull(authorization.dcqlQuery),
             request.selectedCredentialOptions, request.selectedDisclosureOptions, preview.keyId, request.did)
-        validateSelectedTransactionDataCredentials(authorization.transactionData.orEmpty(), inputs.selected.matches.keys)
+        selectedTransactions(authorization.transactionData.orEmpty(), request.selectedCredentialOptions)
         inputs.review(authorization)
     }
 
-    /** Selection review for a wallet-bound Digital Credentials API request; does not consume it. */
+    /**
+     * Projects claims for a retained platform request without consuming it. Use [retainDcApiPresentationReview]
+     * to capture a decision that [submitReviewedDcApiPresentation] can check.
+     */
     suspend fun reviewDcApiPresentation(
         wallet: Wallet,
         request: SubmitDcApiPresentationRequest,
@@ -906,7 +997,7 @@ object WalletPresentationHandler {
         val authorization = preview.request.authorizationRequest
         val inputs = presentationInputs(wallet, requireNotNull(authorization.dcqlQuery),
             request.selectedCredentialOptions, request.selectedDisclosureOptions, null, request.did)
-        validateSelectedTransactionDataCredentials(authorization.transactionData.orEmpty(), inputs.selected.matches.keys)
+        selectedTransactions(authorization.transactionData.orEmpty(), request.selectedCredentialOptions)
         inputs.review(authorization.copy(clientMetadata = preview.request.encryptionMetadata))
     }
 
@@ -922,7 +1013,7 @@ object WalletPresentationHandler {
         val inputs = presentationInputs(wallet, requireNotNull(authorization.dcqlQuery),
             request.selectedCredentialOptions, request.selectedDisclosureOptions, preview.keyId, request.did)
         val selected = inputs.selected
-        validateSelectedTransactionDataCredentials(authorization.transactionData.orEmpty(), selected.matches.keys)
+        selectedTransactions(authorization.transactionData.orEmpty(), request.selectedCredentialOptions)
         preview.paymentConsent.prepare(authorization, selected.matches, request.selectedCredentialOptions,
             request.selectedDisclosureOptions, inputs.key, policy,
             holderDid = inputs.did,
@@ -943,7 +1034,7 @@ object WalletPresentationHandler {
         val inputs = presentationInputs(wallet, requireNotNull(authorization.dcqlQuery),
             request.selectedCredentialOptions, request.selectedDisclosureOptions, null, request.did)
         val selected = inputs.selected
-        validateSelectedTransactionDataCredentials(authorization.transactionData.orEmpty(), selected.matches.keys)
+        selectedTransactions(authorization.transactionData.orEmpty(), request.selectedCredentialOptions)
         preview.paymentConsent.prepare(authorization, selected.matches, request.selectedCredentialOptions,
             request.selectedDisclosureOptions, inputs.key, policy,
             holderDid = inputs.did,
@@ -965,8 +1056,7 @@ object WalletPresentationHandler {
         did: String?,
     ): PresentationInputs {
         credentials.requireValidPresentationCredentialSelection()
-        val requirements = query.requiredCredentialRequirements()
-        require(requirements.satisfiedBy(credentials.mapTo(mutableSetOf()) { it.queryId })) {
+        require(query.acceptsSelection(credentials.mapTo(mutableSetOf()) { it.queryId })) {
             "Selected credentials do not satisfy the presentation requirements"
         }
         val ids = credentials.mapTo(linkedSetOf()) { it.credentialId }
@@ -975,11 +1065,14 @@ object WalletPresentationHandler {
         require(byId.size == records.size) { "A selected credential ID is ambiguous across stores" }
         val selection = selectFromSnapshot(wallet, query, records, useWalletCredentialIds = true)
         val selected = selection.matches.selectCredentialOptions(credentials, disclosures)
-        require(requirements.satisfiedBy(selected.keys)) { "Selected credentials no longer match the presentation requirements" }
         val key = requireNotNull(wallet.resolveKeyMaterial(keyId, setOf(KeyUsage.SIGN))) { "Presentation signing key is unavailable" }
         return PresentationInputs(key, did ?: wallet.defaultDid(), selection.copy(matches = selected), byId)
     }
 
+    /**
+     * Rematches a retained URL request, signs and posts or prepares the response. The caller owns fresh consent.
+     * This overload accepts no payment authorizer. Prefer [submitReviewedPresentation] for wallet-issued approval.
+     */
     suspend fun submitPresentation(
         wallet: Wallet,
         request: SubmitPresentationRequest,
@@ -993,6 +1086,10 @@ object WalletPresentationHandler {
         scaAuthorizer = null,
     )
 
+    /**
+     * Checks the selected credential status revisions before and during submission. A changed advisory requires
+     * fresh consent. The caller still owns the other displayed values. Use [submitReviewedPresentation] to check them too.
+     */
     suspend fun submitStatusReviewedPresentation(
         wallet: Wallet, request: SubmitPresentationRequest,
         reviewedStatus: Map<String, String>,
@@ -1014,6 +1111,10 @@ object WalletPresentationHandler {
         }
     }
 
+    /**
+     * Submits selections under a retained request. The caller owns the displayed terms and trusted authorization.
+     * When configuring payment consent, pass its matching revision. Use [submitReviewedPresentation] for a bound review.
+     */
     suspend fun submitPresentation(
         wallet: Wallet,
         request: SubmitPresentationRequest,
@@ -1023,7 +1124,11 @@ object WalletPresentationHandler {
         paymentConsentPolicy: PaymentConsentPolicy? = null,
     ): WalletPresentResult = submitResolvedPresentation(wallet, request, onEvent, transactionDataTypeRegistry, scaAuthorizer, paymentConsentPolicy, null)
 
-    /** Submits precisely the wallet-issued review with freshness checks before signing and delivery. */
+    /**
+     * Checks the current wallet-issued decision before signing and delivery. A changed review or status requires
+     * fresh consent. A started submission can consume the preview even on failure. Check uncertain delivery
+     * with the verifier before starting again. Deliver a prepared URL or form separately.
+     */
     suspend fun submitReviewedPresentation(
         wallet: Wallet, review: RetainedPresentationReview<SubmitPresentationRequest>,
         transactionDataTypeRegistry: TransactionDataTypeRegistry, scaAuthorizer: WalletScaPresentationAuthorizer?,
@@ -1052,12 +1157,12 @@ object WalletPresentationHandler {
         return execute { preview ->
             val ready = preview as? PreviewedPresentation.Ready
                 ?: error("Unexpected presentation preview state")
+            if (review?.requiresPaymentApproval == true) ready.reviewToken = null
             require(request.keyId == null || request.keyId == ready.keyId) { "The signing key must match the reviewed key" }
             val resolvedAuthorizationRequest = ready.resolvedAuthorizationRequest
-            val selectedQueryIds = request.selectedCredentialOptions.mapTo(mutableSetOf()) { it.queryId }
-            validateSelectedTransactionDataCredentials(
+            selectedTransactions(
                 resolvedAuthorizationRequest.authorizationRequest.transactionData.orEmpty(),
-                selectedQueryIds,
+                request.selectedCredentialOptions,
             )
 
             onEvent(WalletSessionEvent.presentation_request_parsed)
@@ -1095,7 +1200,8 @@ object WalletPresentationHandler {
     }
 
     /**
-     * Rejects exactly one reviewed presentation and atomically consumes its preview handle.
+     * Consumes a retained request and posts or prepares a protected refusal. Ask before contacting the requester.
+     * A classified error fixes the code. For silent dismissal use [discardPreview].
      */
     suspend fun rejectPresentation(
         wallet: Wallet,
@@ -1256,6 +1362,10 @@ object WalletPresentationHandler {
         resolveHolderKey(credentialId, setOf(KeyUsage.SIGN)).keyMaterial.requireCrypto2SigningKey()
     }
 
+    /**
+     * Builds the platform response for a retained request and caller-approved selection without a payment authorizer.
+     * The caller returns it through the platform. Use [submitReviewedDcApiPresentation] for a bound review.
+     */
     suspend fun submitDcApiPresentation(
         wallet: Wallet,
         request: SubmitDcApiPresentationRequest,
@@ -1269,6 +1379,10 @@ object WalletPresentationHandler {
         scaAuthorizer = null,
     )
 
+    /**
+     * Builds a platform response from a caller-approved selection and optional payment policy and authorizer.
+     * Keep the matching payment revision with the selection. The caller still owns platform delivery.
+     */
     suspend fun submitDcApiPresentation(
         wallet: Wallet,
         request: SubmitDcApiPresentationRequest,
@@ -1306,15 +1420,16 @@ object WalletPresentationHandler {
         request.selectedCredentialOptions.requireValidPresentationCredentialSelection()
         return previewedDcApiRequests.usePreparedRetainingOnFailure(wallet.presentationScope, request.requestId) { previewedRequest ->
             if (review != null && previewedRequest.reviewToken !== review.token) throw PresentationReviewChangedException()
+            // A failed attempt can retain the preview, but a payment needs a new holder decision.
+            if (review?.requiresPaymentApproval == true) previewedRequest.reviewToken = null
             require(request.selectedCredentialOptions.all { it.credentialId in previewedRequest.allowedCredentialIds }) {
                 "A selected credential was not offered by the retained Digital Credentials preview"
             }
             val resolvedRequest = previewedRequest.request
             val authorizationRequest = resolvedRequest.authorizationRequest
-            val selectedQueryIds = request.selectedCredentialOptions.mapTo(mutableSetOf()) { it.queryId }
-            validateSelectedTransactionDataCredentials(
+            selectedTransactions(
                 authorizationRequest.transactionData.orEmpty(),
-                selectedQueryIds,
+                request.selectedCredentialOptions,
             )
             onEvent(WalletSessionEvent.presentation_request_parsed)
 
@@ -1434,12 +1549,9 @@ object WalletPresentationHandler {
     )
 
     /**
-     * DCQL-matches the wallet's own stored credentials against [query] without
-     * presenting anything. Used to preview what credentials and fields would be
-     * shared before asking the user for consent.
-     *
-     * Unlike [matchCredentials], the caller does not need to supply credentials
-     * inline — they are streamed from [Wallet.credentialStores].
+     * Matches the query in [request] against [Wallet.credentialStores] without signing or sending.
+     * A single-return query counts the first eligible card. For interactive choice among all cards,
+     * start with [previewPresentation] and review the exact selection before consent.
      */
     suspend fun matchCredentialsFromStore(
         wallet: Wallet,
@@ -1453,7 +1565,7 @@ object WalletPresentationHandler {
             query = request.dcqlQuery,
             storedById = storedById,
         )
-        val matched = holderKeyEligibility.matched
+        val matched = holderKeyEligibility.firstUnlessMultiple
         val availableCredentialQueryIds = matched.filterValues { it.isNotEmpty() }.keys
         val requirements = request.dcqlQuery.requiredCredentialRequirements()
         if (!requirements.satisfiedBy(availableCredentialQueryIds)) {
@@ -1567,13 +1679,12 @@ object WalletPresentationHandler {
         val selectedCredentialOptions = request.resolveSelectedCredentialOptions()
         selectedCredentialOptions.requireValidPresentationCredentialSelection()
         val selectedQueryIds = selectedCredentialOptions.mapTo(mutableSetOf()) { it.queryId }
-        val requirements = dcqlQuery.requiredCredentialRequirements()
-        require(requirements.satisfiedBy(selectedQueryIds)) {
+        require(dcqlQuery.acceptsSelection(selectedQueryIds)) {
             "Selected credential option(s) do not satisfy required presentation credential query constraints"
         }
-        validateSelectedTransactionDataCredentials(
+        selectedTransactions(
             authorizationRequest.transactionData.orEmpty(),
-            selectedQueryIds,
+            selectedCredentialOptions,
         )
 
         val matched = selectFromStores(
@@ -1598,9 +1709,6 @@ object WalletPresentationHandler {
             selectedCredentialOptions = selectedCredentialOptions,
             selectedDisclosureOptions = request.selectedDisclosureOptions,
         )
-        require(requirements.satisfiedBy(selected.keys)) {
-            "Selected credential option(s) do not match required presentation credential query constraints"
-        }
 
         if (holderPoliciesToRun != null) {
             WalletPresentFunctionality2.requireHolderPoliciesAllow(holderPoliciesToRun, selected, validatedTransactionData)
@@ -1646,7 +1754,9 @@ object WalletPresentationHandler {
     }
 
     /**
-     * Isolated step 4: send the authorization response to the verifier.
+     * Posts or prepares caller-supplied tokens after resolving the request again.
+     * The caller must independently establish that this fresh resolution still matches the approved
+     * proof and destination. Prefer [submitReviewedPresentation] for interactive consent.
      *
      * Re-resolves and revalidates [SendAuthorizationResponseRequest.requestUrl] so
      * `response_uri` / `response_mode` / encryption parameters are never taken from a
@@ -1792,7 +1902,7 @@ object WalletPresentationHandler {
         validate = validate,
     )
 
-    /** Explicitly discards a reviewed presentation without contacting the verifier. */
+    /** Dismisses locally and requests cancellation of active work. It cannot recall a post already sent. */
     suspend fun discardPreview(wallet: Wallet, handle: PresentationPreviewHandle) {
         previewedAuthorizationRequests.discard(walletId = wallet.presentationScope, id = handle.value)
     }

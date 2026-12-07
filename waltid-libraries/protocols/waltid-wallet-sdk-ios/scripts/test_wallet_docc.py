@@ -3,10 +3,27 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from wallet_docc import check_archive, public_declarations
+from wallet_docc import check_archive, install_archive, public_declarations
 
 
 class IOSReferenceTest(unittest.TestCase):
+    def test_failed_install_preserves_last_generated_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / "WalletSDK.doccarchive"
+            page = archive / "data/documentation/walletsdk.json"
+            page.parent.mkdir(parents=True)
+            page.write_text("previous")
+            with self.assertRaises(FileNotFoundError):
+                install_archive(root / "absent", archive)
+            self.assertEqual("previous", page.read_text())
+
+            link = root / "linked"
+            link.symlink_to(archive, target_is_directory=True)
+            with self.assertRaises(SystemExit):
+                install_archive(root / "absent", link)
+            self.assertEqual("previous", page.read_text())
+
     def test_compiled_member_missing_from_both_graph_and_archive(self):
         # The old gate passed this shape because all the pages DocC received had coverage.
         module = {"children": [

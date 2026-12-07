@@ -1,11 +1,10 @@
 package id.walt.wallet2.mobile.proximity
 
-/**
- * Versioned mdoc interoperability boundary selected for one proximity session.
- *
- * @property id Stable identifier suitable for configuration and diagnostics.
- */
-public enum class ProximityProfile(public val id: String) {
+/** Versioned mdoc interoperability boundary selected for one proximity session. */
+public enum class ProximityProfile(
+    /** Stable identifier suitable for configuration and diagnostics. */
+    public val id: String,
+) {
     /** ISO/IEC 18013-5:2021 compatibility boundary. */
     Iso1801352021("iso-18013-5:2021"),
 
@@ -18,25 +17,32 @@ public enum class ProximityProfile(public val id: String) {
 
 /** BLE roles a holder may prepare for one in-person presentation. */
 public enum class ProximityBleRoles {
+    /** The holder scans for the reader and connects as a GATT client. */
     CentralClient,
+    /** The holder advertises and accepts a connection as a GATT server. */
     PeripheralServer,
+    /** Prepare both BLE roles so either connection direction can be used. */
     Dual,
 }
 
 /** Bearer selection policy kept separate from the app-visible session state. */
 public enum class ProximityBleBearerPolicy {
+    /** Transfer messages using GATT even when L2CAP is available. */
     GattOnly,
+    /** Prefer an L2CAP channel where supported and allow GATT otherwise. */
     PreferL2cap,
 }
 
 /**
  * Complete BLE bearer configuration; it cannot exist unless BLE retrieval is selected.
  *
- * @property roles Holder GATT roles prepared for the session.
- * @property bearerPolicy GATT/L2CAP selection policy applied within the selected roles.
+ * @constructor Defaults to both holder roles and prefers L2CAP where available. Choose GATT only when required
+ * by the peer or profile.
  */
 public data class ProximityBleConfiguration(
+    /** Holder GATT roles prepared for the session. */
     public val roles: ProximityBleRoles = ProximityBleRoles.Dual,
+    /** GATT/L2CAP selection policy applied within the selected roles. */
     public val bearerPolicy: ProximityBleBearerPolicy =
         ProximityBleBearerPolicy.PreferL2cap,
 )
@@ -44,12 +50,14 @@ public data class ProximityBleConfiguration(
 /**
  * Complete conventional NFC retrieval length contract.
  *
- * @property maximumCommandDataLength Maximum command-data bytes accepted by the holder.
- * @property maximumResponseDataLength Maximum response-data bytes returned by the holder.
+ * @constructor Set command limits from 255 to 65,535 bytes and response limits from 256 to 65,536 bytes. Both
+ * default to their maxima.
  */
 public data class ProximityNfcRetrievalConfiguration(
-    public val maximumCommandDataLength: Int = 65_535,
-    public val maximumResponseDataLength: Int = 65_536,
+    /** Maximum command-data bytes accepted by the holder. */
+    public val maximumCommandDataLength: Int = 65535,
+    /** Maximum response-data bytes returned by the holder. */
+    public val maximumResponseDataLength: Int = 65536,
 ) {
     init {
         require(maximumCommandDataLength in 255..65_535)
@@ -59,13 +67,15 @@ public data class ProximityNfcRetrievalConfiguration(
 
 /**
  * Nonempty conventional retrieval plan used by QR or NFC handover.
- * @property bluetoothLowEnergy Optional BLE role and bearer policy.
- * @property nfc Optional conventional NFC command/response contract.
- * @property wifiAware Whether to offer Wi-Fi Aware with mandatory NCS-SK-128 security.
+ *
+ * @constructor Select at least one bearer. BLE is the sole default. Set [bluetoothLowEnergy] to null to omit it.
  */
 public data class ProximityRetrievalOptions(
+    /** Optional BLE role and bearer policy. */
     public val bluetoothLowEnergy: ProximityBleConfiguration? = ProximityBleConfiguration(),
+    /** Optional conventional NFC command/response contract. */
     public val nfc: ProximityNfcRetrievalConfiguration? = null,
+    /** Whether to offer Wi-Fi Aware with mandatory NCS-SK-128 security. */
     public val wifiAware: Boolean = false,
 ) {
     init { require(bluetoothLowEnergy != null || nfc != null || wifiAware) { "A retrieval plan must contain a bearer" } }
@@ -83,22 +93,27 @@ public enum class ProximityNfcHandover {
 public sealed interface ProximitySessionConfiguration {
     /**
      * QR engagement with a nonempty conventional retrieval plan.
-     * @property retrieval Bearers advertised by the QR engagement.
+     *
+     * @constructor Advertise the selected retrieval methods through QR. The default offers BLE only.
      */
     public data class Qr(
+        /** Bearers advertised by the QR engagement. */
         public val retrieval: ProximityRetrievalOptions =
             ProximityRetrievalOptions(),
     ) : ProximitySessionConfiguration
 
     /**
      * Conventional NFC handover with an optional, separately selected QR fallback.
-     * @property handover NFC Forum handover mode.
-     * @property retrieval Bearers offered through NFC handover.
-     * @property qrFallback Nonempty QR plan. Shared bearers use the same BLE policy and conventional NFC length limits.
+     *
+     * @constructor Select handover and retrieval together. Optional QR fallback must use identical policies and
+     * size limits for shared bearers.
      */
     public data class ConventionalNfc(
+        /** NFC Forum handover mode. */
         public val handover: ProximityNfcHandover,
+        /** Bearers offered through NFC handover. */
         public val retrieval: ProximityRetrievalOptions,
+        /** Nonempty QR plan. Shared bearers use the same BLE policy and conventional NFC length limits. */
         public val qrFallback: ProximityRetrievalOptions? = null,
     ) : ProximitySessionConfiguration {
         init {
@@ -111,15 +126,18 @@ public sealed interface ProximitySessionConfiguration {
 
     /**
      * Provisional NFCv2 engagement and its mandatory same-channel retrieval.
-     * @property maximumCommandDataLength Maximum data accepted by the NFCv2 application.
-     * @property bluetoothLowEnergy Optional NFCv2 hybrid BLE bearer.
-     * @property qrFallback Nonempty conventional plan advertised by QR, when selected.
-     * @property wifiAware Whether to offer a hybrid Wi-Fi Aware bearer with mandatory NCS-SK-128 security.
+     *
+     * @constructor Set a command limit from 1 to 65,536 bytes. Optional QR fallback must match any shared BLE
+     * policy. This mode requires a profile supporting NFCv2.
      */
     public data class ProvisionalNfcV2(
-        public val maximumCommandDataLength: Int = 65_536,
+        /** Maximum command data in bytes, from 1 to 65,536 inclusive. */
+        public val maximumCommandDataLength: Int = 65536,
+        /** Optional NFCv2 hybrid BLE bearer. */
         public val bluetoothLowEnergy: ProximityBleConfiguration? = null,
+        /** Nonempty conventional plan advertised by QR, when selected. */
         public val qrFallback: ProximityRetrievalOptions? = null,
+        /** Whether to offer a hybrid Wi-Fi Aware bearer with mandatory NCS-SK-128 security. */
         public val wifiAware: Boolean = false,
     ) : ProximitySessionConfiguration {
         init {
@@ -131,7 +149,9 @@ public sealed interface ProximitySessionConfiguration {
 
 /** Holder authentication frozen for a reviewed document response. */
 public enum class ProximityDeviceAuthenticationMethod {
+    /** Sign the device authentication data with the holder key. */
     Signature,
+    /** Authenticate the response with a message authentication code derived using key agreement. */
     Mac,
 }
 
@@ -162,41 +182,53 @@ public enum class ProximityDeviceAuthenticationPolicy(
     ),
 }
 
-/** Policy applied after reader authentication and trust facts have been evaluated. */
+/**
+ * Minimum coverage before interactive review. Malformed or invalid signatures and verified
+ * reader-path revocation always block disclosure. Configure required status checks separately.
+ */
 public enum class ProximityReaderPolicy {
     /** Anonymous or cryptographically valid but untrusted readers may reach explicit holder consent. */
     AllowAnonymousOrUntrusted,
 
-    /** A cryptographically valid and trusted reader is required before any disclosure preview is shown. */
+    /** Require a trusted whole-request signature or trusted signature coverage for every reviewed document. */
     RequireTrusted,
 }
 
 /**
  * Immutable configuration for one single-use proximity session.
  *
- * @property profile Protocol and application-profile boundary to enforce.
- * @property session Engagement and compatible retrieval plans owned by this session.
- * @property readerPolicy Trust threshold applied before disclosure review.
- * @property deviceAuthenticationPolicy Allowed and preferred holder-authentication methods.
- * @property readerTrustEvaluator Application-owned reader trust boundary.
- * @property credentialStatusEvaluator Application-owned credential status boundary.
- * @property applicationProfiles Ordered application-profile registry for request extensions.
- * @property maximumMessageBytes Maximum accepted encoded proximity message size.
+ * @constructor Defaults to QR, BLE, signatures and review on each request. The EUDI profile requires a trusted
+ * reader and signatures. The message limit must be between one byte and 16 MiB.
  */
 public data class ProximityConfiguration(
+    /** Protocol and application-profile boundary to enforce. */
     public val profile: ProximityProfile =
         ProximityProfile.Iso180135Edition2Dis2026,
+    /** Engagement and compatible retrieval plans owned by this session. */
     public val session: ProximitySessionConfiguration = ProximitySessionConfiguration.Qr(),
+    /**
+     * Minimum reader trust before review. The EUDI profile requires a trusted reader. Other profiles permit
+     * anonymous or untrusted readers by default.
+     */
     public val readerPolicy: ProximityReaderPolicy = profile.defaultReaderPolicy(),
+    /** Allowed and preferred holder-authentication methods. */
     public val deviceAuthenticationPolicy: ProximityDeviceAuthenticationPolicy =
         ProximityDeviceAuthenticationPolicy.SignatureOnly,
+    /** Host trust policy for verified reader evidence. The default grants no reader trust. */
     public val readerTrustEvaluator: ProximityReaderTrustEvaluator =
         UnconfiguredProximityReaderTrustEvaluator,
+    /**
+     * Host policy for credential eligibility. The default relies on local MSO validity and makes no revocation
+     * lookup.
+     */
     public val credentialStatusEvaluator: ProximityCredentialStatusEvaluator =
         UnconfiguredProximityCredentialStatusEvaluator,
+    /** Ordered application-profile registry for request extensions. */
     public val applicationProfiles: ProximityApplicationProfileRegistry =
         ProximityApplicationProfileRegistry.Empty,
-    public val maximumMessageBytes: Int = 1_048_576,
+    /** Bearer limit in bytes, from 1 byte through 16 MiB (default 1 MiB). Independent request,
+     * response, session envelope and reader limits also apply. */
+    public val maximumMessageBytes: Int = 1048576,
     /** Explicit holder-approval behavior, independent of engagement and retrieval methods. */
     public val approval: ProximityApproval = ProximityApproval.AskEachTime,
 ) {

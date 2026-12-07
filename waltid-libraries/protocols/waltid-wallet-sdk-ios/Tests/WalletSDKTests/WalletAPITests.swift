@@ -91,7 +91,7 @@ final class WalletAPITests: XCTestCase {
                 .init(credentialID: "fixture", label: "Identity", issuer: nil, validUntil: .distantFuture,
                     deviceAuthentication: .signature, requestedElements: [.init(namespace: "org.iso.18013.5.1",
                         elementIdentifier: "given_name", intentToRetain: false, satisfiesRequestedElements: [])])])],
-            readerAuthentication: [], readerAuthenticationSummary: .absent, useCases: [], applicationAuthorizations: [])
+            readerAuthentication: [], readerAuthenticationSummary: .absent, trustedReaderName: nil, useCases: [], applicationAuthorizations: [])
         let plan = ProximitySharingPlan(review: review, expiresAt: .distantFuture,
             readerCertificateSHA256: "display-fixture", bridge: DisplayOnlySharingPlanBridge())
         let unmatched = try ProximityUnsatisfiedRequest(documents: [.init(requestIndex: 0,
@@ -117,10 +117,11 @@ final class WalletAPITests: XCTestCase {
     }
 
     func testDerivedPresentationRulesAndRedactedServiceDescriptions() {
-        let first = WalletConfiguration(presentation: .init(transactionDataProfiles: [.init(type: "original")]))
+        let first = WalletConfiguration(presentation: .init(transactionDataProfiles: [.payment()]))
         var derived = first
-        derived.presentation = .init(transactionDataProfiles: [.init(type: "changed")])
-        XCTAssertEqual(first.presentation.transactionDataProfiles.map(\.type), ["original"])
+        derived.presentation = .init(transactionDataProfiles: [])
+        XCTAssertTrue(derived.presentation.transactionDataProfiles.isEmpty)
+        XCTAssertEqual(first.presentation.transactionDataProfiles, [.payment()])
         let provider = WalletProviderConfiguration(baseURL: "https://provider.example", servicePath: "org.service",
             bearerToken: "sentinel", composition: .key)
         let attester = WalletAttestationConfiguration(baseURL: "https://issuer.example", attesterPath: "attest", bearerToken: "sentinel")
@@ -152,8 +153,8 @@ final class WalletAPITests: XCTestCase {
 
         acceptsSendable(configuration)
         XCTAssertEqual(configuration.walletID, "default")
-        XCTAssertTrue(configuration.registersDigitalCredentials)
-        XCTAssertFalse(WalletConfiguration(registersDigitalCredentials: false).registersDigitalCredentials)
+        XCTAssertFalse(configuration.registersDigitalCredentials)
+        XCTAssertTrue(WalletConfiguration(registersDigitalCredentials: true).registersDigitalCredentials)
         XCTAssertTrue(configuration.persistence.databaseKeySource.isManaged)
         XCTAssertNil(configuration.persistence.credentialStore)
         XCTAssertNil(configuration.persistence.didStore)
@@ -231,7 +232,7 @@ final class WalletAPITests: XCTestCase {
     func testPublicPersistenceConfigurationAcceptsCustomCredentialStore() {
         let store = FakeCredentialStore()
         let configuration = WalletConfiguration(
-            persistence: WalletPersistence(credentialStore: store)
+            persistence: WalletPersistence(credentialStore: { _ in store })
         )
 
         acceptsSendable(configuration.persistence)
@@ -244,7 +245,7 @@ final class WalletAPITests: XCTestCase {
         let configuration = WalletConfiguration(
             persistence: WalletPersistence(
                 databaseKeySource: .provided(provider),
-                credentialStore: store
+                credentialStore: { _ in store }
             )
         )
 
@@ -257,8 +258,8 @@ final class WalletAPITests: XCTestCase {
         let credentialStore = FakeCredentialStore()
         let didStore = FakeDidStore()
         let persistence = WalletPersistence(
-            credentialStore: credentialStore,
-            didStore: didStore
+            credentialStore: { _ in credentialStore },
+            didStore: { _ in didStore }
         )
 
         acceptsSendable(persistence)
@@ -390,17 +391,17 @@ final class WalletAPITests: XCTestCase {
             compactRequestObject: "signed-request-object",
             algorithm: "ES256",
             keyID: "verifier-kid",
-            clientIDScheme: .preRegistered
+            clientIdentificationMethod: .preRegistered
         )
 
-        guard case let .authenticated(compactRequestObject, algorithm, keyID, clientIDScheme) = authentication else {
+        guard case let .authenticated(compactRequestObject, algorithm, keyID, clientIdentificationMethod) = authentication else {
             return XCTFail("Expected authenticated request object")
         }
 
         XCTAssertEqual(compactRequestObject, "signed-request-object")
         XCTAssertEqual(algorithm, "ES256")
         XCTAssertEqual(keyID, "verifier-kid")
-        XCTAssertEqual(clientIDScheme, .preRegistered)
+        XCTAssertEqual(clientIdentificationMethod, .preRegistered)
     }
 
     func testSignedIssuerMetadataProvenanceRetainsTrustResolverFacts() {
@@ -627,6 +628,31 @@ final class WalletAPITests: XCTestCase {
         XCTAssertEqual(authorization.requests.map(\.deviceAuthentication), [.signature, .mac])
     }
 
+    func testConcurrentCloseWaitsForCleanupEvenWhenTheFirstCallerIsCancelled() async throws {
+        let entered = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        let bridge = FakeProximityPresentationSessionBridge()
+        bridge.cleanup = {
+            entered.continuation.finish()
+            for await _ in release.stream {}
+        }
+        let session = ProximitySession(bridge: bridge)
+        let first = Task { await session.close() }
+        for await _ in entered.stream {}
+        first.cancel()
+        let second = Task {
+            await session.close()
+            return bridge.cleanupFinished
+        }
+        await session.presentNfc()
+        release.continuation.finish()
+        let finished = await second.value
+        await first.value
+        XCTAssertTrue(finished)
+        XCTAssertEqual(bridge.closeCalls, 1)
+        XCTAssertEqual(bridge.presentNfcCalls, 0)
+    }
+
     func testProximityFacadeForwardsCapabilitiesAndOwnsSessionLifecycle() async throws {
         let bridge = FakeWalletCoreBridge()
         let wallet = Wallet(bridge: bridge)
@@ -688,7 +714,7 @@ final class WalletAPITests: XCTestCase {
             authenticationIndex: 0
         )
         XCTAssertEqual(evidence.scope.documentRequestIndex, 2)
-        let absent = ProximityReaderAuthentication(scope: .wholeRequest, outcome: .absent, authenticationIndex: 0)
+        let absent = ProximityReaderAuthentication(scope: .wholeRequest, outcome: .absent, authenticationIndex: 0, readerIndex: nil)
         XCTAssertEqual(absent.validity, .absent)
         XCTAssertEqual(absent.trust, .notEvaluated)
         let capability = ProximityTransportCapability(
@@ -751,11 +777,19 @@ final class WalletAPITests: XCTestCase {
         }
     }
 
+    func testPreflightDistinguishesInheritingTheWalletPolicyFromUnprotectedUse() async throws {
+        let wallet = Wallet(bridge: FakeWalletCoreBridge())
+        let inherited = try await wallet.keyUseAuthorizationPreflight()
+        let unprotected = try await wallet.keyUseAuthorizationPreflight(policy: .explicit(.none))
+        XCTAssertEqual(inherited, .supported(effectivePolicy: .biometricCurrentSet, reuseEnforcement: nil, timeoutValidation: nil))
+        XCTAssertEqual(unprotected, .supported(effectivePolicy: .none, reuseEnforcement: nil, timeoutValidation: nil))
+    }
+
     func testIssuanceSessionOperationsForwardTypedInputs() async throws {
         let bridge = FakeWalletCoreBridge()
         bridge.issuanceOutcomeResult = .stored(
-            sessionID: "issuance-session-1",
-            credentialIDs: ["credential-1"]
+            sessionID: IssuanceSessionID(rawValue: "issuance-session-1")!,
+            stored: [.init(id: "credential-1")]
         )
         let wallet = Wallet(bridge: bridge)
         let request = IssuanceRequest(
@@ -769,11 +803,14 @@ final class WalletAPITests: XCTestCase {
         let session = try await wallet.startIssuance(request)
         guard case .preAuthorized(let preAuthorized) = session.grant else { return XCTFail("Expected pre-authorized offer") }
         XCTAssertEqual(preAuthorized.authorizationServer, "https://authorization.example")
-        XCTAssertEqual(preAuthorized.clientIdentification, .clientIDRequired)
+        XCTAssertTrue(preAuthorized.requiresClientID())
+        XCTAssertTrue(preAuthorized.requiresClientID(credentials: selections))
+        let plain = try IssuanceCredentialSelection(configurationID: "plain", holders: .existing(bindings))
+        XCTAssertFalse(preAuthorized.requiresClientID(credentials: [plain]))
         let preAuthorizedOutcome = try await preAuthorized.accept(transactionCode: "1234", credentials: selections, clientID: "ios-client")
         bridge.issuanceSessionResult = .init(id: session.id.rawValue,
             offer: .init(grant: .authorizationCode, issuer: session.offer.issuer, credentials: [], transactionCode: nil),
-            authorizationServer: "https://browser.example", clientIdentification: .clientIDRequired)
+            authorizationServer: "https://browser.example", clientIDRequiredFor: [], acceptedCredentials: nil)
         let browserSession = try await wallet.startIssuance(request)
         guard case .authorizationCode(let browser) = browserSession.grant else { return XCTFail("Expected browser offer") }
         XCTAssertEqual(browser.authorizationServer, "https://browser.example")
@@ -782,6 +819,8 @@ final class WalletAPITests: XCTestCase {
         let authorizationOutcome = try await wallet.completeAuthorization(authorization.id, callback: callbackURL)
         let cancellationOutcome = try await wallet.cancelIssuance(sessionID: session.id)
         let deferredOutcome = try await wallet.resumeDeferredIssuance(.init(rawValue: "deferred-1")!)
+        try await wallet.discardDeferredIssuance(.init(rawValue: "deferred-2")!)
+        XCTAssertEqual(bridge.discardedDeferredCredentialIDs, ["deferred-2"])
 
         XCTAssertEqual(authorization.id.rawValue, browserSession.id.rawValue)
         XCTAssertEqual(authorization.request.url.absoluteString, "https://issuer.example/authorize")
@@ -812,8 +851,8 @@ final class WalletAPITests: XCTestCase {
         let failure = IssuanceFailure(code: .network, message: "Issuer unavailable",
             targetFailure: IssuanceTargetFailure(target: .init(configurationID: "identity", credentialIdentifier: "dataset-b"),
                 stage: .request, notAttempted: [.init(configurationID: "identity", credentialIdentifier: "dataset-c")]))
-        bridge.issuanceOutcomeResult = .failed(sessionID: "session", error: failure,
-            storedCredentialIDs: ["stored"], deferredCredentials: [pending])
+        bridge.issuanceOutcomeResult = .failed(sessionID: IssuanceSessionID(rawValue: "session")!, error: failure,
+            stored: [.init(id: "stored")], deferredCredentials: [pending])
         bridge.deferredCredentialsResult = [pending]
         let wallet = Wallet(bridge: bridge)
         let session = try await wallet.startIssuance(.init(offer: URL(string: "https://issuer.example/offer")!))
@@ -843,6 +882,20 @@ final class WalletAPITests: XCTestCase {
 
         XCTAssertEqual(result, [credential])
         XCTAssertEqual(bridge.credentialsCallCount, 1)
+    }
+
+    func testAlreadyCancelledDeletionLeavesStorageAlone() async throws {
+        let bridge = FakeWalletCoreBridge()
+        let wallet = Wallet(bridge: bridge)
+        let deletion = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await wallet.deleteLocalData()
+        }
+        do {
+            try await deletion.value
+            XCTFail("Expected cancellation before erasure")
+        } catch is CancellationError {}
+        XCTAssertEqual(bridge.deleteLocalDataCallCount, 0)
     }
 
     func testDeleteLocalDataForwardsToBridge() async throws {
@@ -1018,7 +1071,7 @@ final class WalletAPITests: XCTestCase {
         let handle = try! PresentationPreviewHandle(value: "presentation-preview-1")
         let bridge = FakeWalletCoreBridge()
         let responseURL = URL(string: "https://verifier.example/callback?error=access_denied")!
-        bridge.rejectResult = .prepared(.openURL(responseURL))
+        bridge.rejectResult = .openURL(responseURL)
         let wallet = Wallet(bridge: bridge)
 
         let result = try await wallet.rejectPresentation(
@@ -1031,7 +1084,7 @@ final class WalletAPITests: XCTestCase {
         XCTAssertEqual(bridge.rejectCalls.first?.previewHandle, handle)
         XCTAssertEqual(bridge.rejectCalls.first?.error, .accessDenied)
         XCTAssertEqual(bridge.rejectCalls.first?.errorDescription, "User declined")
-        XCTAssertEqual(result, .prepared(.openURL(responseURL)))
+        XCTAssertEqual(result, .openURL(responseURL))
     }
 
     func testRejectPresentationForwardsTypedHandle() async throws {
@@ -1061,11 +1114,14 @@ final class WalletAPITests: XCTestCase {
         bridge.registrationResult = .unavailable(reason: "App Group unavailable")
         let refreshed = try await wallet.refreshDigitalCredentialRegistration()
         XCTAssertEqual(refreshed, bridge.registrationResult)
+        let withdrawn = try await wallet.withdrawDigitalCredentialRegistration()
+        XCTAssertEqual(withdrawn, .projectionSaved(entryCount: 0, unavailableReason: nil))
     }
 
     func testAnnexCPreviewAndSubmissionForwardTwoPhaseRequestData() async throws {
         let parsed = AnnexCParsedRequest(
-            documents: [.init(documentType: "org.iso.18013.5.1.mDL", namespaces: ["org.iso.18013.5.1": ["family_name"]])]
+            documents: [.init(documentType: "org.iso.18013.5.1.mDL", intentToRetain: ["org.iso.18013.5.1": ["family_name": true]], mandatory: false)],
+            readerCertificateChains: []
         )
         let bridge = FakeWalletCoreBridge()
         bridge.annexCPreviewResult = .init(
@@ -1073,6 +1129,7 @@ final class WalletAPITests: XCTestCase {
             verifiedOrigin: "https://verifier.example",
             parsedRequest: parsed,
             credentialOptions: [],
+            credentialRequirements: [],
             readerTrust: .pendingRawRequest
         )
         bridge.digitalCredentialResponseResult = .init(protocolIdentifier: "org-iso-mdoc", dataJSON: #"{"response":"ciphertext"}"#)
@@ -1093,6 +1150,13 @@ final class WalletAPITests: XCTestCase {
         XCTAssertEqual(bridge.annexCPreviewCalls.single?.selectedRegistryEntryIDs, ["opaque-entry"])
         XCTAssertEqual(bridge.annexCSubmitCalls.single?.deviceRequestBase64URL, "device-request")
         XCTAssertEqual(response, bridge.digitalCredentialResponseResult)
+    }
+
+    func testDismissalForwardsTheAnnexCHandle() async throws {
+        let bridge = FakeWalletCoreBridge()
+        try await Wallet(bridge: bridge).discardAnnexCPreview(requestID: "dismissed")
+        XCTAssertEqual(bridge.discardedAnnexCIDs, ["dismissed"])
+        XCTAssertTrue(bridge.annexCSubmitCalls.isEmpty)
     }
 
     func testBridgeErrorsSurfaceAsWalletErrors() async {
@@ -1134,16 +1198,15 @@ final class WalletAPITests: XCTestCase {
         let completed = WalletEvent.issuanceCompleted
         let failed = WalletEvent.presentationFailed
 
-        XCTAssertEqual(WalletEvent.allCases.count, 16)
-        XCTAssertEqual(completed.name, "issuance_completed")
+        XCTAssertEqual(completed.rawValue, "issuance_completed")
         XCTAssertEqual(completed.phase, .issuance)
         XCTAssertEqual(completed.status, .completed)
-        XCTAssertEqual(failed.name, "presentation_failed")
+        XCTAssertEqual(failed.rawValue, "presentation_failed")
         XCTAssertEqual(failed.phase, .presentation)
         XCTAssertEqual(failed.status, .failed)
-        XCTAssertEqual(WalletEvent.presentationResponsePrepared.name, "presentation_response_prepared")
+        XCTAssertEqual(WalletEvent.presentationResponsePrepared.rawValue, "presentation_response_prepared")
         XCTAssertEqual(WalletEvent.presentationResponsePrepared.status, .progress)
-        XCTAssertNil(WalletEvent(name: "presentation_request_resolved"))
+        XCTAssertNil(WalletEvent(rawValue: "presentation_submitted"))
     }
 
     func testFormattingIssuanceInputsAndReferencesOmitsTheirValues() throws {
@@ -1347,9 +1410,9 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
             credentials: [],
             transactionCode: nil
         ),
-        authorizationServer: "https://authorization.example", clientIdentification: .clientIDRequired
+        authorizationServer: "https://authorization.example", clientIDRequiredFor: ["identity"], acceptedCredentials: nil
     )
-    var issuanceOutcomeResult = IssuanceOutcome.stored(sessionID: "issuance-session-1", credentialIDs: [])
+    var issuanceOutcomeResult = IssuanceOutcome.stored(sessionID: IssuanceSessionID(rawValue: "issuance-session-1")!, stored: [])
     var credentialsResult: [Credential] = []
     var previewResult = try! PresentationPreviewResult.ready(
         PresentationPreview(
@@ -1366,8 +1429,8 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
     )
     var effectiveReview = ReviewedPresentationClaims(credentials: [])
     var effectiveReviewArguments: (PresentationPreviewHandle, [PresentationCredentialSelection], [PresentationDisclosureSelection]?, String?)?
-    var submitResult = PresentationResult.transmitted(.succeeded(verifierResponseJSON: "{}"))
-    var rejectResult = PresentationResult.transmitted(.succeeded(verifierResponseJSON: "{}"))
+    var submitResult = PresentationResult.acknowledged(verifierResponseJSON: "{}")
+    var rejectResult = PresentationResult.acknowledged(verifierResponseJSON: "{}")
     var digitalCredentialCapabilitiesResult = DigitalCredentialCapabilities(
         platform: "unavailable",
         platformAvailable: false,
@@ -1378,8 +1441,9 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
     var annexCPreviewResult = AnnexCPresentationPreview(
         requestID: "request",
         verifiedOrigin: "https://verifier.example",
-        parsedRequest: .init(documents: []),
+        parsedRequest: .init(documents: [], readerCertificateChains: []),
         credentialOptions: [],
+        credentialRequirements: [],
         readerTrust: .untrusted(reason: "not configured")
     )
     var digitalCredentialResponseResult = DigitalCredentialResponse(protocolIdentifier: "org-iso-mdoc", dataJSON: "{}")
@@ -1435,12 +1499,18 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
     var authorizationSelections: [[IssuanceCredentialSelection]?] = []
     var preAuthorizedSelections: [[IssuanceCredentialSelection]?] = []
     var createdHolderKeyCounts: [Int] = []
+    var discardedDeferredCredentialIDs: [String] = []
     var deferredCredentialsResult: [DeferredCredential] = []
 
     func createIssuanceHolderKeys(count: Int, keyType: WalletKeyType, didMethod: String, policy: WalletKeyUseAuthorizationPolicy) async throws -> [IssuanceHolderBinding] {
         if let error { throw error }
         createdHolderKeyCounts.append(count)
         return (0..<count).map { IssuanceHolderBinding(keyID: "holder-\($0)", did: "did:key:holder-\($0)") }
+    }
+
+    func recentIssuanceResults(sessionID: IssuanceSessionID) async throws -> [IssuanceReceipt] {
+        if let error { throw error }
+        return []
     }
 
     func listDeferredIssuance() async throws -> [DeferredCredential] {
@@ -1492,6 +1562,11 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
         return issuanceOutcomeResult
     }
 
+    func discardDeferredIssuance(deferredCredentialID: String) async throws {
+        if let error { throw error }
+        discardedDeferredCredentialIDs.append(deferredCredentialID)
+    }
+
     func resumeDeferredIssuance(deferredCredentialID: String) async throws -> IssuanceOutcome {
         if let error { throw error }
         resumedDeferredCredentialIDs.append(deferredCredentialID)
@@ -1539,7 +1614,7 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
     func retainPresentation(previewHandle: PresentationPreviewHandle, selection: PresentationSelection, did: String?, owner: Wallet) async throws -> PresentationReview {
         let claims = try await reviewPresentation(previewHandle: previewHandle, selection: selection, did: did)
         if let error { throw error }
-        return PresentationReview(claims: claims, statuses: [], payment: nil, owner: owner) { [self] in
+        return PresentationReview(claims: claims, statuses: [], transactions: [], owner: owner) { [self] in
             try await submitPresentation(previewHandle: previewHandle, selection: selection, did: did, paymentConsentRevision: nil)
         }
     }
@@ -1611,9 +1686,17 @@ private final class FakeWalletCoreBridge: WalletCoreBridge, @unchecked Sendable 
 
     var registrationResult: CredentialRegistrationResult = .projectionSaved(entryCount: 0, unavailableReason: nil)
     func refreshDigitalCredentialRegistration() async throws -> CredentialRegistrationResult { registrationResult }
+    func withdrawDigitalCredentialRegistration() async throws -> CredentialRegistrationResult {
+        .projectionSaved(entryCount: 0, unavailableReason: nil)
+    }
 
     func digitalCredentialCapabilities() -> DigitalCredentialCapabilities {
         digitalCredentialCapabilitiesResult
+    }
+
+    var discardedAnnexCIDs = [String]()
+    func discardAnnexCPreview(requestID: String) async throws {
+        discardedAnnexCIDs.append(requestID)
     }
 
     func previewAnnexCPresentation(
@@ -1664,8 +1747,12 @@ private final class FakeProximityPresentationSessionBridge: ProximitySessionBrid
         return .accepted
     }
 
+    var cleanup: @Sendable () async -> Void = {}
+    private(set) var cleanupFinished = false
     func close() async {
         closeCalls += 1
+        await cleanup()
+        cleanupFinished = true
     }
 }
 

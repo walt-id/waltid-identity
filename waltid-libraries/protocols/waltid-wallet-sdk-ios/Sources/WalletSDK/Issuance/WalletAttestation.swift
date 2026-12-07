@@ -1,6 +1,12 @@
 import Foundation
 
 /// Enterprise Wallet Provider used for wallet instance and key attestations.
+///
+/// Supply current deployment credentials on each open. The provider client keeps one unit
+/// binding for the current wallet OAuth client ID. Reopening or changing IDs can activate
+/// another unit. For key attestation it sends the public proof key, issuer and any nonce.
+/// Local verification uses the leaf key returned in `x5c`, so trust this service independently.
+/// A custom resolver takes precedence for proof keys and supplies its own verification key.
 public struct WalletProviderConfiguration: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     /// Attestations to obtain from this deployment.
     public enum Composition: Equatable, Sendable {

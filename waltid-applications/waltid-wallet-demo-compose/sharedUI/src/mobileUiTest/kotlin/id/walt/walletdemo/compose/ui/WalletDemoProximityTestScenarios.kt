@@ -359,6 +359,10 @@ class WalletDemoProximityTestScenarios {
         onAllNodesWithText("Valid")[0].performScrollTo().assertIsDisplayed()
         onAllNodesWithText("Valid but untrusted").assertCountEquals(2)
         onNodeWithText("Whole request").performScrollTo().assertIsDisplayed()
+        onAllNodesWithText("Example reader").assertCountEquals(0)
+        onNodeWithText("Document reader").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Reader authority: Shared authority").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Signing certificate 2 in this request").performScrollTo().assertIsDisplayed()
         onNodeWithText("Document: Mobile Driving Licence").performScrollTo().assertIsDisplayed()
         onAllNodesWithText("Matched authority")[0].performScrollTo().assertIsDisplayed()
         onAllNodesWithText("Good")[0].performScrollTo().assertIsDisplayed()
@@ -608,6 +612,7 @@ private fun proximityReview(): ProximityReview = ProximityReview(
         ),
         ProximityReaderAuthentication(
             scope = ProximityReaderAuthenticationScope.WholeRequest,
+            readerIndex = 0,
             outcome = ProximityReaderAuthenticationOutcome.Valid(ProximityReaderTrustDecision(
                 state = ProximityReaderTrustState.ValidButUntrusted,
                 certificatePath = ProximityReaderCertificatePathState.Valid,
@@ -619,12 +624,14 @@ private fun proximityReview(): ProximityReview = ProximityReview(
         ),
         ProximityReaderAuthentication(
             scope = ProximityReaderAuthenticationScope.Document(0),
+            readerIndex = 1,
             outcome = ProximityReaderAuthenticationOutcome.Valid(ProximityReaderTrustDecision(
                 state = ProximityReaderTrustState.Trusted,
                 certificatePath = ProximityReaderCertificatePathState.Valid,
                 revocation = ProximityReaderRevocationState.Good,
                 rical = ProximityRicalState.Matched,
                 displayName = "Document reader",
+                authorityName = "Shared authority",
             )),
         ),
     ),

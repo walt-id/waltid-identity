@@ -19,7 +19,7 @@ struct PresentView: View {
     @StateObject private var proximityScreenPolicy = ProximityScreenPolicy()
     @State private var showingConnectionOptions = false
     @State private var credentialDetailsByID: [String: CredentialDetails] = [:]
-    @State private var proximityDetailsUnavailable = false
+    @State private var detailsKey: ProximityDetailsKey?
     @State private var renderedSharingOptions: [PresentationCredentialOption] = []
     @StateObject private var submission = ReviewSubmissionGate<ReviewSubmissionBinding<OnlineSubmissionKey>>()
 
@@ -66,6 +66,10 @@ struct PresentView: View {
         .id(viewModel.presentationNavigationResetKey)
         .onChange(of: viewModel.pendingPresentationContinuationURL) { url in
             guard let url else { return }
+            if let deadline = viewModel.presentationDeliveryDeadline, Date() >= deadline {
+                viewModel.failPresentationContinuation("The presentation expired. Request a new presentation.")
+                return
+            }
             openURL(url) { accepted in
                 if accepted {
                     viewModel.completePresentationContinuation()
@@ -78,6 +82,7 @@ struct PresentView: View {
             if let html = viewModel.pendingPresentationFormPostHTML {
                 PresentationFormPostWebView(
                     html: html,
+                    deadline: viewModel.presentationDeliveryDeadline,
                     onCompleted: viewModel.completePresentationContinuation,
                     onFailed: viewModel.failPresentationContinuation
                 )
@@ -86,7 +91,7 @@ struct PresentView: View {
                 .accessibilityHidden(true)
             }
         }
-        .task(id: proximityCredentialIDs) { await refreshProximityCredentialDetails() }
+        .task(id: ProximityDetailsKey(review: proximityPresentation.displayedReview?.reviewID, ids: proximityCredentialIDs)) { await refreshProximityCredentialDetails() }
         .onAppear(perform: updateProximityScreenPolicy)
         .onDisappear { proximityScreenPolicy.restore() }
         .onChange(of: proximityPresentation.displayedEngagement == .qr) { _ in
@@ -125,11 +130,12 @@ struct PresentView: View {
     private func refreshProximityCredentialDetails() async {
         let ids = proximityCredentialIDs
         credentialDetailsByID = [:]
-        proximityDetailsUnavailable = false
-        let result = await loadProximityCredentialDetails(for: ids, read: viewModel.credential(id:))
+        detailsKey = nil
+        guard let review = proximityPresentation.displayedReview else { return }
+        let result = await loadProximityCredentialDetails(review: review, for: ids, read: viewModel.credential(id:))
         guard !Task.isCancelled else { return }
         credentialDetailsByID = result
-        proximityDetailsUnavailable = result.count != ids.count
+        detailsKey = ProximityDetailsKey(review: review.reviewID, ids: ids)
     }
 
     private func updateProximityScreenPolicy() {
@@ -245,14 +251,15 @@ struct PresentView: View {
     }
 
     @ViewBuilder private var proximityContent: some View {
-        if proximityDetailsUnavailable {
+        let key = ProximityDetailsKey(review: proximityPresentation.displayedReview?.reviewID, ids: proximityCredentialIDs)
+        if detailsKey == key && credentialDetailsByID.count != key.ids.count {
             WarningBannerView(message: String(localized: "Credential details unavailable"))
         }
         ProximityPresentationView(viewModel: proximityPresentation, approvalMode: $viewModel.proximityApprovalMode,
             headerOwnsClose: true,
             onConnectionOptions: proximityPresentation.showsConnectionOptions
                 ? { showingConnectionOptions = true } : nil,
-            credentialSummaries: viewModel.credentials, credentialDetailsByID: credentialDetailsByID)
+            credentialSummaries: viewModel.credentials, credentialDetailsByID: detailsKey == key ? credentialDetailsByID : [:])
             .id(proximityPresentation.review?.reviewID)
             .disabled(proximityPresentation.closing || !proximityPresentation.active)
             .allowsHitTesting(proximityPresentation.active && !proximityPresentation.closing)
@@ -269,6 +276,7 @@ private struct OnlineSubmissionKey: Equatable {
 
 private struct PresentationFormPostWebView: UIViewRepresentable {
     let html: String
+    let deadline: Date?
     let onCompleted: () -> Void
     let onFailed: (String) -> Void
 
@@ -277,7 +285,13 @@ private struct PresentationFormPostWebView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> WKWebView {
-        let webView = WKWebView()
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        if let deadline, Date() >= deadline {
+            Task { @MainActor in onFailed("The presentation expired. Request a new presentation.") }
+            return webView
+        }
         webView.navigationDelegate = context.coordinator
         webView.loadHTMLString(html, baseURL: nil)
         return webView
@@ -332,16 +346,25 @@ private struct PresentationFormPostWebView: UIViewRepresentable {
     }
 }
 
+private struct ProximityDetailsKey: Equatable {
+    let review: ProximityReviewID?
+    let ids: Set<String>
+}
+
 @MainActor
 func loadProximityCredentialDetails(
-    for ids: Set<String>, read: (String) async throws -> Credential?
+    review: ProximityReview, for ids: Set<String>, read: (String) async throws -> Credential?
 ) async -> [String: CredentialDetails] {
     var result: [String: CredentialDetails] = [:]
     for id in ids {
         guard !Task.isCancelled else { break }
-        if let credential = try? await read(id) {
-            result[id] = await CredentialDisplayNormalizer.loadDetails(for: credential)
-        }
+        guard let claims = review.issuerClaimsJSON[id],
+              let option = review.documents.lazy.flatMap({ $0.credentialOptions }).first(where: { $0.credentialID == id }) else { continue }
+        let stored = try? await read(id)
+        result[id] = await CredentialDisplayNormalizer.loadDetails(for: Credential(
+            id: id, format: "mso_mdoc", credentialDataJSON: claims, issuer: option.issuer, label: option.label,
+            metadataJSON: stored?.metadataJSON
+        ))
     }
     return result
 }

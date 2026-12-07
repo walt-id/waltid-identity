@@ -96,6 +96,7 @@ internal fun WalletDemoProximityScreen(
             .then(if (fillViewport) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
             .then(rememberSuccessDismissal(key = sessionState ?: "nearby-preparing",
                 enabled = sessionState is ProximityState.Completed && !sessionState.declined && sessionState.receipt != null
+                    && state.sentResponses <= 1 && !state.deliveryUncertain
                     && !state.closing && state.actionError == null && state.hostActionInProgress == null,
                 onDone = onDismiss))
             .testTag(WalletUiTestTags.ProximityScreen)
@@ -146,6 +147,7 @@ internal fun WalletDemoProximityScreen(
                     }
                 },
             ) {
+                DeliveryNotice(state)
                 onConnectionOptions?.let { options ->
                     id.walt.walletdemo.compose.ui.components.WalletSection {
                         id.walt.walletdemo.compose.ui.components.WalletNavigationRow("Connection options", options, Modifier.testTag("proximity-connection-options"))
@@ -273,6 +275,7 @@ private fun WalletDemoProximityReview(
             )
         },
     ) {
+        DeliveryNotice(state)
         ReviewChangedNotice(submission)
         if (selectedDetailsUnavailable) {
             Text(stringResource(Res.string.credential_details_unavailable), color = MaterialTheme.colorScheme.error,
@@ -316,4 +319,15 @@ private fun WalletDemoProximityReview(
 private fun ProximityCancelAction(onCancel: () -> Unit) {
     WalletActions(secondary = WalletAction(stringResource(Res.string.proximity_cancel), onCancel,
         testTag = WalletUiTestTags.ProximityCancel))
+}
+
+@Composable
+private fun DeliveryNotice(state: WalletDemoProximityUiState) {
+    val finalReceipt = (state.sessionState as? ProximityState.Completed)?.receipt
+    val earlier = state.sentResponses - if (finalReceipt == null) 0 else 1
+    if (earlier > 0) Text(stringResource(Res.string.proximity_previous_sends, earlier))
+    if (state.deliveryUncertain) {
+        Text(stringResource(Res.string.proximity_delivery_uncertain), color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+    }
 }

@@ -11,11 +11,12 @@ public sealed interface NfcHostAvailability {
     /**
      * NFC hosting cannot currently start.
      *
-     * @property code Stable machine-readable reason.
-     * @property message Non-empty user-facing explanation that contains no sensitive diagnostics.
+     * @constructor Use nonblank fields and omit sensitive diagnostics.
      */
     public data class Unavailable(
+        /** Machine-readable failure reason for host remediation. */
         public val code: String,
+        /** Safe explanation of the missing prerequisite. */
         public val message: String,
     ) : NfcHostAvailability {
         init {
@@ -39,16 +40,20 @@ public sealed interface NfcHostPreparation {
     /**
      * The platform routing and lifecycle resources are armed for exactly this session.
      *
-     * @property session Session-scoped resource owner that must be closed by the caller.
+     * @constructor Return ownership of the armed session to the caller.
      */
-    public data class Ready(public val session: PreparedNfcHostSession) : NfcHostPreparation
+    public data class Ready(
+        /** Close this session to release platform routing. */
+        public val session: PreparedNfcHostSession,
+    ) : NfcHostPreparation
 
     /**
      * A runtime prerequisite changed or session-scoped platform setup could not be acquired.
      *
-     * @property availability Typed reason why preparation did not arm any platform resource.
+     * @constructor Return the reason preparation failed after releasing any partial resources.
      */
     public data class Unavailable(
+        /** Prerequisite or setup failure that prevented arming. */
         public val availability: NfcHostAvailability.Unavailable,
     ) : NfcHostPreparation
 }

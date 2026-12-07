@@ -14,8 +14,12 @@ sealed interface WalletDemoOperationResult {
 }
 
 sealed interface WalletDemoPresentationContinuation {
-    data class Url(val value: String) : WalletDemoPresentationContinuation
-    data class FormPostHtml(val value: String) : WalletDemoPresentationContinuation
+    data class Url(val value: String, val deliverBefore: kotlin.time.Instant? = null) : WalletDemoPresentationContinuation {
+        override fun toString() = "Url(<redacted>)"
+    }
+    data class FormPostHtml(val value: String, val deliverBefore: kotlin.time.Instant? = null) : WalletDemoPresentationContinuation {
+        override fun toString() = "FormPostHtml(<redacted>)"
+    }
 }
 
 data class WalletDemoPendingPresentationContinuation(

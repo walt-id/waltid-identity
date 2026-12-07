@@ -2,7 +2,7 @@ import Foundation
 
 /// Result of resolving and validating an OpenID4VP request for presentation preview.
 public enum PresentationPreviewResult: Equatable, Sendable {
-    /// The request is valid and can be reviewed, submitted, or declined.
+    /// Choose cards and review the resulting disclosure, send an explicit refusal, or dismiss locally.
     case ready(PresentationPreview)
 
     /// The request cannot be fulfilled, but its protocol error can be returned after user interaction.
@@ -20,7 +20,7 @@ public struct PresentationPreviewError: Equatable, Sendable {
     /// OpenID4VP or OAuth authorization error code selected by the wallet.
     public let code: PresentationErrorCode
 
-    /// Local diagnostic intended for wallet UI; it is not sent to the verifier automatically.
+    /// Local diagnostic for the wallet UI. The wallet does not send this text automatically.
     public let message: String
 
     /// Creates a presentation preview error.
@@ -43,7 +43,7 @@ public struct PresentationPreviewError: Equatable, Sendable {
     }
 }
 
-/// Opaque handle for one reviewed OpenID4VP presentation request.
+/// Opaque handle for one request retained by the open wallet.
 public struct PresentationPreviewHandle: Equatable, Sendable, CustomStringConvertible {
     /// Creates a handle for bridge adapters and test fixtures. Production handles come from preview operations.
     ///
@@ -61,9 +61,11 @@ public struct PresentationPreviewHandle: Equatable, Sendable, CustomStringConver
     let value: String
 }
 
-/// Reviewed OpenID4VP request metadata bound to an opaque presentation handle.
+/// Resolved OpenID4VP request and choices. Prepare the exact disclosure before asking the holder to approve it.
+///
+/// See [choosing cards and claims](https://docs.walt.id/community-stack/mobile-wallet/present-credentials#choose-cards-and-claims) and the [OpenID4VP selection rules](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-6.4).
 public struct PresentationPreview: Equatable, Sendable {
-    /// Opaque handle required to submit, reject, or discard this reviewed request.
+    /// Use this handle to review, refuse or dismiss. Submit the wallet-issued ``PresentationReview`` after approval.
     public let previewHandle: PresentationPreviewHandle
 
     /// Verifier/request information shown to the user.
@@ -72,7 +74,7 @@ public struct PresentationPreview: Equatable, Sendable {
     /// Credentials that satisfy the request's DCQL queries.
     public let credentialOptions: [PresentationCredentialOption]
 
-    /// Required DCQL credential query combinations that must be satisfied before submission.
+    /// DCQL credential sets. Satisfy every required set and omit or complete each optional one.
     public let credentialRequirements: [PresentationCredentialRequirement]
 
     /// Creates a presentation preview.
@@ -83,8 +85,7 @@ public struct PresentationPreview: Equatable, Sendable {
     ///     presentation request.
     ///   - credentialOptions: Wallet credentials that can satisfy the
     ///     requested credential queries.
-    ///   - credentialRequirements: Required DCQL credential query combinations
-    ///     that must be satisfied before submission.
+    ///   - credentialRequirements: Required and optional DCQL credential sets.
     public init(
         previewHandle: PresentationPreviewHandle,
         request: PresentationRequest,
@@ -98,23 +99,28 @@ public struct PresentationPreview: Equatable, Sendable {
     }
 }
 
-/// A required presentation credential-query combination.
+/// A DCQL credential set with alternative combinations of queries.
 public struct PresentationCredentialRequirement: Equatable, Sendable {
     /// Alternative query-id combinations that can satisfy this requirement.
     ///
-    /// All query IDs in one option must be selected together. At least one option
-    /// must be satisfied for the requirement to be complete.
+    /// Select all query IDs in an option together. Complete at least one option for each
+    /// required set. A query can contribute to several sets.
     public let options: [[String]]
 
-    /// Creates a required presentation credential-query combination.
+    /// Whether the holder must satisfy this set. False lets the holder skip the whole set.
+    public let required: Bool
+
+    /// Creates a credential set.
     ///
-    /// - Parameter options: Alternative query-id combinations that can satisfy
-    ///   this requirement.
-    public init(options: [[String]]) throws {
+    /// - Parameters:
+    ///   - options: Alternative query ID combinations that can satisfy this set.
+    ///   - required: Whether the holder must satisfy this set.
+    public init(options: [[String]], required: Bool = true) throws {
         guard Self.hasValidOptions(options) else {
             throw WalletError.invalidInput("A presentation credential requirement must contain non-empty options with non-blank query IDs.")
         }
         self.options = options
+        self.required = required
     }
 
     static func hasValidOptions(_ options: [[String]]) -> Bool {

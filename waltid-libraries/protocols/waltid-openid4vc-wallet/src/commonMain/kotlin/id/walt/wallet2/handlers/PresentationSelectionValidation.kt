@@ -3,6 +3,7 @@ package id.walt.wallet2.handlers
 import id.walt.dcql.DcqlMatcher
 import id.walt.dcql.models.DcqlQuery
 import id.walt.verifier.openid.transactiondata.decodeList
+import id.walt.verifier.openid.transactiondata.singleAuthorizer
 
 internal fun DcqlQuery.requiredCredentialRequirements(): List<PresentationCredentialRequirement> =
     credentialSets
@@ -19,6 +20,20 @@ internal fun List<PresentationCredentialRequirement>.satisfiedBy(selectedQueryId
             option.isNotEmpty() && option.all { queryId -> queryId in selectedQueryIds }
         }
     }
+
+/** A selected query must belong to a complete option. Two requirements can share that query. */
+internal fun DcqlQuery.acceptsSelection(selected: Set<String>): Boolean {
+    val sets = credentialSets
+    if (sets.isNullOrEmpty()) return selected == credentials.mapTo(mutableSetOf()) { it.id }
+
+    val covered = mutableSetOf<String>()
+    for (requirement in sets) {
+        val complete = requirement.options.filter { it.isNotEmpty() && selected.containsAll(it) }
+        if (requirement.required && complete.isEmpty()) return false
+        complete.forEach { covered.addAll(it) }
+    }
+    return covered == selected
+}
 
 internal fun List<PresentationCredentialSelection>.requireValidPresentationCredentialSelection() {
     require(isNotEmpty()) {
@@ -111,16 +126,26 @@ internal fun Map<String, List<DcqlMatcher.DcqlMatchResult>>.selectCredentialOpti
         }
 }
 
-internal fun validateSelectedTransactionDataCredentials(
+/** One validated item paired with its sole authorizing selection. JSON is display data only. */
+class AuthorizedTransaction internal constructor(
+    /** Validated transaction type identifier. */
+    val type: String,
+    /** Exact query and card responsible for binding this item. */
+    val authorizer: PresentationCredentialSelection,
+    /** Decoded profile fields for display. Hashing uses the retained original encoding. */
+    val detailsJson: String,
+)
+
+internal fun selectedTransactions(
     transactionData: List<String>,
-    selectedQueryIds: Set<String>,
-) {
-    decodeList(transactionData).forEach { decoded ->
-        val selectedTransactionCredentialIds = decoded.transactionData.credentialIds
-            .filter { it in selectedQueryIds }
-        require(selectedTransactionCredentialIds.size == 1) {
-            "transaction_data credential_ids must reference exactly one selected credential for transaction authorization"
-        }
+    credentials: List<PresentationCredentialSelection>,
+): List<AuthorizedTransaction> = buildList {
+    if (transactionData.isEmpty()) return@buildList
+    val selected = credentials.groupBy { it.queryId }
+    for (decoded in decodeList(transactionData)) {
+        val item = decoded.transactionData
+        val authorizer = decoded.singleAuthorizer(selected)
+        add(AuthorizedTransaction(item.type, authorizer, decoded.details.toString()))
     }
 }
 

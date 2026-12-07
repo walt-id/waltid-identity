@@ -101,7 +101,7 @@ class WalletDemoSharingReviewTestScenarios {
         val reviewed = WalletDemoCredentialStatuses(mapOf(option.credentialId to WalletVisualFixtures.credentialStatus("revoked_current")))
         val live = mutableStateOf(WalletDemoCredentialStatuses(readState = WalletDemoStatusReadState.Unavailable))
         val owner = WalletDemoSharingReviewController(review, scope, project = {
-            WalletDemoProviderReview(WalletDemoPreparedClaimReview(listOf(claims), signInIdentity = identity), reviewed, null, true) {}
+            WalletDemoProviderReview(WalletDemoPreparedClaimReview(listOf(claims), signInIdentity = identity), reviewed, true) {}
         })
         var submitted: WalletDemoSharingSubmission? = null
         try {
@@ -194,7 +194,7 @@ class WalletDemoSharingReviewTestScenarios {
             onNodeWithTag(WalletUiTestTags.PresentationSubmitButton).performClick()
             val staleClick = onNodeWithTag("credential-status-confirm").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
             // Exercise a host change before recomposition, as well as the rendered invalidation.
-            runOnIdle { owner.toggleDisclosure(disclosureSelection(first, OPTIONAL_DISCLOSURE_PATH)); staleClick() }
+            runOnIdle { owner.toggleDisclosures(setOf(disclosureSelection(first, OPTIONAL_DISCLOSURE_PATH))); staleClick() }
             onNodeWithTag("credential-status-confirm").assertDoesNotExist()
             assertEquals(0, submissions)
             onNodeWithTag(WalletUiTestTags.PresentationSubmitButton).performClick()
@@ -254,6 +254,35 @@ class WalletDemoSharingReviewTestScenarios {
             assertEquals("payment-revision", submitted?.paymentConsentRevision)
             assertEquals(0, refused)
         } finally { owner.close(); scope.cancel() }
+    }
+
+    fun optionalCardCanBeClearedAndItsCompleteClaimAlternativeChanged() = runComposeUiTest {
+        val name = requiredDisclosure().copy(selectivelyDisclosable = true, required = false, selectable = true)
+        val photo = optionalDisclosure()
+        val card = credentialOption(disclosures = listOf(name, photo)).copy(
+            disclosureChoices = listOf(listOf(name.path), listOf(photo.path)),
+        )
+        val other = card.copy(credentialId = "second")
+        val review = WalletDemoSharingReview(
+            WalletDemoSharingRequest(null), listOf(card, other),
+            listOf(WalletDemoPresentationCredentialRequirement(listOf(listOf(card.queryId)), required = false)),
+        )
+        var submitted: WalletDemoSharingSelection? = null
+        setContent {
+            TestSharingReviewScreen(review = review, title = "Share credentials", compact = false,
+                onSubmit = { submitted = it }, onCancel = {})
+        }
+        onNodeWithText("Optional · Group 1").performScrollToContent(this).assertIsDisplayed()
+        val first = onNodeWithTag(WalletUiTestTags.presentationCredentialToggle(card.selection.id))
+        first.performScrollToContent(this).assertIsOff().performClick()
+        first.performScrollToContent(this).assertIsOn().performClick()
+        first.assertIsOff()
+        onNodeWithTag(WalletUiTestTags.presentationCredentialToggle(other.selection.id)).performScrollToContent(this).performClick()
+        onNodeWithText("Option 1 · Given name").performScrollToContent(this).assertIsSelected()
+        onNodeWithText("Option 2 · Portrait").performScrollToContent(this).performClick()
+        onNodeWithTag(WalletUiTestTags.PresentationSubmitButton).performClick()
+        assertEquals(setOf(other.selection), submitted?.credentials)
+        assertEquals(other.disclosuresFor(listOf(photo.path)), submitted?.disclosures)
     }
 
     fun choosingFromTheWholeRowUpdatesInformationAndSubmission() = runComposeUiTest {
@@ -428,7 +457,7 @@ class WalletDemoSharingReviewTestScenarios {
                 })))
             WalletDemoProviderReview(claims, WalletDemoCredentialStatuses(mapOf(
                 option.credentialId to WalletVisualFixtures.credentialStatus("not_provided"),
-            )), null, true) {}
+            )), true) {}
         })
         var submitted: WalletDemoSharingSubmission? = null
         try {
@@ -852,15 +881,20 @@ class WalletDemoSharingReviewTestScenarios {
         setContent {
             TestSharingReviewScreen(
                 compact = false,
-                review = annexCReview(WalletDemoReaderTrust.Untrusted("No reader trust policy is configured")),
+                review = annexCReview(
+                    WalletDemoReaderTrust.Untrusted("No reader trust policy is configured"),
+                    listOf(credentialOption(disclosures = listOf(requiredDisclosure().copy(intentToRetain = true)))),
+                ),
                 title = "Share mobile document?",
                 onSubmit = {},
                 onCancel = {},
             )
         }
 
-        onNodeWithTag(WalletUiTestTags.PresentationRequesterDetailsToggle).performClick()
         onNodeWithTag(WalletDemoSharingReviewTestTags.ReaderTrustSection).performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Required document").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("The reader intends to keep this value.", substring = true).performScrollToContent(this).assertIsDisplayed()
+        onNodeWithTag(WalletUiTestTags.PresentationRequesterDetailsToggle).performScrollToContent(this).performClick()
         onNodeWithText("Reader identity not trusted by this wallet").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("No reader trust policy is configured").performScrollToContent(this).assertIsDisplayed()
         onAllNodesWithText("Trusted reader").assertCountEquals(0)

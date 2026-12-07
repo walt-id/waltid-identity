@@ -5,20 +5,31 @@ import Security
 import WalletCore
 public struct AnnexCDocumentRequest : Equatable, Sendable {
     public let documentType: String
-    public let namespaces: [String : [String]]
-    public init(documentType: String, namespaces: [String : [String]])
+    public let intentToRetain: [String : [String : Bool]]
+    public let mandatory: Bool
+    public init(documentType: String, intentToRetain: [String : [String : Bool]], mandatory: Bool)
 }
 public struct AnnexCParsedRequest : Equatable, Sendable {
     public let documents: [WalletSDK.AnnexCDocumentRequest]
-    public init(documents: [WalletSDK.AnnexCDocumentRequest])
+    public let readerCertificateChains: [[Data]]
+    public init(documents: [WalletSDK.AnnexCDocumentRequest], readerCertificateChains: [[Data]])
+}
+extension AnnexCParsedRequest {
+    @available(iOS 26.0, macOS 26.0, *)
+    public init(_ request: ISO18013MobileDocumentRequest) throws
 }
 public struct AnnexCPresentationPreview : Equatable, Sendable {
     public let requestID: String
     public let verifiedOrigin: String
     public let parsedRequest: WalletSDK.AnnexCParsedRequest
     public let credentialOptions: [WalletSDK.PresentationCredentialOption]
+    public let credentialRequirements: [WalletSDK.PresentationCredentialRequirement]
     public let readerTrust: WalletSDK.ReaderTrust
-    public init(requestID: String, verifiedOrigin: String, parsedRequest: WalletSDK.AnnexCParsedRequest, credentialOptions: [WalletSDK.PresentationCredentialOption], readerTrust: WalletSDK.ReaderTrust)
+    public init(requestID: String, verifiedOrigin: String, parsedRequest: WalletSDK.AnnexCParsedRequest, credentialOptions: [WalletSDK.PresentationCredentialOption], credentialRequirements: [WalletSDK.PresentationCredentialRequirement], readerTrust: WalletSDK.ReaderTrust)
+}
+public enum AnnexCReaderPolicy : Sendable {
+    case requireTrusted(any WalletSDK.ProximityReaderTrustEvaluator)
+    case allowUntrusted(evaluator: (any WalletSDK.ProximityReaderTrustEvaluator)? = nil)
 }
 public struct AnnexCSubmission : Equatable, Sendable {
     public let requestID: String
@@ -31,6 +42,13 @@ public struct AnnexCSubmission : Equatable, Sendable {
 public struct AuthorizationCodeOffer : Sendable {
     public let authorizationServer: String
     public func beginAuthorization(using registration: WalletSDK.IssuanceClientRegistration, credentials: [WalletSDK.IssuanceCredentialSelection]? = nil) async throws -> WalletSDK.PendingIssuanceAuthorization
+}
+public enum ClientIdentificationMethod : Equatable, Sendable {
+    case preRegistered
+    case x509SanDNS
+    case x509Hash
+    case decentralizedIdentifier
+    case verifierAttestation
 }
 public struct Credential : Equatable, Identifiable, Sendable {
     public let id: String
@@ -54,6 +72,16 @@ public struct CredentialBitstringPurpose : Decodable, Equatable, Sendable {
     }
     public var known: WalletSDK.CredentialBitstringPurpose.Known? { get }
     public init(from decoder: any Decoder) throws
+}
+public struct CredentialCard : Equatable, Sendable {
+    public let title: String
+    public let issuer: WalletSDK.MetadataDisplay?
+    public let credential: WalletSDK.MetadataDisplay?
+}
+public struct CredentialClaimLabel : Equatable, Sendable {
+    public let pathJSON: String
+    public let name: String?
+    public let mandatory: Bool?
 }
 public struct CredentialLegacyPurpose : Decodable, Equatable, Sendable {
     public let value: String
@@ -294,6 +322,10 @@ public struct CredentialSummary : Identifiable, Equatable, Sendable {
     public init(id: String, format: String, issuer: String? = nil, subject: String? = nil, label: String? = nil, addedAt: Date? = nil, typeMetadataJSON: String = "{}", metadataJSON: String? = nil)
     public init(_ credential: WalletSDK.Credential)
 }
+extension CredentialSummary {
+    public func display(preferredLocales: [String] = []) -> WalletSDK.CredentialCard
+    public func claimLabels(preferredLocales: [String] = []) -> [WalletSDK.CredentialClaimLabel]
+}
 public enum CredentialTitles {
     public static func displayName(format: String, credentialDataJSON: String?, displayName: String? = nil, fallback: String? = nil) -> String
     public static func displayName(for credential: WalletSDK.IssuanceCredentialPreview) -> String
@@ -326,13 +358,19 @@ public enum DatabaseKeySource : Sendable {
     case provided(any WalletSDK.DatabaseEncryptionKeyProvider)
 }
 public struct DeferredCredential : Equatable, Sendable {
+    public struct Retention : Equatable, Sendable {
+        public let sessionID: WalletSDK.IssuanceSessionID?
+        public let persisted: Bool
+        public init(sessionID: WalletSDK.IssuanceSessionID?, persisted: Bool)
+    }
+    public let retention: WalletSDK.DeferredCredential.Retention?
     public let id: WalletSDK.DeferredIssuanceID
     public let credentialConfigurationID: String?
     public let credentialIdentifier: String?
     public let intervalSeconds: Int64?
     public let status: WalletSDK.IssuanceContinuationStatus
     public let displayMetadataJSON: String?
-    public init(id: WalletSDK.DeferredIssuanceID, credentialConfigurationID: String? = nil, intervalSeconds: Int64? = nil, credentialIdentifier: String? = nil, status: WalletSDK.IssuanceContinuationStatus = .unresolved, displayMetadataJSON: String? = nil)
+    public init(id: WalletSDK.DeferredIssuanceID, credentialConfigurationID: String? = nil, intervalSeconds: Int64? = nil, credentialIdentifier: String? = nil, status: WalletSDK.IssuanceContinuationStatus = .unresolved, displayMetadataJSON: String? = nil, retention: WalletSDK.DeferredCredential.Retention? = nil)
 }
 public struct DeferredIssuanceID : RawRepresentable, Hashable, Codable, Sendable, CustomStringConvertible {
     public var description: String { get }
@@ -396,7 +434,7 @@ final public class IOSNfcHostBridge : @unchecked Sendable {
     public func present() async
     public convenience init(onPresentment: @escaping @Sendable (WalletSDK.IOSNfcPresentmentEvent) -> Void = { _ in })
     public func capability() async -> WalletSDK.IOSNfcHostBridgeAvailability
-    public func prepare(process: @escaping @Sendable (Data) async throws -> Data, deactivate: @escaping @Sendable (WalletSDK.IOSNfcHostBridgeCloseReason) async -> Void) async -> WalletSDK.IOSNfcHostBridgePreparation
+    public func prepare(process: @escaping @Sendable (Data) async throws -> WalletSDK.IOSNfcHostReply, deactivate: @escaping @Sendable (WalletSDK.IOSNfcHostBridgeCloseReason) async -> Void) async -> WalletSDK.IOSNfcHostBridgePreparation
 }
 public enum IOSNfcHostBridgeAvailability : Sendable, Equatable {
     case available
@@ -425,11 +463,8 @@ public struct IOSNfcHostBridgeUnavailable : Error, Sendable, Equatable {
     public let message: String
     public init(code: String, message: String)
 }
-final public class IOSNfcHostPlatformAdapter : Waltid_mdoc_proximity_mobileNfcHostPlatformAdapter, @unchecked Sendable {
-    public var isUserInteractionBlocked: Bool { get }
-    public convenience init()
-    public func __capability() async throws -> any Waltid_mdoc_proximity_mobileNfcHostAvailability
-    public func __prepare(router: Waltid_mdoc_proximity_mobileNfcHostApduRouter, sessionScope _: any Kotlinx_coroutines_coreCoroutineScope) async throws -> any Waltid_mdoc_proximity_mobileNfcHostPreparation
+public struct IOSNfcHostReply : Sendable {
+    public init(_ bytes: Data, delivered: @escaping @Sendable () -> Void)
 }
 public enum IOSNfcPresentmentEvent : Sendable, Equatable {
     case began
@@ -484,14 +519,11 @@ public struct IssuanceAuthorizationID : RawRepresentable, Hashable, Codable, Sen
     public let rawValue: String
     public init?(rawValue: String)
 }
-public enum IssuanceClientIdentification : Sendable {
-    case anonymousAllowed
-    case clientIDRequired
-}
 public struct IssuanceClientRegistration : Equatable, Sendable {
     public let clientID: String
     public let redirectURI: URL
-    public init(clientID: String, redirectURI: URL)
+    public let dedicatedAuthorizationServer: String?
+    public init(clientID: String, redirectURI: URL, dedicatedAuthorizationServer: String? = nil)
 }
 public enum IssuanceContinuationStatus : Equatable, Sendable {
     case unresolved
@@ -581,15 +613,35 @@ public struct IssuanceOfferPreview : Equatable, Sendable {
     public init(grant: WalletSDK.IssuanceGrant, issuer: WalletSDK.IssuanceIssuerPreview, credentials: [WalletSDK.IssuanceCredentialPreview], transactionCode: WalletSDK.IssuanceTransactionCode?, batchSize: Int? = nil)
 }
 public enum IssuanceOutcome : Equatable, Sendable {
-    case stored(sessionID: String, credentialIDs: [String])
-    case deferred(sessionID: String, storedCredentialIDs: [String], credentials: [WalletSDK.DeferredCredential])
-    case cancelled(sessionID: String)
-    case failed(sessionID: String, error: WalletSDK.IssuanceFailure, storedCredentialIDs: [String], deferredCredentials: [WalletSDK.DeferredCredential])
+    case stored(sessionID: WalletSDK.IssuanceSessionID, stored: [WalletSDK.IssuedCredential])
+    case deferred(sessionID: WalletSDK.IssuanceSessionID, stored: [WalletSDK.IssuedCredential], credentials: [WalletSDK.DeferredCredential])
+    case cancelled(sessionID: WalletSDK.IssuanceSessionID)
+    case failed(sessionID: WalletSDK.IssuanceSessionID?, error: WalletSDK.IssuanceFailure, stored: [WalletSDK.IssuedCredential], deferredCredentials: [WalletSDK.DeferredCredential])
 }
 public struct IssuancePKCEState : Equatable, Sendable {
     public let codeChallenge: String
     public let codeChallengeMethod: String
     public init(codeChallenge: String, codeChallengeMethod: String)
+}
+public struct IssuanceReceipt : Equatable, Sendable, CustomStringConvertible {
+    public enum Stage : Sendable {
+        case token
+        case credential
+        case collection
+        case storage
+    }
+    public enum Status : Sendable {
+        case unconfirmed
+        case failed
+        case pending
+        case stored
+    }
+    public let deliveryID: WalletSDK.DeferredIssuanceID?
+    public let stage: WalletSDK.IssuanceReceipt.Stage
+    public let status: WalletSDK.IssuanceReceipt.Status
+    public let storedCredentialIDs: [String]
+    public let pendingDeliveryIDs: [WalletSDK.DeferredIssuanceID]
+    public var description: String { get }
 }
 public struct IssuanceRequest : Equatable, Sendable, CustomStringConvertible {
     public var description: String { get }
@@ -606,6 +658,7 @@ public enum IssuanceRetry : Equatable, Sendable {
 public struct IssuanceSession : Sendable {
     public let id: WalletSDK.IssuanceSessionID
     public let offer: WalletSDK.IssuanceOfferPreview
+    public let acceptedCredentials: [WalletSDK.IssuanceCredentialSelection]?
     public let grant: WalletSDK.IssuanceGrantSession
 }
 public struct IssuanceSessionID : RawRepresentable, Hashable, Codable, Sendable, CustomStringConvertible {
@@ -628,6 +681,12 @@ public struct IssuanceTransactionCode : Equatable, Sendable {
     public let length: Int?
     public let descriptionText: String?
     public init(inputMode: String?, length: Int?, descriptionText: String?)
+}
+public struct IssuedCredential : Equatable, Sendable, CustomStringConvertible {
+    public let id: String
+    public let target: WalletSDK.IssuanceCredentialTarget?
+    public init(id: String, target: WalletSDK.IssuanceCredentialTarget? = nil)
+    public var description: String { get }
 }
 public struct IssuerMetadataSigner : Equatable, Sendable {
     public let keyID: String?
@@ -766,7 +825,7 @@ public struct PendingIssuanceTarget : Equatable, Sendable {
 }
 public struct PreAuthorizedOffer : Sendable {
     public let authorizationServer: String
-    public let clientIdentification: WalletSDK.IssuanceClientIdentification
+    public func requiresClientID(credentials: [WalletSDK.IssuanceCredentialSelection]? = nil) -> Bool
     public let transactionCode: WalletSDK.IssuanceTransactionCode?
     public func accept(transactionCode: String? = nil, credentials: [WalletSDK.IssuanceCredentialSelection]? = nil, clientID: String? = nil) async throws -> WalletSDK.IssuanceOutcome
 }
@@ -778,15 +837,6 @@ public struct PresentationClaimLocation : Equatable, Sendable {
     public let isBinary: Bool
     public let intentToRetain: Bool?
     public init(sourcePathJSON: String, receivedPathJSON: String, sharedBy: [String], alwaysCarried: Bool, isBinary: Bool = false, intentToRetain: Bool? = nil)
-}
-public enum PresentationClientIDScheme : Equatable, Sendable {
-    case preRegistered
-    case redirectURI
-    case x509SanDNS
-    case x509Hash
-    case decentralizedIdentifier
-    case verifierAttestation
-    case openIDFederation
 }
 public struct PresentationCredentialClaims : Equatable, Sendable {
     public let queryID: String
@@ -804,11 +854,13 @@ public struct PresentationCredentialOption : Equatable, Identifiable, Sendable {
     public let credential: WalletSDK.CredentialSummary
     public let multiple: Bool
     public let disclosures: [WalletSDK.PresentationDisclosure]
-    public init(queryID: String, credential: WalletSDK.CredentialSummary, multiple: Bool = false, disclosures: [WalletSDK.PresentationDisclosure] = []) throws
+    public let disclosureChoices: [[String]]
+    public init(queryID: String, credential: WalletSDK.CredentialSummary, multiple: Bool = false, disclosures: [WalletSDK.PresentationDisclosure] = [], disclosureChoices: [[String]] = []) throws
 }
 public struct PresentationCredentialRequirement : Equatable, Sendable {
     public let options: [[String]]
-    public init(options: [[String]]) throws
+    public let required: Bool
+    public init(options: [[String]], required: Bool = true) throws
 }
 public struct PresentationCredentialSelection : Equatable, Hashable, Identifiable, Sendable {
     public var id: String { get }
@@ -822,12 +874,13 @@ public struct PresentationDisclosure : Equatable, Identifiable, Sendable {
     public let name: String?
     public let valueJSON: String
     public let displayValue: String?
+    public let intentToRetain: Bool?
     public let disposition: WalletSDK.DisclosureDisposition
     public var selectivelyDisclosable: Bool { get }
     public var required: Bool { get }
     public var selectable: Bool { get }
     public var requested: Bool { get }
-    public init(path: String, valueJSON: String, disposition: WalletSDK.DisclosureDisposition, name: String? = nil, displayValue: String? = nil)
+    public init(path: String, valueJSON: String, disposition: WalletSDK.DisclosureDisposition, name: String? = nil, displayValue: String? = nil, intentToRetain: Bool? = nil)
 }
 public struct PresentationDisclosureSelection : Equatable, Hashable, Identifiable, Sendable {
     public var id: String { get }
@@ -887,28 +940,24 @@ public struct PresentationRequest : Equatable, Sendable {
 }
 public enum PresentationRequestAuthentication : Equatable, Sendable {
     case unauthenticated
-    case authenticated(compactRequestObject: String, algorithm: String, keyID: String?, clientIDScheme: WalletSDK.PresentationClientIDScheme)
+    case authenticated(compactRequestObject: String, algorithm: String, keyID: String?, clientIdentificationMethod: WalletSDK.ClientIdentificationMethod)
 }
 public enum PresentationResponseEncryption : Equatable, Sendable {
     case notRequired
     case required(WalletSDK.ResponseEncryptionDetails)
 }
-public enum PresentationResult : Equatable, Sendable {
-    public enum Prepared : Equatable, Sendable {
-        case openURL(URL)
-        case submitForm(html: String)
-    }
-    public enum Transmitted : Equatable, Sendable {
-        case succeeded(verifierResponseJSON: String, redirectURL: URL? = nil)
-        case failed(verifierResponseJSON: String)
-    }
-    case prepared(WalletSDK.PresentationResult.Prepared)
-    case transmitted(WalletSDK.PresentationResult.Transmitted)
+public enum PresentationResult : Equatable, Sendable, CustomStringConvertible {
+    case openURL(URL, deliverBefore: Date? = nil)
+    case submitForm(html: String, deliverBefore: Date? = nil)
+    case acknowledged(verifierResponseJSON: String, redirectURL: URL? = nil)
+    case httpError(statusCode: Int, verifierResponseJSON: String?)
+    case unconfirmed(statusCode: Int?)
+    public var description: String { get }
 }
 final public class PresentationReview : Sendable {
     public let claims: WalletSDK.ReviewedPresentationClaims
     public let statuses: [WalletSDK.CredentialStatusRecord]
-    public let payment: WalletSDK.PaymentConsent?
+    public let transactions: [WalletSDK.ReviewedTransaction]
 }
 public struct PresentationSelection : Equatable, Sendable {
     public let credentials: [WalletSDK.PresentationCredentialSelection]
@@ -919,10 +968,9 @@ public struct PresentationTransactionData : Equatable, Sendable {
     public let type: String
     public let displayName: String
     public let credentialQueryIDs: [String]
-    public let supportedFields: [String]
     public let rawJSON: String
     public let detailsJSON: String
-    public init(type: String, displayName: String, credentialQueryIDs: [String], supportedFields: [String], rawJSON: String, detailsJSON: String) throws
+    public init(type: String, displayName: String, credentialQueryIDs: [String], rawJSON: String, detailsJSON: String) throws
 }
 public enum ProximityAction : Sendable, Equatable {
     case approve(reviewID: WalletSDK.ProximityReviewID, submission: WalletSDK.ProximitySubmission)
@@ -1088,6 +1136,10 @@ public struct ProximityCredentialStatusInput : Sendable, Equatable {
     public let validFrom: Date
     public let validUntil: Date
 }
+public struct ProximityDelivery : Sendable, Equatable {
+    public let receipts: [WalletSDK.ProximitySharingReceipt]
+    public let unconfirmedExchange: Int?
+}
 public enum ProximityDeviceAuthenticationMethod : Sendable, Equatable {
     case signature
     case mac
@@ -1241,6 +1293,9 @@ public struct ProximityRICALImportPreview : Sendable, Equatable, Identifiable {
     public let nextUpdate: Date?
     public let validUntil: Date?
     public let establishesReaderTrust: Bool
+    public let providerRootFingerprints: [String]
+    public let acceptedSignerCertificatePolicyOIDs: Set<String>
+    public let acceptedTypes: Set<String>
 }
 public protocol ProximityRICALProvider : Sendable {
     func current() async throws -> WalletSDK.ProximityRICALProviderResult
@@ -1281,12 +1336,14 @@ public struct ProximityReaderAuthentication : Sendable, Equatable {
     public let scope: WalletSDK.ProximityReaderAuthenticationScope
     public let outcome: WalletSDK.ProximityReaderAuthenticationOutcome
     public let authenticationIndex: Int
+    public let readerIndex: Int?
     public var validity: WalletSDK.ProximityReaderAuthenticationValidity { get }
     public var trust: WalletSDK.ProximityReaderTrustState { get }
     public var certificatePath: WalletSDK.ProximityReaderCertificatePathState { get }
     public var revocation: WalletSDK.ProximityReaderRevocationState { get }
     public var rical: WalletSDK.ProximityRICALState { get }
     public var displayName: String? { get }
+    public var authorityName: String? { get }
     public var reason: String? { get }
 }
 public enum ProximityReaderAuthenticationOutcome : Sendable, Equatable {
@@ -1373,8 +1430,9 @@ public struct ProximityReaderTrustDecision : Sendable, Equatable {
     public let revocation: WalletSDK.ProximityReaderRevocationState
     public let rical: WalletSDK.ProximityRICALState
     public let displayName: String?
+    public let authorityName: String?
     public let reason: String?
-    public init(state: WalletSDK.ProximityReaderTrustState, certificatePath: WalletSDK.ProximityReaderCertificatePathState = .notEvaluated, revocation: WalletSDK.ProximityReaderRevocationState = .notChecked, rical: WalletSDK.ProximityRICALState = .notEvaluated, displayName: String? = nil, reason: String? = nil) throws
+    public init(state: WalletSDK.ProximityReaderTrustState, certificatePath: WalletSDK.ProximityReaderCertificatePathState = .notEvaluated, revocation: WalletSDK.ProximityReaderRevocationState = .notChecked, rical: WalletSDK.ProximityRICALState = .notEvaluated, displayName: String? = nil, reason: String? = nil, authorityName: String? = nil) throws
 }
 public protocol ProximityReaderTrustEvaluator : Sendable {
     func evaluate(_ evidence: WalletSDK.ProximityReaderEvidence) async throws -> WalletSDK.ProximityReaderTrustDecision
@@ -1399,7 +1457,8 @@ public struct ProximityReaderTrustSettings : Sendable, Equatable {
     public func updatingReaderPolicy(_ policy: WalletSDK.ProximityStoredReaderPolicy) -> WalletSDK.ProximityReaderTrustSettings
     public func removingReaderTrustAnchor(id: String) -> WalletSDK.ProximityReaderTrustSettings
     public func removingRICALProvider(id: String) -> WalletSDK.ProximityReaderTrustSettings
-    public func applying(to configuration: WalletSDK.ProximityConfiguration = .init()) throws -> WalletSDK.ProximityConfiguration
+    public func applying(to configuration: WalletSDK.ProximityConfiguration = .init(), replaceReaderPolicy: Bool = false) throws -> WalletSDK.ProximityConfiguration
+    public func trustConfiguration(revocationPolicy: WalletSDK.ProximityReaderRevocationPolicy = .notChecked, signerRevocationPolicy: WalletSDK.ProximityRICALSignerRevocationPolicy = .notChecked, requiredIACAIssuerCertificateDER: Data? = nil) throws -> WalletSDK.ProximityReaderTrustConfiguration?
 }
 public enum ProximityReaderTrustSettingsCodec {
     public static let maximumImportBytes: Int
@@ -1456,8 +1515,10 @@ public struct ProximityReview : Sendable, Equatable {
     public let documents: [WalletSDK.ProximityDocumentReview]
     public let readerAuthentication: [WalletSDK.ProximityReaderAuthentication]
     public let readerAuthenticationSummary: WalletSDK.ProximityReaderAuthenticationSummary
+    public let trustedReaderName: String?
     public let useCases: [WalletSDK.ProximityUseCase]
     public let applicationAuthorizations: [WalletSDK.ProximityApplicationAuthorization]
+    public internal(set) var issuerClaimsJSON: [String : String] { get }
 }
 public struct ProximityReviewID : Sendable, Equatable, Hashable {
 }
@@ -1475,6 +1536,7 @@ public actor ProximitySession {
     nonisolated public let states: AsyncStream<WalletSDK.ProximityState>
     nonisolated public var systemPresentationActive: Bool { get }
     nonisolated public var connectedRoute: WalletSDK.ProximityConnectedRoute? { get }
+    nonisolated public var delivery: WalletSDK.ProximityDelivery { get throws }
     nonisolated public var sharingPlan: WalletSDK.ProximitySharingPlan? { get }
     public func presentNfc() async
     public func dispatchStatusReviewed(_ action: WalletSDK.ProximityAction, reviewedStatus: [String : String]) async throws -> WalletSDK.ProximityActionResult
@@ -1593,6 +1655,15 @@ public struct ReviewedPresentationClaims : Equatable, Sendable {
     public let idTokenSubject: WalletSDK.SelfIssuedIDTokenSubject?
     public init(credentials: [WalletSDK.PresentationCredentialClaims], idTokenSubject: WalletSDK.SelfIssuedIDTokenSubject? = nil)
 }
+public struct ReviewedTransaction : Equatable, Sendable {
+    public let type: String
+    public let displayName: String
+    public let authorizer: WalletSDK.PresentationCredentialSelection
+    public let detailsJSON: String
+    public let payment: WalletSDK.PaymentConsent?
+    public let isMdocPayment: Bool
+    public let requiresUnsignedRequestWarning: Bool
+}
 public enum SelfIssuedIDTokenSubject : Equatable, Sendable, CustomStringConvertible {
     case did(subject: String, keyID: String)
     case jwkThumbprint(subject: String, publicJWK: String)
@@ -1618,54 +1689,59 @@ public struct SigningIdentity : Sendable {
     public let attestation: WalletSDK.KeyAttestation?
     public let recovery: WalletSDK.SigningIdentityRecoveryState
     public let custody: [WalletSDK.IdentityCustodyReference]
+    public let earlierRecovery: [WalletSDK.SigningIdentityRecoveryState]
+    public let unverifiedCustodianIDs: [String]
 }
 public enum SigningIdentityAttestationRequest : Sendable {
     case none
     case native(challenge: Data)
 }
-public enum SigningIdentityAuthorization : Sendable {
-    case walletDefault
-    case explicit(WalletSDK.WalletKeyUseAuthorizationPolicy)
-}
 public struct SigningIdentityBackupOption : Sendable {
     public let identityID: String
     public let recoveryAvailability: WalletSDK.WalletRecoveryAvailability
     public let providerName: String
+    public let providerID: String
 }
 public struct SigningIdentityConfiguration : Sendable {
     public var localRecoveryMaterial: WalletSDK.WalletLocalRecoveryMaterialRetention
     public var recoveryConfirmation: WalletSDK.WalletRecoveryConfirmation
     public var policy: WalletSDK.SigningIdentityKeyPolicy
-    public var authorization: WalletSDK.SigningIdentityAuthorization
+    public var authorization: WalletSDK.WalletKeyAuthorizationChoice
     public var alternativeAuthorizations: [WalletSDK.WalletKeyUseAuthorizationPolicy]
     public var keychain: WalletSDK.KeychainConfiguration?
     public var recoveryProviders: [any WalletSDK.IdentityRecoveryProvider]
     public var keyCustodians: [any WalletSDK.IdentityKeyCustodian]
-    public init(policy: WalletSDK.SigningIdentityKeyPolicy = .generalPurpose, recoveryConfirmation: WalletSDK.WalletRecoveryConfirmation = .localAcceptance, localRecoveryMaterial: WalletSDK.WalletLocalRecoveryMaterialRetention = .retain, authorization: WalletSDK.SigningIdentityAuthorization = .walletDefault, alternativeAuthorizations: [WalletSDK.WalletKeyUseAuthorizationPolicy] = [], keychain: WalletSDK.KeychainConfiguration? = nil, recoveryProviders: [any WalletSDK.IdentityRecoveryProvider] = [], keyCustodians: [any WalletSDK.IdentityKeyCustodian] = [])
+    public init(policy: WalletSDK.SigningIdentityKeyPolicy = .generalPurpose, recoveryConfirmation: WalletSDK.WalletRecoveryConfirmation = .localAcceptance, localRecoveryMaterial: WalletSDK.WalletLocalRecoveryMaterialRetention = .retain, authorization: WalletSDK.WalletKeyAuthorizationChoice = .walletDefault, alternativeAuthorizations: [WalletSDK.WalletKeyUseAuthorizationPolicy] = [], keychain: WalletSDK.KeychainConfiguration? = nil, recoveryProviders: [any WalletSDK.IdentityRecoveryProvider] = [], keyCustodians: [any WalletSDK.IdentityKeyCustodian] = [])
 }
 public struct SigningIdentityCreationOption : Sendable {
     public let attestation: WalletSDK.SigningIdentityAttestationRequest
     public let storage: WalletSDK.SigningIdentityKeyStorage
     public let authorization: WalletSDK.WalletKeyUseAuthorizationPolicy
     public let recoveryProviderName: String?
+    public let providerID: String?
     public let recoveryAvailability: WalletSDK.WalletRecoveryAvailability?
 }
 public enum SigningIdentityCreationOptions : Sendable {
     case available(recommended: WalletSDK.SigningIdentityCreationOption, alternatives: [WalletSDK.SigningIdentityCreationOption])
-    case unavailable(reasons: [String])
+    case unavailable(reasons: [WalletSDK.SigningIdentityFailure])
 }
 public struct SigningIdentityCustodyOption : Sendable {
     public let identityID: String
     public let custodianName: String
+    public let custodianID: String
 }
 public enum SigningIdentityCustodyResult : Sendable {
     case imported(WalletSDK.IdentityCustodyReference)
     case failed(WalletSDK.SigningIdentityFailure)
 }
-public enum SigningIdentityFailure : Sendable {
+public enum SigningIdentityFailure : Equatable, Sendable {
     case unsupportedPolicy
     case staleOption
     case keyUnavailable
+    case recoveryRecordMissing
+    case biometricUnavailable
+    case biometricNotEnrolled
+    case deviceCredentialNotSet
     case invalidRecoveryRecord
     case authorizationNotCompleted
     case nativeOperationFailed
@@ -1699,7 +1775,8 @@ public actor SigningIdentityManager {
     public func state() async throws -> WalletSDK.SigningIdentityState
     public func deleteRecovery(_ candidate: WalletSDK.SigningIdentityRecoveryCandidate) async throws -> WalletSDK.WalletRecoveryReceipt
     public func resumePending(identityID: String) async throws -> WalletSDK.SigningIdentityOperationResult
-    public func cancelPending(identityID: String) async throws
+    @discardableResult
+    public func cancelPending(identityID: String) async throws -> WalletSDK.IdentityBackupReference?
     public func backupOptions(identityID: String) async throws -> [WalletSDK.SigningIdentityBackupOption]
     public func backup(_ option: WalletSDK.SigningIdentityBackupOption) async throws -> WalletSDK.SigningIdentityOperationResult
     public func custodyOptions(identityID: String) async throws -> [WalletSDK.SigningIdentityCustodyOption]
@@ -1709,9 +1786,14 @@ public actor SigningIdentityManager {
     public func restore(_ option: WalletSDK.SigningIdentityRestorationOption) async throws -> WalletSDK.SigningIdentityOperationResult
 }
 public enum SigningIdentityOperationResult : Sendable {
+    case cleanedUp
     case active(WalletSDK.SigningIdentity)
-    case pending(identityID: String, reason: WalletSDK.SigningIdentityFailure = .providerUnavailable)
+    case pending(identityID: String, action: WalletSDK.SigningIdentityPendingAction)
     case failed(WalletSDK.SigningIdentityFailure)
+}
+public enum SigningIdentityPendingAction : Sendable {
+    case cleanUp
+    case retryBackup(reference: WalletSDK.IdentityBackupReference, availability: WalletSDK.WalletRecoveryAvailability, confirmation: WalletSDK.WalletRecoveryConfirmation, reason: WalletSDK.SigningIdentityFailure?)
 }
 public struct SigningIdentityRecoveryCandidate : Sendable {
     public let reference: WalletSDK.IdentityBackupReference
@@ -1729,11 +1811,13 @@ public struct SigningIdentityRecoveryProviderFailure : Sendable {
 }
 public enum SigningIdentityRecoveryState : Sendable {
     case disabled
+    case submissionUncertain(reference: WalletSDK.IdentityBackupReference)
     case submitted(reference: WalletSDK.IdentityBackupReference, receipt: WalletSDK.WalletRecoveryReceipt)
     case recovered(reference: WalletSDK.IdentityBackupReference)
-    case removalRequested(reference: WalletSDK.IdentityBackupReference, receipt: WalletSDK.WalletRecoveryReceipt)
+    case removalRequested(reference: WalletSDK.IdentityBackupReference, receipt: WalletSDK.WalletRecoveryReceipt?)
 }
 public struct SigningIdentityRestorationOption : Sendable {
+    public let reference: WalletSDK.IdentityBackupReference
     public let did: String
     public let storage: WalletSDK.SigningIdentityKeyStorage
     public let authorization: WalletSDK.WalletKeyUseAuthorizationPolicy
@@ -1741,7 +1825,7 @@ public struct SigningIdentityRestorationOption : Sendable {
 public enum SigningIdentityState : Sendable {
     case absent
     case active(WalletSDK.SigningIdentity)
-    case pending(identityID: String, reason: WalletSDK.SigningIdentityFailure = .providerUnavailable)
+    case pending(identityID: String, action: WalletSDK.SigningIdentityPendingAction)
     case unavailable(identityID: String?, reason: WalletSDK.SigningIdentityFailure)
 }
 public struct StoredCredential : Equatable, Identifiable, Sendable {
@@ -1765,7 +1849,8 @@ public struct VerifierMetadata : Equatable, Sendable {
     public let clientURI: String?
     public let policyURI: String?
     public let termsOfServiceURI: String?
-    public init(display: WalletSDK.MetadataDisplay?, clientURI: String?, policyURI: String?, termsOfServiceURI: String?)
+    public let fromRegistration: Bool
+    public init(display: WalletSDK.MetadataDisplay?, clientURI: String?, policyURI: String?, termsOfServiceURI: String?, fromRegistration: Bool = false)
 }
 @available(macOS 10.15, *)
 public actor Wallet {
@@ -1783,8 +1868,8 @@ public actor Wallet {
     public static func refreshDueStatusesForExistingWallet(binding: String, crossProcessAccess: WalletSDK.WalletCrossProcessAccess? = nil, maxItems: Int = 25, budget: TimeInterval = 20) async throws -> WalletSDK.CredentialStatusMaintenanceResult
     public func refreshCredentialStatuses(ids: [String]? = nil, force: Bool = false) async throws -> [WalletSDK.CredentialStatusRefreshResult]
     public func close() async throws
-    public func keyUseAuthorizationPreflight(keyType: WalletSDK.WalletKeyType = .secp256r1, policy: WalletSDK.WalletKeyUseAuthorizationPolicy? = nil) async throws -> WalletSDK.WalletKeyUseAuthorizationPreflight
-    public func createIssuanceHolderKeys(count: Int, keyType: WalletSDK.WalletKeyType = .secp256r1, didMethod: String = "key", policy: WalletSDK.WalletKeyUseAuthorizationPolicy? = nil) async throws -> [WalletSDK.IssuanceHolderBinding]
+    public func keyUseAuthorizationPreflight(keyType: WalletSDK.WalletKeyType = .secp256r1, policy: WalletSDK.WalletKeyAuthorizationChoice = .walletDefault) async throws -> WalletSDK.WalletKeyUseAuthorizationPreflight
+    public func createIssuanceHolderKeys(count: Int, keyType: WalletSDK.WalletKeyType = .secp256r1, didMethod: String = "key", policy: WalletSDK.WalletKeyAuthorizationChoice = .walletDefault) async throws -> [WalletSDK.IssuanceHolderBinding]
     public func startIssuance(_ request: WalletSDK.IssuanceRequest) async throws -> WalletSDK.IssuanceSession
     public func resumeIssuance(_ id: WalletSDK.IssuanceSessionID) async throws -> WalletSDK.IssuanceSession?
     public func completeAuthorization(_ id: WalletSDK.IssuanceAuthorizationID, callback: URL) async throws -> WalletSDK.IssuanceOutcome
@@ -1792,6 +1877,8 @@ public actor Wallet {
     public func retryIssuanceSigning(sessionID: WalletSDK.IssuanceSessionID) async throws -> WalletSDK.IssuanceOutcome
     public func declineIssuanceSigning(sessionID: WalletSDK.IssuanceSessionID) async throws -> WalletSDK.IssuanceOutcome
     public func cancelIssuance(sessionID: WalletSDK.IssuanceSessionID) async throws -> WalletSDK.IssuanceOutcome
+    public func discardDeferredIssuance(_ id: WalletSDK.DeferredIssuanceID) async throws
+    public func recentIssuanceResults(sessionID: WalletSDK.IssuanceSessionID) async throws -> [WalletSDK.IssuanceReceipt]
     public func listDeferredIssuance() async throws -> [WalletSDK.DeferredCredential]
     public func resumeDeferredIssuance(_ id: WalletSDK.DeferredIssuanceID) async throws -> WalletSDK.IssuanceOutcome
     public func credentials() async throws -> [WalletSDK.Credential]
@@ -1807,8 +1894,10 @@ public actor Wallet {
     public func proximityPresentationCapabilities(configuration: WalletSDK.ProximityConfiguration = .init()) async throws -> WalletSDK.ProximityCapabilities
     public func startProximityPresentation(configuration: WalletSDK.ProximityConfiguration = .init()) async throws -> WalletSDK.ProximitySession
     public func refreshDigitalCredentialRegistration() async throws -> WalletSDK.CredentialRegistrationResult
+    public func withdrawDigitalCredentialRegistration() async throws -> WalletSDK.CredentialRegistrationResult
     public func digitalCredentialCapabilities() async -> WalletSDK.DigitalCredentialCapabilities
     public func previewAnnexCPresentation(parsedRequest: WalletSDK.AnnexCParsedRequest, verifiedOrigin: String, selectedRegistryEntryIDs: [String] = []) async throws -> WalletSDK.AnnexCPresentationPreview
+    public func discardAnnexCPreview(requestID: String) async throws
     public func submitStatusReviewedAnnexCPresentation(_ submission: WalletSDK.AnnexCSubmission, reviewedStatus: [String : String]) async throws -> WalletSDK.DigitalCredentialResponse
     public func submitAnnexCPresentation(_ submission: WalletSDK.AnnexCSubmission) async throws -> WalletSDK.DigitalCredentialResponse
 }
@@ -1835,8 +1924,9 @@ public struct WalletConfiguration : Sendable {
     public var presentation: WalletSDK.WalletConfiguration.Presentation
     public var crossProcessAccess: WalletSDK.WalletCrossProcessAccess?
     public var registersDigitalCredentials: Bool
+    public var annexCReaderPolicy: WalletSDK.AnnexCReaderPolicy?
     public var preferredLocales: [String]
-    public init(walletID: String = "default", persistence: WalletSDK.WalletPersistence = .init(), keyAuthorization: WalletSDK.WalletConfiguration.KeyAuthorization = .init(), signingIdentity: WalletSDK.SigningIdentityConfiguration = .init(), issuance: WalletSDK.WalletConfiguration.Issuance = .init(), presentation: WalletSDK.WalletConfiguration.Presentation = .init(), crossProcessAccess: WalletSDK.WalletCrossProcessAccess? = nil, registersDigitalCredentials: Bool = true, preferredLocales: [String] = Locale.preferredLanguages)
+    public init(walletID: String = "default", persistence: WalletSDK.WalletPersistence = .init(), keyAuthorization: WalletSDK.WalletConfiguration.KeyAuthorization = .init(), signingIdentity: WalletSDK.SigningIdentityConfiguration = .init(), issuance: WalletSDK.WalletConfiguration.Issuance = .init(), presentation: WalletSDK.WalletConfiguration.Presentation = .init(), crossProcessAccess: WalletSDK.WalletCrossProcessAccess? = nil, registersDigitalCredentials: Bool = false, annexCReaderPolicy: WalletSDK.AnnexCReaderPolicy? = nil, preferredLocales: [String] = Locale.preferredLanguages)
     public struct KeyAuthorization : Sendable {
         public var policy: WalletSDK.WalletKeyUseAuthorizationPolicy
         public var prompt: WalletSDK.WalletKeyUseAuthorizationPrompt
@@ -1848,7 +1938,8 @@ public struct WalletConfiguration : Sendable {
         public var metadataTrustResolver: (any WalletSDK.IssuerMetadataTrustResolver)?
         public var receiptAuthorities: [WalletSDK.CredentialReceiptAuthority]?
         public var keyAttestationProvider: (any WalletSDK.KeyAttestationProviderResolver)?
-        public init(attestation: WalletSDK.WalletAttestationConfiguration? = nil, walletProvider: WalletSDK.WalletProviderConfiguration? = nil, metadataTrustResolver: (any WalletSDK.IssuerMetadataTrustResolver)? = nil, receiptAuthorities: [WalletSDK.CredentialReceiptAuthority]? = nil, keyAttestationProvider: (any WalletSDK.KeyAttestationProviderResolver)? = nil)
+        public var developmentHttpOrigins: Set<String>
+        public init(attestation: WalletSDK.WalletAttestationConfiguration? = nil, walletProvider: WalletSDK.WalletProviderConfiguration? = nil, metadataTrustResolver: (any WalletSDK.IssuerMetadataTrustResolver)? = nil, receiptAuthorities: [WalletSDK.CredentialReceiptAuthority]? = nil, keyAttestationProvider: (any WalletSDK.KeyAttestationProviderResolver)? = nil, developmentHttpOrigins: Set<String> = [])
     }
     public struct Presentation : Sendable, Equatable {
         public let verifierTrust: WalletSDK.WalletClientIDTrustConfiguration
@@ -1862,6 +1953,10 @@ public protocol WalletCredentialStore : Sendable {
     func credentials() async throws -> [WalletSDK.StoredCredential]
     func addCredential(_ credential: WalletSDK.StoredCredential) async throws
     func removeCredential(id: String) async throws -> Bool
+    func credentialIDs() async throws -> [String]
+}
+extension WalletCredentialStore {
+    public func credentialIDs() async throws -> [String]
 }
 public struct WalletCrossProcessAccess : Equatable, Sendable {
     public let appGroupIdentifier: String
@@ -1873,17 +1968,24 @@ public protocol WalletDidStore : Sendable {
     func dids() async throws -> [WalletSDK.StoredDid]
     func addDid(_ did: WalletSDK.StoredDid) async throws
     func removeDid(id: String) async throws -> Bool
+    func didStrings() async throws -> [String]
+}
+extension WalletDidStore {
+    public func didStrings() async throws -> [String]
 }
 public enum WalletError : Error, Equatable, Sendable {
     case credentialStatusReviewChanged
     case presentationReviewChanged
     case invalidInput(String)
     case presentationValidation(code: WalletSDK.PresentationErrorCode, message: String, responseSafetyFailure: String)
-    case storage(String)
+    case databaseKeyMissing(String)
+    case unsupportedDatabaseVersion(String)
+    case databaseUnlockFailed(String)
+    case encryptionConfigurationFailed(String)
     case storageInUse(String)
     case keyUseAuthorization(WalletSDK.WalletKeyUseAuthorizationFailure)
+    case signingIdentity(WalletSDK.SigningIdentityFailure)
     case paymentConsent(WalletSDK.PaymentConsentFailure, message: String)
-    case cancelled
     case internalFailure(String)
 }
 extension WalletError : LocalizedError {
@@ -1892,7 +1994,7 @@ extension WalletError : LocalizedError {
     public var recoverySuggestion: String? { get }
     public var helpAnchor: String? { get }
 }
-public enum WalletEvent : CaseIterable, Equatable, Sendable {
+public enum WalletEvent : String, CaseIterable, Sendable {
     case issuanceOfferResolved
     case issuanceAttestationObtained
     case issuanceTokenObtained
@@ -1904,13 +2006,9 @@ public enum WalletEvent : CaseIterable, Equatable, Sendable {
     case issuanceFailed
     case presentationRequestParsed
     case presentationCredentialsSelected
-    case presentationSigned
     case presentationResponsePrepared
-    case presentationSubmitted
     case presentationCompleted
     case presentationFailed
-    public init?(name: String)
-    public var name: String { get }
     public var phase: WalletSDK.WalletEventPhase { get }
     public var status: WalletSDK.WalletEventStatus { get }
 }
@@ -1922,6 +2020,10 @@ public enum WalletEventStatus : Equatable, Sendable {
     case progress
     case completed
     case failed
+}
+public enum WalletKeyAuthorizationChoice : Sendable {
+    case walletDefault
+    case explicit(WalletSDK.WalletKeyUseAuthorizationPolicy)
 }
 public enum WalletKeyAuthorizationEvidence : Sendable {
     case unknown
@@ -1991,9 +2093,9 @@ public struct WalletPaymentCredentialIssuer : Equatable, Sendable {
 }
 public struct WalletPersistence : Sendable {
     public var databaseKeySource: WalletSDK.DatabaseKeySource
-    public var credentialStore: (any WalletSDK.WalletCredentialStore)?
-    public var didStore: (any WalletSDK.WalletDidStore)?
-    public init(databaseKeySource: WalletSDK.DatabaseKeySource = .managed, credentialStore: (any WalletSDK.WalletCredentialStore)? = nil, didStore: (any WalletSDK.WalletDidStore)? = nil)
+    public var credentialStore: (@Sendable (_ walletID: String) -> any WalletSDK.WalletCredentialStore)?
+    public var didStore: (@Sendable (_ walletID: String) -> any WalletSDK.WalletDidStore)?
+    public init(databaseKeySource: WalletSDK.DatabaseKeySource = .managed, credentialStore: (@Sendable (_ walletID: String) -> any WalletSDK.WalletCredentialStore)? = nil, didStore: (@Sendable (_ walletID: String) -> any WalletSDK.WalletDidStore)? = nil)
 }
 public struct WalletProviderConfiguration : Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public enum Composition : Equatable, Sendable {
@@ -2011,8 +2113,8 @@ public struct WalletProviderConfiguration : Equatable, Sendable, CustomStringCon
     public init(baseURL: String, servicePath: String, bearerToken: String = "", hostHeader: String = "", composition: WalletSDK.WalletProviderConfiguration.Composition = .walletInstanceAndKey)
 }
 public enum WalletRecoveryAvailability : Sendable {
-    case available(protection: WalletSDK.WalletRecoveryProtection, scope: WalletSDK.WalletRecoveryScope)
-    case unavailable(reason: String)
+    case available(protection: WalletSDK.WalletRecoveryProtection, scope: WalletSDK.WalletRecoveryScope, maximumConfirmation: WalletSDK.WalletRecoveryConfirmation = .localAcceptance, accessPolicy: String? = nil)
+    case unavailable(reason: WalletSDK.IdentityProviderError)
 }
 public enum WalletRecoveryConfirmation : Sendable {
     case localAcceptance
@@ -2037,9 +2139,7 @@ public enum WalletRecoveryScope : Sendable {
     case deviceTransfer
     case custom
 }
-public struct WalletTransactionDataProfile : Equatable, Sendable {
-    public let type: String
-    public let displayName: String
-    public let fields: [String]
-    public init(type: String, displayName: String? = nil, fields: [String] = [])
+public enum WalletTransactionDataProfile : Equatable, Sendable {
+    case payment(allowMdoc: Bool = false)
+    case custom(type: String, detailsSchemaJSON: String, displayName: String? = nil)
 }

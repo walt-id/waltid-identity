@@ -24,7 +24,8 @@ extension WalletConfiguration {
                 receiptAuthoritiesJson: try issuance.receiptAuthorities.map {
                     String(decoding: try JSONEncoder().encode($0.map(\.fields)), as: UTF8.self)
                 },
-                keyAttestationProviderResolver: issuance.keyAttestationProvider.map { KMPKeyAttestationProviderResolverAdapter(resolver: $0) }
+                keyAttestationProviderResolver: issuance.keyAttestationProvider.map { KMPKeyAttestationProviderResolverAdapter(resolver: $0) },
+                developmentHttpOrigins: issuance.developmentHttpOrigins.sorted()
             ),
             presentation: WalletBridgePresentationConfiguration(
                 clientIdTrustConfiguration: presentation.verifierTrust.toKMPClientIDTrustConfiguration(),
@@ -34,6 +35,7 @@ extension WalletConfiguration {
                 }
             ),
             registersDigitalCredentials: registersDigitalCredentials,
+            annexCReaderPolicy: annexCReaderPolicy?.toKMP(),
             crossProcessAccess: crossProcessAccess?.toKMP(),
             preferredLocales: preferredLocales
         )
@@ -120,11 +122,12 @@ private extension WalletClientIDTrustConfiguration {
 
 private extension WalletTransactionDataProfile {
     func toKMPTransactionDataProfile() -> WalletCore.TransactionDataProfile {
-        WalletCore.TransactionDataProfile(
-            type: type,
-            displayName: displayName,
-            fields: fields
-        )
+        switch self {
+        case let .payment(allowMdoc):
+            WalletCore.TransactionDataProfile.companion.payment(allowMdoc: allowMdoc)
+        case let .custom(type, schema, name):
+            WalletCore.TransactionDataProfile(type: type, detailsSchemaJson: schema, displayName: name ?? type)
+        }
     }
 }
 #endif

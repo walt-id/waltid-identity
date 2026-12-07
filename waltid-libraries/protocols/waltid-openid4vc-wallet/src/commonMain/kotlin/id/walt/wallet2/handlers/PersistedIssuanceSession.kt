@@ -22,6 +22,7 @@ internal data class PersistedHolderBinding(val keyId: String?, val did: String?,
 internal data class PersistedCredentialSelection(
     val selection: WalletCredentialSelection,
     val bindings: List<PersistedHolderBinding>,
+    val generatedForOffer: Boolean = false,
 )
 
 @Serializable
@@ -32,11 +33,15 @@ internal data class PersistedRequest(
     val clientId: String? = null,
     val redirectUri: String? = null,
     val tokenRequestHeaders: Map<String, String>,
+    val requiredKeyPolicy: String? = null,
+    val requiresKeyAttestationResolver: Boolean = false,
+    val sharedRedirect: Boolean = false,
 )
 
 @Serializable
 @SerialName("id.walt.wallet2.handlers.WalletIssuanceSessionService.PersistedActiveSession")
 internal data class PersistedActiveSession(
+    val requiresReceiptTrust: Boolean = false,
     val selections: List<PersistedCredentialSelection>? = null,
     val public: WalletIssuanceSession,
     val request: PersistedRequest,
@@ -62,6 +67,7 @@ internal class PendingIssuanceProof(
     val target: CredentialIssuanceTarget,
     val storedIds: List<String>,
     val deferredIds: List<String>,
+    val storedTargets: Map<String, CredentialIssuanceTarget> = emptyMap(),
 )
 
 /** Exact flat shape published in 1.1.0; confined to the persistence decoder. */
@@ -108,6 +114,7 @@ internal fun Json.decodePersistedDeferred(record: WalletIssuanceSessionRecord): 
 @Serializable
 @SerialName("id.walt.wallet2.handlers.WalletIssuanceSessionService.PersistedDeferredRecord")
 internal data class PersistedDeferredRecord(
+    val requiresReceiptTrust: Boolean = false,
     val content: PersistedDeferredContent,
     val claimed: Boolean = false,
     val public: WalletIssuanceContinuation,
@@ -121,6 +128,7 @@ internal data class PersistedDeferredRecord(
     val selectedPublicJwk: String? = null,
 ) {
     init {
+        require(content != PersistedDeferredContent.Polling || claimed)
         require(content !is PersistedDeferredContent.Remote || public.credentialConfigurationId != null) {
             "A remote deferred credential must identify its requested configuration"
         }
@@ -130,6 +138,11 @@ internal data class PersistedDeferredRecord(
 @Serializable
 @SerialName("id.walt.wallet2.handlers.WalletIssuanceSessionService.PersistedDeferredContent")
 internal sealed interface PersistedDeferredContent {
+    /** A poll may have reached the issuer. The owner holds the request only while it runs. */
+    @Serializable
+    @SerialName("polling")
+    data object Polling : PersistedDeferredContent
+
     @Serializable
     @SerialName("remote")
     data class Remote(val request: PersistedDeferredRequest) : PersistedDeferredContent

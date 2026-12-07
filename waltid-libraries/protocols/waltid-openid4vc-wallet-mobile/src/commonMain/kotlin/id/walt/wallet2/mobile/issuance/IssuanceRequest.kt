@@ -3,7 +3,7 @@ package id.walt.wallet2.mobile.issuance
 import id.walt.wallet2.mobile.identity.SigningIdentityKeyPolicy
 
 /**
- * Credential offer input for [IssuanceRequest].
+ * Credential offer input for [IssuanceRequest]. Both forms may grant access. Keep their values private.
  *
  * Prefer [Uri] for deep-link / QR offers (`openid-credential-offer://…`).
  * Prefer [InlineJson] when the offer arrives as an inline Credential Offer object,
@@ -13,9 +13,12 @@ public sealed interface CredentialOfferInput {
     /**
      * Deep-link or QR credential offer URI (`openid-credential-offer://…`).
      *
-     * @property value Non-blank credential offer URI.
+     * @constructor Takes a nonblank offer URI. The wallet resolves it when starting issuance.
      */
-    public data class Uri(public val value: String) : CredentialOfferInput {
+    public data class Uri(
+        /** Full offer URI from the QR code or deep link. Keep it out of logs because it can contain a grant. */
+        public val value: String,
+    ) : CredentialOfferInput {
         /** Diagnostic form that omits the credential offer URI. */
         public override fun toString(): String = "Uri(<redacted>)"
 
@@ -25,11 +28,17 @@ public sealed interface CredentialOfferInput {
     }
 
     /**
-     * Inline Credential Offer JSON object as a string (cross-language friendly).
+     * Inline Credential Offer JSON object.
      *
-     * @property value Non-blank Credential Offer JSON object.
+     * @constructor Takes a nonblank Credential Offer JSON string. Parsing happens when the wallet starts
+     * issuance.
      */
-    public data class InlineJson(public val value: String) : CredentialOfferInput {
+    public data class InlineJson(
+        /**
+         * Complete Credential Offer JSON object as received. Keep it private because it can contain a grant.
+         */
+        public val value: String,
+    ) : CredentialOfferInput {
         /** Diagnostic form that omits the inline credential offer. */
         public override fun toString(): String = "InlineJson(<redacted>)"
 
@@ -40,33 +49,44 @@ public sealed interface CredentialOfferInput {
 }
 
 /**
- * App-facing input for starting an OpenID4VCI issuance session.
+ * Offer and default holder identity for OpenID4VCI issuance. Changing the holder key for an individual
+ * credential leaves the OAuth key unchanged.
  *
- * The selected [keyId] is used for OAuth/DPoP and as the default single-instance holder key.
- * Accepted credential selections may choose different holder keys without changing the OAuth key. When it is
- * omitted, the wallet's active signing identity is selected. [did] is only required when the issuer
- * requires DID binding rather than JWK or COSE-key binding.
- *
- * @property offer Credential offer as a URI or inline JSON object.
- * @property keyId Optional identifier of the holder key selected for DPoP and credential proofs.
- * @property did Optional holder DID URL used when the credential configuration requires DID binding.
- * @property keyPolicy Minimum host/issuer profile policy; requires an identity created under that retained policy.
+ * @constructor Start with an offer. By default the active identity supplies the signing key. Individual
+ * credential selections can override holder keys under the general-purpose policy.
  */
 public data class IssuanceRequest(
+    /** Credential offer as a URI or inline JSON object. */
     public val offer: CredentialOfferInput,
+    /**
+     * Wallet key for OAuth, DPoP and the default proof. Omit it to use the active signing identity or,
+     * in a wallet without identity management, the default key.
+     */
     public val keyId: String? = null,
+    /**
+     * Holder DID to use when DID binding is required. Omission lets the wallet select the active identity's DID
+     * or its default DID.
+     */
     public val did: String? = null,
+    /**
+     * Minimum policy for the OAuth key and every proof holder. Restricted policies require the active
+     * managed identity to retain compatible protection without backup or custody copies. The wallet
+     * rechecks this after reopening. It cannot establish equivalent protection for other keys, so
+     * use that identity for every target. Separate keys and generated copies require [SigningIdentityKeyPolicy.GeneralPurpose].
+     */
     public val keyPolicy: SigningIdentityKeyPolicy = SigningIdentityKeyPolicy.GeneralPurpose,
 )
 
 /**
  * One credential instance, backed by an existing platform wallet key.
  *
- * @property keyId Existing wallet signing key identifier; constructing a binding does not generate a key.
- * @property did Holder DID associated with the key when the issuer requires DID binding.
+ * @constructor Reference an existing key by its nonblank wallet ID. Supply a nonblank DID when the issuer
+ * requires one.
  */
 public data class IssuanceHolderBinding(
+    /** Nonblank signing key identifier from this wallet. Constructing a binding never generates a key. */
     public val keyId: String,
+    /** Holder DID associated with the key when the issuer requires DID binding. */
     public val did: String? = null,
 ) {
     init {
@@ -80,9 +100,11 @@ public sealed interface IssuanceHolders {
     /**
      * Uses keys already owned by the wallet; the SDK never cleans these up on an acceptance error.
      *
-     * @property bindings Existing wallet keys for the requested credential instances.
+     * @constructor Copies a nonempty ordered list with one binding per requested credential instance. The wallet
+     * keeps these keys on failure.
      */
     public class Existing(bindings: List<IssuanceHolderBinding>) : IssuanceHolders {
+        /** Captured sequence of existing key bindings, one per requested credential instance. */
         public val bindings: List<IssuanceHolderBinding> = buildList { addAll(bindings) }
 
         init { require(this.bindings.isNotEmpty()) { "At least one holder binding is required" } }
@@ -96,11 +118,15 @@ public sealed interface IssuanceHolders {
     /**
      * Creates distinct platform keys inside acceptance, using the active signing identity's
      * authorization policy. Wallets without identity management use their configured default policy.
-     * A managed identity must be active; pending or unavailable identities never fall back to defaults.
+     * A managed identity must be active. This option requires a general-purpose issuance request.
+     * Repeating this choice on an accepted offer reuses those keys. Start another offer for fresh keys.
      *
-     * @property count Number of credential instances for which to create distinct holder keys.
+     * @constructor Request at least one instance. The wallet creates the keys during acceptance.
      */
-    public data class NewKeys(public val count: Int) : IssuanceHolders {
+    public data class NewKeys(
+        /** Positive number of credential instances. Acceptance prepares a separate holder key for each. */
+        public val count: Int,
+    ) : IssuanceHolders {
         init { require(count >= 1) { "At least one holder key must be requested" } }
     }
 }
@@ -108,16 +134,30 @@ public sealed interface IssuanceHolders {
 /**
  * Accepted configuration/dataset and its holder-key choice.
  *
- * New keys are prepared by the SDK, not the UI. Rejected or cancelled preparation removes them
- * before acceptance; after acceptance they remain wallet-owned even if the issuer outcome is uncertain.
+ * Select each configuration once, or name individual datasets in that configuration once each.
+ * Use [holders] for multiple instances of a target, subject to [IssuanceSession.batchSize].
  *
- * @property credentialConfigurationId Credential configuration identifier from the reviewed offer.
- * @property holders Existing bindings or an explicit number of new keys; never both.
- * @property credentialIdentifier Optional dataset identifier granted by the issuer; never invent one.
+ * The wallet prepares new keys and attempts to remove them if preparation fails or is cancelled
+ * before acceptance. After acceptance they remain wallet-owned even if the issuer outcome is uncertain.
+ *
+ * @constructor Use a nonblank configuration ID from the offer and one holder strategy. Supply a nonblank dataset
+ * ID only when the issuer grants one.
  */
 public data class IssuanceCredentialSelection(
+    /**
+     * Nonblank Credential Configuration ID from the reviewed offer. Use the resulting stored ID for later wallet
+     * reads.
+     */
     public val credentialConfigurationId: String,
+    /**
+     * Existing key bindings or the number of new keys to create for this target. Each key requests one
+     * credential instance.
+     */
     public val holders: IssuanceHolders,
+    /**
+     * Optional `credential_identifier` for a dataset granted by the issuer. Omit it when selecting by
+     * configuration alone.
+     */
     public val credentialIdentifier: String? = null,
 ) {
     init {

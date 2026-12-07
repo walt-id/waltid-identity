@@ -5,20 +5,33 @@ import kotlinx.coroutines.flow.toList
 
 /** Optional lookup for stores that can enumerate IDs without loading credentials. */
 interface WalletCredentialIdIndex {
-    /** Returns each stored ID once, in [WalletCredentialStore.listCredentials] order. */
+    /**
+     * Returns each stored ID once, in [WalletCredentialStore.listCredentials] order. Include IDs
+     * with unreadable payloads so wallet erasure can still remove them. Propagate read failures.
+     */
     suspend fun orderedCredentialIds(): List<String>
 }
 
 /**
  * Storage contract for credentials held by a wallet.
- * Uses [kotlinx.coroutines.flow.Flow] for listing to support large credential stores efficiently.
+ *
+ * For mobile overrides, return a view scoped to the requested wallet ID. Apply that
+ * scope to every operation, including optional ID, inventory and status indexes.
+ * The mobile wallet can delete every entry the view lists. Make concurrent calls
+ * safe and propagate storage errors instead of reporting missing or empty data.
  */
 interface WalletCredentialStore {
 
+    /** Looks up a wallet-local ID. Returns null when no entry has that ID. */
     suspend fun getCredential(id: String): StoredCredential?
 
+    /** Emits each entry once and completes. Mobile consumers collect the whole flow and rely on stable order. */
     suspend fun listCredentials(): Flow<StoredCredential>
 
+    /**
+     * Adds or replaces one entry by ID. Complete the write before returning.
+     * Preserve the signed credential, disclosures, metadata and holder binding on reload.
+     */
     suspend fun addCredential(entry: StoredCredential)
 
     /** Returns true if the credential existed and was removed. */

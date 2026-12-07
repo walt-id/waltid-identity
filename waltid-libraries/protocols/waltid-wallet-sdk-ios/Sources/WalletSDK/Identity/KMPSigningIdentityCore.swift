@@ -13,7 +13,7 @@ struct KMPSigningIdentityCore: SigningIdentityCore, @unchecked Sendable {
             let state: WalletRecoveryAvailability
             switch onEnum(of: status.availability) {
             case .available(let available): state = availability(available)
-            case .unavailable(let unavailable): state = .unavailable(reason: unavailable.reason)
+            case .unavailable(let unavailable): state = .unavailable(reason: unavailable.reason.toSwiftProviderError())
             }
             return .init(id: status.id, displayName: status.displayName, availability: state)
         }
@@ -37,7 +37,7 @@ struct KMPSigningIdentityCore: SigningIdentityCore, @unchecked Sendable {
                                 as: (any WalletCore.SigningIdentityCreationOptions).self)
         switch onEnum(of: options) {
         case .available(let choices): return .available(recommended: creation(choices.recommended), alternatives: choices.alternatives.map(creation))
-        case .unavailable(let unavailable): return .unavailable(reasons: unavailable.reasons)
+        case .unavailable(let unavailable): return .unavailable(reasons: unavailable.reasons.map(Self.failure))
         }
     }
     func create(_ option: SigningIdentityCreationOption) async throws -> SigningIdentityOperationResult {
@@ -49,8 +49,8 @@ struct KMPSigningIdentityCore: SigningIdentityCore, @unchecked Sendable {
         switch onEnum(of: state) {
         case .absent: return .absent
         case .active(let active): return .active(Self.identity(active.identity))
-        case .pending(let pending): return .pending(identityID: pending.identityId, reason: failure(pending.reason))
-        case .unavailable(let unavailable): return .unavailable(identityID: unavailable.identityId, reason: failure(unavailable.reason))
+        case .pending(let pending): return .pending(identityID: pending.identityId, action: action(pending.action))
+        case .unavailable(let unavailable): return .unavailable(identityID: unavailable.identityId, reason: Self.failure(unavailable.reason))
         }
     }
     func deleteRecovery(_ candidate: SigningIdentityRecoveryCandidate) async throws -> WalletRecoveryReceipt {
@@ -61,12 +61,17 @@ struct KMPSigningIdentityCore: SigningIdentityCore, @unchecked Sendable {
     func resumePending(identityID: String) async throws -> SigningIdentityOperationResult {
         try operation(value(await bridge.resumeSigningIdentity(identityId: identityID), as: (any WalletCore.SigningIdentityOperationResult).self))
     }
-    func cancelPending(identityID: String) async throws {
-        _ = try value(await bridge.cancelPendingSigningIdentity(identityId: identityID), as: Any.self)
+    func cancelPending(identityID: String) async throws -> IdentityBackupReference? {
+        let result = try await bridge.cancelPendingSigningIdentity(identityId: identityID)
+        guard let value = try KMPWalletCoreBridge.successOptionalValue(result, operation: "cancel pending setup") else { return nil }
+        guard let source = value as? WalletCore.IdentityBackupReference else {
+            throw WalletError.internalFailure("Unexpected pending recovery reference")
+        }
+        return Self.reference(source)
     }
     func backupOptions(identityID: String) async throws -> [SigningIdentityBackupOption] {
         try value(await bridge.signingIdentityBackupOptions(identityId: identityID), as: [WalletCore.SigningIdentityBackupOption].self).map {
-            .init(identityID: $0.identityId, recoveryAvailability: availability($0.recoveryAvailability), providerName: $0.providerName, handle: KMPSigningIdentityHandle($0))
+            .init(identityID: $0.identityId, recoveryAvailability: availability($0.recoveryAvailability), providerName: $0.providerName, providerID: $0.providerId, handle: KMPSigningIdentityHandle($0))
         }
     }
     func backup(_ option: SigningIdentityBackupOption) async throws -> SigningIdentityOperationResult {
@@ -75,7 +80,7 @@ struct KMPSigningIdentityCore: SigningIdentityCore, @unchecked Sendable {
     }
     func custodyOptions(identityID: String) async throws -> [SigningIdentityCustodyOption] {
         try value(await bridge.signingIdentityCustodyOptions(identityId: identityID), as: [WalletCore.SigningIdentityCustodyOption].self).map {
-            .init(identityID: $0.identityId, custodianName: $0.custodianName, handle: KMPSigningIdentityHandle($0))
+            .init(identityID: $0.identityId, custodianName: $0.custodianName, custodianID: $0.custodianId, handle: KMPSigningIdentityHandle($0))
         }
     }
     func copyToCustody(_ option: SigningIdentityCustodyOption) async throws -> SigningIdentityCustodyResult {
@@ -83,7 +88,7 @@ struct KMPSigningIdentityCore: SigningIdentityCore, @unchecked Sendable {
                                as: (any WalletCore.SigningIdentityCustodyResult).self)
         switch onEnum(of: result) {
         case .imported(let imported): return .imported(Self.custodyReference(imported.reference))
-        case .failed(let failed): return .failed(failure(failed.reason))
+        case .failed(let failed): return .failed(Self.failure(failed.reason))
         }
     }
     func discoverRecovery() async throws -> SigningIdentityRecoveryDiscovery {
@@ -91,13 +96,13 @@ struct KMPSigningIdentityCore: SigningIdentityCore, @unchecked Sendable {
         return .init(candidates: discovery.candidates.map {
             .init(reference: Self.reference($0.reference), providerName: $0.providerName, handle: KMPSigningIdentityHandle($0))
         }, failures: discovery.failures.map {
-            .init(providerID: $0.providerId, providerName: $0.providerName, reason: failure($0.reason), message: $0.message)
+            .init(providerID: $0.providerId, providerName: $0.providerName, reason: Self.failure($0.reason), message: $0.message)
         })
     }
     func restorationOptions(_ candidate: SigningIdentityRecoveryCandidate) async throws -> [SigningIdentityRestorationOption] {
         try value(await bridge.signingIdentityRestorationOptions(candidate: handle(candidate.handle, as: WalletCore.SigningIdentityRecoveryCandidate.self)),
                   as: [WalletCore.SigningIdentityRestorationOption].self).map {
-            .init(did: $0.did, storage: Self.storage($0.storage), authorization: toSwiftAuthorizationPolicy($0.authorization), handle: KMPSigningIdentityHandle($0))
+            .init(reference: Self.reference($0.reference), did: $0.did, storage: Self.storage($0.storage), authorization: toSwiftAuthorizationPolicy($0.authorization), handle: KMPSigningIdentityHandle($0))
         }
     }
     func restore(_ option: SigningIdentityRestorationOption) async throws -> SigningIdentityOperationResult {
@@ -119,13 +124,22 @@ struct KMPSigningIdentityCore: SigningIdentityCore, @unchecked Sendable {
         case .native(let request): attestation = .native(challenge: Self.bytes(request.challenge))
         }
         return .init(attestation: attestation, storage: Self.storage(option.storage), authorization: toSwiftAuthorizationPolicy(option.authorization),
-                     recoveryProviderName: option.recoveryProviderName, recoveryAvailability: option.recoveryAvailability.map(availability), handle: KMPSigningIdentityHandle(option))
+                     recoveryProviderName: option.recoveryProviderName, providerID: option.providerId, recoveryAvailability: option.recoveryAvailability.map(availability), handle: KMPSigningIdentityHandle(option))
+    }
+    private func action(_ value: any WalletCore.SigningIdentityPendingAction) -> SigningIdentityPendingAction {
+        switch onEnum(of: value) {
+        case .cleanUp: return .cleanUp
+        case .retryBackup(let retry):
+            return .retryBackup(reference: Self.reference(retry.reference), availability: availability(retry.availability),
+                confirmation: confirmation(retry.confirmation), reason: retry.reason.map(Self.failure))
+        }
     }
     private func operation(_ result: any WalletCore.SigningIdentityOperationResult) -> SigningIdentityOperationResult {
         switch onEnum(of: result) {
+        case .cleanedUp: return .cleanedUp
         case .active(let active): return .active(Self.identity(active.identity))
-        case .pending(let pending): return .pending(identityID: pending.identityId, reason: failure(pending.reason))
-        case .failed(let failed): return .failed(failure(failed.reason))
+        case .pending(let pending): return .pending(identityID: pending.identityId, action: action(pending.action))
+        case .failed(let failed): return .failed(Self.failure(failed.reason))
         }
     }
     static func identity(_ value: WalletCore.SigningIdentity) -> SigningIdentity {
@@ -149,20 +163,24 @@ struct KMPSigningIdentityCore: SigningIdentityCore, @unchecked Sendable {
         case .nativeAttributes: authorizationEvidence = .nativeAttributes
         case .creationRecord: authorizationEvidence = .creationRecord
         }
-        let recovery: SigningIdentityRecoveryState
-        switch onEnum(of: value.recovery) {
-        case .disabled: recovery = .disabled
-        case .removalRequested(let removed): recovery = .removalRequested(reference: reference(removed.reference),
-            receipt: removed.receipt.toSwiftReceipt())
-        case .submitted(let submitted): recovery = .submitted(reference: reference(submitted.reference),
-            receipt: submitted.receipt.toSwiftReceipt())
-        case .recovered(let restored): recovery = .recovered(reference: reference(restored.reference))
-        }
         return .init(id: value.id, keyID: value.keyId, did: value.did, publicJWK: value.publicJwk,
                      storage: storage(value.storage), authorization: toSwiftAuthorizationPolicy(value.authorization),
                      origin: origin, securityLevel: level, authorizationEvidence: authorizationEvidence,
                      attestation: value.keyFacts.attestation.map { .init(format: $0.format,
-                         statement: bytes($0.statement), certificateChain: $0.certificateChain.map(bytes)) }, recovery: recovery, custody: value.custody.map(custodyReference))
+                         statement: bytes($0.statement), certificateChain: $0.certificateChain.map(bytes)) },
+                     recovery: recovery(value.recovery), custody: value.custody.map(custodyReference),
+                     earlierRecovery: value.earlierRecovery.map(recovery), unverifiedCustodianIDs: value.unverifiedCustodianIds)
+    }
+    private static func recovery(_ value: any WalletCore.SigningIdentityRecoveryState) -> SigningIdentityRecoveryState {
+        switch onEnum(of: value) {
+        case .disabled: return .disabled
+        case .submissionUncertain(let attempt): return .submissionUncertain(reference: reference(attempt.reference))
+        case .removalRequested(let removed): return .removalRequested(reference: reference(removed.reference),
+            receipt: removed.receipt?.toSwiftReceipt())
+        case .submitted(let submitted): return .submitted(reference: reference(submitted.reference),
+            receipt: submitted.receipt.toSwiftReceipt())
+        case .recovered(let restored): return .recovered(reference: reference(restored.reference))
+        }
     }
     private static func custodyReference(_ value: WalletCore.IdentityCustodyReference) -> IdentityCustodyReference {
         .init(custodianID: value.custodianId, keyReference: value.keyReference)
@@ -194,13 +212,23 @@ struct KMPSigningIdentityCore: SigningIdentityCore, @unchecked Sendable {
         case .deviceTransfer: scope = .deviceTransfer
         case .custom: scope = .custom
         }
-        return .available(protection: protection, scope: scope)
+        return .available(protection: protection, scope: scope, maximumConfirmation: confirmation(value.maximumConfirmation), accessPolicy: value.accessPolicy)
     }
-    private func failure(_ value: WalletCore.SigningIdentityFailure) -> SigningIdentityFailure {
+    private func confirmation(_ value: WalletCore.RecoveryConfirmation) -> WalletRecoveryConfirmation {
+        switch value {
+        case .localAcceptance: return .localAcceptance
+        case .providerConfirmation: return .providerConfirmation
+        }
+    }
+    static func failure(_ value: WalletCore.SigningIdentityFailure) -> SigningIdentityFailure {
         switch value {
         case .unsupportedPolicy: return .unsupportedPolicy
         case .staleOption: return .staleOption
         case .keyUnavailable: return .keyUnavailable
+        case .recoveryRecordMissing: return .recoveryRecordMissing
+        case .biometricUnavailable: return .biometricUnavailable
+        case .biometricNotEnrolled: return .biometricNotEnrolled
+        case .deviceCredentialNotSet: return .deviceCredentialNotSet
         case .invalidRecoveryRecord: return .invalidRecoveryRecord
         case .authorizationNotCompleted: return .authorizationNotCompleted
         case .nativeOperationFailed: return .nativeOperationFailed
@@ -260,11 +288,6 @@ extension SigningIdentityConfiguration {
             }
             platform = Waltid_crypto2PlatformKeyConfigurationIosKeychain(accessibility: accessibility, accessGroup: keychain.accessGroup)
         } else { platform = Waltid_crypto2PlatformKeyConfigurationDefault.shared }
-        let confirmation: WalletCore.RecoveryConfirmation
-        switch recoveryConfirmation {
-        case .localAcceptance: confirmation = .localAcceptance
-        case .providerConfirmation: confirmation = .providerConfirmation
-        }
         let retention: WalletCore.LocalRecoveryMaterialRetention
         switch localRecoveryMaterial {
         case .retain: retention = .retain
@@ -273,7 +296,7 @@ extension SigningIdentityConfiguration {
         return WalletCore.SigningIdentityConfiguration(recoveryProviders: recoveryProviders.map(KMPRecoveryProvider.init), keyCustodians: keyCustodians.map(KMPCustodian.init), authorization: authorization,
                                                 policy: policy, platform: platform,
                                                 alternativeAuthorizations: try alternativeAuthorizations.map { try $0.toKMPNativeAuthorization() },
-                                                recoveryConfirmation: confirmation,
+                                                recoveryConfirmation: recoveryConfirmation.toKMP(),
                                                 localRecoveryMaterial: retention)
     }
 }

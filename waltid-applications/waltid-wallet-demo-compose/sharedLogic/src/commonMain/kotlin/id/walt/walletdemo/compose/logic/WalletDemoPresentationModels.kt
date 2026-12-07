@@ -58,6 +58,7 @@ data class WalletDemoPresentationPreviewHandle(val value: String)
 
 data class WalletDemoPresentationCredentialRequirement(
     val options: List<List<String>>,
+    val required: Boolean = true,
 )
 
 data class WalletDemoPresentationCredentialOption(
@@ -71,9 +72,17 @@ data class WalletDemoPresentationCredentialOption(
     val credentialDataJson: String,
     val disclosures: List<WalletDemoPresentationDisclosure>,
     val metadataJson: String? = null,
+    val disclosureChoices: List<List<String>> = emptyList(),
 ) {
     val selection: WalletDemoPresentationCredentialSelection
         get() = WalletDemoPresentationCredentialSelection(queryId = queryId, credentialId = credentialId)
+
+    fun disclosuresFor(paths: List<String>): Set<WalletDemoPresentationDisclosureSelection> =
+        paths.mapTo(linkedSetOf()) { WalletDemoPresentationDisclosureSelection(queryId, credentialId, it) }
+
+    // Keep the ordinary checkbox when a single optional claim can simply be included or omitted.
+    val groupedChoices: Boolean get() = disclosureChoices.isNotEmpty() &&
+        !(disclosureChoices.size == 2 && disclosureChoices.map { it.size }.toSet() == setOf(0, 1))
 
 }
 
@@ -120,13 +129,13 @@ data class WalletDemoPresentationDisclosure(
     val required: Boolean = !selectivelyDisclosable,
     val selectable: Boolean = selectivelyDisclosable && !required,
     val requested: Boolean = true,
+    val intentToRetain: Boolean? = null,
 )
 
 data class WalletDemoTransactionDataItem(
     val type: String,
     val displayName: String,
     val credentialQueryIds: List<String>,
-    val supportedFields: List<String>,
-    val rawJson: String,
     val detailsJson: String,
+    val authorizer: WalletDemoPresentationCredentialSelection? = null,
 )

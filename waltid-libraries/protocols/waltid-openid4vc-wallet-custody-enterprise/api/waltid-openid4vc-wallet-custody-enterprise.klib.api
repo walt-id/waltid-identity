@@ -7,7 +7,7 @@
 
 // Library unique name: <id.walt.protocols:waltid-openid4vc-wallet-custody-enterprise>
 final class id.walt.wallet2.custody.enterprise/EnterpriseIdentityKeyCustodian : id.walt.wallet2.mobile.identity/IdentityKeyCustodian, kotlin/AutoCloseable { // id.walt.wallet2.custody.enterprise/EnterpriseIdentityKeyCustodian|null[0]
-    constructor <init>(io.ktor.client/HttpClient, io.ktor.http/Url, kotlin/String = ..., kotlin/String = ...) // id.walt.wallet2.custody.enterprise/EnterpriseIdentityKeyCustodian.<init>|<init>(io.ktor.client.HttpClient;io.ktor.http.Url;kotlin.String;kotlin.String){}[0]
+    constructor <init>(io.ktor.client/HttpClient, io.ktor.http/Url, kotlin/String, kotlin/String = ...) // id.walt.wallet2.custody.enterprise/EnterpriseIdentityKeyCustodian.<init>|<init>(io.ktor.client.HttpClient;io.ktor.http.Url;kotlin.String;kotlin.String){}[0]
 
     final val displayName // id.walt.wallet2.custody.enterprise/EnterpriseIdentityKeyCustodian.displayName|{}displayName[0]
         final fun <get-displayName>(): kotlin/String // id.walt.wallet2.custody.enterprise/EnterpriseIdentityKeyCustodian.displayName.<get-displayName>|<get-displayName>(){}[0]

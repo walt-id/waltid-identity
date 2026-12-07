@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WalletProviderHttpClientTest {
@@ -146,15 +147,28 @@ class WalletProviderHttpClientTest {
     }
 
     @Test
-    fun `reports the provider status without exposing the response body when activation fails`() = runTest {
-        val provider = provider(
-            HttpClient(MockEngine) { engine { addHandler { respond("missing", HttpStatusCode.NotFound) } } },
-            softwareKey("provider"),
-        )
-        val failure = assertFailsWith<IllegalStateException> {
-            provider.getAttestationJwt(publicKey("holder-1"), "wallet-client")
+    fun providerFailuresOmitUnitReferencesAndResponseDetails() = runTest {
+        val client = HttpClient(MockEngine) {
+            expectSuccess = true
+            engine {
+                addHandler { respond("""{"unit_id":"private-unit","wia":"fixture-wia"}""") }
+                addHandler { respond("private-rejection", HttpStatusCode.NotFound) }
+                addHandler { respond("""{"private-body":""") }
+                addHandler { request -> error("private-transport ${request.url}") }
+            }
         }
-        assertEquals("Wallet Provider returned HTTP 404", failure.message)
+        try {
+            val provider = provider(client, softwareKey("provider"))
+            val holder = publicKey("holder")
+            assertEquals("fixture-wia", provider.getAttestationJwt(holder, "wallet-client"))
+            val failures = List(3) {
+                assertFailsWith<Exception> { provider.getAttestationJwt(holder, "wallet-client") }
+            }
+            assertTrue("HTTP 404" in failures.first().message.orEmpty())
+            for (failure in failures) assertFalse("private-" in failure.stackTraceToString())
+        } finally {
+            client.close()
+        }
     }
 
     private suspend fun softwareKey(id: String): Key = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(

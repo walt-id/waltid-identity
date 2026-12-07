@@ -1864,6 +1864,23 @@ class WalletDemoAppTestScenarios(
         waitUntil(timeoutMillis = 5_000) { !controller.state.value.importInProgress }
         assertTrue(store.load().trustAnchors.isEmpty())
         assertEquals(ProximityReaderPolicy.AllowAnonymousOrUntrusted, store.load().readerPolicy)
+
+        // Another controller tightens the policy while this holder is reviewing a genuine import.
+        runOnIdle { controller.prepareImport("reader.der", Base64.Default.decode(TestReaderCaDerBase64)) }
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithTag(WalletUiTestTags.SettingsReaderTrustImportConfirm).fetchSemanticsNodes().size == 1
+        }
+        val strict = store.load().copy(readerPolicy = ProximityReaderPolicy.RequireTrusted)
+        store.save(strict)
+        onNodeWithTag(WalletUiTestTags.SettingsReaderTrustImportConfirm).performClick()
+        waitUntil(timeoutMillis = 5_000) { controller.state.value.needsRecovery && !controller.state.value.importInProgress }
+        assertEquals(strict, store.load())
+        onAllNodesWithTag(WalletUiTestTags.SettingsReaderTrustImportReview).assertCountEquals(0)
+        onAllNodesWithTag(WalletUiTestTags.SettingsReaderPolicyAllowUntrusted).assertCountEquals(0)
+        onNodeWithTag(WalletUiTestTags.SettingsReaderTrustError).performScrollToContent(this).assertIsDisplayed()
+        runOnIdle { controller.reload() }
+        waitUntil(timeoutMillis = 5_000) { !controller.state.value.loading }
+        assertEquals(strict, controller.sessionSnapshot())
     }
 
     fun newUnlockAttemptPromptsBiometricsOnceAfterLock() = runComposeUiTest {

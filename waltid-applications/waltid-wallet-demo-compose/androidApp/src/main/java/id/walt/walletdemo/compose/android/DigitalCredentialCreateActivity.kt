@@ -19,7 +19,7 @@ class DigitalCredentialCreateActivity : FragmentActivity() {
             initializer { DigitalCredentialCreateModel(applicationContext) }
         })[DigitalCredentialCreateModel::class.java]
         model.attach(this)
-        model.start(intent, restored = savedInstanceState != null)
+        model.start(restored = savedInstanceState != null)
         setContent {
             LaunchedEffect(model.result) {
                 model.takeResult()?.let { setResult(it.code, it.data); finish() }

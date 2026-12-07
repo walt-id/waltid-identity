@@ -19,6 +19,7 @@ import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialRequest
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialResponse
 import id.walt.wallet2.mobile.presentation.PresentationCredentialSelection
 import id.walt.wallet2.mobile.presentation.PresentationSelection
+import id.walt.wallet2.mobile.presentation.PresentationConfiguration
 import id.walt.wallet2.mobile.presentation.TransactionDataProfile
 import id.walt.wallet2.mobile.presentation.NativeScaPresentationAuthorizer
 import id.walt.wallet2.mobile.proximity.snapshot
@@ -46,7 +47,7 @@ internal data class ScaWalletFixture(val wallet: Wallet, val request: JsonObject
             PresentationCredentialSelection(it.queryId, it.credential.id)
         }
         val review = wallet.reviewDigitalCredentialPresentation(preview.requestId, PresentationSelection(selections))
-        requireNotNull(review.payment)
+        requireNotNull(review.transactions.single().payment)
         return wallet.submitDigitalCredentialPresentation(review)
     }
 }
@@ -115,7 +116,11 @@ internal suspend fun scaWalletFixture(
         .encodeToByteArray().encodeToBase64Url()
     val request = buildJsonObject {
         put("response_type", "vp_token"); put("response_mode", "dc_api"); put("nonce", "synthetic-nonce")
-        put("transaction_data", buildJsonArray { add(transaction) })
+        put("transaction_data", buildJsonArray {
+            add(transaction)
+            if (includeAddress) add("""{"type":"urn:test:delivery","credential_ids":["address"],"service":"post"}"""
+                .encodeToByteArray().encodeToBase64Url())
+        })
         put("dcql_query", buildJsonObject { put("credentials", buildJsonArray {
             add(buildJsonObject {
                 put("id", "payment"); put("format", "dc+sd-jwt")
@@ -153,12 +158,19 @@ internal suspend fun scaWalletFixture(
     }
     val wallet = Wallet(
         walletId = "synthetic-sca-wallet", keyStore = keys, didStore = InMemoryDidStore(), credentialStore = credentials,
-        transactionDataProfiles = listOf(TransactionDataProfile("urn:eudi:sca:payment:1")),
         scaAuthorizer = NativeScaPresentationAuthorizer(provider),
         preferredLocales = listOf("en"),
-        paymentCredentialIssuers = listOf(PaymentCredentialIssuer("https://issuer.example",
-            requireNotNull(issuer.capabilities.publicKeyExporter).exportPublicKey().toPublicJwk(issuer.spec)
-                .data.toByteArray().decodeToString())),
+        presentation = PresentationConfiguration(
+            transactionDataProfiles = buildList {
+                add(TransactionDataProfile.payment())
+                if (includeAddress) add(TransactionDataProfile("urn:test:delivery",
+                    """{"required":["service"],"properties":{"service":{"const":"post"}},"additionalProperties":false}""",
+                    "Delivery"))
+            },
+            paymentCredentialIssuers = listOf(PaymentCredentialIssuer("https://issuer.example",
+                requireNotNull(issuer.capabilities.publicKeyExporter).exportPublicKey().toPublicJwk(issuer.spec)
+                    .data.toByteArray().decodeToString())),
+        ),
         paymentMetadataHttpClient = HttpClient(MockEngine { request ->
             respond(metadataDocuments.getValue(request.url.toString()).toString(), headers = headersOf(HttpHeaders.ContentType, "application/json"))
         }),

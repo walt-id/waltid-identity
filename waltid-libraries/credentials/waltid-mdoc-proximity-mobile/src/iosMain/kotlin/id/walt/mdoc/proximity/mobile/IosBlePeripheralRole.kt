@@ -380,10 +380,7 @@ internal class IosBlePeripheralRole internal constructor(
     private suspend fun awaitPoweredOn() {
         var state = manager.state
         while (state == CBPeripheralManagerStateUnknown) state = awaitEvent<IosPeripheralEvent.State>().value
-        if (state != CBPeripheralManagerStatePoweredOn) throw iosTransportFailure(
-            "ble_powered_off",
-            "CoreBluetooth is unavailable in state $state",
-        )
+        requireBluetoothAvailable(state)
     }
 
     private suspend inline fun <reified T : IosPeripheralEvent> awaitEvent(
@@ -392,12 +389,7 @@ internal class IosBlePeripheralRole internal constructor(
         while (true) {
             val event = events.receive()
             if (event is T && predicate(event)) return event
-            if (event is IosPeripheralEvent.State && event.value != CBPeripheralManagerStatePoweredOn) {
-                throw iosTransportFailure(
-                    "ble_powered_off",
-                    "CoreBluetooth became unavailable in state ${event.value}",
-                )
-            }
+            if (event is IosPeripheralEvent.State) requireBluetoothAvailable(event.value)
         }
     }
 

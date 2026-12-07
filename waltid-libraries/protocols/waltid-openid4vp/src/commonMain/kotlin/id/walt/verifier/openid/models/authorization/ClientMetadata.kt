@@ -17,13 +17,16 @@ import kotlinx.serialization.json.*
  *
  * Supports RFC 7591 language-tagged metadata fields (e.g., `client_name#fr-FR`, `logo_uri#en`).
  * Language tags follow BCP 47 format and are case-insensitive.
+ *
+ * @constructor Describe verifier capabilities, keys and display information. Registration data must
+ * come from a trusted source. Parsing these fields alone does not authenticate a request.
  */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable(with = ClientMetadataSerializer::class)
 @JsonIgnoreUnknownKeys
 data class ClientMetadata(
     /**
-     * OPTIONAL. A JSON Web Key Set [RFC7517] that contains one or more public keys,
+     * OPTIONAL. A JSON Web Key Set [RFC 7517](https://www.rfc-editor.org/rfc/rfc7517) that contains one or more public keys,
      * such as those used by the Wallet for response encryption.
      */
     val jwks: Jwks? = null,
@@ -64,7 +67,7 @@ data class ClientMetadata(
     /**
      * OPTIONAL. Human-readable name of the client (Verifier).
      * Supports internationalization via language tags per RFC 7591.
-     * Use [clientNameI18n] for language-specific values.
+     * Use [clientNameI18n][ClientMetadata.clientNameI18n] for language-specific values.
      */
     @SerialName("client_name")
     val clientName: String? = null,
@@ -134,10 +137,18 @@ data class ClientMetadata(
      */
     val additionalFields: Map<String, JsonElement> = emptyMap(),
 ) {
-    /** keys are JWK */
+    /**
+     * Verifier JSON Web Key Set.
+     *
+     * @constructor Supply public keys for the intended signing or encryption use. Exclude private material.
+     */
     @Serializable
-    data class Jwks(val keys: List<JsonObject>)
+    data class Jwks(
+        /** Individual public JWK objects with their advertised key identifiers, algorithms and uses. */
+        val keys: List<JsonObject>,
+    )
 
+    /** Metadata parsing and the default Self-Issued ID Token signature algorithm. */
     companion object {
         /**
          * Default `id_token_signed_response_alg` when the Verifier does not request a specific one.
@@ -153,12 +164,14 @@ data class ClientMetadata(
         const val DEFAULT_ID_TOKEN_SIGNED_RESPONSE_ALG: String = "ES256"
 
         private val jsonParser = Json { ignoreUnknownKeys = true }
+        /** Decodes an existing JSON value and returns a failure for malformed metadata. No trust check runs. */
         fun fromJson(jsonString: JsonElement): Result<ClientMetadata> {
             return runCatching {
                 jsonParser.decodeFromJsonElement<ClientMetadata>(jsonString)
             }
         }
 
+        /** Parses JSON text and returns a failure for malformed metadata. No trust check runs. */
         fun fromJson(jsonString: String): Result<ClientMetadata> {
             return runCatching {
                 jsonParser.decodeFromString<ClientMetadata>(jsonString)
@@ -188,6 +201,7 @@ object ClientMetadataSerializer : KSerializer<ClientMetadata> {
         "redirect_uris",
     )
 
+    /** Standard metadata fields. Localized names and extension keys are dynamic. */
     override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ClientMetadata") {
         element<JsonObject?>("jwks", isOptional = true)
         element<Map<String, JsonObject>?>("vp_formats_supported", isOptional = true)
@@ -202,6 +216,7 @@ object ClientMetadataSerializer : KSerializer<ClientMetadata> {
         element<String?>("client_uri", isOptional = true)
     }
 
+    /** Reads JSON metadata and separates language-tagged values from the base display fields. */
     override fun deserialize(decoder: Decoder): ClientMetadata {
         require(decoder is JsonDecoder) { "ClientMetadata can only be deserialized from JSON" }
 
@@ -295,6 +310,7 @@ object ClientMetadataSerializer : KSerializer<ClientMetadata> {
         )
     }
 
+    /** Writes the wire names, language-tagged display entries and additional metadata to JSON. */
     override fun serialize(encoder: Encoder, value: ClientMetadata) {
         require(encoder is JsonEncoder) { "ClientMetadata can only be serialized to JSON" }
 

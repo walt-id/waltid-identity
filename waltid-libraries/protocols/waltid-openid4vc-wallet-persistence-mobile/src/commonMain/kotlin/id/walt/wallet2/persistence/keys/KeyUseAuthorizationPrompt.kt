@@ -5,12 +5,13 @@ import kotlinx.serialization.Serializable
 /**
  * Text used by operating-system-owned authorization UI.
  *
- * @property reason Reason displayed for the signing authorization request.
- * @property cancelText Cancellation label where platform customization is supported.
+ * @constructor Supply localized nonblank text. Empty values raise [IllegalArgumentException].
  */
 @Serializable
 public data class KeyUseAuthorizationPrompt(
+    /** Explain the operation the holder is about to authorize. */
     public val reason: String = "Please authorize cryptographic signature",
+    /** Cancellation label on platforms that allow the app to change it. */
     public val cancelText: String = "Cancel",
 ) {
     init {

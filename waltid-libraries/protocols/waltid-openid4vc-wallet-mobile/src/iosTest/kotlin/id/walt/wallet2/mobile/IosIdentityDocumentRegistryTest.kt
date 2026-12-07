@@ -1,20 +1,22 @@
 package id.walt.wallet2.mobile
 
+import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationResult
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialFormat
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialRequestProtection
+import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialsConfiguration
 import id.walt.wallet2.mobile.digitalcredentials.IosIdentityDocumentProjectionRecord
 import id.walt.wallet2.mobile.digitalcredentials.IosIdentityDocumentProjectionResult
 import id.walt.wallet2.mobile.digitalcredentials.IosIdentityDocumentProjectionState
 import id.walt.wallet2.mobile.digitalcredentials.IosIdentityDocumentRegistrationStatus
 import id.walt.wallet2.mobile.digitalcredentials.IosIdentityDocumentRegistry
-import id.walt.wallet2.mobile.digitalcredentials.RegistryField
 import id.walt.wallet2.mobile.digitalcredentials.RegistryEntry
 import id.walt.wallet2.mobile.digitalcredentials.RegistryEntryDisplay
-import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialFormat
-import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialProtocols
+import id.walt.wallet2.mobile.digitalcredentials.RegistryField
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationResult
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.cancel
@@ -41,11 +43,33 @@ class IosIdentityDocumentRegistryTest {
     }
 
     @Test
+    fun withdrawalPreservesOtherWalletsAndRequestsAnExplicitEmptyProjectionForTheOwner() = runTest {
+        withSuite { suite ->
+            val active = registry(suite, "active")
+            assertIs<CredentialRegistrationResult.Unavailable>(active.withdraw("unused"))
+            active.replace("unused", listOf(registryRecord("dc-a", "cred-a", DigitalCredentialFormat.MDOC, MDL)))
+            assertIs<CredentialRegistrationResult.Unavailable>(registry(suite, "other").withdraw("unused"))
+            fun desired() = assertIs<IosIdentityDocumentProjectionResult.Published>(
+                IosIdentityDocumentRegistry.readDesiredRegistrations(suite),
+            ).state
+            assertEquals("dc-a", desired().registrations.single().documentIdentifier)
+            val disabled = DigitalCredentialsConfiguration().resolveRegistry { registry(suite, "active") }
+            val saved = assertIs<CredentialRegistrationResult.ProjectionSaved>(disabled.withdraw("unused"))
+            assertEquals(0, saved.entryCount)
+            assertEquals(IosIdentityDocumentProjectionState("active", emptyList()), desired())
+        }
+    }
+
+    @Test
     fun capabilitiesExposeOnlyAnnexCAndRequireSharedRegistrationConfiguration() {
         val capabilities = registry(null).capabilities
 
         assertFalse(capabilities.registrationAvailable)
         assertEquals("iOS/iPadOS 26", capabilities.minimumOsVersion)
+        assertEquals(
+            listOf(DigitalCredentialRequestProtection.UNSIGNED, DigitalCredentialRequestProtection.READER_AUTHENTICATED),
+            capabilities.capabilities.single { it.protocol == DigitalCredentialProtocols.ISO_MDOC_ANNEX_C }.requestProtection,
+        )
         assertEquals(
             capabilities.platformAvailable,
             capabilities.capabilities.single {
@@ -294,6 +318,7 @@ class IosIdentityDocumentRegistryTest {
                 forKey = IosIdentityDocumentRegistry.PROJECTION_STATE_KEY,
             )
 
+            assertIs<CredentialRegistrationResult.Unavailable>(registry(suite, "test-123").withdraw("unused"))
             val result = IosIdentityDocumentRegistry.readDesiredRegistrations(suite)
 
             assertIs<IosIdentityDocumentProjectionResult.Malformed>(result)

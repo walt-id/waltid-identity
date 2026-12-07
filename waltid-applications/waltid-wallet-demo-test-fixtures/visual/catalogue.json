@@ -940,7 +940,7 @@
     {
       "id": "settings.dc_api.disabled",
       "requirements": [
-        "Android explains when OpenID4VP still needs wallet review and that Annex C skips status warnings. iOS skips status checks and still requires Share for each request."
+        "Android explains which OpenID4VP requests can finish in the picker and that Annex C always requires wallet review. On iOS, skipping status checks still requires tapping Share for each request."
       ],
       "composeTest": "settingsDcApiDisabled",
       "swiftTest": "testSettingsDcApiDisabled"

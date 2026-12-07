@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile
 
+import id.walt.wallet2.mobile.credentials.CredentialSummary
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.wallet2.mobile.presentation.PresentationResponseEncryption
 import id.walt.wallet2.mobile.presentation.toPresentationResponseEncryption
@@ -9,6 +10,33 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class WalletMetadataModelsTest {
+    @Test
+    fun storedCardsResolveLanguageAndKeepClaimPathsSeparateWithoutLoadingValues() {
+        val row = CredentialSummary("one", "jwt_vc_json", label = "Fallback",
+            typeMetadataJson = """{"vc":{"type":["VerifiableCredential","EmployeeBadge"]}}""",
+            metadataJson = """{
+                "issuerDisplay":[{"name":"Default"},{"name":"Amt","locale":"de"}],
+                "credentialDisplay":[{"name":"Karte","locale":"de","logo":{"uri":"file:///private","alt_text":"Wappen"}},
+                    {"name":"Card","logo":{"uri":"https://issuer.example/logo"}}],
+                "credentialClaims":[{"path":["home","name"],"display":[{"name":"Home"}]},
+                    {"path":["work",null,"name"],"mandatory":true,"display":[{"name":"Dienst","locale":"de"}]}]
+            }""")
+        val locales = listOf("de_AT", "en")
+        val card = row.display(locales)
+        assertEquals("Karte", card.title)
+        assertEquals("Amt", card.issuer?.name)
+        assertEquals(null, card.credential?.logoUri)
+        assertEquals("https://issuer.example/logo", row.display().credential?.logoUri)
+        val labels = row.claimLabels(locales)
+        assertEquals(listOf("""["home","name"]""", """["work",null,"name"]"""), labels.map { it.pathJson })
+        assertEquals(listOf("Home", "Dienst"), labels.map { it.name })
+        assertEquals(true, labels.last().mandatory)
+        val broken = row.copy(metadataJson = "broken")
+        assertEquals("Employee Badge", broken.display().title)
+        assertEquals("Fallback", broken.copy(typeMetadataJson = "{}").display().title)
+        assertEquals(emptyList(), row.copy(metadataJson = """{"credentialClaims":[{"path":["x"]},{"path":["x"]}]}""").claimLabels())
+    }
+
     @Test
     fun verifierMetadataUsesPreferredLocalizedValuesConsistently() {
         val result = ClientMetadata(

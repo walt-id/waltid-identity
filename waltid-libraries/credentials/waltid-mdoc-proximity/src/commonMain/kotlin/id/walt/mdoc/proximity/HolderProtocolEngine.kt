@@ -52,18 +52,33 @@ import org.kotlincrypto.hash.sha2.SHA256
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration
 
+/**
+ * Encoded holder engagement and optional QR representation.
+ *
+ * @constructor Keep the exact bytes used to create the reader-facing representation.
+ */
 data class MdocEngagement(
+    /** Original DeviceEngagement bytes and decoded fields. */
     val engagement: ExactCbor<DeviceEngagement>,
+    /** Exact QR text, or null when the engagement travels over NFC. */
     val qrPayload: String?,
 )
 
 /** Exact placement rules for retrieval methods and QR encoding in one Device Engagement. */
 enum class MdocDeviceEngagementPlacement {
+    /** Embed the advertised retrieval methods in a QR engagement. */
     QR,
+    /** Use the conventional NFC Connection Handover representation. */
     NFC_CONNECTION_HANDOVER,
+    /** Use the provisional NFCv2 representation for compatible peers. */
     PROVISIONAL_NFC_V2,
 }
 
+/**
+ * Encodes the holder's ephemeral public key and session capabilities.
+ *
+ * @constructor Create a stateless encoder for fresh engagements.
+ */
 class MdocDeviceEngagementFactory {
     /** Encodes the complete `EDeviceKeyBytes = #6.24(bstr .cbor EDeviceKey)` value. */
     suspend fun encodeEDeviceKeyBytes(eDeviceKey: Key): ByteString =
@@ -74,6 +89,7 @@ class MdocDeviceEngagementFactory {
             )
         )
 
+    /** Creates the placement-specific engagement. Use its exact encoded bytes throughout this session. */
     suspend fun create(
         eDeviceKey: Key,
         methods: List<DeviceRetrievalMethod>,
@@ -154,9 +170,17 @@ class MdocDeviceEngagementFactory {
     private data class EncodedDeviceKey(val coseKey: CoseKey, val encoded: ByteArray)
 }
 
+/**
+ * One requested field as presented for consent.
+ *
+ * @constructor Preserve the reader's retention declaration alongside the qualified field name.
+ */
 data class PreviewElement(
+    /** Issuer namespace containing this field. */
     val namespace: String,
+    /** Field identifier within the issuer namespace. */
     val elementIdentifier: String,
+    /** The reader declares it intends to keep the value. The holder cannot enforce subsequent deletion. */
     val intentToRetain: Boolean,
 ) {
     init {
@@ -164,14 +188,22 @@ data class PreviewElement(
     }
 }
 
+/**
+ * Eligible local credentials and requested fields for one document.
+ *
+ * @constructor Keep the document type, eligible local IDs and requested fields together for consent.
+ */
 class PreviewDocument(
+    /** Requested mdoc type. */
     val docType: String,
     credentialIds: List<String>,
     elements: List<PreviewElement>,
 ) {
     private val ownedCredentialIds: List<String> = credentialIds.toList()
+    /** Local credential choices. Never transmit these wallet identifiers as requested claims. */
     val credentialIds: List<String> get() = ownedCredentialIds.toList()
     private val ownedElements: List<PreviewElement> = elements.toList()
+    /** Fields and retention declarations to show before selecting disclosures. */
     val elements: List<PreviewElement> get() = ownedElements.toList()
 
     init {
@@ -181,9 +213,15 @@ class PreviewDocument(
     }
 }
 
+/**
+ * Request facts the wallet must present and bind to the eventual disclosure.
+ *
+ * @constructor Bind the eligible documents, reader evidence, purpose and profile details to the wallet's submission digest.
+ */
 class MdocRequestPreview(
     documents: List<PreviewDocument>,
     purposeHints: Map<String, Int> = emptyMap(),
+    /** Reader evidence for display. Absence gives no assurance about recipient identity. */
     val readerAuthentication: DeviceRequestReaderAuthenticationDisplay? = null,
     /**
      * SHA-256 digest over the wallet-owned trust snapshot, eligible credentials, selected use-case/elements,
@@ -194,11 +232,14 @@ class MdocRequestPreview(
     applicationAuthorizations: List<MdocApplicationAuthorization> = emptyList(),
 ) {
     private val ownedDocuments: List<PreviewDocument> = documents.toList()
+    /** Document choices for this request. */
     val documents: List<PreviewDocument> get() = ownedDocuments.toList()
     private val ownedPurposeHints: Map<String, Int> = purposeHints.toMap()
+    /** Reader-supplied purpose codes. Evaluate them as assertions. */
     val purposeHints: Map<String, Int> get() = ownedPurposeHints.toMap()
     /** Wallet-profile results already validated and normalized for display during holder consent. */
     private val ownedApplicationAuthorizations: List<MdocApplicationAuthorization> = applicationAuthorizations.toList()
+    /** Profile contributions to review alongside the selected documents. */
     val applicationAuthorizations: List<MdocApplicationAuthorization> get() = ownedApplicationAuthorizations.toList()
 
     init {
@@ -209,17 +250,23 @@ class MdocRequestPreview(
     private companion object { const val SHA256_BYTES = 32 }
 }
 
-/** Exact protocol inputs remain owned even when a processor inspects or modifies a decoded projection. */
+/**
+ * Exact protocol inputs remain owned even when a processor inspects or modifies a decoded projection.
+ *
+ * @constructor Keep the original request, transcript and reader key bound to the current exchange.
+ */
 class MdocHolderRequestContext(
     request: ExactCbor<DeviceRequest>,
     transcript: ExactCbor<SessionTranscript>,
     readerEphemeralKey: ExactCbor<CoseKey>,
+    /** One-based request number within this connection. */
     val exchange: Int,
 ) {
     private val requestBytes = request.encodedCopy()
     private val transcriptBytes = transcript.encodedCopy()
     private val readerKeyBytes = readerEphemeralKey.encodedCopy()
 
+    /** Original encoded reader request. Each access decodes a separate projection. */
     val request: ExactCbor<DeviceRequest>
         get() = ExactCbor.of(coseCompliantCbor.decodeFromByteArray(requestBytes), requestBytes)
     /** Exact SessionTranscriptBytes, including the tag-24 byte-string wrapper. */
@@ -235,44 +282,93 @@ class MdocHolderRequestContext(
     init { require(exchange > 0) }
 }
 
-enum class MdocSessionContinuation { CONTINUE, TERMINATE }
+/** What the engine should do after sending the approved response. */
+enum class MdocSessionContinuation {
+    /** Wait for a fresh independently reviewed request within the session limits. */
+    CONTINUE,
+    /** End this session after the current response. */
+    TERMINATE,
+}
 
+/** Wallet decision after consent and revalidation. */
 sealed interface MdocResponseResolution {
     /** Freshly recomputed wallet-owned binding; must still equal the preview binding before submission. */
     val submissionBindingDigest: ByteString
 
+    /**
+     * Return the approved response to the reader.
+     *
+     * @constructor Provide an encoded DeviceResponse and the fresh consent binding.
+     */
     data class Send(
+        /** Complete DeviceResponse bytes before session encryption. */
         val exactResponse: ByteString,
+        /** Whether to await another request after sending. */
         val continuation: MdocSessionContinuation,
+        /** Fresh digest that must match the review. */
         override val submissionBindingDigest: ByteString,
     ) : MdocResponseResolution
 
+    /**
+     * End this exchange without sending a document response.
+     *
+     * @constructor Supply the freshly checked submission binding.
+     */
     data class TerminateWithoutResponse(
+        /** Fresh digest that must match the review. */
         override val submissionBindingDigest: ByteString,
     ) : MdocResponseResolution
 }
 
+/** Outcome of evaluating the decrypted request before prompting the holder. */
 sealed interface MdocRequestPreparation {
-    data class Review(val preview: MdocRequestPreview) : MdocRequestPreparation
+    /**
+     * Ask the holder to decide this request.
+     *
+     * @constructor Bind the pending decision to this preview.
+     */
+    data class Review(
+        /** Choices and reader information to display. */
+        val preview: MdocRequestPreview,
+    ) : MdocRequestPreparation
     /** A valid request has no returnable data; no holder consent or key authorization is needed. */
     data object NoData : MdocRequestPreparation
-    /** Policy rejected disclosure; retain the local failure while returning no credential data. */
-    data class Rejected(val error: ProximityError) : MdocRequestPreparation
+    /**
+     * Policy rejected disclosure; retain the local failure while returning no credential data.
+     *
+     * @constructor Return the local policy error while withholding credentials.
+     */
+    data class Rejected(
+        /** Reason the wallet refused the request. */
+        val error: ProximityError,
+    ) : MdocRequestPreparation
 }
 
+/** Wallet-owned matching, trust checks and response construction for a single holder session. */
 interface MdocHolderRequestProcessor {
+    /** Returns a review by default. Override to distinguish an unmatched request from a policy refusal. */
     suspend fun prepare(context: MdocHolderRequestContext): MdocRequestPreparation =
         MdocRequestPreparation.Review(preview(context))
+    /** Build the holder's choices and a fresh digest of the facts being reviewed. */
     suspend fun preview(context: MdocHolderRequestContext): MdocRequestPreview
+    /** Revalidate the approved choice against the current context before resolving a response. */
     suspend fun resolve(
         context: MdocHolderRequestContext,
         preview: MdocRequestPreview,
     ): MdocResponseResolution
 }
 
+/**
+ * A pending decision bound to this request and connection.
+ *
+ * @constructor Supply a 32-byte binding and positive exchange number.
+ */
 data class MdocConsentPrompt(
+    /** Opaque token to echo unchanged in the holder's decision. */
     val bindingToken: ByteString,
+    /** One-based exchange awaiting consent. */
     val exchange: Int,
+    /** Request and wallet choices the decision must cover. */
     val preview: MdocRequestPreview,
 ) {
     init {
@@ -281,66 +377,215 @@ data class MdocConsentPrompt(
     }
 }
 
+/** Exactly one answer to a pending consent prompt. */
 sealed interface MdocConsentDecision {
+    /** Token from the prompt the holder actually reviewed. */
     val bindingToken: ByteString
-    data class Approve(override val bindingToken: ByteString) : MdocConsentDecision
-    data class Deny(override val bindingToken: ByteString) : MdocConsentDecision
+    /**
+     * Permit resolution of the reviewed choice. The response can still fail.
+     *
+     * @constructor Echo the displayed prompt token after approval.
+     */
+    data class Approve(
+        /** Binding of the approved prompt. */
+        override val bindingToken: ByteString,
+    ) : MdocConsentDecision
+    /**
+     * End without disclosing the requested documents.
+     *
+     * @constructor Echo the displayed prompt token after refusal.
+     */
+    data class Deny(
+        /** Binding of the declined prompt. */
+        override val bindingToken: ByteString,
+    ) : MdocConsentDecision
 }
 
+/** Collects the holder's decision while the engine waits within its consent deadline. */
 fun interface MdocConsentHandler {
+    /** Show the pending review and return a decision bound to its token. Propagate cancellation. */
     suspend fun decide(prompt: MdocConsentPrompt): MdocConsentDecision
 }
 
-/** Winning engagement and last incoming-message bearer, retained after connection and termination. */
-data class MdocConnectedRoute(val engagement: MdocEngagementMode, val transport: ProximityTransportKind)
+/**
+ * Optional callbacks for a [MdocConsentHandler] that records local disclosure. Called synchronously,
+ * in order, independently of state observation. Keep both callbacks brief and nonthrowing.
+ */
+interface MdocResponseObserver {
+    /** The approved response passed all limits and is about to enter the transport for this one-based exchange. */
+    fun sending(exchange: Int)
 
+    /** The transport accepted the complete local response. Reader receipt and verification remain unknown. */
+    fun sent(exchange: Int)
+}
+
+/**
+ * Winning engagement and last incoming-message bearer, retained after connection and termination.
+ *
+ * @constructor Record the winning mode and latest incoming bearer together.
+ */
+data class MdocConnectedRoute(
+    /** How the reader engaged the holder. */
+    val engagement: MdocEngagementMode,
+    /** Bearer of the latest incoming session message. */
+    val transport: ProximityTransportKind,
+)
+
+/** Latest engine phase. Slow state observers can miss intermediate phases and should use [MdocResponseObserver] for local handoffs. */
 sealed interface MdocHolderSessionState {
+    /** This single-use engine has not started. */
     data object Idle : MdocHolderSessionState
-    data class Preparing(val profileId: String) : MdocHolderSessionState
+    /**
+     * Preparing the selected engagement methods.
+     *
+     * @constructor Identify the active protocol profile.
+     */
+    data class Preparing(
+        /** Stable identifier of the selected profile. */
+        val profileId: String,
+    ) : MdocHolderSessionState
+    /**
+     * Engagement methods are ready to present.
+     *
+     * @constructor Report at least one prepared mode and the bearers available to it.
+     */
     data class EngagementReady(
+        /** Exact QR text when that route is available. */
         val qrPayload: String?,
+        /** Nonempty set of engagement methods still offered. */
         val engagementModes: Set<MdocEngagementMode>,
+        /** Prepared bearers offered to the reader. */
         val availableTransports: Set<ProximityTransportKind>,
+        /** Preparation failures for other bearers. */
         val unavailableTransports: Map<ProximityTransportKind, ProximityError>,
     ) : MdocHolderSessionState {
         init { require(engagementModes.isNotEmpty()) }
     }
+    /**
+     * Waiting for a reader connection. Keep any offered QR visible.
+     *
+     * @constructor Preserve the active engagement payloads while connecting.
+     */
     data class Connecting(
+        /** Exact QR text when that route is available. */
         val qrPayload: String?,
+        /** Nonempty set of engagement methods still offered. */
         val engagementModes: Set<MdocEngagementMode>,
+        /** Prepared bearers offered to the reader. */
         val availableTransports: Set<ProximityTransportKind>,
+        /** Preparation failures for other bearers. */
         val unavailableTransports: Map<ProximityTransportKind, ProximityError>,
     ) : MdocHolderSessionState {
         init { require(engagementModes.isNotEmpty()) }
     }
-    data class AwaitingRequest(val exchange: Int) : MdocHolderSessionState {
+    /**
+     * Waiting for the reader's request.
+     *
+     * @constructor Identify the next positive exchange number.
+     */
+    data class AwaitingRequest(
+        /** One-based request number. */
+        val exchange: Int,
+    ) : MdocHolderSessionState {
         init { require(exchange > 0) }
     }
-    data class ReviewRequired(val prompt: MdocConsentPrompt) : MdocHolderSessionState
-    data class SendingResponse(val exchange: Int) : MdocHolderSessionState {
+    /**
+     * The consent handler is awaiting a decision.
+     *
+     * @constructor Supply the current pending prompt.
+     */
+    data class ReviewRequired(
+        /** Only this prompt's token can answer the review. */
+        val prompt: MdocConsentPrompt,
+    ) : MdocHolderSessionState
+    /**
+     * A send is in progress and may still fail.
+     *
+     * @constructor Identify the positive exchange number being sent.
+     */
+    data class SendingResponse(
+        /** One-based exchange in progress. */
+        val exchange: Int,
+    ) : MdocHolderSessionState {
         init { require(exchange > 0) }
     }
-    data class AwaitingNextRequest(val completedExchanges: Int) : MdocHolderSessionState {
+    /**
+     * The session remains open for another independently reviewed request.
+     *
+     * @constructor Supply a positive count of completed exchanges.
+     */
+    data class AwaitingNextRequest(
+        /** Number already completed on this connection. */
+        val completedExchanges: Int,
+    ) : MdocHolderSessionState {
         init { require(completedExchanges > 0) }
     }
-    data class Terminating(val exchange: Int) : MdocHolderSessionState {
+    /**
+     * Ending the session. No new decisions are accepted.
+     *
+     * @constructor Identify the positive exchange number being closed.
+     */
+    data class Terminating(
+        /** One-based exchange being closed. */
+        val exchange: Int,
+    ) : MdocHolderSessionState {
         init { require(exchange > 0) }
     }
-    data class Declined(val exchange: Int) : MdocHolderSessionState {
+    /**
+     * The holder refused the final request. Earlier disclosures can remain.
+     *
+     * @constructor Identify the positive exchange number declined.
+     */
+    data class Declined(
+        /** One-based declined request. */
+        val exchange: Int,
+    ) : MdocHolderSessionState {
         init { require(exchange > 0) }
     }
-    /** The final request ended without disclosure; earlier exchanges may have sent approved data. */
-    data class NoData(val exchange: Int) : MdocHolderSessionState {
+    /**
+     * The final request ended without disclosure; earlier exchanges may have sent approved data.
+     *
+     * @constructor Identify the positive exchange with no returnable data.
+     */
+    data class NoData(
+        /** One-based final request. */
+        val exchange: Int,
+    ) : MdocHolderSessionState {
         init { require(exchange > 0) }
     }
-    data class Completed(val exchanges: Int) : MdocHolderSessionState {
+    /**
+     * Local session processing ended successfully. Reader verification is independent.
+     *
+     * @constructor Supply the positive number of completed exchanges.
+     */
+    data class Completed(
+        /** Completed request count. */
+        val exchanges: Int,
+    ) : MdocHolderSessionState {
         init { require(exchanges > 0) }
     }
-    data class Failed(val error: ProximityError) : MdocHolderSessionState
+    /**
+     * Processing stopped with a local failure. Earlier sends remain possible.
+     *
+     * @constructor Report the failure that stopped the session.
+     */
+    data class Failed(
+        /** Machine-readable cause for recovery decisions. */
+        val error: ProximityError,
+    ) : MdocHolderSessionState
+    /** The caller cancelled. Await engine shutdown before reusing platform resources. */
     data object Cancelled : MdocHolderSessionState
 }
 
-enum class MdocHolderAction { CANCEL, APPROVE, DENY }
+/** Actions the host may expose for the current phase. */
+enum class MdocHolderAction {
+    /** Stop the session. An in-flight response may already have left the device. */
+    CANCEL,
+    /** Authorize the displayed request for resolution. */
+    APPROVE,
+    /** Refuse the current request and end the exchange without disclosing credentials. */
+    DENY,
+}
 
 /** Legal user actions for a display-safe session state. */
 val MdocHolderSessionState.legalActions: Set<MdocHolderAction>
@@ -365,19 +610,54 @@ val MdocHolderSessionState.legalActions: Set<MdocHolderAction>
         is MdocHolderSessionState.SendingResponse -> setOf(MdocHolderAction.CANCEL)
     }
 
+/** Final local outcome. Cancellation propagates to the caller instead of returning a result. */
 sealed interface MdocHolderSessionResult {
-    data class Declined(val exchange: Int) : MdocHolderSessionResult
-    /** No data was disclosed for the final request; this does not describe earlier exchanges. */
-    data class NoData(val exchange: Int) : MdocHolderSessionResult {
+    /**
+     * The holder declined the final request.
+     *
+     * @constructor Identify the declined request.
+     */
+    data class Declined(
+        /** One-based final exchange. */
+        val exchange: Int,
+    ) : MdocHolderSessionResult
+    /**
+     * No data was disclosed for the final request; this does not describe earlier exchanges.
+     *
+     * @constructor Identify the positive exchange with no returnable data.
+     */
+    data class NoData(
+        /** One-based final request. */
+        val exchange: Int,
+    ) : MdocHolderSessionResult {
         init { require(exchange > 0) }
     }
-    data class Completed(val exchanges: Int) : MdocHolderSessionResult
-    /** Original failure is retained for diagnostics; never render its message as user-facing text. */
-    data class Failed(val error: ProximityError, val cause: Throwable? = null) : MdocHolderSessionResult
+    /**
+     * Local processing finished. Check the reader independently.
+     *
+     * @constructor Report the number of completed exchanges.
+     */
+    data class Completed(
+        /** Completed request count. */
+        val exchanges: Int,
+    ) : MdocHolderSessionResult
+    /**
+     * Original failure is retained for diagnostics; never render its message as user-facing text.
+     *
+     * @constructor Supply the protocol error and optional diagnostic cause.
+     */
+    data class Failed(
+        /** Stable error category and code. */
+        val error: ProximityError,
+        /** Optional internal cause that may contain sensitive data. */
+        val cause: Throwable? = null,
+    ) : MdocHolderSessionResult
 }
 
 /**
  * Radio-independent holder state machine. Platform adapters only prepare transports and move complete messages.
+ *
+ * @constructor Use a fresh ephemeral key and disjoint engagement sources with matching profile decisions for each run.
  */
 class MdocHolderProtocolEngine(
     private val eDeviceKey: Key,
@@ -392,8 +672,10 @@ class MdocHolderProtocolEngine(
 ) {
     private val engagementSources = engagementSources.toList()
     private val mutableState = MutableStateFlow<MdocHolderSessionState>(MdocHolderSessionState.Idle)
+    /** Latest phase. Observation can skip updates and does not own the running session. */
     val state: StateFlow<MdocHolderSessionState> = mutableState.asStateFlow()
     private val mutableConnectedRoute = MutableStateFlow<MdocConnectedRoute?>(null)
+    /** Selected engagement and latest incoming bearer, or null before a connection wins. */
     val connectedRoute: MdocConnectedRoute? get() = mutableConnectedRoute.value
     private val startMutex = Mutex()
     private var started = false
@@ -642,6 +924,7 @@ class MdocHolderProtocolEngine(
                             status = SessionStatusCode.SESSION_TERMINATION.code.takeIf { terminate },
                         ),
                         budget,
+                        disclosure = exchange,
                     )
                 }
                 if (terminate) {
@@ -864,13 +1147,18 @@ class MdocHolderProtocolEngine(
         )
     }
 
-    private suspend fun send(connection: ProximityConnection, message: SessionData, budget: MdocSessionBudget) {
+    private suspend fun send(
+        connection: ProximityConnection, message: SessionData, budget: MdocSessionBudget, disclosure: Int? = null,
+    ) {
         val sequenced = messageSequencer.sequence(message)
         val encoded = ByteString(coseCompliantCbor.encodeToByteArray(SessionData.serializer(), sequenced))
         requireWithinTransportLimit(encoded)
         limits.requireSessionMessage(encoded)
         budget.account(encoded)
+        val observer = consentHandler as? MdocResponseObserver
+        if (disclosure != null) observer?.sending(disclosure)
         connection.send(encoded)
+        if (disclosure != null) observer?.sent(disclosure)
     }
 
     private suspend fun trySendStatus(connection: ProximityConnection, status: SessionStatusCode) {
