@@ -10,14 +10,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import redis.clients.jedis.UnifiedJedis
 import redis.clients.jedis.params.SetParams
+import kotlin.time.Instant
 
-internal class ConfiguredDPoPProofReplayRepository(issuer: String) : AutoCloseable {
+internal class ConfiguredDPoPProofReplayRepository(issuer: String) : DPoPProofReplayRepository, AutoCloseable {
     private val storage = ConfiguredPersistence<String>("issuer2_dpop_replay", encoding = { it }, decoding = { it })
-    val repository = when (val backend = storage.underlyingPersistence) {
+    private val delegate = when (val backend = storage.underlyingPersistence) {
         is InMemoryPersistence -> InMemoryDPoPProofReplayRepository()
         is RedisPersistence -> redisDPoPProofReplayRepository(backend.pool, issuer)
         else -> error("Unsupported DPoP replay persistence")
     }
+
+    override suspend fun recordIfUnused(replayKey: String, now: Instant, retainUntil: Instant): Boolean =
+        delegate.recordIfUnused(replayKey, now, retainUntil)
 
     override fun close() = storage.close()
 }

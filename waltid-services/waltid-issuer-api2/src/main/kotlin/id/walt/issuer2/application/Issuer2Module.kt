@@ -46,7 +46,7 @@ class Issuer2Module @JvmOverloads constructor(
 ) : AutoCloseable {
     private val typeMetadata = IssuerTypeMetadataCatalogue(serviceConfig, metadataConfig)
     private val ownedStatusStorage = lazy(::configuredCredentialStatusStorage)
-    private val replayStorage = lazy { ConfiguredDPoPProofReplayRepository(serviceConfig.openId4VciBaseUrl()) }
+    private val dpopProofReplayRepository = lazy { ConfiguredDPoPProofReplayRepository(serviceConfig.openId4VciBaseUrl()) }
     private val authorizationCodeRepository = ConfiguredAuthorizationCodeRepository()
     private val refreshTokenRepository = ConfiguredRefreshTokenRepository()
     internal val statusConsumption: CredentialStatusConsumptionRepository
@@ -67,7 +67,7 @@ class Issuer2Module @JvmOverloads constructor(
                 preAuthorizedCodeRepository = preAuthorizedCodeRepository,
                 parRepository = parRepository,
                 refreshTokenRepository = refreshTokenRepository,
-                replayRepository = replayStorage.value.repository,
+                replayRepository = dpopProofReplayRepository.value,
                 keyAttestationKeyResolver = keyAttestationKeyResolver,
                 metadataResolver = typeMetadata,
             )
@@ -145,7 +145,7 @@ class Issuer2Module @JvmOverloads constructor(
             try {
                 if (ownedStatusStorage.isInitialized()) ownedStatusStorage.value.close()
             } finally {
-                if (replayStorage.isInitialized()) replayStorage.value.close()
+                if (dpopProofReplayRepository.isInitialized()) dpopProofReplayRepository.value.close()
             }
         }
     }
