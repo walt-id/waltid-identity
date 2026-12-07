@@ -8,6 +8,7 @@ import id.walt.commons.featureflag.FeatureManager
 import id.walt.ktorauthnz.auth.getAuthenticatedAccount
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.openid4vp.clientidprefix.ClientIdX509TrustRegistry
+import id.walt.openid4vp.clientidprefix.toRegistrationTrust
 import id.walt.trust.decision.HttpTrustDecisionEvaluator
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.wallet2.auth.ExposedWallet2AccountStore
@@ -272,6 +273,7 @@ object OSSWallet2Service {
                 requireAuthenticatedSource = registry.requireAuthenticatedSource,
             )
         },
+        registrationCertificates = registrationCertificates?.toRegistrationTrust(),
     )
 
     internal fun configuredClientIdTrustConfiguration(): ClientIdTrustConfiguration =
