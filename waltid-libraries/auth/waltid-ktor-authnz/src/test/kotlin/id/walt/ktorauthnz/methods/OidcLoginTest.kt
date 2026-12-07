@@ -264,11 +264,13 @@ class OidcLoginTest {
             KtorAuthnzManager.sessionStore = sessions
         }
         assertEquals(HttpStatusCode.ServiceUnavailable, failed.status)
+        assertEquals("logout_failed", json.parseToJsonElement(failed.bodyAsText()).jsonObject["status"]?.jsonPrimitive?.content)
         assertTrue(failed.headers.getAll(HttpHeaders.SetCookie).isNullOrEmpty())
         assertTrue(KtorAuthnzManager.tokenHandler.validateToken(token))
 
         val retried = logout()
         assertEquals(HttpStatusCode.OK, retried.status)
+        assertEquals("logged_out", json.parseToJsonElement(retried.bodyAsText()).jsonObject["status"]?.jsonPrimitive?.content)
         assertTrue(retried.headers.getAll(HttpHeaders.SetCookie).orEmpty().any { it.startsWith("${SessionTokenCookieHandler.cookieName}=;") })
         assertFalse(KtorAuthnzManager.tokenHandler.validateToken(token))
     }
