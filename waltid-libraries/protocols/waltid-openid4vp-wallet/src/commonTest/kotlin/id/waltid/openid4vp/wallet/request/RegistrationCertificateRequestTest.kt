@@ -92,11 +92,20 @@ class RegistrationCertificateRequestTest {
             trust.copy(registrationCertificates = trust.registrationCertificates!!.copy(subjects = mapOf("verifier" to "another-party"))),
         )) assertFailsWith<IllegalArgumentException> { AuthorizationRequestResolver.resolveInlineRequestObject(good, invalidTrust) }
         assertEquals(3, statusChecks)
-        assertFailsWith<IllegalArgumentException> {
-            AuthorizationRequestResolver.resolveInlineRequestObject(request(ids = JsonArray(listOf(JsonPrimitive("unknown")))), trust)
+        for (invalidIds in listOf(emptyList(), listOf("unknown"), listOf("pid", "pid"))) {
+            assertFailsWith<IllegalArgumentException> {
+                AuthorizationRequestResolver.resolveInlineRequestObject(request(ids = JsonArray(invalidIds.map(::JsonPrimitive))), trust)
+            }
         }
         AuthorizationRequestResolver.resolveInlineRequestObject(request(token = null), trust.copy(registrationCertificates = null))
         assertEquals(3, statusChecks)
+        val twoQueries = query.copy(credentials = query.credentials + query.credentials.single().copy(id = "other"))
+        assertFailsWith<IllegalArgumentException> {
+            AuthorizationRequestResolver.resolveInlineRequestObject(
+                request(twoQueries, ids = JsonArray(listOf(JsonPrimitive("pid")))), trust,
+            )
+        }
+        AuthorizationRequestResolver.resolveInlineRequestObject(request(twoQueries), trust)
     }
 
     @Test
