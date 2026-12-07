@@ -1,6 +1,8 @@
 package id.walt.issuer2.openid4vci
 
 import id.walt.commons.persistence.InMemoryPersistence
+import id.walt.commons.persistence.PersistenceConfiguration
+import id.walt.commons.persistence.PersistenceNode
 import id.walt.crypto.keys.KeyManager
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.keys.toPublicJwk
@@ -15,6 +17,8 @@ import id.walt.issuer2.domain.IssuanceSessionStatus
 import id.walt.issuer2.notifications.IssuanceNotificationService
 import id.walt.issuer2.notifications.IssuanceSessionEvent
 import id.walt.issuer2.repository.IssuanceSessionRepository
+import id.walt.issuer2.repository.openid4vci.createReplayRedisClient
+import id.walt.issuer2.repository.openid4vci.redisProofReplayRepository
 import id.walt.issuer2.service.CredentialOfferService
 import id.walt.issuer2.service.CredentialProfileService
 import id.walt.issuer2.service.IssuanceSessionService
@@ -38,6 +42,8 @@ import id.walt.openid4vci.repository.par.PARRepository
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRecord
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponse
 import id.waltid.openid4vci.wallet.dpop.DPoPProofBuilder
 import io.ktor.client.HttpClient
@@ -62,6 +68,9 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation as ServerCon
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -69,9 +78,13 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
+import org.testcontainers.containers.GenericContainer
+import redis.clients.jedis.JedisPooled
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -160,6 +173,38 @@ class Issuer2PARRouteTest {
             assertEquals("invalid_dpop_proof", failure["error"]?.jsonPrimitive?.content)
             assertNull(failure["access_token"])
             assertNull(failure["refresh_token"])
+        }
+    }
+
+    @Tag("redis")
+    @Test
+    fun `par returns 503 when the replay pool is exhausted and recovers when a connection is released`() = testApplication {
+        GenericContainer("redis:7-alpine").withExposedPorts(6379).use { redis ->
+            redis.start()
+            val config = PersistenceConfiguration(type = "redis", nodes = listOf(PersistenceNode(redis.host, redis.firstMappedPort)))
+            (createReplayRedisClient(config) as JedisPooled).use { jedis ->
+                val baseUrl = "https://issuer.example"
+                val issuer = "$baseUrl/openid4vci"
+                val client = createParTestClient(
+                    serviceConfig = Issuer2ServiceConfig(baseUrl = baseUrl, requireDpop = true),
+                    proofReplayRepository = redisProofReplayRepository(jedis, issuer),
+                )
+                val key = generateIssuer2WalletInstanceKey()
+                suspend fun submit() = client.post("/openid4vci/par") {
+                    header(DPoPConstants.HEADER_NAME, DPoPProofBuilder().buildProof(key, "POST", "$issuer/par"))
+                    setBody(validParForm())
+                }
+
+                assertEquals(HttpStatusCode.Created, submit().status)
+                val pool = jedis.pool
+                pool.maxTotal = 1
+                pool.resource.use {
+                    val response = withContext(Dispatchers.IO) { withTimeout(10.seconds) { submit() } }
+                    assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
+                    assertEquals("temporarily_unavailable", response.body<JsonObject>()["error"]?.jsonPrimitive?.content)
+                }
+                assertEquals(HttpStatusCode.Created, submit().status)
+            }
         }
     }
 
@@ -508,6 +553,7 @@ class Issuer2PARRouteTest {
         serviceConfig: Issuer2ServiceConfig = Issuer2ServiceConfig(baseUrl = "http://localhost"),
         issuanceSessionRepository: IssuanceSessionRepository = NoopIssuanceSessionRepository,
         parRepository: PARRepository = InMemoryPARRepository(),
+        proofReplayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
     ): HttpClient {
         application {
             configureMonitoring()
@@ -518,6 +564,7 @@ class Issuer2PARRouteTest {
                     serviceConfig = serviceConfig,
                     issuanceSessionRepository = issuanceSessionRepository,
                     parRepository = parRepository,
+                    proofReplayRepository = proofReplayRepository,
                 ).register(this)
             }
         }
@@ -531,6 +578,7 @@ class Issuer2PARRouteTest {
         serviceConfig: Issuer2ServiceConfig = Issuer2ServiceConfig(baseUrl = "http://localhost"),
         issuanceSessionRepository: IssuanceSessionRepository = NoopIssuanceSessionRepository,
         parRepository: PARRepository = InMemoryPARRepository(),
+        proofReplayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
     ): OpenId4VciController {
         val metadataConfig = Issuer2MetadataConfig()
         val profileService = CredentialProfileService(
@@ -549,6 +597,7 @@ class Issuer2PARRouteTest {
             parRepository = parRepository,
             refreshTokenRepository = InMemoryRefreshTokenRepository(),
             metadataResolver = typeMetadata,
+            proofReplayRepository = proofReplayRepository,
         )
         val metadataService = MetadataService(
             serviceConfig = serviceConfig,

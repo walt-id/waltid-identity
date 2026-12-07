@@ -1,6 +1,9 @@
 package id.walt.issuer2.repository
 
+import id.walt.commons.persistence.PersistenceConfiguration
+import id.walt.commons.persistence.PersistenceNode
 import id.walt.commons.testing.checkProofReplayAcrossReplicas
+import id.walt.issuer2.repository.openid4vci.createReplayRedisClient
 import id.walt.issuer2.repository.openid4vci.redisProofReplayRepository
 import id.walt.openid4vci.repository.replay.ProofReplayNamespace
 import kotlinx.coroutines.delay
@@ -10,10 +13,6 @@ import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.wait.strategy.Wait
-import redis.clients.jedis.HostAndPort
-import redis.clients.jedis.JedisCluster
-import redis.clients.jedis.JedisPooled
-import redis.clients.jedis.UnifiedJedis
 import java.net.InetAddress
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -26,7 +25,7 @@ class RedisProofReplayTest {
     fun standalone() = runBlocking {
         container().use { redis ->
             redis.start()
-            checkReplicas { JedisPooled(redis.host, redis.firstMappedPort) }
+            checkReplicas(redis, "redis")
         }
     }
 
@@ -41,14 +40,16 @@ class RedisProofReplayTest {
             withTimeout(15.seconds) {
                 while ("cluster_state:ok" !in command("CLUSTER", "INFO")) delay(100)
             }
-            checkReplicas { JedisCluster(HostAndPort(redis.host, redis.firstMappedPort)) }
+            checkReplicas(redis, "redis-cluster")
         }
     }
 
     private fun container() = GenericContainer("redis:7-alpine").withExposedPorts(6379)
         .waitingFor(Wait.forSuccessfulCommand("redis-cli ping"))
 
-    private suspend fun checkReplicas(client: () -> UnifiedJedis) {
+    private suspend fun checkReplicas(redis: GenericContainer<*>, type: String) {
+        val config = PersistenceConfiguration(type = type, nodes = listOf(PersistenceNode(redis.host, redis.firstMappedPort)))
+        fun client() = createReplayRedisClient(config)
         val issuer = "https://issuer.example/openid4vci"
         client().use { first ->
             val repository = redisProofReplayRepository(first, issuer)
