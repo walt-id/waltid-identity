@@ -6,7 +6,7 @@ The wire fields follow [ETSI TS 119 475 V1.2.1, section 5.2](https://www.etsi.or
 
 ## Generate
 
-Supply the registrar's `Key`, its certificate chain as Base64 DER strings, and registry values:
+Supply the registrar's `Key` (legacy or crypto2), its certificate chain as Base64 DER strings, and registry values:
 
 ```kotlin
 val token = RegistrationCertificate.generate(registryClaims, registrarKey, registrarChain)
