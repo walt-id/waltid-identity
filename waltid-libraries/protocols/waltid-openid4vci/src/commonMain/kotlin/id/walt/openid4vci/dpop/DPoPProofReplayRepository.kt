@@ -6,7 +6,8 @@ import kotlin.time.Instant
 fun interface DPoPProofReplayRepository {
     /**
      * Atomically claim [proofId], a digest of the verified key thumbprint and jti, until [expiresAt]
-     * (an exclusive, whole-second deadline). Return false only if a live claim already exists.
+     * (an exclusive, whole-second storage deadline that includes the clock margin).
+     * Return false only if a live claim already exists.
      * Throw if storage is unavailable.
      */
     suspend fun recordIfUnused(proofId: String, now: Instant, expiresAt: Instant): Boolean
