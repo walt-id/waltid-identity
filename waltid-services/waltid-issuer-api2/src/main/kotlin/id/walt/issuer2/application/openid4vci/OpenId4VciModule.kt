@@ -110,7 +110,7 @@ data class OpenId4VciModule(
             refreshTokenRepository: RefreshTokenRepository,
             metadataResolver: SdJwtVcMetadataResolver,
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver? = null,
-            replayRepository: ProofReplayRepository,
+            proofReplayRepository: ProofReplayRepository,
         ): OpenId4VciModule = create(
             config = config,
             authorizationCodeRepository = authorizationCodeRepository,
@@ -119,7 +119,7 @@ data class OpenId4VciModule(
             refreshTokenRepository = refreshTokenRepository,
             keyAttestationKeyResolver = keyAttestationKeyResolver,
             credentialProofVerifier = DefaultCredentialProofVerifier(),
-            replayRepository = replayRepository,
+            proofReplayRepository = proofReplayRepository,
             metadataResolver = metadataResolver,
         )
 
@@ -132,7 +132,7 @@ data class OpenId4VciModule(
             keyAttestationKeyResolver: KeyAttestationKeyReferenceResolver?,
             credentialProofVerifier: CredentialProofVerifier,
             metadataResolver: SdJwtVcMetadataResolver,
-            replayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
+            proofReplayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
         ): OpenId4VciModule {
             val crypto2TokenKey = resolveCrypto2TokenKey(config)
             val signingKeyResolver = JwtSigningKeyResolver {
@@ -226,7 +226,7 @@ data class OpenId4VciModule(
                         enforcePushedAuthorizationRequests = { config.enforcePushedAuthorizationRequests },
                     ),
                     clientAuthenticationServiceConfig = createClientAuthenticationServiceConfig(
-                        config, attestationChallengeService, attestationTrustEvaluator, replayRepository,
+                        config, attestationChallengeService, attestationTrustEvaluator, proofReplayRepository,
                     ),
                     credentialRequestDecryptor = config.credentialEncryptionKey
                         ?.let(CredentialEncryptionKeyConfig::requestDecryptor),
@@ -234,7 +234,7 @@ data class OpenId4VciModule(
 
                     accessTokenIssuer = accessTokenIssuer,
                     accessTokenVerifier = accessTokenVerifier,
-                    dpopProofVerifier = DefaultDPoPProofVerifier(replayRepository),
+                    dpopProofVerifier = DefaultDPoPProofVerifier(proofReplayRepository),
                     requireDpop = { config.requireDpop },
 
                     refreshTokenIssuer = refreshTokenIssuer,

@@ -24,7 +24,7 @@ import kotlin.time.Instant
 
 /** Default RFC 9449 DPoP proof verifier supporting ES256 with P-256 keys. */
 class DefaultDPoPProofVerifier(
-    private val replayRepository: ProofReplayRepository,
+    private val proofReplayRepository: ProofReplayRepository,
     private val proofMaxAgeSeconds: Long = DEFAULT_PROOF_MAX_AGE_SECONDS,
     private val clockSkewSeconds: Long = DEFAULT_CLOCK_SKEW_SECONDS,
     private val now: () -> Instant = { Clock.System.now() },
@@ -146,13 +146,18 @@ class DefaultDPoPProofVerifier(
             throw DPoPKeyBindingException()
         }
 
+        recordVerifiedProof(thumbprint, jti, issuedAt, currentTime)
+        return VerifiedDPoPProof(thumbprint)
+    }
+
+    private suspend fun recordVerifiedProof(thumbprint: String, jti: String, issuedAt: Long, currentTime: Instant) {
         // The SHA-256 JWK thumbprint has fixed length. The jti may contain arbitrary text.
         val replayKey = ShaUtils.calculateSha256Base64Url("$thumbprint:$jti")
         val proofExpiresAt = Instant.fromEpochSeconds(issuedAt + proofMaxAgeSeconds + clockSkewSeconds + 1)
         // A faster replica or database clock can expire a claim while a slower verifier still accepts the proof.
         val retainUntil = proofExpiresAt + REPLAY_RETENTION_MARGIN
         val recorded = try {
-            replayRepository.recordIfUnused(ProofReplayNamespace.DPOP, replayKey, currentTime, retainUntil)
+            proofReplayRepository.recordIfUnused(ProofReplayNamespace.DPOP, replayKey, currentTime, retainUntil)
         } catch (e: CancellationException) {
             throw e
         } catch (e: ProofReplayCapacityExceededException) {
@@ -163,7 +168,6 @@ class DefaultDPoPProofVerifier(
         require(recorded) { "DPoP proof has already been used" }
         // A shared store can finish the write after the proof itself has expired.
         require(now() < proofExpiresAt) { "DPoP proof is outside the accepted age window" }
-        return VerifiedDPoPProof(thumbprint)
     }
 
     private fun normalizeTargetUri(value: String): NormalizedTargetUri {

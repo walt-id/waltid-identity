@@ -67,7 +67,7 @@ class Issuer2Module @JvmOverloads constructor(
                 preAuthorizedCodeRepository = preAuthorizedCodeRepository,
                 parRepository = parRepository,
                 refreshTokenRepository = refreshTokenRepository,
-                replayRepository = proofReplayRepository.value,
+                proofReplayRepository = proofReplayRepository.value,
                 keyAttestationKeyResolver = keyAttestationKeyResolver,
                 metadataResolver = typeMetadata,
             )

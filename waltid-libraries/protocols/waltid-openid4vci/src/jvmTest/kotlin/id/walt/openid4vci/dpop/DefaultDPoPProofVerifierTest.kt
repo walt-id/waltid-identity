@@ -211,7 +211,7 @@ class DefaultDPoPProofVerifierTest {
         var time = NOW
         val proofExpiresAt = NOW + 61.seconds
         val verifier = DefaultDPoPProofVerifier(
-            replayRepository = ProofReplayRepository { _, _, _, retainUntil ->
+            proofReplayRepository = ProofReplayRepository { _, _, _, retainUntil ->
                 assertEquals(proofExpiresAt + 15.seconds, retainUntil)
                 time = proofExpiresAt
                 true
