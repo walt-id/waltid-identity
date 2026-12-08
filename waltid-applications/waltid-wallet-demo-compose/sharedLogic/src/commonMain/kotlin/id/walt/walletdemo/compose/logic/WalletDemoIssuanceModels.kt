@@ -167,6 +167,9 @@ fun WalletDemoIssuanceOutcome.withContinuations(
     }
 }
 
+// Only a failed lookup proves that this attempt never reached acceptance.
+internal class ReviewedOfferReadFailure(message: String) : Exception(message)
+
 internal class ReviewedOfferUnavailable(
     val outcome: WalletDemoIssuanceOutcome.Failed = WalletDemoIssuanceOutcome.Failed("The offer is no longer available."),
 ) : Exception(outcome.message)

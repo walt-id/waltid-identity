@@ -104,7 +104,7 @@ internal object WalletDisplayText {
         failure(prefix, safeFailureMessage(error))
 
     fun safeFailureMessage(error: Throwable): String = when (error) {
-        is WalletDemoKeyOperationException, is WalletDemoPresentationReviewChanged -> error.message ?: UnexpectedError
+        is ReviewedOfferReadFailure, is WalletDemoKeyOperationException, is WalletDemoPresentationReviewChanged -> error.message ?: UnexpectedError
         else -> platformWalletFailureMessage(error) ?: UnexpectedError
     }
 
