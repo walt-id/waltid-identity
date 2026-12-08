@@ -99,7 +99,12 @@ class TokenRequestBuilder private constructor(
     private val clientId: String?,
     private val redirectUri: String?,
     private val httpClient: HttpClient,
+    private val beforeSubmission: suspend () -> Unit = {},
 ) {
+
+    /** Return a builder that checkpoints each POST after local proof approval and before transmission. */
+    fun beforeSubmission(checkpoint: suspend () -> Unit): TokenRequestBuilder =
+        TokenRequestBuilder(clientId, redirectUri, httpClient, checkpoint)
 
     constructor(clientConfig: ClientConfiguration, httpClient: HttpClient) :
         this(clientConfig.clientId, clientConfig.primaryRedirectUri, httpClient)
@@ -548,6 +553,7 @@ class TokenRequestBuilder private constructor(
         suspend fun send(endpoint: String): HttpResponse {
             val requestAttestationHeaders = attestationHeadersFactory?.invoke() ?: attestationHeaders
             val dpopProof = dpopProofFactory?.invoke(endpoint, dpopNonce)
+            beforeSubmission()
             return try {
                 httpClient.post(endpoint) {
                     expectSuccess = false

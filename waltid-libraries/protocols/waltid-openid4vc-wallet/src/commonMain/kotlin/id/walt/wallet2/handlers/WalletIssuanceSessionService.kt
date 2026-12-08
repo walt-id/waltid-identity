@@ -1120,7 +1120,7 @@ class WalletIssuanceSessionService(
         active: ActiveSession,
         acceptedProvider: KeyAttestationProvider? = null,
         retryTokenRejection: Boolean = false,
-        obtainToken: (suspend (IssuanceProgress?) -> TokenRequestBuilder.TokenResponse)? = null,
+        obtainToken: (suspend (suspend () -> Unit) -> TokenRequestBuilder.TokenResponse)? = null,
     ): WalletIssuanceOutcome {
         val pending = active.pendingProof
         val storedIds = pending?.storedIds.orEmpty().toMutableList()
@@ -1129,6 +1129,8 @@ class WalletIssuanceSessionService(
         val progress = resultStore?.let {
             IssuanceProgress(it, active.public.id, null, ::nowEpochMilliseconds, storedIds, pending?.deferredIds.orEmpty())
         }
+        // A retained signing continuation has already redeemed the grant. Never reopen it as an offer.
+        var tokenSubmitted = pending != null
         suspend fun failure(code: WalletIssuanceErrorCode) = progress?.failure(code) ?: code
         return try {
             // Browser callbacks and signing continuations can run in a newly opened wallet.
@@ -1145,7 +1147,13 @@ class WalletIssuanceSessionService(
                 }
             } else acceptedProvider
             val advertisedDpop = active.dpopAlgorithms()
-            val token = pending?.token ?: checkNotNull(obtainToken).invoke(progress)
+            val token = pending?.token ?: checkNotNull(obtainToken).invoke {
+                currentCoroutineContext().ensureActive()
+                if (!tokenSubmitted) {
+                    progress?.begin(IssuanceReceiptStage.TOKEN)
+                    tokenSubmitted = true
+                }
+            }
             progress?.preparingCredential()
             val dpop = dpopAlgorithmsForToken(token.token_type, advertisedDpop)
             val deadline = pending?.expiresAt ?: minOf(
@@ -1179,9 +1187,19 @@ class WalletIssuanceSessionService(
             }
         } catch (error: CancellationException) {
             withContext(NonCancellable) {
-                removeSession(active.public.id)
+                try {
+                    if (tokenSubmitted) removeSession(active.public.id) else restoreOffer(active)
+                } catch (cleanup: Exception) {
+                    error.addSuppressed(cleanup)
+                }
             }
             throw error
+        } catch (error: KeyUseAuthorizationException) {
+            if (!tokenSubmitted && error.failure == KeyUseAuthorizationFailure.AuthorizationNotCompleted) {
+                restoreOfferAfterFailure(active, WalletIssuanceErrorCode.CRYPTO)
+            } else {
+                failAndRemove(active, failure(WalletIssuanceErrorCode.CRYPTO), storedIds, deferredResults, storedTargets = storedTargets)
+            }
         } catch (error: TokenRequestException) {
             log.warn { "Issuance token request failed with status ${error.statusCode} for ${active.public.offer.grant}" }
             // RFC 6749 §5.2 allows 401 for client authentication. Only a 400 invalid_grant
@@ -1360,7 +1378,7 @@ class WalletIssuanceSessionService(
         active: ActiveSession,
         preAuthorizedCode: String,
         transactionCode: String?,
-        progress: IssuanceProgress?,
+        beforeSubmission: suspend () -> Unit,
     ): TokenRequestBuilder.TokenResponse {
         val metadata = active.resolved.authorizationServerMetadata
         val tokenEndpoint = requireNotNull(metadata.tokenEndpoint) { "Authorization server has no token endpoint" }
@@ -1370,8 +1388,7 @@ class WalletIssuanceSessionService(
         val anonymous = metadata.preAuthorizedGrantAnonymousAccessSupported == true &&
             active.request.tokenRequestHeaders.isEmpty() && attestationJwt == null
         active.tokenRequestAnonymous = anonymous
-        progress?.begin(IssuanceReceiptStage.TOKEN)
-        val token = TokenRequestBuilder.forPreAuthorizedGrant(active.clientId, httpClient).exchangePreAuthorizedCode(
+        val token = TokenRequestBuilder.forPreAuthorizedGrant(active.clientId, httpClient).beforeSubmission(beforeSubmission).exchangePreAuthorizedCode(
             tokenEndpoint = tokenEndpoint,
             preAuthorizedCode = preAuthorizedCode,
             txCode = transactionCode,
@@ -1400,7 +1417,7 @@ class WalletIssuanceSessionService(
         active: ActiveSession,
         code: String,
         codeVerifier: String,
-        progress: IssuanceProgress?,
+        beforeSubmission: suspend () -> Unit,
     ): TokenRequestBuilder.TokenResponse {
         val metadata = active.resolved.authorizationServerMetadata
         val tokenEndpoint = requireNotNull(metadata.tokenEndpoint) { "Authorization server has no token endpoint" }
@@ -1408,8 +1425,7 @@ class WalletIssuanceSessionService(
             obtainAttestationJwt(active)
         } else null
         active.tokenRequestAnonymous = false
-        progress?.begin(IssuanceReceiptStage.TOKEN)
-        val token = TokenRequestBuilder(active.clientConfiguration(), httpClient).exchangeAuthorizationCode(
+        val token = TokenRequestBuilder(active.clientConfiguration(), httpClient).beforeSubmission(beforeSubmission).exchangeAuthorizationCode(
             tokenEndpoint = tokenEndpoint,
             code = code,
             codeVerifier = codeVerifier,
@@ -1452,6 +1468,8 @@ class WalletIssuanceSessionService(
                         nonce = nonce ?: authorizationServerDpopNonce,
                     )
                 } catch (error: CancellationException) {
+                    throw error
+                } catch (error: KeyUseAuthorizationException) {
                     throw error
                 } catch (error: Exception) {
                     throw IssuanceStageException(WalletIssuanceErrorCode.CRYPTO, error)
