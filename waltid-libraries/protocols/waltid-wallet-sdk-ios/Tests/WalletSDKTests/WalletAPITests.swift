@@ -81,7 +81,7 @@ final class WalletAPITests: XCTestCase {
             XCTFail("Expected typed refusal")
         } catch let error as WalletError {
             XCTAssertEqual(error, .paymentConsent(.missingTranslation, message: "Payment instructions unavailable"))
-            XCTAssertEqual(error.localizedDescription, "Payment instructions unavailable")
+            XCTAssertEqual(error.localizedDescription, "Payment authorization could not be completed.")
         }
     }
 

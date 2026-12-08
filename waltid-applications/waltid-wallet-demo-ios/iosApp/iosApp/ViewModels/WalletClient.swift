@@ -11,6 +11,8 @@ struct RestoredSigningOffer: Sendable {
     let copyCounts: [String: Int]
 }
 
+struct ReviewedOfferUnavailable: Error {}
+
 struct BrowserIssuanceRequest: Sendable {
     let id: IssuanceAuthorizationID
     let request: IssuanceAuthorization
@@ -154,7 +156,7 @@ final class SDKWalletClient: WalletClient {
     func beginAuthorizationIssuance(sessionID: IssuanceSessionID, credentials: [IssuanceCredentialSelection]?) async throws -> BrowserIssuanceRequest {
         let registration = IssuanceClientRegistration(clientID: "eudiw-abca", redirectURI: URL(string: "openid://")!)
         guard case .authorizationCode(let offer) = try await wallet().resumeIssuance(sessionID)?.grant else {
-            throw WalletError.invalidInput("Browser offer is no longer available")
+            throw ReviewedOfferUnavailable()
         }
         let pending = try await offer.beginAuthorization(using: registration, credentials: credentials)
         return .init(id: pending.id, request: pending.request)
@@ -162,7 +164,7 @@ final class SDKWalletClient: WalletClient {
 
     func continuePreAuthorizedIssuance(sessionID: IssuanceSessionID, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome {
         guard case .preAuthorized(let offer) = try await wallet().resumeIssuance(sessionID)?.grant else {
-            throw WalletError.invalidInput("Pre-authorized offer is no longer available")
+            throw ReviewedOfferUnavailable()
         }
         return try await offer.accept(transactionCode: transactionCode, credentials: credentials,
                                       clientID: offer.requiresClientID(credentials: credentials) ? "eudiw-abca" : nil)

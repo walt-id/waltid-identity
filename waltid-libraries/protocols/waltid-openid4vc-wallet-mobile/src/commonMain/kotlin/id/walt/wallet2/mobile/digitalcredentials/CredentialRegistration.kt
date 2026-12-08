@@ -35,7 +35,7 @@ internal class CredentialRegistration(
             wallet.registryRecords(preferredLocales, registrationProjection)
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
-            lastRegistrationResult.value = CredentialRegistrationResult.Unavailable(failure.message ?: failure::class.simpleName ?: "Credential registration failed")
+            lastRegistrationResult.value = CredentialRegistrationResult.Unavailable("The platform could not register the stored credentials.")
             throw failure
         }
         currentCoroutineContext().ensureActive()
@@ -58,16 +58,19 @@ internal class CredentialRegistration(
         enabled = false
         return registrationMutex.withLock {
             currentCoroutineContext().ensureActive()
-            recordResult { credentialRegistry.withdraw(digitalCredentialRegistryId()) }
+            recordResult("The platform could not remove the credential registration.") { credentialRegistry.withdraw(digitalCredentialRegistryId()) }
         }
     }
 
-    private suspend fun recordResult(attempt: suspend () -> CredentialRegistrationResult): CredentialRegistrationResult {
+    private suspend fun recordResult(
+        failureMessage: String = "The platform could not register the stored credentials.",
+        attempt: suspend () -> CredentialRegistrationResult,
+    ): CredentialRegistrationResult {
         val result = try {
             attempt()
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
-            CredentialRegistrationResult.Unavailable(failure.message ?: failure::class.simpleName ?: "Credential registration failed")
+            CredentialRegistrationResult.Unavailable(failureMessage)
         }
         lastRegistrationResult.value = result
         return result
