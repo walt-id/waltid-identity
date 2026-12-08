@@ -125,7 +125,7 @@ class WalletProviderJourneyTest {
 
         // A request already handed off by the picker can outlive wallet setup.
         context.startActivity(requireNotNull(pickerRequest).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        assertTrue(device.wait(Until.hasObject(By.text("Open the wallet app and finish setting up your signing key.")), 25_000))
+        assertTrue(device.wait(Until.hasObject(By.text("Open the wallet app and complete Wallet Provider setup before using this wallet.")), 25_000))
         assertFalse(device.hasObject(By.res("wallet.offerAcceptButton")))
         capture("credential-manager-after-reset")
     }
