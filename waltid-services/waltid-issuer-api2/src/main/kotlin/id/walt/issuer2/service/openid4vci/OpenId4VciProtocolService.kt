@@ -125,6 +125,9 @@ import kotlin.time.Instant
 
 private val logger = KotlinLogging.logger {}
 
+private class CredentialCommitmentException(cause: Exception) :
+    IllegalStateException("Credential proof key commitment failed", cause)
+
 private const val INTERNAL_AUTHORIZATION_SESSION_ID_PARAMETER = "_issuer2_session_id"
 private const val INTERNAL_AUTHORIZATION_REQUEST_ID_PARAMETER = "_issuer2_request_id"
 private const val INTERNAL_LOGIN_VISIT_PARAMETER = "_issuer2_login_visit"
@@ -1590,15 +1593,8 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
                     claimFinalized = true
                     return response
                 } catch (e: Exception) {
-                    val response = retryCredentialRequest(
-                        requestWithSession,
-                        session,
-                        configuration.format,
-                        requestId,
-                        e.toCredentialProofError(),
-                    )
-                    claimFinalized = true
-                    return response
+                    // Keep host exceptions out of the protocol-specific handlers below.
+                    throw CredentialCommitmentException(e)
                 }
                 if (!committed) {
                     claimFinalized = true
