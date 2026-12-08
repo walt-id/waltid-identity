@@ -160,6 +160,24 @@ The provider is configured via `OAuth2ProviderConfig`:
 - **Repositories** - Store authorization codes and pre-authorized codes
 - **Token Issuer** - Issue and sign access tokens
 
+### DPoP replay protection
+
+For a single-process issuer, set `dpopProofVerifier = DefaultDPoPProofVerifier()`
+in `OAuth2ProviderConfig`. Reuse the provider across requests so the verifier's
+in-memory repository remembers previous proofs. Client attestation is configured
+independently.
+
+When multiple replicas serve the same issuer, give each verifier a
+`ProofReplayRepository` from `id.walt.openid4vci.repository.replay` backed by shared storage.
+Its `recordIfUnused` operation atomically records the key in the supplied namespace
+until `retainUntil` and returns `false` if a live entry already exists.
+
+```kotlin
+val provider = buildOAuth2Provider(
+    config.copy(dpopProofVerifier = DefaultDPoPProofVerifier(proofReplayRepository)),
+)
+```
+
 ### Pushed Authorization Requests
 
 - `pushedAuthorizationConfig = null`: PAR disabled; direct authorization allowed.
