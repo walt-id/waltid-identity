@@ -195,7 +195,7 @@ runs:
           test_build=(test -project iosApp.xcodeproj -scheme iosApp -configuration Debug
             -derivedDataPath /tmp/xcode-derived OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED=YES)
         fi
-        python3 "${{ github.workspace }}/${{ inputs.waltid-directory }}/.github/scripts/mobile-ci/run_ios_demo.py" \
+        exec python3 "${{ github.workspace }}/${{ inputs.waltid-directory }}/.github/scripts/mobile-ci/run_ios_demo.py" \
           native "${device#name=}" "${os#OS=}" \
           "${test_build[@]}" -collect-test-diagnostics "$XCODE_TEST_DIAGNOSTICS" \
           -skip-testing:iosAppEnterpriseTests \
@@ -236,7 +236,7 @@ runs:
           test_build=(test -project iosApp.xcodeproj -scheme iosApp -configuration Debug
             -derivedDataPath /tmp/xcode-derived-compose "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.daemon=false")
         fi
-        python3 "${{ github.workspace }}/${{ inputs.waltid-directory }}/.github/scripts/mobile-ci/run_ios_demo.py" \
+        exec python3 "${{ github.workspace }}/${{ inputs.waltid-directory }}/.github/scripts/mobile-ci/run_ios_demo.py" \
           compose "${device#name=}" "${os#OS=}" \
           "${test_build[@]}" -collect-test-diagnostics "$XCODE_TEST_DIAGNOSTICS" \
           -skip-testing:iosAppUITests/WalletProviderJourneyTests \

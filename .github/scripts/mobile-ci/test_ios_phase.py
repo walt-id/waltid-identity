@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 
@@ -112,6 +113,45 @@ class IosPhaseTest(unittest.TestCase):
                         os.kill(child_pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
+
+    def test_cancelled_demo_actions_finish_simulator_deletion(self):
+        action = SCRIPT.parents[2] / "actions/gradle-ios/action.yml"
+        for step in ("ios_demo_app_tests", "compose_ios_demo_app_tests"):
+            with self.subTest(step=step), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "identity").symlink_to(SCRIPT.parents[3], target_is_directory=True)
+                body = action.read_text().split(f"      id: {step}\n", 1)[1]
+                script = textwrap.dedent(body.split("      run: |\n", 1)[1].split("\n    - name:", 1)[0])
+                script = script.replace("${{ github.workspace }}", directory).replace(
+                    "${{ inputs.waltid-directory }}", "identity"
+                ).replace("${{ inputs.simulator-destination }}", "platform=iOS Simulator,name=iPhone 17,OS=27.0")
+
+                # Keep deletion in flight long enough for premature process-group cleanup to interrupt it.
+                (root / "xcrun").write_text(
+                    '#!/bin/sh\ncase "$2" in\n'
+                    '  create) echo disposable ;;\n'
+                    '  bootstatus) exit 0 ;;\n'
+                    '  delete) sleep 0.5 && touch "$3.deleted" ;;\n'
+                    'esac\n'
+                )
+                (root / "xcodebuild").write_text("#!/bin/sh\ntouch ready\nexec sleep 30\n")
+                for tool in ("xcrun", "xcodebuild"):
+                    (root / tool).chmod(0o755)
+                env = {**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"],
+                       "TEST_PRODUCTS_ARTIFACT": "", "XCODE_TEST_DIAGNOSTICS": "never"}
+                process = subprocess.Popen(["bash", "-ec", script], cwd=root, env=env)
+                try:
+                    deadline = time.monotonic() + 10
+                    while not (root / "ready").exists() and process.poll() is None and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                    self.assertTrue((root / "ready").exists())
+                    process.terminate()
+                    self.assertEqual(process.wait(timeout=10), 143)
+                    self.assertTrue((root / "disposable.deleted").exists())
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait()
 
     def test_phase_cannot_escape_output_directory(self):
         with tempfile.TemporaryDirectory() as directory:

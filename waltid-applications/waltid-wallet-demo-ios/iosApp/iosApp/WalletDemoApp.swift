@@ -63,14 +63,14 @@ private struct WalletForegroundRoot: View {
         let signingProtectionMode = walletSigningProtectionMode(environment: env, defaults: defaults)
         if env["E2E_MOCK_WALLET"] == "1" {
             let delayMilliseconds = UInt64(env["E2E_MOCK_WALLET_DELAY_MS"] ?? "") ?? 0
-            var initialCredentialRead: (@Sendable () async -> Void)? = nil
-            var journeyStep: (@Sendable () async -> Void)? = nil
+            var initialCredentialRead: (@Sendable () async throws -> Void)? = nil
+            var journeyStep: (@Sendable () async throws -> Void)? = nil
             #if DEBUG
             if env["E2E_MOCK_HOLD_JOURNEY"] == "1" {
-                journeyStep = { await MockOperationGate.journey.wait() }
+                journeyStep = { try await MockOperationGate.journey.wait() }
             }
             if env["E2E_MOCK_HOLD_INITIAL_READ"] == "1" {
-                initialCredentialRead = { await Self.initialCredentialReadGate.wait() }
+                initialCredentialRead = { try await Self.initialCredentialReadGate.wait() }
             }
             let imageCredential = Self.mockImageCredential(environment: env)
             let statusSnapshot = MockWalletClient.uiTestCredentialStatusSnapshot(env["E2E_MOCK_STATUS_JSON"])
@@ -285,21 +285,35 @@ private final class NativeBackgroundStatusDelegate: NSObject, UIApplicationDeleg
 final class MockOperationGate: ObservableObject {
     static let journey = MockOperationGate()
 
-    @Published private(set) var isPending = false
-    private var continuation: CheckedContinuation<Void, Never>?
+    @Published private var pending: (id: UUID, continuation: CheckedContinuation<Void, Error>)?
+    var isPending: Bool { pending != nil }
 
-    func wait() async {
-        await withCheckedContinuation { continuation in
-            self.continuation = continuation
-            isPending = true
+    func wait() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                guard !Task.isCancelled else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                // A replacement can arrive before the cancelled task's main-actor cleanup.
+                pending?.continuation.resume(throwing: CancellationError())
+                pending = (id, continuation)
+            }
+        } onCancel: {
+            Task { @MainActor in
+                guard let pending = self.pending, pending.id == id else { return }
+                self.pending = nil
+                pending.continuation.resume(throwing: CancellationError())
+            }
         }
+        try Task.checkCancellation()
     }
 
     func complete() {
-        guard let continuation else { return }
-        self.continuation = nil
-        isPending = false
-        continuation.resume()
+        guard let pending else { return }
+        self.pending = nil
+        pending.continuation.resume()
     }
 }
 
