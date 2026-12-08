@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       version_code:
-        description: "CFBundleVersion override. Defaults to GITHUB_RUN_NUMBER."
+        description: "CFBundleVersion override. Defaults to the wallet run number or verifier UTC build time."
         required: false
         type: string
         default: ""
@@ -22,13 +22,17 @@ on:
         type: string
         default: ""
       app:
-        description: "Which iOS app to build"
+        description: "Wallet (both, compose, native), verifier (both or individual), or all"
         required: true
         type: choice
         options:
           - both
           - compose
           - native
+          - verifier
+          - verifier-compose
+          - verifier-native
+          - all
         default: both
   workflow_call:
     inputs:
@@ -37,7 +41,7 @@ on:
         required: true
         type: string
       version_code:
-        description: "CFBundleVersion override. Defaults to the caller GITHUB_RUN_NUMBER."
+        description: "CFBundleVersion override. Defaults to the wallet run number or verifier UTC build time."
         required: false
         type: string
         default: ""
@@ -52,7 +56,7 @@ on:
         type: string
         default: ''
       app:
-        description: "Which iOS app to build"
+        description: "Wallet (both, compose, native), verifier (both or individual), or all"
         required: false
         type: string
         default: both
@@ -63,14 +67,53 @@ permissions:
 
 jobs:
   wallet-core:
+    if: "!startsWith(inputs.app, 'verifier')"
     uses: ./.github/workflows/wallet-core-framework.yml
     secrets: inherit
     with:
       checkout-refs: ${{ inputs.checkout-refs }}
 
+  prepare:
+    name: select-apps
+    outputs:
+      apps: ${{ steps.select.outputs.apps }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout all repos with ref fallback
+        uses: walt-id/waltid-identity/.github/actions/checkout-repos@cba255efcba637f429422c132ccaf46b13b9572b
+        with:
+          token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
+          ref: ${{ github.head_ref || github.ref_name }}
+          identity-sha: ${{ github.sha }}
+          resolved-refs: ${{ inputs.checkout-refs }}
+
+      - name: Select apps present at the release revision
+        id: select
+        env:
+          APP: ${{ inputs.app }}
+        run: |
+          set -euo pipefail
+          case "$APP" in
+            both) apps='["compose","native"]' ;;
+            verifier) apps='["verifier-compose","verifier-native"]' ;;
+            compose|native|verifier-compose|verifier-native) apps="[\"$APP\"]" ;;
+            all)
+              apps='["compose","native"]'
+              if [[ -d waltid-identity/waltid-applications/waltid-verifier-demo-ios ]]; then
+                apps='["compose","native","verifier-compose","verifier-native"]'
+              fi ;;
+            *) exit 1 ;;
+          esac
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+
   testflight:
     name: testflight-${{ matrix.app }}
-    needs: wallet-core
+    needs: [prepare, wallet-core]
+    # Verifier-only runs do not produce WalletCore. A failed or cancelled producer must block uploads.
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.wallet-core.result == 'success' ||
+       (startsWith(inputs.app, 'verifier') && needs.wallet-core.result == 'skipped'))
     runs-on: xcode-27
     env:
       # The WalletCore restore checks this against the producer's Xcode build.
@@ -78,14 +121,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(inputs.app == 'both' && '["compose","native"]' || format('["{0}"]', inputs.app)) }}
+        app: ${{ fromJSON(needs.prepare.outputs.apps) }}
     steps:
       - name: Checkout all repos with ref fallback
         uses: walt-id/waltid-identity/.github/actions/checkout-repos@cba255efcba637f429422c132ccaf46b13b9572b
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
           ref: ${{ github.head_ref || github.ref_name }}
-          resolved-refs: ${{ needs.wallet-core.outputs.checkout-refs }}
+          identity-sha: ${{ github.sha }}
+          resolved-refs: ${{ needs.wallet-core.outputs.checkout-refs || inputs.checkout-refs }}
 
       - name: Configure Gradle for the Compose release link
         if: matrix.app == 'compose'
@@ -96,13 +140,30 @@ jobs:
             org.gradle.jvmargs=-Xmx12g -XX:+UseG1GC -Dfile.encoding=UTF-8
             org.gradle.workers.max=1
 
+      - name: Configure verifier Gradle
+        if: startsWith(matrix.app, 'verifier-')
+        uses: ./waltid-identity/.github/actions/gradle-setup-action
+
+      - name: Configure verifier iOS build
+        if: startsWith(matrix.app, 'verifier-')
+        uses: ./waltid-identity/.github/actions/ios-build-setup
+        with:
+          gradle-properties-path: waltid-identity/gradle.properties
+
+      - name: Assemble VerifierCore for SwiftPM
+        if: matrix.app == 'verifier-native'
+        working-directory: waltid-identity
+        run: ./gradlew :waltid-libraries:protocols:waltid-verifier-mobile:assembleVerifierCoreReleaseXCFramework --no-daemon --console=plain
+
       - name: Download WalletCore XCFramework
+        if: "!startsWith(matrix.app, 'verifier-')"
         uses: actions/download-artifact@v8
         with:
           name: ${{ needs.wallet-core.outputs.artifact-name }}
           path: ${{ runner.temp }}/wallet-core-artifact
 
       - name: Verify and restore WalletCore
+        if: "!startsWith(matrix.app, 'verifier-')"
         working-directory: waltid-identity
         run: python3 .github/scripts/mobile-ci/wallet-core-artifact.py restore --artifact-dir "$RUNNER_TEMP/wallet-core-artifact"
 
@@ -116,23 +177,49 @@ jobs:
         run: |
           set -euo pipefail
           version_name="$(printf '%s' "$VERSION_NAME" | sed 's/^v//;s/^V//' | cut -d- -f1 | cut -d+ -f1)"
+          [[ "$version_name" =~ ^[0-9]+([.][0-9]+){1,2}$ ]]
+          [[ "$VERSION_CODE" =~ ^([0-9]+([.][0-9]+){0,2})?$ ]]
           case "$APP" in
             compose)
+              echo "app_profile=IOS_PROFILE_COMPOSE_APP" >> "$GITHUB_OUTPUT"
+              echo "provider_profile=IOS_PROFILE_COMPOSE_PROVIDER" >> "$GITHUB_OUTPUT"
               echo "project_dir=waltid-identity/waltid-applications/waltid-wallet-demo-compose/iosApp" >> "$GITHUB_OUTPUT"
               echo "app_bundle_id=id.walt.wallet.compose" >> "$GITHUB_OUTPUT"
               echo "provider_bundle_id=id.walt.wallet.compose.identitydocumentprovider" >> "$GITHUB_OUTPUT"
               ;;
             native)
+              echo "app_profile=IOS_PROFILE_NATIVE_APP" >> "$GITHUB_OUTPUT"
+              echo "provider_profile=IOS_PROFILE_NATIVE_PROVIDER" >> "$GITHUB_OUTPUT"
               echo "project_dir=waltid-identity/waltid-applications/waltid-wallet-demo-ios/iosApp" >> "$GITHUB_OUTPUT"
               echo "app_bundle_id=id.walt.wallet.native" >> "$GITHUB_OUTPUT"
               echo "provider_bundle_id=id.walt.wallet.native.identitydocumentprovider" >> "$GITHUB_OUTPUT"
               ;;
+            verifier-compose)
+              echo "app_profile=IOS_PROFILE_VERIFIER_COMPOSE_APP" >> "$GITHUB_OUTPUT"
+              echo "provider_profile=" >> "$GITHUB_OUTPUT"
+              echo "project_dir=waltid-identity/waltid-applications/waltid-verifier-demo-compose/iosApp" >> "$GITHUB_OUTPUT"
+              echo "scheme=ComposeVerifier" >> "$GITHUB_OUTPUT"
+              echo "app_bundle_id=id.walt.verifierdemo.compose" >> "$GITHUB_OUTPUT"
+              ;;
+            verifier-native)
+              echo "app_profile=IOS_PROFILE_VERIFIER_NATIVE_APP" >> "$GITHUB_OUTPUT"
+              echo "provider_profile=" >> "$GITHUB_OUTPUT"
+              echo "project_dir=waltid-identity/waltid-applications/waltid-verifier-demo-ios" >> "$GITHUB_OUTPUT"
+              echo "scheme=VerifierDemo" >> "$GITHUB_OUTPUT"
+              echo "app_bundle_id=id.walt.verifierdemo.native" >> "$GITHUB_OUTPUT"
+              ;;
             *)
-              echo "::error::app must be compose or native"
+              echo "::error::Unknown iOS app"
               exit 1
               ;;
           esac
           echo "version_name=${version_name}" >> "$GITHUB_OUTPUT"
+          # Manual dispatch and promotion have separate run counters. Use days
+          # since 2026-01-01 UTC, hours and minutes for verifier uploads.
+          if [[ "$APP" == verifier-* && -z "$VERSION_CODE" ]]; then
+            now=$(date +%s)
+            VERSION_CODE="$((now / 86400 - 20454)).$((now / 3600 % 24)).$((now / 60 % 60))"
+          fi
           echo "version_code=${VERSION_CODE:-$RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Resolve merged pull request
@@ -180,24 +267,20 @@ jobs:
           APP: ${{ matrix.app }}
           IOS_DISTRIBUTION_CERTIFICATE_P12: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12 }}
           IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
-          IOS_PROFILE_COMPOSE_APP: ${{ secrets.IOS_PROFILE_COMPOSE_APP }}
-          IOS_PROFILE_COMPOSE_PROVIDER: ${{ secrets.IOS_PROFILE_COMPOSE_PROVIDER }}
-          IOS_PROFILE_NATIVE_APP: ${{ secrets.IOS_PROFILE_NATIVE_APP }}
-          IOS_PROFILE_NATIVE_PROVIDER: ${{ secrets.IOS_PROFILE_NATIVE_PROVIDER }}
+          IOS_PROFILE_APP: ${{ secrets[steps.settings.outputs.app_profile] }}
+          IOS_PROFILE_PROVIDER: ${{ steps.settings.outputs.provider_profile && secrets[steps.settings.outputs.provider_profile] || '' }}
         run: |
           set -euo pipefail
-          if [[ "$APP" == compose ]]; then
-            export IOS_PROFILE_APP="${IOS_PROFILE_COMPOSE_APP:-}"
-            export IOS_PROFILE_PROVIDER="${IOS_PROFILE_COMPOSE_PROVIDER:-}"
-          else
-            export IOS_PROFILE_APP="${IOS_PROFILE_NATIVE_APP:-}"
-            export IOS_PROFILE_PROVIDER="${IOS_PROFILE_NATIVE_PROVIDER:-}"
+          if [[ "$APP" == verifier-* && -z "$IOS_PROFILE_APP" ]]; then
+            echo "::error::Missing verifier provisioning profile"
+            exit 1
           fi
           bash waltid-identity/.github/scripts/mobile-ci/import-ios-signing.sh
 
       - name: Archive and export IPA
         id: archive
         env:
+          SCHEME: ${{ steps.settings.outputs.scheme }}
           PROJECT_DIR: ${{ steps.settings.outputs.project_dir }}
           VERSION_NAME: ${{ steps.settings.outputs.version_name }}
           VERSION_CODE: ${{ steps.settings.outputs.version_code }}

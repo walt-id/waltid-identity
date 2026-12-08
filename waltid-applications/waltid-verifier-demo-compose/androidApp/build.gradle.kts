@@ -7,15 +7,17 @@ plugins {
 }
 
 val javaVersion = identityLibs.versions.java.library.get().toInt()
+val preview = providers.gradleProperty("verifierPreview").map(String::toBooleanStrict).getOrElse(false)
 android {
     namespace = "id.walt.verifierdemo.android"
     compileSdk = 37
     defaultConfig {
-        applicationId = "id.walt.verifierdemo.compose"
+        applicationId = if (preview) "id.walt.verifierdemo.compose.test" else "id.walt.verifierdemo.compose"
+        manifestPlaceholders["appLabel"] = if (preview) "Verifier Test" else "walt.id Verifier"
         minSdk = 30
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = providers.gradleProperty("appVersionCode").getOrElse("1").toInt()
+        versionName = providers.gradleProperty("appVersionName").getOrElse("0.1.0")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.toVersion(javaVersion)

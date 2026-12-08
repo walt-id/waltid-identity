@@ -325,6 +325,7 @@ jobs:
     uses: ./.github/workflows/distribute-android-firebase.yml
     secrets: inherit
     with:
+      app: all
       variant: preview
       version_name: 1.0.0-dev
 

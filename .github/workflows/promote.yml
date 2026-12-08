@@ -360,7 +360,7 @@ jobs:
       version_name: ${{ needs.version.outputs.release_version }}
       release_tag: ${{ needs.source.outputs.tag }}
       checkout-refs: ${{ needs.source.outputs.checkout-refs }}
-      app: both
+      app: all
   enterprise-release:
     name: Create Enterprise Release
     runs-on: ubuntu-latest

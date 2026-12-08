@@ -12,6 +12,48 @@ NFC handover, then retrieves over BLE GATT.
 | Custom connected bearer | [Shared reader engine](../waltid-libraries/credentials/waltid-mdoc-proximity/README.md#reading-a-presentation) |
 | Hardware qualification | [Local two-device driver](../scripts/proximity-physical/README.md#native-verifiersdk-against-a-disposable-android-holder) |
 
+## Distributing the demo apps
+
+Use synthetic credentials. The bundled test roots are enabled in these demos.
+Distribution uses the wallet release gates. Opening a pull request does not
+publish builds or notify testers.
+
+| Trigger | Destination |
+|---|---|
+| Successful main CI gate | Signed Android preview (`id.walt.verifierdemo.compose.test`) to Firebase `testing` |
+| Release promotion | Signed Android production demo (`id.walt.verifierdemo.compose`) on the GitHub release and the identical APK in Firebase `general` |
+| Release promotion | Compose and native iOS archives to their separate TestFlight records |
+
+For a deliberate upload from a trusted revision, select `app=verifier` in
+[Distribute Android Firebase](../.github/workflows/distribute-android-firebase.yml)
+or [Distribute iOS TestFlight](../.github/workflows/distribute-ios-testflight.yml).
+Android also needs a variant. The optional groups override accepts Firebase
+aliases and can notify testers. On iOS supply a numeric marketing version.
+Use `verifier-compose` or `verifier-native` for a single app. Existing manual
+defaults select the wallet. Promotion skips verifier apps on older releases.
+
+Android signs outside Gradle using the dedicated demo PKCS#12 alias `verifier`.
+Preserve the signing key across releases. Restore `VERIFIER_ANDROID_KEYSTORE`
+(base64) and `VERIFIER_ANDROID_STORE_PASSWORD` together when moving CI.
+The distribution key differs from local debug signing. Remove a conflicting
+debug install before installing the signed demo, which clears local settings.
+Preview installs alongside production. Firebase delivery uses the existing
+project service account and adds no Firebase runtime dependency.
+
+For iOS, renew the App Store distribution profiles with NFC Tag Reading and
+the same certificate as the wallet. Store the base64 profiles in
+`IOS_PROFILE_VERIFIER_COMPOSE_APP` and `IOS_PROFILE_VERIFIER_NATIVE_APP`.
+The bundle IDs end in `.compose` and `.native` under `id.walt.verifierdemo`.
+Neither app has a document provider extension. The native app uses the release
+VerifierCore XCFramework. Compose links its Kotlin framework directly.
+
+Android defaults to Unix seconds for the version code. TestFlight defaults to
+UTC days since 1 January 2026, hours and minutes. For a retry in the same time
+interval, wait or supply a larger unused version code. Check processing and
+export compliance in App Store Connect after upload. Add internal testers to
+each app's automatic distribution group. Configure external testing separately,
+including beta review and invitations. The workflow does not submit to the store.
+
 ## Integration decisions
 
 Provision the trusted issuer roots independently of the holder. Each root

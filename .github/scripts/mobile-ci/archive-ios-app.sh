@@ -10,7 +10,7 @@ archive_path="${ARCHIVE_PATH:?ARCHIVE_PATH is required}"
 export_path="${EXPORT_PATH:?EXPORT_PATH is required}"
 team_id="${DEVELOPMENT_TEAM:-9BB78CFW7Y}"
 app_bundle_id="${APP_BUNDLE_ID:?APP_BUNDLE_ID is required}"
-provider_bundle_id="${PROVIDER_BUNDLE_ID:?PROVIDER_BUNDLE_ID is required}"
+provider_bundle_id="${PROVIDER_BUNDLE_ID:-}"
 app_profile_name="${APP_PROFILE_NAME:-}"
 provider_profile_name="${PROVIDER_PROFILE_NAME:-}"
 
@@ -34,19 +34,20 @@ sign_args=(
 )
 export_plist="${export_path}/ExportOptions.plist"
 
-if [[ -n "$app_profile_name" && -n "$provider_profile_name" ]]; then
-  python3 - "iosApp.xcodeproj/project.pbxproj" "$app_bundle_id" "$app_profile_name" "$provider_bundle_id" "$provider_profile_name" "$team_id" <<'PY'
+if [[ -n "$app_profile_name" && ( -z "$provider_bundle_id" || -n "$provider_profile_name" ) ]]; then
+  python3 - "$scheme.xcodeproj/project.pbxproj" "$app_bundle_id" "$app_profile_name" "$provider_bundle_id" "$provider_profile_name" "$team_id" "$export_plist" <<'PY'
 import pathlib
+import plistlib
 import re
 import sys
 
 path = pathlib.Path(sys.argv[1])
 text = path.read_text(encoding="utf-8")
-assignments = {
-    sys.argv[2]: sys.argv[3],
-    sys.argv[4]: sys.argv[5],
-}
+assignments = {sys.argv[2]: sys.argv[3]}
+if sys.argv[4]:
+    assignments[sys.argv[4]] = sys.argv[5]
 team_id = sys.argv[6]
+matched = set()
 
 
 def pbx_token(value: str) -> str:
@@ -77,6 +78,7 @@ def patch_settings(settings: str) -> str:
     profile = assignments.get(bundle_id)
     if not profile:
         return settings
+    matched.add(bundle_id)
     settings = upsert(settings, "CODE_SIGN_STYLE", "Manual")
     settings = upsert(settings, "CODE_SIGN_IDENTITY", "Apple Distribution")
     settings = upsert(settings, "DEVELOPMENT_TEAM", team_id)
@@ -90,38 +92,25 @@ updated = re.sub(
     text,
     flags=re.S,
 )
-if updated == text:
+if matched != assignments.keys():
     raise SystemExit("Could not apply per-target provisioning profile specifiers.")
 path.write_text(updated, encoding="utf-8")
+options = {
+    "method": "app-store-connect",
+    "teamID": team_id,
+    "signingStyle": "manual",
+    "signingCertificate": "Apple Distribution",
+    "provisioningProfiles": assignments,
+}
+if not sys.argv[4]:
+    options["manageAppVersionAndBuildNumber"] = False
+pathlib.Path(sys.argv[7]).write_bytes(plistlib.dumps(options))
 print(f"Set PROVISIONING_PROFILE_SPECIFIER for {', '.join(assignments)}")
 PY
   sign_args+=(
     CODE_SIGN_STYLE=Manual
     CODE_SIGN_IDENTITY="Apple Distribution"
   )
-  cat > "$export_plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>method</key>
-	<string>app-store-connect</string>
-	<key>teamID</key>
-	<string>${team_id}</string>
-	<key>signingStyle</key>
-	<string>manual</string>
-	<key>signingCertificate</key>
-	<string>Apple Distribution</string>
-	<key>provisioningProfiles</key>
-	<dict>
-		<key>${app_bundle_id}</key>
-		<string>${app_profile_name}</string>
-		<key>${provider_bundle_id}</key>
-		<string>${provider_profile_name}</string>
-	</dict>
-</dict>
-</plist>
-EOF
 else
   sign_args+=(CODE_SIGN_STYLE=Automatic)
   cat > "$export_plist" <<EOF
@@ -141,19 +130,19 @@ EOF
 fi
 
 xcodebuild archive \
-  -project iosApp.xcodeproj \
+  -project "$scheme.xcodeproj" \
   -scheme "$scheme" \
   -configuration "$configuration" \
   -destination 'generic/platform=iOS' \
   -archivePath "$archive_path" \
-  "${auth_args[@]}" \
+  ${auth_args[@]+"${auth_args[@]}"} \
   "${sign_args[@]}"
 
 xcodebuild -exportArchive \
   -archivePath "$archive_path" \
   -exportPath "$export_path" \
   -exportOptionsPlist "$export_plist" \
-  "${auth_args[@]}"
+  ${auth_args[@]+"${auth_args[@]}"}
 
 ipa="$(find "$export_path" -name '*.ipa' | head -n 1)"
 if [[ -z "$ipa" ]]; then
