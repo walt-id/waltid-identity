@@ -2,6 +2,7 @@ package id.waltid.openid4vp.wallet
 
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
+import io.ktor.http.decodeURLPart
 import io.ktor.http.decodeURLQueryComponent
 
 private val responseNames = setOf("vp_token", "id_token", "state", "error", "error_description", "error_uri")
@@ -49,11 +50,15 @@ private fun String.isCallbackUri(): Boolean {
     val authority = if (hasAuthority) rest.drop(2).takeWhile { it != '/' && it != '?' } else ""
     val pathAndQuery = if (hasAuthority) rest.drop(2 + authority.length) else rest
     if ('[' in pathAndQuery || ']' in pathAndQuery) return false
-    if (authority.isEmpty()) return scheme != "http" && scheme != "https"
+    val isHttpScheme = scheme == "http" || scheme == "https"
+    if (authority.isEmpty()) return !isHttpScheme
 
     val (host, port) = hostAndPort.matchEntire(authority)?.destructured ?: return false
     if (port.isNotEmpty() && port.toIntOrNull() !in 0..65535) return false
-    return !host.startsWith('[') || host.drop(1).dropLast(1).isIpv6Literal()
+    if (host.startsWith('[')) return host.drop(1).dropLast(1).isIpv6Literal()
+
+    // Check forbidden domain code points after decoding. Ktor replaces malformed UTF-8 with U+FFFD.
+    return !isHttpScheme || host.decodeURLPart().none { it <= ' ' || it in "\u007F\uFFFD#%/:<>?@[\\]^|" }
 }
 
 private fun String.isIpv6Literal(): Boolean {

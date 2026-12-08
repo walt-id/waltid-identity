@@ -471,6 +471,7 @@ class PresentationRequestValidatorTest {
         val invalid = listOf(
             "relative/path", "demo:/return#", "demo:/bad%2", "demo:/a b", "javascript:alert(1)",
             "https:/no-host", "https://:443/return", "https://user@example.org", "https://example.org:65536",
+            "https://%2F/return", "https://%00/return", "http://%25/return", "https://%C0/return",
             "https://[:::1]/return", "demo:/return?%73tate=old", "demo:/return?x=1&vp_token",
             "demo:/return?id_token=old", "demo:/return?error=denied", "demo:/return?error_description=x",
             "demo:/return?error_uri=x",
@@ -531,7 +532,10 @@ class PresentationRequestValidatorTest {
         val resolved = resolve(target)
         assertEquals(target, resolved.redirectUri)
         assertEquals("$target#vp_token=a%2Bb", WalletPresentFunctionality2.sendAuthorizationResponse(resolved, "a+b").getOrThrow().getUrl)
-        assertFailsWith<IllegalArgumentException> { resolve("$target#fragment") }
+        for (invalid in listOf("$target#fragment", "https://%2F/return", "https://%00/return")) {
+            val failure = assertFailsWith<IllegalArgumentException>(invalid) { resolve(invalid) }
+            assertTrue(failure.message.orEmpty().contains("redirect_uri must be an absolute callback"))
+        }
     }
 
     @Test
