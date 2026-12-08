@@ -5,6 +5,7 @@ import id.walt.certificate.x509.X509CertificateUtil
 import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
 import id.walt.certificate.x509.extension.KeyUsageExtension.Companion.extensionKeyUsage
 import id.walt.certificate.x509.extension.KeyUsageExtension.KeyUsage as CertificateKeyUsage
+import id.walt.credentials.issuance.CredentialDataMergeUtils.isTemplate
 import id.walt.mdoc.issuance.MdocDataMapping
 import id.walt.credentials.issuance.InstantClock
 import id.walt.crypto.keys.KeyManager
@@ -164,7 +165,7 @@ internal class DeferredOfferCompletionService(
         }
         val now = Clock.System.now()
         request.msoData?.expectedUpdate?.let { value ->
-            if (!id.walt.credentials.mapping.JsonCredentialMapping.isTemplate(value)) {
+            if (!JsonPrimitive(value).isTemplate()) {
                 MsoDataMapping.parseInstant(JsonPrimitive(value), "expectedUpdate")
             }
         }

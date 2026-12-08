@@ -791,61 +791,6 @@ signer certificates fetch the CRL from the demo HTTPS URL embedded in those cert
 ./gradlew :waltid-services:waltid-issuer-api2:test
 ```
 
-### Playwright browser setup
-
-Run these commands from the `waltid-identity` root, or from the unified-build root
-when using a unified checkout. After the usual project setup, Gradle resolves the
-Playwright Java dependency and installs its matching browser before the `test`
-and `browserTest` tasks. Chromium is the default; a separate global Playwright,
-Node.js, or Chrome installation is not required. Keycloak tests still need a
-reachable configured identity provider and its client credentials.
-
-On a fresh supported Ubuntu or Debian machine, include the system libraries:
-
-```bash
-./gradlew :waltid-services:waltid-issuer-api2:test -Pplaywright.installWithDeps=true
-```
-
-The flag adds Playwright's `--with-deps` option and may request your `sudo`
-password to install Linux packages. It defaults to `false` in this module:
-without it, Gradle installs the browser but assumes the system libraries already
-exist. `PLAYWRIGHT_INSTALL_WITH_DEPS=true` enables the same behavior, unless
-overridden by the Gradle property.
-
-On Windows, use PowerShell:
-
-```powershell
-.\gradlew.bat :waltid-services:waltid-issuer-api2:test
-```
-
-On macOS:
-
-```bash
-./gradlew :waltid-services:waltid-issuer-api2:test
-```
-
-For the default Chromium tests on supported Windows and macOS versions, Gradle
-downloads the appropriate browser build without the Linux package-install step.
-WSL uses the Linux instructions. See
-[Playwright's supported operating systems](https://playwright.dev/java/docs/intro#system-requirements)
-and [system dependency installation](https://playwright.dev/java/docs/browsers#install-system-dependencies).
-
-To install browsers before running tests from an IDE, replace `:test` above with
-`:installPlaywrightBrowsers`. To run only the browser-tagged tests, use
-`:browserTest` instead, retaining the dependency flag on a fresh Linux machine.
-
-The reusable OSS Gradle CI workflow installs Chromium and system libraries once
-with `PLAYWRIGHT_INSTALL_WITH_DEPS=true`, then sets it to `false` for subsequent
-build/test steps to avoid concurrent Linux package-manager operations.
-
-The [conformance runners](../waltid-openid4vp-conformance-runners/docs/VCI-ISSUER.md)
-have their own setup and installer task. Wallet browser screenshot tests also use
-Playwright, but require their
-[pinned Linux container](../../waltid-applications/waltid-wallet-demo-compose/webApp/visual/README.md)
-on Windows and macOS to match the committed references.
-
-### Docker image
-
 Build a local Docker image:
 
 ```bash
