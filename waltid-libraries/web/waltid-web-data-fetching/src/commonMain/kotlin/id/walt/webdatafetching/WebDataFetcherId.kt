@@ -7,6 +7,10 @@ enum class WebDataFetcherId {
     WEBHOOK_POLICY,
     WEBHOOK_POLICY2,
     OPENID4VP_WALLET_RESOLVE_AUTHORIZATIONREQUEST,
+    /**
+     * Wallet responses use POST without automatic retries, redirects or HTTP logging.
+     * The wallet handles the verifier's HTTP status directly.
+     */
     OPENID4VP_WALLET_POST_TOKEN,
     OPENID4VCI_ATTESTATION_STATUS,
     VCT_INTEGRITY_POLICY,
