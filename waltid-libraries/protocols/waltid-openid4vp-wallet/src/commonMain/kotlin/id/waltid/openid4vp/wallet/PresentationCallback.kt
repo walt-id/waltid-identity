@@ -28,7 +28,9 @@ private fun AuthorizationRequest.unambiguousRedirectUri(): String? {
 // RFC 6749 §3.1.2 requires an absolute URI without a fragment. Inspect the query without
 // rebuilding it, so even repeated keys, empty fields and the spelling of escapes survive.
 internal fun AuthorizationRequest.requireCallback(): String {
-    val target = requireNotNull(unambiguousRedirectUri()) { "Authorization Request redirect_uri is required" }
+    val target = requireNotNull(unambiguousRedirectUri()) {
+        "Authorization Request redirect_uri is required; an error response cannot be sent safely"
+    }
     require(target.isCallbackUri()) { "redirect_uri must be an absolute callback without a fragment" }
     val query = target.substringAfter('?', "")
     require(query.splitToSequence('&').none { it.substringBefore('=').decodeURLQueryComponent() in responseNames }) {
