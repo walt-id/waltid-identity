@@ -1419,6 +1419,53 @@ class WalletIssuanceSessionServiceTest {
     }
 
     @Test
+    fun dismissalCannotReviveAnExpiredOfferOrReplayAfterANonceChallenge() = runTest {
+        for (challenge in listOf(false, true)) {
+            var current = Clock.System.now()
+            var posts = 0
+            val holder = crypto2SigningKey("token-boundary")
+            val key = object : Crypto2Key by holder {
+                override val capabilities = holder.capabilities.copy(signer = Signer { data, algorithm ->
+                    if (!challenge || posts > 0) {
+                        if (!challenge) current += 2.seconds
+                        throw KeyUseAuthorizationException(KeyUseAuthorizationFailure.AuthorizationNotCompleted, "Dismissed")
+                    }
+                    requireNotNull(holder.capabilities.signer).sign(data, algorithm)
+                })
+            }
+            val keys = InMemoryKeyStore().apply { addCrypto2Key(key) }
+            val records = RecordingSessionStore()
+            val http = client { request ->
+                when (request.url.toString()) {
+                    ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
+                    AS_METADATA -> jsonResponse(authorizationServerMetadata(dpop = true, authorizationCode = false))
+                    TOKEN_ENDPOINT -> {
+                        posts++
+                        respond("""{"error":"use_dpop_nonce"}""", HttpStatusCode.BadRequest, headersOf(
+                            HttpHeaders.ContentType to listOf("application/json"), "DPoP-Nonce" to listOf("fresh"),
+                        ))
+                    }
+                    else -> error("Unexpected request")
+                }
+            }
+            fun open() = WalletIssuanceSessionService(
+                wallet = Wallet("token-boundary", keyStores = listOf(keys)),
+                runtimeState = WalletIssuanceSessionState("token-boundary", records, retainResults = true),
+                httpClient = http, now = { current }, sessionPolicy = WalletIssuanceSessionPolicy(reviewTtl = 1.seconds),
+            )
+            val service = open()
+            val id = service.start(preAuthorizedRequest().copy(keyId = holder.id.value)).id
+            val failed = assertIs<WalletIssuanceOutcome.Failed>(service.continuePreAuthorized(id))
+            assertNull(failed.retry)
+            assertEquals(if (challenge) WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN else WalletIssuanceErrorCode.CRYPTO,
+                failed.error.code)
+            assertNull(open().reviewOffer(id))
+            assertEquals(if (challenge) 1 else 0, posts)
+            assertEquals(challenge, open().recentResults(id).isNotEmpty())
+        }
+    }
+
+    @Test
     fun processingSessionReportsUncertaintyWithoutReleasingItsClaimAfterRecreation() = runTest {
         val key = JWKKey.generate(KeyType.secp256r1)
         val records = RecordingSessionStore()
