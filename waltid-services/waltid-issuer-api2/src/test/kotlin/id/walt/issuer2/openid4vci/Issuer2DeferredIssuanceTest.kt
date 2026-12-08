@@ -6,7 +6,16 @@ import id.walt.crypto.keys.KeySerialization
 import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.commons.config.ConfigManager
+import id.walt.issuer2.application.Issuer2Module
+import id.walt.issuer2.configurePlugins
 import id.walt.issuer2.controller.openapi.Issuer2RequestExamples
+import id.walt.issuer2.service.openid4vci.OpenId4VciProtocolService
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.ApplicationStopped
+import io.ktor.server.application.install
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.routing.routing
 import id.walt.issuer2.models.*
 import id.walt.issuer2.testsupport.*
 import id.walt.openid4vci.deferred.DeferredIssuanceConfig
@@ -186,6 +195,66 @@ class Issuer2DeferredIssuanceTest {
         val repeated = offer(sd.profileId, sd.profileId)
         assertEquals(HttpStatusCode.BadRequest, complete(repeated, targeted(sd.profileId to finance)).status)
         assertEquals(HttpStatusCode.NoContent, client.post("/issuer2/credential-offers/$repeated/deferred/complete").status)
+    }
+
+    @Test fun rejectsForbiddenNestedApprovalMemberThenIssuesAfterCorrection() = testApplication {
+        loadIssuer2ConfigFiles()
+        val scenario = Issuer2CredentialScenarios.identitySdJwt
+        val schema = Json.parseToJsonElement("""{"properties":{"employment":{"type":"object","properties":{"title":{"type":"string"}},"required":["title"],"additionalProperties":false}}}""").jsonObject
+        val metadata = ConfigManager.getConfig<id.walt.issuer2.config.Issuer2MetadataConfig>()
+        val attestation = createIssuer2ClientAttestationTestMaterial()
+        val config = ConfigManager.getConfig<id.walt.issuer2.config.Issuer2ServiceConfig>()
+            .copy(clientAuthenticationConfig = attestation.clientAuthenticationConfig)
+        val module = Issuer2Module(config, metadata.copy(
+            sdJwtVcTypeMetadataConfiguration = metadata.sdJwtVcTypeMetadataConfiguration +
+                (scenario.credentialConfigurationId to id.walt.sdjwt.metadata.type.SdJwtVcTypeMetadataDraft04(schema = schema)),
+        ), ConfigManager.getConfig())
+        val controller = module.openId4VciController
+        val protocol = controller.javaClass.getDeclaredField("protocolService").let {
+            it.isAccessible = true
+            it.get(controller) as OpenId4VciProtocolService
+        }
+        application {
+            install(ContentNegotiation) { json(issuer2TestJson) }
+            installIssuer2AuthenticationForTests()
+            configurePlugins()
+            monitor.subscribe(ApplicationStopped) { module.close() }
+            routing {
+                module.managementController.register(this)
+                controller.register(this)
+            }
+        }
+        val client = apiClient()
+        val wallet = Issuer2WalletFlowDriver(client, attestationAssembler = attestation.attestationAssembler)
+        val offer = client.createCredentialOffer(CredentialOfferCreateRequest(
+            profileId = scenario.profileId,
+            authMethod = AuthenticationMethod.AUTHORIZED,
+            deferred = true,
+            runtimeOverrides = CredentialOfferRuntimeOverrides(
+                credentialData = buildJsonObject { putJsonObject("employment") { put("title", 123) } },
+                idTokenClaimsMapping = mapOf("$.sub" to "$.employment.title"),
+            ),
+        ))
+        suspend fun approve(employment: JsonObject) = client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete") {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                putJsonObject("runtimeOverrides") { putJsonObject("credentialData") { put("employment", employment) } }
+            })
+        }
+        assertEquals(HttpStatusCode.BadRequest, approve(buildJsonObject { put("unexpected", true) }).status)
+        assertEquals("PENDING", client.getSession(offer.offerId).deferredStatus?.name)
+        val approved = approve(buildJsonObject {})
+        assertEquals(HttpStatusCode.NoContent, approved.status, approved.bodyAsText())
+
+        val resolved = wallet.resolve(offer)
+        val login = wallet.startAuthorizationCodeFlowWithIssuerState(offer, resolved, scenario)
+        protocol.processExternalLoginInterception("https://idp.example/authorize?state=nested-approval", login.substringAfter("/external_login/"), "login")
+        val idToken = JWKKey.generate(KeyType.secp256r1).signJws("""{"sub":"Engineer"}""".encodeToByteArray())
+        val result = protocol.processExternalAuthorizationCallback("nested-approval", idToken, "callback")
+        val token = wallet.exchangeAuthorizationCode(resolved, assertNotNull(result.parameters["code"]))
+        val response = wallet.requestCredential(resolved, token.access_token, scenario.credentialConfigurationId)
+        val issued = response.getValue("credentials").jsonArray.single().jsonObject.getValue("credential").jsonPrimitive.content
+        assertEquals(buildJsonObject { put("title", "Engineer") }, id.walt.sdjwt.SDJwt.parse(issued).fullPayload["employment"])
     }
 
     @Test fun approvalWinsRaceWithFirstProof() = checkProofKeyDecisionRace(approveFirst = true)

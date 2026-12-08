@@ -45,10 +45,22 @@ private fun JsonElement.validateExplicitPatch(value: JsonElement) {
         validateApprovalValue(value)
         return
     }
-    this["type"]?.let { JsonObject(mapOf("type" to it)).validateApprovalValue(value) }
-    val properties = this["properties"] as? JsonObject ?: return
+    val properties = this["properties"] as? JsonObject
+    val patterns = this["patternProperties"] as? JsonObject
+    // Keep member-name constraints, but omit constraints on members supplied later.
+    buildJsonObject {
+        this@validateExplicitPatch["type"]?.let { put("type", it) }
+        this@validateExplicitPatch["propertyNames"]?.takeUnless { it.requiresSchemaContext() }
+            ?.let { put("propertyNames", it) }
+        if (this@validateExplicitPatch["additionalProperties"] == JsonPrimitive(false)) {
+            properties?.let { put("properties", JsonObject(it.mapValues { JsonPrimitive(true) })) }
+            patterns?.let { put("patternProperties", JsonObject(it.mapValues { JsonPrimitive(true) })) }
+            put("additionalProperties", false)
+        }
+    }.validateApprovalValue(value)
+
     for ((name, member) in value) {
-        properties[name]?.validateExplicitPatch(member)
+        properties?.get(name)?.validateExplicitPatch(member)
     }
 }
 
