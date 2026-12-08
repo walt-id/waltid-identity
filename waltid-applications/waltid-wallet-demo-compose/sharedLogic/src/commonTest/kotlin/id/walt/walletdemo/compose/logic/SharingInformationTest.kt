@@ -200,6 +200,49 @@ class SharingInformationTest {
         assertNull(offInA.choices.single { it.selection.queryId == "b" }.forcedReason)
     }
 
+    @Test fun rootClaimStaysInIssuerOrderWhenOnlyAnotherRequirementSharesIt() {
+        val metadata = """{"credentialClaims":[
+            {"path":["first"],"display":[{"name":"First"}]},
+            {"path":["second"],"display":[{"name":"Second"}]}
+        ]}"""
+        val first = option(query = "a", disclosures = listOf(
+            disclosure("first", "A"), disclosure("second", "B", required = false),
+        )).copy(metadataJson = metadata)
+        val second = option(query = "b", disclosures = listOf(
+            disclosure("second", "B", required = false),
+        )).copy(metadataJson = metadata)
+        val firstChoice = WalletDemoPresentationDisclosureSelection("a", "one", "second")
+        val secondChoice = firstChoice.copy(queryId = "b")
+        fun contribution(query: String, claims: String, key: String? = null): WalletDemoCredentialClaims {
+            val locations = listOf(WalletDemoClaimLocation("[]", "[]", emptyList(), true)) +
+                listOfNotNull(key?.let {
+                    val path = """["$it"]"""
+                    WalletDemoClaimLocation(path, path, listOf(it), false)
+                })
+            return WalletDemoCredentialClaims(query, "one", "dc+sd-jwt", claims, false, locations)
+        }
+        for (sharedBySecond in listOf(false, true, false)) {
+            val review = WalletDemoPreparedClaimReview(listOf(
+                contribution("a", """{"first":"A"}""", "first"),
+                if (sharedBySecond) contribution("b", """{"second":"B"}""", "second") else contribution("b", "{}"),
+            ))
+            val selections = if (sharedBySecond) setOf(secondChoice) else emptySet()
+            val group = review.toEffectiveSharingInformation(listOf(first, second), selections).single()
+            val requested = group.contributions.single { it.id == "a" }.nodes.sharingSection(alwaysShared = false)
+            assertEquals(listOf("First", "Second"), requested.map { it.label })
+            val statusRow = requested[1]
+            assertTrue(statusRow.contextOnly)
+            assertEquals(firstChoice, statusRow.choice?.selection)
+            assertEquals(false, statusRow.choice?.selected)
+            assertEquals(sharedBySecond, statusRow.choice?.included)
+            assertEquals(if (sharedBySecond) "Included by another selected requirement" else null, statusRow.choice?.forcedReason)
+            if (sharedBySecond) {
+                assertNull(statusRow.value)
+                assertEquals(DisplayValue.Text("B"), group.contributions.single { it.id == "b" }.nodes.single().value)
+            }
+        }
+    }
+
     @Test fun protocolMetadataIsInspectableWithoutHidingSimilarlyNamedBusinessClaims() {
         val option = option(disclosures = listOf(disclosure("\"employment\".\"iat\"", "Business note", selective = false)))
         val paths = listOf("[]", """["iat"]""", """["_sd_alg"]""", """["employment"]""", """["employment","iat"]""")

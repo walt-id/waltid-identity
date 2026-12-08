@@ -110,6 +110,62 @@ final class SharingReviewModelTests: XCTestCase {
         }
     }
 
+    func testRootClaimStaysInIssuerOrderWhenOnlyAnotherRequirementSharesIt() throws {
+        let metadata = """
+            {"credentialClaims":[
+                {"path":["first"],"display":[{"name":"First"}]},
+                {"path":["second"],"display":[{"name":"Second"}]}
+            ]}
+            """
+        let optional = PresentationDisclosure(path: "second", name: "Second", valueJSON: #""B""#,
+            displayValue: nil, selectivelyDisclosable: true)
+        let required = PresentationDisclosure(path: "first", name: "First", valueJSON: #""A""#,
+            displayValue: nil, selectivelyDisclosable: true, required: true)
+        func option(_ query: String, _ disclosures: [PresentationDisclosure]) -> PresentationCredentialOption {
+            .init(queryID: query, credentialID: "one", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "Identity",
+                credentialDataJSON: #"{"first":"A","second":"B"}"#, disclosures: disclosures, metadataJSON: metadata)
+        }
+        func contribution(_ query: String, _ claims: String, _ key: String? = nil) -> PresentationCredentialClaims {
+            var locations: [PresentationClaimLocation] = [
+                .init(sourcePathJSON: "[]", receivedPathJSON: "[]", sharedBy: [], alwaysCarried: true),
+            ]
+            if let key {
+                let path = "[\"\(key)\"]"
+                locations.append(.init(sourcePathJSON: path, receivedPathJSON: path, sharedBy: [key], alwaysCarried: false))
+            }
+            return .init(queryID: query, credentialID: "one", format: "dc+sd-jwt",
+                claimsJSON: claims, wholeCredential: false, locations: locations)
+        }
+        let first = option("a", [required, optional])
+        let second = option("b", [optional])
+        let firstChoice = PresentationDisclosureSelection(queryID: "a", credentialID: "one", path: "second")
+        let secondChoice = PresentationDisclosureSelection(queryID: "b", credentialID: "one", path: "second")
+        let model = SharingReviewModel(request: .init(requester: nil), credentialOptions: [first, second])
+        for sharedBySecond in [false, true, false] {
+            let prepared = PreparedPresentationReview(credentials: [
+                contribution("a", #"{"first":"A"}"#, "first"),
+                sharedBySecond ? contribution("b", #"{"second":"B"}"#, "second") : contribution("b", "{}"),
+            ])
+            let review = try EffectivePresentationReview(prepared: prepared, model: model,
+                selection: .init(credentials: [first.selection, second.selection], disclosures: sharedBySecond ? [secondChoice] : []))
+            let firstContribution = try XCTUnwrap(review.contributions.first { $0.id == first.selection.id })
+            let requested = firstContribution.nodes.sharingSection(always: false)
+            XCTAssertEqual(requested.map(\.label), ["First", "Second"])
+            XCTAssertTrue(firstContribution.detachedChoices.isEmpty)
+            let statusRow = try XCTUnwrap(requested.first { $0.path == [.key("second")] })
+            XCTAssertTrue(statusRow.contextOnly)
+            XCTAssertEqual(statusRow.choice?.selection, firstChoice)
+            XCTAssertEqual(statusRow.choice?.selected, false)
+            XCTAssertEqual(statusRow.choice?.included, sharedBySecond)
+            XCTAssertEqual(statusRow.choice?.status, sharedBySecond ? "Included by another selected requirement" : "Not shared")
+            if sharedBySecond {
+                XCTAssertNil(statusRow.value)
+                let secondContribution = try XCTUnwrap(review.contributions.first { $0.id == second.selection.id })
+                XCTAssertEqual(secondContribution.nodes.first?.value, .text("B"))
+            }
+        }
+    }
+
     func testEffectiveReviewOptionalObjectRetainsItsShapeWhenSelectedAndDeselected() throws {
         let option = effectiveOption()
         let off = effectivePrepared(#"{"employment":{"job_title":"Engineer"}}"#)

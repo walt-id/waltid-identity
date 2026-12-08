@@ -178,7 +178,16 @@ public struct EffectivePresentationReview: Equatable {
                     selected: selection.disclosures.contains(key), included: !matches.isEmpty, forcedReason: forced)
                 if !target.isEmpty && !wildcard && (forced == nil || nodes.containsReviewPath(target)) {
                     nodes = try nodes.addingReviewChoice(target, choice: choice, metadata: metadata, format: option.format)
-                } else { detached.append(choice) }
+                } else if target.count == 1, case .key = target[0] {
+                    // Keep the status in issuer order without copying the other requirement's value.
+                    nodes.append(EffectiveClaimNode(
+                        path: target, label: choice.item.label, kind: .scalar, value: nil,
+                        children: [], reason: nil, alwaysShared: false, contextOnly: true,
+                        technical: false, initiallyExpanded: false, choice: choice
+                    ))
+                } else {
+                    detached.append(choice)
+                }
             }
             nodes.sort { reviewMetadataOrder($0.path, metadata, option.format) < reviewMetadataOrder($1.path, metadata, option.format) }
             let title = CredentialDisplayNormalizer.sharingDetails(
@@ -382,8 +391,12 @@ extension Array where Element == EffectiveClaimNode {
         } else {
             let kind: EffectiveClaimNode.Kind
             if case .index = target[depth + 1] { kind = .array } else { kind = .object }
-            if let existing { node = existing }
-            else {
+            if var existing {
+                if existing.contextOnly && existing.kind == .scalar && existing.value == nil {
+                    existing.kind = kind
+                }
+                node = existing
+            } else {
                 let fallback: String
                 if case .key(let key) = target[depth] { fallback = CredentialDisplayVocabulary.humanizedLabel(key) } else { fallback = "" }
                 node = EffectiveClaimNode(path: prefix,

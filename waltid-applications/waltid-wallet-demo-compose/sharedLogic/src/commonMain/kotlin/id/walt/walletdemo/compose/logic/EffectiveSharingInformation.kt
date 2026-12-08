@@ -196,10 +196,24 @@ fun WalletDemoPreparedClaimReview.toEffectiveSharingInformation(
                 val expression = reviewedDisclosurePathExpression(choice.selection.path, option.format)
                 if (expression.segments.isNotEmpty() && expression.segments.none { it is ClaimPathExpression.Segment.Wildcard }) {
                     // Keep an off choice in its original context without inventing a transmitted parent.
-                    // A choice forced only by another query stays beside that query's contribution.
                     if (choice.forcedReason == null || nodes.hasClaimPath(expression.claimPath().itemPath)) {
                         nodes = nodes.withChoice(expression, choice,
                             metadataByOption.getValue(option.selection), option.format)
+                    } else if (expression.segments.singleOrNull() is ClaimPathExpression.Segment.Key) {
+                        // Keep the status in issuer order without copying the other requirement's value.
+                        nodes += SharingClaimNode(
+                            path = expression.claimPath().itemPath,
+                            label = choice.item.label,
+                            kind = SharingClaimNode.Kind.Scalar,
+                            value = null,
+                            children = emptyList(),
+                            reason = null,
+                            additional = false,
+                            technical = false,
+                            initiallyExpanded = false,
+                            choice = choice,
+                            contextOnly = true,
+                        )
                     }
                 }
             }
