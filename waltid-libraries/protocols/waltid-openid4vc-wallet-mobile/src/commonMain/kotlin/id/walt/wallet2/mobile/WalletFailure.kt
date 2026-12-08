@@ -103,7 +103,7 @@ public enum class WalletFailure(
                 is BlockedAddressException, is DataFetchingException -> classify(cause)
                 else -> network
             }
-            is DataFetchingException -> when (val cause = error.cause) {
+            is DataFetchingException -> if (error.statusCode != null) remoteResponse else when (val cause = error.cause) {
                 is IOException, is HttpRequestTimeoutException, is ResponseException -> classify(cause)
                 is BlockedAddressException, is IllegalArgumentException -> invalidInput
                 else -> internalFailure
