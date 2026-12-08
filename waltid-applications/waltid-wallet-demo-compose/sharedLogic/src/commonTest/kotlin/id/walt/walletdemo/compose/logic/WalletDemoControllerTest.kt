@@ -2660,6 +2660,21 @@ class WalletDemoControllerTest {
     }
 
     @Test
+    fun decliningAfterAFailedLookupCancelsTheUnsubmittedOffer() = runTest {
+        val wallet = FakeDemoWallet(issuanceGrant = WalletDemoIssuanceGrant.PreAuthorizedCode)
+        val controller = unlockedControllerWith(wallet, this)
+        controller.updateOfferUrl("openid-credential-offer://issuer.example")
+        controller.previewOffer()
+        runCurrent()
+        wallet.offerLookupError = ReviewedOfferReadFailure("Wallet storage is unavailable.")
+        controller.acceptOffer()
+        runCurrent()
+        controller.declineOffer()
+        runCurrent()
+        assertEquals(listOf("issuance-session"), wallet.cancelledIssuanceSessionIds)
+    }
+
+    @Test
     fun unreadableOfferCanBeCheckedAgainButUnavailableOfferClosesTheReview() = runTest {
         for (grant in WalletDemoIssuanceGrant.entries) {
             val wallet = FakeDemoWallet(issuanceGrant = grant)

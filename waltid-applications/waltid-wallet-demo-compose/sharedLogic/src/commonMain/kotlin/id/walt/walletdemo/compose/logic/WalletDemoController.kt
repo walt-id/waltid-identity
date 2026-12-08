@@ -1301,8 +1301,15 @@ class WalletDemoController(
                 val selections = preview.credentialSelections(current.issuanceCopyCounts, WalletDemoHolderBinding(ready.keyId, ready.did))
                 when (session.grant) {
                     WalletDemoIssuanceGrant.PreAuthorizedCode -> {
-                        if (!issuanceSession.compareAndSet(active, ActiveIssuance.Submitted(active.session))) return@launch
-                        completeIssuanceOutcome(ready, request, wallet.continuePreAuthorizedIssuance(session.id, txCode, selections))
+                        val submitted = ActiveIssuance.Submitted(active.session)
+                        if (!issuanceSession.compareAndSet(active, submitted)) return@launch
+                        val outcome = try {
+                            wallet.continuePreAuthorizedIssuance(session.id, txCode, selections)
+                        } catch (error: ReviewedOfferReadFailure) {
+                            issuanceSession.compareAndSet(submitted, active)
+                            throw error
+                        }
+                        completeIssuanceOutcome(ready, request, outcome)
                     }
                     WalletDemoIssuanceGrant.AuthorizationCode -> {
                         val authorization = wallet.beginAuthorizationIssuance(session.id, issuanceRedirectUri, selections)

@@ -6,6 +6,21 @@ import XCTest
 
 @MainActor
 final class WalletViewModelReceiveTests: XCTestCase {
+    func testDecliningAfterAFailedLookupCancelsTheUnsubmittedOffer() async throws {
+        let client = TransactionCodeWalletClient(transactionCode: nil)
+        let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
+        model.unlockForTests()
+        try await waitUntil { model.isReady }
+        model.offerUrl = "openid-credential-offer://issuer.example"
+        model.previewOffer()
+        try await waitUntil { model.offerPreview != nil && !model.isLoading }
+        await client.failOfferLookup(with: ReviewedOfferReadFailure(failure: .storage("private store diagnostic")))
+        model.acceptOffer()
+        try await waitUntil { !model.isLoading }
+        model.declineOffer()
+        try await waitUntilAsync { await client.cancelledIssuanceSessionIDs == ["transaction-code-session"] }
+    }
+
     func testOfferLookupKeepsReviewForStorageFailureAndClosesItWhenUnavailable() async throws {
         let cases: [(IssuanceGrant, any Error)] = [
             (.preAuthorizedCode, ReviewedOfferUnavailable()),
