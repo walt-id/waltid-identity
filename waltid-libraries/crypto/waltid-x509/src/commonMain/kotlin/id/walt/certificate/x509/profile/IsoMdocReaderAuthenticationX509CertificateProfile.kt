@@ -81,6 +81,10 @@ object IsoMdocReaderAuthenticationX509CertificateProfile : X509CertificateProfil
 
     override val id: String = ID
 
+    /**
+     * Configures an mdoc reader certificate using a Crypto2 key and the supplied common name.
+     * Sets the public key and CRL location. Sign the certificate separately.
+     */
     fun X509CertificateDataBuilder.profileMdocReaderAuthenticationCertificate(
         crlDistributionPointUri: String,
         subjectKey: Key,
@@ -97,6 +101,10 @@ object IsoMdocReaderAuthenticationX509CertificateProfile : X509CertificateProfil
         }
     }
 
+    /**
+     * Configures an mdoc reader certificate using a legacy Crypto key and the supplied common name.
+     * Sets the public key and CRL location. Sign the certificate separately.
+     */
     fun X509CertificateDataBuilder.profileMdocReaderAuthenticationCertificate(
         crlDistributionPointUri: String,
         subjectKey: Crypto1Key,
@@ -113,6 +121,10 @@ object IsoMdocReaderAuthenticationX509CertificateProfile : X509CertificateProfil
         }
     }
 
+    /**
+     * Applies the shared ISO mdoc reader authentication profile defaults to this builder. Supply
+     * certificate-specific values separately and review existing fields before signing.
+     */
     fun X509CertificateDataBuilder.profileMdocReaderAuthenticationCertificate() {
         val now = Clock.System.now()
         validity = X509Certificate.Validity(

@@ -57,6 +57,10 @@ object EtsiPidProviderX509CertificateProfile : EtsiProviderX509CertificateProfil
         )
     }
 
+    /**
+     * Applies the shared ETSI person identification data provider profile defaults to this builder.
+     * Supply certificate-specific values separately and review existing fields before signing.
+     */
     fun X509CertificateDataBuilder.profileEtsiPidProviderCertificate() =
         applyProviderCertificate(
             qcTypeOid = QUALIFIED_CERTIFICATE_STATEMENT_ETSI_PID_PROVIDER,

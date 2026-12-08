@@ -9,6 +9,7 @@ import org.bouncycastle.asn1.x509.GeneralName as BouncyCastleGeneralName
 import org.bouncycastle.asn1.x509.GeneralNames as BouncyCastleGeneralNames
 
 
+/** JVM conversions between certificate names and Bouncy Castle representations. */
 object BouncyGeneralNameUtil {
 
     fun BouncyCastleGeneralName.toGeneralName(): GeneralName =
@@ -66,6 +67,10 @@ object BouncyGeneralNameUtil {
         this.names.toGeneralNamesList()
 
 
+    /**
+     * Converts the name using the corresponding Bouncy Castle tag. Unsupported text encodings can
+     * throw.
+     */
     fun GeneralName.toBouncyCastleGeneralName(): BouncyCastleGeneralName =
         when (type) {
             GeneralName.NameType.dNSName -> BouncyCastleGeneralName(
