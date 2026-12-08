@@ -290,11 +290,22 @@ class SecureHttpDefaultsTest {
 
     @Test
     fun `a wallet response is sent once and returns the actual status despite general fetch defaults`() = runTest {
-        val attempts = AtomicInteger()
+        val requests = ConcurrentLinkedQueue<String>()
         val server = localServer { exchange ->
-            attempts.incrementAndGet()
-            exchange.requestBody.readBytes()
-            exchange.sendResponseHeaders(503, -1)
+            val body = exchange.requestBody.readBytes().decodeToString()
+            requests.add("${exchange.requestMethod} ${exchange.requestURI.path} $body")
+            val status = when (exchange.requestURI.path) {
+                "/busy" -> {
+                    exchange.responseHeaders.add("Retry-After", "0")
+                    503
+                }
+                "/redirect" -> {
+                    exchange.responseHeaders.add("Location", "/elsewhere")
+                    307
+                }
+                else -> 200
+            }
+            exchange.sendResponseHeaders(status, -1)
             exchange.close()
         }
         server.start()
@@ -302,18 +313,34 @@ class SecureHttpDefaultsTest {
             val defaults = WebDataFetchingConfiguration(
                 retry = RetryConfiguration(maxRetryCount = 1),
                 engine = RequestEngineConfiguration(followRedirects = true),
-                request = RequestConfiguration(expectSuccess = true),
+                logging = LoggingConfiguration(enable = true, level = LogLevel.ALL),
+                url = UrlConfiguration(hosts = AllowList(whitelist = listOf("127.0.0.1"))),
+                timeouts = TimeoutConfiguration(requestTimeout = 5.seconds),
                 maxResponseBytes = 128,
             )
-            WebDataFetcher(WebDataFetcherId.OPENID4VP_WALLET_POST_TOKEN, defaults).use { wallet ->
-                val result = runCatching { wallet.sendForm(server.url("/").toString(), parametersOf("error", "access_denied")) }
-                assertEquals(1, attempts.get())
-                assertEquals(503, result.getOrThrow().status.value)
+            val id = WebDataFetcherId.OPENID4VP_WALLET_POST_TOKEN
+            WebDataFetcher(id, defaults).use { wallet ->
+                val approval = parametersOf("vp_token", "a+b")
+                assertEquals(503, wallet.sendForm(server.url("/busy").toString(), approval).status.value)
+                assertEquals(listOf("POST /busy vp_token=a%2Bb"), requests.toList())
+            }
+            val overrides = defaults.copy(request = RequestConfiguration(method = HttpMethod.Put, expectSuccess = true))
+            WebDataFetcher(id, overrides).use { wallet ->
+                val refusal = parametersOf("error", "access_denied")
+                assertEquals(307, wallet.sendForm(server.url("/redirect").toString(), refusal).status.value)
+                assertEquals(listOf("POST /busy vp_token=a%2Bb", "POST /redirect error=access_denied"), requests.toList())
+                assertNull(wallet.httpClient.pluginOrNull(Logging))
+                assertFailsWith<IllegalArgumentException> { wallet.sendForm("https://blocked.example", refusal) }
                 with(wallet.dataFetcherConfiguration) {
                     assertEquals(false, engine?.followRedirects)
-                    assertEquals(false, logging.enable)
+                    assertEquals(defaults.timeouts, timeouts)
                     assertEquals(128L, maxResponseBytes)
                 }
+            }
+            WebDataFetcher("ordinary", overrides).use { ordinary ->
+                assertNotNull(ordinary.httpClient.pluginOrNull(Logging))
+                ordinary.sendForm(server.url("/ordinary").toString(), parametersOf("value", "loggingControl"))
+                assertEquals("PUT /ordinary value=loggingControl", requests.last())
             }
         } finally {
             server.stop(0)
