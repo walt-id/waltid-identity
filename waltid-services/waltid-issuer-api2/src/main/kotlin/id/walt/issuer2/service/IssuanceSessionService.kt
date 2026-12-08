@@ -294,27 +294,41 @@ class IssuanceSessionService(
         } != null
     }
 
-    internal suspend fun consumeExternalAuthorizationState(session: IssuanceSession, state: String, denied: Boolean): IssuanceSession? =
+    internal suspend fun consumeExternalAuthorizationState(session: IssuanceSession, state: String): IssuanceSession? =
         updateLogin(session) { current ->
             val deadline = current.externalLoginVisits.values.firstOrNull { it.state == state }?.expiresAt ?: current.externalLoginExpiresAt
-            if (deadline != null && deadline <= now()) null else current.withoutLoginState(state, denied)
+            if (deadline != null && deadline <= now()) null else current.withoutLoginState(state)
         }
 
-    internal suspend fun restoreExternalAuthorizationState(session: IssuanceSession, state: String, denied: Boolean = false) {
-        session.withoutLoginState(state, denied)?.let { repository.compareAndSet(it, session) }
+    internal suspend fun restoreExternalAuthorizationState(session: IssuanceSession, state: String) {
+        val claimed = session.withoutLoginState(state) ?: return
+        if (repository.compareAndSet(claimed, session)) return
+
+        val visit = session.externalLoginVisits.entries.firstOrNull { it.value.state == state } ?: return
+        val latest = repository.get(session.sessionId) ?: return
+        updateLogin(latest) { current ->
+            if (current.authorizationRequest?.id != session.authorizationRequest?.id ||
+                current.externalLoginVisits.isEmpty() || visit.key in current.externalLoginVisits || visit.value.expiresAt <= now()
+            ) return@updateLogin null
+            current.copy(externalLoginVisits = current.externalLoginVisits + (visit.key to visit.value))
+        }
     }
 
-    private fun IssuanceSession.withoutLoginState(state: String, denied: Boolean): IssuanceSession? {
+    internal suspend fun clearExternalLoginVisits(sessionId: String, requestId: String) {
+        val session = repository.get(sessionId) ?: return
+        updateLogin(session) { current ->
+            if (current.authorizationRequest?.id != requestId) return@updateLogin null
+            current.copy(externalAuthorizationState = null, externalLoginStarted = true, externalLoginVisits = emptyMap())
+        }
+    }
+
+    private fun IssuanceSession.withoutLoginState(state: String): IssuanceSession? {
         val visitId = externalLoginVisits.entries.firstOrNull { it.value.state == state }?.key
         if (state != externalAuthorizationState && visitId == null) return null
         return copy(
-            externalAuthorizationState = externalAuthorizationState.takeUnless { it == state || denied },
+            externalAuthorizationState = externalAuthorizationState.takeUnless { it == state },
             externalLoginStarted = true,
-            externalLoginVisits = when {
-                denied -> emptyMap()
-                visitId != null -> externalLoginVisits - visitId
-                else -> externalLoginVisits
-            },
+            externalLoginVisits = if (visitId == null) externalLoginVisits else externalLoginVisits - visitId,
         )
     }
 

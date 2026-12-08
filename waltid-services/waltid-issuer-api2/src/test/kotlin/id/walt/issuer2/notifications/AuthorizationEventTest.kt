@@ -29,6 +29,8 @@ import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
+import id.walt.openid4vci.repository.par.PARRecord
+import id.walt.openid4vci.repository.par.PARRepository
 import id.walt.openid4vci.repository.preauthorized.InMemoryPreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponseResult
@@ -717,6 +719,51 @@ class AuthorizationEventTest {
     }
 
     @Test
+    fun `a failed denial leaves other visits usable when another tab opens`() = runTest {
+        val offer = session("failed-par-denial")
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val store = InMemoryPARRepository(DEFAULT_ISSUANCE_SESSION_LIFETIME)
+        var failNextConsume = true
+        val parRepository = object : PARRepository by store {
+            override suspend fun consume(requestId: String, now: Instant): PARRecord? {
+                if (failNextConsume) {
+                    failNextConsume = false
+                    entered.complete(Unit)
+                    resume.await()
+                    error("PAR store temporarily unavailable")
+                }
+                return store.consume(requestId, now)
+            }
+        }
+        lateinit var provider: OAuth2Provider
+        val sessions = InMemorySessionRepository(listOf(offer))
+        val service = protocolService(sessionRepository = sessions, parRepository = parRepository, oauth2ProviderDecorator = {
+            provider = it
+            it
+        })
+        val params = provider.pushForLogin(offer.sessionId)
+        for (tab in listOf("first", "second")) {
+            val visit = service.processAuthorizeRequest(params, tab)
+            val reference = assertNotNull(visit.redirectUri).substringAfter("/external_login/")
+            service.processExternalLoginInterception("https://idp.example/authorize?state=$tab", reference, tab)
+        }
+
+        val first = async { service.processExternalAuthorizationCallback("first", null, "failed", accessDenied = true) }
+        entered.await()
+        try {
+            assertEquals(302, service.processAuthorizeRequest(params, "third").status)
+        } finally {
+            resume.complete(Unit)
+        }
+        assertEquals(OAuthErrorCodes.SERVER_ERROR, first.await().parameters["error"])
+        val visits = assertNotNull(sessions.get(offer.sessionId)).externalLoginVisits.values
+        assertEquals(setOf("first", "second", null), visits.map { it.state }.toSet())
+        val second = service.processExternalAuthorizationCallback("second", null, "retry", accessDenied = true)
+        assertEquals(OAuthErrorCodes.ACCESS_DENIED, second.parameters["error"])
+    }
+
+    @Test
     fun `a delayed authorize visit preserves the completed login and mapped claims`() = runTest {
         verifyDelayedVisit(snapshotBeforeCallback = true)
         verifyDelayedVisit(snapshotBeforeCallback = false)
@@ -844,6 +891,7 @@ class AuthorizationEventTest {
         oauth2ProviderDecorator: (OAuth2Provider) -> OAuth2Provider = { it },
         requirePar: Boolean = false,
         sessionRepository: IssuanceSessionRepository = InMemorySessionRepository(sessions.toList()),
+        parRepository: PARRepository = InMemoryPARRepository(DEFAULT_ISSUANCE_SESSION_LIFETIME),
     ): OpenId4VciProtocolService {
         val serviceConfig = Issuer2ServiceConfig(baseUrl = "http://localhost", enforcePushedAuthorizationRequests = requirePar)
         val metadataConfig = Issuer2MetadataConfig()
@@ -855,7 +903,6 @@ class AuthorizationEventTest {
         val typeMetadata = IssuerTypeMetadataCatalogue(
             serviceConfig, metadataConfig, InMemoryPersistence("types", Duration.INFINITE),
         ).also(catalogues::add)
-        val parRepository = InMemoryPARRepository(DEFAULT_ISSUANCE_SESSION_LIFETIME)
         val module = OpenId4VciModule.create(
             config = serviceConfig,
             authorizationCodeRepository = authorizationCodeRepository,

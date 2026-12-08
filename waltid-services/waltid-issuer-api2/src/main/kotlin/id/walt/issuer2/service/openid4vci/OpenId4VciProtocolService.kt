@@ -577,7 +577,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             return oauth2Provider.writeAuthorizationError(authorizationRequest, authorizationError)
         }
 
-        val session = sessionService.consumeExternalAuthorizationState(pendingSession, resolvedAuthServerState, accessDenied)
+        val session = sessionService.consumeExternalAuthorizationState(pendingSession, resolvedAuthServerState)
             ?: return oauth2Provider.writeAuthorizationError(
                 OAuthError(OAuthErrorCodes.INVALID_REQUEST, "External authorization session changed"),
             )
@@ -588,8 +588,17 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                sessionService.restoreExternalAuthorizationState(session, resolvedAuthServerState, denied = true)
+                sessionService.restoreExternalAuthorizationState(session, resolvedAuthServerState)
                 e.toAuthorizationError()
+            }
+            if (authorizationRequest.pushedRequestId != null && authorizationError.error == OAuthErrorCodes.ACCESS_DENIED) {
+                try {
+                    sessionService.clearExternalLoginVisits(session.sessionId, authorizationRequest.id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.warn(e) { "Could not clear completed login visits for issuance session ${session.sessionId}" }
+                }
             }
             notificationService.notify(
                 requestId = requestId,
