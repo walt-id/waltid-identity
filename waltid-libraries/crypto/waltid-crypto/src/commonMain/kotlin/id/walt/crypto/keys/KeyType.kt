@@ -92,6 +92,10 @@ enum class KeyCategory {
     EdDSA
 }
 
+/**
+ * Hashes [data] once with [signatureDigestName] for a signer that expects a digest. Ed25519 expects the
+ * original message and throws here.
+ */
 fun KeyType.digestForSignature(data: ByteArray): ByteArray = when (this) {
     KeyType.secp256k1, KeyType.secp256r1, KeyType.RSA -> SHA256().digest(data)
     KeyType.secp384r1, KeyType.RSA3072 -> SHA384().digest(data)
@@ -99,6 +103,10 @@ fun KeyType.digestForSignature(data: ByteArray): ByteArray = when (this) {
     KeyType.Ed25519 -> throw IllegalArgumentException("Ed25519 signs messages without an external digest")
 }
 
+/**
+ * SHA-2 digest used by [digestForSignature] for this key type. Ed25519 has no external digest and throws
+ * IllegalArgumentException.
+ */
 val KeyType.signatureDigestName: String
     get() = when (this) {
         KeyType.secp256k1, KeyType.secp256r1, KeyType.RSA -> "SHA-256"

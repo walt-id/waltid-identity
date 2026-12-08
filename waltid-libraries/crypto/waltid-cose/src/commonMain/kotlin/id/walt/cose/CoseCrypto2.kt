@@ -103,6 +103,12 @@ fun Key.toCoseVerifier(algorithm: Int): CoseVerifier {
     }
 }
 
+/**
+ * Verifies the attached payload with [key] and the same [externalAad] bytes used for signing. The
+ * protected algorithm must match one of [allowedAlgorithms]. A failed signature check returns false.
+ * Invalid headers, a wrong payload mode or an unsupported key or algorithm can throw. Establish trust in
+ * the key separately.
+ */
 suspend fun CoseSign1.verify(
     key: Key,
     allowedAlgorithms: Set<Int>,
@@ -114,12 +120,24 @@ suspend fun CoseSign1.verify(
     return verify(key.toCoseVerifier(algorithm), externalAad)
 }
 
+/**
+ * Verifies the attached payload with [key] and the same [externalAad] bytes used for signing. The
+ * protected algorithm must match [expectedAlgorithm]. A failed signature check returns false. Invalid
+ * headers, a wrong payload mode or an unsupported key or algorithm can throw. Establish trust in the key
+ * separately.
+ */
 suspend fun CoseSign1.verify(
     key: Key,
     expectedAlgorithm: Int,
     externalAad: ByteArray = byteArrayOf(),
 ): Boolean = verify(key, setOf(expectedAlgorithm), externalAad)
 
+/**
+ * Verifies the separately supplied [detachedPayload] with [key] and the same [externalAad] bytes used
+ * for signing. The protected algorithm must match one of [allowedAlgorithms]. A failed signature check
+ * returns false. Invalid headers, a wrong payload mode or an unsupported key or algorithm can throw.
+ * Establish trust in the key separately.
+ */
 suspend fun CoseSign1.verifyDetached(
     key: Key,
     detachedPayload: ByteArray,
@@ -131,6 +149,12 @@ suspend fun CoseSign1.verifyDetached(
     return verifyDetached(key.toCoseVerifier(algorithm), detachedPayload, externalAad)
 }
 
+/**
+ * Verifies the separately supplied [detachedPayload] with [key] and the same [externalAad] bytes used
+ * for signing. The protected algorithm must match [expectedAlgorithm]. A failed signature check returns
+ * false. Invalid headers, a wrong payload mode or an unsupported key or algorithm can throw. Establish
+ * trust in the key separately.
+ */
 suspend fun CoseSign1.verifyDetached(
     key: Key,
     detachedPayload: ByteArray,
@@ -138,6 +162,12 @@ suspend fun CoseSign1.verifyDetached(
     externalAad: ByteArray = byteArrayOf(),
 ): Boolean = verifyDetached(key, detachedPayload, setOf(expectedAlgorithm), externalAad)
 
+/**
+ * Signs [payload] and includes it in the returned message. Set the signature algorithm in
+ * [protectedHeaders] and use a compatible signing [key]. The verifier needs the same [externalAad].
+ * Fields in [unprotectedHeaders] are outside the signature. See [COSE
+ * Sign1](https://www.rfc-editor.org/rfc/rfc9052#section-4.2).
+ */
 suspend fun CoseSign1.Companion.createAndSign(
     protectedHeaders: CoseHeaders,
     unprotectedHeaders: CoseHeaders = CoseHeaders(),
@@ -156,6 +186,12 @@ suspend fun CoseSign1.Companion.createAndSign(
     )
 }
 
+/**
+ * Signs [detachedPayload] and omits it from the message. Supply those exact bytes separately to the
+ * verifier. Set the signature algorithm in [protectedHeaders] and use a compatible signing [key]. The
+ * verifier needs the same [externalAad]. Fields in [unprotectedHeaders] are outside the signature. See
+ * [COSE Sign1](https://www.rfc-editor.org/rfc/rfc9052#section-4.2).
+ */
 suspend fun CoseSign1.Companion.createAndSignDetached(
     protectedHeaders: CoseHeaders,
     unprotectedHeaders: CoseHeaders = CoseHeaders(),
@@ -174,6 +210,10 @@ suspend fun CoseSign1.Companion.createAndSignDetached(
     )
 }
 
+/**
+ * Reads the required protected algorithm identifier. Missing or conflicting headers can throw. Reading
+ * this value alone establishes neither signature validity nor algorithm policy.
+ */
 fun CoseSign1.protectedAlgorithm(): Int = validatedProtectedAlgorithm()
 
 private fun CoseSign1.validatedProtectedAlgorithm(): Int {
