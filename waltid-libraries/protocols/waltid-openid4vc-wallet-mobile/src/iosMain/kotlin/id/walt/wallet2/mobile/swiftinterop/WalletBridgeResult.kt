@@ -1,19 +1,16 @@
 package id.walt.wallet2.mobile.swiftinterop
 
-import id.walt.wallet2.mobile.WalletFailure
 import id.walt.crypto2.keys.KeyUseAuthorizationException
 import id.walt.crypto2.keys.KeyUseAuthorizationFailure
 import id.walt.wallet2.consent.PaymentConsentException
 import id.walt.wallet2.consent.PaymentConsentFailure
+import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.mobile.presentation.PresentationErrorCode
 import id.walt.wallet2.mobile.presentation.toPresentationErrorCode
 import id.walt.wallet2.mobile.identity.SigningIdentityException
 import id.walt.wallet2.mobile.identity.SigningIdentityFailure
 import id.waltid.openid4vp.wallet.UnsafePresentationErrorResponseException
 import kotlinx.serialization.Serializable
-
-/** Kotlin source alias for the shared wallet failure categories. */
-public typealias WalletBridgeErrorCategory = WalletFailure
 
 /**
  * An OpenID4VP validation error retained locally because remote reporting was unsafe.
@@ -41,7 +38,7 @@ public data class WalletBridgePresentationValidationFailure(
  */
 @Serializable
 public class WalletBridgeError internal constructor(
-    public val category: WalletBridgeErrorCategory,
+    public val category: WalletFailure,
     public val message: String,
     public val causeClass: String? = null,
     public val authorizationFailure: KeyUseAuthorizationFailure? = null,
@@ -50,14 +47,14 @@ public class WalletBridgeError internal constructor(
     public val presentationValidationFailure: WalletBridgePresentationValidationFailure? = null,
 ) {
     init {
-        require((category == WalletBridgeErrorCategory.signingIdentity) == (signingIdentityFailure != null))
-        require((category == WalletBridgeErrorCategory.presentationValidation) == (presentationValidationFailure != null)) {
+        require((category == WalletFailure.signingIdentity) == (signingIdentityFailure != null))
+        require((category == WalletFailure.presentationValidation) == (presentationValidationFailure != null)) {
             "Presentation validation bridge errors must include exactly one validation failure"
         }
-        require((category == WalletBridgeErrorCategory.paymentConsent) == (paymentConsentFailure != null)) {
+        require((category == WalletFailure.paymentConsent) == (paymentConsentFailure != null)) {
             "Payment consent bridge errors must include exactly one payment failure"
         }
-        require((category == WalletBridgeErrorCategory.authorization) == (authorizationFailure != null)) {
+        require((category == WalletFailure.authorization) == (authorizationFailure != null)) {
             "Authorization bridge errors must include exactly one authorization failure"
         }
     }
