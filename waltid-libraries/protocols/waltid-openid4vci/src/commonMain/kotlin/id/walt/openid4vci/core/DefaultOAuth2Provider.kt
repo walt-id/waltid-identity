@@ -175,30 +175,14 @@ class DefaultOAuth2Provider(
         }
     }
 
-    override suspend fun retainAuthorizationForLogin(request: AuthorizationRequest, until: Instant): Boolean {
-        val requestId = request.pushedRequestId ?: return true
-        return config.pushedAuthorizationConfig?.repository?.retainForLogin(requestId, Clock.System.now(), until) == true
-    }
-
-    override suspend fun denyAuthorization(request: AuthorizationRequest): OAuthError =
-        claimPushedAuthorization(request) ?: OAuthError(OAuthErrorCodes.ACCESS_DENIED)
-
-    private suspend fun claimPushedAuthorization(request: AuthorizationRequest): OAuthError? {
-        val requestId = request.pushedRequestId ?: return null
-        val record = config.pushedAuthorizationConfig?.repository?.consume(requestId, Clock.System.now())
-        return if (record != null && record.authorizationRequest.id == request.id && record.clientId == request.client.id) {
-            null
-        } else {
-            OAuthError(OAuthErrorCodes.INVALID_REQUEST_URI, "request_uri is no longer available")
-        }
-    }
-
     override suspend fun createAuthorizationResponse(
         authorizationRequest: AuthorizationRequest,
         session: Session
     ): AuthorizationResponseResult {
         validatePkce(authorizationRequest)?.let { return AuthorizationResponseResult.Failure(it) }
-        claimPushedAuthorization(authorizationRequest)?.let { return AuthorizationResponseResult.Failure(it) }
+        consumePushedAuthorization(authorizationRequest, config.pushedAuthorizationConfig?.repository)?.let {
+            return AuthorizationResponseResult.Failure(it)
+        }
         val responses = mutableListOf<AuthorizationResponseResult>()
         for (handler in config.authorizationEndpointHandlers) {
             responses += handler.handleAuthorizationEndpointRequest(authorizationRequest, session)
@@ -1454,7 +1438,7 @@ class DefaultOAuth2Provider(
             )
         )
 
-        val entry = pushedAuthorizationConfig.repository.find(requestId, Clock.System.now())
+        val entry = pushedAuthorizationConfig.repository.get(requestId, Clock.System.now())
             ?: return AuthorizationParameterResolution.Failure(
                 OAuthError(
                     error = OAuthErrorCodes.INVALID_REQUEST_URI,

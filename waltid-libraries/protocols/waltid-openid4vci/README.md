@@ -199,11 +199,15 @@ client credentials removed. It must reject requests disallowed by current policy
 rejects redemption; success returns the original stored request, preserving its identity
 and authentication information. Direct requests also run the validator.
 
-Before redirecting to login, call `retainAuthorizationForLogin(request, loginDeadline)` and check its result.
-Save the accepted request using `toDefaultAuthorizationRequest()`. A wallet can reopen the URI until
-it expires or authorization completes. Pass the saved request to `createAuthorizationResponse()`,
-which atomically consumes the record before issuing a code. On explicit user denial, pass the saved request to
-`denyAuthorization(request)` and return its OAuth error. Approval and denial share the same one-time claim. A storage failure after consumption requires a fresh PAR.
+A wallet can reopen a pending request until the advertised URI expires. `PARRepository.get`
+reads it on each visit. For external login, save the accepted request and the login deadline
+in the issuer session. Configure the PAR store to keep records until URI expiry plus the
+maximum login duration. The in-memory store accepts this duration as `loginLifetime`.
+
+After checking the login deadline, pass the saved request to `createAuthorizationResponse()`
+on approval. On explicit denial, call `consumePushedAuthorization(request, parRepository)`
+with the same store. Return its error if the claim failed, or `access_denied` if it succeeded.
+Both decisions atomically consume the record. A storage failure after consumption requires a fresh PAR.
 
 **Storage upgrade:** repositories now store `PARRecord.authorizationRequest` instead of
 `requestParameters`. `DefaultPARRecord` and `DefaultAuthorizationRequest` are serializable.

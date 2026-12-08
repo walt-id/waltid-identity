@@ -2,6 +2,7 @@ package id.walt.openid4vci.repository.par
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.Duration
 import kotlin.time.Instant
 
 /**
@@ -9,32 +10,27 @@ import kotlin.time.Instant
  *
  * Suitable for single-instance deployments, development, and testing.
  */
-class InMemoryPARRepository : PARRepository {
-    private data class Entry(val record: PARRecord, val retainUntil: Instant)
-
-    private val records = mutableMapOf<String, Entry>()
+class InMemoryPARRepository(private val loginLifetime: Duration = Duration.ZERO) : PARRepository {
+    private val records = mutableMapOf<String, PARRecord>()
     private val mutex = Mutex()
 
+    init {
+        require(loginLifetime.isFinite() && !loginLifetime.isNegative()) { "PAR login lifetime must be finite and non-negative" }
+    }
+
     override suspend fun save(record: PARRecord): Unit = mutex.withLock {
-        records.entries.removeAll { it.value.retainUntil <= record.createdAt }
+        records.entries.removeAll { it.value.expiresAt + loginLifetime <= record.createdAt }
         if (records.containsKey(record.requestId)) {
             throw DuplicatePARRecordException()
         }
-        records[record.requestId] = Entry(record, record.expiresAt)
+        records[record.requestId] = record
     }
 
-    override suspend fun find(requestId: String, now: Instant): PARRecord? = mutex.withLock {
-        records[requestId]?.record?.takeIf { it.isValid(now) }
-    }
-
-    override suspend fun retainForLogin(requestId: String, now: Instant, until: Instant): Boolean = mutex.withLock {
-        val entry = records[requestId] ?: return@withLock false
-        if (!entry.record.isValid(now)) return@withLock false
-        records[requestId] = entry.copy(retainUntil = maxOf(entry.retainUntil, until))
-        true
+    override suspend fun get(requestId: String, now: Instant): PARRecord? = mutex.withLock {
+        records[requestId]?.takeIf { it.isValid(now) }
     }
 
     override suspend fun consume(requestId: String, now: Instant): PARRecord? = mutex.withLock {
-        records.remove(requestId)?.takeIf { now < it.retainUntil }?.record
+        records.remove(requestId)?.takeIf { now < it.expiresAt + loginLifetime }
     }
 }

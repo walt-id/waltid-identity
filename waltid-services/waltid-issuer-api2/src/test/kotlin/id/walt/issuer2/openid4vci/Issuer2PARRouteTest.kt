@@ -563,6 +563,7 @@ class Issuer2PARRouteTest {
         return OpenId4VciController(
             metadataService = metadataService,
             protocolService = OpenId4VciProtocolService(
+                parRepository = parRepository,
                 oauth2Provider = openId4VciModule.oauth2Provider,
                 sessionService = sessionService,
                 profileService = profileService,

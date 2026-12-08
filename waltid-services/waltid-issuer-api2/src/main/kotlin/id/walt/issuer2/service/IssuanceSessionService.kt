@@ -254,9 +254,14 @@ class IssuanceSessionService(
     suspend fun findByExternalAuthorizationState(state: String): IssuanceSession? =
         repository.list().firstOrNull { it.externalAuthorizationState == state }
 
-    internal suspend fun prepareExternalLogin(session: IssuanceSession, request: DefaultAuthorizationRequest): Boolean =
+    internal suspend fun prepareExternalLogin(session: IssuanceSession, request: DefaultAuthorizationRequest, expiresAt: Instant?): Boolean =
         session.issuanceClaimId == null && repository.compareAndSet(
-            session, session.copy(authorizationRequest = request, externalAuthorizationState = null, externalLoginStarted = false),
+            session, session.copy(
+                authorizationRequest = request,
+                externalAuthorizationState = null,
+                externalLoginStarted = false,
+                externalLoginExpiresAt = expiresAt,
+            ),
         )
 
     internal suspend fun startExternalLogin(session: IssuanceSession, state: String): Boolean =

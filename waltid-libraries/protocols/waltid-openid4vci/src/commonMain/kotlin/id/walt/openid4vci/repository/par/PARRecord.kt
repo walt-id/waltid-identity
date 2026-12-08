@@ -26,7 +26,6 @@ data class DefaultPARRecord(
     override val createdAt: Instant,
     override val expiresAt: Instant,
     override val clientMetadata: Map<String, String> = emptyMap(),
-    val retainUntil: Instant = expiresAt,
 ) : PARRecord {
     override val clientId: String
         get() = authorizationRequest.client.id

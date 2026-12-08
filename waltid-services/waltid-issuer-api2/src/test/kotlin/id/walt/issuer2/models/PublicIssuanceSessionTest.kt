@@ -18,20 +18,25 @@ class PublicIssuanceSessionTest {
     private val redactedIssuerKey = buildJsonObject { put("type", "redacted") }
 
     @Test
-    fun `external login flag stays private after authorization state is cleared`() {
+    fun `external login fields stay private after authorization state is cleared`() {
         val original = IssuanceSessionStorageCodec.decode(Json.encodeToString(baseline()))
-        val single = original.copy(externalAuthorizationState = null, externalLoginStarted = true)
+        val single = original.copy(externalAuthorizationState = null, externalLoginStarted = true, externalLoginExpiresAt = original.expiresAt)
         val batch = single.copy(issuanceRequests = single.issuanceRequests + single.issuanceRequests.single().copy(credentialIdentifier = "B"))
         for (session in listOf(single, batch)) {
             val restored = IssuanceSessionStorageCodec.decode(Json.encodeToString(session))
             assertNull(restored.externalAuthorizationState)
             assertTrue(restored.externalLoginStarted)
+            assertEquals(single.externalLoginExpiresAt, restored.externalLoginExpiresAt)
             for (json in listOf(Json, Json { encodeDefaults = true })) {
-                assertFalse("externalLoginStarted" in restored.toPublicJson(json))
+                val public = restored.toPublicJson(json)
+                assertFalse("externalLoginStarted" in public)
+                assertFalse("externalLoginExpiresAt" in public)
             }
         }
-        assertFalse("externalLoginStarted" in singleIssuanceSessionDescriptor.elementNames)
-        assertFalse("externalLoginStarted" in multiIssuanceSessionDescriptor.elementNames)
+        for (descriptor in listOf(singleIssuanceSessionDescriptor, multiIssuanceSessionDescriptor)) {
+            assertFalse("externalLoginStarted" in descriptor.elementNames)
+            assertFalse("externalLoginExpiresAt" in descriptor.elementNames)
+        }
     }
 
     @Test

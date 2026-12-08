@@ -104,6 +104,7 @@ class Issuer2Module @JvmOverloads constructor(
 
             val protocolService = OpenId4VciProtocolService(
                 oauth2Provider = openId4VciModule.oauth2Provider,
+                parRepository = parRepository,
                 sessionService = issuanceSessionService,
                 profileService = credentialProfileService,
                 metadataService = metadataService,

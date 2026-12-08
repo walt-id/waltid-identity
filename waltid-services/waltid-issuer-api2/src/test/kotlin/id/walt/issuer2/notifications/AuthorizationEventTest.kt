@@ -31,12 +31,12 @@ import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepo
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.repository.preauthorized.InMemoryPreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
-import id.walt.openid4vci.requests.authorization.AuthorizationRequest
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponseResult
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseHttp
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -690,27 +690,35 @@ class AuthorizationEventTest {
 
     @Test
     fun `a delayed authorize visit preserves the completed login and mapped claims`() = runTest {
+        verifyDelayedVisit(snapshotBeforeCallback = true)
+        verifyDelayedVisit(snapshotBeforeCallback = false)
+    }
+
+    private suspend fun CoroutineScope.verifyDelayedVisit(snapshotBeforeCallback: Boolean) {
         val offer = session(
             "delayed-visit", idTokenClaimsMapping = mapOf("$.sub" to "$.name"),
             credentialData = buildJsonObject { put("name", "") },
         )
         val repository = InMemorySessionRepository(listOf(offer))
-        val retained = CompletableDeferred<Unit>()
+        val sessionRead = CompletableDeferred<Unit>()
         val resumeVisit = CompletableDeferred<Unit>()
         var pauseVisit = false
         lateinit var provider: OAuth2Provider
-        val service = protocolService(sessionRepository = repository, oauth2ProviderDecorator = { delegate ->
-            provider = delegate
-            object : OAuth2Provider by delegate {
-                override suspend fun retainAuthorizationForLogin(request: AuthorizationRequest, until: Instant): Boolean {
-                    val result = delegate.retainAuthorizationForLogin(request, until)
-                    if (pauseVisit) {
-                        retained.complete(Unit)
-                        resumeVisit.await()
-                    }
-                    return result
+        val delayedReads = object : IssuanceSessionRepository by repository {
+            override suspend fun get(sessionId: String): IssuanceSession? {
+                if (pauseVisit) {
+                    val snapshot = if (snapshotBeforeCallback) repository.get(sessionId) else null
+                    pauseVisit = false
+                    sessionRead.complete(Unit)
+                    resumeVisit.await()
+                    if (snapshotBeforeCallback) return snapshot
                 }
+                return repository.get(sessionId)
             }
+        }
+        val service = protocolService(sessionRepository = delayedReads, oauth2ProviderDecorator = { delegate ->
+            provider = delegate
+            delegate
         })
         val params = provider.pushForLogin(offer.sessionId)
         val first = service.processAuthorizeRequest(params, "first")
@@ -719,7 +727,7 @@ class AuthorizationEventTest {
         val idToken = JWKKey.generate(KeyType.secp256r1).signJws("""{"sub":"wallet-user"}""".encodeToByteArray())
         pauseVisit = true
         val delayed = async { service.processAuthorizeRequest(params, "delayed") }
-        retained.await()
+        sessionRead.await()
         try {
             val callback = service.processExternalAuthorizationCallback("upstream", idToken, "winner")
             assertNotNull(callback.parameters["code"], callback.parameters["error_description"])
@@ -759,28 +767,34 @@ class AuthorizationEventTest {
     }
 
     @Test
-    fun `PAR retention is bounded by the login window and the offer expiry`() = runTest {
+    fun `PAR login checks its own deadline while the offer remains active`() = runTest {
         val short = session("short-offer").copy(expiresAt = Clock.System.now() + DEFAULT_ISSUANCE_SESSION_LIFETIME / 2)
         val unlimited = session("unlimited-offer").copy(expiresAt = Instant.DISTANT_FUTURE)
         val repository = InMemorySessionRepository(listOf(short, unlimited))
         lateinit var provider: OAuth2Provider
-        val deadlines = mutableListOf<Instant>()
         val service = protocolService(sessionRepository = repository, oauth2ProviderDecorator = { delegate ->
             provider = delegate
-            object : OAuth2Provider by delegate {
-                override suspend fun retainAuthorizationForLogin(request: AuthorizationRequest, until: Instant): Boolean {
-                    deadlines += until
-                    return delegate.retainAuthorizationForLogin(request, until)
-                }
-            }
+            delegate
         })
         val before = Clock.System.now()
-        for (offer in listOf(short, unlimited)) {
-            assertEquals(302, service.processAuthorizeRequest(provider.pushForLogin(offer.sessionId), "visit").status)
-            assertEquals(offer.expiresAt, repository.get(offer.sessionId)?.expiresAt)
-        }
-        assertEquals(short.expiresAt, deadlines.first())
-        assertTrue(deadlines.last() in (before + DEFAULT_ISSUANCE_SESSION_LIFETIME)..(Clock.System.now() + DEFAULT_ISSUANCE_SESSION_LIFETIME))
+        val shortVisit = service.processAuthorizeRequest(provider.pushForLogin(short.sessionId), "short")
+        assertEquals(302, shortVisit.status)
+        assertEquals(short.expiresAt, repository.get(short.sessionId)?.externalLoginExpiresAt)
+
+        val params = provider.pushForLogin(unlimited.sessionId)
+        val visit = service.processAuthorizeRequest(params, "unlimited")
+        val reference = assertNotNull(visit.redirectUri).substringAfter("/external_login/")
+        service.processExternalLoginInterception("https://idp.example/authorize?state=upstream", reference, "login")
+        val stored = assertNotNull(repository.get(unlimited.sessionId))
+        assertEquals(unlimited.expiresAt, stored.expiresAt)
+        assertTrue(assertNotNull(stored.externalLoginExpiresAt) in
+            (before + DEFAULT_ISSUANCE_SESSION_LIFETIME)..(Clock.System.now() + DEFAULT_ISSUANCE_SESSION_LIFETIME))
+
+        repository.save(stored.copy(externalLoginExpiresAt = before))
+        assertFailsWith<IllegalArgumentException> { service.resolveExternalLoginSession(reference) }
+        val denial = service.processExternalAuthorizationCallback("upstream", null, "late-denial", accessDenied = true)
+        assertEquals(OAuthErrorCodes.INVALID_REQUEST, denial.parameters["error"])
+        assertIs<AuthorizationRequestResult.Success>(provider.createAuthorizationRequest(params))
     }
 
     @Test
@@ -812,11 +826,12 @@ class AuthorizationEventTest {
         val typeMetadata = IssuerTypeMetadataCatalogue(
             serviceConfig, metadataConfig, InMemoryPersistence("types", Duration.INFINITE),
         ).also(catalogues::add)
+        val parRepository = InMemoryPARRepository(DEFAULT_ISSUANCE_SESSION_LIFETIME)
         val module = OpenId4VciModule.create(
             config = serviceConfig,
             authorizationCodeRepository = authorizationCodeRepository,
             preAuthorizedCodeRepository = InMemoryPreAuthorizedCodeRepository(),
-            parRepository = InMemoryPARRepository(),
+            parRepository = parRepository,
             refreshTokenRepository = InMemoryRefreshTokenRepository(),
             metadataResolver = typeMetadata,
         )
@@ -830,6 +845,7 @@ class AuthorizationEventTest {
         )
         return OpenId4VciProtocolService(
             oauth2Provider = oauth2ProviderDecorator(module.oauth2Provider),
+            parRepository = parRepository,
             sessionService = sessionService,
             profileService = profileService,
             metadataService = metadataService,

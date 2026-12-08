@@ -1,5 +1,6 @@
 package id.walt.issuer2.repository.openid4vci
 
+import id.walt.issuer2.models.DEFAULT_ISSUANCE_SESSION_LIFETIME
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.Persistence
 import id.walt.openid4vci.repository.par.DefaultPARRecord
@@ -20,32 +21,22 @@ class ConfiguredPARRepository(
 ) : PARRepository {
     override suspend fun save(record: PARRecord) {
         val encoded = Json.encodeToString(record.toDefaultRecord())
-        if (!records.compareAndSet(record.requestId, null, encoded, ttlUntil(record.expiresAt))) {
+        if (!records.compareAndSet(record.requestId, null, encoded, ttlUntil(record.expiresAt + DEFAULT_ISSUANCE_SESSION_LIFETIME))) {
             throw DuplicatePARRecordException()
         }
     }
 
-    override suspend fun find(requestId: String, now: Instant): PARRecord? =
+    override suspend fun get(requestId: String, now: Instant): PARRecord? =
         records[requestId]?.let(::decode)?.takeIf { now < it.expiresAt }
 
-    override suspend fun retainForLogin(requestId: String, now: Instant, until: Instant): Boolean {
-        while (true) {
-            val stored = records[requestId] ?: return false
-            val record = decode(stored) ?: return false
-            if (now >= record.expiresAt) return false
-            if (record.retainUntil >= until) return true
-            val replacement = Json.encodeToString(record.copy(retainUntil = until))
-            if (records.compareAndSet(requestId, stored, replacement, ttlUntil(until))) return true
-        }
-    }
-
     override suspend fun consume(requestId: String, now: Instant): PARRecord? =
-        records.getAndRemove(requestId)?.let(::decode)?.takeIf { now < it.retainUntil }
+        records.getAndRemove(requestId)?.let(::decode)?.takeIf { now < it.expiresAt + DEFAULT_ISSUANCE_SESSION_LIFETIME }
 
     private fun decode(stored: String): DefaultPARRecord? {
         val document = Json.parseToJsonElement(stored).jsonObject
         if ((document["authorizationRequest"] as? JsonObject)?.get("client") !is JsonObject) return null
-        return Json.decodeFromJsonElement<DefaultPARRecord>(document)
+        // Earlier versions stored a per-login retention deadline. Their persistence TTL still applies.
+        return Json.decodeFromJsonElement<DefaultPARRecord>(JsonObject(document - "retainUntil"))
     }
 }
 

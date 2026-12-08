@@ -1,5 +1,6 @@
 package id.walt.issuer2.repository.openid4vci
 
+import id.walt.issuer2.models.DEFAULT_ISSUANCE_SESSION_LIFETIME
 import id.walt.commons.persistence.ConfiguredPersistence
 import kotlinx.serialization.json.*
 import id.walt.openid4vci.DefaultClient
@@ -40,12 +41,14 @@ class ConfiguredPARRepositoryTest {
     fun retainedLoginCanCompleteAfterUriExpires() = runTest {
         val repository = ConfiguredPARRepository()
         val record = testRecord()
-        val deadline = record.expiresAt + 120.seconds
         repository.save(record)
-        assertEquals(true, repository.retainForLogin(record.requestId, record.createdAt, deadline))
-        assertNull(repository.find(record.requestId, record.expiresAt))
-        assertEquals(record.requestId, repository.consume(record.requestId, record.expiresAt)?.requestId)
-        assertEquals(false, repository.retainForLogin(record.requestId, record.createdAt, deadline))
+        assertEquals(record, repository.get(record.requestId, record.createdAt))
+        assertNull(repository.get(record.requestId, record.expiresAt))
+        assertEquals(record, repository.consume(record.requestId, record.expiresAt))
+        assertNull(repository.get(record.requestId, record.createdAt))
+        val abandoned = record.copy(requestId = record.requestId + "-abandoned")
+        repository.save(abandoned)
+        assertNull(repository.consume(abandoned.requestId, abandoned.expiresAt + DEFAULT_ISSUANCE_SESSION_LIFETIME))
     }
 
     @Test

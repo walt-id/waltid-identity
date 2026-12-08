@@ -44,7 +44,9 @@ private val publicIssuanceRequestDescriptor: SerialDescriptor =
         }
     }
 
-private val privateSessionFields = setOf("deferredState", "issuanceClaimId", "credentialStatusIssuance", "externalLoginStarted")
+private val privateSessionFields = setOf(
+    "deferredState", "issuanceClaimId", "credentialStatusIssuance", "externalLoginStarted", "externalLoginExpiresAt",
+)
 
 val multiIssuanceSessionDescriptor: SerialDescriptor =
     buildClassSerialDescriptor("id.walt.issuer2.models.MultiIssuanceSession") {

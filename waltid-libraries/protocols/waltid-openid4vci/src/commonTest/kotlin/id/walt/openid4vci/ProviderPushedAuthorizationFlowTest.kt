@@ -185,8 +185,8 @@ class ProviderPushedAuthorizationFlowTest {
     @Test
     fun `direct authorization completes without PAR configuration or PAR storage access`() = runTest {
         val unavailableRepository = object : PARRepository {
-            override suspend fun find(requestId: String, now: Instant): PARRecord? = error("Unexpected PAR lookup")
-            override suspend fun retainForLogin(requestId: String, now: Instant, until: Instant) = error("Unexpected PAR retention")
+            override suspend fun get(requestId: String, now: Instant): PARRecord? = error("Unexpected PAR lookup")
+
             override suspend fun save(record: PARRecord) = error("Direct authorization must not save PAR")
 
             override suspend fun consume(requestId: String, now: kotlin.time.Instant): PARRecord? =
