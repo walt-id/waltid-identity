@@ -1,6 +1,5 @@
 import { createError, defineEventHandler, readBody, setResponseHeader } from "h3";
 import {
-  communityIssuerBase,
   enterpriseAuthorizationServerMetadataUrl,
   enterpriseMetadataUrl,
   joinUrl,
@@ -12,9 +11,8 @@ import { enterpriseAuthorization } from "../utils/enterpriseSession";
 import { forwardJson, httpError, readJsonObject } from "../utils/forwardJson";
 import { redactVerifierSecrets } from "../utils/pidMaterials";
 
-function metadataUrls(forward: ReturnType<typeof resolveOfferForward>) {
+function metadataUrls(forward: ReturnType<typeof resolveOfferForward>, base: string) {
   if (forward.wallet.issuer === "community") {
-    const base = communityIssuerBase();
     return {
       credentialIssuerMetadataUrl: joinUrl(
         base,
@@ -70,12 +68,16 @@ export default defineEventHandler(async (event) => {
   }
   const record = response as Record<string, unknown>;
   const sessionId = record.sessionId ?? record.offerId;
+  // The upstream proxy target may only resolve inside the container network.
+  const browserBase = process.env.NUXT_ISSUER_PROXY_TARGET
+    ? "/issuer-api"
+    : useRuntimeConfig(event).public.issuerBase;
   const eventsUrl =
     typeof sessionId === "string"
       ? forward.wallet.issuer === "enterprise"
         ? portalEventsUrl(forward.wallet.id, sessionId)
         : joinUrl(
-            communityIssuerBase(),
+            browserBase,
             `/issuer2/sessions/${encodeURIComponent(sessionId)}/events`,
           )
       : undefined;
@@ -85,6 +87,6 @@ export default defineEventHandler(async (event) => {
     ...record,
     ...(approval && record.offerId === approval.offerId && { approvalToken: approval.token }),
     eventsUrl,
-    ...metadataUrls(forward),
+    ...metadataUrls(forward, browserBase),
   };
 });

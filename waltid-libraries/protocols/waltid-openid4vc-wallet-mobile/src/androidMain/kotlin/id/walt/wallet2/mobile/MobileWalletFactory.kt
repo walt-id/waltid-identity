@@ -76,6 +76,9 @@ public actual class MobileWalletFactory(
             openEncryptedDriver = driverFactory::createEncryptedDriver,
             deleteDatabase = driverFactory::deleteDatabase,
             maintenanceLocation = driverFactory::existingLocation,
+            registrationProjection = if (platformConfig.credentialRegistry is AndroidDigitalCredentialRegistry) {
+                MobileWalletRegistryProjection.AndroidPicker
+            } else MobileWalletRegistryProjection.Full,
         )
     }
 }
