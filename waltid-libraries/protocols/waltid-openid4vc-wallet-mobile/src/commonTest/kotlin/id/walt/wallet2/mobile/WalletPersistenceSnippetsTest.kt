@@ -29,7 +29,7 @@ class WalletPersistenceSnippetsTest {
         class KmsDatabaseKeyProvider : DatabaseEncryptionKeyProvider {
             override suspend fun getOrCreateKey(walletId: String, databaseName: String): DatabaseEncryptionKey {
                 val keyBytes = loadOrCreateKeyBytes(walletId, databaseName)
-                return DatabaseEncryptionKey(keyId = "$walletId:$databaseName", material = keyBytes)
+                return DatabaseEncryptionKey(material = keyBytes)
             }
 
             override suspend fun deleteKey(walletId: String, databaseName: String) {

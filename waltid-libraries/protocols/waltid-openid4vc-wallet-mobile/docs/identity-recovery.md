@@ -4,8 +4,8 @@ For app integration use [Backup and Recovery](https://docs.walt.id/community-sta
 [Keys and Storage](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage) and the
 [Kotlin](https://sdk.docs.walt.id/wallet-mobile/waltid-openid4vc-wallet-mobile/id.walt.wallet2.mobile.identity/index.html)
 or [Swift](https://ios-sdk.docs.walt.id/documentation/walletsdk/signingidentitymanager/) reference.
-This note covers native implementation constraints and qualification. For the byte format,
-derivation and independent fixture see [the recovery format](identity-recovery-format.md).
+This note covers native implementation constraints and qualification. See
+[the recovery format](identity-recovery-format.md) for record fields and validation.
 For test setup see [recovery testing](recovery-testing.md).
 
 ## Platform capabilities

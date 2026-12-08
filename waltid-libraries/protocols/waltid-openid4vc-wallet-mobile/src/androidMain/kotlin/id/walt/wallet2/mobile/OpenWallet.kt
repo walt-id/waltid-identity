@@ -57,7 +57,7 @@ public suspend fun Wallet.Companion.open(
     val android = registry as? AndroidDigitalCredentialRegistry
     return openEncryptedSqlDelightWallet(
         config = config,
-        databaseLocation = applicationContext.noBackupFilesDir.resolve("wallet_${config.walletId}.db").canonicalPath,
+        databaseLocation = applicationContext.noBackupFilesDir.resolve("${walletDatabaseName(config.walletId)}.db").canonicalPath,
         keyNamespace = "${applicationContext.packageName}/${config.walletId}",
         registry = android?.forWallet(config.digitalCredentials.annexCReaderPolicy != null) ?: registry,
         registrationProjection = android?.projection ?: RegistryProjection.Full,

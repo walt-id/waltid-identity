@@ -57,9 +57,7 @@ class SigningIdentityManagerTest {
             assertIs<IllegalStateException>(premature.exceptionOrNull())
 
             fixture.provider.failStore = true
-            val option = assertIs<SigningIdentityCreationOptions.Available>(
-                manager.creationOptions(SigningIdentityIntent.Recoverable)
-            ).recommended
+            val option = manager.recoverableCreationOptions().recommended
             val pending = assertIs<SigningIdentityOperationResult.Pending>(manager.create(option))
             assertFailsWith<IllegalStateException> { allocate() }
             manager.cancelPending(pending.identityId)
@@ -80,9 +78,7 @@ class SigningIdentityManagerTest {
             }
             val first = fixture.wallet.signingIdentity
             val other = fixture.reopen().signingIdentity
-            val option = assertIs<SigningIdentityCreationOptions.Available>(
-                first.creationOptions(SigningIdentityIntent.Recoverable)
-            ).recommended
+            val option = first.recoverableCreationOptions().recommended
             val operation = async { first.create(option) }
             val id = accepted.await()
             try {
@@ -120,7 +116,7 @@ class SigningIdentityManagerTest {
             assertEquals(listOf("cloud", "transfer"), statuses.map { it.id })
             assertEquals(IdentityProviderFailure.TemporarilyUnavailable, assertIs<RecoveryAvailability.Unavailable>(statuses[0].availability).reason)
             assertIs<RecoveryAvailability.Available>(statuses[1].availability)
-            val options = assertIs<SigningIdentityCreationOptions.Available>(fixture.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable))
+            val options = fixture.wallet.signingIdentity.recoverableCreationOptions()
             assertTrue((listOf(options.recommended) + options.alternatives).all { it.providerId == "transfer" })
             assertEquals(SigningIdentityFailure.ProviderUnavailable, fixture.wallet.signingIdentity.discoverRecovery().failures.single().reason)
             cloud.available = true
@@ -136,7 +132,7 @@ class SigningIdentityManagerTest {
             val status = fixture.wallet.signingIdentity.recoveryProviderStatuses().first()
             assertEquals(IdentityProviderFailure.TemporarilyUnavailable,
                 assertIs<RecoveryAvailability.Unavailable>(status.availability).reason)
-            assertIs<SigningIdentityCreationOptions.Available>(fixture.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable))
+            fixture.wallet.signingIdentity.recoverableCreationOptions()
             broken.availabilityFailure = CancellationException("cancelled")
             assertFailsWith<CancellationException> { fixture.wallet.signingIdentity.recoveryProviderStatuses() }
         }
@@ -162,7 +158,7 @@ class SigningIdentityManagerTest {
         var sourceNotifications = 0
         Fixture(onRegistryChanged = { sourceNotifications++ }).use { source ->
             source.provider.failStore = true
-            val option = assertIs<SigningIdentityCreationOptions.Available>(source.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = source.wallet.signingIdentity.recoverableCreationOptions().recommended
             val pending = assertIs<SigningIdentityOperationResult.Pending>(source.wallet.signingIdentity.create(option))
             assertEquals(0, sourceNotifications)
             source.provider.failStore = false
@@ -195,7 +191,7 @@ class SigningIdentityManagerTest {
     @Test fun `cancelled submission preserves accepted backup and resumes the same key after restart`() = runTest {
         Fixture().use { fixture ->
             fixture.provider.cancelAfterStore = true
-            val option = assertIs<SigningIdentityCreationOptions.Available>(fixture.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = fixture.wallet.signingIdentity.recoverableCreationOptions().recommended
             assertFailsWith<CancellationException> { fixture.wallet.signingIdentity.create(option) }
             val pending = assertIs<SigningIdentityState.Pending>(fixture.reopen().signingIdentity.state())
             val retry = assertIs<SigningIdentityPendingAction.RetryBackup>(pending.action)
@@ -221,7 +217,8 @@ class SigningIdentityManagerTest {
     @Test fun `missing unavailable and cancelled retrieval cannot create a destination key`() = runTest {
         Fixture().use { source ->
             val original = assertIs<SigningIdentityOperationResult.Active>(source.wallet.signingIdentity.create(
-                assertIs<SigningIdentityCreationOptions.Available>(source.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended)).identity
+                source.wallet.signingIdentity.recoverableCreationOptions().recommended,
+            )).identity
             Fixture(provider = source.provider).use { destination ->
                 val candidate = destination.wallet.signingIdentity.discoverRecovery().candidates.single()
                 val option = destination.wallet.signingIdentity.restorationOptions(candidate).single()
@@ -259,7 +256,8 @@ class SigningIdentityManagerTest {
     @Test fun `restart cleans interrupted restoration before allowing an explicit retry`() = runTest {
         Fixture().use { source ->
             val original = assertIs<SigningIdentityOperationResult.Active>(source.wallet.signingIdentity.create(
-                assertIs<SigningIdentityCreationOptions.Available>(source.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended)).identity
+                source.wallet.signingIdentity.recoverableCreationOptions().recommended,
+            )).identity
             Fixture(provider = source.provider).use { destination ->
                 val option = destination.wallet.signingIdentity.restorationOptions(destination.wallet.signingIdentity.discoverRecovery().candidates.single()).single()
                 assertIs<SigningIdentityOperationResult.Active>(destination.wallet.signingIdentity.restore(option))
@@ -303,7 +301,7 @@ class SigningIdentityManagerTest {
     @Test fun `backup failure remains pending across restart and retry activates the original identity`() = runTest {
         Fixture().use { fixture ->
             fixture.provider.failStore = true
-            val option = assertIs<SigningIdentityCreationOptions.Available>(fixture.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = fixture.wallet.signingIdentity.recoverableCreationOptions().recommended
             val pending = assertIs<SigningIdentityOperationResult.Pending>(fixture.wallet.signingIdentity.create(option))
             assertNull(fixture.queries.selectActiveIdentity("default").executeAsOneOrNull())
             assertNull(SqlDelightKeyStore(NoNative, fixture.queries, "default").getDefaultCrypto2Key())
@@ -319,7 +317,7 @@ class SigningIdentityManagerTest {
 
     @Test fun `recovery preserves exact DID public key and key ID in a fresh database`() = runTest {
         Fixture().use { original ->
-            val option = assertIs<SigningIdentityCreationOptions.Available>(original.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = original.wallet.signingIdentity.recoverableCreationOptions().recommended
             val expected = assertIs<SigningIdentityOperationResult.Active>(original.wallet.signingIdentity.create(option)).identity
             Fixture(provider = original.provider).use { destination ->
                 val candidate = destination.wallet.signingIdentity.discoverRecovery().candidates.single()
@@ -335,7 +333,7 @@ class SigningIdentityManagerTest {
 
     @Test fun `options cannot cross wallet instances and provider changes invalidate creation`() = runTest {
         Fixture().use { fixture ->
-            val option = assertIs<SigningIdentityCreationOptions.Available>(fixture.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = fixture.wallet.signingIdentity.recoverableCreationOptions().recommended
             assertEquals(SigningIdentityFailure.StaleOption, assertIs<SigningIdentityOperationResult.Failed>(fixture.reopen().signingIdentity.create(option)).reason)
             fixture.provider.available = false
             assertEquals(SigningIdentityFailure.ProviderUnavailable, assertIs<SigningIdentityOperationResult.Failed>(fixture.wallet.signingIdentity.create(option)).reason)
@@ -360,8 +358,6 @@ class SigningIdentityManagerTest {
             val result = assertIs<SigningIdentityOperationResult.Active>(fixture.wallet.signingIdentity.backup(
                 fixture.wallet.signingIdentity.backupOptions(created.id).single()))
             assertEquals(created.did, result.identity.did)
-            val record = recordJson.decodeFromString<RecoveryRecord>(fixture.provider.records.values.single().decodeToString())
-            assertIs<RecoverySecret.Exported>(record.secret)
             Fixture(provider = fixture.provider).use { destination ->
                 val option = destination.wallet.signingIdentity.restorationOptions(destination.wallet.signingIdentity.discoverRecovery().candidates.single()).single()
                 assertEquals(created.publicJwk, assertIs<SigningIdentityOperationResult.Active>(destination.wallet.signingIdentity.restore(option)).identity.publicJwk)
@@ -372,7 +368,8 @@ class SigningIdentityManagerTest {
     @Test fun `corrupted or changed recovery record cannot create a destination key`() = runTest {
         Fixture().use { original ->
             val created = assertIs<SigningIdentityOperationResult.Active>(original.wallet.signingIdentity.create(
-                assertIs<SigningIdentityCreationOptions.Available>(original.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended)).identity
+                original.wallet.signingIdentity.recoverableCreationOptions().recommended,
+            )).identity
             Fixture(provider = original.provider).use { destination ->
                 val candidate = destination.wallet.signingIdentity.discoverRecovery().candidates.single()
                 val option = destination.wallet.signingIdentity.restorationOptions(candidate).single()
@@ -389,7 +386,7 @@ class SigningIdentityManagerTest {
         Fixture(SigningIdentityConfiguration(recoveryProviders = listOf(provider),
             authorization = SigningIdentityAuthorization.Explicit(KeyUseAuthorizationPolicy.None),
             localRecoveryMaterial = LocalRecoveryMaterialRetention.DiscardAfterConfirmation), provider).use { fixture ->
-            val option = assertIs<SigningIdentityCreationOptions.Available>(fixture.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = fixture.wallet.signingIdentity.recoverableCreationOptions().recommended
             val created = assertIs<SigningIdentityOperationResult.Active>(fixture.wallet.signingIdentity.create(option)).identity
             val record = recordJson.decodeFromString<IdentityRecord>(fixture.queries.selectIdentityRecord("default").executeAsOne().payload)
             assertNull(record.recovery)
@@ -421,7 +418,7 @@ class SigningIdentityManagerTest {
     @Test fun `pending default cannot be resolved by issuance key material path`() = runTest {
         Fixture().use { fixture ->
             fixture.provider.failStore = true
-            val option = assertIs<SigningIdentityCreationOptions.Available>(fixture.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = fixture.wallet.signingIdentity.recoverableCreationOptions().recommended
             assertIs<SigningIdentityOperationResult.Pending>(fixture.wallet.signingIdentity.create(option))
             assertNull(SqlDelightKeyStore(NoNative, fixture.queries, "default").getDefaultKeyMaterial())
         }
@@ -438,7 +435,7 @@ class SigningIdentityManagerTest {
     @Test fun `cancel pending setup cleans local material and permits a new explicit attempt`() = runTest {
         Fixture().use { fixture ->
             fixture.provider.failStore = true
-            val option = assertIs<SigningIdentityCreationOptions.Available>(fixture.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = fixture.wallet.signingIdentity.recoverableCreationOptions().recommended
             val pending = assertIs<SigningIdentityOperationResult.Pending>(fixture.wallet.signingIdentity.create(option))
             assertEquals(IdentityBackupReference(fixture.provider.id, pending.identityId),
                 fixture.wallet.signingIdentity.cancelPending(pending.identityId))
@@ -448,24 +445,36 @@ class SigningIdentityManagerTest {
         }
     }
 
-    @Test fun `wrong record identifier private public metadata and wrong derivation are rejected before native import`() = runTest {
+    @Test fun `invalid recovery headers identity and key material are rejected before import`() = runTest {
+        suspend fun Fixture.createBackup(): RecoveryRecord {
+            val manager = wallet.signingIdentity
+            val option = manager.recoverableCreationOptions().recommended
+            val identity = assertIs<SigningIdentityOperationResult.Active>(manager.create(option)).identity
+            return recordJson.decodeFromString(provider.records.getValue(identity.id).decodeToString())
+        }
         Fixture().use { source ->
-            val identity = assertIs<SigningIdentityOperationResult.Active>(source.wallet.signingIdentity.create(
-                assertIs<SigningIdentityCreationOptions.Available>(source.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended)).identity
-            val original = recordJson.decodeFromString<RecoveryRecord>(source.provider.records.getValue(identity.id).decodeToString())
-            assertIs<RecoverySecret.Exported>(original.secret)
+            val original = source.createBackup()
+            val other = Fixture().use { it.createBackup() }
+            val row = Json.parseToJsonElement(original.encode().decodeToString()).jsonObject
             val invalid = listOf(
-                original.copy(identityId = "different-record"),
-                original.copy(publicJwk = original.publicJwk.dropLast(1) + ",\"d\":\"secret\"}"),
-                original.copy(secret = RecoverySecret.Derived(recoveryBase64.encode(ByteArray(32)), "different-domain")),
-                original.copy(format = "unknown-format"),
-                original.copy(version = 2),
+                row + ("identityId" to JsonPrimitive(other.identityId)),
+                row + ("publicJwk" to JsonPrimitive(original.publicJwk.dropLast(1) + ",\"d\":\"secret\"}")),
+                row + ("privateJwk" to JsonPrimitive(other.privateJwk)),
+                row + ("format" to JsonPrimitive("unknown-format")),
+                row + ("version" to JsonPrimitive(1)),
+                row + ("version" to JsonPrimitive(3)),
+                row - "version",
+                row - "format",
             )
             Fixture(provider = source.provider).use { destination ->
-                val candidate = destination.wallet.signingIdentity.discoverRecovery().candidates.single()
+                val manager = destination.wallet.signingIdentity
+                val candidate = manager.discoverRecovery().candidates.single()
+                assertTrue(manager.restorationOptions(candidate).isNotEmpty())
                 for (record in invalid) {
-                    source.provider.records[identity.id] = record.encode()
-                    assertEquals(SigningIdentityFailure.InvalidRecoveryRecord, assertFailsWith<SigningIdentityException> { destination.wallet.signingIdentity.restorationOptions(candidate) }.reason)
+                    source.provider.records[original.identityId] = JsonObject(record).toString().encodeToByteArray()
+                    assertEquals(SigningIdentityFailure.InvalidRecoveryRecord, assertFailsWith<SigningIdentityException> {
+                        manager.restorationOptions(candidate)
+                    }.reason)
                     assertTrue(destination.queries.selectAll().executeAsList().isEmpty())
                 }
             }
@@ -476,7 +485,7 @@ class SigningIdentityManagerTest {
         Fixture().use { fixture ->
             fixture.provider.corruptReadback = true
             val result = fixture.wallet.signingIdentity.create(
-                assertIs<SigningIdentityCreationOptions.Available>(fixture.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended)
+                fixture.wallet.signingIdentity.recoverableCreationOptions().recommended)
             val pending = assertIs<SigningIdentityOperationResult.Pending>(result)
             assertEquals(SigningIdentityFailure.ProviderConflict, assertIs<SigningIdentityPendingAction.RetryBackup>(pending.action).reason)
             assertNull(fixture.queries.selectActiveIdentity("default").executeAsOneOrNull())
@@ -488,7 +497,7 @@ class SigningIdentityManagerTest {
     @Test fun `pending setup must not activate after its local key disappears`() = runTest {
         Fixture().use { f ->
             f.provider.failStore = true
-            val option = assertIs<SigningIdentityCreationOptions.Available>(f.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = f.wallet.signingIdentity.recoverableCreationOptions().recommended
             val pending = assertIs<SigningIdentityOperationResult.Pending>(f.wallet.signingIdentity.create(option))
             val keyId = f.queries.selectAll().executeAsList().single().key_id
             assertTrue(SqlDelightKeyStore(NoNative, f.queries, "default").removeKey(keyId))
@@ -501,7 +510,7 @@ class SigningIdentityManagerTest {
     @Test fun `pending setup must respect newly configured device-bound policy before upload`() = runTest {
         Fixture().use { f ->
             f.provider.failStore = true
-            val option = assertIs<SigningIdentityCreationOptions.Available>(f.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = f.wallet.signingIdentity.recoverableCreationOptions().recommended
             val pending = assertIs<SigningIdentityOperationResult.Pending>(f.wallet.signingIdentity.create(option))
             f.provider.failStore = false
             val restarted = f.reopen(SigningIdentityConfiguration(recoveryProviders = listOf(f.provider),
@@ -535,7 +544,7 @@ class SigningIdentityManagerTest {
             recoveryConfirmation = RecoveryConfirmation.ProviderConfirmation,
             localRecoveryMaterial = LocalRecoveryMaterialRetention.DiscardAfterConfirmation)
         Fixture(configuration, provider).use { fixture ->
-            val option = assertIs<SigningIdentityCreationOptions.Available>(fixture.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = fixture.wallet.signingIdentity.recoverableCreationOptions().recommended
             val pending = assertIs<SigningIdentityOperationResult.Pending>(fixture.wallet.signingIdentity.create(option))
             assertNull(fixture.queries.selectActiveIdentity("default").executeAsOneOrNull())
             val restarted = fixture.reopen(configuration.copy(recoveryConfirmation = RecoveryConfirmation.LocalAcceptance))
@@ -564,9 +573,7 @@ class SigningIdentityManagerTest {
             )
             Fixture(config, source).use { fixture ->
                 val manager = fixture.wallet.signingIdentity
-                val option = assertIs<SigningIdentityCreationOptions.Available>(
-                    manager.creationOptions(SigningIdentityIntent.Recoverable)
-                ).recommended
+                val option = manager.recoverableCreationOptions().recommended
                 val setup = manager.create(option)
                 if (strictAtSource) manager.cancelPending(assertIs<SigningIdentityOperationResult.Pending>(setup).identityId)
                 else assertIs<SigningIdentityOperationResult.Active>(setup)
@@ -623,7 +630,7 @@ class SigningIdentityManagerTest {
 
     @Test fun `restoration preserves recorded minimums instead of weakening them to destination defaults`() = runTest {
         Fixture().use { source ->
-            val option = assertIs<SigningIdentityCreationOptions.Available>(source.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = source.wallet.signingIdentity.recoverableCreationOptions().recommended
             val original = assertIs<SigningIdentityOperationResult.Active>(source.wallet.signingIdentity.create(option)).identity
             val bytes = source.provider.records.getValue(original.id)
             val record = recordJson.decodeFromString<RecoveryRecord>(bytes.decodeToString())
@@ -653,7 +660,7 @@ class SigningIdentityManagerTest {
         )
         for ((cause, expected) in cases) Fixture().use { fixture ->
             fixture.provider.failure = cause
-            val option = assertIs<SigningIdentityCreationOptions.Available>(fixture.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = fixture.wallet.signingIdentity.recoverableCreationOptions().recommended
             val pending = assertIs<SigningIdentityOperationResult.Pending>(fixture.wallet.signingIdentity.create(option))
             assertEquals(expected, assertIs<SigningIdentityPendingAction.RetryBackup>(pending.action).reason)
             val restarted = assertIs<SigningIdentityState.Pending>(fixture.reopen().signingIdentity.state())
@@ -673,7 +680,7 @@ class SigningIdentityManagerTest {
             authorization = SigningIdentityAuthorization.Explicit(KeyUseAuthorizationPolicy.None))
         Fixture(config).use { fixture ->
             val manager = fixture.wallet.signingIdentity
-            val options = assertIs<SigningIdentityCreationOptions.Available>(manager.creationOptions(SigningIdentityIntent.Recoverable))
+            val options = manager.recoverableCreationOptions()
             val choice = (listOf(options.recommended) + options.alternatives).single { it.providerId == second.id }
             assertEquals(options.recommended.recoveryProviderName, choice.recoveryProviderName)
             assertTrue(first.records.isEmpty() && second.records.isEmpty())
@@ -892,15 +899,24 @@ class SigningIdentityManagerTest {
         http.close()
     }
 
-    @Test fun `discovery survives one provider list outage`() = runTest {
+    @Test fun `discovery survives one provider list outage and leaves preview records untouched`() = runTest {
         val broken = MemoryRecovery("broken").apply { listFailure = IdentityProviderFailure.TemporarilyUnavailable }
         val healthy = MemoryRecovery("healthy")
-        healthy.records["recoverable-identity"] = byteArrayOf(1)
+        val previewId = "297ba2ff-106c-4066-8ca0-f55d76b549ad"
+        val preview = """{"format":"id.walt.identity-recovery","version":1}""".encodeToByteArray()
+        healthy.records[previewId] = preview.copyOf()
         Fixture(SigningIdentityConfiguration(recoveryProviders = listOf(broken, healthy),
             authorization = SigningIdentityAuthorization.Explicit(KeyUseAuthorizationPolicy.None))).use { fixture ->
-            val discovery = fixture.wallet.signingIdentity.discoverRecovery()
-            assertEquals(listOf("healthy"), discovery.candidates.map { it.reference.providerId })
+            val manager = fixture.wallet.signingIdentity
+            val options = manager.recoverableCreationOptions()
+            val option = (listOf(options.recommended) + options.alternatives).first { it.providerId == healthy.id }
+            val created = assertIs<SigningIdentityOperationResult.Active>(manager.create(option)).identity
+            val discovery = manager.discoverRecovery()
+            assertEquals(listOf(IdentityBackupReference(healthy.id, created.id)), discovery.candidates.map { it.reference })
             assertEquals(listOf(SigningIdentityRecoveryProviderFailure("broken", broken.displayName, SigningIdentityFailure.ProviderUnavailable, "The recovery service could not be reached. Try again.")), discovery.failures)
+            manager.deleteRecovery(discovery.candidates.single())
+            assertEquals(setOf(previewId), healthy.records.keys)
+            assertContentEquals(preview, healthy.records.getValue(previewId))
             broken.availabilityFailure = CancellationException("cancelled")
             assertFailsWith<CancellationException> { fixture.wallet.signingIdentity.discoverRecovery() }
         }
@@ -909,7 +925,7 @@ class SigningIdentityManagerTest {
     @Test fun `execution availability errors are safe and do not activate a key`() = runTest {
         Fixture().use { fixture ->
             val manager = fixture.wallet.signingIdentity
-            val option = assertIs<SigningIdentityCreationOptions.Available>(manager.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = manager.recoverableCreationOptions().recommended
             fixture.provider.availabilityFailure = IllegalStateException("private details")
             assertEquals(SigningIdentityFailure.ProviderUnavailable, assertIs<SigningIdentityOperationResult.Failed>(manager.create(option)).reason)
             assertEquals(SigningIdentityState.Absent, manager.state())
@@ -925,7 +941,7 @@ class SigningIdentityManagerTest {
     @Test fun `candidate retrieval failures are typed and cancellation propagates`() = runTest {
         Fixture().use { fixture ->
             val manager = fixture.wallet.signingIdentity
-            manager.create(assertIs<SigningIdentityCreationOptions.Available>(manager.creationOptions(SigningIdentityIntent.Recoverable)).recommended)
+            manager.create(manager.recoverableCreationOptions().recommended)
             val candidate = manager.discoverRecovery().candidates.single()
             fixture.provider.retrieveFailure = IdentityProviderFailure.InteractionRequired
             assertEquals(SigningIdentityFailure.ProviderInteractionRequired,
@@ -953,49 +969,12 @@ class SigningIdentityManagerTest {
     @Test fun `initialize preserves pending failure after restart`() = runTest {
         Fixture().use { fixture ->
             fixture.provider.failure = IdentityProviderFailure.InteractionRequired
-            val option = assertIs<SigningIdentityCreationOptions.Available>(fixture.wallet.signingIdentity.creationOptions(SigningIdentityIntent.Recoverable)).recommended
+            val option = fixture.wallet.signingIdentity.recoverableCreationOptions().recommended
             val created = assertIs<SigningIdentityOperationResult.Pending>(fixture.wallet.signingIdentity.create(option))
             val reopened = assertIs<SigningIdentityOperationResult.Pending>(fixture.reopen().signingIdentity.initialize())
             for (pending in listOf(created, reopened)) {
                 assertEquals(SigningIdentityFailure.ProviderInteractionRequired,
                     assertIs<SigningIdentityPendingAction.RetryBackup>(pending.action).reason)
-            }
-        }
-    }
-
-    @Test fun `legacy derived backups restore and pending retries retain original bytes`() = runTest {
-        Fixture().use { source ->
-            val id = "legacy-fixture"
-            val keyId = "legacy-key"
-            val seed = ByteArray(32) { it.toByte() }
-            val material = LegacyRecoveryDerivation.derive(seed, id)
-            val publicJwk = material.toPublicJwk(identitySpec).data.toByteArray().decodeToString()
-            val did = "did:jwk:" + recoveryBase64.encode(publicJwk.encodeToByteArray())
-            val reference = IdentityBackupReference(source.provider.id, id)
-            val recovery = RecoveryRecord(identityId = id, keyId = keyId, did = did, publicJwk = publicJwk,
-                secret = RecoverySecret.Derived(recoveryBase64.encode(seed), id),
-                constraints = RecoveryConstraints(SigningIdentityKeyStorage.EncryptedDatabase, KeyUseAuthorizationPolicy.None, RecoveryConfirmation.LocalAcceptance))
-            val identity = SigningIdentity(id, keyId, did, publicJwk, SigningIdentityKeyStorage.EncryptedDatabase,
-                KeyUseAuthorizationPolicy.None, PlatformKeyFacts(KeyOrigin.IMPORTED, KeySecurityLevel.SOFTWARE, KeyProtectionLevel.SOFTWARE))
-            val pending = IdentityRecord(id = id, keyId = keyId, phase = IdentityPhase.AwaitingBackup,
-                storage = identity.storage, requirements = WalletKeyRequirements(identitySpec, identityUsages),
-                policy = SigningIdentityKeyPolicy.GeneralPurpose, identity = identity, recovery = recovery,
-                backup = reference, recoveryAvailability = source.provider.availability() as RecoveryAvailability.Available)
-            val originalBytes = recovery.encode()
-            source.provider.records[id] = originalBytes.copyOf()
-            source.queries.insert(keyId, 0, StoredKeyCodec.encodeToString(
-                StoredKey.Software(StoredKey.CURRENT_VERSION, KeyId(keyId), identitySpec, identityUsages, material)))
-            source.queries.insertDid(did, "{}")
-            source.queries.putIdentityRecord("default", pending.phase.name, recordJson.encodeToString(pending))
-            assertEquals(did, assertIs<SigningIdentityOperationResult.Active>(source.reopen().signingIdentity.resumePending(id)).identity.did)
-            assertContentEquals(originalBytes, source.provider.records.getValue(id))
-            Fixture(provider = source.provider).use { destination ->
-                val manager = destination.wallet.signingIdentity
-                val option = manager.restorationOptions(manager.discoverRecovery().candidates.single()).single()
-                val restored = assertIs<SigningIdentityOperationResult.Active>(manager.restore(option)).identity
-                assertEquals(did, restored.did)
-                assertEquals(publicJwk, restored.publicJwk)
-                assertEquals(keyId, restored.keyId)
             }
         }
     }
@@ -1009,10 +988,9 @@ class SigningIdentityManagerTest {
                 authorization = SigningIdentityAuthorization.Explicit(KeyUseAuthorizationPolicy.None))
             Fixture(config, provider, native = native).use { fixture ->
                 val manager = fixture.wallet.signingIdentity
-                val choices = assertIs<SigningIdentityCreationOptions.Available>(manager.creationOptions(SigningIdentityIntent.Recoverable))
+                val choices = manager.recoverableCreationOptions()
                 val selected = (listOf(choices.recommended) + choices.alternatives).single { it.storage == SigningIdentityKeyStorage.NativeStorage }
                 val original = assertIs<SigningIdentityOperationResult.Active>(manager.create(selected)).identity
-                assertIs<RecoverySecret.Exported>(recordJson.decodeFromString<RecoveryRecord>(fixture.provider.records.getValue(original.id).decodeToString()).secret)
                 assertEquals(1, fixture.queries.selectAll().executeAsList().size, "Native creation must not retain an operational software key")
                 val restore = manager.restorationOptions(manager.discoverRecovery().candidates.single()).single { it.storage == selected.storage }
                 val imported = assertIs<SigningIdentityCustodyResult.Imported>(manager.copyToCustody(manager.custodyOptions(original.id).single()))
@@ -1046,7 +1024,7 @@ class SigningIdentityManagerTest {
         val native = NativeFixture()
         Fixture(native = native).use { fixture ->
             val manager = fixture.wallet.signingIdentity
-            val options = assertIs<SigningIdentityCreationOptions.Available>(manager.creationOptions(SigningIdentityIntent.Recoverable))
+            val options = manager.recoverableCreationOptions()
             val option = (listOf(options.recommended) + options.alternatives).single { it.storage == SigningIdentityKeyStorage.NativeStorage }
             assertIs<SigningIdentityOperationResult.Active>(manager.create(option))
             // Reproduce a stop between platform import and persisting the key descriptor.
@@ -1064,7 +1042,7 @@ class SigningIdentityManagerTest {
         val native = NativeFixture()
         Fixture(native = native).use { fixture ->
             val manager = fixture.wallet.signingIdentity
-            val choices = assertIs<SigningIdentityCreationOptions.Available>(manager.creationOptions(SigningIdentityIntent.Recoverable))
+            val choices = manager.recoverableCreationOptions()
             val selected = (listOf(choices.recommended) + choices.alternatives).single { it.storage == SigningIdentityKeyStorage.NativeStorage }
             val identity = assertIs<SigningIdentityOperationResult.Active>(manager.create(selected)).identity
             val originalRecord = fixture.queries.selectIdentityRecord("default").executeAsOne().payload
@@ -1084,11 +1062,12 @@ class SigningIdentityManagerTest {
     @Test fun `malformed journal phases and nested rollback predecessors cannot be adopted`() = runTest {
         Fixture(native = NativeFixture()).use { fixture ->
             val manager = fixture.wallet.signingIdentity
-            val choices = assertIs<SigningIdentityCreationOptions.Available>(manager.creationOptions(SigningIdentityIntent.Recoverable))
+            val choices = manager.recoverableCreationOptions()
             manager.create((listOf(choices.recommended) + choices.alternatives).single { it.storage == SigningIdentityKeyStorage.NativeStorage })
             val original = fixture.queries.selectIdentityRecord("default").executeAsOne()
             val record = recordJson.decodeFromString<IdentityRecord>(original.payload)
             assertFailsWith<IllegalArgumentException> { record.copy(identity = null) }
+            assertFailsWith<IllegalArgumentException> { record.copy(backupConfirmations = emptyMap()) }
             assertFailsWith<IllegalArgumentException> { record.copy(phase = IdentityPhase.AwaitingBackup, recovery = null) }
             assertFailsWith<IllegalArgumentException> { record.copy(phase = IdentityPhase.AwaitingBackup, backup = null) }
             assertFailsWith<IllegalArgumentException> { record.copy(phase = IdentityPhase.AwaitingBackup, recoveryAvailability = null) }
@@ -1154,6 +1133,9 @@ class SigningIdentityManagerTest {
             return IdentityCustodyReceipt("kms/${identity.keyId}", returnedJwk ?: identity.publicJwk)
         }
     }
+
+    private suspend fun SigningIdentityManager.recoverableCreationOptions() =
+        assertIs<SigningIdentityCreationOptions.Available>(creationOptions(SigningIdentityIntent.Recoverable))
 
     private class Fixture(
         configuration: SigningIdentityConfiguration? = null,

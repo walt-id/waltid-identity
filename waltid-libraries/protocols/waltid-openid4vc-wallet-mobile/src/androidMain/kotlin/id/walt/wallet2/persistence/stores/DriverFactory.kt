@@ -3,10 +3,8 @@ package id.walt.wallet2.persistence.stores
 import android.content.Context
 import android.database.sqlite.SQLiteException
 import androidx.sqlite.db.SupportSQLiteOpenHelper
-import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
-import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
 import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import net.zetetic.database.DatabaseErrorHandler
@@ -37,8 +35,8 @@ internal class DriverFactory(private val context: Context) {
         walletId: String = databaseName,
     ): SqlDriver {
         val driver = runCatching {
-            System.loadLibrary("sqlcipher")
             val file = databaseFile(databaseName, isDeviceLocal)
+            System.loadLibrary("sqlcipher")
             // Refuse to open a second wallet under the same name or adopt an older location.
             val other = databaseFile(databaseName, !isDeviceLocal)
             check(Files.notExists(other.toPath())) { "Another wallet location exists. Use a fresh wallet ID." }
@@ -54,7 +52,8 @@ internal class DriverFactory(private val context: Context) {
                         null, callback.version, 0, DatabaseErrorHandler { _, cause -> throw cause }, null, false) {
                         override fun onCreate(db: SQLiteDatabase) = callback.onCreate(db)
                         override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = callback.onUpgrade(db, old, new)
-                        override fun onDowngrade(db: SQLiteDatabase, old: Int, new: Int) = callback.onDowngrade(db, old, new)
+                        override fun onDowngrade(db: SQLiteDatabase, old: Int, new: Int): Unit =
+                            throw WalletPersistenceException.UnsupportedDatabaseVersion(old.toLong())
                         override fun onConfigure(db: SQLiteDatabase) = callback.onConfigure(db)
                         override fun onOpen(db: SQLiteDatabase) = callback.onOpen(db)
                     }
@@ -67,13 +66,7 @@ internal class DriverFactory(private val context: Context) {
         return try {
             // SQLDelight opens lazily. Two helpers can both see version zero and try to create the schema.
             synchronized(schemaLock) {
-                driver.executeQuery(
-                    identifier = null,
-                    sql = "SELECT count(*) FROM sqlite_master",
-                    mapper = { cursor -> QueryResult.Value(cursor.next().value) },
-                    parameters = 0,
-                    binders = null,
-                )
+                MobileWalletSchema.requireSupported(driver)
             }
             driver
         } catch (cause: Throwable) {
@@ -94,19 +87,19 @@ internal class DriverFactory(private val context: Context) {
         val file = context.walletDatabaseLocations(databaseName)[location]?.takeIf(File::isFile) ?: return null
         System.loadLibrary("sqlcipher")
         try {
-            val connection = SQLiteDatabase.openDatabase(
+            val driver = AndroidSqliteDriver(SQLiteDatabase.openDatabase(
                 file.path, encryptionKey.material, null, SQLiteDatabase.OPEN_READWRITE,
                 DatabaseErrorHandler { _, cause -> throw cause }, null,
-            )
+            ))
             try {
-                if (connection.version.toLong() == WalletPersistenceDatabase.Schema.version) {
-                    return AndroidSqliteDriver(connection)
-                }
+                if (MobileWalletSchema.requireSupported(driver) == MobileWalletSchema.version) return driver
             } catch (failure: Throwable) {
-                connection.close()
+                driver.close()
                 throw failure
             }
-            connection.close()
+            driver.close()
+            return null
+        } catch (_: WalletPersistenceException.UnsupportedDatabaseVersion) {
             return null
         } catch (failure: SQLiteException) {
             throw WalletPersistenceException.DatabaseUnlockFailed(walletId, failure)

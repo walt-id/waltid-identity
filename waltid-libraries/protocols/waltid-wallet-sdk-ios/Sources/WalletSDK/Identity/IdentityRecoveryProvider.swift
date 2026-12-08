@@ -62,9 +62,13 @@ public protocol IdentityRecoveryProvider: Sendable {
     var displayName: String { get }
     /// Reports current storage and protection prerequisites.
     func availability() async throws -> WalletRecoveryAvailability
-    /// Lists record identifiers scoped to the configured application and user.
+    /// Lists record identifiers scoped to the configured application and user. Preserve SDK IDs
+    /// verbatim. Discovery keeps distinct IDs in the current wallet namespace and skips preview records.
     func list() async throws -> [String]
-    /// Stores secret recovery bytes idempotently; rejects different bytes under the same identifier.
+    /// Stores secret recovery bytes. The wallet can read them back immediately and repeat the same
+    /// write after interruption. Accept identical bytes and reject different bytes under the same ID.
+    /// Report only the delivery level the provider can establish. Local acceptance alone cannot
+    /// confirm a remote backup.
     /// - Parameters:
     ///   - recordID: Stable record identifier.
     ///   - data: Unencrypted secret record of 1 through 4,096 bytes. Protect it independently and never log it.

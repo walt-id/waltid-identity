@@ -324,7 +324,6 @@ This library builds on top of several walt.id protocol libraries:
 
 ### Companion Libraries
 
-- **[waltid-openid4vc-wallet-persistence-mobile](../waltid-openid4vc-wallet-persistence-mobile)** — Mobile signing keys and database key contracts
 - **[waltid-openid4vc-wallet-persistence-server](../waltid-openid4vc-wallet-persistence-server)** — Exposed-based server stores
 
 ### Implementations

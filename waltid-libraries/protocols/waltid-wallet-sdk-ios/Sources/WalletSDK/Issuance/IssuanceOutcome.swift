@@ -179,6 +179,8 @@ public struct IssuedCredential: Equatable, Sendable, CustomStringConvertible {
 ///     dismissIssuance()
 /// }
 /// ```
+///
+/// See [Record Partial Results](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#record-partial-results) for handling stored and pending items together.
 public enum IssuanceOutcome: Equatable, Sendable {
     /// All returned credentials were stored successfully.
     case stored(sessionID: IssuanceSessionID, stored: [IssuedCredential])

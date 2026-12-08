@@ -12,7 +12,7 @@ extension WalletConfiguration {
             walletId: walletID,
             persistence: persistence.toKMPPersistence(),
             defaultKeyUseAuthorizationPolicy: keyAuthorization.policy.toKMPAuthorizationPolicy(),
-            keyUseAuthorizationPrompt: Waltid_openid4vc_wallet_persistence_mobileKeyUseAuthorizationPrompt(
+            keyUseAuthorizationPrompt: .init(
                 reason: keyAuthorization.prompt.message,
                 cancelText: keyAuthorization.prompt.cancelText
             ),

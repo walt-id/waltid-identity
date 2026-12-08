@@ -99,7 +99,7 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
         struct KMSDatabaseKeyProvider: DatabaseEncryptionKeyProvider {
             func getOrCreateKey(walletID: String, databaseName: String) async throws -> DatabaseEncryptionKey {
                 let keyData = try await loadOrCreateKeyData(walletID: walletID, databaseName: databaseName)
-                return DatabaseEncryptionKey(keyID: "\(walletID):\(databaseName)", material: keyData)
+                return DatabaseEncryptionKey(material: keyData)
             }
 
             func deleteKey(walletID: String, databaseName: String) async throws {
@@ -181,7 +181,7 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
 private struct KMSDatabaseKeyProvider: DatabaseEncryptionKeyProvider {
     func getOrCreateKey(walletID: String, databaseName: String) async throws -> DatabaseEncryptionKey {
         let keyData = try await loadOrCreateKeyData(walletID: walletID, databaseName: databaseName)
-        return DatabaseEncryptionKey(keyID: "\(walletID):\(databaseName)", material: keyData)
+        return DatabaseEncryptionKey(material: keyData)
     }
 
     func deleteKey(walletID: String, databaseName: String) async throws {

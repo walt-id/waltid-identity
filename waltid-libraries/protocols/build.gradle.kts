@@ -12,7 +12,6 @@ if (findProject("waltid-openid4vc-wallet-mobile") != null) {
 
     val modules = listOf(
         "waltid-openid4vc-wallet-mobile",
-        "waltid-openid4vc-wallet-persistence-mobile",
         "waltid-openid4vc-wallet-custody-enterprise",
         "waltid-openid4vc-wallet",
         "waltid-openid4vci-wallet",

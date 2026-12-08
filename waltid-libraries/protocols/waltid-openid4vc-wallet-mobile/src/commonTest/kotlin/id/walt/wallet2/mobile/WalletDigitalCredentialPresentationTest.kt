@@ -241,7 +241,11 @@ class WalletDigitalCredentialPresentationTest {
             )
         )
 
-        assertEquals("mso_mdoc", preview.credentialOptions.single().credential.format)
+        val option = preview.credentialOptions.single()
+        assertEquals("mso_mdoc", option.credential.format)
+        assertEquals("mdl-1", option.credential.id)
+        assertEquals("Inga", option.disclosures.single().displayValue)
+        assertEquals(listOf(listOf("mdl")), preview.credentialRequirements.single().options)
 
         val review = fixture.wallet.reviewDigitalCredentialPresentation(
             requestId = preview.requestId,
@@ -257,7 +261,12 @@ class WalletDigitalCredentialPresentationTest {
             fixture.presentationFor("mdl", data).decodeFromBase64Url()).documents!!.single()
         val expected = buildJsonObject { put(MDOC_NAMESPACE, buildJsonObject { put("given_name", "Inga") }) }
         assertEquals(expected, document.issuerSigned.namespacesToJson())
-        assertEquals(expected, Json.parseToJsonElement(review.claims.credentials.single().claimsJson))
+        val contribution = review.claims.credentials.single()
+        assertEquals(expected, Json.parseToJsonElement(contribution.claimsJson))
+        val diagnostic = contribution.toString()
+        assertFalse("Inga" in diagnostic)
+        assertFalse("given_name" in diagnostic)
+        assertFalse(contribution.credentialId in diagnostic)
     }
 
     @Test
@@ -589,21 +598,7 @@ class WalletDigitalCredentialPresentationTest {
     @Test
     fun signedDcApiPreviewRejectsRegisteredAlgorithmsTheHolderKeyCannotSatisfy() = runTest {
         val verifierKey = JWKKey.generate(KeyType.Ed25519)
-        val trust = ClientIdTrustConfiguration(
-            preRegisteredClients = mapOf(
-                "verifier2" to ClientMetadata(
-                    jwks = ClientMetadata.Jwks(
-                        listOf(jwkWithKid(verifierKey.getPublicKey().exportJWKObject(), verifierKey.getKeyId())),
-                    ),
-                    vpFormatsSupported = mapOf(
-                        "dc+sd-jwt" to buildJsonObject {
-                            put("sd-jwt_alg_values", buildJsonArray { add(JsonPrimitive("EdDSA")) })
-                            put("kb-jwt_alg_values", buildJsonArray { add(JsonPrimitive("EdDSA")) })
-                        },
-                    ),
-                ),
-            ),
-        )
+        val trust = registeredVerifier(verifierKey, mapOf("dc+sd-jwt" to sdJwtAlgorithms("EdDSA")))
         val fixture = walletFixture(sdJwtCredential(), clientIdTrustConfiguration = trust)
 
         val error = assertFailsWith<IllegalArgumentException> {
@@ -624,21 +619,7 @@ class WalletDigitalCredentialPresentationTest {
     @Test
     fun signedDcApiPreviewAcceptsRegisteredAlgorithmsTheHolderKeyCanSatisfy() = runTest {
         val verifierKey = JWKKey.generate(KeyType.Ed25519)
-        val trust = ClientIdTrustConfiguration(
-            preRegisteredClients = mapOf(
-                "verifier2" to ClientMetadata(
-                    jwks = ClientMetadata.Jwks(
-                        listOf(jwkWithKid(verifierKey.getPublicKey().exportJWKObject(), verifierKey.getKeyId())),
-                    ),
-                    vpFormatsSupported = mapOf(
-                        "dc+sd-jwt" to buildJsonObject {
-                            put("sd-jwt_alg_values", buildJsonArray { add(JsonPrimitive("ES256")) })
-                            put("kb-jwt_alg_values", buildJsonArray { add(JsonPrimitive("ES256")) })
-                        },
-                    ),
-                ),
-            ),
-        )
+        val trust = registeredVerifier(verifierKey, mapOf("dc+sd-jwt" to sdJwtAlgorithms("ES256")))
         val fixture = walletFixture(sdJwtCredential(), clientIdTrustConfiguration = trust)
         val preview = fixture.wallet.previewDigitalCredentialPresentation(
             dcApiRequest(
@@ -656,22 +637,13 @@ class WalletDigitalCredentialPresentationTest {
     @Test
     fun mixedFormatPreviewDoesNotOfferACredentialOutsideItsRegisteredAlgorithms() = runTest {
         val verifierKey = JWKKey.generate(KeyType.Ed25519)
-        val trust = ClientIdTrustConfiguration(
-            preRegisteredClients = mapOf(
-                "verifier2" to ClientMetadata(
-                    jwks = ClientMetadata.Jwks(
-                        listOf(jwkWithKid(verifierKey.getPublicKey().exportJWKObject(), verifierKey.getKeyId())),
-                    ),
-                    vpFormatsSupported = mapOf(
-                        "jwt_vc_json" to buildJsonObject {
-                            put("alg_values", buildJsonArray { add(JsonPrimitive("ES256")) })
-                        },
-                        "dc+sd-jwt" to buildJsonObject {
-                            put("sd-jwt_alg_values", buildJsonArray { add(JsonPrimitive("EdDSA")) })
-                            put("kb-jwt_alg_values", buildJsonArray { add(JsonPrimitive("EdDSA")) })
-                        },
-                    ),
-                ),
+        val trust = registeredVerifier(
+            verifierKey,
+            mapOf(
+                "jwt_vc_json" to buildJsonObject {
+                    put("alg_values", buildJsonArray { add(JsonPrimitive("ES256")) })
+                },
+                "dc+sd-jwt" to sdJwtAlgorithms("EdDSA"),
             ),
         )
         val fixture = walletFixture(sdJwtCredential(), clientIdTrustConfiguration = trust)
@@ -707,123 +679,57 @@ class WalletDigitalCredentialPresentationTest {
 
     @Test
     fun signedDcApiPreviewKeepsAnMdocSignedByItsBoundKeyWhenTheDefaultKeyCannot() = runTest {
-        val defaultKey = ed25519SigningKey("default-ed25519")
-        val mdocKey = signingKey("mdoc-p256")
-        val verifierKey = JWKKey.generate(KeyType.Ed25519)
-        val trust = ClientIdTrustConfiguration(
-            preRegisteredClients = mapOf(
-                "verifier2" to ClientMetadata(
-                    jwks = ClientMetadata.Jwks(
-                        listOf(jwkWithKid(verifierKey.getPublicKey().exportJWKObject(), verifierKey.getKeyId())),
-                    ),
-                    vpFormatsSupported = mapOf(
-                        "mso_mdoc" to buildJsonObject {
-                            put("deviceauth_alg_values", buildJsonArray { add(JsonPrimitive(-7)) })
-                        },
-                        "dc+sd-jwt" to buildJsonObject {
-                            put("sd-jwt_alg_values", buildJsonArray { add(JsonPrimitive("Ed25519")) })
-                            put("kb-jwt_alg_values", buildJsonArray { add(JsonPrimitive("Ed25519")) })
-                        },
-                    ),
-                ),
-            ),
-        )
-        val fixture = walletFixtureWithKeys(
-            keys = listOf(defaultKey, mdocKey),
-            credentials = arrayOf(mdocCredential(holderKey = mdocKey)),
-            clientIdTrustConfiguration = trust,
-        )
-        val preview = fixture.wallet.previewDigitalCredentialPresentation(
-            dcApiRequest(
-                protocol = DigitalCredentialProtocols.OPENID4VP_SIGNED,
-                data = signedRequestObject(
-                    key = verifierKey,
-                    unsignedPayload = Json.parseToJsonElement(
-                        """
-                        {
-                          "response_type": "vp_token",
-                          "response_mode": "dc_api",
-                          "nonce": "nonce-123",
-                          "dcql_query": {
-                            "credentials": [
-                              {
-                                "id": "mdl",
-                                "format": "mso_mdoc",
-                                "meta": {"doctype_value": "$MDOC_DOCTYPE"},
-                                "claims": [{"path": ["$MDOC_NAMESPACE", "given_name"]}]
-                              },
-                              {
-                                "id": "sd",
-                                "format": "dc+sd-jwt",
-                                "meta": {"vct_values": ["$SD_JWT_VCT"]},
-                                "claims": [{"path": ["family_name"]}]
-                              }
-                            ],
-                            "credential_sets": [{"required": true, "options": [["mdl"], ["sd"]]}]
-                          }
-                        }
-                        """.trimIndent(),
-                    ).jsonObject,
-                ),
-                selectedRegistryEntryIds = listOf(fixture.registryEntryId("mdl-1")),
-            ),
-        )
-        assertEquals("mdl-1", preview.credentialOptions.single().credential.id)
+        assertBoundMdocOffered(withSdJwtAlternative = true)
     }
 
     @Test
     fun signedDcApiPreviewKeepsASoleMdocSignedByItsBoundKeyWhenTheDefaultKeyCannot() = runTest {
+        assertBoundMdocOffered(withSdJwtAlternative = false)
+    }
+
+    private suspend fun assertBoundMdocOffered(withSdJwtAlternative: Boolean) {
         val defaultKey = ed25519SigningKey("default-ed25519")
         val mdocKey = signingKey("mdoc-p256")
         val verifierKey = JWKKey.generate(KeyType.Ed25519)
-        val trust = ClientIdTrustConfiguration(
-            preRegisteredClients = mapOf(
-                "verifier2" to ClientMetadata(
-                    jwks = ClientMetadata.Jwks(
-                        listOf(jwkWithKid(verifierKey.getPublicKey().exportJWKObject(), verifierKey.getKeyId())),
-                    ),
-                    vpFormatsSupported = mapOf(
-                        "mso_mdoc" to buildJsonObject {
-                            put("deviceauth_alg_values", buildJsonArray { add(JsonPrimitive(-7)) })
-                        },
-                    ),
-                ),
-            ),
-        )
+        val formats = buildMap {
+            put("mso_mdoc", buildJsonObject {
+                put("deviceauth_alg_values", buildJsonArray { add(JsonPrimitive(-7)) })
+            })
+            if (withSdJwtAlternative) put("dc+sd-jwt", sdJwtAlgorithms("Ed25519"))
+        }
         val fixture = walletFixtureWithKeys(
             keys = listOf(defaultKey, mdocKey),
             credentials = arrayOf(mdocCredential(holderKey = mdocKey)),
-            clientIdTrustConfiguration = trust,
+            clientIdTrustConfiguration = registeredVerifier(verifierKey, formats),
         )
-        val preview = fixture.wallet.previewDigitalCredentialPresentation(
-            dcApiRequest(
-                protocol = DigitalCredentialProtocols.OPENID4VP_SIGNED,
-                data = signedRequestObject(
-                    key = verifierKey,
-                    unsignedPayload = Json.parseToJsonElement(
-                        """
-                        {
-                          "response_type": "vp_token",
-                          "response_mode": "dc_api",
-                          "nonce": "nonce-123",
-                          "dcql_query": {
-                            "credentials": [
-                              {
-                                "id": "mdl",
-                                "format": "mso_mdoc",
-                                "meta": {"doctype_value": "$MDOC_DOCTYPE"},
-                                "claims": [{"path": ["$MDOC_NAMESPACE", "given_name"]}]
-                              }
-                            ]
-                          }
-                        }
-                        """.trimIndent(),
-                    ).jsonObject,
+        val payload = if (withSdJwtAlternative) {
+            """
+            {
+              "response_type": "vp_token",
+              "response_mode": "dc_api",
+              "nonce": "nonce-123",
+              "dcql_query": {
+                "credentials": [
+                  $mdocCredentialQuery,
+                  {"id": "sd", "format": "dc+sd-jwt", "meta": {"vct_values": ["$SD_JWT_VCT"]}, "claims": [{"path": ["family_name"]}]}
+                ],
+                "credential_sets": [{"required": true, "options": [["mdl"], ["sd"]]}]
+              }
+            }
+            """
+        } else mdocQuery()
+        try {
+            val preview = fixture.wallet.previewDigitalCredentialPresentation(
+                dcApiRequest(
+                    protocol = DigitalCredentialProtocols.OPENID4VP_SIGNED,
+                    data = signedRequestObject(verifierKey, Json.parseToJsonElement(payload).jsonObject),
+                    selectedRegistryEntryIds = listOf(fixture.registryEntryId("mdl-1")),
                 ),
-                selectedRegistryEntryIds = listOf(fixture.registryEntryId("mdl-1")),
-            ),
-        )
-        assertEquals("mdl-1", preview.credentialOptions.single().credential.id)
+            )
+            assertEquals("mdl-1", preview.credentialOptions.single().credential.id)
+        } finally {
+            fixture.wallet.close()
+        }
     }
 
     /**
@@ -954,6 +860,7 @@ class WalletDigitalCredentialPresentationTest {
         )
 
         assertEquals(listOf("pid-1", "pid-3"), preview.credentialOptions.map { it.credential.id })
+        assertTrue(preview.credentialOptions.all { it.multiple })
         assertEquals(setOf("pid-1", "pid-3"), fixture.credentialReads().toSet())
 
         assertFailsWith<IllegalArgumentException> {
@@ -1341,6 +1248,18 @@ class WalletDigitalCredentialPresentationTest {
         selectedRegistryEntryIds = selectedRegistryEntryIds,
     )
 
+    private suspend fun registeredVerifier(key: JWKKey, formats: Map<String, JsonObject>): ClientIdTrustConfiguration {
+        val jwk = jwkWithKid(key.getPublicKey().exportJWKObject(), key.getKeyId())
+        val metadata = ClientMetadata(jwks = ClientMetadata.Jwks(listOf(jwk)), vpFormatsSupported = formats)
+        return ClientIdTrustConfiguration(preRegisteredClients = mapOf("verifier2" to metadata))
+    }
+
+    private fun sdJwtAlgorithms(algorithm: String) = buildJsonObject {
+        val algorithms = buildJsonArray { add(JsonPrimitive(algorithm)) }
+        put("sd-jwt_alg_values", algorithms)
+        put("kb-jwt_alg_values", algorithms)
+    }
+
     private suspend fun signedRequestObject(
         key: JWKKey,
         unsignedPayload: JsonObject,
@@ -1380,16 +1299,16 @@ class WalletDigitalCredentialPresentationTest {
         """.trimIndent(),
     )
 
-    private fun mdocQuery(): String = dcApiRequestData(
-        credentialQuery = """
-            {
-              "id": "mdl",
-              "format": "mso_mdoc",
-              "meta": {"doctype_value": "$MDOC_DOCTYPE"},
-              "claims": [{"path": ["$MDOC_NAMESPACE", "given_name"]}]
-            }
-        """.trimIndent(),
-    )
+    private val mdocCredentialQuery = """
+        {
+          "id": "mdl",
+          "format": "mso_mdoc",
+          "meta": {"doctype_value": "$MDOC_DOCTYPE"},
+          "claims": [{"path": ["$MDOC_NAMESPACE", "given_name"]}]
+        }
+    """.trimIndent()
+
+    private fun mdocQuery(): String = dcApiRequestData(credentialQuery = mdocCredentialQuery)
 
     private fun dcApiRequestData(
         credentialQuery: String,

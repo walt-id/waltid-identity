@@ -81,7 +81,7 @@ write_changes "$changes" \
 expect_pass "ABI change with Swift source evidence" "$changes"
 
 write_changes "$changes" \
-  "waltid-libraries/protocols/waltid-openid4vc-wallet-persistence-mobile/api/waltid-openid4vc-wallet-persistence-mobile.klib.api" \
+  "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/api/android/waltid-openid4vc-wallet-mobile.api" \
   "waltid-libraries/protocols/waltid-wallet-sdk-ios/Tests/WalletSDKTests/WalletAPITests.swift"
 expect_pass "ABI change with Swift test evidence" "$changes"
 

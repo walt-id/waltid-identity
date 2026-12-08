@@ -16,7 +16,6 @@ class SqlCipherLinkageTest {
         val driver = DriverFactory().createEncryptedDriver(
             databaseName = databaseName,
             encryptionKey = DatabaseEncryptionKey(
-                keyId = "$databaseName-key",
                 material = ByteArray(32) { index -> index.toByte() },
             ),
             isDeviceLocal = true,
@@ -51,7 +50,6 @@ class SqlCipherLinkageTest {
         val driver = factory.createEncryptedDriver(
             databaseName = databaseName,
             encryptionKey = DatabaseEncryptionKey(
-                keyId = "$databaseName-key",
                 material = ByteArray(32) { index -> index.toByte() },
             ),
             isDeviceLocal = true,

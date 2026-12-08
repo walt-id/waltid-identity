@@ -391,10 +391,9 @@ public class Wallet internal constructor(
 
     /**
      * Lists wallet-local rows in store order. Call [CredentialSummary.display] to label one offline.
-     * Indexed rows skip signed payloads. Older managed rows can require decoding and conditional index
-     * writes in batches. Custom stores without a summary index enumerate full records. Run blocking
-     * stores off the UI thread. An unreadable row can fail the list. Preserve the store and retry after
-     * repairing access. Use [credentialWithStatus] for a known ID.
+     * The managed store reads display fields without loading signed payloads. Custom stores
+     * without a summary index enumerate full records. Run blocking stores off the UI thread.
+     * An unreadable row can fail the list. Preserve the store and retry after repairing access. Use [credentialWithStatus] for a known ID.
      * See [list and detail examples](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk#list-credentials-and-open-a-detail).
      */
     public suspend fun credentialSummaries(): List<CredentialSummary> = lifecycle.use {
@@ -728,7 +727,8 @@ public class Wallet internal constructor(
      * This check makes no status request to the issuer.
      *
      * @throws id.walt.wallet2.status.CredentialStatusReviewChangedException if a selected advisory
-     * no longer matches. Show the updated information and ask for a fresh decision.
+     * no longer matches. This can happen after signing starts. Discard the preview and obtain
+     * fresh consent on a new preview before submitting again.
      */
     public suspend fun submitStatusReviewedAnnexCPresentation(
         submission: AnnexCSubmission, reviewedStatus: Map<String, String>,
@@ -877,6 +877,7 @@ public class Wallet internal constructor(
      * instance. Other operations remain closed. Successful deletion is idempotent.
      * Track pending deletion outside the wallet. After process exit reopen with the original stores
      * and resume teardown before normal use. Remote backup copies need separate cleanup.
+     * See [Close or Erase a Wallet](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#close-or-erase-a-wallet).
      */
     public suspend fun deleteLocalData(): Unit = lifecycle.delete(admit = { persistenceOwner?.storageLease?.beginErase() }) {
         if (!localStoresCleared) {

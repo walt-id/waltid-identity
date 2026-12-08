@@ -101,9 +101,8 @@ kotlin {
             implementation(identityLibs.ktor.serialization.kotlinx.json)
             implementation(identityLibs.ktor.client.content.negotiation)
             implementation(identityLibs.whyoleg.cryptography.random)
-            implementation(identityLibs.signum.indispensable)
             api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet"))
-            api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-persistence-mobile"))
+            implementation(project(":waltid-libraries:crypto:waltid-crypto2-signum"))
             implementation(identityLibs.sqldelight.runtime)
             api(project(":waltid-libraries:waltid-did"))
             implementation(project(":waltid-libraries:credentials:waltid-mdoc-proximity"))
@@ -135,6 +134,8 @@ kotlin {
         if (enableAndroidBuild) {
             androidMain.dependencies {
                 api(identityLibs.androidx.fragment)
+                implementation(identityLibs.androidx.biometric)
+                implementation(identityLibs.androidx.lifecycle.runtime)
                 implementation(identityLibs.ktor.client.okhttp)
                 implementation(identityLibs.sqldelight.android.driver)
                 implementation(identityLibs.sqlcipher.android)

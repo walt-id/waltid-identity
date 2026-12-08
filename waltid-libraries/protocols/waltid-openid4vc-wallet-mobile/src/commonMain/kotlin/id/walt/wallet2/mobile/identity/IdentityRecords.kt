@@ -8,14 +8,17 @@ import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.keys.toSpkiDer
 import id.walt.crypto2.serialization.BinaryData
 import id.walt.wallet2.persistence.keys.WalletKeyRequirements
+import kotlinx.serialization.Required
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlin.io.encoding.Base64
 
 internal val identitySpec = KeySpec.Ec(EcCurve.P256)
 internal val identityUsages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY)
 internal val recordJson = Json { encodeDefaults = true }
-internal val recoveryBase64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+
+// Discovery can offer deletion before reading a secret. Keep preview UUIDs outside this namespace.
+internal const val IDENTITY_ID_PREFIX = "walt2-"
+internal val identityIdPattern = Regex("${IDENTITY_ID_PREFIX}[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 /** Private, encrypted-database journal. Never exported as a backup or returned to app UI. */
 @Serializable
@@ -42,7 +45,7 @@ internal data class IdentityRecord(
     init { validate() }
 
     fun validate() {
-        require(version == 1 && id.isNotBlank() && keyId.isNotBlank() && nativeAlias.isNotBlank()) { "Invalid identity journal header" }
+        require(version == 1 && identityIdPattern.matches(id) && keyId.isNotBlank() && nativeAlias.isNotBlank()) { "Invalid identity journal header" }
         if (phase != IdentityPhase.Preparing) requireNotNull(identity) { "Established journal phase requires identity metadata" }
         if (phase == IdentityPhase.AwaitingBackup) {
             requireNotNull(backup) { "Pending backup requires a destination" }
@@ -54,7 +57,12 @@ internal data class IdentityRecord(
             require(it.identityId == id && it.keyId == keyId) { "Journal recovery mismatch" }
             identity?.let { identity -> require(it.did == identity.did && it.publicJwk == identity.publicJwk) { "Journal key binding mismatch" } }
         }
-        backup?.let { require(it.recordId == id) { "Journal backup identifier mismatch" } }
+        backup?.let {
+            require(it.recordId == id) { "Journal backup identifier mismatch" }
+            require(phase != IdentityPhase.Active || it.providerId in backupConfirmations) {
+                "Active backup requires its original confirmation threshold"
+            }
+        }
         require((previous == null) == (previousKey == null)) { "Rollback requires both the previous identity and descriptor" }
         previous?.let {
             require(phase == IdentityPhase.Preparing && it.phase == IdentityPhase.Active && it.previous == null && it.previousKey == null) {
@@ -84,15 +92,22 @@ internal enum class IdentityPhase { Preparing, AwaitingBackup, Active }
 /** Portable record contains only identity recovery material, never wallet data or database keys. */
 @Serializable
 internal data class RecoveryRecord(
-    val format: String = "id.walt.identity-recovery",
-    val version: Int = 1,
+    @Required val format: String = "id.walt.identity-recovery",
+    @Required val version: Int = 2,
     val identityId: String,
     val keyId: String,
     val did: String,
     val publicJwk: String,
-    val secret: RecoverySecret,
+    val privateJwk: String,
     val constraints: RecoveryConstraints,
 ) {
+    init {
+        require(format == "id.walt.identity-recovery") { "Unsupported recovery format" }
+        require(version == 2) { "Unsupported recovery version" }
+        require(identityIdPattern.matches(identityId) && keyId.length in 1..256)
+        require(did.length in 1..2048 && (did.startsWith("did:jwk:") || did.startsWith("did:key:")))
+    }
+
     override fun toString(): String = "RecoveryRecord(redacted)"
 
     fun encode(): ByteArray = recordJson.encodeToString(this).encodeToByteArray().also {
@@ -100,35 +115,10 @@ internal data class RecoveryRecord(
     }
 
     suspend fun privateKey(): EncodedKey.Jwk {
-        require(format == "id.walt.identity-recovery") { "Unsupported recovery format" }
-        require(version == 1) { "Unsupported recovery version" }
-        require(identityId.length in 1..128 && keyId.length in 1..256)
-        require(did.length in 1..2048 && (did.startsWith("did:jwk:") || did.startsWith("did:key:")))
-        val material = when (val source = secret) {
-            is RecoverySecret.Derived -> {
-                val seed = recoveryBase64.decode(source.seed)
-                try { LegacyRecoveryDerivation.derive(seed, source.domain, source.index) }
-                finally { seed.fill(0) }
-            }
-            is RecoverySecret.Exported -> EncodedKey.Jwk(BinaryData(source.jwk.encodeToByteArray()), true)
-        }
+        val material = EncodedKey.Jwk(BinaryData(privateJwk.encodeToByteArray()), true)
         val expected = EncodedKey.Jwk(BinaryData(publicJwk.encodeToByteArray()), false).toSpkiDer(identitySpec)
         require(material.toSpkiDer(identitySpec) == expected) { "Recovery public key does not match its secret" }
         return material
-    }
-}
-
-@Serializable
-internal sealed interface RecoverySecret {
-    @Serializable
-    @kotlinx.serialization.SerialName("derived")
-    data class Derived(val seed: String, val domain: String, val index: Int = 0) : RecoverySecret {
-        override fun toString(): String = "Derived(redacted)"
-    }
-    @Serializable
-    @kotlinx.serialization.SerialName("exported")
-    data class Exported(val jwk: String) : RecoverySecret {
-        override fun toString(): String = "Exported(redacted)"
     }
 }
 
