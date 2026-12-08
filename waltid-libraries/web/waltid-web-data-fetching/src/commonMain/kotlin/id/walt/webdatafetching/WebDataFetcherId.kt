@@ -9,7 +9,8 @@ enum class WebDataFetcherId {
     OPENID4VP_WALLET_RESOLVE_AUTHORIZATIONREQUEST,
     /**
      * Wallet responses use POST without automatic retries, redirects or HTTP logging.
-     * The wallet handles the verifier's HTTP status directly.
+     * The verifier's HTTP status is available when the transport exposes it.
+     * Browser Fetch exposes a redirect as an opaque response with status 0.
      */
     OPENID4VP_WALLET_POST_TOKEN,
     OPENID4VCI_ATTESTATION_STATUS,
