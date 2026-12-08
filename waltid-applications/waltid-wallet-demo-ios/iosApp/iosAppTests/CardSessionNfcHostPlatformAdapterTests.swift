@@ -132,6 +132,32 @@ final class IOSNfcHostPlatformAdapterTests: XCTestCase {
         XCTAssertEqual(responses, [Data([0x90, 0x00])])
     }
 
+    func testIdleProbeCanReconnectButCommittedFieldLossEndsTheSameSession() async throws {
+        let card = FakeNfcCardSession()
+        let callbacks = BridgeNfcCallbacks(response: Data([0x90, 0x00]))
+        let bridge = IOSNfcHostBridge(environment: FakeNfcEnvironment(session: card))
+        guard case .ready = await bridge.prepare(
+            process: { await callbacks.process($0) },
+            deactivate: { await callbacks.deactivate($0) },
+            tryResetAfterFieldLoss: { await callbacks.commands.isEmpty }
+        ) else { return XCTFail("Preparation failed") }
+
+        card.emit(.readerDetected)
+        card.emit(.readerDeselected)
+        card.emit(.readerDetected)
+        let select = FakeNfcAPDU(payload: Data([0x00, 0xa4, 0x04, 0x00]))
+        card.emit(.received(select))
+        await assertEventually { await select.responseCount == 1 }
+        XCTAssertEqual(card.startCount, 1)
+        XCTAssertEqual(card.invalidateCount, 0)
+        XCTAssertTrue(bridge.isPresenting)
+
+        card.emit(.readerDeselected)
+        await assertEventually { await callbacks.deactivations == [.peerDisconnected] }
+        XCTAssertEqual(card.invalidateCount, 1)
+        XCTAssertFalse(bridge.isPresenting)
+    }
+
     func testRoutesOneAPDUAndClosesCompletedSessionExactlyOnce() async throws {
         let session = FakeNfcCardSession()
         let environment = FakeNfcEnvironment(session: session)

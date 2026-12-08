@@ -71,6 +71,9 @@ session and payload. Once connecting starts, method controls disappear;
 reader consent remains the focus, and the actual route is available under **Connection details**.
 Completion shows the result and **Done**, without radio controls.
 
+Start sharing in the wallet first on iPhone. If a reader drops the field during
+its initial probe and the sheet stays open, bring the devices together again.
+
 Permission setup explains the required action before opening an OS prompt. Users can skip optional
 setup only when the SDK reports another complete route that can start. Returning from Settings rechecks
 availability; declined permissions are not requested again automatically. QR visibility alone controls

@@ -104,6 +104,24 @@ NFC host deactivation ends a direct APDU connection even while the wallet awaits
 consent. Conventional handover does not close the selected BLE connection; NFCv2
 hybrid retrieval remains viable while its alternate bearer is active or connecting.
 
+A completed GATT holder keeps the service alive until peer disconnect or a
+one-second deadline so the last queued notifications can leave the device.
+The shared transport owns this wait for both Android and CoreBluetooth.
+
+Android hosts can override `AndroidMdocHostApduService.onIdleNdefSelected`
+to request their sharing UI once per idle field. The service rejects this
+command. The selection conveys no reader identity or disclosure permission.
+For a brief field loss during a conventional probe, platform hosts can call
+`NfcHostApduRouter.tryResetAfterFieldLoss()`. Only a successful reset permits
+a fresh application selection on that session. Close on failure.
+
+After a conventional handover the Android host stops accepting APDUs. If it
+acquired a foreground service preference, it keeps that preference until the
+presentation closes or its owning job ends. This prevents another field from
+opening Android's wallet chooser over consent. A repeat SELECT receives 6985.
+The preference belongs to the foreground activity and does not change the
+device's default wallet.
+
 Wi-Fi Aware forwards local and observed platform closure without starting an
 additional socket read.
 

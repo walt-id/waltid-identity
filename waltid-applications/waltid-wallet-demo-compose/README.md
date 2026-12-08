@@ -98,6 +98,15 @@ session and payload. Once connecting starts, method controls disappear;
 reader consent remains the focus, and the actual route is available under **Connection details**.
 Completion shows the result and **Done**, without radio controls.
 
+Start sharing in the wallet first on iPhone. If a reader drops the field during
+its initial probe and the sheet stays open, bring the devices together again.
+
+On Android, a reader can also start the flow by tapping an unlocked phone. If Android
+asks which app to use, choose this wallet and tap again. Unlock the wallet if prompted.
+Keep the verifier scan open and tap again once sharing is ready. A generic NDEF
+selection can open the sharing screen. It cannot approve a request. If Android does
+not route the tap to this wallet, use **Share nearby → Hold near the reader** first.
+
 Permission setup explains the required action before opening an OS prompt. Users can skip optional
 setup only when the SDK reports another complete route that can start. Returning from Settings rechecks
 availability; declined permissions are not requested again automatically. QR visibility alone controls

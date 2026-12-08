@@ -417,6 +417,17 @@ wallet reads remain independent.
 
 ## In-person proximity presentation
 
+On Android, a host that wants tap-to-open can override
+`AndroidMdocHostApduService.onIdleNdefSelected()`. The default does nothing.
+Treat this generic NDEF selection as an invitation to open the sharing UI.
+Wait for unlock, check prerequisites, and obtain consent as usual. The reader
+must select again once sharing is ready. See the Compose wallet's
+`DemoMdocHostApduService` for a short-lived, process-local request.
+
+Both platforms keep a completed GATT connection available briefly for queued
+notifications. Local submission does not establish that a reader accepted
+the document. The reader makes its own verification decision.
+
 Proximity presentation is a distinct session API rather than an OpenID4VP URL
 flow. Query capabilities without creating ephemeral keys or radio resources,
 then create one single-use session and render its authoritative state:

@@ -36,6 +36,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlin.time.Duration.Companion.seconds
 
@@ -457,10 +458,11 @@ private class BleMessageConnection(
                     if (reason == ProximityCloseReason.COMPLETED) {
                         try {
                             withTimeout(BLE_INACTIVITY_TIMEOUT) { raw.finish() }
-                            if (raw.bearer == BleRawBearer.L2CAP) {
-                                // Native stream writes can return with response bytes still queued for
-                                // the radio. Immediate socket/stream closure can discard those bytes.
-                                delay(BLE_L2CAP_COMPLETION_DRAIN_DELAY)
+                            // Native writes may still be queued on the radio. Removing the service
+                            // immediately can truncate the response even after onNotificationSent.
+                            when (raw.bearer) {
+                                BleRawBearer.GATT -> withTimeoutOrNull(BLE_COMPLETION_DRAIN_DELAY) { closure.await() }
+                                BleRawBearer.L2CAP -> delay(BLE_COMPLETION_DRAIN_DELAY)
                             }
                         } catch (_: TimeoutCancellationException) {
                             finalReason = ProximityCloseReason.TIMEOUT
@@ -512,7 +514,7 @@ private class BleMessageConnection(
 
     private companion object {
         val BLE_INACTIVITY_TIMEOUT = 30.seconds
-        val BLE_L2CAP_COMPLETION_DRAIN_DELAY = 1.seconds
+        val BLE_COMPLETION_DRAIN_DELAY = 1.seconds
     }
 }
 
