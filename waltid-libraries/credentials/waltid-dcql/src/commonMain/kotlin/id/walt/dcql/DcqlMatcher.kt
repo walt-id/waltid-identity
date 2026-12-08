@@ -62,12 +62,10 @@ object DcqlMatcher {
         contextDocuments: JsonLdContextDocumentSource = JsonLdContextDocumentSource.bundled,
         trustedAuthoritiesChecker: ((DcqlCredential, List<TrustedAuthoritiesQuery>) -> Boolean)? = null,
     ): Result<Map<String, List<DcqlMatchResult>>> {
-        log.debug { "Starting DCQL discovery. Query: $query, Available Credentials Count: ${availableCredentials.size}" }
 
         val individualMatches = mutableMapOf<String, MutableList<DcqlMatchResult>>()
 
         for (credentialQuery in query.credentials) {
-            log.trace { "Processing CredentialQuery: ${credentialQuery.id} (format: ${credentialQuery.format})" }
             if (!credentialQuery.trustedAuthorities.isNullOrEmpty() && trustedAuthoritiesChecker == null) {
                 return Result.failure(
                     UnsupportedDcqlConstraintException(
@@ -76,37 +74,27 @@ object DcqlMatcher {
                 )
             }
             val potentialMatchesByFormat = availableCredentials.filter { it.format in credentialQuery.format.id }
-            log.trace { "Potential matches for ${credentialQuery.id} based on format: ${potentialMatchesByFormat.map { it.id + "(${it.format})" }}" }
 
             val successfullyMatchedCredentialsForThisQuery = mutableListOf<DcqlMatchResult>()
 
             for (credential in potentialMatchesByFormat) {
                 matchCredential(credentialQuery, credential, matchingContext, contextDocuments, trustedAuthoritiesChecker)
-                    .onSuccess {
-                        successfullyMatchedCredentialsForThisQuery.add(it)
-                        log.trace { "Credential ${credential.id} matches query ${credentialQuery.id}. Selected: ${it.selectedDisclosures}" }
-                    }
-                    .onFailure { log.trace { "Credential ${credential.id} does not match query ${credentialQuery.id}: ${it.message}" } }
+                    .onSuccess { successfullyMatchedCredentialsForThisQuery.add(it) }
             }
 
             if (successfullyMatchedCredentialsForThisQuery.isNotEmpty()) {
                 if (!credentialQuery.multiple && successfullyMatchedCredentialsForThisQuery.size > 1) {
-                    log.warn { "Multiple credentials matched query '${credentialQuery.id}' but 'multiple' is false. Selecting the first: ${successfullyMatchedCredentialsForThisQuery.first().credential.id}" }
+                    log.warn { "Multiple credentials matched a single-choice query. Selecting the first." }
                     individualMatches.getOrPut(credentialQuery.id) { mutableListOf() }
                         .add(successfullyMatchedCredentialsForThisQuery.first())
                 } else {
                     individualMatches.getOrPut(credentialQuery.id) { mutableListOf() }
                         .addAll(successfullyMatchedCredentialsForThisQuery)
                 }
-            } else {
-                log.debug { "No credentials found matching query: ${credentialQuery.id}" }
             }
         }
-        val finalIndividualMatches: Map<String, List<DcqlMatchResult>> =
-            individualMatches.mapValues { it.value.toList() }
-
-        log.debug { "Individual matches found: ${finalIndividualMatches.mapValues { entry -> entry.value.map { it.credential.id } }}" }
-        return Result.success(finalIndividualMatches)
+        log.debug { "DCQL discovery matched ${individualMatches.size} credential queries" }
+        return Result.success(individualMatches.mapValues { it.value.toList() })
     }
 
     /**
@@ -198,7 +186,6 @@ object DcqlMatcher {
         val finalIndividualMatches = discovered.getOrThrow()
         enforceSatisfaction(query, finalIndividualMatches.keys)?.let { return Result.failure(it) }
 
-        log.info { "DCQL Match successful. Result: ${finalIndividualMatches.mapValues { entry -> entry.value.map { it.credential.id } }}" }
         return Result.success(finalIndividualMatches)
     }
 
@@ -245,9 +232,7 @@ object DcqlMatcher {
     ): RequiredCredentialUnavailableException? {
         query.credentialSets?.let { sets ->
             if (!checkCredentialSets(sets, matchedQueryIds)) {
-                val errorMsg = "Required credential set constraints not met."
-                log.warn { errorMsg }
-                return RequiredCredentialUnavailableException(emptyList(), errorMsg)
+                return RequiredCredentialUnavailableException(emptyList(), "Required credential set constraints not met.")
             }
             return null
         }
@@ -255,7 +240,6 @@ object DcqlMatcher {
             .filterNot(matchedQueryIds::contains)
         if (missingRequired.isNotEmpty()) {
             val errorMsg = "No matches found for required credential queries: $missingRequired"
-            log.warn { errorMsg }
             return RequiredCredentialUnavailableException(missingRequired, errorMsg)
         }
         return null
@@ -299,7 +283,6 @@ object DcqlMatcher {
         val isPotentiallySelectivelyDisclosable = credential.disclosures?.isNotEmpty() == true
 
         if (claimsQueries.isNullOrEmpty()) {
-            log.trace { "No specific claims requested for credential ${credential.id}" }
             // If no claims are queried, return emptyMap if it's an SD cred, null otherwise
             return Result.success(ClaimsSelection(if (isPotentiallySelectivelyDisclosable) emptyMap() else null, emptyMap()))
         }
@@ -335,17 +318,13 @@ object DcqlMatcher {
 
         val finalMatchSuccessful = when {
             claimSets.isNullOrEmpty() -> { // Case 1: All listed claims are required
-                log.trace { "Checking all listed claims for credential ${credential.id}" }
                 overallMatchLogic(claimsQueries)
             }
 
             else -> { // Case 2: At least one claim_set must be satisfied
-                log.trace { "Checking claim sets for credential ${credential.id}" }
                 claimSets.any { setOptionIds -> // Try to satisfy one option
-                    log.trace { "Checking claim set option: $setOptionIds" }
                     val claimsForThisSet = setOptionIds.mapNotNull { claimsQueriesMapById[it] }
                     if (claimsForThisSet.size != setOptionIds.size) { // A claimId in set was not in main claims list
-                        log.warn { "Not all claim IDs in claim_set $setOptionIds found in main claims list for ${credential.id}" }
                         false
                     } else {
                         overallMatchLogic(claimsForThisSet) // This will populate collectedSelectedClaims if true
@@ -372,7 +351,6 @@ object DcqlMatcher {
         }
     }
 
-
     /**
      * Checks if a single claim exists, matches optional values, and returns the matched value/disclosure.
      * Returns Result.success(matchedValueOrDisclosure: Any?) or Result.failure.
@@ -398,11 +376,9 @@ object DcqlMatcher {
         if (!claimQuery.values.isNullOrEmpty()) {
             val matchesValue = claimElements.any { claimQuery.matchesValue(it) }
             if (!matchesValue) {
-                log.trace { "claimExistsAndMatchesValue: Claim path ${claimQuery.path.joinToString(".")} value '$claimElements' does not match required values ${claimQuery.values} in ${credential.id} " }
                 return Result.failure(DcqlMatchException("Claim value mismatch for ${claimQuery.path.joinToString(".")}"))
             }
         }
-        log.trace { "Claim path ${claimQuery.path.joinToString(".")} exists and matches criteria in ${credential.id}" }
         // If values were specified and matched, or if no values were specified (existence check), return the element.
         return Result.success(ClaimMatch(claimElements.asClaimPathResult(claimQuery.path), emptyList()))
     }
@@ -429,7 +405,6 @@ object DcqlMatcher {
             val location = disclosure.claimLocation() ?: return@filter false
             selectedLocations.any { selected -> location.isSameOrAncestorOf(selected) }
         }
-        log.trace { "Claim path ${claimQuery.path.joinToString(".")} selects ${selectedClaims.size} claim(s) and ${disclosures.size} disclosure(s) in ${credential.id}" }
 
         // selectedDisclosures keeps its shape: the disclosure for a single disclosed claim, otherwise the selected value(s)
         val (_, value) = selectedClaims.singleOrNull() ?: return Result.success(ClaimMatch(JsonArray(selectedClaims.map { it.second }), disclosures))
@@ -509,7 +484,6 @@ object DcqlMatcher {
     ): Boolean {
         // If metaQuery is NoMeta, it means no specific constraints from the query side.
         if (metaQuery == null || metaQuery is NoMeta) {
-            log.trace { "No specific meta query constraints (NoMeta) for credential ${credential.id}." }
             return true
         }
 
@@ -523,15 +497,8 @@ object DcqlMatcher {
             // Add other format checks if new CredentialQueryMeta types are added
         }
         if (!formatMatchesQueryType && metaQuery !is GenericMeta) { // Allow GenericMeta to try and match any format
-            log.warn {
-                "Meta query type ${metaQuery::class.simpleName} does not align with expected credential format $expectedFormat for credential ${credential.id}. " +
-                        "This indicates a mismatch in query construction or credential filtering."
-            }
             return false
         }
-
-
-        log.trace { "Checking typed metadata for credential ${credential.id} (format: ${credential.format}) against query: $metaQuery" }
 
         fun isNotAllowedMetaFormat(vararg allowedMetaForm: CredentialFormat): Boolean =
             credential.format !in allowedMetaForm.flatMap { it.id.toList() }
@@ -539,13 +506,11 @@ object DcqlMatcher {
         return when (metaQuery) {
             is JwtVcJsonMeta -> {
                 if (isNotAllowedMetaFormat(CredentialFormat.JWT_VC_JSON, CredentialFormat.LDP_VC)) {
-                    log.warn { "W3cCredentialMeta applied to non-W3C format ${credential.format} for ${credential.id}" }
                     return false
                 }
                 val credentialNode = W3cTypeExpander.w3cCredentialNode(credential.data)
                 val credTypes = W3cTypeExpander.typeValues(credentialNode["type"])
                 if (credTypes.isEmpty()) {
-                    log.warn { "W3C credential ${credential.id} 'type' field is missing or not a string or array." }
                     return false
                 }
                 // OpenID4VP 1.0 Appendix B.1.1 compares expanded IRIs only. Compact strings are also
@@ -565,12 +530,10 @@ object DcqlMatcher {
 
             is SdJwtVcMeta -> {
                 if (isNotAllowedMetaFormat(CredentialFormat.DC_SD_JWT)) {
-                    log.warn { "SdJwtVcMeta applied to non-SD-JWT format ${credential.format} for ${credential.id}" }
                     return false
                 }
                 val vctClaim = credential.data["vct"]?.jsonPrimitive?.contentOrNull
                 if (vctClaim == null) {
-                    log.warn { "SD-JWT VC ${credential.id} 'vct' claim is missing." }
                     return false
                 }
                 // Spec B.3.5: "vct_values: REQUIRED. A non-empty array of strings..."
@@ -580,12 +543,10 @@ object DcqlMatcher {
 
             is MsoMdocMeta -> {
                 if (isNotAllowedMetaFormat(CredentialFormat.MSO_MDOC)) {
-                    log.warn { "MsoMdocMeta applied to non-mdoc format ${credential.format} for ${credential.id}" }
                     return false
                 }
                 val docTypeClaim = credential.data["docType"]?.jsonPrimitive?.contentOrNull // Or "doctype"
                 if (docTypeClaim == null) {
-                    log.warn { "Mdoc credential ${credential.id} 'docType' (or 'doctype') claim is missing." }
                     return false
                 }
                 // doctypeValue is already non-nullable in MsoMdocMeta
@@ -593,7 +554,6 @@ object DcqlMatcher {
             }
 
             is GenericMeta -> {
-                log.trace { "GenericMeta check for ${credential.id}: ${metaQuery.properties}. (Simplified: returning true)" }
                 // Implement matching logic for generic properties (if needed?)
                 // e.g.: metaQuery.properties.all { (key, queryValue) -> credential.data[key] == queryValue }
                 true
@@ -611,7 +571,6 @@ object DcqlMatcher {
     ): Boolean {
         if (authoritiesQuery.isNullOrEmpty()) return true
         if (trustedAuthoritiesChecker == null) {
-            log.warn { "trusted_authorities query present for credential ${credential.id} but no checker was provided; failing closed" }
             return false
         }
         return trustedAuthoritiesChecker(credential, authoritiesQuery)
@@ -624,7 +583,6 @@ object DcqlMatcher {
         claimSets: List<List<String>>?,
     ): Boolean {
         if (claims.isNullOrEmpty()) {
-            log.trace { "No specific claims requested for credential ${credential.id}" }
             return true // No specific claims requested for selective disclosure
         }
 
@@ -633,19 +591,15 @@ object DcqlMatcher {
         return when {
             // Case 1: Specific claims listed, no sets (Section 6.4.1, bullet 2)
             claimSets.isNullOrEmpty() -> {
-                log.trace { "Checking all listed claims for credential ${credential.id}" }
                 claims.all { claimQuery -> claimExistsAndMatches(credential, claimQuery) }
             }
             // Case 2: Both claims and claimSets present (Section 6.4.1, bullet 3)
             else -> {
-                log.trace { "Checking claim sets for credential ${credential.id}" }
                 // Find the first claim set option where all claims exist and match
                 claimSets.any { setOptionIds ->
-                    log.trace { "Checking claim set option: $setOptionIds" }
                     setOptionIds.all { claimId ->
                         val claimQuery = claimsMap[claimId]
                         if (claimQuery == null) {
-                            log.warn { "Claim ID '$claimId' in claimSet not found in claims list for credential ${credential.id}" }
                             false // ID in set must exist in the claims list
                         } else {
                             claimExistsAndMatches(credential, claimQuery)
@@ -660,7 +614,6 @@ object DcqlMatcher {
     private fun claimExistsAndMatches(credential: DcqlCredential, claimQuery: ClaimsQuery): Boolean {
         val claimValue = resolveClaimPath(credential.data, claimQuery.path)
         if (claimValue == null) {
-            log.trace { "Claim path ${claimQuery.path} not found in credential ${credential.id}" }
             return false // Claim must exist at the path
         }
 
@@ -672,11 +625,9 @@ object DcqlMatcher {
                 queryValue == claimValue
             }
             if (!matchesValue) {
-                log.trace { "claimExistsAndMatches: Claim path ${claimQuery.path} value '$claimValue' does not match required values ${claimQuery.values} in credential ${credential.id}" }
                 return false
             }
         }
-        log.trace { "Claim path ${claimQuery.path} exists and matches criteria in credential ${credential.id}" }
         return true // Claim exists and matches value constraints (if any)
     }
 
@@ -741,9 +692,7 @@ object DcqlMatcher {
         credentialSets: List<CredentialSetQuery>,
         matchedQueryIds: Set<String>,
     ): Boolean {
-        log.debug { "Checking credential sets against matched IDs: $matchedQueryIds" }
         for (setQuery in credentialSets) {
-            log.trace { "Checking set: required=${setQuery.required}, options=${setQuery.options}" }
             // Check if at least one option in the set is satisfied
             val satisfiedOption = setQuery.options.any { optionIds ->
                 // All IDs in this option must be present in the matched IDs
@@ -751,16 +700,9 @@ object DcqlMatcher {
             }
 
             if (!satisfiedOption && setQuery.required) {
-                log.warn { "Required credential set not satisfied. Options: ${setQuery.options}, Matched IDs: $matchedQueryIds" }
                 return false // A required set was not satisfied
             }
-            if (satisfiedOption) {
-                log.trace { "Credential set satisfied (required=${setQuery.required})" }
-            } else {
-                log.trace { "Optional credential set not satisfied" }
-            }
         }
-        log.debug { "All required credential sets satisfied." }
         return true // All required sets were satisfied
     }
 }

@@ -114,12 +114,12 @@ object W3cTypeExpander {
                 val nested = document?.get("@context")
                 when {
                     document == null -> {
-                        log.debug { "JSON-LD context document was not available: $url" }
+                        log.debug { "JSON-LD context document was not available" }
                         active.noteUnresolvedContext()
                         active
                     }
                     nested == null -> {
-                        log.debug { "JSON-LD context document has no @context: $url" }
+                        log.debug { "JSON-LD context document has no @context" }
                         active
                     }
                     else -> processContext(active, nested, documents, resolving)

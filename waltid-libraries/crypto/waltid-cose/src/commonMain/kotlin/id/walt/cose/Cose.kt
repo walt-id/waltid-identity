@@ -64,7 +64,7 @@ data class CoseSign1(
      */
     suspend fun verify(verifier: CoseVerifier, externalAad: ByteArray = byteArrayOf()): Boolean {
         val dataToVerify = buildSignatureStructure(protected, payload, externalAad)
-        log.trace { "COSE_Sign1 - Verify: Data to verify [signature structure] (hex): ${dataToVerify.toHexString()}" }
+        log.trace { "Verifying attached COSE_Sign1 signature" }
         return verifier.verify(dataToVerify, signature)
     }
 
@@ -75,8 +75,7 @@ data class CoseSign1(
     suspend fun verifyDetached(verifier: CoseVerifier, detachedPayload: ByteArray, externalAad: ByteArray = byteArrayOf()): Boolean {
         require(payload == null) { "COSE_Sign1 payload must be null for detached signature verification." }
         val dataToVerify = buildSignatureStructure(protected, detachedPayload, externalAad)
-        log.trace { "COSE_Sign1 - Verify detached: Data to verify [signature structure] (hex): ${dataToVerify.toHexString()}" }
-
+        log.trace { "Verifying detached COSE_Sign1 signature" }
         return verifier.verify(dataToVerify, signature)
     }
 
