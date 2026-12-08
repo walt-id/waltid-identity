@@ -284,7 +284,9 @@ public class Wallet internal constructor(
 
     /**
      * Reopens an offer awaiting acceptance in this wallet, including after restart. Null means there
-     * is no offer to accept under this ID. If acceptance already began, check [pendingIssuanceSigning],
+     * is no offer to accept under this ID. A failed read can be tried again. If [WalletFailure.classify]
+     * reports [WalletFailure.issuanceOutcomeUncertain], another operation owns the offer or its
+     * result is unknown. If acceptance already began, check [pendingIssuanceSigning],
      * [listDeferredIssuance] and stored credentials before retrying.
      */
     public suspend fun resumeIssuance(id: IssuanceSessionId): IssuanceSession? = lifecycle.use {
@@ -449,7 +451,7 @@ public class Wallet internal constructor(
      * If reading fails, withhold any earlier clear indicator until a current assessment is available.
      */
     public suspend fun credentialStatusSnapshot(): WalletCredentialStatusSnapshot = withCredentialReads {
-        wallet.credentialStatuses().snapshot()
+        accessCredentialStore { wallet.credentialStatuses().snapshot() }
     }
 
     /**
@@ -457,7 +459,8 @@ public class Wallet internal constructor(
      * unchanged. Read [credentialStatusSnapshot] again for a newer notice. Evidence remains available.
      */
     public suspend fun acknowledgeCredentialStatusNotice(credentialId: String, version: String): Unit = lifecycle.use {
-        wallet.credentialStatuses().acknowledgeNotice(WalletCredentialReference(0, credentialId), version)
+        val reference = WalletCredentialReference(0, credentialId)
+        accessCredentialStore { wallet.credentialStatuses().acknowledgeNotice(reference, version) }
     }
 
     /**

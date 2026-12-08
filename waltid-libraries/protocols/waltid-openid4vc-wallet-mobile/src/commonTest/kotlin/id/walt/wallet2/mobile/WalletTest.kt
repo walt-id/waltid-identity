@@ -256,7 +256,8 @@ class WalletTest {
 
         val cancelled = CancellationException("cancelled read")
         readFailure = cancelled
-        assertSame(cancelled, assertFailsWith<CancellationException> { wallet.credentials() })
+        val cancellation = assertFailsWith<CancellationException> { wallet.credentials() }
+        assertTrue(generateSequence<Throwable>(cancellation) { it.cause }.any { it === cancelled })
         readFailure = null
         assertEquals(listOf("pid"), wallet.credentials().map { it.id })
         val deletion = assertFailsWith<CredentialStoreAccessException> { wallet.deleteCredential("pid") }

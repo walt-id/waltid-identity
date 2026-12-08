@@ -821,6 +821,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
         for (error, message) in [
             (WalletError.invalidInput("private-input"), "Could not read this credential offer. Check the link with the issuer."),
             (.internalFailure("private-response"), "Could not open this credential offer. Try again or contact the issuer."),
+            (.storage("private-read"), "Wallet storage is unavailable. Try opening the offer again later."),
             (.storageInUse("private-storage"), "Wallet storage is unavailable. Try opening the offer again later.")
         ] {
             await client.failNextOffer(error)
