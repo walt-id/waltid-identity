@@ -476,9 +476,10 @@ class Issuer2AuthorizationCodeWalletFlowTest {
     fun parAuthorizationRequestPreservesRedirectUriQueryThroughExternalLogin() = testApplication {
         val scenario = Issuer2CredentialScenarios.openBadgeCredential
         val clientAttestation = createIssuer2ClientAttestationTestMaterial()
-        installIssuer2WithConfigFiles { config ->
-            config.copy(clientAuthenticationConfig = clientAttestation.clientAuthenticationConfig)
-        }
+        installIssuer2WithConfigFiles(
+            configureAuthenticationConfig = { it.copy(clientSecret = "test-client-secret") },
+            configureServiceConfig = { it.copy(clientAuthenticationConfig = clientAttestation.clientAuthenticationConfig) },
+        )
         val client = apiClient()
 
         val clientId = "issuer2-wallet-test"
