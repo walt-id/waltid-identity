@@ -204,6 +204,9 @@ public actor Wallet {
     }
 
     /// Reopens an offer in the same wallet, returning nil when the offer is no longer available.
+    /// Retry a failed storage read when the store is available. If this throws
+    /// ``WalletError/issuanceOutcomeUncertain``, check the original issuance and saved
+    /// credentials before starting another exchange.
     /// - Parameter id: Session reference saved while reviewing the offer.
     public func resumeIssuance(_ id: IssuanceSessionID) async throws -> IssuanceSession? {
         try await bridge.resumeIssuance(id: id).map { try IssuanceSession($0, wallet: self) }

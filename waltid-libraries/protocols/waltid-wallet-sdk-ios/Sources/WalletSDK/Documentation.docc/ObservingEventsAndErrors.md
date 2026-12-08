@@ -41,6 +41,12 @@ do {
 } catch is CancellationError {
     // Let the caller stop this task without showing an ordinary failure.
     throw CancellationError()
+} catch WalletError.timeout, WalletError.network {
+    recordSupportEvent(operation: "startIssuance", category: "connection")
+    showWalletError(String(localized: "Check your connection and open the offer again."))
+} catch WalletError.remoteResponse {
+    recordSupportEvent(operation: "startIssuance", category: "remoteResponse")
+    showWalletError(String(localized: "The service could not open this offer. Check with the issuer."))
 } catch WalletError.invalidInput {
     recordSupportEvent(operation: "startIssuance", category: "invalidInput")
     showWalletError(String(localized: "Check the offer link with the issuer."))
@@ -49,6 +55,11 @@ do {
     showWalletError(String(localized: "Could not open this credential offer. Try again later."))
 }
 ```
+
+The example retries only offer discovery. A connection error after acceptance can leave
+the outcome unknown. Check the original receipt before repeating a request. When reopening
+a review, retry a failed storage read later. An `issuanceOutcomeUncertain` error means
+the offer is already in use or the earlier attempt has no confirmed outcome.
 
 For `WalletError.presentationValidation(code:message:responseSafetyFailure:)`, the
 protocol code and validation message explain the request failure. The separate
