@@ -1249,7 +1249,8 @@ class WalletIssuanceSessionService(
         } catch (error: CancellationException) {
             withContext(NonCancellable) {
                 try {
-                    if (tokenSubmitted) removeSession(active.public.id) else restoreOffer(active)
+                    if (tokenSubmitted) removeSession(active.public.id)
+                    else restoreOffer(active, active.expiresAtEpochMilliseconds)
                 } catch (cleanup: Exception) {
                     error.addSuppressed(cleanup)
                 }
@@ -1257,7 +1258,7 @@ class WalletIssuanceSessionService(
             throw error
         } catch (error: KeyUseAuthorizationException) {
             if (!tokenSubmitted && error.failure == KeyUseAuthorizationFailure.AuthorizationNotCompleted) {
-                restoreOfferAfterFailure(active, WalletIssuanceErrorCode.CRYPTO)
+                restoreOfferAfterFailure(active, WalletIssuanceErrorCode.CRYPTO, deadline = active.expiresAtEpochMilliseconds)
             } else {
                 failAndRemove(active, failure(WalletIssuanceErrorCode.CRYPTO), storedIds, deferredResults, storedTargets = storedTargets)
             }
@@ -2429,15 +2430,18 @@ class WalletIssuanceSessionService(
         }
     }
 
-    private suspend fun restoreOffer(
-        active: ActiveSession,
-        from: Set<SessionState> = setOf(SessionState.PROCESSING),
-    ): Boolean = mutex.withLock {
-        if (sessions[active.public.id] !== active || active.state !in from) return@withLock false
+    private suspend fun restoreOffer(active: ActiveSession, deadline: Long = Long.MAX_VALUE): Boolean = mutex.withLock {
+        if (sessions[active.public.id] !== active || active.state != SessionState.PROCESSING) return@withLock false
+        val current = nowEpochMilliseconds()
+        if (deadline <= current) {
+            sessions.remove(active.public.id)
+            removePersistedActive(active)
+            return@withLock false
+        }
         val restored = active.copy(
             state = SessionState.AWAITING_ACCEPTANCE,
             authorization = null,
-            expiresAtEpochMilliseconds = nowEpochMilliseconds() + sessionPolicy.reviewTtl.inWholeMilliseconds,
+            expiresAtEpochMilliseconds = minOf(deadline, current + sessionPolicy.reviewTtl.inWholeMilliseconds),
         )
         persistActive(restored)
         sessions[active.public.id] = restored
@@ -2448,9 +2452,10 @@ class WalletIssuanceSessionService(
         active: ActiveSession,
         code: WalletIssuanceErrorCode,
         message: String? = null,
+        deadline: Long = Long.MAX_VALUE,
     ): WalletIssuanceOutcome.Failed {
         val canRetry = try {
-            restoreOffer(active)
+            restoreOffer(active, deadline)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
