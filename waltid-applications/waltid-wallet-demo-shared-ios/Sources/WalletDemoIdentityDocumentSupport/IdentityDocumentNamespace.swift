@@ -44,7 +44,7 @@ public struct IdentityDocumentNamespace: Sendable {
 
     /// Wallet configuration for a process that must share state with its counterpart.
     ///
-    /// - Parameter walletID: Wallet identifier. Has no default: it decides which `wallet_<id>`
+    /// - Parameter walletID: Wallet identifier. Has no default: it decides which `wallet-<id>`
     ///   database is opened, so a default would let the extension silently open a different one than
     ///   the host.
     public func walletConfiguration(walletID: String) throws -> WalletConfiguration {

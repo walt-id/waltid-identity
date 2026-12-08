@@ -16,9 +16,11 @@ data class WalletDemoPresentationError(
     override val transactionData: List<ClaimGroup> = emptyList(),
     val errorCode: String,
     val message: String,
+    override val requestEvidence: WalletDemoRequestEvidence? = null,
 ) : WalletDemoPresentationRequestInfo
 
 interface WalletDemoPresentationRequestInfo {
+    val requestEvidence: WalletDemoRequestEvidence?
     val verifierMetadata: WalletDemoVerifierMetadata?
     val clientId: String?
     val responseUri: String?
@@ -40,6 +42,7 @@ data class WalletDemoPresentationPreview(
     val credentialOptions: List<WalletDemoPresentationCredentialOption>,
     val credentialRequirements: List<WalletDemoPresentationCredentialRequirement> = emptyList(),
     val requiresPaymentConsent: Boolean = false,
+    override val requestEvidence: WalletDemoRequestEvidence? = null,
 ) : WalletDemoPresentationRequestInfo
 
 sealed interface WalletDemoResponseEncryption {

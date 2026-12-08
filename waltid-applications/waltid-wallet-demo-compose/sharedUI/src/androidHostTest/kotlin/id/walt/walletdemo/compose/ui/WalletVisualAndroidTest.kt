@@ -94,6 +94,7 @@ class WalletVisualAndroidTest {
     @Test fun nearbyReceipt() = scenario { nearbyState("receipt") }
     @Test fun externalReceiving() = scenario(sheetHost = true) { externalReceiving() }
     @Test fun externalUnavailableCallback() = scenario(sheetHost = true) { externalReceiving(unavailable = true) }
+    @Test fun remoteSharingReview() = scenario(sheetHost = true) { remoteSharingReview() }
     @Test fun providerSharingReview() = scenario(sheetHost = true) { providerSharingReview() }
     @Test fun sharingInformationSelected() = scenario(sheetHost = true) { sharingInformation() }
     @Test fun sharingInformationDates() = scenario(sheetHost = true) { sharingInformation(dates = true) }

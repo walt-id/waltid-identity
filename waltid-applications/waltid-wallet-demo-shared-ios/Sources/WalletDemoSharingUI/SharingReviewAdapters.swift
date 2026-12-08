@@ -1,6 +1,26 @@
 import Foundation
 import WalletSDK
 
+private extension PresentationRequestAuthentication {
+    func reviewRequester(_ metadata: VerifierMetadata?) -> (requester: SharingRequester?, evidence: String) {
+        let signature = switch self {
+        case .authenticated: String(localized: "The wallet verified the request signature.", bundle: .module)
+        case .unauthenticated: String(localized: "The wallet could not authenticate this request.", bundle: .module)
+        }
+        guard let metadata else { return (nil, signature) }
+        let requester = SharingRequester(display: metadata.display, details: [
+            SharingDetail(label: "Client URI", value: metadata.clientURI, linkURI: metadata.clientURI),
+            SharingDetail(label: "Privacy policy", value: metadata.policyURI, linkURI: metadata.policyURI),
+            SharingDetail(label: "Terms of service", value: metadata.termsOfServiceURI, linkURI: metadata.termsOfServiceURI),
+        ])
+        guard requester.hasContent else { return (nil, signature) }
+        let source = metadata.fromRegistration
+            ? String(localized: "Verifier details come from the wallet’s registration.", bundle: .module)
+            : String(localized: "The requester supplied the verifier details.", bundle: .module)
+        return (requester, signature + " " + source)
+    }
+}
+
 /// Maps a normal OpenID4VP preview onto the shared review model.
 ///
 /// The dependency direction matters more than the mapping does: the protocol preview is translated
@@ -20,8 +40,10 @@ public extension PresentationPreview {
 public extension PresentationRequest {
     /// The request concepts of a normal OpenID4VP presentation request.
     func sharingRequest() -> SharingRequest {
-        SharingRequest(
-            requester: verifierMetadata?.sharingRequester(verifiedOrigin: nil),
+        let identity = requestAuthentication.reviewRequester(verifierMetadata)
+        return SharingRequest(
+            requester: identity.requester,
+            requestEvidence: identity.evidence,
             // Plain OpenID4VP has no reader authentication concept, so no reader-trust section is
             // offered rather than one reporting an absent reader.
             readerTrust: nil,
@@ -43,8 +65,10 @@ public extension PartialPresentationRequest {
     /// A rejected request still deserves a review surface: the user has to see who asked before
     /// deciding whether to notify them.
     func sharingRequest() -> SharingRequest {
-        SharingRequest(
-            requester: verifierMetadata?.sharingRequester(verifiedOrigin: nil),
+        let identity = requestAuthentication.reviewRequester(verifierMetadata)
+        return SharingRequest(
+            requester: identity.requester,
+            requestEvidence: identity.evidence,
             readerTrust: nil,
             responseProtection: responseEncryption.sharingResponseProtection(mechanism: .jwe),
             responseDestination: responseURI,
@@ -117,23 +141,6 @@ public extension ReaderTrust {
         case .untrusted(let reason): return .untrusted(reason: reason)
         case .trusted(let certificateSubject): return .trusted(readerIdentity: certificateSubject)
         }
-    }
-}
-
-private extension VerifierMetadata {
-    /// The requester identity a verifier's self-asserted metadata supports.
-    func sharingRequester(verifiedOrigin: String?) -> SharingRequester? {
-        let requester = SharingRequester(
-            display: display,
-            fallbackName: verifiedOrigin,
-            verifiedOrigin: verifiedOrigin,
-            details: [
-                SharingDetail(label: "Client URI", value: clientURI, linkURI: clientURI),
-                SharingDetail(label: "Privacy policy", value: policyURI, linkURI: policyURI),
-                SharingDetail(label: "Terms of service", value: termsOfServiceURI, linkURI: termsOfServiceURI),
-            ]
-        )
-        return requester.hasContent ? requester : nil
     }
 }
 

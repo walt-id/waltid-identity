@@ -514,6 +514,16 @@
       "note": "SDK-shaped synthetic options; summary-first setup and focused customization. Real key creation and compatibility have separate behavior tests."
     },
     {
+      "id": "sharing.remote.review",
+      "title": "OpenID4VP request review",
+      "composeTest": "remoteSharingReview",
+      "swiftTest": "testRemoteSharingReview",
+      "requirements": [
+        "Verified request signature, requester-supplied verifier details and reply destination before sharing or declining"
+      ],
+      "note": "The demos review a synthetic OpenID4VP request. Separate SDK tests cover signature verification."
+    },
+    {
       "id": "sharing.provider.review",
       "requirements": [
         "Provider sharing review and actions"
@@ -1534,6 +1544,7 @@
     }
   ],
   "galleryPreview": [
+    "sharing.remote.review",
     "status.settings.background_off",
     "status.settings.background_paused",
     "status.home.notice",

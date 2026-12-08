@@ -123,23 +123,45 @@ final class AnnexCPresentationModelTests: XCTestCase {
     }
 
     @MainActor
-    func testAFailedSealLeavesTheRequestAnsweredNowhereAndTheReviewUsableAgain() async {
+    func testFailedSubmissionRequiresANewRequestEvenWhenStatusChanged() async {
+        for reviewed in [false, true] {
+            let context = StubRequestContext(rawRequest: Self.rawRequestJSON)
+            let failure: any Error = reviewed ? WalletError.credentialStatusReviewChanged : StubWalletFailure()
+            let wallet = StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
+                                    submitFailure: failure)
+            let model = makeModel(context: context, makeWallet: { wallet })
+            await model.prepare(reviewStatus: reviewed)
+            await model.submit(reviewedStatus: reviewed ? [:] : nil)
+
+            XCTAssertNotNil(wallet.submitted)
+            XCTAssertTrue(model.failure?.contains("new request") == true)
+            XCTAssertFalse(model.isSubmitting)
+            XCTAssertEqual(wallet.closed, 1)
+            await model.submit(reviewedStatus: [:])
+            XCTAssertEqual(context.sendResponseCount, 1)
+            XCTAssertNil(context.sentResponse)
+            model.cancel()
+            XCTAssertEqual(context.cancelCount, 1)
+        }
+    }
+
+    @MainActor
+    func testDismissedSigningPromptEndsTheRequestOnce() async {
         let context = StubRequestContext(rawRequest: Self.rawRequestJSON)
-        let wallet = StubWallet(
-            preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
-            submitFailure: StubWalletFailure()
-        )
+        let wallet = StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
+                                submitFailure: CancellationError())
         let model = makeModel(context: context, makeWallet: { wallet })
         await model.prepare()
-
+        await model.submit(reviewedStatus: [:])
+        XCTAssertEqual(context.cancelCount, 1, "The dismissed prompt must end the request without a second user action")
         await model.submit()
+        model.cancel()
 
-        XCTAssertEqual(model.directSubmissionFailure, StubWalletFailure().localizedDescription)
-        XCTAssertNil(context.sentResponse, "A wallet that could not seal a response must not hand the platform any bytes")
-        XCTAssertFalse(
-            model.isSubmitting,
-            "Staying in the submitting state would leave the user with a spinner and no way to retry or cancel"
-        )
+        XCTAssertEqual(context.cancelCount, 1)
+        XCTAssertEqual(context.sendResponseCount, 1)
+        XCTAssertNil(context.sentResponse)
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in wallet.closed == 1 }, object: nil)
+        await fulfillment(of: [closed], timeout: 5)
     }
 
     @MainActor
@@ -186,90 +208,6 @@ final class AnnexCPresentationModelTests: XCTestCase {
         XCTAssertNil(wallet.reviewedStatus)
         XCTAssertEqual(wallet.ordinarySubmissions, 1)
         XCTAssertEqual(context.sentResponse, Data([0xfb, 0xff, 0xbe, 0x02, 0x7f]))
-    }
-
-    @MainActor
-    func testOneTapFailureOpensAStatusReviewAndWaitsForExplicitRetry() async throws {
-        let status = try WalletVisualFixtures().credentialStatus("revoked_current")
-        let snapshot = CredentialStatusSnapshot(evaluatedAt: Date(), credentials: [
-            CredentialStatusRecord(credentialID: "cred-mdl", storeIndex: 0, value: status),
-        ], refreshingCredentialIDs: [])
-        let context = StubRequestContext(rawRequest: Self.rawRequestJSON)
-        let wallet = StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
-            responseJSON: #"{"response":"-_--An8"}"#, statusSnapshot: snapshot,
-            directSubmitFailure: StubWalletFailure())
-        let model = makeModel(context: context, makeWallet: { wallet })
-
-        await model.prepare(reviewStatus: false)
-        XCTAssertEqual(wallet.statusReadCount, 0)
-        await model.submit()
-
-        XCTAssertFalse(model.isSubmitting)
-        XCTAssertNil(model.failure)
-        XCTAssertEqual(model.directSubmissionFailure, StubWalletFailure().localizedDescription)
-        XCTAssertNil(context.sentResponse)
-        XCTAssertEqual(context.sendResponseCount, 1)
-        XCTAssertEqual(wallet.statusReadCount, 1)
-        let review = try XCTUnwrap(model.review)
-        let ui = model.credentialStatusUIContext
-        let selected = ui.selectedStatuses(review: review, selection: model.selection)
-        let revisions = try XCTUnwrap(ui.reviewedRevisions(for: selected))
-        XCTAssertEqual(revisions, ["cred-mdl": status.presentation.advisoryRevision])
-
-        await model.submit(reviewedStatus: revisions)
-        XCTAssertEqual(context.sendResponseCount, 2)
-        XCTAssertEqual(wallet.ordinarySubmissions, 1)
-        XCTAssertEqual(wallet.reviewedStatus, revisions)
-        XCTAssertEqual(context.sentResponse, Data([0xfb, 0xff, 0xbe, 0x02, 0x7f]))
-        XCTAssertEqual(wallet.closed, 1)
-    }
-
-    @MainActor
-    func testCancellingAFailedOneTapAttemptStopsThePendingStatusReview() async {
-        let started = expectation(description: "Loading the recovery review")
-        let gate = PreparationGate(started: started)
-        let context = StubRequestContext(rawRequest: Self.rawRequestJSON)
-        let wallet = StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
-            directSubmitFailure: StubWalletFailure(), statusReadGate: gate)
-        let model = makeModel(context: context, makeWallet: { wallet })
-        await model.prepare(reviewStatus: false)
-        let direct = Task { await model.submit() }
-        await fulfillment(of: [started], timeout: 5)
-
-        model.cancel()
-        await gate.release()
-        await direct.value
-
-        XCTAssertEqual(context.cancelCount, 1)
-        XCTAssertEqual(context.sendResponseCount, 1)
-        XCTAssertNil(context.sentResponse)
-        XCTAssertEqual(wallet.statusSubscriptionCount, 0)
-    }
-
-    @MainActor
-    func testStatusChangeWithAnUnreadableRereadReturnsTheProviderToReviewWithoutSealing() async throws {
-        let status = try WalletVisualFixtures().credentialStatus("revoked_current")
-        let snapshot = CredentialStatusSnapshot(evaluatedAt: Date(), credentials: [
-            CredentialStatusRecord(credentialID: "cred-mdl", storeIndex: 0, value: status),
-        ], refreshingCredentialIDs: [])
-        let context = StubRequestContext(rawRequest: Self.rawRequestJSON)
-        let wallet = StubWallet(preview: Self.preview(documentTypes: ["org.iso.18013.5.1.mDL"]),
-            submitFailure: WalletError.credentialStatusReviewChanged,
-            statusSnapshot: snapshot, failStatusReread: true)
-        let model = makeModel(context: context, makeWallet: { wallet })
-        await model.prepare()
-
-        await model.submit(reviewedStatus: ["cred-mdl": status.presentation.advisoryRevision])
-
-        XCTAssertFalse(model.isSubmitting)
-        XCTAssertTrue(model.hasCompleteSelection)
-        XCTAssertEqual(model.credentialStatusReadState, .unavailable)
-        XCTAssertEqual(model.credentialStatuses["cred-mdl"], status, "A failed local read retains earlier evidence")
-        XCTAssertEqual(model.statusReviewNotice, "Status changed, but its latest details are unavailable. Try again.")
-        XCTAssertNil(context.sentResponse)
-        XCTAssertEqual(wallet.ordinarySubmissions, 0)
-        model.cancel()
-        XCTAssertEqual(context.cancelCount, 1, "The recovered review must remain dismissible")
     }
 
     @MainActor
@@ -472,11 +410,8 @@ final class AnnexCPresentationModelTests: XCTestCase {
         private let preview: AnnexCPresentationPreview
         private let responseJSON: String
         private let submitFailure: (any Error)?
-        private let directSubmitFailure: (any Error)?
         private let previewGate: PreparationGate?
-        private let statusReadGate: PreparationGate?
         private let statusSnapshot: CredentialStatusSnapshot?
-        private let failStatusReread: Bool
         private let lock = NSLock()
         private var selectedIDs = [String]()
         var previewIDs: [String] { lock.withLock { selectedIDs } }
@@ -500,25 +435,17 @@ final class AnnexCPresentationModelTests: XCTestCase {
             responseJSON: String = "{}",
             submitFailure: (any Error)? = nil,
             previewGate: PreparationGate? = nil,
-            statusSnapshot: CredentialStatusSnapshot? = nil,
-            failStatusReread: Bool = false,
-            directSubmitFailure: (any Error)? = nil,
-            statusReadGate: PreparationGate? = nil
+            statusSnapshot: CredentialStatusSnapshot? = nil
         ) {
             self.preview = preview
             self.responseJSON = responseJSON
             self.submitFailure = submitFailure
-            self.directSubmitFailure = directSubmitFailure
             self.previewGate = previewGate
-            self.statusReadGate = statusReadGate
             self.statusSnapshot = statusSnapshot
-            self.failStatusReread = failStatusReread
         }
 
         func cachedCredentialStatuses() async throws -> CredentialStatusSnapshot? {
-            await statusReadGate?.wait()
-            let shouldFail = lock.withLock { statusReads += 1; return failStatusReread && statusReads > 1 }
-            if shouldFail { throw StubWalletFailure() }
+            lock.withLock { statusReads += 1 }
             return statusSnapshot
         }
 
@@ -541,7 +468,6 @@ final class AnnexCPresentationModelTests: XCTestCase {
 
         func submitAnnexCPresentation(_ submission: AnnexCSubmission) async throws -> DigitalCredentialResponse {
             lock.withLock { ordinaryCount += 1 }
-            if let directSubmitFailure { throw directSubmitFailure }
             return try seal(requestID: submission.requestID, verifiedOrigin: submission.verifiedOrigin,
                 deviceRequestBase64URL: submission.deviceRequestBase64URL, encryptionInfoBase64URL: submission.encryptionInfoBase64URL,
                 selectedCredentialOptions: submission.selectedCredentialOptions)

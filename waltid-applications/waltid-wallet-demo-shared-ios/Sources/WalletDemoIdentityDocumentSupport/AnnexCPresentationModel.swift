@@ -46,8 +46,6 @@ public final class AnnexCPresentationModel: ObservableObject {
     @Published public private(set) var preview: AnnexCPresentationPreview?
     /// User-facing failure text, if the flow cannot continue.
     @Published public private(set) var failure: String?
-    /// A failed direct response keeps this request in explicit wallet review.
-    @Published public private(set) var directSubmissionFailure: String?
     /// Locks interaction once a response is being sealed or the platform request has ended.
     public var isSubmitting: Bool { phase == .submitting || phase == .signing || phase == .sealed || phase == .returning }
     /// What the user is being asked to share, in the wallet's shared review vocabulary.
@@ -57,7 +55,6 @@ public final class AnnexCPresentationModel: ObservableObject {
     /// to submit them.
     @Published public private(set) var credentialStatuses: [String: CredentialStatus] = [:]
     @Published public private(set) var credentialStatusReadState = CredentialStatusReadState.loading
-    public var credentialStatusAvailable: Bool { credentialStatusReadState == .available }
     private var credentialStatusStoreIndices: [String: Int] = [:]
     public var credentialStatusUIContext: CredentialStatusUIContext {
         CredentialStatusUIContext(values: credentialStatuses, storeIndices: credentialStatusStoreIndices,
@@ -194,7 +191,6 @@ public final class AnnexCPresentationModel: ObservableObject {
     /// Runs stage 2: requests the raw request and returns the sealed response to the platform.
     public func submit(reviewedStatus: [String: String]? = nil) async {
         guard phase == .reviewing, let wallet, let preview, let reviewedScope else { return }
-        guard reviewedStatus != nil || directSubmissionFailure == nil else { return }
         guard hasCompleteSelection else {
             failure = IdentityDocumentSupportFailure.missingCredentialSelection.localizedDescription
             return
@@ -218,46 +214,27 @@ public final class AnnexCPresentationModel: ObservableObject {
             }
             phase = .finished
             await close(wallet)
-        } catch where phase == .sealed || phase == .returning {
-            // sendResponse can throw (including cancellation) after accepting the bytes.
-            // The SDK consumed the preview as soon as it produced the response.
-            failure = phase == .returning
-                ? String(localized: "Delivery is uncertain. Check with the requester before starting another request.")
-                : String(localized: "The prepared response could not be returned. Start a new request.")
-            phase = .failed
-            await close(wallet)
-        } catch IdentityDocumentSupportFailure.documentsChanged {
-            phase = .failed
-            failure = IdentityDocumentSupportFailure.documentsChanged.localizedDescription
-            await close(wallet)
-        } catch WalletError.credentialStatusReviewChanged {
-            phase = .reviewing
-            guard !Task.isCancelled else { cancel(); return }
-            do {
-                let snapshot = try await wallet.cachedCredentialStatuses()
-                try Task.checkCancellation()
-                if let snapshot { installStatuses(snapshot) } else { credentialStatusReadState = .unavailable }
-            } catch is CancellationError { cancel(); return }
-            catch { credentialStatusReadState = .unavailable }
-            guard phase == .reviewing else { return }
-            statusReviewNotice = credentialStatusAvailable ? WalletError.credentialStatusReviewChanged.localizedDescription
-                : String(localized: "Status changed, but its latest details are unavailable. Try again.")
-        } catch is CancellationError {
-            phase = .reviewing
-            cancel()
         } catch {
-            log.error("Annex C response failed")
-            phase = .reviewing
-            if reviewedStatus == nil {
-                directSubmissionFailure = error.localizedDescription
-                // A failed direct attempt opens interactive review. Load the evidence that review needs.
-                if statusObservation == nil {
-                    do { try await startStatusReview(wallet) }
-                    catch { cancel() }
-                }
-            } else {
+            // Even a status mismatch can follow a signature. Never submit the same preview again.
+            switch error {
+            case _ where phase == .returning:
+                failure = String(localized: "Delivery is uncertain. Check with the requester before starting another request.")
+            case _ where phase == .sealed:
+                failure = String(localized: "The prepared response could not be returned. Start a new request.")
+            case is CancellationError:
+                phase = .failed
+                cancel()
+                return
+            case IdentityDocumentSupportFailure.documentsChanged:
                 failure = error.localizedDescription
+            case WalletError.credentialStatusReviewChanged:
+                failure = String(localized: "Credential status changed. Start a new request to review it before sharing.")
+            default:
+                log.error("Annex C response failed")
+                failure = String(localized: "The document could not be shared. Start a new request.")
             }
+            phase = .failed
+            await close(wallet)
         }
     }
 

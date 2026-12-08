@@ -130,6 +130,7 @@
       "locale": "en-US",
       "timezoneId": "UTC",
       "requirements": [
+        "Reply destination and unreported encryption, with no signature claim when the server omits authentication evidence",
         "Two selected credentials with compact attached status rows and the ordinary action footer"
       ]
     },
@@ -141,7 +142,7 @@
       "locale": "en-US",
       "timezoneId": "UTC",
       "requirements": [
-        "Inline sharing facts and explicit refresh, preserving selection and performing no check on expansion"
+        "Expanded status, explicit refresh and both disclosed values above the footer, with no automatic check on expansion"
       ]
     },
     {

@@ -28,11 +28,12 @@ data class WalletDemoSharingReview(
  * said something it never said - a fabricated `client_id` for an unsigned Digital Credentials
  * request, or an OpenID4VP `state` for an Annex C DeviceRequest.
  *
- * @property requester Who is asking, or null when the transport proves nothing about the caller.
+ * @property requester Available requester details. Their source and authentication are shown separately.
  * @property readerTrust Reader-authentication state, or null when the protocol has no reader auth.
  * @property responseUri Where a remote approval or refusal will go, including redirects.
  * @property responseProtection Protection applied to the response the wallet is about to produce.
  * @property transactionData Transactions this presentation will authorize, already display-grouped.
+ * @property requestEvidence Request signature and source of verifier details, when the transport reports them.
  * @property technicalDetails Protocol-level values shown behind a disclosure for inspection.
  */
 data class WalletDemoSharingRequest(
@@ -42,16 +43,33 @@ data class WalletDemoSharingRequest(
     val responseProtection: WalletDemoSharingResponseProtection = WalletDemoSharingResponseProtection.None,
     val transactionData: List<ClaimGroup> = emptyList(),
     val technicalDetails: List<WalletDemoSharingDetail> = emptyList(),
+    val requestEvidence: WalletDemoRequestEvidence? = null,
+) {
+    val requestEvidenceText: String?
+        get() = requestEvidence?.let { evidence ->
+            val signature = if (evidence.signatureVerified) "The wallet verified the request signature."
+                else "The wallet could not authenticate this request."
+            when {
+                requester?.hasContent != true -> signature
+                evidence.detailsFromRegistration -> "$signature Verifier details come from the wallet’s registration."
+                else -> "$signature The requester supplied the verifier details."
+            }
+        }
+}
+
+data class WalletDemoRequestEvidence(
+    val signatureVerified: Boolean,
+    val detailsFromRegistration: Boolean,
 )
 
 /**
  * The identity shown to the user for the party requesting the presentation.
  *
  * [verifiedOrigin] is separate from [display] because they have different weight: display metadata is
- * self-asserted by the request, while a verified origin was authenticated by the platform or by
+ * supplied in a request or registration, while a verified origin was authenticated by the platform or by
  * request signing. A wallet that renders them identically invites the user to trust the wrong one.
  *
- * @property display Self-asserted requester display metadata, when the request carried any.
+ * @property display Requester display metadata, when available.
  * @property fallbackName Name to show when [display] has none.
  * @property verifiedOrigin Origin authenticated outside the request itself, when there is one.
  * @property details Additional requester-published links, such as privacy policy or terms.
@@ -270,6 +288,7 @@ fun WalletDemoPresentationRequestInfo.toSharingRequest(): WalletDemoSharingReque
     }?.takeIf { it.hasContent },
     // Plain OpenID4VP has no reader authentication concept, so no reader-trust section is offered.
     readerTrust = null,
+    requestEvidence = requestEvidence,
     responseUri = responseUri,
     responseProtection = when (val encryption = responseEncryption) {
         WalletDemoResponseEncryption.Unreported -> WalletDemoSharingResponseProtection.Unreported

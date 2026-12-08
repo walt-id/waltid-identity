@@ -36,8 +36,10 @@ public struct SharingReviewModel: Equatable {
 /// said something it never said - a fabricated `client_id` for an unsigned Digital Credentials
 /// request, or an OpenID4VP `state` for an Annex C `DeviceRequest`.
 public struct SharingRequest: Equatable {
-    /// Who is asking, or `nil` when the transport proves nothing about the caller.
+    /// Requester details to display, when available. Their source is described separately.
     public let requester: SharingRequester?
+    /// Signature and source of verifier details, when the transport reports them.
+    public let requestEvidence: String?
     /// Reader-authentication state, or `nil` when the protocol has no reader authentication.
     public let readerTrust: SharingReaderTrust?
     /// Protection applied to the response the wallet is about to produce.
@@ -52,6 +54,7 @@ public struct SharingRequest: Equatable {
     /// Creates a sharing request description.
     public init(
         requester: SharingRequester?,
+        requestEvidence: String? = nil,
         readerTrust: SharingReaderTrust? = nil,
         responseProtection: SharingResponseProtection = .none,
         responseDestination: URL? = nil,
@@ -59,6 +62,7 @@ public struct SharingRequest: Equatable {
         technicalDetails: [SharingDetail] = []
     ) {
         self.requester = requester
+        self.requestEvidence = requestEvidence
         self.readerTrust = readerTrust
         self.responseProtection = responseProtection
         self.responseDestination = responseDestination
@@ -74,7 +78,7 @@ public struct SharingRequest: Equatable {
 /// platform or by request signing. A wallet that renders them identically invites the user to trust
 /// the wrong one.
 public struct SharingRequester: Equatable {
-    /// Self-asserted requester display metadata, when the request carried any.
+    /// Display metadata from the request or the wallet's registration, when available.
     public let display: MetadataDisplay?
     /// Name to show when ``display`` has none.
     public let fallbackName: String?

@@ -151,7 +151,7 @@ public func assertWalletReopensSharedStateAndSigningKey(
 /// Asserts the provider extension opens the wallet the host published, not a hard-coded `"default"`.
 ///
 /// The regression this pins down is invisible in the default configuration: a host launched with
-/// `WALLET_ID=test-123` stores its credentials in `wallet_test-123`, so an extension that assumes
+/// `WALLET_ID=test-123` stores its credentials in `wallet-test-123`, so an extension that assumes
 /// `"default"` opens an empty database and shows an empty credential picker rather than an error.
 ///
 /// - Parameters:
@@ -189,7 +189,7 @@ public func assertProviderResolvesThePublishedWalletID(
     XCTAssertEqual(
         resolvedWalletID,
         walletID,
-        "The provider extension would open wallet_\(resolvedWalletID) while the host uses wallet_\(walletID)",
+        "The provider extension would open wallet-\(resolvedWalletID) while the host uses wallet-\(walletID)",
         file: file,
         line: line
     )

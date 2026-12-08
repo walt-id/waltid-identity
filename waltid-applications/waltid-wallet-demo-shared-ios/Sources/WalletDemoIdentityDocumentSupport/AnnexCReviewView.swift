@@ -29,7 +29,7 @@ public struct AnnexCReviewView: View {
     /// - Parameters:
     ///   - context: Apple's request context.
     ///   - showDcApiPresentationPreview: When `false`, the holder still authorizes this request,
-    ///     while the provider skips credential status checks until a failed direct submission.
+    ///     while the provider skips credential status checks.
     ///   - namespace: App Group, Keychain group and entitled document types shared with the host.
     public init(
         context: any AnnexCRequestContext,
@@ -52,14 +52,13 @@ public struct AnnexCReviewView: View {
     public var body: some View {
         let renderedSelection = model.selection
         let renderedReview = model.review
-        let notices = [model.directSubmissionFailure, model.statusReviewNotice].compactMap { $0 }
         SharingReviewScreen(
             title: "Share documents",
             requestIdentity: ObjectIdentifier(model),
             review: model.review,
             selection: model.selection,
             selectionComplete: model.hasCompleteSelection,
-            reviewsCredentialStatus: showDcApiPresentationPreview || model.directSubmissionFailure != nil,
+            reviewsCredentialStatus: showDcApiPresentationPreview,
             failure: model.failure,
             isSubmitting: model.isSubmitting,
             onToggleCredential: model.toggleCredential,
@@ -75,7 +74,7 @@ public struct AnnexCReviewView: View {
             // requester learns something it never learns.
             onReject: nil,
             onCancel: model.cancel,
-            statusNotice: notices.isEmpty ? nil : notices.joined(separator: "\n")
+            statusNotice: model.statusReviewNotice
         )
         .environment(\.credentialStatusUI, model.credentialStatusUIContext)
         .task {

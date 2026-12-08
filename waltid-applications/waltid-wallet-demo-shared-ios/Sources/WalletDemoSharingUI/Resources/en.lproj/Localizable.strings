@@ -215,3 +215,7 @@
 "The reader says it does not intend to keep this value." = "The reader says it does not intend to keep this value.";
 "Reader identity is unknown" = "Reader identity is unknown";
 "This demo allows anonymous and untrusted readers. After Share, the wallet checks any supplied signature and stops if it is invalid." = "This demo allows anonymous and untrusted readers. After Share, the wallet checks any supplied signature and stops if it is invalid.";
+"The wallet verified the request signature." = "The wallet verified the request signature.";
+"The wallet could not authenticate this request." = "The wallet could not authenticate this request.";
+"Verifier details come from the wallet’s registration." = "Verifier details come from the wallet’s registration.";
+"The requester supplied the verifier details." = "The requester supplied the verifier details.";

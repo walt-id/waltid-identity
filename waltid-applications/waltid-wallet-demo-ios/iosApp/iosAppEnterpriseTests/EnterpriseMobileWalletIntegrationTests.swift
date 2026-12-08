@@ -268,9 +268,9 @@ final class EnterpriseMobileWalletIntegrationTests: XCTestCase {
                 appSupport.appendingPathComponent("databases", isDirectory: true),
             ]
             let dbFiles = [
-                "wallet_\(walletId).db",
-                "wallet_\(walletId).db-shm",
-                "wallet_\(walletId).db-wal",
+                "wallet-\(walletId).db",
+                "wallet-\(walletId).db-shm",
+                "wallet-\(walletId).db-wal",
             ]
             for directory in databaseDirectories {
                 for dbFile in dbFiles {
