@@ -271,8 +271,17 @@ class WalletIssuanceSessionService(
 
     /** Reopens the offer and evaluates client identification using this wallet's configured authentication. */
     suspend fun reviewOffer(sessionId: String): WalletIssuanceOfferReview? {
-        val active = loadActive(sessionId) ?: return null
-        return mutex.withLock { active.takeIf { sessions[sessionId] === it && it.state == SessionState.AWAITING_ACCEPTANCE }?.review() }
+        val active = try {
+            loadActive(sessionId)
+        } catch (error: IssuanceStageException) {
+            if (error.code == WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN) throw IssuanceOutcomeUncertainException()
+            throw error
+        } ?: return null
+        return mutex.withLock {
+            if (sessions[sessionId] !== active) return@withLock null
+            if (active.state == SessionState.PROCESSING) throw IssuanceOutcomeUncertainException()
+            active.takeIf { it.state == SessionState.AWAITING_ACCEPTANCE }?.review()
+        }
     }
 
     /** Restores display context without consuming approval or making the offer acceptable again. */
@@ -464,7 +473,7 @@ class WalletIssuanceSessionService(
             beginTransition(sessionId, SessionState.AWAITING_ACCEPTANCE, WalletIssuanceGrant.PRE_AUTHORIZED_CODE)
         } catch (error: CancellationException) {
             throw error
-        } catch (_: ActiveSessionReadException) {
+        } catch (_: IssuanceSessionStorageException) {
             return failed(sessionId, WalletIssuanceErrorCode.STORAGE, retry = IssuanceRetry.OFFER)
         } catch (error: IssuanceStageException) {
             return failed(sessionId, error.code, message = error.publicMessage)
@@ -565,7 +574,7 @@ class WalletIssuanceSessionService(
             beginTransition(sessionId, SessionState.AWAITING_SIGNATURE)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: ActiveSessionReadException) {
+        } catch (_: IssuanceSessionStorageException) {
             return failed(sessionId, WalletIssuanceErrorCode.STORAGE, retry = IssuanceRetry.SIGNING,
                 message = "Could not read the issuance session. Try approving signing again.")
         } catch (error: IssuanceStageException) {
@@ -1809,8 +1818,6 @@ class WalletIssuanceSessionService(
         }
     }
 
-    private class ActiveSessionReadException(cause: Exception) : Exception(cause)
-
     private suspend fun loadActive(sessionId: String): ActiveSession? {
         if (mutex.withLock { runtime.closed }) return null
         val cached = mutex.withLock { sessions[sessionId] }
@@ -1820,7 +1827,7 @@ class WalletIssuanceSessionService(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            throw ActiveSessionReadException(error)
+            throw IssuanceSessionStorageException(error)
         }
         val record = readRecord()
         if (cached != null && (!cached.persistable || store == null || record == cached.persistedSnapshot)) {

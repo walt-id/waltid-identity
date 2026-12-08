@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.android
 
+import id.walt.wallet2.mobile.WalletFailure
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -171,7 +172,7 @@ internal class DigitalCredentialCreateModel(
         perform {
             try { action() }
             catch (cause: CancellationException) { throw cause }
-            catch (cause: Exception) { state = previous.copy(refreshError = cause.message ?: "Could not refresh this result.") }
+            catch (cause: Exception) { state = previous.copy(refreshError = WalletFailure.classify(cause).userMessage) }
         }
     }
 
@@ -246,9 +247,10 @@ internal class DigitalCredentialCreateModel(
     }
 
     override fun showFailure(cause: Exception) {
-        Log.e("WaltDigitalCredentials", "Digital credential issuance failed (${cause::class.simpleName})")
+        val failure = WalletFailure.classify(cause)
+        Log.e("WaltDigitalCredentials", "Digital credential issuance failed (${failure.name})")
         clearAuthorization()
-        state = WalletDemoOfferCreateUiState.Failure(cause.message ?: "The request could not be completed.")
+        state = WalletDemoOfferCreateUiState.Failure(failure.userMessage)
     }
 
     override suspend fun releaseRequest() {
