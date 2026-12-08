@@ -50,6 +50,7 @@ private fun JsonElement.validateExplicitPatch(value: JsonElement) {
     // Keep member-name constraints, but omit constraints on members supplied later.
     buildJsonObject {
         this@validateExplicitPatch["type"]?.let { put("type", it) }
+        this@validateExplicitPatch["maxProperties"]?.let { put("maxProperties", it) }
         this@validateExplicitPatch["propertyNames"]?.takeUnless { it.requiresSchemaContext() }
             ?.let { put("propertyNames", it) }
         if (this@validateExplicitPatch["additionalProperties"] == JsonPrimitive(false)) {
@@ -59,15 +60,22 @@ private fun JsonElement.validateExplicitPatch(value: JsonElement) {
         }
     }.validateApprovalValue(value)
 
+    val patternMatchedNames = mutableSetOf<String>()
     for ((pattern, schema) in patterns.orEmpty()) {
         val nameSchema = buildJsonObject { put("pattern", pattern) }
         val matcher = JsonSchema.fromDefinition(nameSchema.toString(), SchemaType.DRAFT_2020_12)
         for ((name, member) in value) {
-            if (matcher.validate(JsonPrimitive(name)) {}) schema.validateExplicitPatch(member)
+            if (matcher.validate(JsonPrimitive(name)) {}) {
+                patternMatchedNames += name
+                schema.validateExplicitPatch(member)
+            }
         }
     }
+    val additional = this["additionalProperties"]
     for ((name, member) in value) {
-        properties?.get(name)?.validateExplicitPatch(member)
+        val memberSchema = properties?.get(name)
+            ?: additional?.takeUnless { name in patternMatchedNames }
+        memberSchema?.validateExplicitPatch(member)
     }
 }
 
