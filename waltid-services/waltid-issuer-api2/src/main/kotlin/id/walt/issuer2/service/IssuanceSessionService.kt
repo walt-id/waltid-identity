@@ -4,6 +4,7 @@ import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.domain.IssuanceSessionFailure
 import id.walt.issuer2.domain.IssuanceSessionStatus
 import id.walt.issuer2.domain.CredentialStatusIssuanceState
+import id.walt.issuer2.domain.ExternalLoginVisit
 import id.walt.issuer2.domain.CredentialStatusIssuanceOperation
 import id.walt.issuer2.repository.CredentialStatusOperationException
 import id.walt.issuer2.repository.IssuanceSessionRepository
@@ -252,26 +253,81 @@ class IssuanceSessionService(
     suspend fun listSessions(): List<IssuanceSession> = repository.list()
 
     suspend fun findByExternalAuthorizationState(state: String): IssuanceSession? =
-        repository.list().firstOrNull { it.externalAuthorizationState == state }
+        repository.list().firstOrNull { session ->
+            session.externalAuthorizationState == state || session.externalLoginVisits.values.any { it.state == state }
+        }
 
-    internal suspend fun prepareExternalLogin(session: IssuanceSession, request: DefaultAuthorizationRequest, expiresAt: Instant?): Boolean =
-        session.issuanceClaimId == null && repository.compareAndSet(
-            session, session.copy(
-                authorizationRequest = request,
-                externalAuthorizationState = null,
-                externalLoginStarted = false,
-                externalLoginExpiresAt = expiresAt,
-            ),
+    internal suspend fun prepareExternalLogin(
+        session: IssuanceSession, request: DefaultAuthorizationRequest, visitId: String?, expiresAt: Instant?,
+    ): Boolean {
+        if (session.issuanceClaimId != null) return false
+        if (visitId == null) {
+            return repository.compareAndSet(session, session.copy(
+                authorizationRequest = request, externalAuthorizationState = null, externalLoginStarted = false,
+                externalLoginExpiresAt = null, externalLoginVisits = emptyMap(),
+            ))
+        }
+        val visit = ExternalLoginVisit(requireNotNull(expiresAt))
+        return updateLogin(session) { current ->
+            val sameRequest = current.authorizationRequest?.pushedRequestId == request.pushedRequestId
+            // Retry an overlapping visit only while that same login is still pending.
+            if (current.issuanceClaimId != null || (current != session && (!sameRequest || current.externalLoginVisits.isEmpty()))) {
+                return@updateLogin null
+            }
+            val visits = if (sameRequest) current.externalLoginVisits.filterValues { it.expiresAt > now() } else emptyMap()
+            current.copy(
+                authorizationRequest = request, externalLoginStarted = sameRequest && current.externalLoginStarted,
+                externalAuthorizationState = current.externalAuthorizationState.takeIf { sameRequest },
+                externalLoginExpiresAt = current.externalLoginExpiresAt.takeIf { sameRequest },
+                externalLoginVisits = visits + (visitId to visit),
+            )
+        } != null
+    }
+
+    internal suspend fun startExternalLogin(session: IssuanceSession, state: String, visitId: String?): Boolean {
+        if (visitId == null) return !session.externalLoginStarted && session.externalAuthorizationState == null &&
+            repository.compareAndSet(session, session.copy(externalAuthorizationState = state, externalLoginStarted = true))
+        return updateLogin(session) { current ->
+            val visit = current.externalLoginVisits[visitId] ?: return@updateLogin null
+            if (visit.state != null || visit.expiresAt <= now()) return@updateLogin null
+            current.copy(externalLoginVisits = current.externalLoginVisits + (visitId to visit.copy(state = state)))
+        } != null
+    }
+
+    internal suspend fun consumeExternalAuthorizationState(session: IssuanceSession, state: String, denied: Boolean): IssuanceSession? =
+        updateLogin(session) { current ->
+            val deadline = current.externalLoginVisits.values.firstOrNull { it.state == state }?.expiresAt ?: current.externalLoginExpiresAt
+            if (deadline != null && deadline <= now()) null else current.withoutLoginState(state, denied)
+        }
+
+    internal suspend fun restoreExternalAuthorizationState(session: IssuanceSession, state: String, denied: Boolean = false) {
+        session.withoutLoginState(state, denied)?.let { repository.compareAndSet(it, session) }
+    }
+
+    private fun IssuanceSession.withoutLoginState(state: String, denied: Boolean): IssuanceSession? {
+        val visitId = externalLoginVisits.entries.firstOrNull { it.value.state == state }?.key
+        if (state != externalAuthorizationState && visitId == null) return null
+        return copy(
+            externalAuthorizationState = externalAuthorizationState.takeUnless { it == state || denied },
+            externalLoginStarted = true,
+            externalLoginVisits = when {
+                denied -> emptyMap()
+                visitId != null -> externalLoginVisits - visitId
+                else -> externalLoginVisits
+            },
         )
+    }
 
-    internal suspend fun startExternalLogin(session: IssuanceSession, state: String): Boolean =
-        repository.compareAndSet(session, session.copy(externalAuthorizationState = state, externalLoginStarted = true))
-
-    internal suspend fun consumeExternalAuthorizationState(session: IssuanceSession): Boolean =
-        repository.compareAndSet(session, session.copy(externalAuthorizationState = null, externalLoginStarted = true))
-
-    internal suspend fun restoreExternalAuthorizationState(session: IssuanceSession) {
-        repository.compareAndSet(session.copy(externalAuthorizationState = null, externalLoginStarted = true), session)
+    /** Other tabs may update the same issuance session between lookup and compare-and-set. */
+    private suspend fun updateLogin(session: IssuanceSession, update: (IssuanceSession) -> IssuanceSession?): IssuanceSession? {
+        var current = session
+        while (!current.isClosed && current.expiresAt > now()) {
+            val replacement = update(current) ?: return null
+            if (repository.compareAndSet(current, replacement)) return current
+            currentCoroutineContext().ensureActive()
+            current = repository.get(session.sessionId) ?: return null
+        }
+        return null
     }
 
     suspend fun updateStatus(

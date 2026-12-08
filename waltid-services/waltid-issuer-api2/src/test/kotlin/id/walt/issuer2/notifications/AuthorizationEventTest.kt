@@ -656,7 +656,7 @@ class AuthorizationEventTest {
         assertEquals(parameters, stored.requestForm)
         val envelopeParameters = reference.decodeExternalLoginAuthorizationParameters()
         for ((name, value) in mapOf(
-            "_issuer2_request_id" to "wrong", "_issuer2_session_id" to "other",
+            "_issuer2_request_id" to "wrong", "_issuer2_session_id" to "other", "_issuer2_login_visit" to "other",
             "redirect_uri" to "https://attacker.example", "state" to "tampered",
             "scope" to "other", "code_challenge" to "tampered", "issuer_state" to "other",
         )) {
@@ -686,6 +686,34 @@ class AuthorizationEventTest {
         ).request
         val par = assertIs<PushedAuthorizationResponseResult.Success>(createPushedAuthorizationResponse(request))
         return mapOf("client_id" to listOf(request.client.id), "request_uri" to listOf(par.response.requestUri))
+    }
+
+    @Test
+    fun `first tab can complete after the second tab starts login`() = runTest {
+        for (deny in listOf(true, false)) {
+            val offer = session("two-tabs-$deny")
+            lateinit var provider: OAuth2Provider
+            val service = protocolService(offer, oauth2ProviderDecorator = { delegate ->
+                provider = delegate
+                delegate
+            })
+            val params = provider.pushForLogin(offer.sessionId)
+            for (tab in listOf("first", "second")) {
+                val response = service.processAuthorizeRequest(params, tab)
+                val reference = assertNotNull(response.redirectUri).substringAfter("/external_login/")
+                service.processExternalLoginInterception("https://idp.example/authorize?state=$tab", reference, tab)
+            }
+            val token = if (deny) null else JWKKey.generate(KeyType.secp256r1).signJws("""{"sub":"wallet-user"}""".encodeToByteArray())
+            val winner = service.processExternalAuthorizationCallback("first", token, "winner", accessDenied = deny)
+            assertEquals("wallet-state", winner.parameters["state"])
+            if (deny) assertEquals(OAuthErrorCodes.ACCESS_DENIED, winner.parameters["error"])
+            else assertNotNull(winner.parameters["code"])
+            val stale = service.processExternalAuthorizationCallback("second", token, "stale", accessDenied = deny)
+            assertNull(stale.parameters["code"])
+            assertEquals(400, stale.status)
+            assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI, assertIs<AuthorizationRequestResult.Failure>(
+                provider.createAuthorizationRequest(params)).error.error)
+        }
     }
 
     @Test
@@ -779,7 +807,7 @@ class AuthorizationEventTest {
         val before = Clock.System.now()
         val shortVisit = service.processAuthorizeRequest(provider.pushForLogin(short.sessionId), "short")
         assertEquals(302, shortVisit.status)
-        assertEquals(short.expiresAt, repository.get(short.sessionId)?.externalLoginExpiresAt)
+        assertEquals(short.expiresAt, repository.get(short.sessionId)?.externalLoginVisits?.values?.single()?.expiresAt)
 
         val params = provider.pushForLogin(unlimited.sessionId)
         val visit = service.processAuthorizeRequest(params, "unlimited")
@@ -787,10 +815,11 @@ class AuthorizationEventTest {
         service.processExternalLoginInterception("https://idp.example/authorize?state=upstream", reference, "login")
         val stored = assertNotNull(repository.get(unlimited.sessionId))
         assertEquals(unlimited.expiresAt, stored.expiresAt)
-        assertTrue(assertNotNull(stored.externalLoginExpiresAt) in
+        val (visitId, login) = stored.externalLoginVisits.entries.single()
+        assertTrue(login.expiresAt in
             (before + DEFAULT_ISSUANCE_SESSION_LIFETIME)..(Clock.System.now() + DEFAULT_ISSUANCE_SESSION_LIFETIME))
 
-        repository.save(stored.copy(externalLoginExpiresAt = before))
+        repository.save(stored.copy(externalLoginVisits = mapOf(visitId to login.copy(expiresAt = before))))
         assertFailsWith<IllegalArgumentException> { service.resolveExternalLoginSession(reference) }
         val denial = service.processExternalAuthorizationCallback("upstream", null, "late-denial", accessDenied = true)
         assertEquals(OAuthErrorCodes.INVALID_REQUEST, denial.parameters["error"])

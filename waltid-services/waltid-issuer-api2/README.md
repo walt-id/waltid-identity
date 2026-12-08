@@ -930,8 +930,10 @@ Discovery exposes the setting as `require_pushed_authorization_requests`.
 
 When required, POST the authorization parameters to `/par`, then open `/authorize`
 with `client_id` and the returned `request_uri`. References expire after 90 seconds by default.
-The wallet can reopen a valid URI before completing login. An accepted login expires at the earlier of the offer expiry and ten minutes after the visit. The PAR store sets its cleanup deadline when the wallet pushes the request.
-Approval and explicit denial both consume the reference. Only the first decision takes effect.
+The wallet can reopen a valid URI before completing login. Each visit has its own login state and expires at the earlier of the offer expiry and ten minutes after that visit. The PAR store sets its cleanup deadline when the wallet pushes the request.
+The first approval or explicit denial consumes the reference across all visits.
+
+When upgrading replicas that share Redis, drain the previous issuer2 version from authorization, callback and session traffic before upgraded replicas write sessions. The previous version reads every stored session to find a callback and rejects the new private login fields. Upgraded replicas can finish pending logins written by the previous release.
 
 **Upgrade:** no migration is provided. Old PAR entries are rejected unless explicitly
 migrated to valid typed records preserving client binding, authentication information,

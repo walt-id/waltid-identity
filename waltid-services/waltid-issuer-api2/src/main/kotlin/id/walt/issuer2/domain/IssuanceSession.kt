@@ -56,6 +56,9 @@ data class IssuanceResult(
 )
 
 @Serializable
+data class ExternalLoginVisit(val expiresAt: Instant, val state: String? = null)
+
+@Serializable
 data class IssuanceSession(
     val sessionId: String,
     val authenticationMethod: AuthenticationMethod,
@@ -87,6 +90,10 @@ data class IssuanceSession(
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     internal val externalLoginExpiresAt: Instant? = null,
+    /** Accepted PAR visits, each with a one-use login reference and its own upstream OAuth state. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    internal val externalLoginVisits: Map<String, ExternalLoginVisit> = emptyMap(),
 ) {
     /** All items in a session must respect the same persistent processing fence. */
     val requiresCredentialStatusLease: Boolean
