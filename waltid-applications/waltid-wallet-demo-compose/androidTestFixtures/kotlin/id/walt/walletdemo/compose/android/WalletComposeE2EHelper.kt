@@ -510,17 +510,13 @@ internal object WalletComposeE2EHelper {
     ): UiObject2? {
         val deadline = System.currentTimeMillis() + timeoutMs
         var towardBottom = true
-        var stepsInDirection = 0
         while (System.currentTimeMillis() < deadline) {
             try {
                 onPoll()
                 tags.firstNotNullOfOrNull { findVisibleResource(device, it) }?.let { return it }
-                if (towardBottom) device.scrollDown() else device.scrollUp()
-                stepsInDirection++
-                if (stepsInDirection == 6) {
-                    towardBottom = !towardBottom
-                    stepsInDirection = 0
-                }
+                // A fixed number of gestures can miss the consent section on short screens.
+                val moved = if (towardBottom) device.scrollDown() else device.scrollUp()
+                if (!moved) towardBottom = !towardBottom
             } catch (_: StaleObjectException) {
                 // Re-query the target and all scroll-container bounds after Compose replaces a node.
             }
