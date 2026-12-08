@@ -160,6 +160,7 @@ class MetadataService @JvmOverloads constructor(
         issuance: IssuanceRequest,
         configuration: CredentialConfiguration,
         pendingLoginDestinations: Collection<String>,
+        explicitClaims: JsonObject?,
     ) {
         typeMetadata.resolve(configuration)?.use { context ->
             context.resolved.validateIssuanceInput(
@@ -168,7 +169,7 @@ class MetadataService @JvmOverloads constructor(
                     if (issuance.idTokenClaimsMapping.isNullOrEmpty()) emptySet() else issuance.credentialData.keys,
             )
             context.validateApprovalClaimProperties(
-                issuance.credentialData, issuance.mapping.orEmpty().keys, pendingLoginDestinations,
+                issuance.credentialData, issuance.mapping.orEmpty().keys, pendingLoginDestinations, explicitClaims,
             )
         }
     }

@@ -13,6 +13,7 @@ internal suspend fun SdJwtVcMetadataContext.validateApprovalClaimProperties(
     claims: JsonObject,
     mappedClaims: Set<String>,
     pendingLoginDestinations: Collection<String>,
+    explicitClaims: JsonObject?,
 ) {
     val pendingClaims = pendingLoginDestinations.flatMap { path ->
         val root = loginClaimRoot.find(path)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }
@@ -27,12 +28,34 @@ internal suspend fun SdJwtVcMetadataContext.validateApprovalClaimProperties(
         }
         val properties = (schema as? JsonObject)?.get("properties") as? JsonObject ?: continue
         for ((claim, property) in properties) {
-            if (claim in generatedClaims || claim in mappedClaims || claim in pendingClaims || property.requiresSchemaContext()) continue
-            val value = claims[claim] ?: continue
-            require(JsonSchema.fromDefinition(property.toString(), SchemaType.DRAFT_2020_12).validate(value) {}) {
-                "Approved claims violate the credential type schema"
+            if (claim in generatedClaims || claim in mappedClaims) continue
+            if (claim in pendingClaims) {
+                explicitClaims?.get(claim)?.let { property.validateExplicitPatch(it) }
+            } else {
+                claims[claim]?.let { property.validateApprovalValue(it) }
             }
         }
+    }
+}
+
+// Objects merge with the post-login credential. Validate the supplied members without requiring
+// other members that the login mapping can still supply. Scalars and arrays replace the old value.
+private fun JsonElement.validateExplicitPatch(value: JsonElement) {
+    if (value !is JsonObject || this !is JsonObject) {
+        validateApprovalValue(value)
+        return
+    }
+    this["type"]?.let { JsonObject(mapOf("type" to it)).validateApprovalValue(value) }
+    val properties = this["properties"] as? JsonObject ?: return
+    for ((name, member) in value) {
+        properties[name]?.validateExplicitPatch(member)
+    }
+}
+
+private fun JsonElement.validateApprovalValue(value: JsonElement) {
+    if (requiresSchemaContext()) return
+    require(JsonSchema.fromDefinition(toString(), SchemaType.DRAFT_2020_12).validate(value) {}) {
+        "Approved claims violate the credential type schema"
     }
 }
 

@@ -80,6 +80,7 @@ internal class DeferredOfferCompletionService(
                 validateCompletionClaims(
                     saved, request, configuration, metadata,
                     pendingLoginDestinations = if (session.authorizationClaims == null) destinations else emptyList(),
+                    explicitClaims = overrides?.credentialData,
                 )
                 validateConfiguration(request, configuration)
                 overrides?.expectedCredentialProofKeyJwk?.let { jwk ->

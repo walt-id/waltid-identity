@@ -129,14 +129,27 @@ class Issuer2DeferredIssuanceTest {
             contentType(ContentType.Application.Json)
             setBody(body)
         }
-        val authorized = client.createCredentialOffer(MultiCredentialOfferCreateRequest(
+        suspend fun authorizedOffer() = client.createCredentialOffer(MultiCredentialOfferCreateRequest(
             listOf(CredentialOfferCredential(sd.profileId, CredentialOfferRuntimeOverrides(
                 credentialData = buildJsonObject { put("department", 123) },
                 idTokenClaimsMapping = mapOf("$.department" to "$.department"),
             ))),
             AuthenticationMethod.AUTHORIZED, deferred = true,
         )).offerId
-        assertEquals(HttpStatusCode.NoContent, complete(authorized, buildJsonObject {
+        val authorized = authorizedOffer()
+        assertEquals(HttpStatusCode.BadRequest, complete(authorized, buildJsonObject {
+            putJsonObject("runtimeOverrides") { putJsonObject("credentialData") { put("department", 123) } }
+        }).status)
+        assertEquals("PENDING", client.getSession(authorized).deferredStatus?.name)
+        val corrected = complete(authorized, buildJsonObject {
+            putJsonObject("runtimeOverrides") { putJsonObject("credentialData") { put("department", "Finance") } }
+        })
+        assertEquals(HttpStatusCode.NoContent, corrected.status, corrected.bodyAsText())
+        val correctedSession = client.getSession(authorized)
+        assertEquals("READY", correctedSession.deferredStatus?.name)
+        assertEquals(JsonPrimitive("Finance"), correctedSession.issuanceRequests.single().credentialData["department"])
+        val untouched = authorizedOffer()
+        assertEquals(HttpStatusCode.NoContent, complete(untouched, buildJsonObject {
             putJsonObject("runtimeOverrides") { putJsonObject("credentialData") { put("team", "Finance") } }
         }).status)
         fun targeted(vararg entries: Pair<String, String>) = buildJsonObject {

@@ -30,6 +30,7 @@ private fun JsonObject.schemaReferences(): List<JsonObject> = when (val value = 
 internal suspend fun validateCompletionClaims(
     saved: IssuanceRequest, request: IssuanceRequest, configuration: CredentialConfiguration, metadata: MetadataService,
     pendingLoginDestinations: Collection<String>,
+    explicitClaims: JsonObject?,
 ) {
     val original = saved.credentialData.schemaReferences()
     val final = request.credentialData.schemaReferences()
@@ -43,7 +44,7 @@ internal suspend fun validateCompletionClaims(
         val schema = fetchSchemaDocument(reference.getValue("id").jsonPrimitive.content)
         require(JsonSchema.fromDefinition(schema.toString(), draft).validate(request.credentialData) {}) { "Claims violate credentialSchema" }
     }
-    metadata.validateIssuanceInput(request, configuration, pendingLoginDestinations)
+    metadata.validateIssuanceInput(request, configuration, pendingLoginDestinations, explicitClaims)
     if (!CredentialStatusConfiguration.isPreallocated(request.credentialStatus)) {
         request.effectiveCredentialStatus(configuration.format)?.let { validateEmbeddedStatus(it, configuration.format) }
     }
