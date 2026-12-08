@@ -4,16 +4,16 @@ import id.walt.crypto.exceptions.CryptoArgumentException
 import id.walt.crypto.exceptions.CryptoStateException
 import id.walt.crypto2.keys.KeyUseAuthorizationException
 import id.walt.wallet2.consent.PaymentConsentException
-import id.walt.wallet2.mobile.identity.SigningIdentityException
-import id.waltid.openid4vci.wallet.DiscoveryException
 import id.walt.wallet2.handlers.IssuanceOutcomeUncertainException
 import id.walt.wallet2.handlers.IssuanceSessionStorageException
 import id.walt.wallet2.handlers.PresentationReviewChangedException
 import id.walt.wallet2.handlers.PreviewSessionException
+import id.walt.wallet2.mobile.identity.SigningIdentityException
 import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.webdatafetching.DataFetchingException
 import id.walt.webdatafetching.ssrf.BlockedAddressException
+import id.waltid.openid4vci.wallet.DiscoveryException
 import id.waltid.openid4vp.wallet.UnsafePresentationErrorResponseException
 import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.network.sockets.SocketTimeoutException
@@ -23,7 +23,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.io.IOException
 import kotlinx.serialization.Serializable
 
-/** Stable categories for thrown operations. Domain outcomes carry issuance progress and preview decisions. */
+/**
+ * Categories for thrown wallet errors. Use [userMessage] for display and keep exception details private.
+ * A category alone cannot establish whether a request was sent. Check issuance receipts and
+ * presentation results before deciding whether another attempt is safe.
+ */
 @Serializable
 public enum class WalletFailure(
     /** Display-safe fallback, independent of protocol bodies and provider exception messages. */
