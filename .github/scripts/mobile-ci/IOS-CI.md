@@ -54,6 +54,28 @@ isolated simulator fixture with one Gradle worker. They verify the release again
 afterwards to ensure the fixture build did not replace it. Gradle builds the fixture
 on each runner; Swift tests and result collection always execute.
 
+## TestFlight archives
+
+Promotion and manual TestFlight runs use the same Xcode 27.2 toolchain and
+WalletCore producer as mobile CI. Both apps restore the verified framework from
+that run. Keep the TestFlight Xcode pin aligned when updating the producer.
+
+Both archives use the standard `xcode-27` runner. Only the Compose archive
+links the Kotlin/Native shared UI. Its Gradle process uses a 12 GiB heap limit
+and one worker.
+
+For a signed rehearsal, run **Distribute iOS TestFlight** on the intended ref
+with `export_only` checked. Both apps use the normal archive and IPA export steps.
+The workflow skips TestFlight upload. The Compose archive log shows the Gradle
+daemon arguments, worker leases and `sharedUI:linkReleaseFrameworkIosArm64` result.
+
+If WalletCore succeeded and only an archive failed, use **Re-run failed jobs**
+while the one-day WalletCore artifact is available. This reuses that framework.
+Once the artifact expires, run **Distribute iOS TestFlight** on the intended
+release ref, select only the failed app and supply an unused build number.
+Leave `export_only` unchecked to publish. This builds a fresh WalletCore and
+avoids uploading the successful app again.
+
 ## Shared app test products
 
 Two build jobs prepare the selected native and Compose Debug test targets with
