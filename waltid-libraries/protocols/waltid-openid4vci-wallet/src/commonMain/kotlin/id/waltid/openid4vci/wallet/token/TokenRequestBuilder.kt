@@ -102,7 +102,14 @@ class TokenRequestBuilder private constructor(
     private val beforeSubmission: suspend () -> Unit = {},
 ) {
 
-    /** Return a builder that checkpoints each POST after local proof approval and before transmission. */
+    /**
+     * Returns a copy that uses [checkpoint] in place of any previous callback. The original
+     * builder is unchanged. The copy shares its HTTP client and client configuration.
+     *
+     * The callback runs after local proofs are ready, immediately before each POST attempt.
+     * A challenge or redirect can invoke it again. Throwing prevents that attempt. Invocation
+     * alone does not establish that the request was sent or delivered.
+     */
     fun beforeSubmission(checkpoint: suspend () -> Unit): TokenRequestBuilder =
         TokenRequestBuilder(clientId, redirectUri, httpClient, checkpoint)
 
