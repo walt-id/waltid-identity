@@ -325,7 +325,9 @@ data class Wallet(
      * [findCredential] when store precedence matters. No configured stores yields an empty flow.
      */
     suspend fun streamAllCredentials(): Flow<StoredCredential> =
-        credentialStores.map { it.listCredentials() }.merge()
+        // Keep cancellation from the single store in the collector's coroutine. A cancelled
+        // merge child can otherwise look like a successfully completed, empty inventory.
+        credentialStores.singleOrNull()?.listCredentials() ?: credentialStores.map { it.listCredentials() }.merge()
 
     /** Returns the first match in configured store order, or null if no store has the ID. */
     suspend fun findCredential(id: String): StoredCredential? =
