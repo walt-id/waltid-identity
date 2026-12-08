@@ -1026,10 +1026,12 @@ when it arrives. If the issuer already rotated the token and the wallet lost the
 the wallet needs a new grant. The first attested refresh of an unbound token also rotates
 it and binds the replacement to the verified client-instance key.
 
-If the wallet already holds a DPoP-only refresh token and the issuer starts requiring
-client attestation, the token endpoint returns HTTP 400 `invalid_grant`. Obtain a new
-grant under the issuer’s current authentication policy. A new grant is also needed if
-the bound key is lost or replaced, or the refresh token has expired.
+If the issuer starts requiring client attestation while the wallet holds a DPoP-only
+refresh token, omitting the attestation returns HTTP 401 `invalid_client` before the
+issuer processes the refresh grant. If both the DPoP proof and client attestation
+validate, the issuer returns HTTP 400 `invalid_grant` because the existing grant is
+DPoP-only. Obtain a new grant under the issuer’s current authentication policy. A new
+grant is also needed if the bound key is lost or replaced, or the refresh token has expired.
 
 ## Deferred issuance
 
