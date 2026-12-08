@@ -128,10 +128,11 @@ class ConformanceInterface(
         createTestPlanUrl: Url,
         testPlanCreationConfiguration: JsonObject
     ): CreateTestPlanResponse {
-        println("POST body: $testPlanCreationConfiguration")
+        val configuration = testPlanCreationConfiguration.withCiOrigin(System.getenv())
+        println("POST body: $configuration")
         val response = conformanceHttp.post(createTestPlanUrl) {
             contentType(ContentType.Application.Json)
-            setBody(testPlanCreationConfiguration)
+            setBody(configuration)
         }.bodyAsText().also { println(it) }
 
         // Check if response is an error
