@@ -237,12 +237,16 @@ the holder, but Android showed an app chooser and interrupted consent. The
 temporary diagnostics recorded command status and connection events without
 presentation contents. They are absent from the updated builds.
 
-The local retry uses the Android Compose wallet 0.1.0 (1000) and the iOS
+The successful local retry used the Android Compose wallet 0.1.0 (1000) and the iOS
 Compose verifier on the same phones. The Android APK SHA-256 is
 `9116fccd6039083a3955b7f66ac26c87fc522bc7f157dcec7f954d2711e44d91`.
 The iOS debug library SHA-256 is
 `e925410ee8df4826b249a564e90fa52adf6719c1eb782f9587a776f0be0508d4`.
-The installed-wallet NFC verdict on these builds is pending.
+The tester reported that the NFC exchange worked with both reader roles
+enabled for the requested retry. The exact displayed verdict, selected BLE
+role, signing settings and device proof were not independently recorded.
+This is one installed-wallet interoperability observation. Repeat both
+roles separately for release qualification.
 
 ## Physical release checklist
 
@@ -253,7 +257,7 @@ and the reason explicitly.
 | Reader | walt.id Android | walt.id iOS | EUDI Android | EUDI iOS |
 |---|---|---|---|---|
 | Compose Android | | | | |
-| Compose iOS | Camera QR worked per tester, NFC retry pending | | | |
+| Compose iOS | Tester reported successful camera QR and NFC tap | | | |
 | SwiftUI iOS | Camera QR, untrusted | | Camera QR, no matching document | |
 
 The two SwiftUI camera observations were reported by the tester using the same
