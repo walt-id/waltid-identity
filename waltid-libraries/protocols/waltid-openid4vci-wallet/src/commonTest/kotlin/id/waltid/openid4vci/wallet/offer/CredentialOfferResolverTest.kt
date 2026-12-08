@@ -1,5 +1,6 @@
 package id.waltid.openid4vci.wallet.offer
 
+import id.waltid.openid4vci.wallet.DiscoveryException
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -66,8 +67,7 @@ class CredentialOfferResolverTest {
             val failure = assertFailsWith<Exception> {
                 CredentialOfferResolver(client).resolveCredentialOfferUri("https://issuer.example/private-reference")
             }
-            assertFalse(failure is CancellationException)
-            assertContains(failure.message.orEmpty(), "fetch")
+            assertIs<DiscoveryException.Timeout>(failure)
         } finally {
             client.close()
         }
