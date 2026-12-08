@@ -28,8 +28,10 @@ public class DigitalCredentialReview internal constructor(
     public val transactions: List<ReviewedTransaction> = retained.reviewedTransactions(profiles)
 
     /**
-     * When true, show the disclosure and obtain a decision in the app. False permits relying on
-     * a trusted platform picker that already displayed the origin and the exact selected values.
+     * When true, show the disclosure and obtain a decision in the app. When false, the app may
+     * rely on a trusted picker that lets the holder inspect the origin and the exact selected values.
+     * Android may put values behind View details. The wallet cannot tell whether the holder opened
+     * it. Keep app review enabled if the holder must see every value before sharing.
      * This shortcut requires a matching registration version, one unambiguous set of simple mdoc
      * fields, and no additional identity, transaction or status warning. Apps can always ask again.
      */
