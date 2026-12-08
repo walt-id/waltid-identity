@@ -100,6 +100,8 @@ class WalletDemoController(
         val access = WalletAccessController.initialState(pinStore, biometricAuthenticator, skipPin)
         return WalletDemoUiState(
             access = access,
+            session = if (providerChoice == WalletDemoProviderRecord.Resetting) WalletSessionState.Resetting()
+                else WalletSessionState.NotBootstrapped,
             walletProviderSetup = walletProviderPreferences
                 ?.takeIf { access.auth is WalletAuthState.Setup || providerChoice?.isSetup == true }
                 ?.let { it.setup(providerChoice) },
@@ -173,9 +175,6 @@ class WalletDemoController(
                 checkCredentialStatuses(force = false)
             }
         }
-        if (skipPin) {
-            bootstrapIfNeeded()
-        }
         scope.launch(dispatcher) {
             state
                 .map { ui ->
@@ -208,6 +207,13 @@ class WalletDemoController(
             bootstrapIfNeeded()
         },
     )
+
+    init {
+        when {
+            _state.value.session is WalletSessionState.Resetting -> resetWallet()
+            skipPin -> bootstrapIfNeeded()
+        }
+    }
 
     fun updatePin(value: String) = accessController.updatePin(value)
     fun updatePinConfirmation(value: String) = accessController.updatePin(value, confirmation = true)
@@ -906,26 +912,28 @@ class WalletDemoController(
                 setOperationError(WalletDisplayText.ResetWalletFailed, error, _state.value.selectedTab)
                 return@launch
             }
-            val deleted = runCatching { deleteWalletAndReconcileBackground() }
-            deleted.exceptionOrNull()?.let { error ->
-                val message = WalletDisplayText.failure(WalletDisplayText.ResetWalletFailed, error)
-                _state.update { state ->
-                    state.copy(
-                        session = WalletSessionState.Failed(message),
-                        offerPreview = null, authorizationRequestUrl = null, deferredCredentials = emptyList(),
-                        presentationReview = null, selectedPresentationCredentialOptions = emptySet(),
-                        selectedPresentationDisclosureOptions = emptySet(),
-                        receiveCompleted = false, presentationCompleted = false,
-                    )
-                }
-                setOperationError(WalletDisplayText.ResetWalletFailed, error, _state.value.selectedTab)
-                return@launch
+            _state.update {
+                WalletDemoUiState(
+                    access = it.access, session = WalletSessionState.Resetting(),
+                    backgroundStatusSchedulingAvailable = it.backgroundStatusSchedulingAvailable,
+                )
             }
-            val pinCleared = runCatching {
+            try {
+                walletProviderMutex.withLock { walletProviderPreferences?.beginReset() }
+                deleteWalletAndReconcileBackground()
                 walletProviderMutex.withLock {
-                    walletProviderPreferences?.clear()
-                    pinStore.clear()
+                    if (walletProviderPreferences == null) pinStore.clear()
+                    else walletProviderPreferences.finishReset {
+                        pinStore.clear()
+                        check(!pinStore.hasPin()) { "Could not remove the wallet PIN." }
+                    }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val message = WalletDisplayText.failure(WalletDisplayText.ResetWalletFailed, error)
+                _state.update { it.copy(session = WalletSessionState.Resetting(message)) }
+                return@launch
             }
             statusHideJob?.cancel()
             val schedulingAvailable = _state.value.backgroundStatusSchedulingAvailable
@@ -933,19 +941,8 @@ class WalletDemoController(
                 credentialStatusContext = loadingGeneration.value, backgroundStatusSchedulingAvailable = schedulingAvailable,
             )
             refreshBiometricSigningAvailability()
-            pinCleared.exceptionOrNull()?.let { error ->
-                val message = WalletDisplayText.failure(WalletDisplayText.ResetWalletFailed, error)
-                _state.update {
-                    it.copy(
-                        access = it.access.copy(auth = if (skipPin) WalletAuthState.Unlocked else WalletAuthState.Setup(error = message)),
-                        operation = WalletOperationState.Failed(message, WalletDemoTab.Credentials),
-                    ).withPublishedStatus()
-                }
-            }
             walletResetJob = null
-            if (skipPin && _state.value.auth is WalletAuthState.Unlocked) {
-                bootstrapIfNeeded()
-            }
+            if (skipPin) bootstrapIfNeeded()
         }
     }
 
@@ -2330,7 +2327,8 @@ class WalletDemoController(
     }
 
     private fun bootstrapIfNeeded() {
-        if (_state.value.auth != WalletAuthState.Unlocked || walletResetJob?.isActive == true) return
+        if (_state.value.auth != WalletAuthState.Unlocked || _state.value.session is WalletSessionState.Resetting ||
+            walletResetJob?.isActive == true) return
         if (_state.value.session is WalletSessionState.Ready) {
             refreshDigitalCredentialRegistration()
             return

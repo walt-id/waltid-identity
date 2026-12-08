@@ -14,7 +14,12 @@ data class WalletDemoProviderDescriptor(val displayName: String, val baseUrl: St
         }
         val url = runCatching { Url(baseUrl) }.getOrNull()
         val loopback = url?.host in setOf("localhost", "127.0.0.1", "::1", "[::1]")
-        require(url != null && url.host.isNotBlank() && baseUrl.substringAfter("://", "").trimEnd('/').isNotEmpty() &&
+        val authority = baseUrl.substringAfter("://", "").trimEnd('/')
+        // Ignore colons inside a bracketed IPv6 host. Ktor treats an explicit zero like an omitted port.
+        val hostAndPort = authority.substringAfterLast(']')
+        val port = hostAndPort.takeIf { ':' in it }?.substringAfter(':')
+        require(url != null && url.host.isNotBlank() && authority.isNotEmpty() &&
+            (port == null || (port.all { it in '0'..'9' } && (port.toIntOrNull() ?: 0) in 1..65535)) &&
             (url.protocol == URLProtocol.HTTPS || (url.protocol == URLProtocol.HTTP && loopback)) &&
             url.encodedPath in setOf("", "/") && baseUrl.none { it in "@?#%\\\\" || it.isWhitespace() || it.isISOControl() }) {
             "Enter the Wallet Provider's HTTPS origin without a path, query, or credentials."
@@ -34,6 +39,9 @@ data class WalletDemoProviderDescriptor(val displayName: String, val baseUrl: St
 
 @Serializable
 sealed interface WalletDemoProviderRecord {
+    @Serializable @SerialName("resetting")
+    data object Resetting : WalletDemoProviderRecord
+
     @Serializable @SerialName("pending")
     data object Pending : WalletDemoProviderRecord
 
@@ -93,10 +101,15 @@ class WalletDemoProviderPreferences internal constructor(
     )
 
     internal fun needsRepair(choice: WalletDemoProviderRecord?): Boolean =
-        choice != null && choice != WalletDemoProviderChoice.None && providerFor(choice) == null
+        choice != null && choice != WalletDemoProviderRecord.Resetting && choice != WalletDemoProviderChoice.None && providerFor(choice) == null
 
-    internal fun loadForIssuance(hasPin: () -> Boolean): WalletDemoProviderChoice? {
+    private fun requireResetComplete(record: WalletDemoProviderRecord? = load()) {
+        check(record != WalletDemoProviderRecord.Resetting) { "Open the wallet app to finish resetting the wallet." }
+    }
+
+    fun loadForIssuance(hasPin: () -> Boolean): WalletDemoProviderChoice? {
         val choice = load()
+        requireResetComplete(choice)
         check(choice?.isSetup != true && (choice != null || hasPin())) {
             "Open the wallet app and complete Wallet Provider setup before using this wallet."
         }
@@ -115,6 +128,7 @@ class WalletDemoProviderPreferences internal constructor(
 
     // Only stage after the session write succeeds. A crash before that point requires confirmation.
     internal fun edit(choice: WalletDemoProviderChoice) {
+        requireResetComplete()
         require(choice == WalletDemoProviderChoice.None || providerFor(choice) != null)
         save(WalletDemoProviderRecord.Editing(choice))
         writeSession(null)
@@ -151,12 +165,14 @@ class WalletDemoProviderPreferences internal constructor(
     private class Session(val destination: String, val token: String)
 
     internal fun session(provider: WalletDemoProviderDescriptor): String? {
+        requireResetComplete()
         val stored = readSession() ?: return null
         val session = Json.decodeFromString<Session>(stored)
         return session.token.takeIf { session.destination == provider.id }
     }
 
     internal fun saveSession(provider: WalletDemoProviderDescriptor, bearerToken: String) {
+        requireResetComplete()
         val token = bearerToken.trim().takeIf(String::isNotEmpty)
         require(validWalletProviderSession(bearerToken)) {
             "Enter a valid bearer session token."
@@ -164,8 +180,13 @@ class WalletDemoProviderPreferences internal constructor(
         writeSession(token?.let { Json.encodeToString(Session(provider.id, it)) })
     }
 
-    internal fun clear() {
+    // Keep the marker until both stores are clear. A missing choice with a PIN means a legacy wallet.
+    internal fun beginReset() = save(WalletDemoProviderRecord.Resetting)
+
+    internal fun finishReset(clearPin: () -> Unit) {
+        check(load() == WalletDemoProviderRecord.Resetting)
         writeSession(null)
+        clearPin()
         write(null)
     }
 }

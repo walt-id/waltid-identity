@@ -440,7 +440,16 @@ class WalletViewModel: ObservableObject {
         }
     }
 
+    enum ResetState: Equatable {
+        case resetting
+        case failed(String)
+    }
+
+    @Published private(set) var resetState: ResetState?
+
     func resetWallet() {
+        guard resetState != .resetting else { return }
+        resetState = .resetting
         access.cancelAttempt()
         receiveTask?.cancel()
         paymentConsentTask?.cancel()
@@ -452,11 +461,16 @@ class WalletViewModel: ObservableObject {
             cancelActiveWalletOperations()
             do {
                 await proximityPresentation.closeAndAwait()
+                try providerStore?.beginReset()
                 try await deleteWalletAndReconcileBackground()
-                try providerStore?.clear()
+                if let providerStore {
+                    try providerStore.finishReset(clearPin: access.reset)
+                } else {
+                    try access.reset()
+                }
                 identityScreen = nil
-                access.reset()
                 clearWalletState()
+                resetState = nil
                 refreshBiometricSigningAvailability()
                 reconcileIdentityDocumentRegistrations()
             } catch {
@@ -464,7 +478,9 @@ class WalletViewModel: ObservableObject {
                 // present the old identity and credentials as a usable wallet.
                 identityScreen = nil
                 clearWalletState()
-                setError(WalletStatusText.failure(WalletStatusText.resetWalletFailed, error))
+                let message = WalletStatusText.failure(WalletStatusText.resetWalletFailed, error)
+                resetState = .failed(message)
+                setError(message)
             }
         }
     }
@@ -960,6 +976,7 @@ class WalletViewModel: ObservableObject {
         signingProtectionMode: WalletDemoSigningProtectionMode = .disabled,
         signingProtectionStore: (any WalletDemoSigningProtectionStore)? = nil,
         walletClient: (any WalletClient)? = nil,
+        providerStore: DemoProviderStore? = nil,
         proximityWalletClient: (any ProximityWalletClient)? = nil,
         backgroundStatusScheduler: WalletDemoBackgroundStatusScheduler? = nil,
         readerTrustSettingsPersistence: (any DemoReaderTrustSettingsPersistence)? = nil,
@@ -987,7 +1004,7 @@ class WalletViewModel: ObservableObject {
                 ? UserDefaultsDemoPinStore(walletID: walletID)
                 : InMemoryDemoPinStore()
         )
-        let providers = walletClient == nil ? DemoProviderStore(walletID: walletID) : nil
+        let providers = providerStore ?? (walletClient == nil ? DemoProviderStore(walletID: walletID) : nil)
         self.providerStore = providers
         let legacy = accessStore.hasPin && providers?.hasRecord == false
         var configuration = WalletConfiguration(
@@ -1087,6 +1104,7 @@ class WalletViewModel: ObservableObject {
         accessObservation = access.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         refreshBiometricAvailability()
         refreshBiometricSigningAvailability()
+        if providers?.isResetting == true { resetWallet() }
     }
 
     private static func resolveTransactionDataProfiles(from urlString: String?) -> TransactionDataProfilesConfiguration {
@@ -1238,7 +1256,7 @@ class WalletViewModel: ObservableObject {
     }
 
     func prepareExternalFlow() {
-        guard case let .pending(url, kind) = externalFlow, auth == .unlocked, isReady, !isLoading else { return }
+        guard resetState == nil, case let .pending(url, kind) = externalFlow, auth == .unlocked, isReady, !isLoading else { return }
         externalFlow = .active(url, kind)
         switch kind {
         case .offer: previewOffer()
@@ -2129,7 +2147,7 @@ class WalletViewModel: ObservableObject {
     }
 
     private func bootstrapIfNeeded() {
-        guard !isReady else { return }
+        guard resetState == nil, !isReady else { return }
         bootstrap(signingProtection: selectedSigningProtection)
     }
 

@@ -17,7 +17,8 @@ final class DemoWalletProviderTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
-        try store().clear()
+        try store().beginReset()
+        try store().finishReset {}
     }
 
     func testInterruptedSetupRequiresConfirmationAndMovedPresetNeedsRepair() throws {
@@ -68,7 +69,10 @@ final class DemoWalletProviderTests: XCTestCase {
     func testCustomSessionChangesOnTheNextReadAndStaysWithItsWallet() throws {
         let first = store()
         let second = DemoProviderStore(walletID: UUID().uuidString)
-        defer { try? second.clear() }
+        defer {
+            try? second.beginReset()
+            try? second.finishReset {}
+        }
         let provider = try XCTUnwrap(first.preset)
         for record in [first, second] {
             try record.stage(.custom(provider), token: "")
@@ -82,9 +86,33 @@ final class DemoWalletProviderTests: XCTestCase {
         XCTAssertEqual(try connection.bearerToken(), "replacement")
         try first.updateSession(provider, token: "")
         XCTAssertNil(try connection.bearerToken())
-        try first.clear()
+        try first.beginReset()
+        try first.finishReset {}
         XCTAssertFalse(first.hasRecord)
         XCTAssertEqual(try second.connection()?.bearerToken(), "second")
+    }
+
+    func testPortsOnEntryAndRestoringAnInvalidDestination() throws {
+        func provider(_ port: String) -> DemoWalletProvider? {
+            DemoWalletProvider(name: "Demo", origin: "https://provider.example" + port, service: "demo.wallet.provider")
+        }
+        for port in ["", ":1", ":443", ":65535"] { XCTAssertNotNil(provider(port)) }
+        for port in [":", ":0", ":65536", ":99999"] { XCTAssertNil(provider(port)) }
+
+        let original = store()
+        try original.stage(.custom(XCTUnwrap(provider(":65535"))), token: "temporary")
+        try original.finishSetup()
+        let key = "wallet-provider-choice:" + wallet
+        let saved = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
+        let invalid = String(decoding: saved, as: UTF8.self).replacingOccurrences(of: ":65535", with: ":65536")
+        UserDefaults.standard.set(Data(invalid.utf8), forKey: key)
+        let reopened = store()
+        XCTAssertTrue(reopened.needsRepair)
+        XCTAssertThrowsError(try reopened.connection())
+        try reopened.stage(.custom(XCTUnwrap(provider(":443"))), token: "")
+        try reopened.finishSetup()
+        XCTAssertFalse(reopened.needsRepair)
+        XCTAssertNil(try reopened.connection()?.bearerToken())
     }
 
     func testInvalidPresetAndUnreadableChoiceNeverSelectADefaultService() throws {

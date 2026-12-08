@@ -15,6 +15,7 @@ fun createIosDemoWalletProviderPreferences(
         read = { if (defaults.objectForKey(key) == null) null else defaults.stringForKey(key).orEmpty() },
         write = { value ->
             if (value == null) defaults.removeObjectForKey(key) else defaults.setObject(value, forKey = key)
+            check(defaults.synchronize()) { "Could not save Wallet Provider settings." }
         },
         readSession = {
             // The Swift Keychain adapter returns an empty string for a missing item and null for a read failure.

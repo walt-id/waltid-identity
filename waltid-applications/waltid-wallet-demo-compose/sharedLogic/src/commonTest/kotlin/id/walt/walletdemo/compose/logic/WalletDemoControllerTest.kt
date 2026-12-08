@@ -2036,28 +2036,62 @@ class WalletDemoControllerTest {
     }
 
     @Test
-    fun resetWalletLeavesSetupWhenPinClearFailsAfterDelete() = runTest {
-        val wallet = FakeDemoWallet(credentials = listOf(sampleCredential))
-        val pinStore = FailingClearDemoPinStore()
-        val controller = controllerWith(wallet, this, pinStore)
-        controller.updatePin("1234")
-        controller.submitPin()
-        controller.updatePinConfirmation("1234")
+    fun interruptedResetBlocksColdIssuanceUntilSessionAndPinAreCleared() = runTest {
+        val provider = WalletDemoProviderDescriptor("Demo", "https://provider.example", "org.demo.wallet")
+        var record: String? = null
+        var token: String? = null
+        var failSession = false
+        var failPin = true
+        val storedPin = InMemoryDemoPinStore()
+        val pin = object : DemoPinStore by storedPin {
+            override fun clear() {
+                if (!failPin) storedPin.clear()
+            }
+        }
+        val wallet = FakeDemoWallet()
+        fun preferences() = WalletDemoProviderPreferences(null, { record }, { record = it }, { token }, {
+            check(!failSession)
+            token = it
+        })
+        fun reopen() = WalletDemoController(LazyDemoWallet {
+            // Even the first open for deletion must see the reset marker.
+            assertEquals(WalletDemoProviderRecord.Resetting, preferences().load())
+            wallet
+        }, pin, walletProviderPreferences = preferences(),
+            scope = backgroundScope, dispatcher = StandardTestDispatcher(testScheduler), initialForeground = false)
+        pin.setPin("1234")
+        preferences().stage(WalletDemoProviderChoice.Custom(provider), "temporary")
+        preferences().finishSetup()
+        failSession = true
+        val first = reopen()
+        first.resetWallet()
         runCurrent()
-        assertTrue(pinStore.hasPin())
-        assertTrue(controller.state.value.session is WalletSessionState.Ready)
-
-        controller.resetWallet()
-        runCurrent()
-
         assertEquals(1, wallet.deleteWalletCalls)
-        assertTrue(pinStore.hasPin())
-        val setup = controller.state.value.auth as WalletAuthState.Setup
-        assertEquals(
-            WalletDisplayText.failure(WalletDisplayText.ResetWalletFailed, "PIN verifier could not be cleared"),
-            setup.error,
-        )
-        assertTrue(controller.state.value.session is WalletSessionState.NotBootstrapped)
+        assertNotNull(assertIs<WalletSessionState.Resetting>(first.state.value.session).failure)
+        assertTrue(pin.hasPin())
+        assertNotNull(token)
+        kotlin.test.assertFailsWith<IllegalStateException> { preferences().session(provider) }
+        kotlin.test.assertFailsWith<IllegalStateException> { preferences().loadForIssuance(pin::hasPin) }
+
+        failSession = false
+        val second = reopen()
+        runCurrent()
+        assertEquals(2, wallet.deleteWalletCalls)
+        assertNotNull(assertIs<WalletSessionState.Resetting>(second.state.value.session).failure)
+        assertNull(token)
+        assertTrue(pin.hasPin())
+        kotlin.test.assertFailsWith<IllegalStateException> { preferences().loadForIssuance(pin::hasPin) }
+
+        failPin = false
+        val recovered = reopen()
+        runCurrent()
+        assertEquals(3, wallet.deleteWalletCalls)
+        assertIs<WalletSessionState.NotBootstrapped>(recovered.state.value.session)
+        assertFalse(pin.hasPin())
+        assertNull(record)
+        assertIs<WalletAuthState.Setup>(recovered.state.value.auth)
+        assertNull(assertNotNull(recovered.state.value.walletProviderSetup).draft)
+        kotlin.test.assertFailsWith<IllegalStateException> { preferences().loadForIssuance(pin::hasPin) }
     }
 
     @Test
@@ -2080,13 +2114,9 @@ class WalletDemoControllerTest {
         assertTrue(schedules.isEmpty())
         assertEquals(listOf(sampleCredential), wallet.credentials)
         assertTrue(controller.state.value.auth is WalletAuthState.Unlocked)
-        assertTrue(controller.state.value.session is WalletSessionState.Failed)
         assertEquals(
-            WalletOperationState.Failed(
-                WalletDisplayText.failure(WalletDisplayText.ResetWalletFailed, "HTTP 500"),
-                WalletDemoTab.Credentials,
-            ),
-            controller.state.value.operation,
+            WalletDisplayText.failure(WalletDisplayText.ResetWalletFailed, "HTTP 500"),
+            assertIs<WalletSessionState.Resetting>(controller.state.value.session).failure,
         )
         wallet.deleteWalletError = null
         controller.resetWallet()
@@ -4757,30 +4787,6 @@ private class ManualDispatcher : CoroutineDispatcher() {
         } finally {
             executing = false
         }
-    }
-}
-
-private class FailingClearDemoPinStore : DemoPinStore {
-    private var configuredPin: String? = null
-
-    override fun hasPin(): Boolean = configuredPin != null
-
-    override suspend fun setPin(pin: String) {
-        configuredPin = pin
-    }
-
-    override suspend fun verifyPin(pin: String): Boolean = configuredPin == pin
-
-    override fun isBiometricUnlockEnabled(): Boolean = false
-
-    override fun setBiometricUnlockEnabled(enabled: Boolean) = Unit
-
-    override fun isBiometricSetupPending(): Boolean = false
-
-    override fun setBiometricSetupPending(pending: Boolean) = Unit
-
-    override fun clear() {
-        error("PIN verifier could not be cleared")
     }
 }
 

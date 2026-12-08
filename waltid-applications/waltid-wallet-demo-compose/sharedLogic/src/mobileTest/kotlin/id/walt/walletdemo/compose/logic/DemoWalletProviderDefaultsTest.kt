@@ -8,8 +8,27 @@ import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class DemoWalletProviderDefaultsTest {
+    @Test
+    fun providerPortsAreValidatedOnEntryAndRestore() {
+        fun config(port: String) = DemoWalletConfig(walletProviderDisplayName = "Demo",
+            walletProviderBaseUrl = "https://provider.example$port", walletProviderServicePath = "org.demo.wallet")
+        for (port in listOf("", ":1", ":443", ":65535")) assertNotNull(config(port).walletProviderPreset)
+        for (port in listOf(":", ":0", ":65536", ":99999")) assertNull(config(port).walletProviderPreset)
+
+        var record: String? = null
+        val preferences = WalletDemoProviderPreferences(null, { record }, { record = it })
+        preferences.stage(WalletDemoProviderChoice.Custom(assertNotNull(config(":65535").walletProviderPreset)), "")
+        preferences.finishSetup()
+        record = record!!.replace(":65535", ":65536")
+        assertTrue(preferences.needsRepair(preferences.load()))
+        assertFailsWith<IllegalStateException> { preferences.loadForIssuance { true } }
+        preferences.repair(WalletDemoProviderChoice.None, "")
+        assertEquals(WalletDemoProviderChoice.None, preferences.loadForIssuance { true })
+    }
+
     @Test
     fun presetsRequireAllThreeExplicitFields() {
         val full = DemoWalletConfig(walletProviderDisplayName = "Provider", walletProviderBaseUrl = "https://provider.example",
@@ -129,7 +148,9 @@ class DemoWalletProviderDefaultsTest {
         reopened.saveSession(custom, "")
         assertNull(sdkConfig.bearerToken())
 
-        reopened.clear()
+        reopened.beginReset()
+        assertFailsWith<IllegalStateException> { sdkConfig.bearerToken() }
+        reopened.finishReset {}
         assertNull(stored)
         assertNull(secure)
     }
