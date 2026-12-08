@@ -176,6 +176,13 @@ internal abstract class DigitalCredentialSharingE2E {
         val deadline = SystemClock.elapsedRealtime() + CREDENTIAL_OPERATION_TIMEOUT
         while (!request.isComplete && SystemClock.elapsedRealtime() < deadline) {
             assertFalse("Unexpected wallet review for the simple picker request", walletReviewVisible())
+            // Credential Manager can show just the field names until the holder opens the values.
+            val details = device.findObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text("View details"))
+            if (details != null) {
+                details.clickAncestorOrSelf()
+                delay(CLEANUP_POLL_MILLIS)
+                continue
+            }
             picker.advance()
             delay(CLEANUP_POLL_MILLIS)
         }
