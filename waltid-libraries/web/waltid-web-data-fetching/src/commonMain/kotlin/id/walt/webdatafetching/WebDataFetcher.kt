@@ -14,6 +14,7 @@ import io.ktor.http.*
 import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.CancellationException
 
 class WebDataFetcher private constructor(
     private val id: String,
@@ -102,14 +103,12 @@ class WebDataFetcher private constructor(
         }
 
         val httpResponse = httpResponseResult.getOrElse { ex ->
+            if (ex is CancellationException) throw ex
             throw DataFetchingException("Could not send request to: $url (${ex.message ?: "unknown error"})", ex)
         }
 
-        if (dataFetcherConfiguration.request?.expectSuccess == true) {
-            if (!httpResponse.status.isSuccess()) {
-                // TODO: More detailed error message
-                throw DataFetchingException("Response to http request was not successful, but success was expected", null)
-            }
+        if (dataFetcherConfiguration.request?.expectSuccess == true && !httpResponse.status.isSuccess()) {
+            throw DataFetchingException(httpResponse.status.value)
         }
 
         val parsedResponse: Res = if (httpResponse.contentType()?.match(ContentType.Text.Plain) == true) {
@@ -121,6 +120,7 @@ class WebDataFetcher private constructor(
                 runCatching {
                     dataFetcherConfiguration.decoding.json.decodeFromString<Res>(body)
                 }.getOrElse { ex ->
+                    if (ex is CancellationException) throw ex
                     throw DataFetchingException(
                         // The body is not included: the URL is often caller-supplied, and this message can reach
                         // client-facing errors and logs.
@@ -132,7 +132,10 @@ class WebDataFetcher private constructor(
         } else {
             runCatching {
                 httpResponse.body<Res>()
-            }.getOrElse { ex -> throw DataFetchingException("Failed to deserialize response from: $url", ex) }
+            }.getOrElse { ex ->
+                if (ex is CancellationException) throw ex
+                throw DataFetchingException("Failed to deserialize response from: $url", ex)
+            }
         }
 
         val result = WebDataFetchingResult(
@@ -163,11 +166,8 @@ class WebDataFetcher private constructor(
             customRequest(this)
         }
 
-        if (dataFetcherConfiguration.request?.expectSuccess == true) {
-            if (!httpResponse.status.isSuccess()) {
-                // TODO: More detailed error message
-                throw DataFetchingException("Response to http request was not successful, but success was expected", null)
-            }
+        if (dataFetcherConfiguration.request?.expectSuccess == true && !httpResponse.status.isSuccess()) {
+            throw DataFetchingException(httpResponse.status.value)
         }
 
         return httpResponse
@@ -210,11 +210,8 @@ class WebDataFetcher private constructor(
             customRequest(this)
         }
 
-        if (dataFetcherConfiguration.request?.expectSuccess == true) {
-            if (!httpResponse.status.isSuccess()) {
-                // TODO: More detailed error message
-                throw DataFetchingException("Response to http request was not successful, but success was expected", null)
-            }
+        if (dataFetcherConfiguration.request?.expectSuccess == true && !httpResponse.status.isSuccess()) {
+            throw DataFetchingException(httpResponse.status.value)
         }
 
         return httpResponse
