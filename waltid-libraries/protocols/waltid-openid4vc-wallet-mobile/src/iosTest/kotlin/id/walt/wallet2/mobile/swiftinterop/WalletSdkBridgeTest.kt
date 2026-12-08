@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.swiftinterop
 
+import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.mobile.credentials.CredentialSummary
 import id.walt.wallet2.mobile.presentation.PresentationReview
 import id.walt.wallet2.mobile.issuance.IssuanceClientRegistration
@@ -101,7 +102,7 @@ class WalletSdkBridgeTest {
         }
 
         assertIs<WalletBridgeResult.Failure>(result)
-        assertEquals(WalletBridgeErrorCategory.invalidInput, result.error.category)
+        assertEquals(WalletFailure.invalidInput, result.error.category)
         assertEquals("bad offer", result.error.message)
     }
 
@@ -622,7 +623,7 @@ class WalletSdkBridgeTest {
         val invalid = factory.create(WalletBridgeConfiguration(
             presentation = WalletBridgePresentationConfiguration(transactionDataProfiles = listOf(profile, profile)),
         ))
-        assertEquals(WalletBridgeErrorCategory.invalidInput, assertIs<WalletBridgeResult.Failure>(invalid).error.category)
+        assertEquals(WalletFailure.invalidInput, assertIs<WalletBridgeResult.Failure>(invalid).error.category)
         assertEquals(0, opens)
         assertFailsWith<CancellationException> { factory.create() }
         assertEquals(1, opens)
@@ -637,7 +638,7 @@ class WalletSdkBridgeTest {
         val result = factory.create()
 
         assertIs<WalletBridgeResult.Failure>(result)
-        assertEquals(WalletBridgeErrorCategory.invalidInput, result.error.category)
+        assertEquals(WalletFailure.invalidInput, result.error.category)
         assertEquals("bad wallet config", result.error.message)
     }
 
@@ -666,7 +667,7 @@ class WalletSdkBridgeTest {
         val bridge = WalletSdkBridge.forOperations(operations, emptyFlow())
         operations.statusFlow = flow { throw IllegalStateException("secret-status-url") }
         val failure = assertIs<WalletBridgeCredentialStatusUpdate.Failure>(bridge.credentialStatuses.first())
-        assertEquals(WalletBridgeErrorCategory.internalFailure, failure.error.category)
+        assertEquals(WalletFailure.internalFailure, failure.error.category)
         assertEquals("Credential status observation failed", failure.error.message)
         operations.statusFlow = flow { throw CancellationException("owner ended") }
         assertFailsWith<CancellationException> { bridge.credentialStatuses.first() }
