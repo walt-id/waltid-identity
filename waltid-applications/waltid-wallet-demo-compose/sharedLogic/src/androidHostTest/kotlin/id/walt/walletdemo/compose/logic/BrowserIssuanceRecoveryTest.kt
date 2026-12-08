@@ -23,7 +23,8 @@ class BrowserIssuanceRecoveryTest {
         val context: Context = RuntimeEnvironment.getApplication()
         val recording = RecordingDemoWallet()
         val allowCallbackToComplete = CompletableDeferred<Unit>()
-        val sdk = object : ProximityDemoWallet, DemoWallet by recording {
+        val sdk = object : MobileDemoWallet, DemoWallet by recording {
+            override suspend fun migrationWallet(): Nothing = error("unused")
             override suspend fun completeAuthorization(authorizationId: String, callbackUri: String): WalletDemoIssuanceOutcome {
                 allowCallbackToComplete.await()
                 return recording.completeAuthorization(authorizationId, callbackUri)

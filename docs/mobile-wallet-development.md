@@ -603,3 +603,7 @@ for that layout. The developer XCFramework download also includes the simulator 
 - **iOS device signs with a Personal Team:** select the Walt team `9BB78CFW7Y` and let automatic signing resolve it; do not alter the required entitlements to make signing succeed.
 - **Provisioning profile is missing Mobile Document Provider or the App Group:** verify the corresponding App ID and its capabilities in the walt.id Apple Developer account, then refresh automatic signing.
 - **Provider installs but cannot reach the wallet or its keys:** verify the built App Group and `keychain-access-groups` of both host and provider with `verify-ios-identity-document-provider.sh`; simulator success does not establish physical-device Keychain sharing.
+
+## Encrypted wallet migration
+
+The [migration fixture](../waltid-applications/mobile-e2e-fixtures/migration/README.md) provides the controlled issuer, verifier, Android wallet journey and Kotlin/Swift document exchange. The device journey checks SQLCipher persistence and issuer request order across restart.

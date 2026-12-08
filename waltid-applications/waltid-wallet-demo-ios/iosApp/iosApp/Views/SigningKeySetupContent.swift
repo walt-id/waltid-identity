@@ -10,6 +10,7 @@ struct SigningKeySetupContent: View {
     let onSelect: (String) -> Void
     let onEdit: (SigningKeySetting) -> Void
     var providerRow: WalletProviderRow? = nil
+    var onImport: (() -> Void)? = nil
 
     private var selections: [WalletIdentityScreenModel.Selection] {
         step.options(options, selected: selected).compactMap(step.choice).reduce(into: []) { values, next in
@@ -53,6 +54,13 @@ struct SigningKeySetupContent: View {
                 providerRow
             } header: { if providerRow == nil { Text("Signing key") } } footer: {
                 Text(selected.recovery.detail)
+            }
+            if let onImport {
+                Section {
+                    SettingsDestinationRow("Import wallet data", systemImage: "arrow.left.arrow.right",
+                        summary: String(localized: "Move credentials and transaction history"),
+                        identifier: "wallet.onboardingImport", action: onImport)
+                }
             }
         }
     }
