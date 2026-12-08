@@ -182,6 +182,54 @@ class WalletProviderHttpClientTest {
         }
     }
 
+    @Test
+    fun `only mint and refresh conflicts identify a revoked unit`() = runTest {
+        val holder = publicKey("holder")
+        val replacement = publicKey("replacement")
+        val paths = mutableListOf<String>()
+        var status = HttpStatusCode.Conflict
+        val provider = provider(HttpClient(MockEngine) {
+            expectSuccess = true
+            engine { addHandler { request ->
+                paths += request.url.encodedPath
+                if (status == HttpStatusCode.OK) {
+                    respond("""{"unit_id":"private-unit-id","wia":"fixture-wia"}""")
+                } else {
+                    respond("private-unit-id private provider diagnostic", status)
+                }
+            } }
+        }, softwareKey("provider"))
+
+        val activation = assertFailsWith<IllegalStateException> {
+            provider.getAttestationJwt(holder, "wallet-client")
+        }
+        assertEquals("Wallet provider returned HTTP 409", activation.message)
+
+        status = HttpStatusCode.OK
+        assertEquals("fixture-wia", provider.getAttestationJwt(holder, "wallet-client"))
+        status = HttpStatusCode.Conflict
+        val mint = assertFailsWith<WalletUnitRevokedException> {
+            provider.getAttestationJwt(holder, "wallet-client")
+        }
+        val refresh = assertFailsWith<WalletUnitRevokedException> {
+            provider.getAttestationJwt(replacement, "wallet-client")
+        }
+        for (error in listOf(mint, refresh)) {
+            assertFalse(error.message.orEmpty().contains("private"))
+        }
+
+        for (denied in listOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden)) {
+            status = denied
+            val error = assertFailsWith<WalletProviderAuthenticationException> {
+                provider.getAttestationJwt(holder, "wallet-client")
+            }
+            assertTrue("Refresh the provider session" in error.message.orEmpty())
+        }
+        val root = "/v2/org.demo.wallet-provider/wallet-provider-api/units"
+        assertEquals(listOf(root, root, "$root/private-unit-id/wua", "$root/private-unit-id/refresh",
+            "$root/private-unit-id/wua", "$root/private-unit-id/wua"), paths)
+    }
+
     private suspend fun softwareKey(id: String): Key = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
         GenerateSoftwareKeyRequest(KeyId(id), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)),
     )

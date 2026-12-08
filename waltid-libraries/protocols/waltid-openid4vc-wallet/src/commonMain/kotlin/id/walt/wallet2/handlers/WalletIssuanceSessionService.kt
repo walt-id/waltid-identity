@@ -24,6 +24,7 @@ import id.walt.wallet2.handlers.WalletIssuanceOfferReview.PreparedCredential
 import id.walt.wallet2.walletprovider.WalletProviderHttpClient
 import id.walt.wallet2.issuance.CredentialReceiptTrustException
 import id.walt.wallet2.issuance.receiptOrigin
+import id.walt.wallet2.walletprovider.WalletUnitRevokedException
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationAssembler
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationChallengeContext
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationHeaders
@@ -1223,8 +1224,8 @@ class WalletIssuanceSessionService(
                 storedTargets, message = recovery)
         } catch (_: IllegalArgumentException) {
             failAndRemove(active, failure(WalletIssuanceErrorCode.PROTOCOL), storedIds, deferredResults, storedTargets = storedTargets)
-        } catch (_: Exception) {
-            failAndRemove(active, failure(WalletIssuanceErrorCode.ISSUER_RESPONSE), storedIds, deferredResults, storedTargets = storedTargets)
+        } catch (error: Exception) {
+            failAndRemove(active, failure(error.walletProviderFailureCode() ?: WalletIssuanceErrorCode.ISSUER_RESPONSE), storedIds, deferredResults, storedTargets = storedTargets)
         }
     }
 
@@ -1333,7 +1334,7 @@ class WalletIssuanceSessionService(
                 cause is KeyUseAuthorizationException && cause.failure == KeyUseAuthorizationFailure.AuthorizationNotCompleted) {
                 throw SigningDismissed(error.failure)
             }
-            val code = error.storageOutcome?.error?.code ?: (cause as? IssuanceStageException)?.code ?: when {
+            val code = error.storageOutcome?.error?.code ?: (cause as? IssuanceStageException)?.code ?: cause.walletProviderFailureCode() ?: when {
                 cause is NonceRequestException -> when (cause.error) {
                     NonceRequestError.INVALID_ENDPOINT -> WalletIssuanceErrorCode.ISSUER_METADATA
                     NonceRequestError.NETWORK -> WalletIssuanceErrorCode.NETWORK
@@ -2464,11 +2465,18 @@ class WalletIssuanceSessionService(
             ),
         )
 
+    private fun Throwable?.walletProviderFailureCode(): WalletIssuanceErrorCode? =
+        when (this) {
+            is WalletUnitRevokedException -> WalletIssuanceErrorCode.WALLET_UNIT_REVOKED
+            is WalletProviderAuthenticationException -> WalletIssuanceErrorCode.AUTHORIZATION_FAILED
+            else -> null
+        }
+
     private fun WalletIssuanceErrorCode.publicDescription(): String = when (this) {
         WalletIssuanceErrorCode.INVALID_SESSION -> "The issuance session is unknown, expired, or already consumed."
         WalletIssuanceErrorCode.INVALID_CALLBACK -> "This reply did not match. Keep the pending authorization for the correct callback."
         WalletIssuanceErrorCode.INVALID_INPUT -> "The issuance continuation input is incomplete or invalid."
-        WalletIssuanceErrorCode.AUTHORIZATION_FAILED -> "The authorization server rejected the authorization request."
+        WalletIssuanceErrorCode.AUTHORIZATION_FAILED -> "Authorization for this issuance was rejected."
         WalletIssuanceErrorCode.ISSUER_METADATA -> "The issuer metadata is incomplete or inconsistent."
         WalletIssuanceErrorCode.ISSUER_RESPONSE -> "The issuer returned an invalid or unsuccessful response."
         WalletIssuanceErrorCode.NETWORK -> "The issuer could not be reached."
@@ -2479,6 +2487,7 @@ class WalletIssuanceSessionService(
         WalletIssuanceErrorCode.PROTOCOL -> "The issuance response did not satisfy OpenID4VCI 1.0 requirements."
         WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED -> "The credential issuer is not trusted. No credentials from this issuer response were stored."
         WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE -> "The trust of the credential issuer could not be established. No credentials from this issuer response were stored."
+        WalletIssuanceErrorCode.WALLET_UNIT_REVOKED -> "Your wallet provider has deactivated this wallet on this device. Contact your wallet provider for help setting it up again."
     }
 
     private fun IssuerNotTrustedException.errorCode(): WalletIssuanceErrorCode =

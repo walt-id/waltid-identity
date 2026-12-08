@@ -1541,6 +1541,27 @@ class WalletViewModel: ObservableObject {
         }
     }
 
+    private func receiveFailure(_ failure: IssuanceFailure) -> IssuanceFailure {
+        guard failure.code == .walletUnitRevoked else { return failure }
+        let offered = offerPreview?.credentials ?? []
+        let credential: IssuanceCredentialPreview?
+        if let configurationID = failure.targetFailure?.target.configurationID {
+            credential = offered.first { $0.configurationID == configurationID }
+        } else {
+            let selected = offered.filter { (issuanceCopyCounts[$0.configurationID] ?? 1) > 0 }
+            credential = selected.count == 1 ? selected.first : nil
+        }
+        let name = credential?.display.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let opening: String
+        if let name, !name.isEmpty {
+            opening = String(localized: "This wallet can’t receive \(name).")
+        } else {
+            opening = String(localized: "This wallet can’t receive the credential.")
+        }
+        let recovery = String(localized: "Your wallet provider has deactivated this wallet on this device. Contact your wallet provider for help setting it up again.")
+        return IssuanceFailure(code: failure.code, message: "\(opening) \(recovery)", targetFailure: failure.targetFailure)
+    }
+
     private func completeIssuanceOutcome(
         _ rawOutcome: IssuanceOutcome,
         previousCredentials: [CredentialSummary],
@@ -1591,7 +1612,8 @@ class WalletViewModel: ObservableObject {
             receiveNavigationResetKey += 1
             setSuccess(WalletStatusText.credentialOfferDeclined, tab: .receive)
             return
-        case let .failed(owner, error, issued, pending):
+        case let .failed(owner, failure, issued, pending):
+            let error = receiveFailure(failure)
             let storedIDs = issued.map(\.id)
             if error.retry == .signing && error.targetFailure == nil {
                 signingReview = previousReview?.withContinuations(latest, signingReview: previousReview)

@@ -2,6 +2,7 @@ package id.walt.wallet2.mobile
 
 import id.walt.crypto2.jose.CompactJws
 import id.walt.wallet2.mobile.issuance.KeyAttestationDecision
+import id.walt.wallet2.handlers.WalletIssuanceErrorCode
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.mobile.issuance.CredentialOfferInput
 import id.walt.wallet2.mobile.issuance.IssuanceCredentialSelection
@@ -10,6 +11,7 @@ import id.walt.wallet2.mobile.issuance.IssuanceHolders
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.IssuanceSession
 import id.walt.wallet2.mobile.issuance.WalletProviderConfig.Composition
+import io.ktor.http.HttpStatusCode
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -43,6 +45,28 @@ class KeyOnlyProviderIssuanceTest {
         val proof = CompactJws.decodeUnverified(trace.proofs.single())
         assertTrue("key_attestation" in proof.protectedHeader)
         assertNull(trace.proofIssuer)
+    }
+
+    @Test
+    fun revokedOrUnauthorizedProviderStopsIssuanceWithoutLosingEarlierCredentials() = runTest {
+        val trace = KeyAttestationIssuer()
+        val wallet = trace.open()
+        suspend fun accept() = assertIs<IssuanceSession.PreAuthorized>(wallet.startIssuance(request))
+            .accept(clientId = "wallet-client")
+        val saved = assertIs<WalletIssuanceOutcome.Stored>(accept()).credentialIds
+        for ((status, code) in listOf(
+            HttpStatusCode.Conflict to WalletIssuanceErrorCode.WALLET_UNIT_REVOKED,
+            HttpStatusCode.Forbidden to WalletIssuanceErrorCode.AUTHORIZATION_FAILED,
+        )) {
+            trace.mintRejection = status
+            val failed = assertIs<WalletIssuanceOutcome.Failed>(accept())
+            assertEquals(code, failed.error.code)
+            assertFalse("private" in failed.error.message)
+            assertNull(failed.retry)
+            assertEquals(1, trace.proofs.size)
+            assertEquals(saved, wallet.credentials().map { it.id })
+        }
+        wallet.close()
     }
 
     @Test
