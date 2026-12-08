@@ -12,7 +12,13 @@ private val generatedClaims = setOf("iss", "cnf", "vct", "vct#integrity", "_sd_a
 internal suspend fun SdJwtVcMetadataContext.validateApprovalClaimProperties(
     claims: JsonObject,
     mappedClaims: Set<String>,
+    pendingLoginDestinations: Collection<String>,
 ) {
+    val pendingClaims = pendingLoginDestinations.flatMap { path ->
+        val root = loginClaimRoot.find(path)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }
+        // A recursive, wildcard, or multi-property root can rewrite any top-level claim.
+        if (root == null) claims.keys else setOf(root)
+    }.toSet()
     for (document in resolved.schemas) {
         val metadata = document.metadata
         val schema = metadata["schema"] ?: readDocument(metadata.getValue("schema_uri").jsonPrimitive.content).let { bytes ->
@@ -21,7 +27,7 @@ internal suspend fun SdJwtVcMetadataContext.validateApprovalClaimProperties(
         }
         val properties = (schema as? JsonObject)?.get("properties") as? JsonObject ?: continue
         for ((claim, property) in properties) {
-            if (claim in generatedClaims || claim in mappedClaims || property.requiresSchemaContext()) continue
+            if (claim in generatedClaims || claim in mappedClaims || claim in pendingClaims || property.requiresSchemaContext()) continue
             val value = claims[claim] ?: continue
             require(JsonSchema.fromDefinition(property.toString(), SchemaType.DRAFT_2020_12).validate(value) {}) {
                 "Approved claims violate the credential type schema"
@@ -36,3 +42,5 @@ private fun JsonElement.requiresSchemaContext(): Boolean = when (this) {
     is JsonArray -> any { it.requiresSchemaContext() }
     else -> false
 }
+
+private val loginClaimRoot = Regex("""^\$(?:\.([A-Za-z0-9_-]+)|\['([A-Za-z0-9_-]+)'\]|\["([A-Za-z0-9_-]+)"\])(?=\.|\[|$)""")

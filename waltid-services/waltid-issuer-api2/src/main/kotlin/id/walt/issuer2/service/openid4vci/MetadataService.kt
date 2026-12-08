@@ -156,14 +156,20 @@ class MetadataService @JvmOverloads constructor(
             )
         }
 
-    internal suspend fun validateIssuanceInput(issuance: IssuanceRequest, configuration: CredentialConfiguration) {
+    internal suspend fun validateIssuanceInput(
+        issuance: IssuanceRequest,
+        configuration: CredentialConfiguration,
+        pendingLoginDestinations: Collection<String>,
+    ) {
         typeMetadata.resolve(configuration)?.use { context ->
             context.resolved.validateIssuanceInput(
                 issuance.credentialData, issuance.selectiveDisclosure,
                 issuance.mapping.orEmpty().keys + setOf("iss", "cnf", "vct", "vct#integrity", "_sd_alg", "display", "status") +
                     if (issuance.idTokenClaimsMapping.isNullOrEmpty()) emptySet() else issuance.credentialData.keys,
             )
-            context.validateApprovalClaimProperties(issuance.credentialData, issuance.mapping.orEmpty().keys)
+            context.validateApprovalClaimProperties(
+                issuance.credentialData, issuance.mapping.orEmpty().keys, pendingLoginDestinations,
+            )
         }
     }
 

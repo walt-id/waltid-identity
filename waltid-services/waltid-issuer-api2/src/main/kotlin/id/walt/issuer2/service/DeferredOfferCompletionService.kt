@@ -77,7 +77,10 @@ internal class DeferredOfferCompletionService(
                         profiles.claimsDestination(configId, request.credentialData, mapping), mapping.values.toList(),
                     )
                 }
-                validateCompletionClaims(saved, request, configuration, metadata)
+                validateCompletionClaims(
+                    saved, request, configuration, metadata,
+                    pendingLoginDestinations = if (session.authorizationClaims == null) destinations else emptyList(),
+                )
                 validateConfiguration(request, configuration)
                 overrides?.expectedCredentialProofKeyJwk?.let { jwk ->
                     val key = JWKKey.importJWK(jwk.toString()).getOrThrow()
@@ -133,8 +136,13 @@ internal class DeferredOfferCompletionService(
         }
         (request.credentialData["display"] as? JsonArray)?.let { Json.decodeFromJsonElement<List<CredentialDisplay>>(it) }
         when (configuration.format) {
-            CredentialFormat.JWT_VC, CredentialFormat.JWT_VC_JSON -> require(!request.issuerDid.isNullOrBlank() || certificates != null) {
-                "W3C credentials require issuerDid or x5Chain"
+            CredentialFormat.JWT_VC, CredentialFormat.JWT_VC_JSON -> {
+                val issuerUrl = java.net.URI(metadata.issuerBaseUrl())
+                require(request.issuerDid != null || certificates != null ||
+                    (issuerUrl.scheme.equals("https", ignoreCase = true) && issuerUrl.host != null)
+                ) {
+                    "W3C credentials require issuerDid, x5Chain, or an HTTPS issuer URL"
+                }
             }
             CredentialFormat.SD_JWT_VC -> Unit
             CredentialFormat.MSO_MDOC -> {

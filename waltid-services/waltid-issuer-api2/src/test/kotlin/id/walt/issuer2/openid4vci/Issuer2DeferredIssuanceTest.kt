@@ -129,6 +129,16 @@ class Issuer2DeferredIssuanceTest {
             contentType(ContentType.Application.Json)
             setBody(body)
         }
+        val authorized = client.createCredentialOffer(MultiCredentialOfferCreateRequest(
+            listOf(CredentialOfferCredential(sd.profileId, CredentialOfferRuntimeOverrides(
+                credentialData = buildJsonObject { put("department", 123) },
+                idTokenClaimsMapping = mapOf("$.department" to "$.department"),
+            ))),
+            AuthenticationMethod.AUTHORIZED, deferred = true,
+        )).offerId
+        assertEquals(HttpStatusCode.NoContent, complete(authorized, buildJsonObject {
+            putJsonObject("runtimeOverrides") { putJsonObject("credentialData") { put("team", "Finance") } }
+        }).status)
         fun targeted(vararg entries: Pair<String, String>) = buildJsonObject {
             putJsonArray("credentials") {
                 entries.forEach { (profile, patch) -> add(buildJsonObject {
@@ -236,7 +246,13 @@ class Issuer2DeferredIssuanceTest {
 
     @Test fun approvalValidatesAndIssuesTheEffectiveStatusForEachFormat() = testApplication {
         val attestation = createIssuer2ClientAttestationTestMaterial()
-        installIssuer2WithConfigFiles(configureServiceConfig = { it.copy(clientAuthenticationConfig = attestation.clientAuthenticationConfig) })
+        installIssuer2WithConfigFiles(
+            configureServiceConfig = { it.copy(baseUrl = "https://localhost", clientAuthenticationConfig = attestation.clientAuthenticationConfig) },
+            configureProfilesConfig = { config ->
+                config.copy(profiles = config.profiles + ("hotelReservation" to
+                    config.profiles.getValue("hotelReservation").copy(issuerDid = null, x5Chain = null)))
+            },
+        )
         val client = apiClient()
         val wallet = Issuer2WalletFlowDriver(client, attestationAssembler = attestation.attestationAssembler)
         val sd = Issuer2CredentialScenarios.identitySdJwt
