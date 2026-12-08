@@ -136,7 +136,7 @@ final class IOSNfcHostPlatformAdapterTests: XCTestCase {
         let card = FakeNfcCardSession()
         let callbacks = BridgeNfcCallbacks(response: Data([0x90, 0x00]))
         let bridge = IOSNfcHostBridge(environment: FakeNfcEnvironment(session: card))
-        guard case .ready = await bridge.prepare(
+        guard case let .ready(prepared) = await bridge.prepare(
             process: { await callbacks.process($0) },
             deactivate: { await callbacks.deactivate($0) },
             tryResetAfterFieldLoss: { await callbacks.commands.isEmpty }
@@ -156,6 +156,8 @@ final class IOSNfcHostPlatformAdapterTests: XCTestCase {
         await assertEventually { await callbacks.deactivations == [.peerDisconnected] }
         XCTAssertEqual(card.invalidateCount, 1)
         XCTAssertFalse(bridge.isPresenting)
+        await prepared.close(reason: .cancelled)
+        XCTAssertEqual(card.invalidateCount, 1)
     }
 
     func testRoutesOneAPDUAndClosesCompletedSessionExactlyOnce() async throws {
