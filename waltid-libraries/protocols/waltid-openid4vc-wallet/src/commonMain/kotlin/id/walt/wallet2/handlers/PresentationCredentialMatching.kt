@@ -95,7 +95,6 @@ internal suspend fun selectFromSnapshot(
     }
 
     val resolvedCandidates = storedCredentials.mapIndexedNotNull { idx, stored ->
-        log.trace { "  credential[$idx]: id=${stored.id}, format=${stored.credential.format}, issuer=${stored.credential.issuer}" }
         stored.toDcqlCandidate(
             id = if (useWalletCredentialIds) stored.id else idx.toString(),
             query = query,
@@ -103,7 +102,6 @@ internal suspend fun selectFromSnapshot(
         )
     }
 
-    log.debug { "DCQL matching against ${storedCredentials.size} stored credential(s), queries=${query.credentials.map { it.id }}" }
     // DCQL multiple limits the response count, not the cards offered to the holder.
     // Restore the original queries so selection still enforces each requested limit.
     val originalQueries = query.credentials.mapNotNull { it.withoutConflictingClaimFilters() }.associateBy { it.id }
@@ -112,7 +110,6 @@ internal suspend fun selectFromSnapshot(
         .getOrThrow().mapValues { (id, matches) ->
             matches.map { it.copy(originalQuery = originalQueries.getValue(id)) }
         }
-    log.trace { "DCQL match result: matchedQueryIds=${matched.keys}, matchCounts=${matched.mapValues { it.value.size }}" }
     return CredentialSelection(matched, resolvedCandidates.mapNotNull { candidate ->
         candidate.metadata?.snapshot()?.let { candidate.credential.id to it }
     }.toMap())
@@ -212,8 +209,8 @@ internal suspend fun StoredCredential.toDcqlCandidate(
     val sdvc = credential as? SelectivelyDisclosableVerifiableCredential
     val disclosures = try {
         sdvc?.locatedDisclosures()
-    } catch (e: IllegalArgumentException) {
-        log.warn { "Skipping credential $id: its disclosures cannot be located in the issuer-signed payload (${e.message})" }
+    } catch (_: IllegalArgumentException) {
+        log.warn { "Skipping a credential with invalid disclosures" }
         return null
     }
     val resolved = try {
@@ -224,7 +221,7 @@ internal suspend fun StoredCredential.toDcqlCandidate(
     } catch (cause: CancellationException) {
         throw cause
     } catch (_: IllegalArgumentException) {
-        log.warn { "Skipping credential $id: its type metadata is invalid" }
+        log.warn { "Skipping a credential with invalid type metadata" }
         return null
     }
     return CredentialCandidate(RawDcqlCredential(
