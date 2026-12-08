@@ -166,6 +166,72 @@ final class SharingReviewModelTests: XCTestCase {
         }
     }
 
+    func testMergedRequirementsRetainQuerySpecificChoicesInIssuerOrder() throws {
+        let metadata = #"""
+            {"credentialClaims":[{"path":["first"]},{"path":["second"]},{"path":["details","note"]}]}
+            """#
+        let first = PresentationDisclosure(path: "first", name: "First", valueJSON: #""A""#,
+            displayValue: nil, selectivelyDisclosable: true, required: true)
+        let second = PresentationDisclosure(path: "second", name: "Second", valueJSON: #""B""#,
+            displayValue: nil, selectivelyDisclosable: true)
+        let note = PresentationDisclosure(path: #""details"."note""#, name: "Note", valueJSON: #""Withheld""#,
+            displayValue: nil, selectivelyDisclosable: true)
+        let requiredSecond = PresentationDisclosure(path: "second", name: "Second", valueJSON: #""B""#,
+            displayValue: nil, selectivelyDisclosable: true, required: true)
+        func option(_ query: String, _ disclosures: [PresentationDisclosure]) -> PresentationCredentialOption {
+            .init(queryID: query, credentialID: "one", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "Identity",
+                credentialDataJSON: #"{"first":"A","second":"B","details":{"note":"Withheld"}}"#,
+                disclosures: disclosures, metadataJSON: metadata)
+        }
+        func contribution(_ query: String, key: String, claims: String) -> PresentationCredentialClaims {
+            let path = "[\"\(key)\"]"
+            return .init(queryID: query, credentialID: "one", format: "dc+sd-jwt", claimsJSON: claims,
+                wholeCredential: false, locations: [
+                    .init(sourcePathJSON: "[]", receivedPathJSON: "[]", sharedBy: [], alwaysCarried: true),
+                    .init(sourcePathJSON: path, receivedPathJSON: path, sharedBy: [key], alwaysCarried: false),
+                ])
+        }
+        let a = option("a", [first, second, note])
+        let b = option("b", [first])
+        let c = option("c", [requiredSecond])
+        let aClaims = contribution("a", key: "first", claims: #"{"first":"A"}"#)
+        let bClaims = contribution("b", key: "first", claims: #"{"first":"A"}"#)
+        let cClaims = contribution("c", key: "second", claims: #"{"second":"B"}"#)
+        for (options, claims) in [([a, b, c], [aClaims, bClaims, cClaims]), ([b, a, c], [bClaims, aClaims, cClaims])] {
+            let review = try EffectivePresentationReview(prepared: .init(credentials: claims),
+                model: .init(request: .init(requester: nil), credentialOptions: options),
+                selection: .init(credentials: Set(options.map(\.selection))))
+
+            XCTAssertEqual(review.contributions.count, 2)
+            let merged = try XCTUnwrap(review.contributions.first)
+            let requested = merged.nodes.sharingSection(always: false)
+            XCTAssertEqual(requested.map(\.path), [[.key("first")], [.key("second")], [.key("details")]])
+            XCTAssertTrue(merged.detachedChoices.isEmpty)
+            let status = try XCTUnwrap(requested.first { $0.path == [.key("second")] })
+            XCTAssertTrue(status.contextOnly)
+            XCTAssertNil(status.value)
+            XCTAssertEqual(status.choice?.selection, .init(queryID: "a", credentialID: "one", path: "second"))
+            XCTAssertEqual(status.choice?.selected, false)
+            XCTAssertEqual(status.choice?.status, "Included by another selected requirement")
+            let noteRow = try XCTUnwrap(requested.first { $0.path == [.key("details")] }?.children.first)
+            XCTAssertTrue(noteRow.contextOnly)
+            XCTAssertEqual(noteRow.choice?.selection.queryID, "a")
+            XCTAssertEqual(noteRow.choice?.status, "Not shared")
+            let shared = try XCTUnwrap(review.contributions.first { $0.id == c.selection.id }?.nodes.first)
+            XCTAssertFalse(shared.contextOnly)
+            XCTAssertEqual(shared.value, .text("B"))
+        }
+
+        let overlappingOptions = [a, option("b", [first, second]), c]
+        let overlapping = try EffectivePresentationReview(prepared: .init(credentials: [aClaims, bClaims, cClaims]),
+            model: .init(request: .init(requester: nil), credentialOptions: overlappingOptions),
+            selection: .init(credentials: Set(overlappingOptions.map(\.selection))))
+        XCTAssertEqual(overlapping.contributions.count, 3, "The same optional path must keep separate query controls")
+        XCTAssertEqual(overlapping.contributions.compactMap { contribution in
+            contribution.nodes.first { $0.path == [.key("second")] }?.choice?.selection.queryID
+        }, ["a", "b"])
+    }
+
     func testEffectiveReviewOptionalObjectRetainsItsShapeWhenSelectedAndDeselected() throws {
         let option = effectiveOption()
         let off = effectivePrepared(#"{"employment":{"job_title":"Engineer"}}"#)

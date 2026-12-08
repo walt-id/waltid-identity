@@ -243,6 +243,40 @@ class SharingInformationTest {
         }
     }
 
+    @Test fun mergedRequirementsKeepCrossRequirementStatusInIssuerOrder() {
+        val metadata = """{"credentialClaims":[{"path":["first"]},{"path":["second"]}]}"""
+        val a = option(query = "a", disclosures = listOf(
+            disclosure("first", "A"), disclosure("second", "B", required = false),
+        )).copy(metadataJson = metadata)
+        val b = option(query = "b", disclosures = listOf(disclosure("first", "A"))).copy(metadataJson = metadata)
+        val c = option(query = "c", disclosures = listOf(disclosure("second", "B"))).copy(metadataJson = metadata)
+        fun contribution(query: String, key: String, value: String): WalletDemoCredentialClaims {
+            val path = """["$key"]"""
+            return WalletDemoCredentialClaims(query, "one", "dc+sd-jwt", """{"$key":"$value"}""", false, listOf(
+                WalletDemoClaimLocation("[]", "[]", emptyList(), true),
+                WalletDemoClaimLocation(path, path, listOf(key), false),
+            ))
+        }
+        val firstClaims = contribution("a", "first", "A")
+        val secondClaims = contribution("b", "first", "A")
+        val thirdClaims = contribution("c", "second", "B")
+        for ((options, claims) in listOf(
+            listOf(a, b, c) to listOf(firstClaims, secondClaims, thirdClaims),
+            listOf(b, a, c) to listOf(secondClaims, firstClaims, thirdClaims),
+        )) {
+            val group = WalletDemoPreparedClaimReview(claims).toEffectiveSharingInformation(options, emptySet()).single()
+            val merged = group.contributions.single { it.queries == setOf("a", "b") }
+            val requested = merged.nodes.sharingSection(alwaysShared = false)
+            assertEquals(listOf("first", "second"), requested.map { it.path.id })
+            val status = requested[1]
+            assertTrue(status.contextOnly)
+            assertNull(status.value)
+            assertEquals(WalletDemoPresentationDisclosureSelection("a", "one", "second"), status.choice?.selection)
+            assertEquals("Included by another selected requirement", status.choice?.forcedReason)
+            assertEquals(DisplayValue.Text("B"), group.contributions.single { it.id == "c" }.nodes.single().value)
+        }
+    }
+
     @Test fun protocolMetadataIsInspectableWithoutHidingSimilarlyNamedBusinessClaims() {
         val option = option(disclosures = listOf(disclosure("\"employment\".\"iat\"", "Business note", selective = false)))
         val paths = listOf("[]", """["iat"]""", """["_sd_alg"]""", """["employment"]""", """["employment","iat"]""")
