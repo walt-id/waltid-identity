@@ -57,6 +57,15 @@ The SDK has no built-in issuer trust. On rotation, verify each new public CA
 and its signer independently, update the bundled certificates and fingerprint
 test, then rebuild both demos. The apps make no network request for trust.
 
+## Launcher artwork
+
+The mint shield distinguishes the verifier from the blue wallet icon. The
+SwiftUI variant keeps the wallet demo's Native label. Android uses the
+[adaptive foreground](../waltid-applications/waltid-verifier-demo-compose/androidApp/src/main/res/drawable/verifier_mark.xml)
+for both standard and themed icons. After changing the artwork, run
+`python3 scripts/render-verifier-icons.py` from the repository root on macOS
+with librsvg installed. Commit both generated iOS catalog images.
+
 ## Local checks
 
 From the Identity root, configure the platform SDKs as described in the

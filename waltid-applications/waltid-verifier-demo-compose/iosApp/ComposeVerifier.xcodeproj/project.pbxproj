@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		4CDE869493B9E43DAABFFA7F /* portal2-demo-iacas.pem in Resources */ = {isa = PBXBuildFile; fileRef = DA5C50ABB44A60A6C57AD251 /* portal2-demo-iacas.pem */; };
 		6D5F82C9C98029745764BD9F /* issuer2-demo-mdl-root-ca.pem in Resources */ = {isa = PBXBuildFile; fileRef = E29B0FBF1299321D13F068B4 /* issuer2-demo-mdl-root-ca.pem */; };
+		8F442A2FF3624792784DEBF4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E9D615D125C858EE6EE85A06 /* Assets.xcassets */; };
 		BB98B88ABD9F2A1F3F2F9D4E /* DemoReaderKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 696B3821D5F79E1C6F80DC5D /* DemoReaderKey.swift */; };
 		D3E0A995060EA9A8074BA9DC /* oss-issuer2-test-iaca.pem in Resources */ = {isa = PBXBuildFile; fileRef = D628D21267AF7EE45D7BAC82 /* oss-issuer2-test-iaca.pem */; };
 		F613D28A9BA72CAB146D5FE4 /* VerifierApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A1B7548542565B59322488B /* VerifierApp.swift */; };
@@ -25,6 +26,7 @@
 		DA5C50ABB44A60A6C57AD251 /* portal2-demo-iacas.pem */ = {isa = PBXFileReference; path = "portal2-demo-iacas.pem"; sourceTree = "<group>"; };
 		DD94088EF351465F87D00CF9 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		E29B0FBF1299321D13F068B4 /* issuer2-demo-mdl-root-ca.pem */ = {isa = PBXFileReference; path = "issuer2-demo-mdl-root-ca.pem"; sourceTree = "<group>"; };
+		E9D615D125C858EE6EE85A06 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -59,6 +61,7 @@
 		9675730F5E7F320100D8E7F7 /* App */ = {
 			isa = PBXGroup;
 			children = (
+				E9D615D125C858EE6EE85A06 /* Assets.xcassets */,
 				DD94088EF351465F87D00CF9 /* Info.plist */,
 				4CAE8D1BBF3E6BB1E957842A /* Reader.entitlements */,
 				4A1B7548542565B59322488B /* VerifierApp.swift */,
@@ -143,6 +146,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8F442A2FF3624792784DEBF4 /* Assets.xcassets in Resources */,
 				6D5F82C9C98029745764BD9F /* issuer2-demo-mdl-root-ca.pem in Resources */,
 				D3E0A995060EA9A8074BA9DC /* oss-issuer2-test-iaca.pem in Resources */,
 				4CDE869493B9E43DAABFFA7F /* portal2-demo-iacas.pem in Resources */,

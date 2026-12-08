@@ -20,6 +20,7 @@
 		964E6B4599E7819529129D80 /* issuer2-demo-mdl-root-ca.pem in Resources */ = {isa = PBXBuildFile; fileRef = F28DD6C1AB7FDAAE9423E8AD /* issuer2-demo-mdl-root-ca.pem */; };
 		981476F8D0B72685DE580ADA /* VerifierSDK in Frameworks */ = {isa = PBXBuildFile; productRef = 0D858C5777C18AC71FC7A034 /* VerifierSDK */; };
 		D4661DA5BFAF66E81896C12A /* Request.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21294DB7B1D45315992D8A01 /* Request.swift */; };
+		E5C1BE8BD2F123F2209E9F50 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9888338CBEDDCB5E3E462493 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -51,6 +52,7 @@
 		61B165ED27F915BC3BC419EC /* BuilderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuilderTests.swift; sourceTree = "<group>"; };
 		6545B127E9BECEF38A406067 /* VerifierModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerifierModel.swift; sourceTree = "<group>"; };
 		8217F9F107AA105CA6B991D0 /* PhysicalFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicalFixture.swift; sourceTree = "<group>"; };
+		9888338CBEDDCB5E3E462493 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		992C22FBFAB123E020A12A0B /* VerifierApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerifierApp.swift; sourceTree = "<group>"; };
 		9A2CEDDC3EF7D56C4A98103D /* VerifierDemoTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = VerifierDemoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BEA52A8227178BAB33E72040 /* DemoReaderKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoReaderKey.swift; sourceTree = "<group>"; };
@@ -83,6 +85,7 @@
 		3AC1334B82B05C0B220BF358 /* App */ = {
 			isa = PBXGroup;
 			children = (
+				9888338CBEDDCB5E3E462493 /* Assets.xcassets */,
 				1DF5060DBA845F8ACA62CFA1 /* Info.plist */,
 				8217F9F107AA105CA6B991D0 /* PhysicalFixture.swift */,
 				CC18A1565A73D3789A90AE01 /* Reader.entitlements */,
@@ -265,6 +268,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E5C1BE8BD2F123F2209E9F50 /* Assets.xcassets in Resources */,
 				964E6B4599E7819529129D80 /* issuer2-demo-mdl-root-ca.pem in Resources */,
 				1599D6FCEFE3B5BBCCDBCBB4 /* oss-issuer2-test-iaca.pem in Resources */,
 				6F44ABBD3FA09B23F599B9C7 /* portal2-demo-iacas.pem in Resources */,
