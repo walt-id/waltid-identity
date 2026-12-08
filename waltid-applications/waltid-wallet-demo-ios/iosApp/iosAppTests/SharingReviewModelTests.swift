@@ -482,6 +482,8 @@ final class SharingReviewModelTests: XCTestCase {
             )
         ).sharingReview()
 
+        XCTAssertEqual(review.request.requestEvidence,
+            "The wallet could not authenticate this request. The requester supplied the verifier details.")
         let requester = try? XCTUnwrap(review.request.requester)
         XCTAssertEqual(requester?.display?.name, "Example Verifier")
         XCTAssertEqual(
@@ -499,6 +501,7 @@ final class SharingReviewModelTests: XCTestCase {
     func testARequestWithoutVerifierMetadataGetsNoRequesterSection() throws {
         let review = try openIDPreview(verifierMetadata: nil).sharingReview()
 
+        XCTAssertEqual(review.request.requestEvidence, "The wallet could not authenticate this request.")
         XCTAssertNil(
             review.request.requester,
             "An empty requester section would read as a named requester whose name happens to be missing"
@@ -516,10 +519,12 @@ final class SharingReviewModelTests: XCTestCase {
         ).sharingReview()
 
         XCTAssertNil(review.request.requester)
+        XCTAssertEqual(review.request.requestEvidence, "The wallet could not authenticate this request.")
     }
 
     func testAnnexCReviewIsHeadedByTheVerifiedOriginTheWalletWillBindTheResponseTo() throws {
         let review = annexCPreview(verifiedOrigin: "https://reader.example").sharingReview()
+        XCTAssertNil(review.request.requestEvidence)
         let requester = try? XCTUnwrap(review.request.requester)
 
         XCTAssertEqual(requester?.fallbackName, "https://reader.example")
@@ -842,17 +847,20 @@ final class SharingReviewModelTests: XCTestCase {
     func testARejectedRequestStillDescribesWhoAskedSoTheUserCanDecideWhetherToNotifyThem() throws {
         let request = try PartialPresentationRequest(
             clientID: "https://verifier.example",
-            requestAuthentication: .unauthenticated,
+            requestAuthentication: .authenticated(compactRequestObject: "private-request", algorithm: "ES256", keyID: nil, clientIdentificationMethod: .preRegistered),
             responseEncryption: .notRequired,
             responseURI: URL(string: "https://verifier.example/report?session=a%2Fb")!,
             verifierMetadata: VerifierMetadata(
                 display: MetadataDisplay(name: "Example Verifier", locale: "en", logoURI: nil, logoAltText: nil),
                 clientURI: nil,
                 policyURI: nil,
-                termsOfServiceURI: nil
+                termsOfServiceURI: nil,
+                fromRegistration: true
             )
         ).sharingRequest()
 
+        XCTAssertEqual(request.requestEvidence,
+            "The wallet verified the request signature. Verifier details come from the wallet’s registration.")
         XCTAssertEqual(request.requester?.display?.name, "Example Verifier")
         XCTAssertEqual(request.responseDestination?.absoluteString, "https://verifier.example/report?session=a%2Fb")
         XCTAssertEqual(request.technicalDetails.first { $0.label == "Client ID" }?.value, "https://verifier.example")

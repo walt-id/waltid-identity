@@ -15,7 +15,7 @@ final class SharedWalletConfigurationTests: XCTestCase {
     private struct FixedKey: DatabaseEncryptionKeyProvider {
         let bytes: Data
         func getOrCreateKey(walletID: String, databaseName: String) async throws -> DatabaseEncryptionKey {
-            DatabaseEncryptionKey(keyID: "test", material: bytes)
+            DatabaseEncryptionKey(material: bytes)
         }
         func deleteKey(walletID: String, databaseName: String) async throws {}
     }
@@ -44,8 +44,8 @@ final class SharedWalletConfigurationTests: XCTestCase {
         }
     }
 
-    func testMissingAndOlderUnscopedKeysLeaveTheDatabaseUntouched() async throws {
-        let id = "legacy-\(UUID().uuidString)"
+    func testMissingKeysLeaveTheDatabaseUntouched() async throws {
+        let id = "missing-\(UUID().uuidString)"
         let config = WalletConfiguration(walletID: id)
         let wallet = try await Wallet(configuration: config)
         let enrollment = try await wallet.setCredentialStatusMaintenance(.enabled)
@@ -55,8 +55,7 @@ final class SharedWalletConfigurationTests: XCTestCase {
         let original = try Data(contentsOf: file)
         let group = try XCTUnwrap(IdentityDocumentNamespace.nativeDemo.keychainAccessGroup)
         let bundle = try XCTUnwrap(Bundle.main.bundleIdentifier)
-        let scoped = "app:\(bundle):wallet_\(id)"
-        let legacy = "id.walt.wallet.database-key:\(id):wallet_\(id)"
+        let scoped = "v1:app:\(bundle):wallet-\(id)"
         func rename(_ from: String, _ to: String) {
             let status = SecItemUpdate(keyQuery(from, group) as CFDictionary, [kSecAttrAccount: to] as CFDictionary)
             XCTAssertEqual(status, errSecSuccess)
@@ -68,22 +67,51 @@ final class SharedWalletConfigurationTests: XCTestCase {
             XCTFail("A file without its key must not trigger creation")
         } catch WalletError.databaseKeyMissing { }
 
-        rename(id, legacy)
-        do {
-            try await Wallet(configuration: config).close()
-            XCTFail("An older record cannot establish which database owns it")
-        } catch WalletError.invalidInput(let reason) {
-            XCTAssertTrue(reason.contains("new wallet ID"))
-        }
         let pass = try await Wallet.refreshDueStatusesForExistingWallet(binding: binding)
         XCTAssertEqual(pass, .ineligible)
         do {
             try await wallet.deleteLocalData()
-            XCTFail("Erasing a closed handle must also reject the unscoped key")
-        } catch WalletError.invalidInput { }
+            XCTFail("Erasing a closed handle must also require the original key")
+        } catch WalletError.databaseKeyMissing { }
         XCTAssertTrue(try Data(contentsOf: file) == original)
-        rename(legacy, scoped)
+        rename(id, scoped)
         try await wallet.deleteLocalData()
+    }
+
+    func testErasingAFreshWalletPreservesAKeyLeftByAPreviewInstallation() async throws {
+        let id = "preview-\(UUID().uuidString)"
+        let group = try XCTUnwrap(IdentityDocumentNamespace.nativeDemo.keychainAccessGroup)
+        let bundle = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        let accounts = ["app:\(bundle):wallet_\(id)", "id.walt.wallet.database-key:\(id):wallet_\(id)"]
+        let previewFile = try sandboxFile(id).deletingLastPathComponent().appendingPathComponent("wallet_\(id).db")
+        try FileManager.default.createDirectory(at: previewFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let original = Data("preview".utf8)
+        try original.write(to: previewFile, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: previewFile) }
+        let previews = accounts.map { keyQuery($0, group) }
+        let current = keyQuery("v1:app:\(bundle):wallet-\(id)", group)
+        let bytes = Data(repeating: 19, count: 32)
+        defer { for preview in previews { SecItemDelete(preview as CFDictionary) } }
+        for preview in previews {
+            var insert = preview
+            insert[kSecValueData] = bytes
+            XCTAssertEqual(SecItemAdd(insert as CFDictionary, nil), errSecSuccess)
+        }
+
+        func read(_ key: [CFString: Any]) throws -> Data {
+            var query = key
+            query[kSecReturnData] = true
+            var item: CFTypeRef?
+            XCTAssertEqual(SecItemCopyMatching(query as CFDictionary, &item), errSecSuccess)
+            return try XCTUnwrap(item as? Data)
+        }
+
+        let wallet = try await Wallet(configuration: WalletConfiguration(walletID: id))
+        XCTAssertFalse(try read(current) == bytes, "Opening a fresh wallet must generate its own key")
+        try await wallet.deleteLocalData()
+        XCTAssertEqual(SecItemCopyMatching(current as CFDictionary, nil), errSecItemNotFound)
+        for preview in previews { XCTAssertTrue(try read(preview) == bytes) }
+        XCTAssertEqual(try Data(contentsOf: previewFile), original)
     }
 
     func testAmbiguousSandboxItemsAreNeitherSelectedNorErased() async throws {
@@ -94,7 +122,7 @@ final class SharedWalletConfigurationTests: XCTestCase {
         let shared = try XCTUnwrap(IdentityDocumentNamespace.nativeDemo.keychainAccessGroup)
         let bundle = try XCTUnwrap(Bundle.main.bundleIdentifier)
         let privateGroup = String(shared.prefix { $0 != "." }) + "." + bundle
-        let duplicate = keyQuery("app:\(bundle):wallet_\(id)", privateGroup)
+        let duplicate = keyQuery("v1:app:\(bundle):wallet-\(id)", privateGroup)
         var insert = duplicate
         insert[kSecValueData] = Data(repeating: 19, count: 32)
         XCTAssertEqual(SecItemAdd(insert as CFDictionary, nil), errSecSuccess)
@@ -125,7 +153,7 @@ final class SharedWalletConfigurationTests: XCTestCase {
 
     private func sandboxFile(_ id: String) throws -> URL {
         let directory = try XCTUnwrap(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first)
-        return directory.appendingPathComponent("databases/wallet_\(id).db")
+        return directory.appendingPathComponent("databases/wallet-\(id).db")
     }
 
     private func keyQuery(_ account: String, _ group: String) -> [CFString: Any] {

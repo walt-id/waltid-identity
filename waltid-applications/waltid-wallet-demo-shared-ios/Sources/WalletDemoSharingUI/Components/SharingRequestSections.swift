@@ -3,9 +3,8 @@ import WalletSDK
 
 /// Shows the requester, any remote reply destination and expandable protocol details.
 ///
-/// Only the concepts ``request`` actually carries are rendered. A transport that has no reader
-/// authentication or no requester metadata gets no such section rather than a section saying the
-/// request is anonymous or unauthenticated.
+/// OpenID reviews show the signature result even when there are no verifier details to display.
+/// Reader authentication is shown separately for transports that provide it.
 public struct SharingRequestSections: View {
     private let request: SharingRequest
     private let paymentReview: PaymentReviewState
@@ -22,6 +21,11 @@ public struct SharingRequestSections: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if let evidence = request.requestEvidence {
+                Text(verbatim: evidence)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+            }
             VerifierMetadataCard(request: request)
             if let readerTrust = request.readerTrust { ReaderTrustDetails(readerTrust: readerTrust) }
 

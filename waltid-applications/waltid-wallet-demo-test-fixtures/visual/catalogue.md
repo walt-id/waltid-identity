@@ -334,6 +334,14 @@ Open an image for its full size. Compact, large-text, dark and RTL captures are 
 | --- | --- | --- |
 | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/onboarding.key.approval.png" alt="onboarding · key · approval, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/onboarding.key.approval.png" alt="onboarding · key · approval, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/onboarding-key-approval.native-ios27_0-phone-en-light.png" alt="onboarding · key · approval, Native iOS" width="240"> |
 
+## sharing-remote-review
+
+**OpenID4VP request review**
+
+| Compose Android | Compose iOS | Native iOS |
+| --- | --- | --- |
+| <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/androidHostTest/android-api35-phone-en-light/sharing.remote.review.png" alt="OpenID4VP request review, Compose Android" width="240"> | <img src="../../waltid-wallet-demo-compose/sharedUI/src/visualTest/snapshots/iosSimulatorArm64/compose-ios-phone-en-light/sharing.remote.review.png" alt="OpenID4VP request review, Compose iOS" width="240"> | <img src="../../waltid-wallet-demo-ios/iosApp/iosAppTests/__Snapshots__/WalletVisualTests/sharing-remote-review.native-ios27_0-phone-en-light.png" alt="OpenID4VP request review, Native iOS" width="240"> |
+
 ## sharing-provider-review
 
 **sharing · provider · review**
