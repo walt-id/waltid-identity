@@ -15,8 +15,7 @@ import id.walt.wallet2.persistence.stores.DriverFactory
  * Opening can fail if storage is unavailable or the configured key cannot unlock the database.
  * Managed database keys are scoped to the app sandbox or the configured App Group. Sandbox
  * items use the app's default Keychain access group, which other entitled apps may share.
- * Earlier unscoped Keychain records cannot be assigned safely. Keep the original installation
- * to access that data and choose a new wallet ID for a fresh wallet.
+ * Preview databases and keys stay in their original installation. The release starts fresh.
  *
  * @param config Wallet identity, persistence and feature settings. Cross-process access uses the App Group
  * and Keychain group in the digital credential configuration.
@@ -36,7 +35,7 @@ public suspend fun Wallet.Companion.open(
     }
     return openEncryptedSqlDelightWallet(
         config = config,
-        databaseLocation = driverFactory.databasePath(config.walletId, "wallet_${config.walletId}"),
+        databaseLocation = driverFactory.databasePath(config.walletId, walletDatabaseName(config.walletId)),
         keyNamespace = "${sharedAccess?.keychainAccessGroup.orEmpty()}/${config.walletId}",
         registry = registry,
         registrationProjection = if (registry is IosIdentityDocumentRegistry) {
@@ -51,7 +50,7 @@ public suspend fun Wallet.Companion.open(
         proximityNfcHostPlatformAdapter = nfcHostPlatformAdapter,
         // Public iOS APIs cannot implement transaction-derived Wi-Fi Aware discovery.
         openEncryptedDriver = driverFactory::createEncryptedDriver,
-        deleteDatabase = driverFactory::deleteDatabase,
+        deleteDatabase = { driverFactory.deleteDatabase(it, config.walletId) },
         maintenanceLocation = { driverFactory.existingLocation() },
     )
 }

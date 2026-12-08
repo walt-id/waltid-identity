@@ -24,8 +24,6 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 private val json = Json { ignoreUnknownKeys = true }
-private const val MAX_BACKFILL_ROWS = 32
-private const val MAX_BACKFILL_CHARS = 512 * 1024
 
 /**
  * SQLDelight-backed implementation of [WalletCredentialStore] for mobile wallets.
@@ -65,44 +63,15 @@ internal class SqlDelightCredentialStore private constructor(
         }
     }
 
-    /** Reads IDs in record order without decoding credentials or backfilling the inventory. */
+    /** Reads IDs in record order without decoding credentials. */
     override suspend fun orderedCredentialIds(): List<String> = queries.selectCredentialIds().executeAsList()
 
-    /** Backfill old rows with bounded transactions. A replacement cannot inherit the previous row's display fields. */
-    override suspend fun credentialSummaries(): List<WalletCredentialSummary> {
-        val pending = mutableListOf<Pair<WalletCredentialSummary, String>>()
-        var pendingChars = 0
-        fun flush() {
-            if (pending.isEmpty()) return
-            queries.transaction {
-                for ((summary, expected) in pending) {
-                    queries.saveCredentialInventoryIfCurrent(summary.issuer, summary.subject, summary.typeMetadataJson,
-                        summary.id, expected)
-                }
-            }
-            pending.clear()
-            pendingChars = 0
-        }
-
-        val summaries = queries.selectCredentialSummaries().executeAsList().mapNotNull { row ->
-            val types = row.type_metadata
-            if (types != null) {
-                WalletCredentialSummary(row.id, row.format, row.issuer, row.subject, row.label,
-                    Instant.fromEpochMilliseconds(row.added_at).toString(), types, row.metadata)
-            } else {
-                val original = queries.selectCredentialById(row.id).executeAsOneOrNull() ?: return@mapNotNull null
-                val summary = original.toStoredCredential().toCredentialSummary()
-                val signed = original.serialized_credential
-                if (pending.size >= MAX_BACKFILL_ROWS || signed.length > MAX_BACKFILL_CHARS - pendingChars) flush()
-                pending.add(summary to signed)
-                pendingChars += signed.length
-                if (pendingChars >= MAX_BACKFILL_CHARS) flush()
-                summary
-            }
-        }
-        flush()
-        return summaries
-    }
+    /** Reads display fields in record order without loading signed payloads. */
+    override suspend fun credentialSummaries(): List<WalletCredentialSummary> =
+        queries.selectCredentialSummaries { id, format, issuer, subject, label, addedAt, types, metadata ->
+            WalletCredentialSummary(id, format, issuer, subject, label,
+                Instant.fromEpochMilliseconds(addedAt).toString(), types, metadata)
+        }.executeAsList()
 
     /**
      * Stores a credential and its display metadata.
@@ -114,14 +83,16 @@ internal class SqlDelightCredentialStore private constructor(
             queries.deleteCredentialStatusForReplacement(entry.id, rawString)
             queries.insertCredential(
                 id = entry.id,
-                serialized_credential = rawString,
                 format = entry.credential.format,
                 label = entry.label,
                 added_at = entry.addedAt?.toEpochMilliseconds() ?: Clock.System.now().toEpochMilliseconds(),
                 metadata = summary.metadataJson,
+                issuer = summary.issuer,
+                subject = summary.subject,
+                type_metadata = summary.typeMetadataJson,
                 holder_key_binding = entry.holderKeyBinding?.let { json.encodeToString(HolderKeyBinding.serializer(), it) },
+                serialized_credential = rawString,
             )
-            queries.saveCredentialInventory(entry.id, summary.issuer, summary.subject, summary.typeMetadataJson)
         }
     }
 

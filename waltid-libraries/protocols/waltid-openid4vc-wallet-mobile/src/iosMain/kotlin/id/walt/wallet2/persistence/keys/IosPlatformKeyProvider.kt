@@ -33,7 +33,7 @@ import platform.Foundation.NSProcessInfo
  *
  * @constructor Use the current app's Keychain access and platform authentication facilities.
  */
-public class IosPlatformKeyProvider : PlatformManagedKeyProvider {
+internal class IosPlatformKeyProvider : PlatformManagedKeyProvider {
     override suspend fun preflight(requirements: WalletKeyRequirements): KeyUseAuthorizationSupport {
         val signumPolicy = requirements.nativePolicy()
         if ((isSimulator && signumPolicy.hardware == id.walt.crypto2.keys.HardwarePreference.REQUIRED) ||

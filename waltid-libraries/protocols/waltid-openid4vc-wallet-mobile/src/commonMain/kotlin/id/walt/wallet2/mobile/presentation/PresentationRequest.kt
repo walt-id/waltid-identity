@@ -35,6 +35,9 @@ public data class PartialPresentationRequest(
      */
     val nonce: String? = null,
 ) {
+    /** Omits request parameters, destinations and verifier identifiers from diagnostic output. */
+    override fun toString(): String = "PartialPresentationRequest(<redacted>)"
+
     init {
         require(responseUri.isNotBlank()) { "A presentation response destination must not be blank." }
         require(clientId.isNotBlank()) {
@@ -116,6 +119,9 @@ public data class PresentationRequest(
     /** Decoded transaction data items requested by the verifier. */
     val transactionData: List<PresentationTransactionData> = emptyList(),
 ) {
+    /** Omits request parameters, destinations and verifier identifiers from diagnostic output. */
+    override fun toString(): String = "PresentationRequest(<redacted>)"
+
     init {
         require(responseUri.isNotBlank()) { "A presentation response destination must not be blank." }
         require(clientId.isNotBlank()) { "A presentation request client ID must not be blank." }
@@ -147,7 +153,10 @@ public sealed interface PresentationRequestAuthentication {
         public val keyId: String?,
         /** How the wallet identified the signer, including registration without a prefix. */
         public val clientIdentificationMethod: ClientIdentificationMethod,
-    ) : PresentationRequestAuthentication
+    ) : PresentationRequestAuthentication {
+        /** Omits the signed request and signing key identifier. */
+        override fun toString(): String = "Authenticated(<redacted>)"
+    }
 }
 
 /**

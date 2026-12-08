@@ -269,13 +269,12 @@ final class WalletAPITests: XCTestCase {
 
     func testDatabaseEncryptionKeyDescriptionRedactsMaterial() {
         let key = DatabaseEncryptionKey(
-            keyID: "consumer-wallet:wallet_consumer-wallet",
             material: Data([1, 2, 3, 4])
         )
 
         XCTAssertEqual(
             String(describing: key),
-            "DatabaseEncryptionKey(keyID: consumer-wallet:wallet_consumer-wallet, material: <redacted>)"
+            "DatabaseEncryptionKey(material: <redacted>)"
         )
         XCTAssertEqual(String(reflecting: key), String(describing: key))
         XCTAssertFalse(String(describing: key).contains("1 bytes"))
@@ -293,10 +292,9 @@ final class WalletAPITests: XCTestCase {
             addedAt: nil
         )
 
-        acceptsSendable(credential)
+        acceptsValue(credential)
         XCTAssertEqual(credential.id, "credential-1")
         XCTAssertEqual(credential.credentialDataJSON, #"{"given_name":"Ada"}"#)
-        XCTAssertEqual(credential, credential)
 
         let storedCredential = StoredCredential(
             id: "stored-credential-1",
@@ -305,16 +303,14 @@ final class WalletAPITests: XCTestCase {
             label: "PID",
             addedAt: Date(timeIntervalSince1970: 1_700_000_000)
         )
-        acceptsSendable(storedCredential)
-        XCTAssertEqual(storedCredential, storedCredential)
+        acceptsValue(storedCredential)
 
         let storedDid = StoredDid(
             did: "did:key:wallet",
             documentJSON: #"{"id":"did:key:wallet"}"#
         )
-        acceptsSendable(storedDid)
+        acceptsValue(storedDid)
         XCTAssertEqual(storedDid.id, "did:key:wallet")
-        XCTAssertEqual(storedDid, storedDid)
 
     }
 
@@ -377,6 +373,14 @@ final class WalletAPITests: XCTestCase {
             ]
         )
 
+        XCTAssertFalse(String(describing: preview.request).contains("state-1"))
+        let authentication = PresentationRequestAuthentication.authenticated(
+            compactRequestObject: "private-jws", algorithm: "ES256", keyID: nil, clientIdentificationMethod: .preRegistered
+        )
+        XCTAssertFalse(String(describing: authentication).contains("private-jws"))
+        let claims = PresentationCredentialClaims(queryID: "pid", credentialID: "one", format: "dc+sd-jwt",
+                                                  claimsJSON: #"{"name":"private-name"}"#, wholeCredential: true, locations: [])
+        XCTAssertFalse(String(describing: claims).contains("private-name"))
         acceptsSendable(preview)
         XCTAssertEqual(preview.request.responseEncryption, .notRequired)
         XCTAssertEqual(preview.credentialOptions.single?.credential.id, "credential-1")
@@ -987,6 +991,7 @@ final class WalletAPITests: XCTestCase {
             responseURI: URL(string: "https://verifier.example/callback")!,
             verifierMetadata: testVerifierMetadata
         )
+        XCTAssertFalse(String(describing: requestInfo).contains("verifier.example"))
         let bridge = FakeWalletCoreBridge()
         bridge.previewResult = .invalid(
             .init(
@@ -1236,6 +1241,8 @@ final class WalletAPITests: XCTestCase {
         XCTAssertFalse(DisclosureDisposition.additionalCleartext.requested)
     }
 
+    private func acceptsValue<T: Sendable & Equatable>(_: T) {}
+
     private func acceptsSendable<T: Sendable>(_ value: T) {
         _ = value
     }
@@ -1263,7 +1270,7 @@ private extension DatabaseKeySource {
 
 private struct FakeDatabaseKeyProvider: DatabaseEncryptionKeyProvider {
     func getOrCreateKey(walletID: String, databaseName: String) async throws -> DatabaseEncryptionKey {
-        DatabaseEncryptionKey(keyID: "\(walletID)-\(databaseName)", material: Data(repeating: 7, count: 32))
+        DatabaseEncryptionKey(material: Data(repeating: 7, count: 32))
     }
 
     func deleteKey(walletID: String, databaseName: String) async throws {

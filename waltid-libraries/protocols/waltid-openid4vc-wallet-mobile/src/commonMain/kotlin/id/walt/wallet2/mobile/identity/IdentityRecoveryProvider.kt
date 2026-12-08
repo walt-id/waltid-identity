@@ -15,8 +15,9 @@ public interface IdentityRecoveryProvider {
     /** Current prerequisites and protection of this integration. */
     public suspend fun availability(): RecoveryAvailability
     /**
-     * Lists opaque record IDs for the configured namespace and user. Discovery keeps distinct IDs
-     * from 1 to 256 characters long. Keep secrets out of IDs. Return bytes only from [retrieve].
+     * Lists opaque record IDs for the configured namespace and user. Preserve SDK IDs verbatim.
+     * Discovery keeps distinct IDs in the current wallet namespace and skips preview records.
+     * Keep secrets out of IDs. Return bytes only from [retrieve].
      * Document any broader access the backing service requires to list records.
      */
     public suspend fun list(): List<String>

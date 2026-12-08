@@ -302,8 +302,8 @@ public actor Wallet {
     }
 
     /// Lists wallet-local rows in store order. Use ``CredentialSummary/display(preferredLocales:)`` offline.
-    /// Indexed rows skip signed payloads. Older managed rows can require decoding and conditional index
-    /// writes in batches. Custom stores can enumerate full records.
+    /// The managed store reads display fields without loading signed payloads.
+    /// Custom stores can enumerate full records.
     /// - Throws: A storage or decoding error can fail the whole list. Preserve the store and restore access.
     ///   Use ``credential(id:)`` for a known row.
     public func credentialSummaries() async throws -> [CredentialSummary] {
@@ -341,6 +341,7 @@ public actor Wallet {
     /// A successful erase is idempotent. Stop maintenance and coordinate shared storage with extensions.
     /// Track pending deletion outside the wallet. After process exit reopen with the original stores
     /// and resume teardown before normal use. Remote backup copies need separate cleanup.
+    /// See [Close or Erase a Wallet](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#close-or-erase-a-wallet).
     /// - Throws: ``WalletError`` when local wallet material cannot be deleted.
     ///   A busy wallet throws ``WalletError/storageInUse(_:)`` before deletion begins. Close overlapping handles or finish active work and retry.
     public func deleteLocalData() async throws {
@@ -536,7 +537,8 @@ public actor Wallet {
     }
 
     /// Verifies the raw request and prepares an encrypted response while the reviewed status remains current.
-    /// The same one-use and platform delivery rules apply as for ``submitAnnexCPresentation(_:)``.
+    /// Status can change after signing starts. On a status mismatch, discard the preview and
+    /// ask for consent on a new preview. The delivery rules of ``submitAnnexCPresentation(_:)`` apply.
     ///
     /// - Parameters:
     ///   - submission: Holder-approved selections and the platform request bound to the preview.

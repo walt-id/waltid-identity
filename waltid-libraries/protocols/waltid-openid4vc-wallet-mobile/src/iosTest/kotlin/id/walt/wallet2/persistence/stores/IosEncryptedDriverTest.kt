@@ -1,15 +1,11 @@
 package id.walt.wallet2.persistence.stores
 
 import co.touchlab.sqliter.DatabaseFileContext
+import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.open
 import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
 import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey
 import id.walt.wallet2.persistence.encryption.WalletPersistenceException
-import kotlinx.cinterop.ExperimentalForeignApi
-import platform.Foundation.NSFileManager
-import platform.Foundation.NSData
-import platform.Foundation.dataWithContentsOfFile
-import platform.posix.S_IRWXU
-import platform.posix.chmod
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -18,23 +14,56 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.readBytes
+import kotlinx.coroutines.test.runTest
+import platform.Foundation.NSData
+import platform.Foundation.NSFileManager
+import platform.Foundation.dataWithContentsOfFile
+import platform.posix.S_IRWXU
+import platform.posix.chmod
 
 class IosEncryptedDriverTest {
+    @OptIn(ExperimentalForeignApi::class)
     @Test
-    fun previewSchemaIsLeftUntouched() {
+    fun interruptedEncryptedWriteRecoversOnForegroundAndMaintenanceOpen() {
         val factory = DriverFactory()
-        val name = "preview_schema_${Uuid.random()}"
-        val key = DatabaseEncryptionKey(name, ByteArray(32) { it.toByte() })
-        val path = factory.databasePath(name, name)
-        try {
-            var original: NSData? = null
-            checkPreviewIsRefused {
-                original = NSData.dataWithContentsOfFile(path)
-                factory.createEncryptedDriver(name, key)
+        val key = DatabaseEncryptionKey(ByteArray(32) { it.toByte() })
+        val files = NSFileManager.defaultManager
+        checkInterruptedWriteRecovery(
+            open = { factory.createEncryptedDriver(it, key) },
+            maintenance = { factory.openExistingEncryptedDriver(it, factory.existingLocation(), key, it) },
+            copyDatabaseAndJournal = { source, target ->
+                val from = factory.databasePath(source, source)
+                val to = factory.databasePath(target, target)
+                assertTrue(files.copyItemAtPath(from, to, null))
+                assertTrue(files.copyItemAtPath("$from-journal", "$to-journal", null))
+                val journal = assertNotNull(NSData.dataWithContentsOfFile("$to-journal"))
+                assertTrue(journal.length >= 8uL)
+                journal.bytes!!.readBytes(8)
+            },
+            delete = { factory.deleteDatabase(it) },
+        )
+    }
+
+    @Test
+    fun foreignSchemaIsLeftUntouched() = runTest {
+        val factory = DriverFactory()
+        for (version in unsupportedVersions) {
+            val id = "preview-${Uuid.random()}"
+            val name = "wallet-$id"
+            val key = DatabaseEncryptionKey(ByteArray(32) { it.toByte() })
+            val path = factory.databasePath(id, name)
+            try {
+                checkForeignSchemaIsRefused(id, version, key,
+                    open = { Wallet.open(it) },
+                    driver = { factory.createEncryptedDriver(name, key) },
+                    maintenance = { factory.openExistingEncryptedDriver(name, factory.existingLocation(), key, id) },
+                    snapshot = { assertNotNull(NSData.dataWithContentsOfFile(path)) },
+                )
+            } finally {
+                factory.deleteDatabase(name)
             }
-            assertEquals(assertNotNull(original), NSData.dataWithContentsOfFile(path))
-        } finally {
-            factory.deleteDatabase(name)
         }
     }
 
@@ -42,7 +71,7 @@ class IosEncryptedDriverTest {
     fun maintenanceRefusesMissingOrWronglyKeyedFilesAndUsesTheExistingSchema() {
         val name = "ios_existing_wallet_${Uuid.random()}"
         val factory = DriverFactory()
-        val key = DatabaseEncryptionKey(name, ByteArray(32) { it.toByte() })
+        val key = DatabaseEncryptionKey(ByteArray(32) { it.toByte() })
         val location = factory.existingLocation()
         fun open() = factory.openExistingEncryptedDriver(name, location, key, name)
         try {
@@ -65,7 +94,7 @@ class IosEncryptedDriverTest {
                     maintenance.close()
                 }
                 assertFailsWith<StatusMaintenanceStorageException> {
-                    factory.openExistingEncryptedDriver(name, location, DatabaseEncryptionKey(name, ByteArray(32)), name)
+                    factory.openExistingEncryptedDriver(name, location, DatabaseEncryptionKey(ByteArray(32)), name)
                 }
             } finally {
                 foreground.close()
@@ -81,7 +110,7 @@ class IosEncryptedDriverTest {
     fun maintenanceDefersWhenTheDatabaseParentIsInaccessible() {
         val name = "ios_inaccessible_wallet_${Uuid.random()}"
         val factory = DriverFactory()
-        val key = DatabaseEncryptionKey(name, ByteArray(32) { it.toByte() })
+        val key = DatabaseEncryptionKey(ByteArray(32) { it.toByte() })
         val databasePath = DatabaseFileContext.databasePath("$name.db", null)
         val isolatedDirectory = "$databasePath-directory"
         val isolatedDatabase = "$isolatedDirectory/wallet.db"
@@ -115,7 +144,7 @@ class IosEncryptedDriverTest {
         val path = factory.databasePath(name, name)
         val sidecar = "$path-wal"
         val files = NSFileManager.defaultManager
-        factory.createEncryptedDriver(name, DatabaseEncryptionKey(name, ByteArray(32) { it.toByte() })).close()
+        factory.createEncryptedDriver(name, DatabaseEncryptionKey(ByteArray(32) { it.toByte() })).close()
         try {
             assertTrue(files.createDirectoryAtPath(sidecar, false, null, null))
             assertTrue(files.createDirectoryAtPath("$sidecar/keep", false, null, null))
@@ -136,11 +165,9 @@ class IosEncryptedDriverTest {
     fun encryptedIosDatabaseRejectsWrongKeyWithTypedError() {
         val databaseName = "ios_encrypted_driver_${Uuid.random()}"
         val correctKey = DatabaseEncryptionKey(
-            keyId = "$databaseName-correct",
             material = ByteArray(32) { it.toByte() },
         )
         val wrongKey = DatabaseEncryptionKey(
-            keyId = "$databaseName-wrong",
             material = ByteArray(32) { (it + 1).toByte() },
         )
 

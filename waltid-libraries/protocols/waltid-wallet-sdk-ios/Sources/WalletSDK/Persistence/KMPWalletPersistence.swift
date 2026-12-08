@@ -32,12 +32,9 @@ private final class KMPDatabaseEncryptionKeyProviderAdapter: WalletBridgeDatabas
         self.provider = provider
     }
 
-    func __getOrCreateKey(walletId: String, databaseName: String) async throws -> WalletBridgeDatabaseEncryptionKey {
+    func __getOrCreateKey(walletId: String, databaseName: String) async throws -> KotlinByteArray {
         let key = try await provider.getOrCreateKey(walletID: walletId, databaseName: databaseName)
-        return WalletBridgeDatabaseEncryptionKey(
-            keyId: key.keyID,
-            material: key.material.toKotlinByteArray()
-        )
+        return key.material.toKotlinByteArray()
     }
 
     func __deleteKey(walletId: String, databaseName: String) async throws {

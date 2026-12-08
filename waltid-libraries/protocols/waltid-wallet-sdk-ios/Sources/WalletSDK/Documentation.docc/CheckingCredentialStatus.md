@@ -4,7 +4,7 @@ Read the wallet’s local observations and choose when to contact an issuer.
 
 ## Overview
 
-Read ``Wallet/credentialSummaries()`` and use ``CredentialSummary/display(preferredLocales:)`` for offline cards. Keep the row ID with the wallet. A first read can index older credentials. Open ``Wallet/credential(id:)`` for details. A missing row returns nil. Match ``CredentialSummary/claimLabels(preferredLocales:)`` to actual values by full path. See [list and detail examples](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk#list-credentials-and-open-a-detail).
+Read ``Wallet/credentialSummaries()`` and use ``CredentialSummary/display(preferredLocales:)`` for offline cards. Keep the row ID with the wallet. The managed store reads display fields without loading signed payloads. Open ``Wallet/credential(id:)`` for details. A missing row returns nil. Match ``CredentialSummary/claimLabels(preferredLocales:)`` to actual values by full path. See [list and detail examples](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk#list-credentials-and-open-a-detail).
 
 ``Wallet/credentialStatusSnapshot()`` and ``Wallet/credentialStatuses`` read the same local state. The stream buffers the latest snapshot and updates when evidence becomes stale. Cancelling its consumer releases the native collector. ``Wallet/refreshCredentialStatuses(ids:force:)`` reports independent outcomes for each credential. Read the [Kotlin and Swift status guide](https://docs.walt.id/community-stack/mobile-wallet/check-credential-status) for foreground triggers, platform scheduling, persistence and host UI decisions.
 

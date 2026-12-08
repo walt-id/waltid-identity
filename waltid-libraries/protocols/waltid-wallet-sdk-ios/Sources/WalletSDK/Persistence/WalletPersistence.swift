@@ -14,13 +14,16 @@ public struct WalletPersistence: Sendable {
     /// Owner of the encrypted local database key.
     public var databaseKeySource: DatabaseKeySource
 
-    /// Selects the credential store for a wallet ID. `nil` uses the encrypted local database.
+    /// Return only this wallet's credentials. Deletion can remove every listed entry, even after close.
+    /// See ``WalletPersistence`` for view ownership. `nil` uses the encrypted local database.
     public var credentialStore: (@Sendable (_ walletID: String) -> any WalletCredentialStore)?
 
-    /// Selects the DID store for a wallet ID. `nil` uses the encrypted local database.
+    /// Return only this wallet's DIDs. Deletion can remove every listed entry, even after close.
+    /// See ``WalletPersistence`` for view ownership. `nil` uses the encrypted local database.
     public var didStore: (@Sendable (_ walletID: String) -> any WalletDidStore)?
 
-    /// Creates wallet persistence configuration.
+    /// Supply views scoped to one wallet as described in ``WalletPersistence``.
+    /// Deletion can remove every listed record, even after close.
     ///
     /// - Parameters:
     ///   - databaseKeySource: Owner of the encrypted local database key.
@@ -41,8 +44,7 @@ public struct WalletPersistence: Sendable {
 public enum DatabaseKeySource: Sendable {
     /// The SDK stores a separate Keychain item for each database and container.
     /// Sandbox items use the app's default Keychain access group, which may be shared by entitlement.
-    /// If an earlier build left an unscoped database key, keep the original installation to
-    /// access that wallet and choose a new wallet ID for a fresh wallet.
+    /// Release wallets use separate databases and keys. Keep the original installation to access preview data.
     case managed
 
     /// Encrypted local database key material provided by app code.
@@ -54,27 +56,21 @@ public enum DatabaseKeySource: Sendable {
 /// String and debug descriptions redact the raw bytes. Apps should still avoid
 /// logging, serializing, or otherwise exposing ``material``.
 public struct DatabaseEncryptionKey: CustomDebugStringConvertible, CustomStringConvertible, Equatable, Sendable {
-    /// Stable identifier for the database encryption key.
-    public let keyID: String
-
     /// Nonempty, high-entropy bytes. iOS passes their lowercase hexadecimal encoding to SQLCipher.
     public let material: Data
 
     /// Returns a value for a database key provider. Opening a wallet with empty material
     /// throws ``WalletError/invalidInput(_:)`` before opening the database.
     ///
-    /// - Parameters:
-    ///   - keyID: Stable identifier for the database encryption key.
-    ///   - material: Keep the same bytes for every open. For a new database, use a secure
-    ///     random source, for example to generate 32 bytes.
-    public init(keyID: String, material: Data) {
-        self.keyID = keyID
+    /// - Parameter material: Keep the same bytes for every open. For a new database,
+    ///   use a secure random source, for example to generate 32 bytes.
+    public init(material: Data) {
         self.material = material
     }
 
     /// Text representation that redacts raw key material.
     public var description: String {
-        "DatabaseEncryptionKey(keyID: \(keyID), material: <redacted>)"
+        "DatabaseEncryptionKey(material: <redacted>)"
     }
 
     /// Debug representation that redacts raw key material.
@@ -85,6 +81,7 @@ public struct DatabaseEncryptionKey: CustomDebugStringConvertible, CustomStringC
 
 /// App-owned provider for wallet database encryption keys.
 /// Scope each provider to its storage container if wallet IDs can repeat across containers.
+/// Use the supplied database name and wallet ID to keep release keys separate from preview keys.
 public protocol DatabaseEncryptionKeyProvider: Sendable {
     /// Returns the existing database key. Create a key only for a new database, persist it
     /// before returning, and coordinate concurrent opens so every caller gets the same bytes.

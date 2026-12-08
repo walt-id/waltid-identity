@@ -83,7 +83,8 @@ public actor SigningIdentityManager {
     public func copyToCustody(_ option: SigningIdentityCustodyOption) async throws -> SigningIdentityCustodyResult {
         try await core.copyToCustody(option)
     }
-    /// Lists references. A provider may need to read secret data to enumerate its records.
+    /// Lists references with current wallet record IDs. Preview backups stay outside discovery
+    /// and cannot be selected for restoration or deletion. A provider may read secrets to list IDs.
     /// Authorize provider access before discovery. Inspect failures alongside candidates.
     /// A provider outage can hide records. Discovery grants no authority to overwrite them.
     public func discoverRecovery() async throws -> SigningIdentityRecoveryDiscovery { try await core.discoverRecovery() }
@@ -99,6 +100,7 @@ public actor SigningIdentityManager {
     /// or invalidated key. Signing a possession proof can prompt. Credentials and other keys stay separate.
     /// A successful restore activates the verified key without uploading it. If provider confirmation
     /// is required, a subsequent confirmed backup is needed before automatic disposal of the extra copy.
+    /// See [Back Up and Restore](https://docs.walt.id/community-stack/mobile-wallet/backup-and-recovery#back-up-and-restore).
     /// - Parameter option: Restoration choice issued by this service.
     public func restore(_ option: SigningIdentityRestorationOption) async throws -> SigningIdentityOperationResult {
         try await core.restore(option)

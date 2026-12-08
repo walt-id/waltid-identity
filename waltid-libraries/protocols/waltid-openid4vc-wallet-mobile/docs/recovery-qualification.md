@@ -1,5 +1,9 @@
 # Recovery qualification
 
+These runs used preview recovery records. They document the platform behavior observed at the
+listed revisions. The [release format](identity-recovery-format.md) uses a separate record namespace
+and needs fresh end-to-end verification.
+
 ## Cleanup verification — September 17, 2026
 
 The signing-identity cleanup was verified from PR head `7be8419520859a45bea55180d36cd8635f3c9d37`

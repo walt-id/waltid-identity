@@ -44,6 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -59,42 +60,10 @@ class WalletCredentialEncryptionTest {
 
     @Test
     fun `mobile sdk decrypts an encrypted credential response before storing it`() = runTest {
-        val issuerKey = runtime.generateSoftwareKey(
-            GenerateSoftwareKeyRequest(
-                id = KeyId("issuer-encryption"),
-                spec = KeySpec.Ec(EcCurve.P256),
-                usages = setOf(KeyUsage.KEY_AGREEMENT),
-            ),
-        )
-        val holderKey = runtime.generateSoftwareKey(
-            GenerateSoftwareKeyRequest(
-                id = KeyId("holder"),
-                spec = KeySpec.Ec(EcCurve.P256),
-                usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
-            ),
-        )
-        val issuerJwk = issuerKey.metadataJwk()
+        val issuerKey = encryptionKey("issuer-encryption")
+        val holderKey = signingKey("holder")
         val requestTypes = mutableListOf<String>()
-        val metadata = buildJsonObject {
-            put("credential_issuer", ISSUER)
-            put("credential_endpoint", "$ISSUER/credential")
-            put("credential_request_encryption", buildJsonObject {
-                put("jwks", buildJsonObject { put("keys", buildJsonArray { add(issuerJwk) }) })
-                put("enc_values_supported", buildJsonArray { add(JsonPrimitive(CredentialEncryptionProfile.ENC_A128GCM)) })
-                put("encryption_required", JsonPrimitive(false))
-            })
-            put("credential_response_encryption", buildJsonObject {
-                put("alg_values_supported", buildJsonArray { add(JsonPrimitive(CredentialEncryptionProfile.ALG_ECDH_ES)) })
-                put("enc_values_supported", buildJsonArray { add(JsonPrimitive(CredentialEncryptionProfile.ENC_A128GCM)) })
-                put("encryption_required", JsonPrimitive(false))
-            })
-            put("credential_configurations_supported", buildJsonObject {
-                put(CONFIGURATION, buildJsonObject {
-                    put("format", "dc+sd-jwt")
-                    put("vct", "https://credentials.example.com/identity_credential")
-                })
-            })
-        }.toString()
+        val metadata = encryptedIssuerMetadata(issuerKey.metadataJwk(), deferred = false)
         val client = HttpClient(MockEngine) {
             engine {
                 addHandler { request ->
@@ -102,17 +71,7 @@ class WalletCredentialEncryptionTest {
                     when {
                         path.endsWith("/openid-credential-issuer") -> jsonResponse(metadata)
                         path.endsWith("/oauth-authorization-server") || path.endsWith("/openid-configuration") ->
-                            jsonResponse(
-                                """
-                                {
-                                  "issuer":"$ISSUER",
-                                  "token_endpoint":"$ISSUER/token",
-                                  "response_types_supported":["code"],
-                                  "authorization_details_types_supported":["openid_credential"],
-                                  "grant_types_supported":["urn:ietf:params:oauth:grant-type:pre-authorized_code"]
-                                }
-                                """.trimIndent(),
-                            )
+                            jsonResponse(authorizationServerMetadata())
                         path.endsWith("/token") -> jsonResponse("""{"access_token":"access","token_type":"Bearer"}""")
                         path.endsWith("/credential") -> {
                             val body = request.body as OutgoingContent.ByteArrayContent
@@ -120,19 +79,12 @@ class WalletCredentialEncryptionTest {
                             requestTypes += type
                             assertAcceptsJwtAndJson(request.headers[HttpHeaders.Accept])
                             val compactJwe = body.bytes().decodeToString()
-                            check(type == "application/jwt") { "Credential request was $type: ${compactJwe.take(180)}" }
+                            check(type == "application/jwt") { "Unexpected credential request type $type" }
                             val credentialRequest = Crypto2JweCredentialRequestDecryptor(issuerKey).decrypt(compactJwe)
-                            val response = Crypto2JweCredentialResponseEncryptor.encrypt(
-                                payload = buildJsonObject {
-                                    put("credentials", buildJsonArray {
-                                        add(buildJsonObject { put("credential", SdJwtExamples.sdJwtVcSignedExample2) })
-                                    })
-                                },
-                                encryption = CredentialResponseEncryptionParameters.fromJsonObject(
-                                    credentialRequest.getValue("credential_response_encryption").jsonObject,
-                                ),
+                            val encryption = CredentialResponseEncryptionParameters.fromJsonObject(
+                                credentialRequest.getValue("credential_response_encryption").jsonObject,
                             )
-                            respond(response, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/jwt"))
+                            encryptedResponse(credentialPayload(), encryption, HttpStatusCode.OK)
                         }
                         else -> error("Unexpected issuer request: ${request.url}")
                     }
@@ -150,21 +102,9 @@ class WalletCredentialEncryptionTest {
             credentialStore = credentials,
             issuanceHttpClient = client,
         )
-        val offerUrl = URLBuilder(CROSS_DEVICE_CREDENTIAL_OFFER_URL).apply {
-            parameters.append("credential_offer", buildJsonObject {
-                put("credential_issuer", ISSUER)
-                put("credential_configuration_ids", buildJsonArray { add(JsonPrimitive(CONFIGURATION)) })
-                put("grants", buildJsonObject {
-                    put("urn:ietf:params:oauth:grant-type:pre-authorized_code", buildJsonObject {
-                        put("pre-authorized_code", "pre-code")
-                    })
-                })
-            }.toString())
-        }.buildString()
-
         val session = wallet.startIssuance(
             IssuanceRequest(
-                offer = CredentialOfferInput.Uri(offerUrl),
+                offer = CredentialOfferInput.Uri(preAuthorizedOffer()),
             ),
         )
         val outcome = assertIs<WalletIssuanceOutcome.Stored>((session as IssuanceSession.PreAuthorized).accept(clientId = "eudiw-abca"))
@@ -179,20 +119,8 @@ class WalletCredentialEncryptionTest {
 
     @Test
     fun `mobile sdk decrypts an encrypted deferred response after restart`() = runTest {
-        val issuerKey = runtime.generateSoftwareKey(
-            GenerateSoftwareKeyRequest(
-                id = KeyId("issuer-encryption-deferred"),
-                spec = KeySpec.Ec(EcCurve.P256),
-                usages = setOf(KeyUsage.KEY_AGREEMENT),
-            ),
-        )
-        val holderKey = runtime.generateSoftwareKey(
-            GenerateSoftwareKeyRequest(
-                id = KeyId("holder-deferred"),
-                spec = KeySpec.Ec(EcCurve.P256),
-                usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
-            ),
-        )
+        val issuerKey = encryptionKey("issuer-encryption-deferred")
+        val holderKey = signingKey("holder-deferred")
         var initialResponseKid: String? = null
         var deferredResponseKid: String? = null
         val pollTypes = mutableListOf<String>()
@@ -230,18 +158,14 @@ class WalletCredentialEncryptionTest {
                             assertAcceptsJwtAndJson(request.headers[HttpHeaders.Accept])
                             val decrypted = Crypto2JweCredentialRequestDecryptor(issuerKey).decrypt(body.bytes().decodeToString())
                             check(decrypted.getValue("transaction_id").jsonPrimitive.content == "deferred-tx") {
-                                "Deferred request was not the transaction id: $decrypted"
+                                "Deferred request did not carry the original transaction id"
                             }
                             val pollEncryption = CredentialResponseEncryptionParameters.fromJsonObject(
                                 decrypted.getValue("credential_response_encryption").jsonObject,
                             )
                             deferredResponseKid = pollEncryption.jwk.getValue("kid").jsonPrimitive.content
                             encryptedResponse(
-                                buildJsonObject {
-                                    put("credentials", buildJsonArray {
-                                        add(buildJsonObject { put("credential", SdJwtExamples.sdJwtVcSignedExample2) })
-                                    })
-                                },
+                                credentialPayload(),
                                 pollEncryption,
                                 HttpStatusCode.OK,
                                 contentType = "Application/JWT",
@@ -275,19 +199,27 @@ class WalletCredentialEncryptionTest {
         )
         val deferred = assertIs<WalletIssuanceOutcome.Deferred>((session as IssuanceSession.PreAuthorized).accept(clientId = "eudiw-abca"))
         assertIs<WalletIssuanceOutcome.Failed>(wallet().cancelIssuance(session.id))
-        kotlinx.coroutines.runBlocking { delay(1_100) }
+        runBlocking { delay(1_100) }
         val outcome = assertIs<WalletIssuanceOutcome.Stored>(
             wallet().resumeDeferredIssuance(deferred.credentials.single().deferredId),
         )
         val stored = requireNotNull(credentials.getCredential(outcome.credentialIds.single()))
 
         assertEquals(listOf("application/jwt"), pollTypes)
-        assertNotEquals(initialResponseKid, deferredResponseKid)
+        assertNotEquals(requireNotNull(initialResponseKid), requireNotNull(deferredResponseKid))
         assertEquals(
             CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2).second,
             stored.credential,
         )
     }
+
+    private suspend fun encryptionKey(id: String) = runtime.generateSoftwareKey(
+        GenerateSoftwareKeyRequest(KeyId(id), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.KEY_AGREEMENT)),
+    )
+
+    private suspend fun signingKey(id: String) = runtime.generateSoftwareKey(
+        GenerateSoftwareKeyRequest(KeyId(id), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY)),
+    )
 
     private suspend fun Key.metadataJwk() = buildJsonObject {
         Jwk.parse(exportPublicJwk()).forEach { (name, value) -> put(name, value) }
@@ -303,7 +235,7 @@ class WalletCredentialEncryptionTest {
     )
 
     private suspend fun MockRequestHandleScope.encryptedResponse(
-        payload: kotlinx.serialization.json.JsonObject,
+        payload: JsonObject,
         encryption: CredentialResponseEncryptionParameters,
         status: HttpStatusCode,
         contentType: String = "application/jwt",
@@ -320,7 +252,13 @@ class WalletCredentialEncryptionTest {
         }
     }
 
-    private suspend fun encryptedIssuerMetadata(issuerJwk: kotlinx.serialization.json.JsonObject, deferred: Boolean) = buildJsonObject {
+    private fun credentialPayload() = buildJsonObject {
+        put("credentials", buildJsonArray {
+            add(buildJsonObject { put("credential", SdJwtExamples.sdJwtVcSignedExample2) })
+        })
+    }
+
+    private fun encryptedIssuerMetadata(issuerJwk: JsonObject, deferred: Boolean) = buildJsonObject {
         put("credential_issuer", ISSUER)
         put("credential_endpoint", "$ISSUER/credential")
         if (deferred) put("deferred_credential_endpoint", "$ISSUER/deferred")

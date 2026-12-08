@@ -31,7 +31,6 @@ class SqlDelightCredentialStoreBindingTest {
         fun newDriver() = driverFactory.createEncryptedDriver(
             databaseName = databaseName,
             encryptionKey = DatabaseEncryptionKey(
-                keyId = "$databaseName-key",
                 material = ByteArray(32) { it.toByte() },
             ),
             isDeviceLocal = true,

@@ -40,7 +40,6 @@ public data class SigningIdentity(
 public sealed interface SigningIdentityRecoveryState {
     /** This installation has no recorded recovery action. Other installations or cancelled setups can have copies. */
     @kotlinx.serialization.Serializable
-    @kotlinx.serialization.SerialName("id.walt.wallet2.mobile.identity.IdentityRecoveryState.Disabled")
     public data object Disabled : SigningIdentityRecoveryState
     /**
      * Submission may have reached the provider. Discover and inspect that record before retrying.
@@ -59,7 +58,6 @@ public sealed interface SigningIdentityRecoveryState {
      * remote copies.
      */
     @kotlinx.serialization.Serializable
-    @kotlinx.serialization.SerialName("id.walt.wallet2.mobile.identity.IdentityRecoveryState.RemovalRequested")
     public data class RemovalRequested(
         /** Record for which deletion was requested. */
         public val reference: IdentityBackupReference,
@@ -73,7 +71,6 @@ public sealed interface SigningIdentityRecoveryState {
      * @constructor Identify the record from which this installation restored the original signing key.
      */
     @kotlinx.serialization.Serializable
-    @kotlinx.serialization.SerialName("id.walt.wallet2.mobile.identity.IdentityRecoveryState.Recovered")
     public data class Recovered(
         /** Record used for restoration. */
         public val reference: IdentityBackupReference,
@@ -85,7 +82,6 @@ public sealed interface SigningIdentityRecoveryState {
      * local acceptance from confirmation.
      */
     @kotlinx.serialization.Serializable
-    @kotlinx.serialization.SerialName("id.walt.wallet2.mobile.identity.IdentityRecoveryState.Submitted")
     public data class Submitted(
         /** Submitted record. */
         public val reference: IdentityBackupReference,

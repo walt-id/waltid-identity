@@ -35,6 +35,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+// Keep release files and all SQLite sidecars separate from preview installations.
+internal fun walletDatabaseName(walletId: String): String = "wallet-$walletId"
+
 internal suspend fun openEncryptedSqlDelightWallet(
     config: WalletConfiguration,
     managedDatabaseKeyProvider: DatabaseEncryptionKeyProvider,
@@ -57,7 +60,7 @@ internal suspend fun openEncryptedSqlDelightWallet(
 ): Wallet {
     // Resolver state belongs to this process, including when all wallet keys already exist.
     WalletDidSupport.ensureInitialized()
-    val databaseName = "wallet_${config.walletId}"
+    val databaseName = walletDatabaseName(config.walletId)
     val databaseKeyProvider = when (val databaseKeySource = config.persistence.databaseKeySource) {
         is DatabaseKeySource.Managed -> managedDatabaseKeyProvider
         is DatabaseKeySource.Provided -> databaseKeySource.provider

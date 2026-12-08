@@ -78,19 +78,18 @@ internal class IosDatabaseEncryptionKeyProvider(
         }
         val keyId = keyId(databaseName)
         readKeyMaterial(walletId, keyId)?.let { material ->
-            return DatabaseEncryptionKey(keyId = keyId, material = material)
+            return DatabaseEncryptionKey(material = material)
         }
 
-        rejectLegacyAccount(walletId, databaseName)
         if (existing) throw WalletPersistenceException.DatabaseKeyMissing(walletId)
         val material = generateKeyMaterial(walletId)
-        return DatabaseEncryptionKey(keyId = keyId, material = storeKeyMaterial(walletId, keyId, material))
+        return DatabaseEncryptionKey(material = storeKeyMaterial(walletId, keyId, material))
     }
 
     /** Reads the existing Keychain item with user interaction disabled. */
     public fun readExistingKey(walletId: String, databaseName: String): DatabaseEncryptionKey? {
         val keyId = keyId(databaseName)
-        return readKeyMaterial(walletId, keyId, withoutInteraction = true)?.let { DatabaseEncryptionKey(keyId, it) }
+        return readKeyMaterial(walletId, keyId, withoutInteraction = true)?.let { DatabaseEncryptionKey(it) }
     }
 
     /**
@@ -98,7 +97,7 @@ internal class IosDatabaseEncryptionKeyProvider(
      */
     public override suspend fun deleteKey(walletId: String, databaseName: String) {
         val reference = matchingReference(walletId, keyId(databaseName), withoutInteraction = false)
-            ?: return rejectLegacyAccount(walletId, databaseName)
+            ?: return
         val query = referenceQuery(reference)
         try {
             val status = SecItemDelete(query.dictionary)
@@ -110,15 +109,6 @@ internal class IosDatabaseEncryptionKeyProvider(
             }
         } finally {
             query.release()
-        }
-    }
-
-    // Older records omit the database container. Even a key that unlocks this file may own another.
-    private fun rejectLegacyAccount(walletId: String, databaseName: String) {
-        val query = keychainQuery("$KEYCHAIN_SERVICE:$walletId:$databaseName")
-        query.add(kSecReturnPersistentRef, kCFBooleanTrue)
-        require(match(walletId, query, withoutInteraction = true) == null) {
-            "Wallet '$walletId' uses an earlier database key format. Keep the original installation and use a new wallet ID."
         }
     }
 
@@ -219,7 +209,7 @@ internal class IosDatabaseEncryptionKeyProvider(
     private fun keyId(databaseName: String): String {
         val owner = driverFactory.appGroupIdentifier?.let { "group:$it" }
             ?: "app:${checkNotNull(NSBundle.mainBundle.bundleIdentifier)}"
-        return "$owner:$databaseName"
+        return "v1:$owner:$databaseName"
     }
 
     private fun ByteArray.toNSData(): NSData = usePinned { pinned ->

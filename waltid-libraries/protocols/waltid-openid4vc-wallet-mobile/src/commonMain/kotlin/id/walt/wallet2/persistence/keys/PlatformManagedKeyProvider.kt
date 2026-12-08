@@ -18,30 +18,30 @@ import id.walt.crypto2.keys.StoredKey
  * [KeyUseAuthorizationException]; callers must not need to understand provider-specific
  * exceptions.
  */
-public interface PlatformManagedKeyProvider {
+internal interface PlatformManagedKeyProvider {
     /** Checks whether the requested requirements are supported without fallback. */
-    public suspend fun preflight(requirements: WalletKeyRequirements): KeyUseAuthorizationSupport
+    suspend fun preflight(requirements: WalletKeyRequirements): KeyUseAuthorizationSupport
 
     /** Generates a managed key in the platform key store. */
-    public suspend fun generateManagedKey(request: WalletKeyCreationRequest): ManagedKey
+    suspend fun generateManagedKey(request: WalletKeyCreationRequest): ManagedKey
 
     /** Whether this native backend supports importing a private key with these requirements. */
-    public fun supportsPrivateKeyImport(requirements: WalletKeyRequirements): Boolean = false
+    fun supportsPrivateKeyImport(requirements: WalletKeyRequirements): Boolean = false
 
     /** Imports private material into native storage. Implementations must verify the public key. */
-    public suspend fun importManagedKey(request: WalletKeyCreationRequest,
+    suspend fun importManagedKey(request: WalletKeyCreationRequest,
         material: EncodedKey.Jwk): ManagedKey =
         throw UnsupportedOperationException("Native private-key import is unavailable")
 
     /** Inspects actual key origin and protection without claiming certification. */
-    public suspend fun keyFacts(stored: StoredKey.Managed): PlatformKeyFacts = PlatformKeyFacts()
+    suspend fun keyFacts(stored: StoredKey.Managed): PlatformKeyFacts = PlatformKeyFacts()
 
     /**
      * Applies fresh native biometrics to a timed key and lends a single-use signer to [operation].
      * The signer cannot prompt again, outlive the callback or extend the immutable reuse period.
      * This authorizes key use; the caller must bind its operation to reviewed payment consent.
      */
-    public suspend fun <T> withFreshBiometricAuthorization(
+    suspend fun <T> withFreshBiometricAuthorization(
         stored: StoredKey.Managed,
         operation: suspend (Signer) -> T,
     ): T = throw KeyUseAuthorizationException(
@@ -50,7 +50,7 @@ public interface PlatformManagedKeyProvider {
     )
 
     /** Reads the immutable wallet authorization policy encoded in a managed-key descriptor. */
-    public fun keyUseAuthorizationPolicy(stored: StoredKey.Managed): KeyUseAuthorizationPolicy
+    fun keyUseAuthorizationPolicy(stored: StoredKey.Managed): KeyUseAuthorizationPolicy
 
     /**
      * Restores a platform key from its persisted descriptor.
@@ -58,15 +58,15 @@ public interface PlatformManagedKeyProvider {
      * Returns a structured restoration result so persisted authorization policy is available
      * even when the native key is absent.
      */
-    public suspend fun restoreManagedKey(stored: StoredKey.Managed): PlatformManagedKeyRestoration
+    suspend fun restoreManagedKey(stored: StoredKey.Managed): PlatformManagedKeyRestoration
 
     /** Cleans up an alias reserved by an interrupted, uncommitted identity operation. */
-    public suspend fun deleteUncommittedKey(request: WalletKeyCreationRequest, imported: Boolean): Unit =
+    suspend fun deleteUncommittedKey(request: WalletKeyCreationRequest, imported: Boolean): Unit =
         throw UnsupportedOperationException("Uncommitted-key cleanup is unavailable")
 
     /**
      * Deletes a platform key using its descriptor without restoring the alias first.
      */
-    public suspend fun deleteManagedKey(stored: StoredKey.Managed)
+    suspend fun deleteManagedKey(stored: StoredKey.Managed)
 
 }

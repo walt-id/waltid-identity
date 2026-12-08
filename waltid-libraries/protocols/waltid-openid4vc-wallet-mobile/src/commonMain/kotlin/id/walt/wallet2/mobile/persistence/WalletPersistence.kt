@@ -16,14 +16,21 @@ import id.walt.wallet2.persistence.encryption.DatabaseEncryptionKeyProvider
  * for concurrent calls. The app owns its lifetime. Deleting local data after close
  * still uses the original view.
  *
- * @constructor Select one key owner and supply only the stores the app manages.
+ * @constructor Select a key owner and optional stores. Each [WalletPersistence] factory must expose
+ * only the requested wallet. Deletion can remove every listed record, even after close.
  */
 public data class WalletPersistence(
     /** Owner of the key for the wallet's encrypted database, even with two custom stores. */
     public val databaseKeySource: DatabaseKeySource = DatabaseKeySource.Managed,
-    /** Opens a wallet-scoped credential view. Omit to use the encrypted wallet database. */
+    /**
+     * Return only this wallet's credentials. Deletion can remove every listed entry, even after close.
+     * See [WalletPersistence] for view ownership. Omit to use the encrypted wallet database.
+     */
     public val credentialStore: ((walletId: String) -> WalletCredentialStore)? = null,
-    /** Opens a wallet-scoped DID view. The default DID still comes from the active signing identity. */
+    /**
+     * Return only this wallet's DIDs. Deletion can remove every listed entry, even after close.
+     * See [WalletPersistence] for view ownership. The active signing identity supplies the default DID.
+     */
     public val didStore: ((walletId: String) -> WalletDidStore)? = null,
 )
 
@@ -41,7 +48,8 @@ public sealed interface DatabaseKeySource {
     public data object Managed : DatabaseKeySource
 
     /**
-     * Uses key material supplied by application code. The Android database lives in the normal
+     * Uses key material supplied by application code. Keep release keys separate from any preview
+     * keys. Scope them to the supplied database name and wallet ID. The Android database lives in the normal
      * databases directory. Configure backup and transfer rules for the database, sidecars and
      * any app-owned key storage. Restoring the database alone cannot restore device-bound keys.
      *

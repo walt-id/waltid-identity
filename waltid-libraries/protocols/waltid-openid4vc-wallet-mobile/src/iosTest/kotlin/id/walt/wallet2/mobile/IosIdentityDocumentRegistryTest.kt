@@ -300,11 +300,24 @@ class IosIdentityDocumentRegistryTest {
     }
 
     @Test
-    fun anUnwrittenAppGroupReadsAsMissingRatherThanAsAnEmptyWallet() = runTest {
+    fun previewRegistrationCannotAuthorizeOrReplaceTheReleaseProjection() = runTest {
         withSuite { suite ->
+            val defaults = NSUserDefaults(suiteName = suite)
+            val projection = "id.walt.wallet.identity-document-projection"
+            val status = "id.walt.wallet.identity-document-registration-status"
+            val preview = """{"walletId":"preview","registrations":[]}"""
+            defaults.setObject(preview, forKey = projection)
+            defaults.setObject("authorized", forKey = status)
+            val release = registry(suite, "release")
+            assertFalse(release.capabilities.registrationAvailable)
             assertIs<IosIdentityDocumentProjectionResult.Missing>(
                 IosIdentityDocumentRegistry.readDesiredRegistrations(suite),
             )
+            report(suite, IosIdentityDocumentRegistrationStatus.NOT_AUTHORIZED)
+            release.replace("unused", emptyList())
+            assertEquals("release", published(suite).walletId)
+            assertEquals(preview, defaults.stringForKey(projection))
+            assertEquals("authorized", defaults.stringForKey(status))
         }
     }
 

@@ -140,7 +140,7 @@ private actor PausedDatabaseKeyProvider: DatabaseEncryptionKeyProvider {
                 entered.fulfill()
             }
         }
-        return DatabaseEncryptionKey(keyID: "cancelled-open", material: Data(repeating: 3, count: 32))
+        return DatabaseEncryptionKey(material: Data(repeating: 3, count: 32))
     }
 
     func release() {
@@ -161,7 +161,7 @@ private struct UnusedDatabaseKeyProvider: DatabaseEncryptionKeyProvider {
 
 private struct ValidationDatabaseKeyProvider: DatabaseEncryptionKeyProvider {
     func getOrCreateKey(walletID: String, databaseName: String) async throws -> DatabaseEncryptionKey {
-        DatabaseEncryptionKey(keyID: "validation-test", material: Data(repeating: 7, count: 32))
+        DatabaseEncryptionKey(material: Data(repeating: 7, count: 32))
     }
     func deleteKey(walletID: String, databaseName: String) async throws {}
 }

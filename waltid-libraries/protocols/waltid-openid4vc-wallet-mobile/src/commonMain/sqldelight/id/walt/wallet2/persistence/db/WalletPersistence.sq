@@ -25,12 +25,15 @@ DELETE FROM key_references WHERE key_id = ?;
 
 CREATE TABLE credentials (
     id TEXT NOT NULL PRIMARY KEY,
-    serialized_credential TEXT NOT NULL,
-    format TEXT NOT NULL DEFAULT '',
+    format TEXT NOT NULL,
     label TEXT,
     added_at INTEGER NOT NULL,
     metadata TEXT,
-    holder_key_binding TEXT
+    issuer TEXT,
+    subject TEXT,
+    type_metadata TEXT NOT NULL,
+    holder_key_binding TEXT,
+    serialized_credential TEXT NOT NULL
 );
 
 -- Keep registry IDs, full records and inventory in the same order for presentation matching.
@@ -68,44 +71,16 @@ countStatusInputsAfter:
 SELECT count(*) FROM credentials WHERE id > ?;
 
 insertCredential:
-INSERT OR REPLACE INTO credentials (id, serialized_credential, format, label, added_at, metadata, holder_key_binding)
-VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO credentials (
+    id, format, label, added_at, metadata, issuer, subject, type_metadata, holder_key_binding, serialized_credential
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deleteCredentialById:
 DELETE FROM credentials WHERE id = ?;
 
-CREATE TABLE credential_inventory (
-    credential_id TEXT NOT NULL PRIMARY KEY REFERENCES credentials(id) ON DELETE CASCADE,
-    issuer TEXT,
-    subject TEXT,
-    type_metadata TEXT NOT NULL
-);
-
-CREATE TRIGGER invalidate_inventory_on_insert AFTER INSERT ON credentials BEGIN
-    DELETE FROM credential_inventory WHERE credential_id = new.id;
-END;
-
-CREATE TRIGGER invalidate_inventory_on_update AFTER UPDATE OF serialized_credential, id ON credentials BEGIN
-    DELETE FROM credential_inventory WHERE credential_id IN (old.id, new.id);
-END;
-
-CREATE TRIGGER invalidate_inventory_on_delete AFTER DELETE ON credentials BEGIN
-    DELETE FROM credential_inventory WHERE credential_id = old.id;
-END;
-
 selectCredentialSummaries:
-SELECT c.id, c.format, c.label, c.added_at, c.metadata, i.issuer, i.subject, i.type_metadata
-FROM credentials AS c LEFT JOIN credential_inventory AS i ON i.credential_id = c.id
-ORDER BY c.rowid;
-
-saveCredentialInventory:
-INSERT OR REPLACE INTO credential_inventory (credential_id, issuer, subject, type_metadata)
-VALUES (?, ?, ?, ?);
-
-saveCredentialInventoryIfCurrent:
-INSERT OR REPLACE INTO credential_inventory (credential_id, issuer, subject, type_metadata)
-SELECT id, :issuer, :subject, :type_metadata FROM credentials
-WHERE id = :credential_id AND serialized_credential = :expected_credential;
+SELECT id, format, issuer, subject, label, added_at, type_metadata, metadata
+FROM credentials ORDER BY rowid;
 
 -- Small authenticated observations, protected by the same encrypted database as credentials.
 CREATE TABLE credential_status_snapshots (

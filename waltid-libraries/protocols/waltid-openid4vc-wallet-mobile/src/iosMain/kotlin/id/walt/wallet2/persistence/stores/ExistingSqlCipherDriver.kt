@@ -11,7 +11,7 @@ import app.cash.sqldelight.db.SqlPreparedStatement
 import cnames.structs.sqlite3
 import cnames.structs.sqlite3_stmt
 import co.touchlab.sqliter.sqlite3.*
-import id.walt.wallet2.persistence.db.WalletPersistenceDatabase
+import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import kotlinx.cinterop.*
 import platform.Foundation.NSRecursiveLock
 import platform.posix.ENOENT
@@ -141,7 +141,7 @@ internal class ExistingSqlCipherDriver private constructor(private val database:
     }
 
     companion object {
-        fun open(path: String, passphrase: String): SqlDriver? = memScoped {
+        fun openForMaintenance(path: String, passphrase: String): SqlDriver? = memScoped {
             val output = alloc<CPointerVar<sqlite3>>()
             val result = sqlite3_open_v2(path, output.ptr, SQLITE_OPEN_READWRITE or SQLITE_OPEN_FULLMUTEX, null)
             val handle = output.value
@@ -162,10 +162,10 @@ internal class ExistingSqlCipherDriver private constructor(private val database:
                 val cipher = driver.executeQuery(null, "PRAGMA cipher_version", { cursor ->
                     QueryResult.Value(cursor.next().value && !cursor.getString(0).isNullOrBlank())
                 }, 0, null).value
-                val version = driver.executeQuery(null, "PRAGMA user_version", { cursor ->
-                    QueryResult.Value(if (cursor.next().value) cursor.getLong(0) else null)
-                }, 0, null).value
-                if (cipher && version == WalletPersistenceDatabase.Schema.version) return@memScoped driver
+                if (!cipher) throw StatusMaintenanceStorageException(SQLITE_ERROR)
+                if (MobileWalletSchema.requireSupported(driver) == MobileWalletSchema.version) return@memScoped driver
+            } catch (_: WalletPersistenceException.UnsupportedDatabaseVersion) {
+                // Maintenance never creates or migrates a database.
             } catch (cause: Throwable) {
                 driver.close()
                 throw cause

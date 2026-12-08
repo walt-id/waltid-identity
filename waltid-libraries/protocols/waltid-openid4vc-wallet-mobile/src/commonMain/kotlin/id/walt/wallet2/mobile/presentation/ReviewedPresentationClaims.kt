@@ -45,7 +45,10 @@ public data class PresentationCredentialClaims(
      * to explain why each value is shared.
      */
     val locations: List<PresentationClaimLocation>,
-)
+) {
+    /** Omits claim values, paths and identifiers from diagnostic output. */
+    override fun toString(): String = "PresentationCredentialClaims(<redacted>)"
+}
 
 /**
  * Claim provenance preserving object keys, numeric indexes and compacted received positions.

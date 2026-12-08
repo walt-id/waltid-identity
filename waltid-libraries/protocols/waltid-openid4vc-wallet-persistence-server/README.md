@@ -196,7 +196,7 @@ this adapter does not add application-level encryption.
 ## Related Libraries
 
 - **[waltid-openid4vc-wallet](../waltid-openid4vc-wallet)** — Core wallet library (store interfaces)
-- **[waltid-openid4vc-wallet-persistence-mobile](../waltid-openid4vc-wallet-persistence-mobile)** — Mobile signing keys and database key contracts
+- **[waltid-openid4vc-wallet-mobile](../waltid-openid4vc-wallet-mobile)** — Mobile wallet, platform signing keys and encrypted storage
 - **[waltid-openid4vc-wallet-server](../waltid-openid4vc-wallet-server)** — HTTP route handlers
 
 ## Join the community

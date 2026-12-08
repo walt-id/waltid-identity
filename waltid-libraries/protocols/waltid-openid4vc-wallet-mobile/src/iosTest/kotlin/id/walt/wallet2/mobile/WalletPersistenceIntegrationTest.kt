@@ -123,10 +123,9 @@ class WalletPersistenceIntegrationTest {
     @Test
     fun providedIosDatabaseKeyOpensEncryptedStoreAndIsDeleted() = runTest {
         val walletId = "ios-provided-key-${Uuid.random()}"
-        val databaseName = "wallet_$walletId"
+        val databaseName = "wallet-$walletId"
         val provider = RecordingDatabaseKeyProvider(
             DatabaseEncryptionKey(
-                keyId = "provided-key",
                 material = ByteArray(32) { index -> (index + 5).toByte() },
             )
         )
@@ -151,11 +150,10 @@ class WalletPersistenceIntegrationTest {
     @Test
     fun customIosCredentialStoreRoutesWithoutReplacingDidOrKeyStores() = runTest {
         val walletId = "ios-custom-credential-store-${Uuid.random()}"
-        val databaseName = "wallet_$walletId"
+        val databaseName = "wallet-$walletId"
         val credentialStore = RecordingCredentialStore()
         val databaseKeyProvider = RecordingDatabaseKeyProvider(
             DatabaseEncryptionKey(
-                keyId = "provided-key",
                 material = ByteArray(32) { index -> (index + 7).toByte() },
             )
         )
@@ -185,7 +183,7 @@ class WalletPersistenceIntegrationTest {
         walletId = "ios-registry-projection-${Uuid.random()}",
         persistence = WalletPersistence(
             databaseKeySource = DatabaseKeySource.Provided(
-                RecordingDatabaseKeyProvider(DatabaseEncryptionKey("provided-key", ByteArray(32) { 11 })),
+                RecordingDatabaseKeyProvider(DatabaseEncryptionKey(ByteArray(32) { 11 })),
             ),
             credentialStore = { RecordingCredentialStore(credentials) },
         ),

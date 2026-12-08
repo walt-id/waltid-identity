@@ -92,7 +92,7 @@ public enum SelfIssuedIDTokenSubject: Equatable, Sendable, CustomStringConvertib
 }
 
 /// Keep query contributions separate: received array positions are not stored claim identities.
-public struct PresentationCredentialClaims: Equatable, Sendable {
+public struct PresentationCredentialClaims: Equatable, Sendable, CustomStringConvertible {
     /// Identifier of the DCQL credential query fulfilled by this contribution.
     public let queryID: String
     /// Identifier of the stored credential supplying this contribution.
@@ -120,6 +120,9 @@ public struct PresentationCredentialClaims: Equatable, Sendable {
         self.queryID = queryID; self.credentialID = credentialID; self.format = format
         self.claimsJSON = claimsJSON; self.wholeCredential = wholeCredential; self.locations = locations
     }
+
+    /// Omits private presentation data from the default textual description.
+    public var description: String { "PresentationCredentialClaims(<redacted>)" }
 }
 
 /// Typed JSON-array paths retain object keys and original versus compacted array positions.

@@ -343,9 +343,8 @@ public struct CredentialTokenStatus : Decodable, Equatable, Sendable {
     public init(from decoder: any Decoder) throws
 }
 public struct DatabaseEncryptionKey : CustomDebugStringConvertible, CustomStringConvertible, Equatable, Sendable {
-    public let keyID: String
     public let material: Data
-    public init(keyID: String, material: Data)
+    public init(material: Data)
     public var description: String { get }
     public var debugDescription: String { get }
 }
@@ -762,7 +761,7 @@ public enum MetadataTrustType : Equatable, Sendable {
     case trustedIssuer
     case trustedDelegate
 }
-public struct PartialPresentationRequest : Equatable, Sendable {
+public struct PartialPresentationRequest : Equatable, Sendable, CustomStringConvertible {
     public let clientID: String
     public let verifierMetadata: WalletSDK.VerifierMetadata?
     public let requestAuthentication: WalletSDK.PresentationRequestAuthentication
@@ -771,6 +770,7 @@ public struct PartialPresentationRequest : Equatable, Sendable {
     public let nonce: String?
     public let responseEncryption: WalletSDK.PresentationResponseEncryption
     public init(clientID: String, requestAuthentication: WalletSDK.PresentationRequestAuthentication, responseEncryption: WalletSDK.PresentationResponseEncryption, responseURI: URL, verifierMetadata: WalletSDK.VerifierMetadata? = nil, state: String? = nil, nonce: String? = nil) throws
+    public var description: String { get }
 }
 public struct PaymentConsent : Equatable, Sendable {
     public let revision: String
@@ -838,7 +838,7 @@ public struct PresentationClaimLocation : Equatable, Sendable {
     public let intentToRetain: Bool?
     public init(sourcePathJSON: String, receivedPathJSON: String, sharedBy: [String], alwaysCarried: Bool, isBinary: Bool = false, intentToRetain: Bool? = nil)
 }
-public struct PresentationCredentialClaims : Equatable, Sendable {
+public struct PresentationCredentialClaims : Equatable, Sendable, CustomStringConvertible {
     public let queryID: String
     public let credentialID: String
     public let format: String
@@ -846,6 +846,7 @@ public struct PresentationCredentialClaims : Equatable, Sendable {
     public let wholeCredential: Bool
     public let locations: [WalletSDK.PresentationClaimLocation]
     public init(queryID: String, credentialID: String, format: String, claimsJSON: String, wholeCredential: Bool, locations: [WalletSDK.PresentationClaimLocation])
+    public var description: String { get }
 }
 public struct PresentationCredentialOption : Equatable, Identifiable, Sendable {
     public var id: String { get }
@@ -926,7 +927,7 @@ public enum PresentationPreviewResult : Equatable, Sendable {
     case ready(WalletSDK.PresentationPreview)
     case invalid(WalletSDK.PresentationPreviewError)
 }
-public struct PresentationRequest : Equatable, Sendable {
+public struct PresentationRequest : Equatable, Sendable, CustomStringConvertible {
     public let clientID: String
     public let verifierMetadata: WalletSDK.VerifierMetadata?
     public let requestAuthentication: WalletSDK.PresentationRequestAuthentication
@@ -937,10 +938,12 @@ public struct PresentationRequest : Equatable, Sendable {
     public let responseMode: String?
     public let transactionData: [WalletSDK.PresentationTransactionData]
     public init(clientID: String, requestAuthentication: WalletSDK.PresentationRequestAuthentication, nonce: String, responseEncryption: WalletSDK.PresentationResponseEncryption, responseURI: URL, verifierMetadata: WalletSDK.VerifierMetadata? = nil, state: String? = nil, responseMode: String? = nil, transactionData: [WalletSDK.PresentationTransactionData] = []) throws
+    public var description: String { get }
 }
-public enum PresentationRequestAuthentication : Equatable, Sendable {
+public enum PresentationRequestAuthentication : Equatable, Sendable, CustomStringConvertible {
     case unauthenticated
     case authenticated(compactRequestObject: String, algorithm: String, keyID: String?, clientIdentificationMethod: WalletSDK.ClientIdentificationMethod)
+    public var description: String { get }
 }
 public enum PresentationResponseEncryption : Equatable, Sendable {
     case notRequired

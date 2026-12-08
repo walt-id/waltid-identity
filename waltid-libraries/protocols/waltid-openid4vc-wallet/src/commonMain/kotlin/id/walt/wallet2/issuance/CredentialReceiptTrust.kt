@@ -72,6 +72,8 @@ class CredentialReceiptTrustException internal constructor() :
  * Authenticate received credentials against pinned issuer keys. Configure every permitted
  * issuer and format. A missing match fails verification. Credential status is checked separately.
  *
+ * See [Issuer Authentication at Receipt](https://docs.walt.id/community-stack/mobile-wallet/security#issuer-authentication-at-receipt) for key rotation and the separate metadata policy.
+ *
  * @constructor Capture the trusted public keys. Include overlapping keys during issuer rotation.
  */
 class CredentialReceiptTrust(authorities: List<CredentialReceiptAuthority>) {
