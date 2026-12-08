@@ -1,0 +1,37 @@
+<resources>
+    <string name="migration_title">Import and export</string>
+    <string name="migration_summary">Move credentials and transaction history</string>
+    <string name="migration_export">Export wallet data</string>
+    <string name="migration_import">Import wallet data</string>
+    <string name="migration_open">Choose file</string>
+    <string name="migration_unlock">Unlock file</string>
+    <string name="migration_pass">Passphrase</string>
+    <string name="migration_confirm">Confirm passphrase</string>
+    <string name="migration_mismatch">Enter the same passphrase in both fields.</string>
+    <string name="migration_direct">Restore from file</string>
+    <string name="migration_request">Request from issuer</string>
+    <string name="migration_unavailable">Unavailable</string>
+    <string name="migration_history">Restore transaction history</string>
+    <string name="migration_save">Save encrypted file</string>
+    <string name="migration_saved">Encrypted file saved</string>
+    <string name="migration_apply">Restore selection</string>
+    <string name="migration_resume">Pending issuer requests</string>
+    <string name="migration_visit">Visit issuer</string>
+    <string name="migration_offer">Credential offer from issuer</string>
+    <string name="migration_review">Review issuer offer</string>
+    <string name="migration_pending">Return to issuance to finish the pending request.</string>
+    <string name="migration_done">Restore complete</string>
+    <string name="migration_continue">Continue</string>
+    <string name="migration_back">Back</string>
+    <string name="migration_failed">Check the passphrase, file and available storage, then try again.</string>
+    <string name="migration_issuer_failed">Check the issuer service and use its offer for the selected credential.</string>
+    <string name="migration_include">Include eligible credential values</string>
+    <string name="migration_history_count">Transactions: %1$d</string>
+    <string name="migration_restored">Restored</string>
+    <string name="migration_skipped">Skipped</string>
+    <string name="migration_conflict">Conflict</string>
+    <string name="migration_reissued">Reissued</string>
+    <string name="migration_cancel">Cancel</string>
+    <string name="migration_create_identity">Finish setting up the signing key to request credentials.</string>
+    <string name="migration_resume_deferred">Resume issuance</string>
+</resources>

@@ -142,7 +142,9 @@ internal class WalletVisualScenarios(
             platformTheme {
                 WalletDemoTheme {
                     Surface(modifier = Modifier.fillMaxSize()) {
-                        CompositionLocalProvider(LocalCredentialStatusUi provides statusContext, content = body)
+                        CompositionLocalProvider(LocalCredentialStatusUi provides statusContext,
+                            LocalWalletMigration provides { onboarding, _ -> WalletMigrationMenu(onboarding, true, {}, {}) },
+                            content = body)
                     }
                 }
             }
@@ -585,16 +587,19 @@ internal class WalletVisualScenarios(
                 onChoose = { _, _ -> }, onResume = {}, onCancel = {}, onRefresh = {},
                 biometricAvailability = if (unavailable) DemoBiometricAvailability.Unavailable else DemoBiometricAvailability.Available,
                 biometricKind = id.walt.walletdemo.compose.logic.DemoBiometricKind.FaceId,
-                providerSetup = WalletDemoProviderSetup(null))
+                onImport = {}, providerSetup = WalletDemoProviderSetup(null))
         }
         if (page != "summary" && !unavailable) {
             onNodeWithTag("wallet.keySetupEdit.${page.replaceFirstChar { it.uppercase() }}").performClick()
             onNodeWithText("Done").assertIsDisplayed()
+            onNodeWithTag("wallet.onboardingImport").assertDoesNotExist()
         } else {
             onNodeWithText("Create signing key").assertIsDisplayed()
             onNodeWithTag("wallet.keySetupEdit.Recovery").assertIsDisplayed()
             onNodeWithTag("wallet.keySetupEdit.Storage").assertIsDisplayed()
-            onNodeWithTag("wallet.keySetupEdit.Approval").assertIsDisplayed()
+            val approvalRow = onNodeWithTag("wallet.keySetupEdit.Approval").assertIsDisplayed()
+            val importRow = onNodeWithTag("wallet.onboardingImport").assertHasClickAction()
+            assertTrue(importRow.getUnclippedBoundsInRoot().top > approvalRow.getUnclippedBoundsInRoot().bottom)
         }
         if (unavailable) {
             onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsNotEnabled()
@@ -665,6 +670,11 @@ internal class WalletVisualScenarios(
         onNodeWithTag(WalletUiTestTags.SettingsSigningKey).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.SettingsDigitalCredentialsApi).assertIsDisplayed()
         when (destination) {
+            "migration" -> {
+                onNodeWithTag("wallet.settingsMigration").performClick()
+                onNodeWithTag("wallet.migrationExport").assertIsDisplayed().assertIsEnabled()
+                onNodeWithTag("wallet.migrationImport").assertIsDisplayed().assertIsEnabled()
+            }
             "credential_status", "credential_status_help" -> {
                 onNodeWithTag("settings-credential-status").performClick()
                 if (destination == "credential_status_help") onNodeWithTag("settings-credential-status-how").performClick()

@@ -51,6 +51,8 @@ import kotlinx.serialization.builtins.ListSerializer
 public class WalletSdkBridge private constructor(
     private val operations: WalletSdkBridgeOperations,
     private val eventFlow: Flow<WalletEvent>,
+    /** Local document and consent operations for native Swift clients. */
+    public val migration: WalletBridgeMigration? = null,
 ) {
     /**
      * Creates a bridge backed by the supplied [Wallet].
@@ -58,6 +60,7 @@ public class WalletSdkBridge private constructor(
     public constructor(wallet: Wallet) : this(
         operations = DefaultWalletSdkBridgeOperations(wallet),
         eventFlow = wallet.events,
+        migration = WalletBridgeMigration(wallet),
     )
 
     /**

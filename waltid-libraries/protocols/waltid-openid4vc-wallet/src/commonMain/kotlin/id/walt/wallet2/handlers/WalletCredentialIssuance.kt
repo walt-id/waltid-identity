@@ -214,6 +214,7 @@ internal suspend fun Wallet.prepareIssuedCredentials(
     expectedConfiguration: CredentialConfiguration? = null,
     typeMetadataHttpClient: HttpClient? = null,
     credentialIssuer: String? = null,
+    issuanceSessionId: String? = null,
 ): List<StoredCredential> {
     require(rawCredentials.isNotEmpty()) { "Credential response contained no credentials" }
     require(!proofRequired || rawCredentials.size <= bindings.size) { "Issuer returned more credentials than requested" }
@@ -227,7 +228,11 @@ internal suspend fun Wallet.prepareIssuedCredentials(
         parsedCredentials.forEach { it.requireRequestedConfiguration(configuration) }
     }
     receiptTrust?.let { policy -> parsedCredentials.forEach { policy.verify(credentialIssuer, it) } }
-    val storedMetadata = receiptMetadata(metadata, credentialIssuer.takeIf { receiptTrust != null })
+    val trustedMetadata = receiptMetadata(metadata, credentialIssuer.takeIf { receiptTrust != null })
+    // Local provenance is written together with the credential, including staged and deferred saves.
+    val fields = trustedMetadata.orEmpty() - "walt.id:issuance-session"
+    val storedMetadata = if (issuanceSessionId != null) JsonObject(fields + ("walt.id:issuance-session" to JsonPrimitive(issuanceSessionId)))
+        else if (trustedMetadata?.containsKey("walt.id:issuance-session") == true) JsonObject(fields) else trustedMetadata
     return parsedCredentials.map { parsed ->
         require(holderBindingKnown || parsed !is MdocsCredential) {
             "Exact issuance holder-key material is required when storing an mdoc"

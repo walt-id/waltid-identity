@@ -97,14 +97,7 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
     }
 
     func startIssuance(request: IssuanceRequest) async throws -> IssuanceOfferReview {
-        let result = try await bridge.startIssuance(
-            request: WalletCore.IssuanceRequest(
-                offer: WalletCore.CredentialOfferInputUri(value: request.offer.absoluteString),
-                keyId: request.keyID,
-                did: request.did,
-                keyPolicy: request.keyPolicy.toKMPSigningIdentityPolicy()
-            )
-        )
+        let result = try await bridge.startIssuance(request: request.toKMP())
         let value = try Self.successValue(
             result,
             as: Waltid_openid4vc_walletWalletIssuanceOfferReview.self,
@@ -518,7 +511,7 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
         return try outcome.toSwiftIssuanceOutcome()
     }
 
-    private static func successAnyValue(
+    static func successAnyValue(
         _ result: any WalletBridgeResult,
         operation: String
     ) throws -> Any {

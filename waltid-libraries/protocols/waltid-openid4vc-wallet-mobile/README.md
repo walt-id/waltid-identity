@@ -28,6 +28,8 @@ Build from the Identity checkout with the Android SDK for Android (minimum API 3
 implementation(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobile"))
 ```
 
+For encrypted transfer between installations, see [Backup and recovery](https://docs.walt.id/community-stack/mobile-wallet/backup-and-recovery). The holder can restore eligible signed values and request replacements from trusted issuers. Signing keys stay on the original device.
+
 ## Open a wallet
 
 Start with fresh storage for the first public release. The SDK cannot upgrade preview wallets. Keep the original installation and its keys if you need that data. Keep the new wallet's app storage, custom keys and stores separate. On iOS, use a separate App Group for shared storage and update the app and extension together.

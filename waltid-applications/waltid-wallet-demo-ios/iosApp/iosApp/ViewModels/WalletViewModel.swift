@@ -1075,6 +1075,9 @@ class WalletViewModel: ObservableObject {
                         accessGroup: access.keychainAccessGroup)]),
                 issuance: .init(
                     walletProvider: { try providers?.connection() },
+                    migrationProfiles: try ProcessInfo.processInfo.environment["WALLET_MIGRATION_PROFILES"].map {
+                        try JSONDecoder().decode([MigrationCredentialProfile].self, from: Data($0.utf8))
+                    } ?? [],
                     keyAttestation: { try await DemoKeyAttestationProviders.resolve(credentialIssuer: $0) },
                     developmentHttpOrigins: testOrigins
                 ),
@@ -1339,6 +1342,39 @@ class WalletViewModel: ObservableObject {
         isError = false
         statusTab = nil
         statusMessage = WalletStatusText.walletReady
+    }
+
+    func migrationWallet() async throws -> Wallet { try await walletClient.migrationWallet() }
+
+    func refreshAfterMigration() async throws {
+        let refreshed = try await walletClient.credentialSummaries()
+        try Task.checkCancellation()
+        credentials = refreshed
+        reconcileIdentityDocumentRegistrations()
+    }
+
+    func resumeMigrationIssuance(_ id: DeferredIssuanceID) async throws {
+        let pending = try await walletClient.listDeferredIssuance()
+        try Task.checkCancellation()
+        guard !isLoading, let credential = pending.first(where: { $0.id == id && $0.canResume }) else {
+            throw WalletError.invalidInput("Reopen pending issuer requests")
+        }
+        deferredCredentials = pending
+        selectedTab = .receive
+        resumeDeferredCredential(credential)
+    }
+
+    func reviewMigrationIssuance(_ session: IssuanceSession) {
+        if issuanceSession?.id == session.id {
+            selectedTab = .receive
+            return
+        }
+        startNewReceiveFlow()
+        selectedTab = .receive
+        issuanceSession = ReviewedIssuanceOffer(id: session.id, offer: session.offer)
+        offerPreview = session.offer
+        issuanceCopyCounts = Dictionary(uniqueKeysWithValues: session.offer.credentials.map { ($0.configurationID, 1) })
+        setSuccess(WalletStatusText.reviewCredentialOffer, tab: .receive)
     }
 
     func previewOffer() {

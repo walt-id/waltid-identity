@@ -338,3 +338,22 @@ private func mayReply(
     }
 }
 // doc-snippet:end swift-read-offer
+
+// doc-snippet:start swift-wallet-migration
+func exportWallet(_ wallet: Wallet, to url: URL, passphrase: String,
+                  chooseValues: ([MigrationItem]) async -> Set<String>) async throws {
+    let review = try await wallet.reviewMigrationExport()
+    let selected = await chooseValues(review.items)
+    try await review.export(includingValuesFor: selected, passphrase: passphrase, to: url)
+}
+
+func importWallet(_ wallet: Wallet, from url: URL, passphrase: String,
+                  choose: (MigrationImportReview) async -> (itemIDs: Set<String>, restoreHistory: Bool)?) async throws -> MigrationRestore? {
+    let review = try await wallet.previewMigrationImport(from: url, passphrase: passphrase)
+    guard let selection = await choose(review) else {
+        await review.discard()
+        return nil
+    }
+    return try await review.restore(itemIDs: selection.itemIDs, restoreHistory: selection.restoreHistory)
+}
+// doc-snippet:end swift-wallet-migration

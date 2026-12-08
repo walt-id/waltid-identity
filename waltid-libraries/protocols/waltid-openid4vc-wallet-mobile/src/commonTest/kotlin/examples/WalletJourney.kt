@@ -56,6 +56,12 @@ import id.walt.wallet2.mobile.presentation.PresentationReview
 import id.walt.wallet2.mobile.presentation.PresentationSelection
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.wallet2.mobile.WalletFailure
+
+import id.walt.wallet2.mobile.migration.MigrationImportReview
+import id.walt.wallet2.mobile.migration.MigrationItem
+import id.walt.wallet2.mobile.migration.MigrationRestore
+import kotlinx.io.Sink
+import kotlinx.io.Source
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
@@ -378,3 +384,24 @@ private suspend fun readOffer(
     null
 }
 // doc-snippet:end kotlin-read-offer
+
+// doc-snippet:start kotlin-wallet-migration
+suspend fun exportWallet(wallet: Wallet, sink: Sink, passphrase: CharArray,
+                         chooseValues: suspend (List<MigrationItem>) -> Set<String>) {
+    val review = wallet.reviewMigrationExport()
+    review.export(chooseValues(review.items), passphrase, sink)
+}
+
+data class RestoreSelection(val itemIds: Set<String>, val restoreHistory: Boolean)
+
+suspend fun importWallet(wallet: Wallet, source: Source, passphrase: CharArray,
+                         choose: suspend (MigrationImportReview) -> RestoreSelection?): MigrationRestore? {
+    val review = wallet.previewMigrationImport(source, passphrase)
+    val selection = choose(review)
+    if (selection == null) {
+        review.discard()
+        return null
+    }
+    return review.restore(selection.itemIds, selection.restoreHistory)
+}
+// doc-snippet:end kotlin-wallet-migration

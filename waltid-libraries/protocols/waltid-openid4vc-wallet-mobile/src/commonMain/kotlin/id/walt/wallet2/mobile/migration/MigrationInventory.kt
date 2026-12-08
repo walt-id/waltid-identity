@@ -1,0 +1,106 @@
+package id.walt.wallet2.mobile.migration
+
+import id.walt.credentials.CredentialParser
+import id.walt.credentials.formats.MdocsCredential
+import id.walt.credentials.formats.SdJwtCredential
+import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.issuance.CredentialReceiptAuthority
+import id.walt.wallet2.issuance.CredentialReceiptTrust
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.*
+import org.kotlincrypto.hash.sha2.SHA256
+
+internal val migrationJson = Json { ignoreUnknownKeys = true }
+
+internal fun migrationDigest(value: String): String = SHA256().digest(value.encodeToByteArray()).toHexString()
+
+internal fun StoredCredential.originalValue(): String? = when (val parsed = credential) {
+    is SdJwtCredential -> parsed.signedWithDisclosures ?: parsed.signed
+    is MdocsCredential -> parsed.signed
+    else -> null
+}
+
+/** A verified issuer can assign a stable credential ID even when the disclosure set differs. */
+internal fun StoredCredential.migrationIdentity(): String? {
+    val sd = credential as? SdJwtCredential ?: return null
+    val signed = sd.originalCredentialData ?: sd.credentialData
+    val identity = listOf("iss", "vct", "jti").map { field ->
+        (signed[field] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotEmpty() }?.content ?: return null
+    }
+    return migrationDigest(JsonArray(identity.map(::JsonPrimitive)).toString())
+}
+
+private fun StoredCredential.credentialType(): String? = when (val parsed = credential) {
+    is SdJwtCredential -> (parsed.credentialData["vct"] as? JsonPrimitive)?.contentOrNull
+    is MdocsCredential -> parsed.docType
+    else -> null
+}
+
+internal class MigrationInventory(profiles: List<MigrationCredentialProfile>) {
+    internal class Entry(val item: MigrationItem, val reference: CredentialInfo?, val value: PortableCredential? = null)
+    internal class Verified(val profile: MigrationCredentialProfile, val stored: StoredCredential)
+    private val authorities = profiles.associateWith { CredentialReceiptTrust(listOf(it.authority)) }
+
+    init {
+        require(profiles.distinctBy { Triple(it.authority.credentialIssuer, it.credentialType, it.authority::class) }.size == profiles.size)
+    }
+
+    suspend fun describe(record: StoredCredential): Entry {
+        val verified = authenticate(record)
+        val type = record.credentialType() ?: record.credential.format
+        val profile = verified?.profile ?: authorities.keys.singleOrNull { candidate ->
+            candidate.credentialType == type && authorities.getValue(candidate).authenticatesOrigin(candidate.authority.credentialIssuer, record)
+        }
+        if (profile == null) return Entry(MigrationItem(record.id, type, record.credential.issuer, MigrationAction.Unavailable), null)
+        val reference = profile.descriptor(record.credential.format)
+        val value = record.originalValue()?.takeIf { verified != null && transferable(record, profile) }?.let { PortableCredential(record.credential.format, it) }
+        return Entry(MigrationItem(record.id, type, profile.issuerName,
+            if (value != null) MigrationAction.RestoreFromFile else MigrationAction.RequestFromIssuer), reference, value)
+    }
+
+    suspend fun prepare(value: PortableCredential): Verified? {
+        if (value.format !in setOf("dc+sd-jwt", "mso_mdoc")) return null
+        val parsed = try { CredentialParser.detectAndParse(value.credential).second }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { return null }
+        if (parsed.format != value.format) return null
+        val stored = StoredCredential("migration-" + migrationDigest(value.credential), parsed)
+        val verified = authenticate(stored) ?: return null
+        return verified.takeIf { stored.originalValue() == value.credential && transferable(stored, it.profile) }
+    }
+
+    suspend fun authenticatesIssuedCredential(record: StoredCredential, reference: CredentialInfo): Boolean {
+        val expected = issuerFor(reference) ?: return false
+        return authenticate(record)?.profile == expected
+    }
+
+    private suspend fun authenticate(stored: StoredCredential): Verified? {
+        val type = stored.credentialType() ?: return null
+        val verified = authorities.mapNotNull { (profile, trust) ->
+            if (profile.credentialType != type) return@mapNotNull null
+            try { Verified(profile, trust.authenticateForStorage(profile.authority.credentialIssuer, stored)) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: id.walt.wallet2.issuance.CredentialReceiptTrustException) { null }
+        }
+        return verified.singleOrNull()
+    }
+
+    private fun transferable(record: StoredCredential, profile: MigrationCredentialProfile): Boolean {
+        // All mdocs accepted by the current receipt verifier have an MSO device key.
+        val sd = record.credential as? SdJwtCredential ?: return false
+        return profile.permitsValueTransfer && profile.issuerType != MigrationIssuerType.PIDProvider &&
+            record.holderKeyBinding == null && "cnf" !in sd.credentialData &&
+            sd.originalCredentialData?.containsKey("cnf") != true
+    }
+
+    fun issuerFor(ref: CredentialInfo): MigrationCredentialProfile? = authorities.keys.singleOrNull { profile ->
+        val expected = profile.descriptor(if (profile.authority is CredentialReceiptAuthority.Mdoc) "mso_mdoc" else "dc+sd-jwt")
+        val identifiers = when (val id = ref.issuerIdentifier) { is JsonArray -> id.toList(); else -> listOf(id) }
+        expected.credentialIdentifier == ref.credentialIdentifier && expected.format == ref.format &&
+            expected.issuerIdentifier in identifiers && expected.issuerType == ref.issuerType && expected.supplyPointURL == ref.supplyPointURL
+    }
+
+    private fun MigrationCredentialProfile.descriptor(format: String): CredentialInfo = CredentialInfo(
+        credentialType, format, JsonPrimitive(issuerName),
+        buildJsonObject { put("type", identifierScheme); put("identifier", identifier) }, issuerType.name, supplyPointURL)
+}

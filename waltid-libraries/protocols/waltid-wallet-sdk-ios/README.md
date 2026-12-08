@@ -36,6 +36,8 @@ Link `WalletSDK` in a single executable. For an app with an Identity Document Pr
 
 The framework includes arm64 device and simulator builds. For Release builds on an Apple silicon simulator, select that simulator and build only its active architecture.
 
+For encrypted transfer between installations, see [Backup and recovery](https://docs.walt.id/community-stack/mobile-wallet/backup-and-recovery). The holder can restore eligible signed values and request replacements from trusted issuers. Signing keys stay on the original device.
+
 ## Open a wallet
 
 Start with fresh storage for the first public release. The SDK cannot upgrade preview wallets. Keep the original installation and its keys if you need that data. Keep the new wallet's app storage, custom keys and stores separate. On iOS, use a separate App Group for shared storage and update the app and extension together.

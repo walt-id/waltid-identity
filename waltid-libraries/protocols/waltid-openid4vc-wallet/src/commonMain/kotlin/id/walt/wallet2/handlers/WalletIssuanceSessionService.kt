@@ -270,17 +270,30 @@ class WalletIssuanceSessionService(
     suspend fun reviewBatch(sessionId: String): WalletIssuanceBatchSession? = reviewOffer(sessionId)?.session
 
     /** Reopens the offer and evaluates client identification using this wallet's configured authentication. */
-    suspend fun reviewOffer(sessionId: String): WalletIssuanceOfferReview? {
+    suspend fun reviewOffer(sessionId: String): WalletIssuanceOfferReview? =
+        (readOfferState(sessionId) as? IssuanceOfferState.AwaitingConsent)?.review
+
+    /** Distinguishes an ended session from a callback or a grant another runtime still owns. */
+    suspend fun offerState(sessionId: String): IssuanceOfferState = try {
+        readOfferState(sessionId)
+    } catch (_: IssuanceOutcomeUncertainException) {
+        IssuanceOfferState.InProgress
+    }
+
+    private suspend fun readOfferState(sessionId: String): IssuanceOfferState {
         val active = try {
             loadActive(sessionId)
         } catch (error: IssuanceStageException) {
             if (error.code == WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN) throw IssuanceOutcomeUncertainException()
             throw error
-        } ?: return null
+        } ?: return IssuanceOfferState.Ended
         return mutex.withLock {
-            if (sessions[sessionId] !== active) return@withLock null
-            if (active.state == SessionState.PROCESSING) throw IssuanceOutcomeUncertainException()
-            active.takeIf { it.state == SessionState.AWAITING_ACCEPTANCE }?.review()
+            if (sessions[sessionId] !== active) return@withLock IssuanceOfferState.InProgress
+            when (active.state) {
+                SessionState.PROCESSING -> throw IssuanceOutcomeUncertainException()
+                SessionState.AWAITING_ACCEPTANCE -> IssuanceOfferState.AwaitingConsent(active.review())
+                else -> IssuanceOfferState.InProgress
+            }
         }
     }
 
@@ -988,7 +1001,8 @@ class WalletIssuanceSessionService(
                     val value = it.credential
                     if (value is JsonPrimitive) value.content else value.toString()
                 }, bindings, request.label, request.metadata, configured?.proofRequired ?: false,
-                    expectedConfiguration = configured?.configuration, typeMetadataHttpClient = httpClient, credentialIssuer = request.credentialIssuer)
+                    expectedConfiguration = configured?.configuration, typeMetadataHttpClient = httpClient, credentialIssuer = request.credentialIssuer,
+                    issuanceSessionId = record.sessionId)
                 record = record.copy(
                     content = DeferredContent.Received(prepared),
                     claimed = false,
