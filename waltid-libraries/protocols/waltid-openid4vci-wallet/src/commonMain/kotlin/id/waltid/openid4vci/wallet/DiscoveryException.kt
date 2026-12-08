@@ -19,7 +19,10 @@ sealed class DiscoveryException private constructor(message: String) : Exception
     class Network internal constructor() : DiscoveryException("Discovery fetch failed (network error)")
 
     /** The peer returned a non-success status. */
-    class Http internal constructor(val statusCode: Int) : DiscoveryException("Discovery fetch failed (HTTP $statusCode)")
+    class Http internal constructor(val statusCode: Int) : DiscoveryException("Discovery fetch failed (HTTP $statusCode)") {
+        /** A missing or retired resource can be skipped in favor of a more informative fallback failure. */
+        val missing: Boolean get() = statusCode == 404 || statusCode == 410
+    }
 }
 
 internal suspend fun Exception.discoveryFailure(decoding: Boolean): Exception {
