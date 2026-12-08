@@ -2,6 +2,8 @@
 
 package id.walt.wallet2.handlers
 
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.awaitCancellation
 import id.walt.did.dids.Crypto2DidService
 import id.walt.did.dids.DidService
 import id.walt.crypto2.keys.KeyUseAuthorizationException
@@ -1349,6 +1351,71 @@ class WalletIssuanceSessionServiceTest {
             WalletIssuanceErrorCode.INVALID_SESSION,
             assertIs<WalletIssuanceOutcome.Failed>(service.continuePreAuthorized(session.id)).error.code,
         )
+    }
+
+    @Test
+    fun interruptedTokenSigningRestoresTheOfferUntilTheFirstTokenPost() = runTest {
+        for (browser in listOf(false, true)) {
+            val holder = crypto2SigningKey("token-signer")
+            val signerEntered = CompletableDeferred<Unit>()
+            var awaitPrompt = true
+            var signingFailure: Exception? = null
+            val protectedKey = object : Crypto2Key by holder {
+                override val capabilities = holder.capabilities.copy(signer = Signer { data, algorithm ->
+                    if (awaitPrompt) {
+                        signerEntered.complete(Unit)
+                        awaitCancellation()
+                    }
+                    signingFailure?.let { throw it }
+                    requireNotNull(holder.capabilities.signer).sign(data, algorithm)
+                })
+            }
+            val keys = InMemoryKeyStore().apply { addCrypto2Key(protectedKey) }
+            val records = RecordingSessionStore()
+            var tokens = 0
+            var requests = 0
+            val http = client { request ->
+                when (request.url.toString()) {
+                    ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false))
+                    AS_METADATA -> jsonResponse(authorizationServerMetadata(dpop = true, authorizationCode = browser))
+                    TOKEN_ENDPOINT -> { tokens++; jsonResponse("""{"access_token":"access","token_type":"DPoP"}""") }
+                    CREDENTIAL_ENDPOINT -> { requests++; jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted) }
+                    else -> error("Unexpected request to ${request.url}")
+                }
+            }
+            fun open() = WalletIssuanceSessionService(
+                wallet = Wallet("token-signing", keyStores = listOf(keys)),
+                runtimeState = WalletIssuanceSessionState("token-signing", records, retainResults = true), httpClient = http,
+            )
+            val first = open()
+            val offer = if (browser) authRequest() else preAuthorizedRequest()
+            val id = first.start(offer.copy(keyId = holder.id.value)).id
+            suspend fun approve(service: WalletIssuanceSessionService): WalletIssuanceOutcome {
+                if (!browser) return service.continuePreAuthorized(id)
+                val authorization = service.beginAuthorization(id)
+                return service.continueAuthorization(WalletIssuanceAuthorizationCallback(id, callback(authorization, "code")))
+            }
+            val approving = async { approve(first) }
+            signerEntered.await()
+            assertTrue(open().recentResults(id).isEmpty(), "A local prompt must not record a token POST")
+            assertEquals(WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN,
+                assertIs<WalletIssuanceOutcome.Failed>(open().cancel(id)).error.code)
+            approving.cancelAndJoin()
+            assertTrue(approving.isCancelled)
+            assertNotNull(open().reviewOffer(id))
+            awaitPrompt = false
+            signingFailure = KeyUseAuthorizationException(KeyUseAuthorizationFailure.AuthorizationNotCompleted, "Dismissed")
+            val retryable = assertIs<WalletIssuanceOutcome.Failed>(approve(open()))
+            assertEquals(WalletIssuanceErrorCode.CRYPTO, retryable.error.code)
+            assertEquals(IssuanceRetry.OFFER, retryable.retry)
+            assertTrue(open().recentResults(id).isEmpty())
+            assertEquals(0, tokens)
+            assertEquals(0, requests)
+            signingFailure = null
+            assertIs<WalletIssuanceOutcome.Deferred>(approve(open()))
+            assertEquals(1, tokens)
+            assertEquals(1, requests)
+        }
     }
 
     @Test
