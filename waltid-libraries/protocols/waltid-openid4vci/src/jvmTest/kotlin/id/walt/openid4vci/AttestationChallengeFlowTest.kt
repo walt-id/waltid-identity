@@ -7,6 +7,7 @@ import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.ShaUtils
 import id.walt.openid4vci.clientauth.*
 import id.walt.openid4vci.clientauth.attestation.*
+import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeService
 import id.walt.openid4vci.clientauth.attestation.challenge.JwtAttestationChallengeService
 import id.walt.openid4vci.clientauth.attestation.verifier.*
 import id.walt.openid4vci.core.*
@@ -186,7 +187,7 @@ class AttestationChallengeFlowTest {
     }
 
     @Test
-    fun `replay claim lasts through the acceptance window on a slower verifier`() = runTest {
+    fun `replay claim includes a clock skew margin after proof expiry`() = runTest {
         val fixture = Fixture()
         val proofKey = JWKKey.generate(KeyType.secp256r1)
         val jwtId = "refresh-proof"
@@ -216,6 +217,28 @@ class AttestationChallengeFlowTest {
 
         val proofExpiresAt = Instant.fromEpochSeconds(fixture.time.epochSeconds + 300 + 60 + 1)
         assertEquals(proofExpiresAt + 60.seconds, deadlines.single())
+    }
+
+    @Test
+    fun `slower verifier rejects a claimed proof on its last accepted second`() = runTest {
+        val fixture = Fixture().apply { initialize() }
+        val repository = InMemoryProofReplayRepository()
+        val fast = fixture.authenticationMethod(repository, { fixture.time + 60.seconds })
+        val slow = fixture.authenticationMethod(repository, { fixture.time })
+        suspend fun verify(method: AttestationBasedClientAuthenticationMethod, headers: Map<String, List<String>>) =
+            method.authenticate(ClientAuthenticationEndpoint.TOKEN, emptyMap(), headers, ClientAuthenticationContext(fixture.issuer))
+
+        val original = fixture.headers()
+        val unused = fixture.headers()
+        assertIs<ClientAuthenticationResult.Authenticated>(verify(fast, original))
+
+        // At the last accepted second on the slow replica, the fast replica sweeps the shared store.
+        fixture.time += 360.seconds
+        assertIs<ClientAuthenticationResult.Authenticated>(verify(fast, fixture.headers()))
+        assertIs<ClientAuthenticationResult.Authenticated>(verify(slow, unused))
+        val duplicate = assertIs<ClientAuthenticationResult.Failure>(verify(slow, original))
+        assertEquals("invalid_client", duplicate.error.error)
+        assertEquals("Client attestation PoP has already been used", duplicate.error.description)
     }
 
     @Test
@@ -252,11 +275,7 @@ class AttestationChallengeFlowTest {
             instanceKey = JWKKey.generate(KeyType.secp256r1)
             attester = JWKKey.generate(KeyType.secp256r1)
             challenges = JwtAttestationChallengeService(JwtSigningKeyResolver { tokenKey }, JwtVerificationKeyResolver { tokenKey.getPublicKey() }, now = { time })
-            val method = AttestationBasedClientAuthenticationMethod(
-                attestationVerifier = KeyBasedClientAttestationVerifier { _, _ -> listOf(attester.getPublicKey()) },
-                proofReplayRepository = proofReplayRepository,
-                challengeService = challenges, clock = { time },
-            )
+            val method = authenticationMethod(proofReplayRepository, { time }, challenges)
             val serviceConfig = ClientAuthenticationServiceConfig(listOf(method), ClientAuthenticationEndpoint.entries.associateWith { setOf(method.name) })
             provider = buildOAuth2Provider(config.copy(
                 clientAuthenticationServiceResolver = ClientAuthenticationServiceResolver { _, _, _ ->
@@ -265,6 +284,17 @@ class AttestationChallengeFlowTest {
                 pushedAuthorizationConfig = PushedAuthorizationConfig(InMemoryPARRepository()),
             ))
         }
+
+        fun authenticationMethod(
+            repository: ProofReplayRepository,
+            clock: () -> Instant,
+            challengeService: AttestationChallengeService? = null,
+        ) = AttestationBasedClientAuthenticationMethod(
+            attestationVerifier = KeyBasedClientAttestationVerifier { _, _ -> listOf(attester.getPublicKey()) },
+            proofReplayRepository = repository,
+            challengeService = challengeService,
+            clock = clock,
+        )
 
         suspend fun challenge(): String = challenges.issue(issuer)
 

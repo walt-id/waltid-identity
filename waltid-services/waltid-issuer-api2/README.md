@@ -1012,6 +1012,24 @@ OAuth errors, and explicitly configured anonymous pre-authorized requests remain
 Attestation challenges are separate from credential proof `c_nonce` values from `/nonce`;
 neither can substitute for the other.
 
+## Retrying a refresh after a lost response
+
+If the wallet loses the response to an ordinary sender-constrained refresh, retry the
+token endpoint with the same refresh token while it is still valid. Sign a fresh proof
+with a new `jti` for each required proof type. For DPoP, use the original DPoP key.
+For client attestation, present a valid attestation for the original client-instance key
+and sign a fresh attestation PoP with that key. A successful retry returns an access
+token and the same refresh token with its original expiry.
+
+An unbound bearer refresh token rotates on successful refresh. Save the replacement
+when it arrives. If the issuer already rotated the token and the wallet lost the response,
+the wallet needs a new grant. The first attested refresh of an unbound token also rotates
+it and binds the replacement to the verified client-instance key.
+
+If the wallet already holds a DPoP-only refresh token and the issuer starts requiring
+client attestation, the token endpoint returns HTTP 400 `invalid_grant`. Obtain a new
+grant under the issuer’s current authentication policy. A new grant is also needed if
+the bound key is lost or replaced, or the refresh token has expired.
 
 ## Deferred issuance
 
