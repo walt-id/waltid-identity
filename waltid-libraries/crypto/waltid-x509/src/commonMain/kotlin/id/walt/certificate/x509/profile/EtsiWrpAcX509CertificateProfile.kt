@@ -143,6 +143,10 @@ object EtsiWrpAcX509CertificateProfile : EtsiWalletRelyingPartyX509CertificatePr
         }
     }
 
+    /**
+     * Applies the shared ETSI wallet relying party access profile defaults to this builder. Supply
+     * certificate-specific values separately and review existing fields before signing.
+     */
     fun X509CertificateDataBuilder.profileEtsiWrpAccessCertificates() =
         profileEtsiWalletRelyingParty()
 

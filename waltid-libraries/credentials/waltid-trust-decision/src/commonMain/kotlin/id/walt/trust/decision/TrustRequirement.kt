@@ -24,18 +24,38 @@ sealed interface TrustRequirement {
      * [FreshnessState.FRESH], for one of the request's expected entity types. Static and dev adapters
      * cannot satisfy this level.
      *
-     * @property requireAuthenticated additionally require [AuthenticityState.AUTHENTICATED] sources.
+     * @constructor Require fresh registry evidence. Enable source authentication when freshness alone is insufficient.
      */
-    data class RegistryFresh(val requireAuthenticated: Boolean = false) : TrustRequirement
+    data class RegistryFresh(
+        /** Also require [AuthenticityState.AUTHENTICATED] sources. */
+        val requireAuthenticated: Boolean = false,
+    ) : TrustRequirement
 }
 
+/** Outcome of applying the requested [TrustRequirement] to the available evidence. */
 sealed interface TrustCheck {
-    data class Accepted(val decision: TrustDecision) : TrustCheck
+    /**
+     * The evaluator supplied evidence that met this requirement.
+     * @constructor Keep the accepted evidence with the result.
+     */
+    data class Accepted(
+        /** Decision that satisfied the requested policy. */
+        val decision: TrustDecision,
+    ) : TrustCheck
 
     /** The requirement was [TrustRequirement.NotRequired]. */
     data object Skipped : TrustCheck
 
-    data class Rejected(val reason: String, val decision: TrustDecision? = null) : TrustCheck
+    /**
+     * The wallet could not establish the required trust.
+     * @constructor Explain the failed requirement and retain the evidence when available.
+     */
+    data class Rejected(
+        /** Human-readable explanation. Branch on the result type instead of parsing this text. */
+        val reason: String,
+        /** Evidence considered, or null when the check could not obtain a decision. */
+        val decision: TrustDecision? = null,
+    ) : TrustCheck
 }
 
 /**
