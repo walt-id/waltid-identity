@@ -459,6 +459,7 @@ private suspend inline fun <reified T : IssuanceSession> Wallet.reviewedOffer(se
         resumeIssuance(IssuanceSessionId(sessionId))
     } catch (error: Exception) {
         val failure = WalletFailure.classify(error)
+        if (failure == WalletFailure.storage) throw ReviewedOfferReadFailure(failure.userMessage)
         if (failure != WalletFailure.issuanceOutcomeUncertain) throw error
         throw ReviewedOfferUnavailable(WalletDemoIssuanceOutcome.Failed(
             failure.userMessage, kind = WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain,

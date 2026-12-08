@@ -1414,6 +1414,7 @@ class WalletViewModel: ObservableObject {
         let request = ReceiveRequest(offerURL: trimmedOfferUrl, navigationResetKey: receiveNavigationResetKey)
 
         setLoading(WalletStatusText.receivingCredential, tab: .receive, committing: true)
+        let previouslySubmitted = issuanceSubmitted
         receiveTask = Task {
             do {
                 if awaitingSigning {
@@ -1446,6 +1447,11 @@ class WalletViewModel: ObservableObject {
                 }
             } catch is CancellationError {
                 return
+            } catch let lookup as ReviewedOfferReadFailure {
+                guard isCurrent(request) else { return }
+                // Only a failed lookup proves that this attempt never reached acceptance.
+                issuanceSubmitted = previouslySubmitted
+                setError(WalletStatusText.failure(WalletStatusText.receiveFailed, lookup.failure), tab: .receive)
             } catch {
                 guard isCurrent(request) else { return }
                 if error is ReviewedOfferUnavailable || error as? WalletError == .issuanceOutcomeUncertain {

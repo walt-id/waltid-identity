@@ -12,6 +12,7 @@ struct RestoredSigningOffer: Sendable {
 }
 
 struct ReviewedOfferUnavailable: Error {}
+struct ReviewedOfferReadFailure: Error { let failure: WalletError }
 
 struct BrowserIssuanceRequest: Sendable {
     let id: IssuanceAuthorizationID
@@ -163,7 +164,13 @@ final class SDKWalletClient: WalletClient {
     }
 
     func continuePreAuthorizedIssuance(sessionID: IssuanceSessionID, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome {
-        guard case .preAuthorized(let offer) = try await wallet().resumeIssuance(sessionID)?.grant else {
+        let session: IssuanceSession?
+        do {
+            session = try await wallet().resumeIssuance(sessionID)
+        } catch WalletError.storage(let detail) {
+            throw ReviewedOfferReadFailure(failure: .storage(detail))
+        }
+        guard case .preAuthorized(let offer) = session?.grant else {
             throw ReviewedOfferUnavailable()
         }
         return try await offer.accept(transactionCode: transactionCode, credentials: credentials,
