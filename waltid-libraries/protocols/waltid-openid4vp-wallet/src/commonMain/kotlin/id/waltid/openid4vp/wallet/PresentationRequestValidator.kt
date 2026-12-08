@@ -10,6 +10,7 @@ import id.walt.verifier.openid.transactiondata.DecodedTransactionData
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier.openid.transactiondata.validateRequestTransactionData
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
+import io.ktor.http.decodeURLQueryComponent
 
 /**
  * Reason a wallet could not process a presentation request. Check whether the response channel
@@ -297,5 +298,18 @@ internal fun AuthorizationRequest.requireHttpDestination(mode: OpenID4VPResponse
         val parameter = if (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) "response_uri" else "redirect_uri"
         "Authorization Request $parameter is required; an error response cannot be sent safely"
     }
+    if (mode !in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
+        // RFC 6749 §3.1.2 permits an existing query, but no fragment. Refuse ambiguous
+        // response fields before signing, including when reporting an error to a registered URI.
+        require(destination.isAbsoluteContinuation() && '#' !in destination) {
+            "redirect_uri must be an absolute callback without a fragment"
+        }
+        val query = destination.substringAfter('?', "")
+        require(query.splitToSequence('&').none { it.substringBefore('=').decodeURLQueryComponent() in responseNames }) {
+            "redirect_uri already contains an authorization response parameter"
+        }
+    }
     return destination
 }
+
+private val responseNames = setOf("vp_token", "id_token", "state", "error", "error_description", "error_uri")
