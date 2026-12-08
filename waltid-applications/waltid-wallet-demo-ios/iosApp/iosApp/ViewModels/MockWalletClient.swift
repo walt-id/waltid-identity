@@ -33,6 +33,7 @@ actor MockWalletClient: WalletClient {
     private let transactionCodeRequired: Bool
     private var dismissSigningOnce: Bool
     private let issuanceGrant: IssuanceGrant
+    private let revokeWalletUnitAfterIssuance: Bool
     private let presentationPreviewResultOverride: PresentationPreviewResult?
     private let claimPreparation: (@Sendable ([PresentationCredentialSelection], [PresentationDisclosureSelection]) async throws -> ReviewedPresentationClaims)?
     private(set) var submittedClaimSelections: [[PresentationDisclosureSelection]] = []
@@ -61,6 +62,7 @@ actor MockWalletClient: WalletClient {
         transactionCodeRequired: Bool = false,
         dismissSigningOnce: Bool = false,
         issuanceGrant: IssuanceGrant = .preAuthorizedCode,
+        revokeWalletUnitAfterIssuance: Bool = false,
         presentationPreviewResult: PresentationPreviewResult? = nil,
         claimPreparation: (@Sendable ([PresentationCredentialSelection], [PresentationDisclosureSelection]) async throws -> ReviewedPresentationClaims)? = nil,
         paymentConsent: @escaping @Sendable () async throws -> PaymentConsent? = { nil },
@@ -88,6 +90,7 @@ actor MockWalletClient: WalletClient {
         self.transactionCodeRequired = transactionCodeRequired
         self.dismissSigningOnce = dismissSigningOnce
         self.issuanceGrant = issuanceGrant
+        self.revokeWalletUnitAfterIssuance = revokeWalletUnitAfterIssuance
         self.presentationPreviewResultOverride = presentationPreviewResult
         self.claimPreparation = claimPreparation
         self.paymentConsent = paymentConsent
@@ -389,6 +392,11 @@ actor MockWalletClient: WalletClient {
             return .deferred(sessionID: sessionID, stored: storedCredentials.map { .init(id: $0.id) }, credentials: [pendingReceipt])
         }
         #endif
+        if revokeWalletUnitAfterIssuance, !storedCredentials.isEmpty {
+            return .failed(sessionID: sessionID,
+                error: .init(code: .walletUnitRevoked, message: "private provider diagnostic"),
+                stored: [], deferredCredentials: [])
+        }
         storedCredentials = [mdocMetadata ? Self.photoIDCredential : sampleCredential]
         return .stored(sessionID: sessionID, stored: storedCredentials.map { .init(id: $0.id) })
     }

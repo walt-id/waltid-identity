@@ -52,7 +52,7 @@ public enum IssuanceErrorCode: Equatable, Sendable {
     /// Required application input is missing or invalid.
     case invalidInput
 
-    /// The authorization server returned an OAuth authorization error.
+    /// Issuance authorization was refused by the authorization server or the wallet provider.
     case authorizationFailed
 
     /// Issuer or authorization server metadata is invalid or unsupported.
@@ -86,6 +86,9 @@ public enum IssuanceErrorCode: Equatable, Sendable {
 
     /// A protocol response was structurally invalid or inconsistent.
     case `protocol`
+
+    /// The wallet provider refused attestation because the registered wallet unit was revoked.
+    case walletUnitRevoked
 }
 
 /// The next action the wallet can still accept for this issuance.

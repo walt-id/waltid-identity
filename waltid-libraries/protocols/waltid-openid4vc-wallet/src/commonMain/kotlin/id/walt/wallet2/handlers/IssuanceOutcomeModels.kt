@@ -180,6 +180,8 @@ enum class WalletIssuanceErrorCode {
      * answer. No credentials from this issuer response were stored.
      */
     ISSUER_TRUST_UNAVAILABLE,
+    /** The wallet provider refused attestation because the registered wallet unit was revoked. */
+    WALLET_UNIT_REVOKED,
 }
 
 /**
