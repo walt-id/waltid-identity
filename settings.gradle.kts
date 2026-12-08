@@ -93,6 +93,8 @@ val modules = listOfNotNull(
         "waltid-openid4vc-wallet-persistence-server",
         "waltid-openid4vc-wallet-mobile" whenEnabled enableAndroidBuild,
         "waltid-openid4vc-wallet-mobile" whenEnabled enableIosBuild,
+        "waltid-verifier-mobile" whenEnabled enableAndroidBuild,
+        "waltid-verifier-mobile" whenEnabled enableIosBuild,
         "waltid-openid4vc-wallet-recovery-blockstore" whenEnabled enableAndroidBuild,
         "waltid-openid4vc-wallet-recovery-keychain" whenEnabled enableIosBuild,
         "waltid-openid4vc-wallet-custody-enterprise" whenEnabled enableAndroidBuild,
@@ -150,6 +152,10 @@ val modules = listOfNotNull(
 
     // CLI
     "$applications:waltid-cli",
+
+    "$applications:waltid-verifier-demo-compose:sharedUI" whenEnabled enableAndroidBuild,
+    "$applications:waltid-verifier-demo-compose:sharedUI" whenEnabled enableIosBuild,
+    "$applications:waltid-verifier-demo-compose:androidApp" whenEnabled enableAndroidBuild,
 
     "$applications:waltid-wallet-demo-compose:sharedLogic" whenEnabled enableWalletDemoCompose,
     "$applications:waltid-wallet-demo-compose:sharedUI" whenEnabled enableWalletDemoCompose,

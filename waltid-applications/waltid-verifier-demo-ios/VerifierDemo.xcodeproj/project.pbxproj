@@ -1,0 +1,598 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1599D6FCEFE3B5BBCCDBCBB4 /* oss-issuer2-test-iaca.pem in Resources */ = {isa = PBXBuildFile; fileRef = 0392E0B1C8CD604EE6C4B630 /* oss-issuer2-test-iaca.pem */; };
+		25738D0C2BD6B741F1C3B3F8 /* CodeScanner in Frameworks */ = {isa = PBXBuildFile; productRef = 7E5CCFA9A2B9D0E499FF74CB /* CodeScanner */; };
+		388C2AE55971449F5B7C2083 /* PhysicalFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8217F9F107AA105CA6B991D0 /* PhysicalFixture.swift */; };
+		38BFD8364BA568F2D06CAC91 /* VerifierApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 992C22FBFAB123E020A12A0B /* VerifierApp.swift */; };
+		3B2E3526AF7CB18AAE78B1B1 /* VerifierModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6545B127E9BECEF38A406067 /* VerifierModel.swift */; };
+		47864776CCB4BCDF7507C410 /* BluetoothPermission.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0677873481A553B13029C5A5 /* BluetoothPermission.swift */; };
+		51D6D20B602762AA320205A1 /* DemoReaderKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEA52A8227178BAB33E72040 /* DemoReaderKey.swift */; };
+		6BE2BB3C02A1769AE114C1BA /* BuilderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61B165ED27F915BC3BC419EC /* BuilderTests.swift */; };
+		8CCA8CF8610DBFB6CEA609BD /* RequestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 463CEBE927B69A8CDE0AA21A /* RequestTests.swift */; };
+		981476F8D0B72685DE580ADA /* VerifierSDK in Frameworks */ = {isa = PBXBuildFile; productRef = 0D858C5777C18AC71FC7A034 /* VerifierSDK */; };
+		D4661DA5BFAF66E81896C12A /* Request.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21294DB7B1D45315992D8A01 /* Request.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		11FEBE8809C15449B70ED6CF /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 793BA44B3BB6BEB26806D35F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 224B9A32B913285D8EB7B3CB;
+			remoteInfo = VerifierDemo;
+		};
+		232B769363DA68A67A5E5594 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 793BA44B3BB6BEB26806D35F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 224B9A32B913285D8EB7B3CB;
+			remoteInfo = VerifierDemo;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		0392E0B1C8CD604EE6C4B630 /* oss-issuer2-test-iaca.pem */ = {isa = PBXFileReference; path = "oss-issuer2-test-iaca.pem"; sourceTree = "<group>"; };
+		0677873481A553B13029C5A5 /* BluetoothPermission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothPermission.swift; sourceTree = "<group>"; };
+		14911E9CB47094529BA23597 /* VerifierDemoUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = VerifierDemoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1DF5060DBA845F8ACA62CFA1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		21294DB7B1D45315992D8A01 /* Request.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Request.swift; sourceTree = "<group>"; };
+		27F54033400F7C8F5BB90407 /* VerifierDemo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = VerifierDemo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		463CEBE927B69A8CDE0AA21A /* RequestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestTests.swift; sourceTree = "<group>"; };
+		482569887694B1D262AFF154 /* waltid-verifier-sdk-ios */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "waltid-verifier-sdk-ios"; path = "../../waltid-libraries/protocols/waltid-verifier-sdk-ios"; sourceTree = SOURCE_ROOT; };
+		61B165ED27F915BC3BC419EC /* BuilderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuilderTests.swift; sourceTree = "<group>"; };
+		6545B127E9BECEF38A406067 /* VerifierModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerifierModel.swift; sourceTree = "<group>"; };
+		8217F9F107AA105CA6B991D0 /* PhysicalFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicalFixture.swift; sourceTree = "<group>"; };
+		992C22FBFAB123E020A12A0B /* VerifierApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerifierApp.swift; sourceTree = "<group>"; };
+		9A2CEDDC3EF7D56C4A98103D /* VerifierDemoTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = VerifierDemoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		BEA52A8227178BAB33E72040 /* DemoReaderKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoReaderKey.swift; sourceTree = "<group>"; };
+		CC18A1565A73D3789A90AE01 /* Reader.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Reader.entitlements; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		6CA204CD1C04D73C459A74FF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				981476F8D0B72685DE580ADA /* VerifierSDK in Frameworks */,
+				25738D0C2BD6B741F1C3B3F8 /* CodeScanner in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0CD797CBE34D6D316D98ACD0 /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				61B165ED27F915BC3BC419EC /* BuilderTests.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		3AC1334B82B05C0B220BF358 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				1DF5060DBA845F8ACA62CFA1 /* Info.plist */,
+				8217F9F107AA105CA6B991D0 /* PhysicalFixture.swift */,
+				CC18A1565A73D3789A90AE01 /* Reader.entitlements */,
+				21294DB7B1D45315992D8A01 /* Request.swift */,
+				992C22FBFAB123E020A12A0B /* VerifierApp.swift */,
+				6545B127E9BECEF38A406067 /* VerifierModel.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		43FE64332F4E62D11D5EF115 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				463CEBE927B69A8CDE0AA21A /* RequestTests.swift */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		4A65BFDA7C4C6919E0AFFCAD /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				482569887694B1D262AFF154 /* waltid-verifier-sdk-ios */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		852AE8DF75DF9372490BD677 /* trust */ = {
+			isa = PBXGroup;
+			children = (
+				0392E0B1C8CD604EE6C4B630 /* oss-issuer2-test-iaca.pem */,
+			);
+			name = trust;
+			path = "../../waltid-services/waltid-issuer-api2/config/trust";
+			sourceTree = "<group>";
+		};
+		A453334DE93DF1A77578C144 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				27F54033400F7C8F5BB90407 /* VerifierDemo.app */,
+				9A2CEDDC3EF7D56C4A98103D /* VerifierDemoTests.xctest */,
+				14911E9CB47094529BA23597 /* VerifierDemoUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		BEC3529CC6984FAEF7F09087 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				0677873481A553B13029C5A5 /* BluetoothPermission.swift */,
+				BEA52A8227178BAB33E72040 /* DemoReaderKey.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		EA7C30E8061F3D7E199C6864 = {
+			isa = PBXGroup;
+			children = (
+				3AC1334B82B05C0B220BF358 /* App */,
+				4A65BFDA7C4C6919E0AFFCAD /* Packages */,
+				BEC3529CC6984FAEF7F09087 /* Shared */,
+				43FE64332F4E62D11D5EF115 /* Tests */,
+				852AE8DF75DF9372490BD677 /* trust */,
+				0CD797CBE34D6D316D98ACD0 /* UITests */,
+				A453334DE93DF1A77578C144 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		224B9A32B913285D8EB7B3CB /* VerifierDemo */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 735E69142C037F74DB40959C /* Build configuration list for PBXNativeTarget "VerifierDemo" */;
+			buildPhases = (
+				2F99CB6AD5C02B5B7BCCBA72 /* Sources */,
+				08BA727EFAD72E32B4AD9673 /* Resources */,
+				6CA204CD1C04D73C459A74FF /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = VerifierDemo;
+			packageProductDependencies = (
+				0D858C5777C18AC71FC7A034 /* VerifierSDK */,
+				7E5CCFA9A2B9D0E499FF74CB /* CodeScanner */,
+			);
+			productName = VerifierDemo;
+			productReference = 27F54033400F7C8F5BB90407 /* VerifierDemo.app */;
+			productType = "com.apple.product-type.application";
+		};
+		3212928BCE2649C8EB6D577C /* VerifierDemoUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0DFB3F8EC22F2E28B17DFE57 /* Build configuration list for PBXNativeTarget "VerifierDemoUITests" */;
+			buildPhases = (
+				14515066135F00A7C0D46F79 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				F47DDD6DDB8A270EE6A9B0BF /* PBXTargetDependency */,
+			);
+			name = VerifierDemoUITests;
+			packageProductDependencies = (
+			);
+			productName = VerifierDemoUITests;
+			productReference = 14911E9CB47094529BA23597 /* VerifierDemoUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		7A6FCB82E45C0227CC6287E6 /* VerifierDemoTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EC96A845F9BE9716A5F670EA /* Build configuration list for PBXNativeTarget "VerifierDemoTests" */;
+			buildPhases = (
+				3FB8EDF6A697DA5FCA428889 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				EA6DA8D5B58839FBE6216E48 /* PBXTargetDependency */,
+			);
+			name = VerifierDemoTests;
+			packageProductDependencies = (
+			);
+			productName = VerifierDemoTests;
+			productReference = 9A2CEDDC3EF7D56C4A98103D /* VerifierDemoTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		793BA44B3BB6BEB26806D35F /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					3212928BCE2649C8EB6D577C = {
+						TestTargetID = 224B9A32B913285D8EB7B3CB;
+					};
+				};
+			};
+			buildConfigurationList = 2AA42ADD1B3B87A1FA3FE8FF /* Build configuration list for PBXProject "VerifierDemo" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = EA7C30E8061F3D7E199C6864;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				82B030FA32227894A1859033 /* XCRemoteSwiftPackageReference "CodeScanner" */,
+				CE64BAA651CF3D03810522A4 /* XCLocalSwiftPackageReference "../../waltid-libraries/protocols/waltid-verifier-sdk-ios" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A453334DE93DF1A77578C144 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				224B9A32B913285D8EB7B3CB /* VerifierDemo */,
+				7A6FCB82E45C0227CC6287E6 /* VerifierDemoTests */,
+				3212928BCE2649C8EB6D577C /* VerifierDemoUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		08BA727EFAD72E32B4AD9673 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1599D6FCEFE3B5BBCCDBCBB4 /* oss-issuer2-test-iaca.pem in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		14515066135F00A7C0D46F79 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6BE2BB3C02A1769AE114C1BA /* BuilderTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2F99CB6AD5C02B5B7BCCBA72 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				47864776CCB4BCDF7507C410 /* BluetoothPermission.swift in Sources */,
+				51D6D20B602762AA320205A1 /* DemoReaderKey.swift in Sources */,
+				388C2AE55971449F5B7C2083 /* PhysicalFixture.swift in Sources */,
+				D4661DA5BFAF66E81896C12A /* Request.swift in Sources */,
+				38BFD8364BA568F2D06CAC91 /* VerifierApp.swift in Sources */,
+				3B2E3526AF7CB18AAE78B1B1 /* VerifierModel.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3FB8EDF6A697DA5FCA428889 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8CCA8CF8610DBFB6CEA609BD /* RequestTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		EA6DA8D5B58839FBE6216E48 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 224B9A32B913285D8EB7B3CB /* VerifierDemo */;
+			targetProxy = 232B769363DA68A67A5E5594 /* PBXContainerItemProxy */;
+		};
+		F47DDD6DDB8A270EE6A9B0BF /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 224B9A32B913285D8EB7B3CB /* VerifierDemo */;
+			targetProxy = 11FEBE8809C15449B70ED6CF /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		24C737BDD7AAE840D87A6450 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		3A141D26F3E05EAE87DE437F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		524606E74426BA0F79267013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = id.walt.verifierdemo.native.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = VerifierDemo;
+			};
+			name = Release;
+		};
+		6123B983A6E54F781AB44659 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Reader.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = id.walt.verifierdemo.native;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		6342D4BF0B59075842E83FE7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = id.walt.verifierdemo.native.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VerifierDemo.app/VerifierDemo";
+			};
+			name = Debug;
+		};
+		960821B979E1AE6C4C0BDECA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = id.walt.verifierdemo.native.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = VerifierDemo;
+			};
+			name = Debug;
+		};
+		AF1DBD944615494C702B5A71 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = id.walt.verifierdemo.native.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VerifierDemo.app/VerifierDemo";
+			};
+			name = Release;
+		};
+		F45E6AA341B8F2312E887586 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Reader.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = id.walt.verifierdemo.native;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0DFB3F8EC22F2E28B17DFE57 /* Build configuration list for PBXNativeTarget "VerifierDemoUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				960821B979E1AE6C4C0BDECA /* Debug */,
+				524606E74426BA0F79267013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		2AA42ADD1B3B87A1FA3FE8FF /* Build configuration list for PBXProject "VerifierDemo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3A141D26F3E05EAE87DE437F /* Debug */,
+				24C737BDD7AAE840D87A6450 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		735E69142C037F74DB40959C /* Build configuration list for PBXNativeTarget "VerifierDemo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6123B983A6E54F781AB44659 /* Debug */,
+				F45E6AA341B8F2312E887586 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		EC96A845F9BE9716A5F670EA /* Build configuration list for PBXNativeTarget "VerifierDemoTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6342D4BF0B59075842E83FE7 /* Debug */,
+				AF1DBD944615494C702B5A71 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		CE64BAA651CF3D03810522A4 /* XCLocalSwiftPackageReference "../../waltid-libraries/protocols/waltid-verifier-sdk-ios" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../../waltid-libraries/protocols/waltid-verifier-sdk-ios";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		82B030FA32227894A1859033 /* XCRemoteSwiftPackageReference "CodeScanner" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/twostraws/CodeScanner.git";
+			requirement = {
+				kind = exactVersion;
+				version = 2.5.2;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0D858C5777C18AC71FC7A034 /* VerifierSDK */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VerifierSDK;
+		};
+		7E5CCFA9A2B9D0E499FF74CB /* CodeScanner */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 82B030FA32227894A1859033 /* XCRemoteSwiftPackageReference "CodeScanner" */;
+			productName = CodeScanner;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 793BA44B3BB6BEB26806D35F /* Project object */;
+}

@@ -235,3 +235,9 @@ private fun messageTooLarge(actual: Long, maximum: Int) = protocolFailure(
 )
 
 private fun protocolFailure(code: String, message: String) = ProximityException(ProximityError.Protocol(code, message))
+
+/** UUIDs follow the actor hosting the GATT service, independently of which phone scans. */
+internal enum class BleGattService(val state: String, val clientToServer: String, val serverToClient: String) {
+    MDOC(BleGattUuid.MDOC_STATE, BleGattUuid.MDOC_CLIENT_TO_SERVER, BleGattUuid.MDOC_SERVER_TO_CLIENT),
+    READER(BleGattUuid.READER_STATE, BleGattUuid.READER_CLIENT_TO_SERVER, BleGattUuid.READER_SERVER_TO_CLIENT),
+}

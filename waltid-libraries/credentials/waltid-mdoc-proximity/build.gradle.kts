@@ -37,6 +37,6 @@ kotlin {
 mavenPublishing {
     pom {
         name.set("walt.id ISO mdoc Proximity")
-        description.set("Radio-independent ISO mdoc proximity holder protocol engine")
+        description.set("Radio-independent ISO mdoc proximity holder and reader protocol engines")
     }
 }

@@ -140,3 +140,4 @@ void WIDTestSetUpdateReady(CBPeripheralManager *manager, BOOL writable) { ((WIDF
 NSArray<NSData *> *WIDTestNotifications(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).notifications; }
 NSUInteger WIDTestRemoveServicesCount(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).removeServicesCount; }
 CBCharacteristic *WIDTestInput(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).fakeService.characteristics[1]; }
+CBMutableService *WIDTestPublishedService(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).fakeService; }

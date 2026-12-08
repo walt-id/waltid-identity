@@ -1,0 +1,98 @@
+package id.walt.verifier.mobile
+
+import id.walt.mdoc.proximity.ProximityConnection
+import id.walt.mdoc.proximity.ProximityError
+import id.walt.mdoc.proximity.mobile.ReaderEngagement
+import id.walt.mdoc.proximity.mobile.ReaderTransport
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.*
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class VerifierSessionTest {
+    private val request = ProximityVerificationConfiguration(
+        listOf(RequestedDocument("org.iso.18013.5.1.mDL", listOf(RequestedElement("org.iso.18013.5.1", "age_over_18")))),
+        emptyList(), Engagement.QR,
+    )
+
+    @Test
+    fun permissionRetryAndSingleUseQr() = runTest {
+        val radio = TestRadio().apply { blocked = true }
+        val verifier = MobileVerifier(radio, StandardTestDispatcher(testScheduler))
+        val session = verifier.startProximityVerification(request)
+        runCurrent()
+        assertEquals(VerificationPhase.PREREQUISITES_REQUIRED, session.state.value.phase)
+        assertFalse(session.submitQr("premature"))
+        radio.blocked = false
+        assertTrue(session.retryPrerequisites())
+        runCurrent()
+        assertEquals(VerificationPhase.AWAITING_ENGAGEMENT, session.state.value.phase)
+        assertFalse(session.retryPrerequisites())
+        assertTrue(session.submitQr("invalid"))
+        assertFalse(session.submitQr("duplicate"))
+        runCurrent()
+        assertEquals(VerificationFailure.INVALID_ENGAGEMENT, session.state.value.failure)
+        session.close()
+        assertEquals(VerificationPhase.FAILED, session.state.value.phase)
+        verifier.close()
+    }
+
+    @Test
+    fun closeWaitsForRadioCleanupAndOldSessionCannotAffectRestart() = runTest {
+        val radio = TestRadio()
+        val verifier = MobileVerifier(radio, StandardTestDispatcher(testScheduler))
+        val first = verifier.startProximityVerification(request.copy(engagement = Engagement.NFC))
+        runCurrent()
+        assertTrue(radio.reading)
+        assertFailsWith<IllegalStateException> { verifier.startProximityVerification(request) }
+        first.close()
+        assertFalse(radio.reading)
+        assertEquals(VerificationPhase.CANCELLED, first.state.value.phase)
+        val next = verifier.startProximityVerification(request)
+        runCurrent()
+        first.close()
+        assertFalse(first.submitQr("stale"))
+        assertEquals(VerificationPhase.AWAITING_ENGAGEMENT, next.state.value.phase)
+        verifier.close()
+        assertEquals(VerificationPhase.CANCELLED, next.state.value.phase)
+        assertFailsWith<IllegalStateException> { verifier.startProximityVerification(request) }
+    }
+
+    @Test
+    fun immediateCancellationAndTimeoutReleaseOwnership() = runTest {
+        val radio = TestRadio()
+        val verifier = MobileVerifier(radio, StandardTestDispatcher(testScheduler))
+        val cancelled = verifier.startProximityVerification(request)
+        cancelled.close()
+        assertEquals(VerificationPhase.CANCELLED, cancelled.state.value.phase)
+        val timed = verifier.startProximityVerification(request.copy(engagement = Engagement.NFC, timeoutSeconds = 1))
+        advanceUntilIdle()
+        assertFalse(radio.reading)
+        assertEquals(VerificationFailure.TIMEOUT, timed.state.value.failure)
+        verifier.startProximityVerification(request).close()
+        verifier.close()
+    }
+
+    private class TestRadio : ReaderTransport {
+        var blocked = false
+        var reading = false
+        override suspend fun unavailableReason(nfc: Boolean, central: Boolean, peripheral: Boolean): ProximityError? =
+            if (blocked) ProximityError.Capability("permission", "Grant Bluetooth") else null
+
+        override suspend fun readNfc(central: Boolean, peripheral: Boolean): ReaderEngagement {
+            reading = true
+            try {
+                awaitCancellation()
+            } finally {
+                reading = false
+            }
+        }
+
+        override suspend fun connect(engagement: ReaderEngagement, central: Boolean, peripheral: Boolean): ProximityConnection =
+            error("Unexpected radio connection")
+    }
+}

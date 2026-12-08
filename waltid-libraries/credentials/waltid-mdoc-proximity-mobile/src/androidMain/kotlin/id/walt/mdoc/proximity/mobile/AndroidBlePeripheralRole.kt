@@ -44,7 +44,9 @@ internal class AndroidBlePeripheralRole internal constructor(
     override val serviceUuid: BleServiceUuid,
     private val preferL2cap: Boolean,
     private val sessionScope: CoroutineScope,
+    private val readerIdent: ByteArray? = null,
 ) : BlePreparedPlatformRole {
+    private val profile = if (readerIdent == null) BleGattService.MDOC else BleGattService.READER
     override val role: BlePlatformRole = BlePlatformRole.PERIPHERAL_SERVER
     override val l2capPsm: UInt? get() = l2capServer?.socket?.psm?.toUInt()
     private val closed = AtomicBoolean(false)
@@ -65,18 +67,18 @@ internal class AndroidBlePeripheralRole internal constructor(
     private var completion: DisposableHandle? = null
 
     private val stateCharacteristic = characteristic(
-        BleGattUuid.MDOC_STATE,
+        profile.state,
         BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
         BluetoothGattCharacteristic.PERMISSION_WRITE,
         notify = true,
     )
     private val clientToServerCharacteristic = characteristic(
-        BleGattUuid.MDOC_CLIENT_TO_SERVER,
+        profile.clientToServer,
         BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
         BluetoothGattCharacteristic.PERMISSION_WRITE,
     )
     private val serverToClientCharacteristic = characteristic(
-        BleGattUuid.MDOC_SERVER_TO_CLIENT,
+        profile.serverToClient,
         BluetoothGattCharacteristic.PROPERTY_NOTIFY,
         0,
         notify = true,
@@ -128,7 +130,9 @@ internal class AndroidBlePeripheralRole internal constructor(
         ) {
             val psm = l2capPsm
             val validPeer = activeDevice.get()?.address == device.address
-            if (validPeer && characteristic.uuid == psmCharacteristic.uuid && psm != null && offset == 0) {
+            if (validPeer && characteristic.uuid == UUID.fromString(BleGattUuid.READER_IDENT) && readerIdent != null && offset == 0) {
+                gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, readerIdent)
+            } else if (validPeer && characteristic.uuid == psmCharacteristic.uuid && psm != null && offset == 0) {
                 gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, BlePsmCodec.encode(psm))
             } else {
                 gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, offset, null)
@@ -242,6 +246,11 @@ internal class AndroidBlePeripheralRole internal constructor(
             UUID.fromString(serviceUuid.platformString()),
             BluetoothGattService.SERVICE_TYPE_PRIMARY,
         ).apply {
+            if (readerIdent != null) addCharacteristic(characteristic(
+                BleGattUuid.READER_IDENT,
+                BluetoothGattCharacteristic.PROPERTY_READ,
+                BluetoothGattCharacteristic.PERMISSION_READ,
+            ))
             addCharacteristic(stateCharacteristic)
             addCharacteristic(clientToServerCharacteristic)
             addCharacteristic(serverToClientCharacteristic)
@@ -442,6 +451,7 @@ internal class AndroidBlePeripheralRole internal constructor(
             serviceUuid: BleServiceUuid,
             preferL2cap: Boolean,
             sessionScope: CoroutineScope,
+            readerIdent: ByteArray? = null,
         ): AndroidBlePeripheralRole = AndroidBlePeripheralRole(
             context,
             manager,
@@ -449,6 +459,7 @@ internal class AndroidBlePeripheralRole internal constructor(
             serviceUuid,
             preferL2cap,
             sessionScope,
+            readerIdent,
         ).also { role ->
             try {
                 role.start()

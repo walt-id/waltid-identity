@@ -1,0 +1,277 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <id.walt.protocols:waltid-verifier-mobile>
+final enum class id.walt.verifier.mobile/Engagement : kotlin/Enum<id.walt.verifier.mobile/Engagement> { // id.walt.verifier.mobile/Engagement|null[0]
+    enum entry NFC // id.walt.verifier.mobile/Engagement.NFC|null[0]
+    enum entry QR // id.walt.verifier.mobile/Engagement.QR|null[0]
+
+    final val entries // id.walt.verifier.mobile/Engagement.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<id.walt.verifier.mobile/Engagement> // id.walt.verifier.mobile/Engagement.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): id.walt.verifier.mobile/Engagement // id.walt.verifier.mobile/Engagement.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<id.walt.verifier.mobile/Engagement> // id.walt.verifier.mobile/Engagement.values|values#static(){}[0]
+}
+
+final enum class id.walt.verifier.mobile/ProximityVerificationActionResult : kotlin/Enum<id.walt.verifier.mobile/ProximityVerificationActionResult> { // id.walt.verifier.mobile/ProximityVerificationActionResult|null[0]
+    enum entry ACCEPTED // id.walt.verifier.mobile/ProximityVerificationActionResult.ACCEPTED|null[0]
+    enum entry REJECTED // id.walt.verifier.mobile/ProximityVerificationActionResult.REJECTED|null[0]
+
+    final val entries // id.walt.verifier.mobile/ProximityVerificationActionResult.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<id.walt.verifier.mobile/ProximityVerificationActionResult> // id.walt.verifier.mobile/ProximityVerificationActionResult.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): id.walt.verifier.mobile/ProximityVerificationActionResult // id.walt.verifier.mobile/ProximityVerificationActionResult.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<id.walt.verifier.mobile/ProximityVerificationActionResult> // id.walt.verifier.mobile/ProximityVerificationActionResult.values|values#static(){}[0]
+}
+
+final enum class id.walt.verifier.mobile/VerificationFailure : kotlin/Enum<id.walt.verifier.mobile/VerificationFailure> { // id.walt.verifier.mobile/VerificationFailure|null[0]
+    enum entry INVALID_ENGAGEMENT // id.walt.verifier.mobile/VerificationFailure.INVALID_ENGAGEMENT|null[0]
+    enum entry PROTOCOL // id.walt.verifier.mobile/VerificationFailure.PROTOCOL|null[0]
+    enum entry SIGNING // id.walt.verifier.mobile/VerificationFailure.SIGNING|null[0]
+    enum entry TIMEOUT // id.walt.verifier.mobile/VerificationFailure.TIMEOUT|null[0]
+    enum entry TRANSPORT // id.walt.verifier.mobile/VerificationFailure.TRANSPORT|null[0]
+
+    final val entries // id.walt.verifier.mobile/VerificationFailure.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<id.walt.verifier.mobile/VerificationFailure> // id.walt.verifier.mobile/VerificationFailure.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): id.walt.verifier.mobile/VerificationFailure // id.walt.verifier.mobile/VerificationFailure.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<id.walt.verifier.mobile/VerificationFailure> // id.walt.verifier.mobile/VerificationFailure.values|values#static(){}[0]
+}
+
+final enum class id.walt.verifier.mobile/VerificationPhase : kotlin/Enum<id.walt.verifier.mobile/VerificationPhase> { // id.walt.verifier.mobile/VerificationPhase|null[0]
+    enum entry AWAITING_ENGAGEMENT // id.walt.verifier.mobile/VerificationPhase.AWAITING_ENGAGEMENT|null[0]
+    enum entry AWAITING_RESPONSE // id.walt.verifier.mobile/VerificationPhase.AWAITING_RESPONSE|null[0]
+    enum entry CANCELLED // id.walt.verifier.mobile/VerificationPhase.CANCELLED|null[0]
+    enum entry CHECKING_PREREQUISITES // id.walt.verifier.mobile/VerificationPhase.CHECKING_PREREQUISITES|null[0]
+    enum entry CLOSING // id.walt.verifier.mobile/VerificationPhase.CLOSING|null[0]
+    enum entry COMPLETED // id.walt.verifier.mobile/VerificationPhase.COMPLETED|null[0]
+    enum entry CONNECTING // id.walt.verifier.mobile/VerificationPhase.CONNECTING|null[0]
+    enum entry FAILED // id.walt.verifier.mobile/VerificationPhase.FAILED|null[0]
+    enum entry PREREQUISITES_REQUIRED // id.walt.verifier.mobile/VerificationPhase.PREREQUISITES_REQUIRED|null[0]
+    enum entry SENDING_REQUEST // id.walt.verifier.mobile/VerificationPhase.SENDING_REQUEST|null[0]
+    enum entry VERIFYING // id.walt.verifier.mobile/VerificationPhase.VERIFYING|null[0]
+
+    final val entries // id.walt.verifier.mobile/VerificationPhase.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<id.walt.verifier.mobile/VerificationPhase> // id.walt.verifier.mobile/VerificationPhase.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): id.walt.verifier.mobile/VerificationPhase // id.walt.verifier.mobile/VerificationPhase.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<id.walt.verifier.mobile/VerificationPhase> // id.walt.verifier.mobile/VerificationPhase.values|values#static(){}[0]
+}
+
+final enum class id.walt.verifier.mobile/VerificationVerdict : kotlin/Enum<id.walt.verifier.mobile/VerificationVerdict> { // id.walt.verifier.mobile/VerificationVerdict|null[0]
+    enum entry DECLINED // id.walt.verifier.mobile/VerificationVerdict.DECLINED|null[0]
+    enum entry INCOMPLETE // id.walt.verifier.mobile/VerificationVerdict.INCOMPLETE|null[0]
+    enum entry INVALID // id.walt.verifier.mobile/VerificationVerdict.INVALID|null[0]
+    enum entry UNTRUSTED // id.walt.verifier.mobile/VerificationVerdict.UNTRUSTED|null[0]
+    enum entry VERIFIED // id.walt.verifier.mobile/VerificationVerdict.VERIFIED|null[0]
+
+    final val entries // id.walt.verifier.mobile/VerificationVerdict.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<id.walt.verifier.mobile/VerificationVerdict> // id.walt.verifier.mobile/VerificationVerdict.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): id.walt.verifier.mobile/VerificationVerdict // id.walt.verifier.mobile/VerificationVerdict.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<id.walt.verifier.mobile/VerificationVerdict> // id.walt.verifier.mobile/VerificationVerdict.values|values#static(){}[0]
+}
+
+abstract fun interface id.walt.verifier.mobile/AppleReaderSigner { // id.walt.verifier.mobile/AppleReaderSigner|null[0]
+    abstract fun sign(kotlin/ByteArray, id.walt.verifier.mobile/AppleSigningCompletion): id.walt.verifier.mobile/AppleSigningTask // id.walt.verifier.mobile/AppleReaderSigner.sign|sign(kotlin.ByteArray;id.walt.verifier.mobile.AppleSigningCompletion){}[0]
+}
+
+abstract fun interface id.walt.verifier.mobile/AppleSigningTask { // id.walt.verifier.mobile/AppleSigningTask|null[0]
+    abstract fun cancel() // id.walt.verifier.mobile/AppleSigningTask.cancel|cancel(){}[0]
+}
+
+abstract interface id.walt.verifier.mobile/ProximityVerificationSession { // id.walt.verifier.mobile/ProximityVerificationSession|null[0]
+    abstract val state // id.walt.verifier.mobile/ProximityVerificationSession.state|{}state[0]
+        abstract fun <get-state>(): kotlinx.coroutines.flow/StateFlow<id.walt.verifier.mobile/ProximityVerificationState> // id.walt.verifier.mobile/ProximityVerificationSession.state.<get-state>|<get-state>(){}[0]
+
+    abstract suspend fun close() // id.walt.verifier.mobile/ProximityVerificationSession.close|close(){}[0]
+    abstract suspend fun dispatch(id.walt.verifier.mobile/ProximityVerificationAction): id.walt.verifier.mobile/ProximityVerificationActionResult // id.walt.verifier.mobile/ProximityVerificationSession.dispatch|dispatch(id.walt.verifier.mobile.ProximityVerificationAction){}[0]
+    abstract suspend fun retryPrerequisites(): kotlin/Boolean // id.walt.verifier.mobile/ProximityVerificationSession.retryPrerequisites|retryPrerequisites(){}[0]
+    abstract suspend fun submitQr(kotlin/String): kotlin/Boolean // id.walt.verifier.mobile/ProximityVerificationSession.submitQr|submitQr(kotlin.String){}[0]
+}
+
+abstract interface id.walt.verifier.mobile/Verifier { // id.walt.verifier.mobile/Verifier|null[0]
+    abstract suspend fun capabilities(id.walt.verifier.mobile/ProximityVerificationConfiguration): id.walt.verifier.mobile/ProximityVerificationCapabilities // id.walt.verifier.mobile/Verifier.capabilities|capabilities(id.walt.verifier.mobile.ProximityVerificationConfiguration){}[0]
+    abstract suspend fun close() // id.walt.verifier.mobile/Verifier.close|close(){}[0]
+    abstract suspend fun startProximityVerification(id.walt.verifier.mobile/ProximityVerificationConfiguration): id.walt.verifier.mobile/ProximityVerificationSession // id.walt.verifier.mobile/Verifier.startProximityVerification|startProximityVerification(id.walt.verifier.mobile.ProximityVerificationConfiguration){}[0]
+}
+
+sealed interface id.walt.verifier.mobile/ProximityVerificationAction { // id.walt.verifier.mobile/ProximityVerificationAction|null[0]
+    final class SubmitQr : id.walt.verifier.mobile/ProximityVerificationAction { // id.walt.verifier.mobile/ProximityVerificationAction.SubmitQr|null[0]
+        constructor <init>(kotlin/String) // id.walt.verifier.mobile/ProximityVerificationAction.SubmitQr.<init>|<init>(kotlin.String){}[0]
+
+        final val payload // id.walt.verifier.mobile/ProximityVerificationAction.SubmitQr.payload|{}payload[0]
+            final fun <get-payload>(): kotlin/String // id.walt.verifier.mobile/ProximityVerificationAction.SubmitQr.payload.<get-payload>|<get-payload>(){}[0]
+
+        final fun component1(): kotlin/String // id.walt.verifier.mobile/ProximityVerificationAction.SubmitQr.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): id.walt.verifier.mobile/ProximityVerificationAction.SubmitQr // id.walt.verifier.mobile/ProximityVerificationAction.SubmitQr.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.verifier.mobile/ProximityVerificationAction.SubmitQr.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // id.walt.verifier.mobile/ProximityVerificationAction.SubmitQr.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // id.walt.verifier.mobile/ProximityVerificationAction.SubmitQr.toString|toString(){}[0]
+    }
+
+    final object Cancel : id.walt.verifier.mobile/ProximityVerificationAction { // id.walt.verifier.mobile/ProximityVerificationAction.Cancel|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.verifier.mobile/ProximityVerificationAction.Cancel.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // id.walt.verifier.mobile/ProximityVerificationAction.Cancel.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // id.walt.verifier.mobile/ProximityVerificationAction.Cancel.toString|toString(){}[0]
+    }
+
+    final object RetryPrerequisites : id.walt.verifier.mobile/ProximityVerificationAction { // id.walt.verifier.mobile/ProximityVerificationAction.RetryPrerequisites|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.verifier.mobile/ProximityVerificationAction.RetryPrerequisites.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // id.walt.verifier.mobile/ProximityVerificationAction.RetryPrerequisites.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // id.walt.verifier.mobile/ProximityVerificationAction.RetryPrerequisites.toString|toString(){}[0]
+    }
+}
+
+final class id.walt.verifier.mobile/AppleSigningCompletion { // id.walt.verifier.mobile/AppleSigningCompletion|null[0]
+    final fun complete(kotlin/ByteArray?) // id.walt.verifier.mobile/AppleSigningCompletion.complete|complete(kotlin.ByteArray?){}[0]
+}
+
+final class id.walt.verifier.mobile/ProximityVerificationCapabilities { // id.walt.verifier.mobile/ProximityVerificationCapabilities|null[0]
+    constructor <init>(kotlin/String?, kotlin/String? = ...) // id.walt.verifier.mobile/ProximityVerificationCapabilities.<init>|<init>(kotlin.String?;kotlin.String?){}[0]
+
+    final val unavailableCode // id.walt.verifier.mobile/ProximityVerificationCapabilities.unavailableCode|{}unavailableCode[0]
+        final fun <get-unavailableCode>(): kotlin/String? // id.walt.verifier.mobile/ProximityVerificationCapabilities.unavailableCode.<get-unavailableCode>|<get-unavailableCode>(){}[0]
+    final val unavailableReason // id.walt.verifier.mobile/ProximityVerificationCapabilities.unavailableReason|{}unavailableReason[0]
+        final fun <get-unavailableReason>(): kotlin/String? // id.walt.verifier.mobile/ProximityVerificationCapabilities.unavailableReason.<get-unavailableReason>|<get-unavailableReason>(){}[0]
+
+    final fun component1(): kotlin/String? // id.walt.verifier.mobile/ProximityVerificationCapabilities.component1|component1(){}[0]
+    final fun component2(): kotlin/String? // id.walt.verifier.mobile/ProximityVerificationCapabilities.component2|component2(){}[0]
+    final fun copy(kotlin/String? = ..., kotlin/String? = ...): id.walt.verifier.mobile/ProximityVerificationCapabilities // id.walt.verifier.mobile/ProximityVerificationCapabilities.copy|copy(kotlin.String?;kotlin.String?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.verifier.mobile/ProximityVerificationCapabilities.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // id.walt.verifier.mobile/ProximityVerificationCapabilities.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // id.walt.verifier.mobile/ProximityVerificationCapabilities.toString|toString(){}[0]
+}
+
+final class id.walt.verifier.mobile/ProximityVerificationConfiguration { // id.walt.verifier.mobile/ProximityVerificationConfiguration|null[0]
+    constructor <init>(kotlin.collections/List<id.walt.verifier.mobile/RequestedDocument>, kotlin.collections/List<kotlin/ByteArray>, id.walt.verifier.mobile/Engagement, id.walt.verifier.mobile/ReaderIdentity? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ...) // id.walt.verifier.mobile/ProximityVerificationConfiguration.<init>|<init>(kotlin.collections.List<id.walt.verifier.mobile.RequestedDocument>;kotlin.collections.List<kotlin.ByteArray>;id.walt.verifier.mobile.Engagement;id.walt.verifier.mobile.ReaderIdentity?;kotlin.Boolean;kotlin.Boolean;kotlin.Int){}[0]
+
+    final val central // id.walt.verifier.mobile/ProximityVerificationConfiguration.central|{}central[0]
+        final fun <get-central>(): kotlin/Boolean // id.walt.verifier.mobile/ProximityVerificationConfiguration.central.<get-central>|<get-central>(){}[0]
+    final val documents // id.walt.verifier.mobile/ProximityVerificationConfiguration.documents|{}documents[0]
+        final fun <get-documents>(): kotlin.collections/List<id.walt.verifier.mobile/RequestedDocument> // id.walt.verifier.mobile/ProximityVerificationConfiguration.documents.<get-documents>|<get-documents>(){}[0]
+    final val engagement // id.walt.verifier.mobile/ProximityVerificationConfiguration.engagement|{}engagement[0]
+        final fun <get-engagement>(): id.walt.verifier.mobile/Engagement // id.walt.verifier.mobile/ProximityVerificationConfiguration.engagement.<get-engagement>|<get-engagement>(){}[0]
+    final val identity // id.walt.verifier.mobile/ProximityVerificationConfiguration.identity|{}identity[0]
+        final fun <get-identity>(): id.walt.verifier.mobile/ReaderIdentity? // id.walt.verifier.mobile/ProximityVerificationConfiguration.identity.<get-identity>|<get-identity>(){}[0]
+    final val issuerRoots // id.walt.verifier.mobile/ProximityVerificationConfiguration.issuerRoots|{}issuerRoots[0]
+        final fun <get-issuerRoots>(): kotlin.collections/List<kotlin/ByteArray> // id.walt.verifier.mobile/ProximityVerificationConfiguration.issuerRoots.<get-issuerRoots>|<get-issuerRoots>(){}[0]
+    final val peripheral // id.walt.verifier.mobile/ProximityVerificationConfiguration.peripheral|{}peripheral[0]
+        final fun <get-peripheral>(): kotlin/Boolean // id.walt.verifier.mobile/ProximityVerificationConfiguration.peripheral.<get-peripheral>|<get-peripheral>(){}[0]
+    final val timeoutSeconds // id.walt.verifier.mobile/ProximityVerificationConfiguration.timeoutSeconds|{}timeoutSeconds[0]
+        final fun <get-timeoutSeconds>(): kotlin/Int // id.walt.verifier.mobile/ProximityVerificationConfiguration.timeoutSeconds.<get-timeoutSeconds>|<get-timeoutSeconds>(){}[0]
+
+    final fun component1(): kotlin.collections/List<id.walt.verifier.mobile/RequestedDocument> // id.walt.verifier.mobile/ProximityVerificationConfiguration.component1|component1(){}[0]
+    final fun component2(): kotlin.collections/List<kotlin/ByteArray> // id.walt.verifier.mobile/ProximityVerificationConfiguration.component2|component2(){}[0]
+    final fun component3(): id.walt.verifier.mobile/Engagement // id.walt.verifier.mobile/ProximityVerificationConfiguration.component3|component3(){}[0]
+    final fun component4(): id.walt.verifier.mobile/ReaderIdentity? // id.walt.verifier.mobile/ProximityVerificationConfiguration.component4|component4(){}[0]
+    final fun component5(): kotlin/Boolean // id.walt.verifier.mobile/ProximityVerificationConfiguration.component5|component5(){}[0]
+    final fun component6(): kotlin/Boolean // id.walt.verifier.mobile/ProximityVerificationConfiguration.component6|component6(){}[0]
+    final fun component7(): kotlin/Int // id.walt.verifier.mobile/ProximityVerificationConfiguration.component7|component7(){}[0]
+    final fun copy(kotlin.collections/List<id.walt.verifier.mobile/RequestedDocument> = ..., kotlin.collections/List<kotlin/ByteArray> = ..., id.walt.verifier.mobile/Engagement = ..., id.walt.verifier.mobile/ReaderIdentity? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ...): id.walt.verifier.mobile/ProximityVerificationConfiguration // id.walt.verifier.mobile/ProximityVerificationConfiguration.copy|copy(kotlin.collections.List<id.walt.verifier.mobile.RequestedDocument>;kotlin.collections.List<kotlin.ByteArray>;id.walt.verifier.mobile.Engagement;id.walt.verifier.mobile.ReaderIdentity?;kotlin.Boolean;kotlin.Boolean;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.verifier.mobile/ProximityVerificationConfiguration.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // id.walt.verifier.mobile/ProximityVerificationConfiguration.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // id.walt.verifier.mobile/ProximityVerificationConfiguration.toString|toString(){}[0]
+}
+
+final class id.walt.verifier.mobile/ProximityVerificationState { // id.walt.verifier.mobile/ProximityVerificationState|null[0]
+    final val failure // id.walt.verifier.mobile/ProximityVerificationState.failure|{}failure[0]
+        final fun <get-failure>(): id.walt.verifier.mobile/VerificationFailure? // id.walt.verifier.mobile/ProximityVerificationState.failure.<get-failure>|<get-failure>(){}[0]
+    final val message // id.walt.verifier.mobile/ProximityVerificationState.message|{}message[0]
+        final fun <get-message>(): kotlin/String? // id.walt.verifier.mobile/ProximityVerificationState.message.<get-message>|<get-message>(){}[0]
+    final val phase // id.walt.verifier.mobile/ProximityVerificationState.phase|{}phase[0]
+        final fun <get-phase>(): id.walt.verifier.mobile/VerificationPhase // id.walt.verifier.mobile/ProximityVerificationState.phase.<get-phase>|<get-phase>(){}[0]
+    final val result // id.walt.verifier.mobile/ProximityVerificationState.result|{}result[0]
+        final fun <get-result>(): id.walt.verifier.mobile/VerificationResult? // id.walt.verifier.mobile/ProximityVerificationState.result.<get-result>|<get-result>(){}[0]
+}
+
+final class id.walt.verifier.mobile/ReaderIdentity { // id.walt.verifier.mobile/ReaderIdentity|null[0]
+    constructor <init>(kotlin.collections/List<kotlin/ByteArray>, kotlin.coroutines/SuspendFunction1<kotlin/ByteArray, kotlin/ByteArray>) // id.walt.verifier.mobile/ReaderIdentity.<init>|<init>(kotlin.collections.List<kotlin.ByteArray>;kotlin.coroutines.SuspendFunction1<kotlin.ByteArray,kotlin.ByteArray>){}[0]
+
+    final val chain // id.walt.verifier.mobile/ReaderIdentity.chain|{}chain[0]
+        final fun <get-chain>(): kotlin.collections/List<kotlin/ByteArray> // id.walt.verifier.mobile/ReaderIdentity.chain.<get-chain>|<get-chain>(){}[0]
+    final val sign // id.walt.verifier.mobile/ReaderIdentity.sign|{}sign[0]
+        final fun <get-sign>(): kotlin.coroutines/SuspendFunction1<kotlin/ByteArray, kotlin/ByteArray> // id.walt.verifier.mobile/ReaderIdentity.sign.<get-sign>|<get-sign>(){}[0]
+}
+
+final class id.walt.verifier.mobile/RequestedDocument { // id.walt.verifier.mobile/RequestedDocument|null[0]
+    constructor <init>(kotlin/String, kotlin.collections/List<id.walt.verifier.mobile/RequestedElement>) // id.walt.verifier.mobile/RequestedDocument.<init>|<init>(kotlin.String;kotlin.collections.List<id.walt.verifier.mobile.RequestedElement>){}[0]
+
+    final val docType // id.walt.verifier.mobile/RequestedDocument.docType|{}docType[0]
+        final fun <get-docType>(): kotlin/String // id.walt.verifier.mobile/RequestedDocument.docType.<get-docType>|<get-docType>(){}[0]
+    final val elements // id.walt.verifier.mobile/RequestedDocument.elements|{}elements[0]
+        final fun <get-elements>(): kotlin.collections/List<id.walt.verifier.mobile/RequestedElement> // id.walt.verifier.mobile/RequestedDocument.elements.<get-elements>|<get-elements>(){}[0]
+
+    final fun component1(): kotlin/String // id.walt.verifier.mobile/RequestedDocument.component1|component1(){}[0]
+    final fun component2(): kotlin.collections/List<id.walt.verifier.mobile/RequestedElement> // id.walt.verifier.mobile/RequestedDocument.component2|component2(){}[0]
+    final fun copy(kotlin/String = ..., kotlin.collections/List<id.walt.verifier.mobile/RequestedElement> = ...): id.walt.verifier.mobile/RequestedDocument // id.walt.verifier.mobile/RequestedDocument.copy|copy(kotlin.String;kotlin.collections.List<id.walt.verifier.mobile.RequestedElement>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.verifier.mobile/RequestedDocument.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // id.walt.verifier.mobile/RequestedDocument.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // id.walt.verifier.mobile/RequestedDocument.toString|toString(){}[0]
+}
+
+final class id.walt.verifier.mobile/RequestedElement { // id.walt.verifier.mobile/RequestedElement|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/Boolean = ..., kotlin/Boolean = ...) // id.walt.verifier.mobile/RequestedElement.<init>|<init>(kotlin.String;kotlin.String;kotlin.Boolean;kotlin.Boolean){}[0]
+
+    final val intentToRetain // id.walt.verifier.mobile/RequestedElement.intentToRetain|{}intentToRetain[0]
+        final fun <get-intentToRetain>(): kotlin/Boolean // id.walt.verifier.mobile/RequestedElement.intentToRetain.<get-intentToRetain>|<get-intentToRetain>(){}[0]
+    final val name // id.walt.verifier.mobile/RequestedElement.name|{}name[0]
+        final fun <get-name>(): kotlin/String // id.walt.verifier.mobile/RequestedElement.name.<get-name>|<get-name>(){}[0]
+    final val namespace // id.walt.verifier.mobile/RequestedElement.namespace|{}namespace[0]
+        final fun <get-namespace>(): kotlin/String // id.walt.verifier.mobile/RequestedElement.namespace.<get-namespace>|<get-namespace>(){}[0]
+    final val required // id.walt.verifier.mobile/RequestedElement.required|{}required[0]
+        final fun <get-required>(): kotlin/Boolean // id.walt.verifier.mobile/RequestedElement.required.<get-required>|<get-required>(){}[0]
+
+    final fun component1(): kotlin/String // id.walt.verifier.mobile/RequestedElement.component1|component1(){}[0]
+    final fun component2(): kotlin/String // id.walt.verifier.mobile/RequestedElement.component2|component2(){}[0]
+    final fun component3(): kotlin/Boolean // id.walt.verifier.mobile/RequestedElement.component3|component3(){}[0]
+    final fun component4(): kotlin/Boolean // id.walt.verifier.mobile/RequestedElement.component4|component4(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): id.walt.verifier.mobile/RequestedElement // id.walt.verifier.mobile/RequestedElement.copy|copy(kotlin.String;kotlin.String;kotlin.Boolean;kotlin.Boolean){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.verifier.mobile/RequestedElement.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // id.walt.verifier.mobile/RequestedElement.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // id.walt.verifier.mobile/RequestedElement.toString|toString(){}[0]
+}
+
+final class id.walt.verifier.mobile/VerificationResult { // id.walt.verifier.mobile/VerificationResult|null[0]
+    final val documents // id.walt.verifier.mobile/VerificationResult.documents|{}documents[0]
+        final fun <get-documents>(): kotlin.collections/List<id.walt.verifier.mobile/VerifiedDocument> // id.walt.verifier.mobile/VerificationResult.documents.<get-documents>|<get-documents>(){}[0]
+    final val failedCheck // id.walt.verifier.mobile/VerificationResult.failedCheck|{}failedCheck[0]
+        final fun <get-failedCheck>(): kotlin/String? // id.walt.verifier.mobile/VerificationResult.failedCheck.<get-failedCheck>|<get-failedCheck>(){}[0]
+    final val revocationChecked // id.walt.verifier.mobile/VerificationResult.revocationChecked|{}revocationChecked[0]
+        final fun <get-revocationChecked>(): kotlin/Boolean // id.walt.verifier.mobile/VerificationResult.revocationChecked.<get-revocationChecked>|<get-revocationChecked>(){}[0]
+    final val verdict // id.walt.verifier.mobile/VerificationResult.verdict|{}verdict[0]
+        final fun <get-verdict>(): id.walt.verifier.mobile/VerificationVerdict // id.walt.verifier.mobile/VerificationResult.verdict.<get-verdict>|<get-verdict>(){}[0]
+}
+
+final class id.walt.verifier.mobile/VerifiedDocument { // id.walt.verifier.mobile/VerifiedDocument|null[0]
+    final val authentication // id.walt.verifier.mobile/VerifiedDocument.authentication|{}authentication[0]
+        final fun <get-authentication>(): kotlin/String // id.walt.verifier.mobile/VerifiedDocument.authentication.<get-authentication>|<get-authentication>(){}[0]
+    final val docType // id.walt.verifier.mobile/VerifiedDocument.docType|{}docType[0]
+        final fun <get-docType>(): kotlin/String // id.walt.verifier.mobile/VerifiedDocument.docType.<get-docType>|<get-docType>(){}[0]
+    final val elements // id.walt.verifier.mobile/VerifiedDocument.elements|{}elements[0]
+        final fun <get-elements>(): kotlin.collections/List<id.walt.verifier.mobile/VerifiedElement> // id.walt.verifier.mobile/VerifiedDocument.elements.<get-elements>|<get-elements>(){}[0]
+    final val trusted // id.walt.verifier.mobile/VerifiedDocument.trusted|{}trusted[0]
+        final fun <get-trusted>(): kotlin/Boolean // id.walt.verifier.mobile/VerifiedDocument.trusted.<get-trusted>|<get-trusted>(){}[0]
+}
+
+final class id.walt.verifier.mobile/VerifiedElement { // id.walt.verifier.mobile/VerifiedElement|null[0]
+    final val binaryValue // id.walt.verifier.mobile/VerifiedElement.binaryValue|{}binaryValue[0]
+        final fun <get-binaryValue>(): kotlin/ByteArray? // id.walt.verifier.mobile/VerifiedElement.binaryValue.<get-binaryValue>|<get-binaryValue>(){}[0]
+    final val displayText // id.walt.verifier.mobile/VerifiedElement.displayText|{}displayText[0]
+        final fun <get-displayText>(): kotlin/String? // id.walt.verifier.mobile/VerifiedElement.displayText.<get-displayText>|<get-displayText>(){}[0]
+    final val name // id.walt.verifier.mobile/VerifiedElement.name|{}name[0]
+        final fun <get-name>(): kotlin/String // id.walt.verifier.mobile/VerifiedElement.name.<get-name>|<get-name>(){}[0]
+    final val namespace // id.walt.verifier.mobile/VerifiedElement.namespace|{}namespace[0]
+        final fun <get-namespace>(): kotlin/String // id.walt.verifier.mobile/VerifiedElement.namespace.<get-namespace>|<get-namespace>(){}[0]
+    final val source // id.walt.verifier.mobile/VerifiedElement.source|{}source[0]
+        final fun <get-source>(): kotlin/String // id.walt.verifier.mobile/VerifiedElement.source.<get-source>|<get-source>(){}[0]
+    final val valueCbor // id.walt.verifier.mobile/VerifiedElement.valueCbor|{}valueCbor[0]
+        final fun <get-valueCbor>(): kotlin/ByteArray? // id.walt.verifier.mobile/VerifiedElement.valueCbor.<get-valueCbor>|<get-valueCbor>(){}[0]
+}
+
+final fun id.walt.verifier.mobile/bridgedReaderIdentity(kotlin.collections/List<kotlin/ByteArray>, id.walt.verifier.mobile/AppleReaderSigner): id.walt.verifier.mobile/ReaderIdentity // id.walt.verifier.mobile/bridgedReaderIdentity|bridgedReaderIdentity(kotlin.collections.List<kotlin.ByteArray>;id.walt.verifier.mobile.AppleReaderSigner){}[0]
+final fun id.walt.verifier.mobile/createVerifier(): id.walt.verifier.mobile/Verifier // id.walt.verifier.mobile/createVerifier|createVerifier(){}[0]

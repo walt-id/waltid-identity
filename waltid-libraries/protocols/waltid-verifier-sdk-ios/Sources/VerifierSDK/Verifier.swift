@@ -1,0 +1,219 @@
+import Foundation
+@preconcurrency import VerifierCore
+
+/// Owns at most one live verification. Call close when the host is dismissed.
+public actor Verifier {
+    private let core = AppleVerifierKt.createVerifier()
+    private var closed = false
+    private var starting = false
+    private weak var active: ProximityVerificationSession?
+
+    public init() {}
+
+    public func capabilities(configuration: ProximityVerificationConfiguration) async throws -> ProximityVerificationCapabilities {
+        guard !closed else { throw VerifierError.closed }
+        let input = try configuration.core()
+        do {
+            let result = try await core.capabilities(configuration: input)
+            return .init(unavailableReason: result.unavailableReason, unavailableCode: result.unavailableCode)
+        } catch is CancellationError { throw CancellationError() }
+        catch { throw VerifierError.unavailable }
+    }
+
+    public func startProximityVerification(
+        configuration: ProximityVerificationConfiguration
+    ) async throws -> ProximityVerificationSession {
+        guard !closed else { throw VerifierError.closed }
+        guard !starting, active?.finished != false else { throw VerifierError.busy }
+        let input = try configuration.core()
+        try Task.checkCancellation()
+        starting = true
+        defer { starting = false }
+        // Acquire without inheriting cancellation so the returned handle can always be closed.
+        let handle: any VerifierCore.ProximityVerificationSession
+        do {
+            handle = try await Task.detached { [core] in
+                try await core.startProximityVerification(configuration: input)
+            }.value
+        } catch {
+            throw closed ? VerifierError.closed : VerifierError.invalidConfiguration
+        }
+        let session = ProximityVerificationSession(handle)
+        if closed || Task.isCancelled {
+            await session.close()
+            try Task.checkCancellation()
+            throw VerifierError.closed
+        }
+        active = session
+        return session
+    }
+
+    public func close() async {
+        closed = true
+        await Task.detached { [core] in try? await core.close() }.value
+    }
+}
+
+/// Single-use session. The stream delivers the terminal state before finishing.
+public actor ProximityVerificationSession {
+    public nonisolated let states: AsyncStream<ProximityVerificationState>
+    private nonisolated let handle: any VerifierCore.ProximityVerificationSession
+    private let observer: Task<Void, Never>
+
+    fileprivate nonisolated var finished: Bool {
+        switch handle.state.value.phase {
+        case .completed, .failed, .cancelled: return true
+        default: return false
+        }
+    }
+
+    fileprivate init(_ handle: any VerifierCore.ProximityVerificationSession) {
+        self.handle = handle
+        let (stream, output) = AsyncStream.makeStream(of: ProximityVerificationState.self, bufferingPolicy: .bufferingNewest(1))
+        states = stream
+        let observation = Task {
+            for await state in handle.state {
+                let value = state.native
+                output.yield(value)
+                if [.completed, .failed, .cancelled].contains(value.phase) { break }
+            }
+            output.finish()
+        }
+        observer = observation
+        output.onTermination = { reason in
+            if case .cancelled = reason {
+                observation.cancel()
+                Task.detached { try? await handle.close() }
+            }
+        }
+    }
+
+    deinit {
+        observer.cancel()
+        Task.detached { [handle] in try? await handle.close() }
+    }
+
+    public func submitQr(_ payload: String) async -> Bool {
+        (try? await handle.submitQr(payload: payload).boolValue) ?? false
+    }
+
+    public func retryPrerequisites() async -> Bool {
+        (try? await handle.retryPrerequisites().boolValue) ?? false
+    }
+
+    public func close() async {
+        await Task.detached { [handle] in try? await handle.close() }.value
+        await observer.value
+    }
+}
+
+private extension ProximityVerificationConfiguration {
+    func core() throws -> VerifierCore.ProximityVerificationConfiguration {
+        guard let timeout = Int32(exactly: timeoutSeconds), timeout > 0, central || peripheral else {
+            throw VerifierError.invalidConfiguration
+        }
+        return .init(
+            documents: documents.map { document in
+                .init(docType: document.docType, elements: document.elements.map {
+                    .init(namespace: $0.namespace, name: $0.name, required: $0.required, intentToRetain: $0.intentToRetain)
+                })
+            },
+            issuerRoots: issuerRoots.map(\.kotlin),
+            engagement: engagement == .qr ? .qr : .nfc,
+            identity: identity.map {
+                AppleVerifierKt.bridgedReaderIdentity(chain: $0.chain.map(\.kotlin), signer: Signer($0))
+            },
+            central: central, peripheral: peripheral, timeoutSeconds: timeout
+        )
+    }
+}
+
+private final class Signer: AppleReaderSigner {
+    private let identity: ReaderIdentity
+    init(_ identity: ReaderIdentity) { self.identity = identity }
+
+    func sign(payload: KotlinByteArray, completion: AppleSigningCompletion) -> any AppleSigningTask {
+        let job = Task.detached { [identity] in
+            let signature = try? await identity.sign(payload.data)
+            completion.complete(signature: signature?.kotlin)
+        }
+        return SigningTask(job)
+    }
+}
+
+private final class SigningTask: AppleSigningTask {
+    private let job: Task<Void, Never>
+    init(_ job: Task<Void, Never>) { self.job = job }
+    func cancel() { job.cancel() }
+}
+
+private extension Data {
+    var kotlin: KotlinByteArray {
+        let buffer = KotlinByteArray(size: Int32(count))
+        for (index, byte) in enumerated() {
+            buffer.set(index: Int32(index), value: Int8(bitPattern: byte))
+        }
+        return buffer
+    }
+}
+
+private extension KotlinByteArray {
+    var data: Data { Data((0..<size).map { UInt8(bitPattern: get(index: $0)) }) }
+}
+
+private extension VerifierCore.ProximityVerificationState {
+    var native: ProximityVerificationState {
+        .init(phase: phase.native, message: message, result: result.map { result in
+            VerificationResult(verdict: result.verdict.native, documents: result.documents.map { document in
+                VerifiedDocument(docType: document.docType, trusted: document.trusted,
+                                 authentication: document.authentication, elements: document.elements.map {
+                    VerifiedElement(namespace: $0.namespace, name: $0.name, source: $0.source,
+                                    valueCbor: $0.valueCbor?.data, displayText: $0.displayText,
+                                    binaryValue: $0.binaryValue?.data)
+                })
+            }, revocationChecked: result.revocationChecked, failedCheck: result.failedCheck)
+        }, failure: failure?.native)
+    }
+}
+
+private extension VerifierCore.VerificationPhase {
+    var native: VerificationPhase {
+        switch self {
+        case .checkingPrerequisites: .checkingPrerequisites
+        case .prerequisitesRequired: .prerequisitesRequired
+        case .awaitingEngagement: .awaitingEngagement
+        case .connecting: .connecting
+        case .sendingRequest: .sendingRequest
+        case .awaitingResponse: .awaitingResponse
+        case .verifying: .verifying
+        case .closing: .closing
+        case .completed: .completed
+        case .failed: .failed
+        case .cancelled: .cancelled
+        }
+    }
+}
+
+private extension VerifierCore.VerificationVerdict {
+    var native: VerificationVerdict {
+        switch self {
+        case .verified: .verified
+        case .untrusted: .untrusted
+        case .invalid: .invalid
+        case .incomplete: .incomplete
+        case .declined: .declined
+        }
+    }
+}
+
+private extension VerifierCore.VerificationFailure {
+    var native: VerificationFailure {
+        switch self {
+        case .timeout: .timeout
+        case .invalidEngagement: .invalidEngagement
+        case .protocol: .protocolError
+        case .signing: .signing
+        case .transport: .transport
+        }
+    }
+}

@@ -5,6 +5,21 @@
 
 package id.walt.mdoc.proximity
 
+import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.profile.IsoIaCaRootX509CertificateProfile.profileIaCaRootCertificate
+import id.walt.certificate.x509.profile.IsoDocumentSignerX509CertificateProfile.profileDocumentSignerCertificate
+import id.walt.cose.Cose
+import id.walt.cose.CoseCertificate
+import id.walt.cose.toCoseSigner
+import id.walt.crypto2.algorithms.DigestAlgorithm
+import id.walt.crypto2.algorithms.EcdsaSignatureEncoding
+import id.walt.crypto2.algorithms.SignatureAlgorithm
+import id.walt.mdoc.issuance.MdocIssuer
+import id.walt.mdoc.readertrust.ReaderTrustDecision
+import id.walt.mdoc.readertrust.ReaderTrustEvaluator
+import id.walt.mdoc.readertrust.ReaderTrustState
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.io.bytestring.ByteString
 import id.walt.cose.CoseKey
 import id.walt.cose.coseCompliantCbor
@@ -164,6 +179,189 @@ class HolderProtocolEngineTest {
 
     @Test
     fun `empty second request preserves the first response and ends without further consent`() = repeatedExchanges(noDataOnSecondRequest = true)
+
+    @Test
+    fun signedReaderAndDeviceSignature() = readerExchange(mac = false, expected = ReaderVerdict.VERIFIED)
+
+    @Test
+    fun unsignedReaderAndDeviceMac() = readerExchange(mac = true, expected = ReaderVerdict.VERIFIED)
+
+    @Test
+    fun unrelatedRootCannotTrustPresentation() = readerExchange(mac = false, wrongRoot = true, expected = ReaderVerdict.UNTRUSTED)
+
+    @Test
+    fun missingMandatoryFieldPreventsAcceptance() = readerExchange(mac = true, requireFamilyName = true, expected = ReaderVerdict.INCOMPLETE)
+
+    @Test
+    fun deviceMacForAnotherTranscriptCannotDiscloseClaims() = readerExchange(mac = true, fault = Fault.TRANSCRIPT, expected = ReaderVerdict.INVALID)
+
+    @Test
+    fun alteredIssuerSignatureWithTrustedChainFails() =
+        readerExchange(mac = false, fault = Fault.SIGNATURE, expected = ReaderVerdict.INVALID)
+
+    @Test
+    fun alteredClaimWithValidDeviceProofFails() =
+        readerExchange(mac = false, fault = Fault.CLAIM, expected = ReaderVerdict.INVALID)
+
+    @Test
+    fun notYetValidMsoCannotReleaseClaims() =
+        readerExchange(mac = true, fault = Fault.VALIDITY, expected = ReaderVerdict.INVALID)
+
+    private enum class Fault(val check: String) {
+        TRANSCRIPT("device_authentication"), SIGNATURE("issuer_authentication"),
+        CLAIM("issuer_digests"), VALIDITY("mso_validity")
+    }
+
+    @Test
+    fun holderDenialReturnsNoClaims() = readerExchange(mac = false, decline = true, expected = ReaderVerdict.DECLINED)
+
+    @Test
+    fun secondRequiredDocumentCannotBeSilentlyOmitted() =
+        readerExchange(mac = true, requireSecondDocument = true, expected = ReaderVerdict.INCOMPLETE)
+
+    private fun readerExchange(
+        mac: Boolean,
+        expected: ReaderVerdict,
+        wrongRoot: Boolean = false,
+        requireFamilyName: Boolean = false,
+        fault: Fault? = null,
+        decline: Boolean = false,
+        requireSecondDocument: Boolean = false,
+    ) = realDispatcherTest {
+        val signing = setOf(KeyUsage.SIGN, KeyUsage.VERIFY)
+        val algorithm = SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER)
+        val rootKey = runtime.generateMdocTestKey("root", signing)
+        suspend fun rootCertificate(key: Key) = X509CertificateUtil.createSelfSignedCertificate(key, algorithm) {
+            profileIaCaRootCertificate(issuerDn = "CN=Test IACA,C=AT", issuerEmailAddress = null, issuerUri = "https://issuer.example")
+        }
+        val root = rootCertificate(rootKey)
+        val issuer = runtime.generateMdocTestKey("issuer", signing)
+        val signer = X509CertificateUtil.createCertificate(rootKey, root, algorithm) {
+            profileDocumentSignerCertificate(
+                crlDistributionPointUri = "https://issuer.example/crl", issuerUri = "https://issuer.example",
+                subjectKey = issuer, subjectDnCountryCode = "AT", subjectDnOrganizationName = "Test",
+                subjectDnCommonName = "Document signer",
+            )
+        }
+        val holderKey = runtime.generateMdocTestKey("holder", if (mac) setOf(KeyUsage.KEY_AGREEMENT) else signing)
+        val issued = MdocIssuer.issueUniversal(
+            validFrom = if (fault == Fault.VALIDITY) kotlin.time.Clock.System.now() + 3600.seconds else null,
+            issuerKey = issuer, signatureAlgorithm = Cose.Algorithm.ES256,
+            issuerCertificate = buildList {
+                add(CoseCertificate(signer.encodedDer.toByteArray()))
+                if (!mac) add(CoseCertificate(root.encodedDer.toByteArray()))
+            },
+            holderKey = (holderKey.capabilities.publicKeyExporter!!.exportPublicKey() as EncodedKey.Jwk).toCoseKey(),
+            docType = "org.example.mdoc",
+            data = MdocIssuer.MdocUniversalIssuanceData(mapOf("org.example" to JsonObject(mapOf("given_name" to JsonPrimitive("Jane"))))),
+        )
+        val source = id.walt.mdoc.parser.MdocParser.parseToEdition2Document(
+            coseCompliantCbor.encodeToByteArray(issued).toHexString()
+        )
+        val readerIdentity = if (mac) null else {
+            val signingKey = runtime.generateMdocTestKey("reader-auth", signing)
+            val certificate = X509CertificateUtil.createSelfSignedCertificate(signingKey, algorithm) { subjectDn = "CN=Reader" }
+            ReaderIdentity(listOf(certificate.encodedDer.toByteArray())) { signingKey.toCoseSigner(-7).sign(it) }
+        }
+        val anchor = if (wrongRoot) {
+            rootCertificate(runtime.generateMdocTestKey("wrong", signing))
+        } else root
+        val reader = MdocReaderProtocolEngine(
+            listOf(ReaderDocumentRequest(source.docType, listOf(
+                ReaderElementRequest("org.example", "given_name", intentToRetain = true),
+                ReaderElementRequest("org.example", "family_name", required = requireFamilyName),
+            ))) + if (requireSecondDocument) {
+                listOf(ReaderDocumentRequest("org.example.other", listOf(ReaderElementRequest("org.example", "id"))))
+            } else emptyList(), listOf(anchor.encodedDer.toByteArray()), readerIdentity,
+        )
+        val deviceKey = agreementKey("device")
+        val loop = FakeProximityLoopback.create(capacity = 0)
+        val transport = GatedFakeTransportProvider(DeviceRetrievalMethod.Nfc(1024u, 1024u), loop.holder)
+        val profile = MdocProximityProfile.ISO_18013_5_ED2_DIS_2026
+        val holder = MdocHolderProtocolEngine(
+            eDeviceKey = deviceKey,
+            engagementSources = listOf(QrMdocEngagementSource(listOf(transport))),
+            requestProcessor = object : MdocHolderRequestProcessor {
+                override suspend fun preview(context: MdocHolderRequestContext): MdocRequestPreview {
+                    val request = context.request.value
+                    val auth = ReaderAuthenticationVerifier(
+                        ReaderTrustEvaluator { ReaderTrustDecision(ReaderTrustState.VALID_BUT_UNTRUSTED) },
+                        setOf(Cose.Algorithm.ES256),
+                    ).verify(request, context.transcript.value).documents.first()
+                    if (mac) assertIs<ReaderAuthenticationResult.Absent>(auth) else assertIs<ReaderAuthenticationResult.Valid>(auth)
+                    assertEquals(if (requireSecondDocument) 2 else 1, request.docRequests.size)
+                    assertEquals(listOf(true, false), request.docRequests.first().itemsRequest.value.namespaces
+                        .getValue("org.example").entries.map { it.value })
+                    return preview(request)
+                }
+
+                override suspend fun resolve(context: MdocHolderRequestContext, preview: MdocRequestPreview): MdocResponseResolution {
+                    val presentation = MdocDocumentPresentation(
+                        source = source, holderKey = holderKey,
+                        selectedIssuerElements = setOf(ElementReference("org.example", "given_name")),
+                        authentication = if (mac) MdocAuthenticationMethod.Mac(context.readerEphemeralKey.value)
+                            else MdocAuthenticationMethod.Signature(),
+                    )
+                    val transcript = if (fault == Fault.TRANSCRIPT) {
+                        SessionTranscript.forQr(byteArrayOf(1), context.readerEphemeralKey.encodedCopy())
+                    } else context.transcript.value
+                    val response = MdocResponseBuilder().buildResponse(listOf(presentation), transcript)
+                    val wire = coseCompliantCbor.encodeToByteArray(response)
+                    // Change one byte after both proofs exist, preserving the CBOR structure.
+                    val target = when (fault) {
+                        Fault.SIGNATURE -> issued.issuerAuth.signature
+                        Fault.CLAIM -> "Jane".encodeToByteArray()
+                        else -> null
+                    }
+                    if (target != null) {
+                        val offset = (0..wire.size - target.size).single { start ->
+                            target.indices.all { wire[start + it] == target[it] }
+                        }
+                        wire[offset] = (wire[offset].toInt() xor 1).toByte()
+                    }
+                    return MdocResponseResolution.Send(
+                        ByteString(wire),
+                        continuation = if (mac) MdocSessionContinuation.CONTINUE else MdocSessionContinuation.TERMINATE,
+                        submissionBindingDigest = preview.submissionBindingDigest,
+                    )
+                }
+            },
+            consentHandler = MdocConsentHandler {
+                if (decline) MdocConsentDecision.Deny(it.bindingToken) else MdocConsentDecision.Approve(it.bindingToken)
+            },
+            engagementContext = EngagementContext(profile, 1_048_576, MdocEngagementMode.Qr),
+            capabilities = MdocSessionCapabilities.forSession(profile, deviceKey, emptySet()),
+        )
+        val exchange = async {
+            val ready = holder.state.filterIsInstance<MdocHolderSessionState.EngagementReady>().first()
+            val bytes = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).decode(ready.qrPayload!!.removePrefix("mdoc:"))
+            transport.connect()
+            reader.run(bytes, MdocSessionHandover.Qr, loop.reader)
+        }
+        val holderResult = holder.run()
+        if (decline) assertIs<MdocHolderSessionResult.Declined>(holderResult)
+        else assertIs<MdocHolderSessionResult.Completed>(holderResult)
+        val result = exchange.await()
+        assertEquals(expected, result.verdict, result.failedCheck)
+        assertFalse(result.revocationChecked)
+        if (expected == ReaderVerdict.INVALID) {
+            assertEquals(requireNotNull(fault).check, result.failedCheck)
+            assertTrue(result.documents.isEmpty())
+            return@realDispatcherTest
+        }
+        if (decline) {
+            assertTrue(result.documents.flatMap { it.elements }.all { it.valueCbor == null })
+            return@realDispatcherTest
+        }
+        if (requireSecondDocument) {
+            assertEquals("missing", result.documents[1].elements.single().source)
+            assertFalse(result.documents[1].trusted)
+        }
+        val document = result.documents.first()
+        assertEquals(if (mac) "DeviceMac" else "DeviceSignature", document.authentication)
+        assertContentEquals(byteArrayOf(0x64, 74, 97, 110, 101), document.elements.first().valueCbor)
+        assertEquals("missing", document.elements.last().source)
+    }
 
     private fun repeatedExchanges(noDataOnSecondRequest: Boolean) = realDispatcherTest {
         val deviceKey = agreementKey("engine-device")

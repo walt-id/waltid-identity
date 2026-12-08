@@ -1,0 +1,89 @@
+package id.walt.verifierdemo
+
+import android.Manifest
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.*
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import id.walt.verifier.mobile.*
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
+
+private object AndroidReaderKey : ReaderKey {
+    private const val alias = "verifier-demo-reader"
+    private val store by lazy {
+        KeyStore.getInstance("AndroidKeyStore").apply {
+            load(null)
+            if (!containsAlias(alias)) {
+                KeyPairGenerator.getInstance("EC", "AndroidKeyStore").apply {
+                    initialize(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+                        .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+                        .setDigests(KeyProperties.DIGEST_SHA256).build())
+                    generateKeyPair()
+                }
+            }
+        }
+    }
+
+    override fun publicKeyPem(): String {
+        val spki = Base64.getMimeEncoder(64, byteArrayOf(10)).encodeToString(store.getCertificate(alias).publicKey.encoded)
+        return "-----BEGIN PUBLIC KEY-----\n$spki\n-----END PUBLIC KEY-----"
+    }
+
+    override fun identity(chain: List<ByteArray>) =
+        androidReaderIdentity(chain, store.getKey(alias, null) as PrivateKey)
+}
+
+@Composable
+fun VerifierDemo(activity: ComponentActivity) {
+    var pending by remember { mutableStateOf<Engagement?>(null) }
+    var granted by remember { mutableStateOf<Engagement?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.all { it }) granted = pending
+        else error = "Allow nearby devices or location in Settings, then retry."
+        pending = null
+    }
+    Demo(
+        verifier = { createVerifier(activity) },
+        readerKey = AndroidReaderKey,
+        demoRoot = remember(activity) {
+            activity.assets.open("oss-issuer2-test-iaca.pem").bufferedReader().use { it.readText() }
+        },
+        requestPermissions = { method, central, peripheral ->
+            error = null
+            pending = method
+            val permissions = buildList {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    add(Manifest.permission.BLUETOOTH_CONNECT)
+                    if (central) add(Manifest.permission.BLUETOOTH_SCAN)
+                    if (peripheral) add(Manifest.permission.BLUETOOTH_ADVERTISE)
+                } else if (central) add(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+            if (permissions.isEmpty()) {
+                pending = null
+                granted = method
+            } else permission.launch(permissions.toTypedArray())
+        },
+        permissionResult = granted,
+        consumePermission = { granted = null },
+        permissionError = error,
+    ) { cancel ->
+        val current by rememberUpdatedState(cancel)
+        DisposableEffect(activity) {
+            val observer = object : DefaultLifecycleObserver {
+                override fun onStop(owner: LifecycleOwner) = current()
+            }
+            activity.lifecycle.addObserver(observer)
+            onDispose { activity.lifecycle.removeObserver(observer) }
+        }
+    }
+}

@@ -1,0 +1,126 @@
+@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+
+package id.walt.mdoc.proximity.mobile
+
+import id.walt.mdoc.objects.engagement.BleCentralMode
+import id.walt.mdoc.objects.engagement.BlePeripheralMode
+import id.walt.mdoc.objects.engagement.DeviceRetrievalMethod
+import id.walt.mdoc.proximity.MdocSessionHandover
+import id.walt.mdoc.proximity.ProximityException
+import kotlinx.coroutines.test.runTest
+import kotlinx.io.bytestring.ByteString
+import kotlin.io.encoding.Base64
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+
+class ReaderTransportTest {
+    // P-256 generator as a public COSE key. Noncanonical map ordering exercises byte preservation.
+    private val security = "018201d818584ba401022001215820" +
+        "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296225820" +
+        "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
+    private val engagement = ("a2" + security + "0063312e30").hexToByteArray()
+    private val uuid = BleServiceUuid.parse("00112233-4455-6677-8899-aabbccddeeff")
+
+    @Test
+    fun qrPreservesExactInputAndSelectsOneComplementaryRole() {
+        val bytes = ("a3" + security + "0063312e300281830201a400f501f50a5000112233445566778899aabbccddeeff" +
+            "0b50ffeeddccbbaa99887766554433221100").hexToByteArray()
+        val input = ReaderEngagement.fromQr("mdoc:" + Base64.UrlSafe.encode(bytes).trimEnd('='))
+        input.deviceEngagement.fill(0)
+        assertContentEquals(bytes, input.deviceEngagement)
+        assertEquals(MdocSessionHandover.Qr, input.handover)
+        // Independent HMAC-SHA256 extract/expand over the tagged key, info BLEIdent.
+        assertContentEquals("2ddf588dfd3c4749a1bec5dd61ae036a".hexToByteArray(), input.ident)
+        assertEquals(ReaderEndpoint(BlePlatformRole.CENTRAL_CLIENT, uuid), input.endpoint(true, true))
+        assertEquals(
+            ReaderEndpoint(BlePlatformRole.PERIPHERAL_SERVER, BleServiceUuid.parse("ffeeddcc-bbaa-9988-7766-554433221100")),
+            input.endpoint(false, true),
+        )
+    }
+
+    @Test
+    fun staticHandoverReadsTheEntireFileAndKeepsSelectOnly() = runTest {
+        val method = DeviceRetrievalMethod.Ble(peripheralMode = BlePeripheralMode(uuid.encoded().toByteArray()))
+        val select = select(method, omitUuid = false)
+        val completed = mutableListOf<NfcConnectionHandover>()
+        val holder = NfcEngagementApduProcessor(NfcEngagementConfiguration.Static(select), onHandover = completed::add)
+        val result = ReaderNfcHandover { holder.process(it) }.read(true, false)
+        assertEquals(NfcConnectionHandover.Static(select), completed.single())
+        assertEquals(MdocSessionHandover.NfcConnection(select), result.handover)
+        assertContentEquals(engagement, result.deviceEngagement)
+        assertEquals(ReaderEndpoint(BlePlatformRole.CENTRAL_CLIENT, uuid), result.endpoint(true, false))
+        assertFailsWith<ProximityException> { result.endpoint(false, true) }
+    }
+
+    @Test
+    fun negotiatedHandoverUsesReaderOwnedUuidAndBothExactMessages() = runTest {
+        val completed = mutableListOf<NfcConnectionHandover>()
+        lateinit var offered: BleServiceUuid
+        val holder = NfcEngagementApduProcessor(
+            NfcEngagementConfiguration.Negotiated { request ->
+                val carrier = NfcHandoverCodec.validateRequest(request.toByteArray()).carriers.single()
+                val method = assertIs<DeviceRetrievalMethod.Ble>(NfcMdocCarrierCodec.decode(carrier, NfcMdocActor.READER))
+                offered = BleServiceUuid.fromBytes(requireNotNull(method.centralMode).uuid)
+                select(method, omitUuid = true)
+            },
+            onHandover = completed::add,
+        )
+        // Advertise a small Type 4 Tag buffer and one TNEP wait extension after each
+        // completed write. Reject any command exceeding the advertised limits.
+        var waiting = false
+        val result = ReaderNfcHandover { bytes ->
+            val command = NfcCommandApdu.decode(bytes)
+            when (command.instruction.toInt()) {
+                0xb0 -> {
+                    val count = requireNotNull(command.expectedResponseDataLength)
+                    require(count <= 32)
+                    if (waiting) {
+                        require(count == 2)
+                        waiting = false
+                        byteArrayOf(0, 0, 0x90.toByte(), 0)
+                    } else {
+                        holder.process(bytes).also { response ->
+                            if (count == 15 && command.parameter2.toInt() == 0) {
+                                response[3] = 0
+                                response[4] = 32
+                                response[5] = 0
+                                response[6] = 32
+                            }
+                        }
+                    }
+                }
+                0xd6 -> {
+                    require(command.data.size <= 32)
+                    waiting = command.parameter2.toInt() == 0 && command.data != ByteString(byteArrayOf(0, 0))
+                    holder.process(bytes)
+                }
+                else -> holder.process(bytes)
+            }
+        }.read(false, true)
+        val exact = assertIs<NfcConnectionHandover.Negotiated>(completed.single())
+        assertEquals(MdocSessionHandover.NfcConnection(exact.handoverSelect, exact.handoverRequest), result.handover)
+        assertEquals(ReaderEndpoint(BlePlatformRole.PERIPHERAL_SERVER, offered), result.endpoint(false, true))
+    }
+
+    @Test
+    fun negotiatedSelectCannotSubstituteAnotherReaderEndpoint() = runTest {
+        val holder = NfcEngagementApduProcessor(NfcEngagementConfiguration.Negotiated {
+            select(DeviceRetrievalMethod.Ble(centralMode = BleCentralMode(uuid.encoded().toByteArray())), omitUuid = false)
+        })
+        assertFailsWith<IllegalArgumentException> { ReaderNfcHandover { holder.process(it) }.read(false, true) }
+    }
+
+    private fun select(method: DeviceRetrievalMethod.Ble, omitUuid: Boolean): ByteString {
+        val record = NdefRecord(
+            NdefTypeNameFormat.EXTERNAL,
+            ByteString("iso.org:18013:deviceengagement".encodeToByteArray()),
+            ByteString("mdoc".encodeToByteArray()),
+            ByteString(engagement),
+        )
+        val carrier = NfcMdocCarrierCodec.encode(method, ByteString(byteArrayOf(48)), listOf(record), NfcMdocActor.HOLDER, omitUuid)
+        return ByteString(NfcHandoverCodec.encodeSelect(listOf(carrier)))
+    }
+}

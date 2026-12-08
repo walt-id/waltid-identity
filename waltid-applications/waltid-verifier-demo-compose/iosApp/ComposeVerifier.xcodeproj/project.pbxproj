@@ -1,0 +1,356 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		BB98B88ABD9F2A1F3F2F9D4E /* DemoReaderKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 696B3821D5F79E1C6F80DC5D /* DemoReaderKey.swift */; };
+		D3E0A995060EA9A8074BA9DC /* oss-issuer2-test-iaca.pem in Resources */ = {isa = PBXBuildFile; fileRef = D628D21267AF7EE45D7BAC82 /* oss-issuer2-test-iaca.pem */; };
+		F613D28A9BA72CAB146D5FE4 /* VerifierApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A1B7548542565B59322488B /* VerifierApp.swift */; };
+		F82C8C5A52E9C439CF415621 /* BluetoothPermission.swift in Sources */ = {isa = PBXBuildFile; fileRef = 494989280D7F862CAA59F423 /* BluetoothPermission.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		154F75C2174AF804896CA4F8 /* ComposeVerifier.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ComposeVerifier.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		494989280D7F862CAA59F423 /* BluetoothPermission.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothPermission.swift; sourceTree = "<group>"; };
+		4A1B7548542565B59322488B /* VerifierApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerifierApp.swift; sourceTree = "<group>"; };
+		4CAE8D1BBF3E6BB1E957842A /* Reader.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Reader.entitlements; sourceTree = "<group>"; };
+		696B3821D5F79E1C6F80DC5D /* DemoReaderKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoReaderKey.swift; sourceTree = "<group>"; };
+		D628D21267AF7EE45D7BAC82 /* oss-issuer2-test-iaca.pem */ = {isa = PBXFileReference; path = "oss-issuer2-test-iaca.pem"; sourceTree = "<group>"; };
+		DD94088EF351465F87D00CF9 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		0FC6F9B953247629CADAEC78 /* trust */ = {
+			isa = PBXGroup;
+			children = (
+				D628D21267AF7EE45D7BAC82 /* oss-issuer2-test-iaca.pem */,
+			);
+			name = trust;
+			path = "../../../waltid-services/waltid-issuer-api2/config/trust";
+			sourceTree = "<group>";
+		};
+		68DC877444B20D9D89ABD734 = {
+			isa = PBXGroup;
+			children = (
+				9675730F5E7F320100D8E7F7 /* App */,
+				FDC7D35E008C2C7EA549E424 /* Shared */,
+				0FC6F9B953247629CADAEC78 /* trust */,
+				75C5D2744D40F53DEC432B9C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		75C5D2744D40F53DEC432B9C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				154F75C2174AF804896CA4F8 /* ComposeVerifier.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		9675730F5E7F320100D8E7F7 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				DD94088EF351465F87D00CF9 /* Info.plist */,
+				4CAE8D1BBF3E6BB1E957842A /* Reader.entitlements */,
+				4A1B7548542565B59322488B /* VerifierApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		FDC7D35E008C2C7EA549E424 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				494989280D7F862CAA59F423 /* BluetoothPermission.swift */,
+				696B3821D5F79E1C6F80DC5D /* DemoReaderKey.swift */,
+			);
+			name = Shared;
+			path = "../../waltid-verifier-demo-ios/Shared";
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		4B42E82BC8FF52E09F89F28D /* ComposeVerifier */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 243A50DBC5B52D8BCE2D5CCE /* Build configuration list for PBXNativeTarget "ComposeVerifier" */;
+			buildPhases = (
+				39F254F03A5D147EE287F0F8 /* Build Compose verifier */,
+				743D28E07D58E2FBFD620E9E /* Sources */,
+				B6E06FB393FDE518ACA642AC /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ComposeVerifier;
+			packageProductDependencies = (
+			);
+			productName = ComposeVerifier;
+			productReference = 154F75C2174AF804896CA4F8 /* ComposeVerifier.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		35091897411E2A337760B7FA /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = D3B309D9A37DAE8549A39DA5 /* Build configuration list for PBXProject "ComposeVerifier" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 68DC877444B20D9D89ABD734;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 75C5D2744D40F53DEC432B9C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4B42E82BC8FF52E09F89F28D /* ComposeVerifier */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		B6E06FB393FDE518ACA642AC /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D3E0A995060EA9A8074BA9DC /* oss-issuer2-test-iaca.pem in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		39F254F03A5D147EE287F0F8 /* Build Compose verifier */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Compose verifier";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\ncd \"$SRCROOT/../../..\"\n./gradlew :waltid-applications:waltid-verifier-demo-compose:sharedUI:embedAndSignAppleFrameworkForXcode -PenableIosBuild=true\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		743D28E07D58E2FBFD620E9E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F82C8C5A52E9C439CF415621 /* BluetoothPermission.swift in Sources */,
+				BB98B88ABD9F2A1F3F2F9D4E /* DemoReaderKey.swift in Sources */,
+				F613D28A9BA72CAB146D5FE4 /* VerifierApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		75B6FFFFFBE285A3BE9CA3E2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Reader.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/../sharedUI/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)";
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = "$(inherited) -framework VerifierDemoUI";
+				PRODUCT_BUNDLE_IDENTIFIER = id.walt.verifierdemo.compose;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		962EBFD578EEE0EF2E36930D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.2;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AA42F943E8C4F7449349BED1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.2;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		E79A222D763023266CA346C0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Reader.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/../sharedUI/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)";
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = "$(inherited) -framework VerifierDemoUI";
+				PRODUCT_BUNDLE_IDENTIFIER = id.walt.verifierdemo.compose;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		243A50DBC5B52D8BCE2D5CCE /* Build configuration list for PBXNativeTarget "ComposeVerifier" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E79A222D763023266CA346C0 /* Debug */,
+				75B6FFFFFBE285A3BE9CA3E2 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D3B309D9A37DAE8549A39DA5 /* Build configuration list for PBXProject "ComposeVerifier" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				962EBFD578EEE0EF2E36930D /* Debug */,
+				AA42F943E8C4F7449349BED1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 35091897411E2A337760B7FA /* Project object */;
+}

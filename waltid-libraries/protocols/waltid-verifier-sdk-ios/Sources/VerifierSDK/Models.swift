@@ -1,0 +1,149 @@
+import CryptoKit
+import Foundation
+import Security
+
+public enum VerifierError: Error, Sendable, Equatable {
+    case invalidConfiguration, unavailable, signingFailed, closed, busy
+}
+
+public enum Engagement: Sendable, Hashable, CaseIterable { case qr, nfc }
+
+public struct RequestedElement: Sendable, Hashable {
+    public let namespace: String
+    public let name: String
+    public let required: Bool
+    public let intentToRetain: Bool
+
+    public init(namespace: String, name: String, required: Bool = true, intentToRetain: Bool = false) {
+        self.namespace = namespace
+        self.name = name
+        self.required = required
+        self.intentToRetain = intentToRetain
+    }
+}
+
+public struct RequestedDocument: Sendable, Hashable {
+    public let docType: String
+    public let elements: [RequestedElement]
+
+    public init(docType: String, elements: [RequestedElement]) {
+        self.docType = docType
+        self.elements = elements
+    }
+}
+
+/// A leaf-first DER chain and a signer for the ReaderAuth COSE structure.
+public struct ReaderIdentity: Sendable {
+    public let chain: [Data]
+    let sign: @Sendable (Data) async throws -> Data
+
+    /// The signer must return a raw 64-byte ES256 signature.
+    public init(chain: [Data], sign: @escaping @Sendable (Data) async throws -> Data) {
+        self.chain = chain
+        self.sign = sign
+    }
+
+    /// Sign using a Keychain or Secure Enclave handle. The private key stays with Security.framework.
+    public init(chain: [Data], privateKey: SecKey) throws {
+        guard let leaf = chain.first, let certificate = SecCertificateCreateWithData(nil, leaf as CFData),
+              let expected = SecCertificateCopyKey(certificate),
+              let actual = SecKeyCopyPublicKey(privateKey),
+              let expectedBytes = SecKeyCopyExternalRepresentation(expected, nil),
+              let actualBytes = SecKeyCopyExternalRepresentation(actual, nil),
+              (expectedBytes as Data) == (actualBytes as Data), CFDataGetLength(actualBytes) == 65,
+              SecKeyIsAlgorithmSupported(privateKey, .sign, .ecdsaSignatureMessageX962SHA256)
+        else { throw VerifierError.invalidConfiguration }
+
+        let signer = PlatformSigner(key: privateKey)
+        self.init(chain: chain) { payload in try signer.sign(payload) }
+    }
+}
+
+// Security exposes an opaque key handle without Sendable annotations. This wrapper
+// retains it privately and serializes signing when an identity is shared by sessions.
+private final class PlatformSigner: @unchecked Sendable {
+    private let lock = NSLock()
+    private let key: SecKey
+    init(key: SecKey) { self.key = key }
+
+    func sign(_ payload: Data) throws -> Data {
+        lock.lock()
+        defer { lock.unlock() }
+        try Task.checkCancellation()
+        guard let signature = SecKeyCreateSignature(
+            key, .ecdsaSignatureMessageX962SHA256, payload as CFData, nil
+        ) else { throw VerifierError.signingFailed }
+        return try P256.Signing.ECDSASignature(derRepresentation: signature as Data).rawRepresentation
+    }
+}
+
+public struct ProximityVerificationConfiguration: Sendable {
+    public let documents: [RequestedDocument]
+    public let issuerRoots: [Data]
+    public let engagement: Engagement
+    public let identity: ReaderIdentity?
+    public let central: Bool
+    public let peripheral: Bool
+    public let timeoutSeconds: Int
+
+    public init(documents: [RequestedDocument], issuerRoots: [Data], engagement: Engagement,
+                identity: ReaderIdentity? = nil, central: Bool = true, peripheral: Bool = true,
+                timeoutSeconds: Int = 120) {
+        self.documents = documents
+        self.issuerRoots = issuerRoots
+        self.engagement = engagement
+        self.identity = identity
+        self.central = central
+        self.peripheral = peripheral
+        self.timeoutSeconds = timeoutSeconds
+    }
+}
+
+public struct ProximityVerificationCapabilities: Sendable, Equatable {
+    public let unavailableReason: String?
+    public let unavailableCode: String?
+}
+
+public enum VerificationPhase: String, Sendable {
+    case checkingPrerequisites, prerequisitesRequired, awaitingEngagement, connecting
+    case sendingRequest, awaitingResponse, verifying, closing, completed, failed, cancelled
+}
+
+public enum VerificationVerdict: String, Sendable {
+    case verified, untrusted, invalid, incomplete, declined
+}
+
+public enum VerificationFailure: String, Sendable {
+    case timeout, invalidEngagement, protocolError, signing, transport
+}
+
+public struct VerifiedElement: Sendable, Equatable {
+    public let namespace: String
+    public let name: String
+    public let source: String
+    public let valueCbor: Data?
+    public let displayText: String?
+    public let binaryValue: Data?
+}
+
+public struct VerifiedDocument: Sendable, Equatable {
+    public let docType: String
+    public let trusted: Bool
+    public let authentication: String
+    public let elements: [VerifiedElement]
+}
+
+/// Only a verified verdict satisfies all mandatory checks. This profile leaves revocation unchecked.
+public struct VerificationResult: Sendable, Equatable {
+    public let verdict: VerificationVerdict
+    public let documents: [VerifiedDocument]
+    public let revocationChecked: Bool
+    public let failedCheck: String?
+}
+
+public struct ProximityVerificationState: Sendable, Equatable {
+    public let phase: VerificationPhase
+    public let message: String?
+    public let result: VerificationResult?
+    public let failure: VerificationFailure?
+}
