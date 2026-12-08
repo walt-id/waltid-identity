@@ -397,4 +397,4 @@ private fun JsonElement?.strictLongOrNull(): Long? =
 
 // A missing well-known resource permits fallback. Prefer the first substantive failure.
 private fun List<Exception>.primaryFailure(): Exception =
-    firstOrNull { it !is DiscoveryException.Http || (it.statusCode != 404 && it.statusCode != 410) } ?: first()
+    firstOrNull { it !is DiscoveryException.Http || !it.missing } ?: first()
