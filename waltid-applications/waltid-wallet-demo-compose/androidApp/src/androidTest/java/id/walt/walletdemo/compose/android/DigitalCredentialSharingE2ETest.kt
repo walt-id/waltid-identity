@@ -243,7 +243,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
         }
     }
 
-    /** The simple mDL request can rely on the two names displayed by the system picker. */
+    /** The holder can inspect both requested names in the system picker before sharing. */
     @Test
     fun sharesMdocWithoutWalletReviewWhenPreviewIsDisabled(): Unit = runBlocking {
         val fixture = fixture()
@@ -406,8 +406,6 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                     transactionData = listOf(DemoTestBackend.scaPaymentTransactionData("sca_payment")),
                 )
                 val request = fixture.startCredentialRequest(session.requestJson)
-                val confirmationStarted = System.currentTimeMillis() / 1000.0
-                val expectedFailure = "TS12 authentication evidence is unavailable:"
                 fixture.enterProviderReview(request, scenario.credentialConfigurationId) { device ->
                     listOf(DemoTestBackend.SCA_PAYMENT_PAYEE_NAME, SCA_AMOUNT_TEXT).forEach { value ->
                         assertTextContainingVisibleInForegroundWindow(device, value, "Platform payment prompt is missing '$value'")
@@ -429,19 +427,10 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 )
                 assertFalse("Unsigned payment submitted before explicit confirmation", request.isComplete)
                 clickByTag(fixture.device, "payment-unsigned-confirm")
-                fixture.dismissProviderFailure(request, expectedFailure)
+                fixture.dismissProviderFailure(request, UNPROTECTED_PAYMENT_FAILURE)
                 val outcome = withTimeout(CREDENTIAL_OPERATION_TIMEOUT) { request.await() }
                 assertTrue("Unprotected payment signing must fail (showPreview=$showPreview), got $outcome",
                     outcome.exceptionOrNull() is GetCredentialUnknownException)
-                // The generic platform failure must come from native SCA policy, not another error.
-                val rejectedByNativePolicy = fixture.device.executeShellCommand(
-                    "logcat -d -v epoch -s WaltDigitalCredentials:E",
-                ).lineSequence().any { line ->
-                    val timestamp = line.trimStart().substringBefore(' ').toDoubleOrNull()
-                    timestamp != null && timestamp >= confirmationStarted &&
-                        expectedFailure in line
-                }
-                assertTrue("Submission did not reach the native SCA key-policy rejection", rejectedByNativePolicy)
                 assertFalse("Rejected signing must not reach the verifier",
                     DemoTestBackend.verifierSessionInfo(session.sessionId).getValue("attempted").jsonPrimitive.boolean)
             }
@@ -519,16 +508,13 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
             )
             // The review received both credentials, not just the one the prompt was built from.
             // Check the exact age candidate and its disclosure directly in the consent review.
-            assertNotNull(
-                "Age credential is missing from the wallet review",
-                waitForResource(
-                    device = device,
-                    tag = WalletDemoSharingReviewTestTags.credentialRow(
-                        queryId = AGE_CREDENTIAL_QUERY_ID,
-                        credentialId = ageCredentialId,
-                    ),
-                    timeoutMs = UI_ELEMENT_TIMEOUT,
+            assertResourceVisibleAfterScrolling(
+                device = device,
+                tag = WalletDemoSharingReviewTestTags.credentialRow(
+                    queryId = AGE_CREDENTIAL_QUERY_ID,
+                    credentialId = ageCredentialId,
                 ),
+                message = "Age credential is missing from the wallet review",
             )
             assertTextContainingVisibleAfterScrolling(
                 device = device,
@@ -539,7 +525,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
             assertNotNull(waitForResource(fixture.device, "payment-unsigned-confirm", UI_ELEMENT_TIMEOUT))
             assertFalse(request.isComplete)
             clickByTag(fixture.device, "payment-unsigned-confirm")
-            fixture.dismissProviderFailure(request, "TS12 authentication evidence is unavailable:")
+            fixture.dismissProviderFailure(request, UNPROTECTED_PAYMENT_FAILURE)
             val outcome = withTimeout(CREDENTIAL_OPERATION_TIMEOUT) { request.await() }
             assertTrue("An unprotected device key must fail, got $outcome", outcome.exceptionOrNull() is GetCredentialUnknownException)
             assertFalse(DemoTestBackend.verifierSessionInfo(session.sessionId).getValue("attempted").jsonPrimitive.boolean)
@@ -955,6 +941,9 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
     }
 
     companion object {
+        private const val UNPROTECTED_PAYMENT_FAILURE =
+            "TS12 authentication evidence is unavailable: biometric-only authentication bound to this payment is required"
+
         private suspend fun issueFromDemoIssuer(
             wallet: Wallet,
             scenario: DemoTestBackend.CredentialScenario,
