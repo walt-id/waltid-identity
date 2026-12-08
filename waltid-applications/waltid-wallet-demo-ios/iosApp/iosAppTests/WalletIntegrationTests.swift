@@ -34,6 +34,8 @@ final class WalletIntegrationTests: XCTestCase {
             XCTAssertEqual(review.items.filter { $0.action == .requestFromIssuer }.count, 2)
             XCTAssertEqual(review.historyCount, 1)
             let transferable = try XCTUnwrap(review.items.first { $0.action == .restoreFromFile })
+            XCTAssertFalse(String(describing: review).contains(transferable.id))
+            XCTAssertFalse(String(describing: transferable).contains(transferable.id))
             phase = "commit visitor pass"
             let receipt = try await review.restore(itemIDs: Set(review.items.map(\.id)), restoreHistory: true)
             XCTAssertEqual(receipt.items.filter { $0.disposition == .restored }.count, 1)
@@ -43,6 +45,8 @@ final class WalletIntegrationTests: XCTestCase {
             }
             let issuer = try XCTUnwrap(profiles.first { $0.issuerType == .PIDProvider })
             XCTAssertEqual(visit.item.credentialType, issuer.credentialType)
+            XCTAssertFalse(String(describing: receipt).contains(receipt.id))
+            XCTAssertFalse(String(describing: visit).contains(receipt.id))
             let service = try await visit.begin()
             XCTAssertEqual(service, issuer.supplyPointURL)
             phase = "review Swift export"
