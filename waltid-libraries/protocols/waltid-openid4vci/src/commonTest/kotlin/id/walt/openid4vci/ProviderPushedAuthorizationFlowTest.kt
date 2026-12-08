@@ -132,20 +132,23 @@ class ProviderPushedAuthorizationFlowTest {
                 provider.createAuthorizationRequest(parameters)
             ).request.withIssuer("https://issuer.example")
 
-            val parRequest = assertIs<AuthorizationRequestResult.Success>(
-                provider.createPushedAuthorizationRequest(parameters)
-            ).request
-            val par = assertIs<PushedAuthorizationResponseResult.Success>(provider.createPushedAuthorizationResponse(parRequest))
-            assertEquals(binding, par.request.dpopBinding)
-            val resumed = assertIs<AuthorizationRequestResult.Success>(
-                provider.createAuthorizationRequest(
-                    mapOf(
-                        "client_id" to parameters.getValue("client_id"),
-                        "request_uri" to listOf(par.response.requestUri),
+            suspend fun resumePar(): AuthorizationRequest {
+                val parRequest = assertIs<AuthorizationRequestResult.Success>(
+                    provider.createPushedAuthorizationRequest(parameters)
+                ).request
+                val par = assertIs<PushedAuthorizationResponseResult.Success>(provider.createPushedAuthorizationResponse(parRequest))
+                assertEquals(binding, par.request.dpopBinding)
+                val resumed = assertIs<AuthorizationRequestResult.Success>(
+                    provider.createAuthorizationRequest(
+                        mapOf(
+                            "client_id" to parameters.getValue("client_id"),
+                            "request_uri" to listOf(par.response.requestUri),
+                        ),
                     ),
-                ),
-            ).request
-            assertEquals(binding, resumed.dpopBinding)
+                ).request
+                assertEquals(binding, resumed.dpopBinding)
+                return resumed
+            }
 
             val tokenHeaders = if (binding is DPoPBinding.Bound) {
                 mapOf(DPoPConstants.HEADER_NAME to listOf("wallet-proof"))
@@ -153,19 +156,19 @@ class ProviderPushedAuthorizationFlowTest {
                 emptyMap()
             }
             val expectedTokenType = if (binding is DPoPBinding.Bound) TOKEN_TYPE_DPOP else TOKEN_TYPE_BEARER
-            for (request in listOf(direct, resumed)) {
+            for (authorize in listOf<suspend () -> AuthorizationRequest>({ direct }, { resumePar() })) {
                 if (binding is DPoPBinding.Bound) {
-                    val missingProof = assertIs<AccessTokenResponseResult.Failure>(exchangeCode(request, emptyMap()))
+                    val missingProof = assertIs<AccessTokenResponseResult.Failure>(exchangeCode(authorize(), emptyMap()))
                     assertEquals(OAuthErrorCodes.INVALID_DPOP_PROOF, missingProof.error.error)
                 }
-                val token = assertIs<AccessTokenResponseResult.Success>(exchangeCode(request, tokenHeaders))
+                val token = assertIs<AccessTokenResponseResult.Success>(exchangeCode(authorize(), tokenHeaders))
                 assertEquals(expectedTokenType, token.response.tokenType)
             }
         }
 
         assertEquals(List(3) { "extension-state" }, authorized.map { it.customState })
         assertEquals(List(3) { "https://issuer.example" }, authorized.map { it.issClaim })
-        assertEquals(listOf("extension-state", "extension-state"), pushed.map { it.customState })
+        assertEquals(List(3) { "extension-state" }, pushed.map { it.customState })
     }
 
     private data class CustomAuthorizationRequest(
