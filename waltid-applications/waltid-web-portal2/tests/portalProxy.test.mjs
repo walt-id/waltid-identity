@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 // Run after `npm run build`: exercise Nitro's actual read/transform/forward boundary.
-test("Portal2 verification proxy", { timeout: 30_000 }, async (t) => {
+test("Portal2 API proxies", { timeout: 30_000 }, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "ts12-proxy-"));
   const captured = [];
   const legacyKey = { kty: "EC", d: "legacy-public-key-canary" };
@@ -19,6 +19,11 @@ test("Portal2 verification proxy", { timeout: 30_000 }, async (t) => {
   const upstream = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
+    if (req.url.startsWith("/issuer2/") || req.url.startsWith("/.well-known/")) {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ sessionId: "demo", path: req.url }));
+      return;
+    }
     captured.push(body);
     res.writeHead(upstreamStatus, { "content-type": "application/json" });
     res.end(JSON.stringify({
@@ -32,6 +37,8 @@ test("Portal2 verification proxy", { timeout: 30_000 }, async (t) => {
     env: {
       ...process.env,
       NITRO_UNIX_SOCKET: socketPath,
+      NUXT_ISSUER_PROXY_TARGET: `http://127.0.0.1:${upstream.address().port}`,
+      NUXT_PUBLIC_ISSUER_BASE: "https://public.example",
       NUXT_VERIFIER_PROXY_TARGET: `http://127.0.0.1:${upstream.address().port}`,
       NUXT_PUBLIC_VERIFIER_KEY_JWK: JSON.stringify(legacyKey),
       NUXT_PID_EUDI_REF_KEY_JWK: JSON.stringify(serverKey),
@@ -78,6 +85,26 @@ test("Portal2 verification proxy", { timeout: 30_000 }, async (t) => {
       headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) },
     }, body);
   }
+
+  await t.test("Community browser URLs reach the issuer through the Portal2 proxy", async () => {
+    const response = await requestPortal({
+      path: "/api/credential-offers",
+      method: "POST",
+      headers: { "content-type": "application/json" },
+    }, JSON.stringify({ walletId: "walt-id", profileId: "demo" }));
+    assert.equal(response.status, 200);
+    const offer = JSON.parse(response.body);
+    assert.equal(offer.path, "/issuer2/credential-offers");
+    assert.equal(offer.eventsUrl, "/issuer-api/issuer2/sessions/demo/events");
+    assert.equal(offer.credentialIssuerMetadataUrl, "/issuer-api/.well-known/openid-credential-issuer/openid4vci");
+    assert.equal(offer.authorizationServerMetadataUrl, "/issuer-api/.well-known/oauth-authorization-server/openid4vci");
+    for (const path of [offer.eventsUrl, "/issuer-api/issuer2/sessions/demo",
+      offer.credentialIssuerMetadataUrl, offer.authorizationServerMetadataUrl]) {
+      const result = await requestPortal({ path });
+      assert.equal(result.status, 200);
+      assert.equal(JSON.parse(result.body).path, path.slice("/issuer-api".length));
+    }
+  });
 
   await t.test("preserves exact payment decimals and rejects malformed JSON", async () => {
     const body = '{"walletId":"walt-id","flow_type":"cross_device","core_flow":{"dcql_query":{"credentials":[]}},"openid":{"transactionData":[{"type":"urn:eudi:sca:payment:1","credential_ids":["payment"],"payload":{"transaction_id":"test","payee":{"name":"Shop","id":"merchant"},"currency":"EUR","amount":9007199254740993.01,"recurrence":{"frequency":"MNTH","number":2e0,"mit_options":{"max_amount":9007199254740993.01,"apr":0.1234567890123456789}}}}]}}';
