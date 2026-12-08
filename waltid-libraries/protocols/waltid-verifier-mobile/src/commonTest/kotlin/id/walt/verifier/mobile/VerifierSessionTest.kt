@@ -4,6 +4,9 @@ import id.walt.mdoc.proximity.ProximityConnection
 import id.walt.mdoc.proximity.ProximityError
 import id.walt.mdoc.proximity.mobile.ReaderEngagement
 import id.walt.mdoc.proximity.mobile.ReaderTransport
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -75,6 +78,30 @@ class VerifierSessionTest {
         assertEquals(VerificationFailure.TIMEOUT, timed.state.value.failure)
         verifier.startProximityVerification(request).close()
         verifier.close()
+    }
+
+    @Test
+    fun cancelledHostStillClosesVerifierDuringConcurrentStart() = runTest {
+        val verifier = MobileVerifier(TestRadio(), StandardTestDispatcher(testScheduler))
+        // Trigger lifecycle teardown while start is snapshotting the request under its lock.
+        var closing = false
+        val documents = object : AbstractList<RequestedDocument>() {
+            override val size = 1
+            override fun get(index: Int): RequestedDocument {
+                if (!closing) {
+                    closing = true
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        cancel()
+                        verifier.close()
+                    }
+                }
+                return request.documents[index]
+            }
+        }
+        val session = verifier.startProximityVerification(request.copy(documents = documents))
+        runCurrent()
+        assertEquals(VerificationPhase.CANCELLED, session.state.value.phase)
+        assertFailsWith<IllegalStateException> { verifier.startProximityVerification(request) }
     }
 
     private class TestRadio : ReaderTransport {

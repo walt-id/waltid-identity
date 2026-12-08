@@ -322,6 +322,10 @@ class ProtocolModelsTest {
             )
         }
         assertFailsWith<MdocCborValidationException> {
+            // {"a": 1, 32("a"): 2} has the same label twice for a typed text-key decoder.
+            MdocCborGuard.validate("a2616101d820616102".hexToByteArray(), 32, 100)
+        }
+        assertFailsWith<MdocCborValidationException> {
             MdocCborGuard.validate(byteArrayOf(0x81.toByte(), 0x81.toByte(), 0x80.toByte()), 1, 100)
         }
         assertFailsWith<MdocCborValidationException> {

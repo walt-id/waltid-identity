@@ -38,6 +38,13 @@ private struct ReaderView: View {
         }
         .tint(Color(red: 0.02, green: 0.42, blue: 0.85))
         .privacySensitive()
+        .accessibilityHidden(scenePhase != .active)
+        .overlay {
+            // Hide disclosures in task snapshots without dismissing system sheets.
+            if scenePhase != .active {
+                Color(uiColor: .systemBackground).ignoresSafeArea()
+            }
+        }
         #if DEBUG && VERIFIER_DEVICE_TEST
         .onAppear {
             if ProcessInfo.processInfo.environment["WAL_READER_PREFLIGHT"] == "1" {
@@ -145,13 +152,14 @@ private struct Exchange: View {
                     Button("Check again") { model.retry() }
                 }
                 if model.state?.phase == .awaitingEngagement && model.engagement == .qr {
+                    let scan = model.scan
                     if manual {
                         TextField("Wallet QR payload", text: $input)
-                        Button("Connect") { submit(input) }.disabled(pending || input.isEmpty)
+                        Button("Connect") { submit(input, using: scan) }.disabled(pending || input.isEmpty)
                     } else {
-                        CodeScannerView(codeTypes: [.qr], scanMode: .once, showViewfinder: true, requiresPhotoOutput: false) { scan in
-                            switch scan {
-                            case .success(let code): submit(code.string)
+                        CodeScannerView(codeTypes: [.qr], scanMode: .once, showViewfinder: true, requiresPhotoOutput: false) { result in
+                            switch result {
+                            case .success(let code): submit(code.string, using: scan)
                             case .failure: manual = true
                             }
                         }.frame(height: 320).clipped()
@@ -164,11 +172,11 @@ private struct Exchange: View {
         }
     }
 
-    private func submit(_ value: String) {
+    private func submit(_ value: String, using scan: @escaping (String) async -> Bool) {
         guard !pending else { return }
         pending = true
         Task {
-            if !(await model.scan(value)) { pending = false; manual = true }
+            if !(await scan(value)) { pending = false; manual = true }
         }
     }
 

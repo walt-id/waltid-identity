@@ -1,6 +1,6 @@
 # VerifierSDK
 
-Swift Package for iOS 15.4 and later. Build its local binary from the Identity root.
+The Swift Package declares an iOS 15.4 deployment target. Runtime compatibility below iOS 18.5 remains unverified due to a linked dependency. Build its local binary from the Identity root.
 
 ```sh
 ./gradlew :waltid-libraries:protocols:waltid-verifier-mobile:assembleVerifierCoreReleaseXCFramework -PenableIosBuild=true

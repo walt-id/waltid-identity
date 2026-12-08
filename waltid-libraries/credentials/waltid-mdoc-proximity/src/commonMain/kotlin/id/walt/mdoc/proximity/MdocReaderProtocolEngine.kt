@@ -2,6 +2,9 @@
 
 package id.walt.mdoc.proximity
 
+import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.certificate.x509.extension.KeyUsageExtension
+import id.walt.certificate.x509.extension.KeyUsageExtension.Companion.extensionKeyUsage
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toCoseKey
 import id.walt.crypto2.CryptoRuntime
@@ -19,7 +22,11 @@ import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
 
-/** Single-use conventional reader. Takes ownership of the connected bearer for the entire exchange. */
+/**
+ * Single-use conventional reader. Takes ownership of the connected bearer for the entire exchange.
+ * [issuerRoots] contains independently provisioned DER issuer CA certificates. Each must authorize
+ * certificate signing. Verification also checks the anchor validity period, even for an omitted root.
+ */
 class MdocReaderProtocolEngine(
     request: List<ReaderDocumentRequest>,
     issuerRoots: List<ByteArray>,
@@ -28,7 +35,14 @@ class MdocReaderProtocolEngine(
     private val limits = MdocProximityLimits()
     private val timeouts = MdocProximityTimeouts()
     private val documents = request.snapshotRequests(limits)
-    private val anchors = issuerRoots.map(::parseReaderCertificate)
+    // Trust stores may pin an exact leaf and do not apply chain validators to an omitted anchor.
+    private val anchors = issuerRoots.map { bytes ->
+        parseReaderCertificate(bytes).also { root ->
+            require(root.data.extensionBasicConstraints?.cA == true &&
+                root.data.extensionKeyUsage?.keyPurposeIdList?.contains(KeyUsageExtension.KeyUsage.keyCertSign) == true
+            ) { "Issuer roots must be CA certificates with certificate signing usage" }
+        }
+    }
     private val started = MutableStateFlow(false)
 
     suspend fun run(

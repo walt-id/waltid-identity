@@ -190,10 +190,22 @@ class HolderProtocolEngineTest {
     fun unrelatedRootCannotTrustPresentation() = readerExchange(mac = false, wrongRoot = true, expected = ReaderVerdict.UNTRUSTED)
 
     @Test
+    fun expiredEmbeddedRootFailsIssuerAuthentication() =
+        readerExchange(mac = false, fault = Fault.EXPIRED_ROOT, expected = ReaderVerdict.INVALID)
+
+    @Test
+    fun expiredOmittedRootFailsIssuerAuthentication() =
+        readerExchange(mac = true, fault = Fault.EXPIRED_ROOT, expected = ReaderVerdict.INVALID)
+
+    @Test
     fun missingMandatoryFieldPreventsAcceptance() = readerExchange(mac = true, requireFamilyName = true, expected = ReaderVerdict.INCOMPLETE)
 
     @Test
     fun deviceMacForAnotherTranscriptCannotDiscloseClaims() = readerExchange(mac = true, fault = Fault.TRANSCRIPT, expected = ReaderVerdict.INVALID)
+
+    @Test
+    fun otherwiseValidMacWithUnprotectedCriticalHeadersFails() =
+        readerExchange(mac = true, fault = Fault.MAC_HEADERS, expected = ReaderVerdict.INVALID)
 
     @Test
     fun alteredIssuerSignatureWithTrustedChainFails() =
@@ -208,8 +220,8 @@ class HolderProtocolEngineTest {
         readerExchange(mac = true, fault = Fault.VALIDITY, expected = ReaderVerdict.INVALID)
 
     private enum class Fault(val check: String) {
-        TRANSCRIPT("device_authentication"), SIGNATURE("issuer_authentication"),
-        CLAIM("issuer_digests"), VALIDITY("mso_validity")
+        TRANSCRIPT("device_authentication"), MAC_HEADERS("device_authentication"), SIGNATURE("issuer_authentication"),
+        CLAIM("issuer_digests"), VALIDITY("mso_validity"), EXPIRED_ROOT("issuer_authentication")
     }
 
     @Test
@@ -233,6 +245,10 @@ class HolderProtocolEngineTest {
         val rootKey = runtime.generateMdocTestKey("root", signing)
         suspend fun rootCertificate(key: Key) = X509CertificateUtil.createSelfSignedCertificate(key, algorithm) {
             profileIaCaRootCertificate(issuerDn = "CN=Test IACA,C=AT", issuerEmailAddress = null, issuerUri = "https://issuer.example")
+            if (fault == Fault.EXPIRED_ROOT) {
+                val now = kotlin.time.Clock.System.now()
+                validity = validity.copy(notBefore = now - 7200.seconds, notAfter = now - 3600.seconds)
+            }
         }
         val root = rootCertificate(rootKey)
         val issuer = runtime.generateMdocTestKey("issuer", signing)
@@ -306,7 +322,15 @@ class HolderProtocolEngineTest {
                         SessionTranscript.forQr(byteArrayOf(1), context.readerEphemeralKey.encodedCopy())
                     } else context.transcript.value
                     val response = MdocResponseBuilder().buildResponse(listOf(presentation), transcript)
-                    val wire = coseCompliantCbor.encodeToByteArray(response)
+                    val outgoing = if (fault == Fault.MAC_HEADERS) {
+                        val document = response.documents!!.single()
+                        val signed = document.deviceSigned!!
+                        val proof = (signed.deviceAuth as DeviceAuth.Mac).mac
+                        val headers = proof.unprotected.copy(criticalHeaders = listOf(Cose.HeaderLabel.ALG))
+                        val modified = signed.copy(deviceAuth = DeviceAuth.Mac(proof.copy(unprotected = headers)))
+                        response.copy(documents = listOf(document.copy(deviceSigned = modified)))
+                    } else response
+                    val wire = coseCompliantCbor.encodeToByteArray(outgoing)
                     // Change one byte after both proofs exist, preserving the CBOR structure.
                     val target = when (fault) {
                         Fault.SIGNATURE -> issued.issuerAuth.signature

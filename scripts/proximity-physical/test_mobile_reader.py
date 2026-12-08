@@ -19,9 +19,13 @@ class MobileReaderOracleTests(unittest.TestCase):
             return key.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
 
         public = ec.generate_private_key(ec.SECP256R1()).public_key()
-        leaf, root = x509.load_pem_x509_certificates(issue_reader_chain(pem(public)).encode())
-        leaf.verify_directly_issued_by(root)
-        self.assertEqual(public, leaf.public_key())
+        # The hardware-free CI runner also exercises older cryptography versions.
+        marker = b"-----BEGIN CERTIFICATE-----"
+        blocks = issue_reader_chain(pem(public)).encode().split(marker)
+        leaf, root = (x509.load_pem_x509_certificate(marker + block) for block in blocks[1:])
+        self.assertEqual(leaf.issuer, root.subject)
+        root.public_key().verify(leaf.signature, leaf.tbs_certificate_bytes, ec.ECDSA(leaf.signature_hash_algorithm))
+        self.assertEqual(public.public_numbers(), leaf.public_key().public_numbers())
         self.assertFalse(leaf.extensions.get_extension_for_class(x509.BasicConstraints).value.ca)
         with self.assertRaises(PreconditionError):
             issue_reader_chain(pem(ec.generate_private_key(ec.SECP384R1()).public_key()))

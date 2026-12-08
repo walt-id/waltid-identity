@@ -114,7 +114,10 @@ without diagnostic instrumentation. The earlier failures remain unexplained.
 Keep the phones apart until the iPhone reader sheet appears, then separate
 them when it closes.
 
-These local builds include changes on top of Identity `5d61fa05fc`. The
+These local builds include changes on top of Identity `5d61fa05fc`. They
+predate the review changes to issuer CA constraints, ambiguous CBOR rejection
+and lifecycle handling. The disposable holder now issues explicit IACA
+certificates. Repeat the matrix on the release candidate. The
 following SHA-256 hashes identify the tested binaries.
 
 | Binary | SHA-256 |

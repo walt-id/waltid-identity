@@ -61,8 +61,12 @@ final class VerifierModel: ObservableObject {
         error = nil
     }
 
-    func scan(_ value: String) async -> Bool {
-        await session?.submitQr(value.trimmingCharacters(in: .whitespacesAndNewlines)) == true
+    // Bind the callback when the camera is presented. A delayed scan must
+    // never resolve the model's next session after a cancellation and restart.
+    var scan: (String) async -> Bool {
+        { [weak session] value in
+            await session?.submitQr(value.trimmingCharacters(in: .whitespacesAndNewlines)) == true
+        }
     }
 
     func retry() {

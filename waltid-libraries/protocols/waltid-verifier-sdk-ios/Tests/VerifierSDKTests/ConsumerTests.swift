@@ -34,6 +34,37 @@ final class ConsumerTests: XCTestCase {
         }
     }
 
+    func testStreamOnlyConsumerKeepsExchangeUntilTerminal() async throws {
+        let verifier = Verifier()
+        let states = try await verifier.startProximityVerification(configuration: request).states
+        do {
+            _ = try await verifier.startProximityVerification(configuration: request)
+            XCTFail("Discarding the session handle must not release a live exchange")
+        } catch let error as VerifierError {
+            XCTAssertEqual(error, .busy)
+        }
+        await verifier.close()
+        var terminal: VerificationPhase?
+        for await state in states { terminal = state.phase }
+        XCTAssertEqual(terminal, .cancelled)
+    }
+
+    func testIdleVerifierReleasesFinishedSession() async throws {
+        let verifier = Verifier()
+        weak var released: ProximityVerificationSession?
+        do {
+            let session = try await verifier.startProximityVerification(configuration: request)
+            released = session
+            await session.close()
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while released != nil && Date() < deadline {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertNil(released, "An idle verifier must release the session and its buffered result")
+        await verifier.close()
+    }
+
     func testCancellingStreamObservationReleasesKotlinSession() async throws {
         let verifier = Verifier()
         let session = try await verifier.startProximityVerification(configuration: request)

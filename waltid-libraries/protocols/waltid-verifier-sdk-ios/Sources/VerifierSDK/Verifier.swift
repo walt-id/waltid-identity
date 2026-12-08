@@ -6,7 +6,7 @@ public actor Verifier {
     private let core = AppleVerifierKt.createVerifier()
     private var closed = false
     private var starting = false
-    private weak var active: ProximityVerificationSession?
+    private var active: ProximityVerificationSession?
 
     public init() {}
 
@@ -44,8 +44,18 @@ public actor Verifier {
             try Task.checkCancellation()
             throw VerifierError.closed
         }
+        // A consumer may keep only the stream. Own its session until the terminal
+        // state is delivered, then release the buffered disclosures even if idle.
         active = session
+        Task { [weak self, weak session, observer = session.observer] in
+            await observer.value
+            if let session { await self?.release(session) }
+        }
         return session
+    }
+
+    private func release(_ session: ProximityVerificationSession) {
+        if active === session { active = nil }
     }
 
     public func close() async {
@@ -58,7 +68,7 @@ public actor Verifier {
 public actor ProximityVerificationSession {
     public nonisolated let states: AsyncStream<ProximityVerificationState>
     private nonisolated let handle: any VerifierCore.ProximityVerificationSession
-    private let observer: Task<Void, Never>
+    fileprivate nonisolated let observer: Task<Void, Never>
 
     fileprivate nonisolated var finished: Bool {
         switch handle.state.value.phase {
@@ -82,14 +92,12 @@ public actor ProximityVerificationSession {
         observer = observation
         output.onTermination = { reason in
             if case .cancelled = reason {
-                observation.cancel()
                 Task.detached { try? await handle.close() }
             }
         }
     }
 
     deinit {
-        observer.cancel()
         Task.detached { [handle] in try? await handle.close() }
     }
 

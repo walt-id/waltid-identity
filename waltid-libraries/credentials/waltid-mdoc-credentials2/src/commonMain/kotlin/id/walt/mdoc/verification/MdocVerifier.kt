@@ -227,9 +227,6 @@ object MdocVerifier {
                         val elementIdentifier = deviceSignedItem.key
 
                         val isElementAuthorized = keyAuthorization.dataElements?.get(namespace)?.contains(elementIdentifier) == true
-                        val elementValue = deviceSignedItem.value
-
-                        log.trace { "  $namespace - $elementIdentifier -> $elementValue (${elementValue::class.simpleName})" }
 
                         require(isNamespaceFullAuthorized || isElementAuthorized) { "The holder-verified data $namespace - $elementIdentifier is not authorized in KeyAuthorization" }
 

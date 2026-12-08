@@ -89,7 +89,7 @@ internal class MobileVerifier(
             session
         }
 
-    override suspend fun close() {
+    override suspend fun close(): Unit = withContext(NonCancellable) {
         val session = lock.withLock {
             closed = true
             active

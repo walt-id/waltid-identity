@@ -42,6 +42,13 @@ signs each document request with ES256 and a leaf-first certificate chain.
 An absent identity sends an unsigned request. The signing callback must cooperate
 with coroutine cancellation. A bad signature stops the exchange.
 
+Provision trusted IACA certificates independently as DER. The constructor rejects
+anchors without the CA flag or the certificate signing key usage. A chain that
+can only reach an expired or future anchor fails issuer authentication, even
+when the holder omits the root. Unrelated inactive anchors can remain configured
+during rotation. These checks cover the reader's local trust policy. Applications
+remain responsible for selecting appropriate IACAs.
+
 Only VERIFIED satisfies issuer trust, authentication and mandatory disclosure.
 Evaluate the value of each requested claim separately. A verified age claim can
 be false. Results distinguish issuer and authorized device data, missing fields

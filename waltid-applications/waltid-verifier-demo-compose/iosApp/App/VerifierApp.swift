@@ -4,7 +4,18 @@ import VerifierDemoUI
 
 @main
 struct VerifierApp: App {
-    var body: some Scene { WindowGroup { Demo().ignoresSafeArea() } }
+    var body: some Scene { WindowGroup { ProtectedDemo() } }
+}
+
+private struct ProtectedDemo: View {
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        Demo().ignoresSafeArea()
+            .overlay {
+                if phase != .active { Color(uiColor: .systemBackground).ignoresSafeArea() }
+            }
+    }
 }
 
 private struct Demo: UIViewControllerRepresentable {

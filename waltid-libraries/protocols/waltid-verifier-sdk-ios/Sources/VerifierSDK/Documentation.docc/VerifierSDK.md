@@ -42,6 +42,6 @@ await session.close()
 await verifier.close()
 ```
 
-The host supplies its trust roots, scanner and permission handling. Select NFC instead of QR to let the SDK read the tap directly and omit the scanner action. Keep the session alive during the system sheet. Close the session explicitly on dismissal or when leaving observation early. Cancellation while awaiting stream updates also stops the underlying exchange.
+The host supplies its trust roots, scanner and permission handling. Select NFC instead of QR to let the SDK read the tap directly and omit the scanner action. Keep the verifier alive during the system sheet. It owns the active session through terminal delivery, including when you keep only the state stream. Close the session explicitly on dismissal or when leaving observation early. Cancellation while awaiting stream updates also stops the underlying exchange.
 
 Only the verified verdict passes every mandatory offline check. Revocation is unchecked. Empty roots cannot establish issuer trust. Keep returned personal data out of logs. For signed requests provide a leaf-first DER reader chain and a matching P-256 signing key handle or an asynchronous raw ES256 signer. The holder independently determines whether it trusts this reader.

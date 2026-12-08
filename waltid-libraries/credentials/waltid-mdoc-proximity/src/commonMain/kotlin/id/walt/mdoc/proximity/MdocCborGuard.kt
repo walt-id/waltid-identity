@@ -51,7 +51,9 @@ internal object MdocCborGuard {
                     if (includeEmbeddedCbor && tag == 24uL && value is KeyIdentity.Bytes && value.major == 2) {
                         Parser(value.value.copy(), maximumDepth, budget, true).validate(depth + 2)
                     }
-                    KeyIdentity.Raw(bytes.copyOfRange(start, offset).asContentKey())
+                    // Typed map decoders strip outer tags on labels. A tagged copy of an
+                    // existing key would otherwise overwrite it after passing this guard.
+                    value
                 }
                 7 -> {
                     simple(additional)

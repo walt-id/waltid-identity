@@ -3,6 +3,9 @@
 package id.walt.mdoc.proximity
 
 import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.extension.BasicConstraintsExtension.Companion.extensionBasicConstraints
+import id.walt.certificate.x509.extension.KeyUsageExtension
+import id.walt.certificate.x509.extension.KeyUsageExtension.Companion.extensionKeyUsage
 import id.walt.crypto2.algorithms.DigestAlgorithm
 import id.walt.crypto2.algorithms.EcdsaSignatureEncoding
 import id.walt.crypto2.algorithms.SignatureAlgorithm
@@ -42,6 +45,31 @@ class ReaderWireTest {
     fun invalidConfigurationFailsBeforeOpeningRadio() {
         assertFailsWith<IllegalArgumentException> { MdocReaderProtocolEngine(request, listOf(byteArrayOf(0))) }
         assertFailsWith<IllegalArgumentException> { MdocReaderProtocolEngine(request + request, emptyList()) }
+    }
+
+    @Test
+    fun issuerAnchorsMustAuthorizeCertificateSigning() = runTest {
+        withContext(Dispatchers.Default) {
+            val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
+            try {
+                val key = runtime.generateMdocTestKey("anchor", setOf(KeyUsage.SIGN, KeyUsage.VERIFY))
+                val algorithm = SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER)
+                for (ca in listOf(false, true)) {
+                    val certificate = X509CertificateUtil.createSelfSignedCertificate(key, algorithm) {
+                        subjectDn = "CN=Invalid anchor"
+                        extensionBasicConstraints { cA = ca }
+                        extensionKeyUsage {
+                            addKeyUsage(if (ca) KeyUsageExtension.KeyUsage.digitalSignature else KeyUsageExtension.KeyUsage.keyCertSign)
+                        }
+                    }
+                    assertFailsWith<IllegalArgumentException> {
+                        MdocReaderProtocolEngine(request, listOf(certificate.encodedDer.toByteArray()))
+                    }
+                }
+            } finally {
+                runtime.close()
+            }
+        }
     }
 
     private suspend fun readerCertificate(): ByteArray {

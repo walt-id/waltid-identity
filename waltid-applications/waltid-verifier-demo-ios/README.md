@@ -16,7 +16,7 @@ Open `VerifierDemo.xcodeproj`, select a signing team with NFC Tag Reading enable
 
 Follow the [shared demo walkthrough and device checks](../waltid-verifier-demo-compose/README.md#try-a-presentation). Start with no trusted roots, paste your own PEM certificates or explicitly select the bundled public walt.id OSS test issuer for synthetic credentials. For ReaderAuth, have a test reader CA certify this app's displayed public key. On physical iPhones the key is generated in the Secure Enclave. A certificate issued for another app's key cannot be reused. The simulator uses Keychain storage for development and cannot qualify NFC or Bluetooth exchanges.
 
-The app keeps results in memory and clears them when backgrounded. A verified presentation establishes authenticity and required disclosure under the configured roots. Inspect the values separately. Revocation is unchecked.
+The app keeps results in memory. It covers the interface while the scene is inactive, including during system prompts, and clears results when backgrounded. Each camera callback targets only the session that opened the scanner. A verified presentation establishes authenticity and required disclosure under the configured roots. Inspect the values separately. Revocation is unchecked.
 
 ## Optional synthetic two-device fixture
 
