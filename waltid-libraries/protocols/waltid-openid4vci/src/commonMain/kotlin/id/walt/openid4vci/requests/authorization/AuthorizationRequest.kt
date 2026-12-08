@@ -11,6 +11,8 @@ import kotlin.time.Instant
  **/
 interface AuthorizationRequest {
     val id: String
+    /** Server-assigned PAR reference persisted across login. */
+    val pushedRequestId: String? get() = null
     val requestedAt: Instant
     val client: Client
     val responseTypes: Set<String>

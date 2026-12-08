@@ -41,6 +41,7 @@ import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.platform.urlEncode
 import id.walt.openid4vci.requests.authorization.AuthorizationRequest
+import id.walt.openid4vci.requests.authorization.toDefaultAuthorizationRequest
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestWithDpopBinding
 import id.walt.openid4vci.requests.authorization.originalRequest
@@ -145,8 +146,13 @@ class DefaultOAuth2Provider(
             is AuthorizationParameterResolution.Pushed -> {
                 // RFC 9126 section 4: policy may have changed since the request was pushed.
                 when (val validation = validateAuthorizationParameters(resolution.request.requestForm)) {
-                    is AuthorizationRequestResult.Failure -> validation
-                    is AuthorizationRequestResult.Success -> AuthorizationRequestResult.Success(resolution.request)
+                    is AuthorizationRequestResult.Failure -> {
+                        config.pushedAuthorizationConfig!!.repository.consume(resolution.requestId, Clock.System.now())
+                        validation
+                    }
+                    is AuthorizationRequestResult.Success -> AuthorizationRequestResult.Success(
+                        resolution.request.toDefaultAuthorizationRequest().copy(pushedRequestId = resolution.requestId)
+                    )
                 }
             }
 
@@ -169,11 +175,23 @@ class DefaultOAuth2Provider(
         }
     }
 
+    override suspend fun retainAuthorizationForLogin(request: AuthorizationRequest, until: Instant): Boolean {
+        val requestId = request.pushedRequestId ?: return true
+        return config.pushedAuthorizationConfig?.repository?.retainForLogin(requestId, Clock.System.now(), until) == true
+    }
+
     override suspend fun createAuthorizationResponse(
         authorizationRequest: AuthorizationRequest,
         session: Session
     ): AuthorizationResponseResult {
         validatePkce(authorizationRequest)?.let { return AuthorizationResponseResult.Failure(it) }
+        // All login continuations for this PAR compete for one claim before any handler can save a code.
+        authorizationRequest.pushedRequestId?.let { requestId ->
+            val record = config.pushedAuthorizationConfig?.repository?.consume(requestId, Clock.System.now())
+            if (record == null || record.authorizationRequest.id != authorizationRequest.id || record.clientId != authorizationRequest.client.id) {
+                return AuthorizationResponseResult.Failure(OAuthError(OAuthErrorCodes.INVALID_REQUEST_URI, "request_uri is no longer available"))
+            }
+        }
         val responses = mutableListOf<AuthorizationResponseResult>()
         for (handler in config.authorizationEndpointHandlers) {
             responses += handler.handleAuthorizationEndpointRequest(authorizationRequest, session)
@@ -1429,7 +1447,7 @@ class DefaultOAuth2Provider(
             )
         )
 
-        val entry = pushedAuthorizationConfig.repository.consume(requestId, Clock.System.now())
+        val entry = pushedAuthorizationConfig.repository.find(requestId, Clock.System.now())
             ?: return AuthorizationParameterResolution.Failure(
                 OAuthError(
                     error = OAuthErrorCodes.INVALID_REQUEST_URI,
@@ -1452,7 +1470,7 @@ class DefaultOAuth2Provider(
             )
         }
 
-        return AuthorizationParameterResolution.Pushed(entry.authorizationRequest)
+        return AuthorizationParameterResolution.Pushed(requestId, entry.authorizationRequest)
     }
 
     private fun oauthErrorPayload(error: OAuthError): Map<String, JsonElement> =
@@ -1506,7 +1524,7 @@ class DefaultOAuth2Provider(
 
     private sealed class AuthorizationParameterResolution {
         data class Direct(val parameters: Map<String, List<String>>) : AuthorizationParameterResolution()
-        data class Pushed(val request: AuthorizationRequest) : AuthorizationParameterResolution()
+        data class Pushed(val requestId: String, val request: AuthorizationRequest) : AuthorizationParameterResolution()
         data class Failure(val error: OAuthError) : AuthorizationParameterResolution()
     }
 

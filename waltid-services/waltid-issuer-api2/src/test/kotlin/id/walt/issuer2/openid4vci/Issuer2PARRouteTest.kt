@@ -645,7 +645,7 @@ class Issuer2PARRouteTest {
         }
     }
 
-    private object FailingPARRepository : PARRepository {
+    private object FailingPARRepository : PARRepository by InMemoryPARRepository() {
         override suspend fun save(record: PARRecord) {
             error("PAR storage failed")
         }
@@ -653,7 +653,7 @@ class Issuer2PARRouteTest {
         override suspend fun consume(requestId: String, now: Instant): PARRecord? = null
     }
 
-    private object DuplicatePARRepository : PARRepository {
+    private object DuplicatePARRepository : PARRepository by InMemoryPARRepository() {
         override suspend fun save(record: PARRecord): Unit = throw DuplicatePARRecordException()
         override suspend fun consume(requestId: String, now: Instant): PARRecord? = null
     }

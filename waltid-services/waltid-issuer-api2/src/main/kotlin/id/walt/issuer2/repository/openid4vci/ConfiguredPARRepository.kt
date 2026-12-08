@@ -19,18 +19,33 @@ class ConfiguredPARRepository(
     ),
 ) : PARRepository {
     override suspend fun save(record: PARRecord) {
-        if (records.contains(record.requestId)) {
+        val encoded = Json.encodeToString(record.toDefaultRecord())
+        if (!records.compareAndSet(record.requestId, null, encoded, ttlUntil(record.expiresAt))) {
             throw DuplicatePARRecordException()
         }
-        records.set(record.requestId, Json.encodeToString(record.toDefaultRecord()), ttlUntil(record.expiresAt))
     }
 
-    override suspend fun consume(requestId: String, now: Instant): PARRecord? {
-        val stored = records.getAndRemove(requestId) ?: return null
+    override suspend fun find(requestId: String, now: Instant): PARRecord? =
+        records[requestId]?.let(::decode)?.takeIf { now < it.expiresAt }
+
+    override suspend fun retainForLogin(requestId: String, now: Instant, until: Instant): Boolean {
+        while (true) {
+            val stored = records[requestId] ?: return false
+            val record = decode(stored) ?: return false
+            if (now >= record.expiresAt) return false
+            if (record.retainUntil >= until) return true
+            val replacement = Json.encodeToString(record.copy(retainUntil = until))
+            if (records.compareAndSet(requestId, stored, replacement, ttlUntil(until))) return true
+        }
+    }
+
+    override suspend fun consume(requestId: String, now: Instant): PARRecord? =
+        records.getAndRemove(requestId)?.let(::decode)?.takeIf { now < it.retainUntil }
+
+    private fun decode(stored: String): DefaultPARRecord? {
         val document = Json.parseToJsonElement(stored).jsonObject
         if ((document["authorizationRequest"] as? JsonObject)?.get("client") !is JsonObject) return null
-        val record = Json.decodeFromJsonElement<DefaultPARRecord>(document)
-        return record.takeIf { now < it.expiresAt }
+        return Json.decodeFromJsonElement<DefaultPARRecord>(document)
     }
 }
 

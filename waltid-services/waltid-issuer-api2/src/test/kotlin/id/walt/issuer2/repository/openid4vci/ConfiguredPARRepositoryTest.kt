@@ -37,6 +37,18 @@ class ConfiguredPARRepositoryTest {
     }
 
     @Test
+    fun retainedLoginCanCompleteAfterUriExpires() = runTest {
+        val repository = ConfiguredPARRepository()
+        val record = testRecord()
+        val deadline = record.expiresAt + 120.seconds
+        repository.save(record)
+        assertEquals(true, repository.retainForLogin(record.requestId, record.createdAt, deadline))
+        assertNull(repository.find(record.requestId, record.expiresAt))
+        assertEquals(record.requestId, repository.consume(record.requestId, record.expiresAt)?.requestId)
+        assertEquals(false, repository.retainForLogin(record.requestId, record.createdAt, deadline))
+    }
+
+    @Test
     fun concurrentConsumeReturnsRecordOnce() = runTest {
         val repository = ConfiguredPARRepository()
         val record = testRecord()

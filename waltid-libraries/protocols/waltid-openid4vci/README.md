@@ -191,8 +191,7 @@ If you need to inspect fields on a custom request model, use
   `underlyingProvider.createPushedAuthorizationResponse(authorizationRequest)`.
 - A custom handler that wraps another handler calls
   `underlyingHandler.handlePushedAuthorizationEndpointRequest(authorizationRequest)`.
-`createAuthorizationRequest()` enforces PAR policy, checks client binding, consumes the
-reference, and revalidates the stored parameters. Extra browser authorization parameters
+`createAuthorizationRequest()` enforces PAR policy, checks client binding and URI expiry, and revalidates the stored parameters. Extra browser authorization parameters
 are ignored.
 
 On redemption, `AuthorizationRequestValidator` receives stored parameters with endpoint-only
@@ -200,8 +199,10 @@ client credentials removed. It must reject requests disallowed by current policy
 rejects redemption; success returns the original stored request, preserving its identity
 and authentication information. Direct requests also run the validator.
 
-Save the accepted request through login using `toDefaultAuthorizationRequest()`, then pass
-it to `createAuthorizationResponse()`. Callbacks must not redeem the PAR reference again.
+Before redirecting to login, call `retainAuthorizationForLogin(request, loginDeadline)` and check its result.
+Save the accepted request using `toDefaultAuthorizationRequest()`. A wallet can reopen the URI until
+it expires or authorization completes. Pass the saved request to `createAuthorizationResponse()`,
+which atomically consumes the record before issuing a code. A storage failure after consumption requires a fresh PAR.
 
 **Storage upgrade:** repositories now store `PARRecord.authorizationRequest` instead of
 `requestParameters`. `DefaultPARRecord` and `DefaultAuthorizationRequest` are serializable.

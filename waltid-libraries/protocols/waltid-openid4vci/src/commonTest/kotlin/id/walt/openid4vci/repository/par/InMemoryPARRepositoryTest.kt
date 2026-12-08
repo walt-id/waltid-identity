@@ -62,6 +62,20 @@ class InMemoryPARRepositoryTest {
     }
 
     @Test
+    fun `accepted login outlives URI validity and completes once`() = runTest {
+        val repo = InMemoryPARRepository()
+        val now = Clock.System.now()
+        val record = createTestRecord("login", now + 90.seconds)
+        repo.save(record)
+        assertEquals(record, repo.find(record.requestId, now))
+        assertEquals(true, repo.retainForLogin(record.requestId, now, now + 300.seconds))
+        assertEquals(true, repo.retainForLogin(record.requestId, now, record.expiresAt))
+        assertNull(repo.find(record.requestId, record.expiresAt))
+        assertEquals(record, repo.consume(record.requestId, now + 120.seconds))
+        assertNull(repo.consume(record.requestId, now + 121.seconds))
+    }
+
+    @Test
     fun `should reject duplicate request IDs`() = runTest {
         val repo = InMemoryPARRepository()
         val now = Clock.System.now()

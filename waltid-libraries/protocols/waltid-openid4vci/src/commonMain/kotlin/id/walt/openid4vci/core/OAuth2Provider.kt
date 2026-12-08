@@ -58,6 +58,8 @@ import kotlin.time.Instant
  */
 interface OAuth2Provider {
     // OAuth2.0 - Authorization Endpoint
+    suspend fun retainAuthorizationForLogin(request: AuthorizationRequest, until: Instant): Boolean
+
     suspend fun createAuthorizationRequest(parameters: Map<String, List<String>>): AuthorizationRequestResult
 
     suspend fun createAuthorizationResponse(

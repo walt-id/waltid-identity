@@ -34,6 +34,7 @@ data class DefaultAuthorizationRequest(
     override val authorizationDetails: List<AuthorizationDetail> = emptyList(),
     override val authenticatedClient: AuthenticatedClient? = null,
     override val dpopBinding: DPoPBinding? = null,
+    override val pushedRequestId: String? = null,
 ) : AuthorizationRequest {
     override fun markResponseTypeHandled(responseType: String): AuthorizationRequest =
         copy(handledResponseTypes = handledResponseTypes + responseType)
@@ -62,6 +63,7 @@ fun AuthorizationRequest.toDefaultAuthorizationRequest(): DefaultAuthorizationRe
     this as? DefaultAuthorizationRequest
         ?: DefaultAuthorizationRequest(
             id = id,
+            pushedRequestId = pushedRequestId,
             requestedAt = requestedAt,
             client = client,
             responseTypes = responseTypes,

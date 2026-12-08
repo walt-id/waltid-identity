@@ -369,6 +369,11 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             resolvedParameters.withInternalAuthorizationSession(issuanceSession.sessionId) +
                     (INTERNAL_AUTHORIZATION_REQUEST_ID_PARAMETER to listOf(authorizationRequest.id))
         val authorizationRequestEnvelope = try {
+            if (!oauth2Provider.retainAuthorizationForLogin(authorizationRequest, issuanceSession.expiresAt)) {
+                val error = OAuthError(OAuthErrorCodes.INVALID_REQUEST_URI, "request_uri is no longer available")
+                notificationService.notify(requestId, issuanceSession, IssuanceSessionEvent.AUTHORIZATION_REQUEST_FAILED, error.error, error.description)
+                return oauth2Provider.writeAuthorizationError(error)
+            }
             internalAuthorizationRequest.encodeExternalLoginAuthorizationParameters().also {
                 sessionService.saveSession(
                     issuanceSession.copy(

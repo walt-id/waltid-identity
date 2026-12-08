@@ -930,7 +930,8 @@ Discovery exposes the setting as `require_pushed_authorization_requests`.
 
 When required, POST the authorization parameters to `/par`, then open `/authorize`
 with `client_id` and the returned `request_uri`. References expire after 90 seconds by default.
-Login callbacks use the saved authorization request without redeeming the reference again.
+The wallet can reopen the URI before completing login. An accepted login keeps its session deadline.
+The first callback to authorize consumes the reference before issuing the code.
 
 **Upgrade:** no migration is provided. Old PAR entries are rejected unless explicitly
 migrated to valid typed records preserving client binding, authentication information,

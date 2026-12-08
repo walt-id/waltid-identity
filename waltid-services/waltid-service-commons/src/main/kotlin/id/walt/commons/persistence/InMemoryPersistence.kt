@@ -51,6 +51,7 @@ class InMemoryPersistence<V : Any> @JvmOverloads constructor(
     override fun compareAndSet(id: String, expected: V?, replacement: V, ttl: Duration?): Boolean = synchronized(lock) {
         if (store.valid(id)?.value != expected) false
         else {
+            if (expected == null) pruneExpired(store)
             store[id] = entry(replacement, ttl)
             true
         }

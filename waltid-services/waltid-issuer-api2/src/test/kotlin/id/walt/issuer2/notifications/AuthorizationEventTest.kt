@@ -47,6 +47,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
@@ -636,10 +637,13 @@ class AuthorizationEventTest {
         val par = kotlin.test.assertIs<id.walt.openid4vci.responses.par.PushedAuthorizationResponseResult.Success>(
             provider.createPushedAuthorizationResponse(pushed)
         ).response
-        val response = service.processAuthorizeRequest(mapOf(
+        val browserParameters = mapOf(
             "client_id" to listOf("demo-client"), "request_uri" to listOf(par.requestUri),
             "redirect_uri" to listOf("https://attacker.example"), "state" to listOf("tampered"),
-        ), "mandatory-authorize")
+        )
+        val firstVisit = service.processAuthorizeRequest(browserParameters, "first-visit")
+        assertTrue(requireNotNull(firstVisit.redirectUri).contains("/external_login/"))
+        val response = service.processAuthorizeRequest(browserParameters, "second-visit")
         val reference = requireNotNull(response.redirectUri).substringAfter("/external_login/")
         val stored = requireNotNull(service.resolveExternalLoginSession(reference).authorizationRequest)
         assertEquals(parameters, stored.requestForm)
@@ -663,7 +667,7 @@ class AuthorizationEventTest {
         assertNotNull(callback.parameters["code"])
         assertEquals(true, requireNotNull(callback.redirectUri).contains("existing=value"))
         assertEquals("wallet-state", callback.parameters["state"])
-        assertEquals(1, authorizationParses)
+        assertEquals(2, authorizationParses)
         kotlin.test.assertIs<AuthorizationRequestResult.Failure>(provider.createAuthorizationRequest(mapOf(
             "client_id" to listOf("demo-client"), "request_uri" to listOf(par.requestUri),
         )))
