@@ -1032,6 +1032,15 @@ internal class WalletVisualScenarios(
         }
     }
 
+    fun remoteSharingReview() = with(test) {
+        with(WalletDemoAppTestScenarios(platformTheme)) { test.openSignedPresentation() }
+        onNodeWithText("Example Verifier").assertIsDisplayed()
+        onNodeWithText("https://verifier.example/response").assertIsDisplayed()
+        onNodeWithTag(WalletUiTestTags.PresentationSubmitButton).assertIsDisplayed().assertIsEnabled()
+        onNodeWithTag(WalletUiTestTags.PresentationRejectButton).assertIsDisplayed().assertIsEnabled()
+        capture("sharing.remote.review")
+    }
+
     fun providerSharingReview(compact: Boolean = false) = with(test) {
         content {
             WalletDemoSharingReviewScreen(review = WalletVisualFixtures.providerReview, title = "Share documents",

@@ -54,6 +54,7 @@ internal fun SharingRequestSections(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        request.requestEvidenceText?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         VerifierMetadataCard(request)
         request.readerTrust?.let { ReaderTrustDetails(it) }
         request.responseUri?.let { destination ->

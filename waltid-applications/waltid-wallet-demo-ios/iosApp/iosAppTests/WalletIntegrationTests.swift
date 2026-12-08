@@ -189,6 +189,9 @@ final class WalletIntegrationTests: XCTestCase {
             XCTFail("The pinned X.509 Request Object should authenticate and produce a preview: \(result)")
             return
         }
+        let request = preview.sharingReview().request
+        XCTAssertNil(request.requester)
+        XCTAssertEqual(request.requestEvidence, "The wallet verified the request signature.")
         XCTAssertTrue(preview.credentialOptions.isEmpty)
         XCTAssertEqual(preview.credentialRequirements, [
             try PresentationCredentialRequirement(options: [["test_credential"]], required: false)
@@ -406,15 +409,15 @@ final class WalletIntegrationTests: XCTestCase {
         XCTAssertEqual(
             requestedKeys,
             [
-                "\(testWalletId):wallet_\(testWalletId)",
-                "\(testWalletId):wallet_\(testWalletId)"
+                "\(testWalletId):wallet-\(testWalletId)",
+                "\(testWalletId):wallet-\(testWalletId)"
             ]
         )
 
         try await wallet2.deleteLocalData()
         let deletedKeys = await provider.deletedKeys
 
-        XCTAssertEqual(deletedKeys, ["\(testWalletId):wallet_\(testWalletId)"])
+        XCTAssertEqual(deletedKeys, ["\(testWalletId):wallet-\(testWalletId)"])
     }
 
     func testReceiveEudiPidSdJwtFromEudi() async throws {
@@ -1102,7 +1105,6 @@ private struct ValueCredentialStore: WalletCredentialStore {
 
 private actor RecordingDatabaseEncryptionKeyProvider: DatabaseEncryptionKeyProvider {
     private let key = DatabaseEncryptionKey(
-        keyID: "ios-unit-test-provider-key",
         material: Data((0..<32).map { UInt8($0 + 1) })
     )
     private(set) var requestedKeys: [String] = []

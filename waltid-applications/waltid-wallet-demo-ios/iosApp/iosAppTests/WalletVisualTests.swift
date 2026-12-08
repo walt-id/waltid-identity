@@ -603,6 +603,29 @@ final class WalletVisualTests: XCTestCase {
                     config: .iPhoneSe, colorScheme: .dark, sizeCategory: .accessibilityMedium)
     }
 
+    func testRemoteSharingReview() async throws {
+        let status = try WalletVisualFixtures().credentialStatus("not_provided")
+        let snapshot = CredentialStatusSnapshot(evaluatedAt: Date(timeIntervalSince1970: 0), credentials: [
+            CredentialStatusRecord(credentialID: "cred-1", storeIndex: 0, value: status),
+        ], refreshingCredentialIDs: [])
+        let model = makeModel(walletClient: MockWalletClient(paymentTransaction: false, credentialStatusSnapshot: snapshot))
+        model.auth = .unlocked
+        model.isReady = true
+        model.handleApplicationBecameActive()
+        defer { model.handleApplicationEnteredBackground() }
+        model.handleDeepLink(try XCTUnwrap(URL(string: "openid4vp://mock-signed")))
+        model.prepareExternalFlow()
+        var rendered = [PresentationCredentialOption]()
+        let screen = PresentView(viewModel: model, onBack: { _ = model.closeExternalFlow() })
+            .onPreferenceChange(SharingReviewReadinessKey.self) { rendered = $0 }
+        try await captureWhenReady(screen, id: "sharing.remote.review", isReady: {
+            model.credentialStatusAvailable && model.claimReview.canConfirm &&
+                !rendered.isEmpty && rendered == model.presentationSharingReview?.credentialOptions
+        }, failure: "The remote request did not reach a review with the selected credential")
+        XCTAssertEqual(model.presentationSharingReview?.request.requestEvidence,
+            "The wallet verified the request signature. The requester supplied the verifier details.")
+    }
+
     func testProviderSharingReview() async throws { try await providerSharingReview() }
     func testSharingInformationDates() async throws { try await sharingInformation(dates: true) }
     func testSharingInformationSelected() async throws { try await sharingInformation() }
