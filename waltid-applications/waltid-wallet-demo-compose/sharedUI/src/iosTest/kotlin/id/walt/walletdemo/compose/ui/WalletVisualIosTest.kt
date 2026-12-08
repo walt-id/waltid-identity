@@ -86,6 +86,7 @@ class WalletVisualIosTest {
     @Test fun nearbyReceipt() = scenario { nearbyState("receipt") }
     @Test fun externalReceiving() = scenario() { externalReceiving() }
     @Test fun externalUnavailableCallback() = scenario() { externalReceiving(unavailable = true) }
+    @Test fun remoteSharingReview() = scenario { remoteSharingReview() }
     @Test fun providerSharingReview() = scenario { providerSharingReview() }
     @Test fun sharingInformationSelected() = scenario { sharingInformation() }
     @Test fun sharingInformationDates() = scenario { sharingInformation(dates = true) }

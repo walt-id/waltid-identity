@@ -117,6 +117,7 @@ import id.walt.walletdemo.compose.logic.WalletDemoPresentationPreview
 import id.walt.walletdemo.compose.logic.WalletDemoPresentationPreviewResult
 import id.walt.walletdemo.compose.logic.WalletDemoPresentationPreviewHandle
 import id.walt.walletdemo.compose.logic.WalletDemoProximityTransportProfile
+import id.walt.walletdemo.compose.logic.WalletDemoRequestEvidence
 import id.walt.walletdemo.compose.logic.WalletDemoResponseEncryption
 import id.walt.walletdemo.compose.logic.WalletDemoSigningProtection
 import id.walt.walletdemo.compose.logic.WalletDemoSigningProtectionAvailability
@@ -1004,11 +1005,14 @@ class WalletDemoAppTestScenarios(
     }
 
     fun invalidPresentationCanBeDismissedLocallyOrReportedToVerifier() = runComposeUiTest {
+        val evidence = "The wallet could not authenticate this request. The requester supplied the verifier details."
+        val destination = "https://errors.example/notify?request=abc"
         val error = WalletDemoPresentationError(
+            requestEvidence = WalletDemoRequestEvidence(signatureVerified = false, detailsFromRegistration = false),
             previewHandle = samplePresentationPreview.previewHandle,
             verifierMetadata = samplePresentationPreview.verifierMetadata,
-            clientId = samplePresentationPreview.clientId,
-            responseUri = "https://errors.example/notify?request=abc",
+            clientId = "redirect_uri:$destination",
+            responseUri = destination,
             responseEncryption = samplePresentationPreview.responseEncryption,
             errorCode = "invalid_transaction_data",
             message = "Unsupported transaction data type",
@@ -1027,6 +1031,7 @@ class WalletDemoAppTestScenarios(
         waitUntil(timeoutMillis = 5_000) { controller.state.value.presentationError == error }
 
         onNodeWithTag(WalletUiTestTags.PresentationError).performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText(evidence).performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Example Verifier").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Unsupported transaction data type").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("https://errors.example/notify?request=abc").performScrollToContent(this).assertIsDisplayed()
@@ -1059,11 +1064,15 @@ class WalletDemoAppTestScenarios(
         onNodeWithTag(WalletUiTestTags.ScanButton).assertIsDisplayed()
     }
 
-    fun presentTabPreviewsCredentialsAndCanStartNewFlowAfterSuccess() = runComposeUiTest {
+    internal fun ComposeUiTest.openSignedPresentation(): Pair<WalletUiTestWallet, WalletDemoController> {
+        val evidence = "The wallet verified the request signature. The requester supplied the verifier details."
         val wallet = WalletUiTestWallet(
             credentials = listOf(sampleCredential),
             presentationResult = WalletDemoOperationResult.Success("Presentation sent"),
-            presentationPreview = samplePresentationPreview,
+            presentationPreview = samplePresentationPreview.copy(
+                clientId = "x509_san_dns:verifier.example",
+                requestEvidence = WalletDemoRequestEvidence(signatureVerified = true, detailsFromRegistration = false),
+            ),
         )
         val controller = WalletDemoController(wallet, InMemoryDemoPinStore())
 
@@ -1072,8 +1081,13 @@ class WalletDemoAppTestScenarios(
         waitUntil(timeoutMillis = 5_000) { controller.state.value.session is WalletSessionState.Ready }
 
         openWalletLink("openid4vp://example")
-
         awaitSharingInformation(controller)
+        onNodeWithText(evidence).assertIsDisplayed()
+        return wallet to controller
+    }
+
+    fun presentTabPreviewsCredentialsAndCanStartNewFlowAfterSuccess() = runComposeUiTest {
+        val (wallet, controller) = openSignedPresentation()
         assertPresentationActionsFollowReviewContent()
         onAllNodesWithTag("wallet.presentationInput").assertCountEquals(0)
         onNodeWithTag("wallet.presentationSubmitButton").assertIsDisplayed()

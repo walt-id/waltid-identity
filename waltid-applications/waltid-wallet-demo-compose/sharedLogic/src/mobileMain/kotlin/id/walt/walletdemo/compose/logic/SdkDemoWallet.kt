@@ -23,6 +23,7 @@ import id.walt.wallet2.mobile.presentation.PresentationDisclosureSelection
 import id.walt.wallet2.mobile.presentation.PresentationPreview
 import id.walt.wallet2.mobile.presentation.PresentationPreviewHandle
 import id.walt.wallet2.mobile.presentation.PresentationPreviewResult
+import id.walt.wallet2.mobile.presentation.PresentationRequestAuthentication
 import id.walt.wallet2.mobile.presentation.PresentationResult
 import id.walt.wallet2.mobile.proximity.ProximityCapabilities
 import id.walt.wallet2.mobile.proximity.ProximityConfiguration
@@ -336,26 +337,7 @@ internal class SdkDemoWallet(
         wallet.resumeDeferredIssuance(DeferredIssuanceId(deferredCredentialId)).toDemoIssuanceOutcome()
 
     override suspend fun previewPresentation(requestUrl: String): WalletDemoPresentationPreviewResult =
-        when (val result = wallet.previewPresentation(requestUrl)) {
-            is PresentationPreviewResult.Ready ->
-                WalletDemoPresentationPreviewResult.Ready(result.preview.toDemoPreview())
-
-            is PresentationPreviewResult.Invalid ->
-                WalletDemoPresentationPreviewResult.Invalid(
-                WalletDemoPresentationError(
-                        previewHandle = WalletDemoPresentationPreviewHandle(result.previewHandle.value),
-                        verifierMetadata = result.request.verifierMetadata?.toDemoMetadata(),
-                        clientId = result.request.clientId,
-                        responseUri = result.request.responseUri,
-                        state = result.request.state,
-                        nonce = result.request.nonce,
-                        responseEncryption = result.request.responseEncryption.toDemoResponseEncryption(),
-                        transactionData = emptyList(),
-                        errorCode = result.errorCode.errorCode,
-                        message = result.message,
-                    )
-                )
-        }
+        wallet.previewPresentation(requestUrl).toDemoPreviewResult()
 
     override val supportsClaimReview: Boolean get() = true
 
@@ -487,10 +469,40 @@ internal fun DemoWalletConfig.toWalletAttestationConfig(): WalletAttestationConf
         )
     }
 
+internal fun PresentationPreviewResult.toDemoPreviewResult(): WalletDemoPresentationPreviewResult =
+    when (this) {
+        is PresentationPreviewResult.Ready ->
+            WalletDemoPresentationPreviewResult.Ready(preview.toDemoPreview())
+
+        is PresentationPreviewResult.Invalid ->
+            WalletDemoPresentationPreviewResult.Invalid(
+                WalletDemoPresentationError(
+                    requestEvidence = request.requestAuthentication.toDemoEvidence(request.verifierMetadata),
+                    previewHandle = WalletDemoPresentationPreviewHandle(previewHandle.value),
+                    verifierMetadata = request.verifierMetadata?.toDemoMetadata(),
+                    clientId = request.clientId,
+                    responseUri = request.responseUri,
+                    state = request.state,
+                    nonce = request.nonce,
+                    responseEncryption = request.responseEncryption.toDemoResponseEncryption(),
+                    transactionData = emptyList(),
+                    errorCode = errorCode.errorCode,
+                    message = message,
+                )
+            )
+    }
+
+private fun PresentationRequestAuthentication.toDemoEvidence(metadata: VerifierMetadata?) =
+    WalletDemoRequestEvidence(
+        signatureVerified = this is PresentationRequestAuthentication.Authenticated,
+        detailsFromRegistration = metadata?.fromRegistration == true,
+    )
+
 private fun PresentationPreview.toDemoPreview(): WalletDemoPresentationPreview =
     WalletDemoPresentationPreview(
         previewHandle = WalletDemoPresentationPreviewHandle(previewHandle.value),
         requiresPaymentConsent = request.transactionData.any { it.type == "urn:eudi:sca:payment:1" } && credentialOptions.any { it.credential.format == "dc+sd-jwt" },
+        requestEvidence = request.requestAuthentication.toDemoEvidence(request.verifierMetadata),
         verifierMetadata = request.verifierMetadata?.toDemoMetadata(),
         clientId = request.clientId,
         responseUri = request.responseUri,

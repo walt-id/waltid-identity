@@ -278,15 +278,20 @@ actor MockWalletClient: WalletClient {
         }
         if request.host == "mock-invalid" {
             return try .invalid(.init(previewHandle: .init(value: "mock-invalid"),
-                request: .init(clientID: verifierClientID, requestAuthentication: .unauthenticated,
-                               responseEncryption: responseEncryption,
-                               responseURI: URL(string: "https://verifier.example/report?session=a%2Fb")!),
+                request: .init(clientID: verifierClientID,
+                    requestAuthentication: .authenticated(compactRequestObject: "mock", algorithm: "ES256",
+                        keyID: nil, clientIdentificationMethod: .preRegistered),
+                    responseEncryption: responseEncryption,
+                    responseURI: URL(string: "https://verifier.example/report?session=a%2Fb")!,
+                    verifierMetadata: .init(
+                        display: .init(name: "Example Verifier", locale: "en", logoURI: nil, logoAltText: nil),
+                        clientURI: nil, policyURI: nil, termsOfServiceURI: nil, fromRegistration: true)),
                 code: .invalidRequest, message: "Missing nonce"))
         }
         return .ready(
             PresentationPreview(
                 previewHandle: try PresentationPreviewHandle(value: "mock-presentation-preview"),
-                request: try previewRequest(),
+                request: try previewRequest(signed: request.host == "mock-signed"),
                 credentialOptions: emptyPresentationOptions ? [] : (duplicatePresentationOptions ? try makeDuplicateOptions() : [try makeDefaultOption()]),
                 credentialRequirements: [
                     try PresentationCredentialRequirement(options: [duplicatePresentationOptions ? ["identity", "age"] : ["pid"]])
@@ -426,10 +431,12 @@ actor MockWalletClient: WalletClient {
         try await Task.sleep(nanoseconds: operationDelayNanoseconds)
     }
 
-    private func previewRequest() throws -> PresentationRequest {
+    private func previewRequest(signed: Bool) throws -> PresentationRequest {
         try PresentationRequest(
-            clientID: verifierClientID,
-            requestAuthentication: .unauthenticated,
+            clientID: signed ? "x509_san_dns:verifier.example" : verifierClientID,
+            requestAuthentication: signed
+                ? .authenticated(compactRequestObject: "mock", algorithm: "ES256", keyID: nil, clientIdentificationMethod: .x509SanDNS)
+                : .unauthenticated,
             nonce: "nonce-456",
             responseEncryption: responseEncryption,
             responseURI: URL(string: "https://verifier.example/response")!,

@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const catalogue = require('./catalogue.json');
 const { createWalletFixture, statusCases } = require('./wallet-fixture.cjs');
-const { clickControl, waitForSettledImage, revealReviewControl: reveal } = require('./browser-controls.cjs');
+const { clickControl, fillControl, waitForSettledImage, revealReviewControl: reveal } = require('./browser-controls.cjs');
 
 async function openCard(page, title) {
   const card = page.getByRole('button', { name: new RegExp(`^${title}(,|$)`) });
@@ -16,8 +16,7 @@ async function openSharing(page, fixture) {
   await waitForSettledImage(page);
   await clickControl(page, page.getByRole('button', { name: 'Enter a link', exact: true }));
   const requestUrl = 'openid4vp://authorize?client_id=https%3A%2F%2Fverifier.example';
-  await clickControl(page, page.getByRole('textbox', { name: 'Credential offer or request', exact: true }));
-  await page.keyboard.insertText(requestUrl);
+  await fillControl(page, page.getByRole('textbox', { name: 'Credential offer or request', exact: true }), requestUrl, 'url');
   await page.keyboard.press('Tab');
   const proceed = page.getByRole('button', { name: 'Continue', exact: true });
   await expect(proceed).toBeInViewport({ ratio: 1 });
@@ -122,7 +121,11 @@ for (const scenario of catalogue.states.filter(state => state.id.includes('.stat
         expect(fixture.refreshes.length).toBe(requestsBefore);
       } else {
         await openSharing(page, fixture);
-        if (scenario.state === 'sharing-transaction') {
+        if (scenario.state === 'sharing') {
+          await expect(page.getByText('https://verifier.example/response', { exact: true })).toBeVisible();
+          await expect(page.getByText('The server did not say whether it encrypts the reply.', { exact: true })).toBeVisible();
+          await expect(page.getByText(/verified the request signature|could not authenticate this request/)).toHaveCount(0);
+        } else if (scenario.state === 'sharing-transaction') {
           await expect(page.getByText('Example Bookshop', { exact: true })).toBeVisible();
           await expect(page.getByText('11.56', { exact: true })).toBeVisible();
           await expect(page.getByText('EUR', { exact: true })).toBeVisible();
@@ -130,6 +133,13 @@ for (const scenario of catalogue.states.filter(state => state.id.includes('.stat
         const forcesBefore = fixture.refreshes.filter(request => request.mode === 'FORCE').length;
         if (scenario.state === 'sharing-expanded') {
           await clickControl(page, page.getByRole('button', { name: /Revoked/, exact: false }));
+          const values = page.getByText('Alex', { exact: true });
+          await expect(values).toHaveCount(2);
+          // Off-screen Compose nodes can have empty accessibility bounds until the sheet scrolls.
+          await page.mouse.move(scenario.width / 2, scenario.height / 2);
+          await page.mouse.wheel(0, scenario.height);
+          await reveal(page, values.last());
+          await reveal(page, values.first());
           await reveal(page, page.getByRole('button', { name: 'Refresh status', exact: true }));
         } else if (scenario.state === 'sharing-confirmation') {
           await clickControl(page, page.getByRole('button', { name: 'Share', exact: true }));

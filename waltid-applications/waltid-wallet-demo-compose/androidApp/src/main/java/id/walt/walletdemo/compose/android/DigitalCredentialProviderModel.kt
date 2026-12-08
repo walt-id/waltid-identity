@@ -105,10 +105,7 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
         val approved = if (showPreview) null else controller.pickerSubmission()
         currentCoroutineContext().ensureActive()
         if (result != null || released) return
-        if (approved == null) showReview() else {
-            submitting = true
-            approved.submit()
-        }
+        if (approved == null) showReview() else submitResponse(approved.submit)
     }
 
     private fun showReview() {
@@ -147,9 +144,20 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
                 suspend { submit(submission) }
             }
         }
+        perform { submitResponse(action) }
+    }
+
+    private suspend fun submitResponse(action: suspend () -> Unit) {
         submitting = true
         statusReviewNotice = null
-        perform { action() }
+        try {
+            action()
+        } catch (cancelled: CancellationException) {
+            // A dismissed signing prompt can cancel either submission while the activity is still open.
+            currentCoroutineContext().ensureActive()
+            finish()
+            throw cancelled
+        }
     }
 
     fun cancel() {
@@ -177,6 +185,15 @@ internal class DigitalCredentialProviderModel(context: Context) : DigitalCredent
     override fun showFailure(cause: Exception) {
         Log.e("WaltDigitalCredentials", "Digital credential presentation failed (${cause::class.simpleName})")
         submitting = false
+        if (submitAnnexSelection != null) {
+            // Even a status change can follow a signature. Only a new request is safe to submit.
+            failure = if (cause is CredentialStatusReviewChangedException) {
+                "Credential status changed. Start a new request to review it before sharing."
+            } else {
+                "The document could not be shared. Start a new request."
+            }
+            return
+        }
         if (owner != null && (cause is CredentialStatusReviewChangedException || cause is PresentationReviewChangedException)) {
             statusReviewNotice = cause.message
             owner?.retry()

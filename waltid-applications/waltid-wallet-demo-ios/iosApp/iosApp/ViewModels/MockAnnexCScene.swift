@@ -15,7 +15,7 @@ struct MockAnnexCScene: View {
                 projection: { .published(walletID: "test", registrations: [
                     .init(documentIdentifier: "card", documentType: "org.iso.18013.5.1.mDL")
                 ]) },
-                makeWallet: { _ in request }
+                makeWallet: { [request] _ in request }
             ), showDcApiPresentationPreview: false)
             Text("Response calls: \(request.responseCalls)")
             Text("Cancelled: \(request.cancelled ? "yes" : "no")")
@@ -64,19 +64,14 @@ private final class MockAnnexCRequest: ObservableObject, AnnexCRequestContext, A
     }
 
     func submitAnnexCPresentation(_ submission: AnnexCSubmission) async throws -> DigitalCredentialResponse {
-        if ProcessInfo.processInfo.environment["E2E_ANNEX_C_SCENARIO"] == "retry" {
+        if ProcessInfo.processInfo.environment["E2E_ANNEX_C_SCENARIO"] == "failure" {
             throw NSError(domain: "MockAnnexC", code: 1, userInfo: [NSLocalizedDescriptionKey: "Direct response failed"])
         }
         return DigitalCredentialResponse(protocolIdentifier: "org-iso-mdoc", dataJSON: #"{"response":"Aw"}"#)
     }
 
     func submitStatusReviewedAnnexCPresentation(_ submission: AnnexCSubmission, reviewedStatus: [String: String]) async throws -> DigitalCredentialResponse {
-        guard let status = try await cachedCredentialStatuses()?.credentials.first?.value,
-              reviewedStatus == ["cred-1": status.presentation.advisoryRevision],
-              submission.selectedCredentialOptions.map(\.credentialID) == ["cred-1"] else {
-            throw WalletError.internalFailure("Expected the selected credential and its reviewed revision")
-        }
-        return DigitalCredentialResponse(protocolIdentifier: "org-iso-mdoc", dataJSON: #"{"response":"Aw"}"#)
+        throw WalletError.internalFailure("The direct request must never switch to a status-reviewed submission")
     }
 }
 #endif
