@@ -37,6 +37,7 @@ import id.walt.openid4vci.responses.par.PushedAuthorizationResponseResult
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseHttp
+import io.ktor.http.Url
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -724,6 +725,7 @@ class AuthorizationEventTest {
         val entered = CompletableDeferred<Unit>()
         val resume = CompletableDeferred<Unit>()
         val store = InMemoryPARRepository(DEFAULT_ISSUANCE_SESSION_LIFETIME)
+        val storageError = "Internal PAR storage operation failed"
         var failNextConsume = true
         val parRepository = object : PARRepository by store {
             override suspend fun consume(requestId: String, now: Instant): PARRecord? {
@@ -731,7 +733,7 @@ class AuthorizationEventTest {
                     failNextConsume = false
                     entered.complete(Unit)
                     resume.await()
-                    error("PAR store temporarily unavailable")
+                    error(storageError)
                 }
                 return store.consume(requestId, now)
             }
@@ -756,7 +758,13 @@ class AuthorizationEventTest {
         } finally {
             resume.complete(Unit)
         }
-        assertEquals(OAuthErrorCodes.SERVER_ERROR, first.await().parameters["error"])
+        val failed = first.await()
+        assertEquals(302, failed.status)
+        val walletRedirect = Url(assertNotNull(failed.redirectUri))
+        assertEquals(OAuthErrorCodes.SERVER_ERROR, walletRedirect.parameters["error"])
+        assertEquals("Could not complete authorization denial", walletRedirect.parameters["error_description"])
+        assertEquals("wallet-state", walletRedirect.parameters["state"])
+        assertTrue(walletRedirect.parameters.entries().flatMap { it.value }.none { storageError in it })
         val visits = assertNotNull(sessions.get(offer.sessionId)).externalLoginVisits.values
         assertEquals(setOf("first", "second", null), visits.map { it.state }.toSet())
         val second = service.processExternalAuthorizationCallback("second", null, "retry", accessDenied = true)

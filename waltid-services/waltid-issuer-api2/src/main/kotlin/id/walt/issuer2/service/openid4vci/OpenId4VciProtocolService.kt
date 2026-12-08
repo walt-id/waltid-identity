@@ -588,8 +588,15 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                sessionService.restoreExternalAuthorizationState(session, resolvedAuthServerState)
-                e.toAuthorizationError()
+                logger.error(e) { "Could not consume pushed authorization on denial (requestId=$requestId)" }
+                try {
+                    sessionService.restoreExternalAuthorizationState(session, resolvedAuthServerState)
+                } catch (recoveryError: CancellationException) {
+                    throw recoveryError
+                } catch (recoveryError: Exception) {
+                    logger.warn(recoveryError) { "Could not restore external login state after denial failed (requestId=$requestId)" }
+                }
+                OAuthError(OAuthErrorCodes.SERVER_ERROR, "Could not complete authorization denial")
             }
             if (authorizationRequest.pushedRequestId != null && authorizationError.error == OAuthErrorCodes.ACCESS_DENIED) {
                 try {
