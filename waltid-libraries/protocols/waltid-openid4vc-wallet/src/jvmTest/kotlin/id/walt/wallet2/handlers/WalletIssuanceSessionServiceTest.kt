@@ -1354,6 +1354,33 @@ class WalletIssuanceSessionServiceTest {
     }
 
     @Test
+    fun offerDiscoveryPreservesTheFirstSubstantiveServerFailureOrReportsUnsupportedGrants() = runTest {
+        val servers = listOf("https://missing.example", "https://offline.example", "https://readable.example")
+        val advertised = Json.parseToJsonElement(issuerMetadata(proofRequired = false)).jsonObject +
+            ("authorization_servers" to buildJsonArray { servers.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+        var allReadable = false
+        val contacts = mutableListOf<String>()
+        val resolver = service { request ->
+            if (request.url.toString() == ISSUER_METADATA) return@service jsonResponse(JsonObject(advertised).toString())
+            val server = "https://${request.url.host}"
+            contacts += server
+            when {
+                !allReadable && server == servers[0] -> jsonResponse("private refusal", HttpStatusCode.NotFound)
+                !allReadable && server == servers[1] -> throw IOException("private transport diagnostic")
+                else -> jsonResponse(authorizationServerMetadata().replace(ISSUER, server))
+            }
+        }
+        val unavailable = assertFailsWith<id.waltid.openid4vci.wallet.DiscoveryException.Network> { resolver.start(preAuthorizedRequest()) }
+        assertFalse(unavailable.message.orEmpty().contains("private"))
+        assertEquals(listOf(servers[0], servers[0], servers[1], servers[1], servers[2]), contacts)
+
+        allReadable = true
+        contacts.clear()
+        assertFailsWith<IllegalArgumentException> { resolver.start(preAuthorizedRequest()) }
+        assertEquals(servers, contacts)
+    }
+
+    @Test
     fun interruptedTokenSigningRestoresTheOfferUntilTheFirstTokenPost() = runTest {
         for (browser in listOf(false, true)) {
             val holder = crypto2SigningKey("token-signer")
