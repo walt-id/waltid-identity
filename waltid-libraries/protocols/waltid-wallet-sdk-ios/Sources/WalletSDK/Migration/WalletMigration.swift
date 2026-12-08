@@ -55,7 +55,10 @@ public struct MigrationCredentialProfile: Codable, Sendable {
 }
 
 /// A credential entry that the wallet has classified for export or import review.
-public struct MigrationItem: Decodable, Identifiable, Sendable {
+public struct MigrationItem: Decodable, Identifiable, Sendable, CustomStringConvertible {
+    /// Omits private review and restore details from diagnostics.
+    public var description: String { "MigrationItem(<redacted>)" }
+
     /// How this wallet can handle the reviewed credential.
     public enum Action: String, Decodable, Sendable {
         /// The wallet can transfer the signed credential value with the holder's consent.
@@ -145,7 +148,10 @@ public struct MigrationItemResult: Decodable, Sendable {
 }
 
 /// A destination-wallet receipt for an applied selection and any outstanding issuer requests.
-public struct MigrationRestore: Identifiable, Sendable {
+public struct MigrationRestore: Identifiable, Sendable, CustomStringConvertible {
+    /// Omits private review and restore details from diagnostics.
+    public var description: String { "MigrationRestore(<redacted>)" }
+
     /// The durable restore identifier used to resume issuer work.
     public let id: String
     /// The per-credential outcomes at the time this receipt was read.
@@ -177,7 +183,10 @@ public enum MigrationReissuanceStep: Sendable {
 }
 
 /// The selected issuer request in the wallet that owns the restore.
-public struct MigrationIssuerVisit: Sendable {
+public struct MigrationIssuerVisit: Sendable, CustomStringConvertible {
+    /// Omits private review and restore details from diagnostics.
+    public var description: String { "MigrationIssuerVisit(<redacted>)" }
+
     /// The credential the holder can request from this issuer.
     public let item: MigrationItem
     fileprivate let wallet: Wallet
@@ -244,7 +253,9 @@ public extension Wallet {
     }
 }
 
-struct MigrationReviewData: Decodable, Sendable {
+struct MigrationReviewData: Decodable, Sendable, CustomStringConvertible {
+    var description: String { "MigrationReviewData(<redacted>)" }
+
     let token: String
     let items: [MigrationItem]
     let historyCount: Int

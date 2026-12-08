@@ -788,12 +788,14 @@ public struct MigrationImportReview : Sendable {
     public func discard() async
     public func restore(itemIDs: Set<String>, restoreHistory: Bool) async throws -> WalletSDK.MigrationRestore
 }
-public struct MigrationIssuerVisit : Sendable {
+public struct MigrationIssuerVisit : Sendable, CustomStringConvertible {
+    public var description: String { get }
     public let item: WalletSDK.MigrationItem
     public func begin() async throws -> URL
     public func reviewOffer(_ offer: WalletSDK.IssuanceRequest) async throws -> WalletSDK.IssuanceSession
 }
-public struct MigrationItem : Decodable, Identifiable, Sendable {
+public struct MigrationItem : Decodable, Identifiable, Sendable, CustomStringConvertible {
+    public var description: String { get }
     public enum Action : String, Decodable, Sendable {
         case restoreFromFile
         case requestFromIssuer
@@ -823,7 +825,8 @@ public enum MigrationReissuanceStep : Sendable {
     case unavailable(WalletSDK.MigrationItem)
     case complete
 }
-public struct MigrationRestore : Identifiable, Sendable {
+public struct MigrationRestore : Identifiable, Sendable, CustomStringConvertible {
+    public var description: String { get }
     public let id: String
     public let items: [WalletSDK.MigrationItemResult]
     public func nextReissuance() async throws -> WalletSDK.MigrationReissuanceStep
