@@ -14,10 +14,11 @@ if [[ -n "${ANDROID_TEST_NOT_CLASS:-}" ]]; then
   instrumentation_args+=("-Pandroid.testInstrumentationRunnerArguments.notClass=$ANDROID_TEST_NOT_CLASS")
 fi
 
+# Only previewDebug trusts the Google APIs emulator's Play services signing certificate.
 test_status=0
 set +e
 "$identity_dir/gradlew" -p "$identity_dir" \
-  :waltid-applications:waltid-wallet-demo-compose:androidApp:connectedProductionDebugAndroidTest \
+  :waltid-applications:waltid-wallet-demo-compose:androidApp:connectedPreviewDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.annotation=id.walt.mobile.test.DigitalCredentialProviderTest \
   "${instrumentation_args[@]}" \
   -Pandroid.testInstrumentationRunnerArguments.notAnnotation=id.walt.mobile.test.PhysicalDeviceTest,id.walt.mobile.test.EnterpriseMobileTest \
@@ -28,7 +29,7 @@ set -e
 
 python3 "$script_dir/verify_test_results.py" \
   --require-class id.walt.walletdemo.compose.android.DigitalCredentialSharingE2ETest id.walt.walletdemo.compose.android.DigitalCredentialIssuanceE2ETest \
-  --reports "$identity_dir/waltid-applications/waltid-wallet-demo-compose/androidApp/build/outputs/androidTest-results/**/*.xml" \
+  --reports "$identity_dir/waltid-applications/waltid-wallet-demo-compose/androidApp/build/outputs/androidTest-results/connected/debug/flavors/preview/**/*.xml" \
   || test_status=1
 
 postflight_status=0

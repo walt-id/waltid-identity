@@ -175,6 +175,11 @@ internal abstract class DigitalCredentialSharingE2E {
 
         while (!request.isComplete && System.currentTimeMillis() < deadline) {
             assertFalse("Unexpected wallet review for the simple picker request", walletReviewVisible())
+            // Credential Manager can show just the field names until the holder opens the values.
+            if (device.clickCredentialManagerNode { it.text == "View details" }) {
+                delay(CLEANUP_POLL_MILLIS)
+                continue
+            }
             if (!candidateSelected && device.findCredentialManagerText(candidateText) != null) {
                 recordPicker()
                 assertTrue(
