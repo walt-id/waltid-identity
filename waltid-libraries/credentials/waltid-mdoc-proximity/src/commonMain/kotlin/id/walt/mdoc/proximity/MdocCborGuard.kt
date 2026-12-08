@@ -65,6 +65,14 @@ internal object MdocCborGuard {
 
         private fun byteOrText(major: Int, additional: Int): KeyIdentity {
             val content = readBytes(argument(additional))
+            // Replacement decoding could collapse distinct malformed labels into the same key.
+            if (major == 3) {
+                try {
+                    content.decodeToString(throwOnInvalidSequence = true)
+                } catch (_: CharacterCodingException) {
+                    invalid("Invalid UTF-8 in CBOR text")
+                }
+            }
             return KeyIdentity.Bytes(major, content.asContentKey())
         }
 

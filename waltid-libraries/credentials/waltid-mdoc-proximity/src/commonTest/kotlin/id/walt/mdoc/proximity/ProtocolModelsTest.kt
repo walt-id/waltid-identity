@@ -326,6 +326,11 @@ class ProtocolModelsTest {
             MdocCborGuard.validate("a2616101d820616102".hexToByteArray(), 32, 100)
         }
         assertFailsWith<MdocCborValidationException> {
+            // Invalid text and a literal replacement character must never become the same label.
+            MdocCborGuard.validate("a261ff0163efbfbd02".hexToByteArray(), 32, 100)
+        }
+        MdocCborGuard.validate("41ff".hexToByteArray(), 32, 100)
+        assertFailsWith<MdocCborValidationException> {
             MdocCborGuard.validate(byteArrayOf(0x81.toByte(), 0x81.toByte(), 0x80.toByte()), 1, 100)
         }
         assertFailsWith<MdocCborValidationException> {

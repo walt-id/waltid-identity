@@ -14,7 +14,9 @@ NFC handover, then retrieves over BLE GATT.
 
 ## Integration decisions
 
-Provision the trusted issuer roots independently of the holder. Request only
+Provision the trusted issuer roots independently of the holder. Each root
+must be a CA certificate with certificate-signing usage. The reader checks
+its validity even when the holder sends only the document signer. Request only
 the elements required for the transaction. Set retention intent accurately.
 An optional reader signing identity lets the holder authenticate the request.
 Its certificate chain and the roots used to verify the issuer serve different
@@ -56,13 +58,14 @@ the foreground or dismissing a session cancels pending work and allows a fresh
 exchange. Check permission remediation, large text, dark mode, screen-reader
 labels, portrait rendering and failure messages with synthetic data.
 
-## Local validation on 7 December 2026
+## Initial local validation on 7 December 2026
 
 Local validation started against `5d61fa05fc`. After updating to
 `11425d8643`, the shared protocol, mobile transport, verifier facade,
 Android demo, ABI, Dokka, release XCFramework, Swift consumer and DocC
-checks passed again. These results do not represent remote CI or formal
-ISO qualification.
+checks passed again. The counts below describe the initial implementation
+before review fixes and additional regression tests. They do not represent
+remote CI or formal ISO qualification.
 
 | Check | Local result |
 |---|---|

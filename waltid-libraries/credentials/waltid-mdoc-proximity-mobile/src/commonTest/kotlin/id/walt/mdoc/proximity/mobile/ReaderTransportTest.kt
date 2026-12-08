@@ -6,6 +6,7 @@ import id.walt.mdoc.objects.engagement.BleCentralMode
 import id.walt.mdoc.objects.engagement.BlePeripheralMode
 import id.walt.mdoc.objects.engagement.DeviceRetrievalMethod
 import id.walt.mdoc.proximity.MdocSessionHandover
+import id.walt.mdoc.proximity.ProximityError
 import id.walt.mdoc.proximity.ProximityException
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.ByteString
@@ -23,6 +24,18 @@ class ReaderTransportTest {
         "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
     private val engagement = ("a2" + security + "0063312e30").hexToByteArray()
     private val uuid = BleServiceUuid.parse("00112233-4455-6677-8899-aabbccddeeff")
+
+    @Test
+    fun malformedNfcReplyAndInterruptedTapHaveDifferentFailureCategories() = runTest {
+        val malformed = assertFailsWith<ProximityException> {
+            ReaderNfcHandover { byteArrayOf(0x01) }.read(true, false)
+        }
+        assertIs<ProximityError.Protocol>(malformed.error)
+        val interrupted = assertFailsWith<ProximityException> {
+            ReaderNfcHandover { error("Tag lost") }.read(true, false)
+        }
+        assertIs<ProximityError.Transport>(interrupted.error)
+    }
 
     @Test
     fun qrPreservesExactInputAndSelectsOneComplementaryRole() {
@@ -110,7 +123,8 @@ class ReaderTransportTest {
         val holder = NfcEngagementApduProcessor(NfcEngagementConfiguration.Negotiated {
             select(DeviceRetrievalMethod.Ble(centralMode = BleCentralMode(uuid.encoded().toByteArray())), omitUuid = false)
         })
-        assertFailsWith<IllegalArgumentException> { ReaderNfcHandover { holder.process(it) }.read(false, true) }
+        val failure = assertFailsWith<ProximityException> { ReaderNfcHandover { holder.process(it) }.read(false, true) }
+        assertIs<ProximityError.Protocol>(failure.error)
     }
 
     private fun select(method: DeviceRetrievalMethod.Ble, omitUuid: Boolean): ByteString {

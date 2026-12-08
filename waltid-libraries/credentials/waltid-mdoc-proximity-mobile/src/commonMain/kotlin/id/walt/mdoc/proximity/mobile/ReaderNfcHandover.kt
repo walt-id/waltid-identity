@@ -8,6 +8,7 @@ import id.walt.mdoc.objects.engagement.DeviceRetrievalMethod
 import id.walt.mdoc.proximity.MdocSessionHandover
 import id.walt.mdoc.proximity.ProximityError
 import id.walt.mdoc.proximity.ProximityException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.io.bytestring.ByteString
 import kotlin.math.ceil
@@ -22,6 +23,18 @@ internal class ReaderNfcHandover(private val exchange: suspend (ByteArray) -> By
 
     suspend fun read(central: Boolean, peripheral: Boolean): ReaderEngagement {
         readerRoles(central, peripheral)
+        return try {
+            handover(central, peripheral)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: ProximityException) {
+            throw failure
+        } catch (failure: Exception) {
+            throw ProximityException(ProximityError.Protocol("invalid_handover", "Invalid NFC handover"), failure)
+        }
+    }
+
+    private suspend fun handover(central: Boolean, peripheral: Boolean): ReaderEngagement {
         send(NfcCommandApdu(0u, 0xa4u, 4u, 0u, MdocNfcAid.NDEF_APPLICATION, 256))
         select(0xe103)
         val cc = readBinary(0, 15)
@@ -143,7 +156,17 @@ internal class ReaderNfcHandover(private val exchange: suspend (ByteArray) -> By
     }
 
     private suspend fun send(command: NfcCommandApdu): ByteArray {
-        val response = NfcResponseApdu.decode(exchange(command.encode()))
+        val bytes = command.encode()
+        val reply = try {
+            exchange(bytes)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: ProximityException) {
+            throw failure
+        } catch (failure: Exception) {
+            throw ProximityException(ProximityError.Transport("nfc_interrupted", "NFC exchange interrupted"), failure)
+        }
+        val response = NfcResponseApdu.decode(reply)
         if (response.statusWord != NfcStatusWord.SUCCESS) throw ProximityException(
             ProximityError.Transport("nfc_command_failed", "The wallet rejected an NFC handover command"),
         )
