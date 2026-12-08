@@ -32,3 +32,10 @@ class WalletIssuanceOfferReview internal constructor(
         val generatedForOffer: Boolean = false,
     )
 }
+
+/** The offer is already claimed. Check its receipt before starting another exchange. */
+class IssuanceOutcomeUncertainException internal constructor() : IllegalStateException("Issuance is already claimed")
+
+/** The wallet could not read the stored session. Keep the current review and try reading again. */
+class IssuanceSessionStorageException internal constructor(cause: Exception) :
+    Exception("Could not read the issuance session", cause)

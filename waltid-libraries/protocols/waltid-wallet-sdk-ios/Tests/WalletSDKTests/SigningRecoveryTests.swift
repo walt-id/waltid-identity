@@ -26,13 +26,16 @@ final class SigningRecoveryTests: XCTestCase {
     func testOfferDiscoveryFailuresKeepPrivateInputOutOfSwift() async throws {
         let issuer = SigningRecoveryIssuer()
         let wallet = try await open(issuer)
-        for (path, reason) in [("fetch", "fetch"), ("reject", "403"), ("malformed", "parse")] {
+        for path in ["fetch", "reject", "malformed"] {
             let url = try XCTUnwrap(URL(string: issuer.offer + "-private-" + path))
             do {
                 _ = try await wallet.startIssuance(.init(offer: url, keyID: "holder"))
                 XCTFail("Expected offer discovery to fail")
             } catch let failure as WalletSDK.WalletError {
-                XCTAssertTrue(failure.localizedDescription.contains(reason))
+                switch (path, failure) {
+                case ("fetch", .network), ("reject", .remoteResponse), ("malformed", .invalidInput): break
+                default: XCTFail("Unexpected discovery category for \(path)")
+                }
                 XCTAssertFalse(failure.localizedDescription.contains("private-"))
                 XCTAssertFalse(String(reflecting: failure).contains("private-"))
             }

@@ -1989,6 +1989,13 @@ public enum WalletError : Error, Equatable, Sendable {
     case keyUseAuthorization(WalletSDK.WalletKeyUseAuthorizationFailure)
     case signingIdentity(WalletSDK.SigningIdentityFailure)
     case paymentConsent(WalletSDK.PaymentConsentFailure, message: String)
+    case storage(String)
+    case cancelled
+    case timeout
+    case network
+    case remoteResponse
+    case crypto
+    case issuanceOutcomeUncertain
     case internalFailure(String)
 }
 extension WalletError : LocalizedError {

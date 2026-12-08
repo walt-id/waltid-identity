@@ -10,6 +10,9 @@ import id.walt.wallet2.handlers.PresentationCredentialClaims
 import id.walt.wallet2.data.WalletCredentialIdIndex
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.handlers.resolvedSdJwtVcTypes
+import id.walt.wallet2.mobile.accessCredentialStore
+import id.walt.wallet2.mobile.asCredentialStoreFailure
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.toList
@@ -41,7 +44,7 @@ internal suspend fun Wallet.registryRecords(
     preferredLocales: List<String>,
     projection: RegistryProjection = RegistryProjection.Full,
 ): List<RegistryEntry> =
-    streamAllCredentials().mapNotNull { stored ->
+    accessCredentialStore { streamAllCredentials() }.catch { throw it.asCredentialStoreFailure() }.mapNotNull { stored ->
         if (receiptTrust?.permitsRegistration(stored) == false) return@mapNotNull null
         val credential = stored.credential
         if (projection == RegistryProjection.MdocIdentity && credential !is MdocsCredential) {
@@ -228,10 +231,10 @@ internal suspend fun Wallet.selectedRegistryCredentials(
     }
     val credentialStore = credentialStores.single()
     val selected = mutableListOf<StoredCredential>()
-    for (credentialId in credentialStore.orderedIds()) {
+    for (credentialId in accessCredentialStore { credentialStore.orderedIds() }) {
         val stable = stableRegistryId(id, credentialId)
         val entry = remaining.remove(stable) ?: continue
-        val stored = credentialStore.getCredential(credentialId)
+        val stored = accessCredentialStore { credentialStore.getCredential(credentialId) }
         if (stored?.id != credentialId || receiptTrust?.permitsRegistration(stored) == false ||
             stored.registryTypes().isEmpty() ||
             (!allowChangedVersion && entry != stable && !matchesRegistrySelection(id, entry, stored))

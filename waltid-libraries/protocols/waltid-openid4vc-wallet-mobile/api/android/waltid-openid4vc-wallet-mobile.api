@@ -138,6 +138,39 @@ public final class id/walt/wallet2/mobile/WalletEventStatus : java/lang/Enum {
 	public static fun values ()[Lid/walt/wallet2/mobile/WalletEventStatus;
 }
 
+public final class id/walt/wallet2/mobile/WalletFailure : java/lang/Enum {
+	public static final field Companion Lid/walt/wallet2/mobile/WalletFailure$Companion;
+	public static final field authorization Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field cancelled Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field credentialStatusReviewChanged Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field crypto Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field databaseKeyMissing Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field databaseUnlockFailed Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field encryptionConfigurationFailed Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field internalFailure Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field invalidInput Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field issuanceOutcomeUncertain Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field network Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field paymentConsent Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field presentationReviewChanged Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field presentationValidation Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field remoteResponse Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field signingIdentity Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field storage Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field storageInUse Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field timeout Lid/walt/wallet2/mobile/WalletFailure;
+	public static final field unsupportedDatabaseVersion Lid/walt/wallet2/mobile/WalletFailure;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public final fun getUserMessage ()Ljava/lang/String;
+	public static fun valueOf (Ljava/lang/String;)Lid/walt/wallet2/mobile/WalletFailure;
+	public static fun values ()[Lid/walt/wallet2/mobile/WalletFailure;
+}
+
+public final class id/walt/wallet2/mobile/WalletFailure$Companion {
+	public final fun classify (Ljava/lang/Throwable;)Lid/walt/wallet2/mobile/WalletFailure;
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
 public final class id/walt/wallet2/mobile/WalletStorageInUseException : java/lang/IllegalStateException {
 }
 

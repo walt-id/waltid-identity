@@ -1494,6 +1494,7 @@ class WalletIssuanceSessionServiceTest {
         records.records[active.id] = active.copy(payload = processingPayload)
 
         val restored = WalletIssuanceSessionService(wallet, sessionStore = records, httpClient = client)
+        assertFailsWith<IssuanceOutcomeUncertainException> { restored.reviewOffer(session.id) }
         val outcome = restored.continuePreAuthorized(session.id)
 
         assertEquals(

@@ -166,3 +166,7 @@ fun WalletDemoIssuanceOutcome.withContinuations(
         else -> this
     }
 }
+
+internal class ReviewedOfferUnavailable(
+    val outcome: WalletDemoIssuanceOutcome.Failed = WalletDemoIssuanceOutcome.Failed("The offer is no longer available."),
+) : Exception(outcome.message)

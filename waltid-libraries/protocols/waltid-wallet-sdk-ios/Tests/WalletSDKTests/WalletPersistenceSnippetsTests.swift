@@ -76,7 +76,9 @@ final class WalletPersistenceSnippetsTests: XCTestCase {
         do {
             _ = try await wallet.deleteCredential(id: "row")
             XCTFail("Expected the interrupted write to have no Boolean result")
-        } catch is WalletError { }
+        } catch WalletError.storage(let message) {
+            XCTAssertEqual(message, "Could not access the wallet credential store.")
+        }
         let current = try await wallet.credential(id: "row")
         XCTAssertNil(current)
         let registration = try await wallet.refreshDigitalCredentialRegistration()

@@ -387,7 +387,7 @@ public class Wallet internal constructor(
      * @return Credential entries, including display JSON, ordered by the underlying credential store.
      */
     public suspend fun credentials(): List<WalletCredential> = withCredentialReads {
-        wallet.streamAllCredentials().map { it.toWalletCredential() }.toList()
+        accessCredentialStore { wallet.streamAllCredentials().map { it.toWalletCredential() }.toList() }
     }
 
     /**
@@ -398,7 +398,7 @@ public class Wallet internal constructor(
      * See [list and detail examples](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk#list-credentials-and-open-a-detail).
      */
     public suspend fun credentialSummaries(): List<CredentialSummary> = lifecycle.use {
-        credentialStore.readCredentialSummaries().map { it.toSummary() }
+        accessCredentialStore { credentialStore.readCredentialSummaries() }.map { it.toSummary() }
     }
 
     /**
@@ -406,7 +406,7 @@ public class Wallet internal constructor(
      * returns null. Reload the list in that case. A storage or decoding failure throws. No issuer is contacted.
      */
     public suspend fun credentialWithStatus(credentialId: String): CredentialWithStatus? = withCredentialReads {
-        wallet.credentialStatuses().readCredential(credentialId)?.let { read ->
+        accessCredentialStore { wallet.credentialStatuses().readCredential(credentialId) }?.let { read ->
             CredentialWithStatus(read.credential.toWalletCredential(), read.status, read.evaluatedAt)
         }
     }
@@ -416,7 +416,7 @@ public class Wallet internal constructor(
      * Use [credentialWithStatus] for one detail or [credentials] when status is unnecessary.
      */
     public suspend fun credentialsWithStatus(): List<CredentialWithStatus> = withCredentialReads {
-        wallet.readCredentialsWithStatus().map { read ->
+        accessCredentialStore { wallet.readCredentialsWithStatus() }.map { read ->
             CredentialWithStatus(read.credential.toWalletCredential(), read.status, read.evaluatedAt)
         }
     }
@@ -567,7 +567,7 @@ public class Wallet internal constructor(
      * See [recovery](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#manage-stored-credentials).
      */
     public suspend fun deleteCredential(credentialId: String): Boolean = lifecycle.use {
-        val removed = credentialStore.removeCredential(credentialId)
+        val removed = accessCredentialStore { credentialStore.removeCredential(credentialId) }
         wallet.notifyCredentialStatusInventoryChanged()
         registration.afterMutation()
         return@use removed
