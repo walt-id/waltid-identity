@@ -243,10 +243,15 @@ object AuthorizationRequestResolver {
         if (requestUriMethod == RequestUriHttpMethod.POST) {
             val url = Url(requestUri)
             // Section 5.10 mandates HTTPS. Explicit fetcher HTTP configuration is for development only.
-            require(url.protocol == URLProtocol.HTTPS ||
-                    (url.protocol == URLProtocol.HTTP &&
-                            webResolveAuthReq.dataFetcherConfiguration.url?.protocols?.allowHttp == true)) {
+            val httpAllowed = webResolveAuthReq.dataFetcherConfiguration.url?.protocols?.allowHttp == true
+            require(url.protocol == URLProtocol.HTTPS || (url.protocol == URLProtocol.HTTP && httpAllowed)) {
                 "request_uri_method=post requires HTTPS"
+            }
+            if (url.protocol == URLProtocol.HTTP) {
+                log.warn {
+                    "Fetching request_uri over HTTP with request_uri_method=post because allowHttp is enabled. " +
+                        "OpenID4VP 1.0 Section 5.10 requires HTTPS; use this only for development."
+                }
             }
         }
         val walletNonce = requestUriMethod
