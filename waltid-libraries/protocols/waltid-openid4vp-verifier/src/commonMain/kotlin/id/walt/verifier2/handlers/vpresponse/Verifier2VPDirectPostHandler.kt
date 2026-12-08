@@ -38,9 +38,15 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToHexString
+import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -202,8 +208,21 @@ object Verifier2VPDirectPostHandler {
         legacyKey: DirectSerializedKey?,
         crypto2StoredKey: String?,
     ): JsonObject {
-        val plaintext = decryptDirectPostJwe(responseParameter, legacyKey, crypto2StoredKey)
-        return Json.decodeFromString<JsonObject>(plaintext.decodeToString())
+        val plaintext = decryptDirectPostJwe(responseParameter, legacyKey, crypto2StoredKey).decodeToString()
+        // Check decoded response parameter names as they are read, before the map collapses repeats.
+        val uniqueParameterName = object : KSerializer<String> by String.serializer() {
+            private val seen = mutableSetOf<String>()
+
+            override fun deserialize(decoder: Decoder): String = decoder.decodeString().also {
+                require(seen.add(it)) { "Duplicate member in encrypted response" }
+            }
+        }
+        return try {
+            JsonObject(Json.decodeFromString(MapSerializer(uniqueParameterName, JsonElement.serializer()), plaintext))
+        } catch (_: SerializationException) {
+            // JSON decoder exceptions can include decrypted content.
+            throw IllegalArgumentException("Invalid JSON in encrypted response")
+        }
     }
 
     // RFC 6749 Appendix A.7 and A.8 allow printable ASCII except double quote and backslash.
