@@ -200,7 +200,7 @@ class Issuer2DeferredIssuanceTest {
     @Test fun rejectsForbiddenNestedApprovalMemberThenIssuesAfterCorrection() = testApplication {
         loadIssuer2ConfigFiles()
         val scenario = Issuer2CredentialScenarios.identitySdJwt
-        val schema = Json.parseToJsonElement("""{"properties":{"employment":{"type":"object","properties":{"title":{"type":"string"}},"required":["title"],"additionalProperties":false}}}""").jsonObject
+        val schema = Json.parseToJsonElement("""{"properties":{"employment":{"type":"object","properties":{"title":{"type":"string"}},"required":["title"],"patternProperties":{"^team_":{"type":"string"},"_primary$":{"minLength":3}},"additionalProperties":false}}}""").jsonObject
         val metadata = ConfigManager.getConfig<id.walt.issuer2.config.Issuer2MetadataConfig>()
         val attestation = createIssuer2ClientAttestationTestMaterial()
         val config = ConfigManager.getConfig<id.walt.issuer2.config.Issuer2ServiceConfig>()
@@ -243,7 +243,11 @@ class Issuer2DeferredIssuanceTest {
         }
         assertEquals(HttpStatusCode.BadRequest, approve(buildJsonObject { put("unexpected", true) }).status)
         assertEquals("PENDING", client.getSession(offer.offerId).deferredStatus?.name)
-        val approved = approve(buildJsonObject {})
+        for (invalidValue in listOf(JsonPrimitive(123), JsonPrimitive("X"))) {
+            assertEquals(HttpStatusCode.BadRequest, approve(buildJsonObject { put("team_primary", invalidValue) }).status)
+            assertEquals("PENDING", client.getSession(offer.offerId).deferredStatus?.name)
+        }
+        val approved = approve(buildJsonObject { put("team_primary", "Platform") })
         assertEquals(HttpStatusCode.NoContent, approved.status, approved.bodyAsText())
 
         val resolved = wallet.resolve(offer)
@@ -254,7 +258,7 @@ class Issuer2DeferredIssuanceTest {
         val token = wallet.exchangeAuthorizationCode(resolved, assertNotNull(result.parameters["code"]))
         val response = wallet.requestCredential(resolved, token.access_token, scenario.credentialConfigurationId)
         val issued = response.getValue("credentials").jsonArray.single().jsonObject.getValue("credential").jsonPrimitive.content
-        assertEquals(buildJsonObject { put("title", "Engineer") }, id.walt.sdjwt.SDJwt.parse(issued).fullPayload["employment"])
+        assertEquals(buildJsonObject { put("title", "Engineer"); put("team_primary", "Platform") }, id.walt.sdjwt.SDJwt.parse(issued).fullPayload["employment"])
     }
 
     @Test fun approvalWinsRaceWithFirstProof() = checkProofKeyDecisionRace(approveFirst = true)

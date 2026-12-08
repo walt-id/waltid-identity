@@ -59,6 +59,13 @@ private fun JsonElement.validateExplicitPatch(value: JsonElement) {
         }
     }.validateApprovalValue(value)
 
+    for ((pattern, schema) in patterns.orEmpty()) {
+        val nameSchema = buildJsonObject { put("pattern", pattern) }
+        val matcher = JsonSchema.fromDefinition(nameSchema.toString(), SchemaType.DRAFT_2020_12)
+        for ((name, member) in value) {
+            if (matcher.validate(JsonPrimitive(name)) {}) schema.validateExplicitPatch(member)
+        }
+    }
     for ((name, member) in value) {
         properties?.get(name)?.validateExplicitPatch(member)
     }
