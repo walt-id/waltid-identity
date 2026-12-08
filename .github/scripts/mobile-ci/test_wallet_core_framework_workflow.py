@@ -1,4 +1,4 @@
-"""The release docs job must reuse the same WalletCore producer as main CI."""
+"""The release docs and TestFlight jobs must reuse the same WalletCore producer as main CI."""
 
 from pathlib import Path
 import re
@@ -67,6 +67,30 @@ class WalletCoreFrameworkWorkflowTest(unittest.TestCase):
         )
         self.assertIn("wallet-core-artifact.py pack", self.producer)
         self.assertEqual(self.producer.count("assembleWalletCoreReleaseXCFramework"), 1)
+
+    def test_testflight_archives_use_the_producers_revisions_artifact_and_xcode(self):
+        workflow = (GITHUB / "workflows/distribute-ios-testflight.yml").read_text()
+        producer = job_block(workflow, "wallet-core")
+        self.assertIn("uses: ./.github/workflows/wallet-core-framework.yml", producer)
+        self.assertIn("checkout-refs: ${{ inputs.checkout-refs }}", producer)
+        archive = job_block(workflow, "testflight")
+        self.assertIn(CHECKOUT, archive)
+        self.assertIn("resolved-refs: ${{ needs.wallet-core.outputs.checkout-refs }}", archive)
+        self.assertIn("name: ${{ needs.wallet-core.outputs.artifact-name }}", archive)
+        self.assertIn(f"DEVELOPER_DIR: {XCODE}", archive)
+        self.assertLess(archive.index("wallet-core-artifact.py restore"), archive.index("archive-ios-app.sh"))
+
+    def test_manual_rehearsal_keeps_signed_export_and_gates_the_only_upload(self):
+        workflow = (GITHUB / "workflows/distribute-ios-testflight.yml").read_text()
+        dispatch = workflow.split("  workflow_call:", 1)[0]
+        self.assertRegex(dispatch, r"export_only:\s+description: [^\n]+\s+type: boolean\s+default: false")
+        archive = job_block(workflow, "testflight")
+        self.assertEqual(archive.count("upload-ios-testflight.sh"), 1)
+        export, upload = archive.split("- name: Upload to TestFlight")
+        self.assertNotIn("inputs.export_only", export)
+        self.assertIn("archive-ios-app.sh", export)
+        self.assertIn("if: ${{ !inputs.export_only }}", upload)
+        self.assertIn("upload-ios-testflight.sh", upload)
 
     def test_main_ci_calls_the_producer_without_changing_downstream_outputs(self):
         framework = job_block(self.macos, "wallet-core-framework")
