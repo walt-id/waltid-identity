@@ -662,11 +662,13 @@ and Redis nodes within 15 seconds of one another. Issuer2 derives a replay key f
 the verified DPoP key thumbprint and the proof's `jti`. It retains the record
 for 15 seconds after the proof expires to cover that clock difference.
 Use Redis `maxmemory-policy noeviction` so live replay records survive memory pressure.
-Redis Cluster replicates writes asynchronously. After failover, the promoted replica can be missing
-a recently acknowledged replay record, allowing the same proof to be accepted again before it expires.
-If single use must survive a promotion, gate DPoP requests at ingress with HTTP 503 before
-switching primaries. Reopen traffic once every proof accepted by the former primary has
-expired on all issuer replicas, accounting for clock skew.
+A Redis or Redis Cluster replica can be missing acknowledged replay records after promotion.
+If you cannot confirm that it has all acknowledged writes, return HTTP 503 at ingress for
+DPoP requests and requests authenticated with client attestation (including attestation-only
+refreshes) before the promoted replica serves them. Take the former primary out of service.
+From its last possible proof acceptance, allow for the longer of the configured DPoP and
+attestation proof lifetimes, including allowed future issuance times and clock skew. Reopen
+traffic after the last second in which any issuer replica could still accept either proof.
 See [Redis Cluster write safety](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/#write-safety).
 In-memory mode keeps a bounded replay cache for the lifetime of the issuer process.
 Use a fresh DPoP proof for each credential request, deferred poll, and notification
