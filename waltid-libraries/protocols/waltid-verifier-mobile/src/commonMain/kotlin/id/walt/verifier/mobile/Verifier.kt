@@ -163,8 +163,7 @@ private class LiveSession(
                 terminal = when (problem.error) {
                     is ProximityError.Protocol, is ProximityError.Security, is ProximityError.Policy ->
                         failure(VerificationFailure.PROTOCOL, "The presentation could not be processed")
-                    is ProximityError.Transport, is ProximityError.Capability ->
-                        failure(VerificationFailure.TRANSPORT, "The reader could not complete the exchange")
+                    is ProximityError.Transport, is ProximityError.Capability -> transportFailure(problem.error.code)
                 }
             } catch (_: Throwable) {
                 // Some native parsing providers throw direct Throwable subclasses. Never pass
@@ -177,6 +176,19 @@ private class LiveSession(
                 }
             }
         }
+    }
+
+    // Map only known codes to local guidance. Peer and platform messages can contain private data.
+    private fun transportFailure(code: String): ProximityVerificationState = when (code) {
+        "nfc_busy" -> failure(VerificationFailure.TRANSPORT,
+            "NFC is busy. Separate the phones, close any other NFC sheet and wait a few seconds before trying again.")
+        "nfc_timeout" -> failure(VerificationFailure.TIMEOUT,
+            "The NFC tap timed out. Start sharing again on the wallet, then retry the tap.")
+        "nfc_interrupted", "nfc_command_failed" -> failure(VerificationFailure.TRANSPORT,
+            "The NFC tap stopped. Separate the phones, restart NFC sharing in the wallet and try a fresh tap.")
+        "ble_service_changed" -> failure(VerificationFailure.TRANSPORT,
+            "The wallet closed the selected Bluetooth service. Start a new presentation on both devices.")
+        else -> failure(VerificationFailure.TRANSPORT, "The reader could not complete the exchange")
     }
 
     private fun failure(kind: VerificationFailure, message: String) =
@@ -214,7 +226,10 @@ private class LiveSession(
                 }
             }
             Engagement.NFC -> {
-                current.value = ProximityVerificationState(VerificationPhase.AWAITING_ENGAGEMENT)
+                current.value = ProximityVerificationState(
+                    VerificationPhase.AWAITING_ENGAGEMENT,
+                    "Start NFC sharing in the wallet before tapping. Separate the devices once Bluetooth connects.",
+                )
                 transport.readNfc(central, peripheral)
             }
         }

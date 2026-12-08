@@ -50,6 +50,9 @@ class VerifierSessionTest {
         for ((problem, expected) in listOf(
             ProximityError.Protocol("malformed", "private payload") to VerificationFailure.PROTOCOL,
             ProximityError.Transport("peer_disconnected", "private payload") to VerificationFailure.TRANSPORT,
+            ProximityError.Transport("nfc_busy", "private payload") to VerificationFailure.TRANSPORT,
+            ProximityError.Transport("nfc_timeout", "private payload") to VerificationFailure.TIMEOUT,
+            ProximityError.Transport("ble_service_changed", "private payload") to VerificationFailure.TRANSPORT,
         )) {
             val radio = object : ReaderTransport by TestRadio() {
                 override suspend fun readNfc(central: Boolean, peripheral: Boolean): ReaderEngagement =
@@ -62,6 +65,10 @@ class VerifierSessionTest {
             assertEquals(VerificationPhase.FAILED, result.phase)
             assertEquals(expected, result.failure)
             assertFalse(result.message.orEmpty().contains(problem.message))
+            when (problem.code) {
+                "nfc_busy" -> assertContains(result.message.orEmpty(), "NFC is busy")
+                "ble_service_changed" -> assertContains(result.message.orEmpty(), "Bluetooth")
+            }
             verifier.close()
         }
     }

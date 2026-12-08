@@ -76,13 +76,15 @@ internal class ReaderNfcHandover(private val exchange: suspend (ByteArray) -> By
             ByteString(byteArrayOf(0xa1.toByte(), 0, 0x63, 0x31, 0x2e, 0x30)),
         )
         val carriers = buildList {
-            if (central) add(NfcMdocCarrierCodec.encode(
-                DeviceRetrievalMethod.Ble(peripheralMode = BlePeripheralMode(uuid)),
-                text("0"), listOf(reader), NfcMdocActor.READER, omitBleUuid = true,
-            ))
+            // Prefer a reader-hosted service. Retiring the holder's QR fallback can
+            // invalidate other services in its GATT database during negotiated handover.
             if (peripheral) add(NfcMdocCarrierCodec.encode(
                 DeviceRetrievalMethod.Ble(centralMode = BleCentralMode(uuid)),
                 text("1"), listOf(reader), NfcMdocActor.READER,
+            ))
+            if (central) add(NfcMdocCarrierCodec.encode(
+                DeviceRetrievalMethod.Ble(peripheralMode = BlePeripheralMode(uuid)),
+                text("0"), listOf(reader), NfcMdocActor.READER, omitBleUuid = true,
             ))
         }
         return NfcHandoverCodec.encodeRequest(carriers)

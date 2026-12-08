@@ -8,6 +8,7 @@ import id.walt.mdoc.objects.engagement.DeviceRetrievalMethod
 import id.walt.mdoc.proximity.MdocSessionHandover
 import id.walt.mdoc.proximity.ProximityError
 import id.walt.mdoc.proximity.ProximityException
+import id.walt.mdoc.proximity.ReaderSelectedTransportOffer
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.ByteString
 import kotlin.io.encoding.Base64
@@ -116,6 +117,29 @@ class ReaderTransportTest {
         val exact = assertIs<NfcConnectionHandover.Negotiated>(completed.single())
         assertEquals(MdocSessionHandover.NfcConnection(exact.handoverSelect, exact.handoverRequest), result.handover)
         assertEquals(ReaderEndpoint(BlePlatformRole.PERIPHERAL_SERVER, offered), result.endpoint(false, true))
+    }
+
+    @Test
+    fun negotiatedDualRolePrefersReaderServiceAndStillAcceptsHolderService() = runTest {
+        for (holderHosts in listOf(false, true)) {
+            val holder = NfcEngagementApduProcessor(NfcEngagementConfiguration.Negotiated { request ->
+                val offers = NfcHandoverCodec.validateRequest(request.toByteArray()).carriers
+                    .map(NfcMdocCarrierCodec::decodeReaderOffer)
+                assertEquals(2, offers.size)
+                val first = assertIs<ReaderSelectedTransportOffer.Method>(offers.first())
+                val readerService = assertIs<DeviceRetrievalMethod.Ble>(first.value)
+                requireNotNull(readerService.centralMode)
+                assertEquals(ReaderSelectedTransportOffer.BlePeripheralServer, offers.last())
+                if (holderHosts) {
+                    select(DeviceRetrievalMethod.Ble(peripheralMode = BlePeripheralMode(uuid.encoded().toByteArray())), false)
+                } else {
+                    select(readerService, omitUuid = true)
+                }
+            })
+            val engagement = ReaderNfcHandover { holder.process(it) }.read(true, true)
+            val expected = if (holderHosts) BlePlatformRole.CENTRAL_CLIENT else BlePlatformRole.PERIPHERAL_SERVER
+            assertEquals(expected, engagement.endpoint(true, true).role)
+        }
     }
 
     @Test

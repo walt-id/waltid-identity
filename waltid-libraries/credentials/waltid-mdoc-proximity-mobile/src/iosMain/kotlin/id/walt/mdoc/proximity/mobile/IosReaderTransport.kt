@@ -12,7 +12,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import platform.CoreNFC.NFCErrorDomain
 import platform.CoreNFC.NFCISO7816APDU
+import platform.CoreNFC.NFCReaderSessionInvalidationErrorSessionTimeout
+import platform.CoreNFC.NFCReaderSessionInvalidationErrorSystemIsBusy
 import platform.CoreNFC.NFCPollingISO14443
 import platform.CoreNFC.NFCTagProtocol
 import platform.CoreNFC.NFCTagReaderSession
@@ -37,12 +40,16 @@ public class IosReaderTransport : ReaderTransport {
         nfcProblem()?.let { throw ProximityException(it) }
         val delegate = ReaderTagDelegate()
         val session = NFCTagReaderSession(NFCPollingISO14443, delegate, null)
+        session.alertMessage = "Start NFC sharing in the wallet. Hold the phones together until the checkmark appears."
         session.beginSession()
         try {
             val exchange = async { delegate.exchange(session, central, peripheral) }
             select {
-                exchange.onAwait { it }
-                delegate.invalidated.onAwait { throw nfcFailure() }
+                exchange.onAwait {
+                    session.alertMessage = "Wallet connected. Separate the phones and continue over Bluetooth."
+                    it
+                }
+                delegate.invalidated.onAwait { throw it }
             }
         } finally {
             session.invalidateSession()
@@ -87,12 +94,19 @@ private fun nfcFailure() = ProximityException(
 )
 
 private class ReaderTagDelegate : NSObject(), NFCTagReaderSessionDelegateProtocol {
-    val invalidated = CompletableDeferred<Unit>()
+    val invalidated = CompletableDeferred<ProximityException>()
     private val detected = CompletableDeferred<NFCTagProtocol>()
 
     @ObjCSignatureOverride
     override fun tagReaderSession(session: NFCTagReaderSession, didInvalidateWithError: NSError) {
-        invalidated.complete(Unit)
+        val code = didInvalidateWithError.takeIf { it.domain == NFCErrorDomain }?.code
+        invalidated.complete(when (code) {
+            NFCReaderSessionInvalidationErrorSystemIsBusy ->
+                ProximityException(ProximityError.Transport("nfc_busy", "The NFC reader is busy"))
+            NFCReaderSessionInvalidationErrorSessionTimeout ->
+                ProximityException(ProximityError.Transport("nfc_timeout", "NFC reading timed out"))
+            else -> nfcFailure()
+        })
     }
 
     @ObjCSignatureOverride

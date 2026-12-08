@@ -193,8 +193,8 @@ These diagnostics are absent from the production sources. Further attempts
 as reader peripheral timed out before consent. Apple Wallet appeared during
 one attempt. A fresh reader-peripheral exchange on the updated builds passed
 without diagnostic instrumentation. The earlier failures remain unexplained.
-Keep the phones apart until the iPhone reader sheet appears, then separate
-them when it closes.
+Keep the phones apart until the iPhone reader sheet appears. Separate them
+as soon as the checkmark appears. The consent and response travel over BLE.
 
 These local builds include changes on top of Identity `5d61fa05fc`. They
 predate the review changes to issuer CA constraints, ambiguous CBOR rejection
@@ -217,6 +217,33 @@ The fixture bypasses the QR camera and automates consent. Installed wallet
 applications, release builds and formal conformance require
 separate evidence.
 
+## Tapping the installed Android wallet with the Compose iPhone verifier
+
+With multiple Android wallets installed, open **Share nearby → Hold near the
+reader** before tapping. A second NFC field after handover can bring up Android's
+app chooser and interrupt consent on older wallet builds. Restart sharing on
+both devices if that happens. The updated holder keeps its foreground route
+through consent and rejects further commands. For negotiated NFC, enable both
+reader roles. The reader offers its own GATT service first so removing a QR
+fallback service on the holder cannot invalidate that endpoint. QR and static
+handover still prefer reader central. If iOS reports that NFC is busy, separate
+the devices and dismiss any other NFC sheet before retrying.
+
+On 7 December the Compose iPhone verifier and Android wallet also
+exercised the installed-app flow. The tester reported that camera QR worked.
+During an unsuccessful negotiated tap all 12 NFC commands succeeded before
+iOS reported a changed GATT service. On a later attempt the reader waited for
+the holder, but Android showed an app chooser and interrupted consent. The
+temporary diagnostics recorded command status and connection events without
+presentation contents. They are absent from the updated builds.
+
+The local retry uses the Android Compose wallet 0.1.0 (1000) and the iOS
+Compose verifier on the same phones. The Android APK SHA-256 is
+`9116fccd6039083a3955b7f66ac26c87fc522bc7f157dcec7f954d2711e44d91`.
+The iOS debug library SHA-256 is
+`e925410ee8df4826b249a564e90fa52adf6719c1eb782f9587a776f0be0508d4`.
+The installed-wallet NFC verdict on these builds is pending.
+
 ## Physical release checklist
 
 Each cell below needs an independent record for every supported engagement.
@@ -226,10 +253,10 @@ and the reason explicitly.
 | Reader | walt.id Android | walt.id iOS | EUDI Android | EUDI iOS |
 |---|---|---|---|---|
 | Compose Android | | | | |
-| Compose iOS | | | | |
+| Compose iOS | Camera QR worked per tester, NFC retry pending | | | |
 | SwiftUI iOS | Camera QR, untrusted | | Camera QR, no matching document | |
 
-The two camera observations were reported by the tester using the same
+The two SwiftUI camera observations were reported by the tester using the same
 phones and native demo 0.1 (1). The walt.id Compose wallet 0.1.0 (1000)
 returned a presentation whose issuer the reader did not trust. EUDI
 2026.09.42 (42) displayed an unknown relying party and unavailable requested
