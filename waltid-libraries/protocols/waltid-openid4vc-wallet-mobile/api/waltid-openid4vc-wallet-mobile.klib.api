@@ -873,7 +873,7 @@ abstract interface id.walt.wallet2.mobile.swiftinterop/WalletBridgeCredentialSto
 
 abstract interface id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKeyProvider { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKeyProvider|null[0]
     abstract suspend fun deleteKey(kotlin/String, kotlin/String) // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKeyProvider.deleteKey|deleteKey(kotlin.String;kotlin.String){}[0]
-    abstract suspend fun getOrCreateKey(kotlin/String, kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKeyProvider.getOrCreateKey|getOrCreateKey(kotlin.String;kotlin.String){}[0]
+    abstract suspend fun getOrCreateKey(kotlin/String, kotlin/String): kotlin/ByteArray // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKeyProvider.getOrCreateKey|getOrCreateKey(kotlin.String;kotlin.String){}[0]
 }
 
 abstract interface id.walt.wallet2.mobile.swiftinterop/WalletBridgeDidStore { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDidStore|null[0]
@@ -902,6 +902,11 @@ abstract interface id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestatio
 abstract interface id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoreIdentity { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoreIdentity|null[0]
     abstract val storageOwnerId // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoreIdentity.storageOwnerId|{}storageOwnerId[0]
         abstract fun <get-storageOwnerId>(): kotlin/Long // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoreIdentity.storageOwnerId.<get-storageOwnerId>|<get-storageOwnerId>(){}[0]
+}
+
+abstract interface id.walt.wallet2.persistence.encryption/DatabaseEncryptionKeyProvider { // id.walt.wallet2.persistence.encryption/DatabaseEncryptionKeyProvider|null[0]
+    abstract suspend fun deleteKey(kotlin/String, kotlin/String) // id.walt.wallet2.persistence.encryption/DatabaseEncryptionKeyProvider.deleteKey|deleteKey(kotlin.String;kotlin.String){}[0]
+    abstract suspend fun getOrCreateKey(kotlin/String, kotlin/String): id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey // id.walt.wallet2.persistence.encryption/DatabaseEncryptionKeyProvider.getOrCreateKey|getOrCreateKey(kotlin.String;kotlin.String){}[0]
 }
 
 sealed interface <#A: out kotlin/Any?> id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult|null[0]
@@ -5154,22 +5159,6 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeCredentialRead { // 
     final fun toString(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeCredentialRead.toString|toString(){}[0]
 }
 
-final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey|null[0]
-    constructor <init>(kotlin/String, kotlin/ByteArray) // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey.<init>|<init>(kotlin.String;kotlin.ByteArray){}[0]
-
-    final val keyId // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey.keyId|{}keyId[0]
-        final fun <get-keyId>(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey.keyId.<get-keyId>|<get-keyId>(){}[0]
-    final val material // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey.material|{}material[0]
-        final fun <get-material>(): kotlin/ByteArray // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey.material.<get-material>|<get-material>(){}[0]
-
-    final fun component1(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey.component1|component1(){}[0]
-    final fun component2(): kotlin/ByteArray // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey.component2|component2(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/ByteArray = ...): id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey.copy|copy(kotlin.String;kotlin.ByteArray){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeDatabaseEncryptionKey.toString|toString(){}[0]
-}
-
 final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeError { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError|null[0]
     final val authorizationFailure // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.authorizationFailure|{}authorizationFailure[0]
         final fun <get-authorizationFailure>(): id.walt.crypto2.keys/KeyUseAuthorizationFailure? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeError.authorizationFailure.<get-authorizationFailure>|<get-authorizationFailure>(){}[0]
@@ -5700,6 +5689,46 @@ final class id.walt.wallet2.mobile/WalletConfiguration { // id.walt.wallet2.mobi
 
 final class id.walt.wallet2.mobile/WalletStorageInUseException : kotlin/IllegalStateException // id.walt.wallet2.mobile/WalletStorageInUseException|null[0]
 
+final class id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey { // id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey|null[0]
+    constructor <init>(kotlin/ByteArray) // id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey.<init>|<init>(kotlin.ByteArray){}[0]
+
+    final val material // id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey.material|{}material[0]
+        final fun <get-material>(): kotlin/ByteArray // id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey.material.<get-material>|<get-material>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // id.walt.wallet2.persistence.encryption/DatabaseEncryptionKey.toString|toString(){}[0]
+}
+
+final class id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt { // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt|null[0]
+    constructor <init>(kotlin/String = ..., kotlin/String = ...) // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.<init>|<init>(kotlin.String;kotlin.String){}[0]
+
+    final val cancelText // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.cancelText|{}cancelText[0]
+        final fun <get-cancelText>(): kotlin/String // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.cancelText.<get-cancelText>|<get-cancelText>(){}[0]
+    final val reason // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.reason|{}reason[0]
+        final fun <get-reason>(): kotlin/String // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.reason.<get-reason>|<get-reason>(){}[0]
+
+    final fun component1(): kotlin/String // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.component1|component1(){}[0]
+    final fun component2(): kotlin/String // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.component2|component2(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ...): id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.copy|copy(kotlin.String;kotlin.String){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.toString|toString(){}[0]
+
+    final object $serializer : kotlinx.serialization.internal/GeneratedSerializer<id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt> { // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.$serializer|null[0]
+        final val descriptor // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.$serializer.descriptor|{}descriptor[0]
+            final fun <get-descriptor>(): kotlinx.serialization.descriptors/SerialDescriptor // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.$serializer.descriptor.<get-descriptor>|<get-descriptor>(){}[0]
+
+        final fun childSerializers(): kotlin/Array<kotlinx.serialization/KSerializer<*>> // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.$serializer.childSerializers|childSerializers(){}[0]
+        final fun deserialize(kotlinx.serialization.encoding/Decoder): id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.$serializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
+        final fun serialize(kotlinx.serialization.encoding/Encoder, id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt) // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.$serializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;id.walt.wallet2.persistence.keys.KeyUseAuthorizationPrompt){}[0]
+    }
+
+    final object Companion { // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.Companion|null[0]
+        final fun serializer(): kotlinx.serialization/KSerializer<id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt> // id.walt.wallet2.persistence.keys/KeyUseAuthorizationPrompt.Companion.serializer|serializer(){}[0]
+    }
+}
+
 sealed class id.walt.wallet2.mobile.digitalcredentials/AnnexCReaderPolicy { // id.walt.wallet2.mobile.digitalcredentials/AnnexCReaderPolicy|null[0]
     abstract val evaluator // id.walt.wallet2.mobile.digitalcredentials/AnnexCReaderPolicy.evaluator|{}evaluator[0]
         abstract fun <get-evaluator>(): id.walt.wallet2.mobile.proximity/ProximityReaderTrustEvaluator? // id.walt.wallet2.mobile.digitalcredentials/AnnexCReaderPolicy.evaluator.<get-evaluator>|<get-evaluator>(){}[0]
@@ -5776,6 +5805,27 @@ sealed class id.walt.wallet2.mobile.issuance/IssuanceSession { // id.walt.wallet
 
         final fun requiresClientId(kotlin.collections/List<id.walt.wallet2.mobile.issuance/IssuanceCredentialSelection>? = ...): kotlin/Boolean // id.walt.wallet2.mobile.issuance/IssuanceSession.PreAuthorized.requiresClientId|requiresClientId(kotlin.collections.List<id.walt.wallet2.mobile.issuance.IssuanceCredentialSelection>?){}[0]
         final suspend fun accept(kotlin/String? = ..., kotlin.collections/List<id.walt.wallet2.mobile.issuance/IssuanceCredentialSelection>? = ..., kotlin/String? = ...): id.walt.wallet2.handlers/WalletIssuanceOutcome // id.walt.wallet2.mobile.issuance/IssuanceSession.PreAuthorized.accept|accept(kotlin.String?;kotlin.collections.List<id.walt.wallet2.mobile.issuance.IssuanceCredentialSelection>?;kotlin.String?){}[0]
+    }
+}
+
+sealed class id.walt.wallet2.persistence.encryption/WalletPersistenceException : kotlin/RuntimeException { // id.walt.wallet2.persistence.encryption/WalletPersistenceException|null[0]
+    final class DatabaseKeyMissing : id.walt.wallet2.persistence.encryption/WalletPersistenceException { // id.walt.wallet2.persistence.encryption/WalletPersistenceException.DatabaseKeyMissing|null[0]
+        constructor <init>(kotlin/String) // id.walt.wallet2.persistence.encryption/WalletPersistenceException.DatabaseKeyMissing.<init>|<init>(kotlin.String){}[0]
+    }
+
+    final class DatabaseUnlockFailed : id.walt.wallet2.persistence.encryption/WalletPersistenceException { // id.walt.wallet2.persistence.encryption/WalletPersistenceException.DatabaseUnlockFailed|null[0]
+        constructor <init>(kotlin/String, kotlin/Throwable? = ...) // id.walt.wallet2.persistence.encryption/WalletPersistenceException.DatabaseUnlockFailed.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+    }
+
+    final class EncryptionConfigurationFailed : id.walt.wallet2.persistence.encryption/WalletPersistenceException { // id.walt.wallet2.persistence.encryption/WalletPersistenceException.EncryptionConfigurationFailed|null[0]
+        constructor <init>(kotlin/String, kotlin/Throwable? = ...) // id.walt.wallet2.persistence.encryption/WalletPersistenceException.EncryptionConfigurationFailed.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+    }
+
+    final class UnsupportedDatabaseVersion : id.walt.wallet2.persistence.encryption/WalletPersistenceException { // id.walt.wallet2.persistence.encryption/WalletPersistenceException.UnsupportedDatabaseVersion|null[0]
+        constructor <init>(kotlin/Long) // id.walt.wallet2.persistence.encryption/WalletPersistenceException.UnsupportedDatabaseVersion.<init>|<init>(kotlin.Long){}[0]
+
+        final val version // id.walt.wallet2.persistence.encryption/WalletPersistenceException.UnsupportedDatabaseVersion.version|{}version[0]
+            final fun <get-version>(): kotlin/Long // id.walt.wallet2.persistence.encryption/WalletPersistenceException.UnsupportedDatabaseVersion.version.<get-version>|<get-version>(){}[0]
     }
 }
 

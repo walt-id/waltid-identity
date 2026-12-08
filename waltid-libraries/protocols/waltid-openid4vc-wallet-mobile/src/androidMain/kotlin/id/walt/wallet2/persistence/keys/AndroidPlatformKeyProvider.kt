@@ -45,7 +45,7 @@ import id.walt.crypto2.signum.SignumManagedKeyProvider
  *
  * @constructor Supply an application context and a lookup for the resumed activity when prompts are needed.
  */
-public class AndroidPlatformKeyProvider(
+internal class AndroidPlatformKeyProvider(
     context: Context,
     private val interactionContextProvider: () -> FragmentActivity? = { null },
 ) : PlatformManagedKeyProvider {

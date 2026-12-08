@@ -4212,3 +4212,70 @@ public final class id/walt/wallet2/mobile/proximity/trust/ProximityStoredRicalPr
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class id/walt/wallet2/persistence/encryption/DatabaseEncryptionKey {
+	public fun <init> ([B)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMaterial ()[B
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class id/walt/wallet2/persistence/encryption/DatabaseEncryptionKeyProvider {
+	public abstract fun deleteKey (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun getOrCreateKey (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract class id/walt/wallet2/persistence/encryption/WalletPersistenceException : java/lang/RuntimeException {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public final class id/walt/wallet2/persistence/encryption/WalletPersistenceException$DatabaseKeyMissing : id/walt/wallet2/persistence/encryption/WalletPersistenceException {
+	public fun <init> (Ljava/lang/String;)V
+}
+
+public final class id/walt/wallet2/persistence/encryption/WalletPersistenceException$DatabaseUnlockFailed : id/walt/wallet2/persistence/encryption/WalletPersistenceException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public final class id/walt/wallet2/persistence/encryption/WalletPersistenceException$EncryptionConfigurationFailed : id/walt/wallet2/persistence/encryption/WalletPersistenceException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public final class id/walt/wallet2/persistence/encryption/WalletPersistenceException$UnsupportedDatabaseVersion : id/walt/wallet2/persistence/encryption/WalletPersistenceException {
+	public fun <init> (J)V
+	public final fun getVersion ()J
+}
+
+public final class id/walt/wallet2/persistence/keys/KeyUseAuthorizationPrompt {
+	public static final field Companion Lid/walt/wallet2/persistence/keys/KeyUseAuthorizationPrompt$Companion;
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lid/walt/wallet2/persistence/keys/KeyUseAuthorizationPrompt;
+	public static synthetic fun copy$default (Lid/walt/wallet2/persistence/keys/KeyUseAuthorizationPrompt;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lid/walt/wallet2/persistence/keys/KeyUseAuthorizationPrompt;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCancelText ()Ljava/lang/String;
+	public final fun getReason ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final synthetic class id/walt/wallet2/persistence/keys/KeyUseAuthorizationPrompt$$serializer : kotlinx/serialization/internal/GeneratedSerializer {
+	public static final field INSTANCE Lid/walt/wallet2/persistence/keys/KeyUseAuthorizationPrompt$$serializer;
+	public final fun childSerializers ()[Lkotlinx/serialization/KSerializer;
+	public final fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Lid/walt/wallet2/persistence/keys/KeyUseAuthorizationPrompt;
+	public synthetic fun deserialize (Lkotlinx/serialization/encoding/Decoder;)Ljava/lang/Object;
+	public final fun getDescriptor ()Lkotlinx/serialization/descriptors/SerialDescriptor;
+	public final fun serialize (Lkotlinx/serialization/encoding/Encoder;Lid/walt/wallet2/persistence/keys/KeyUseAuthorizationPrompt;)V
+	public synthetic fun serialize (Lkotlinx/serialization/encoding/Encoder;Ljava/lang/Object;)V
+	public fun typeParametersSerializers ()[Lkotlinx/serialization/KSerializer;
+}
+
+public final class id/walt/wallet2/persistence/keys/KeyUseAuthorizationPrompt$Companion {
+	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+

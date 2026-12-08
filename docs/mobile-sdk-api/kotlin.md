@@ -26,7 +26,7 @@ Start in `id.walt.wallet2.mobile` and its feature packages. Import shared types 
 
 ## Customize storage and recovery
 
-Use [WalletPersistence](https://sdk.docs.walt.id/wallet-mobile/waltid-openid4vc-wallet-mobile/id.walt.wallet2.mobile.persistence/-wallet-persistence/index.html) and the [platform key contracts](https://sdk.docs.walt.id/wallet-mobile/waltid-openid4vc-wallet-persistence-mobile/index.html) for [custom keys and storage](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage). Keep wallet operations on the handle even when your app supplies a store.
+Use [WalletPersistence](https://sdk.docs.walt.id/wallet-mobile/waltid-openid4vc-wallet-mobile/id.walt.wallet2.mobile.persistence/-wallet-persistence/index.html) and the [database key provider](https://sdk.docs.walt.id/wallet-mobile/waltid-openid4vc-wallet-mobile/id.walt.wallet2.persistence.encryption/-database-encryption-key-provider/index.html) for [custom keys and storage](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage). Keep wallet operations on the handle even when your app supplies a store.
 
 For [backup and recovery](https://docs.walt.id/community-stack/mobile-wallet/backup-and-recovery), register your providers before opening the wallet. Add only the optional modules you use. In the module list, look for the following imports on the corresponding target.
 

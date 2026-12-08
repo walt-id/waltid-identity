@@ -10,7 +10,6 @@ For an app integration, start with the [mobile wallet guides](https://docs.walt.
 |------|------------|
 | Shared mobile wallet API | [waltid-openid4vc-wallet-mobile](../waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/README.md) |
 | Native iOS Swift API | [WalletSDK](../waltid-libraries/protocols/waltid-wallet-sdk-ios/README.md) |
-| Mobile persistence | [waltid-openid4vc-wallet-persistence-mobile](../waltid-libraries/protocols/waltid-openid4vc-wallet-persistence-mobile/README.md) |
 | Compose demo app | [waltid-wallet-demo-compose](../waltid-applications/waltid-wallet-demo-compose/README.md) |
 | iOS demo app | [waltid-wallet-demo-ios](../waltid-applications/waltid-wallet-demo-ios/README.md) |
 | Mobile cryptography | [Crypto2](../waltid-libraries/crypto/waltid-crypto2/README.md) and [Signum](../waltid-libraries/crypto/waltid-crypto2-signum/README.md) |
@@ -518,7 +517,7 @@ waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/generate-docc.sh
 
 Open the Swift package's `build/docc/WalletSDK.doccarchive` in Xcode. These outputs describe the declarations in your checkout.
 
-Use `generate-docc.sh` for the Swift reference. A host SwiftPM build omits APIs compiled only for iOS. The script uses the same release build as the public interface check. It compares DocC pages with Swift API Digester and the symbol graph, then checks iOS availability, abstracts and rendered function parameters. The reference covers `WalletSDK`, including the NFC adapter's generated forwarding methods, and the optional Keychain recovery and Enterprise custody modules. It excludes the bridge SPI.
+Use `generate-docc.sh` for the Swift reference. A host SwiftPM build omits APIs compiled only for iOS. The script uses the same release build as the public interface check. It compares DocC pages with Swift API Digester and the symbol graph, then checks iOS availability, abstracts and rendered function parameters. The reference covers the public `WalletSDK` API and the optional Keychain recovery and Enterprise custody modules. The concrete NFC adapter is internal. DocC excludes the bridge SPI. Names in a generated interface snapshot can include SPI declarations that an ordinary Swift import cannot use.
 
 The [mobile SDK documentation workflow](../.github/workflows/mobile-sdk-docs.yml) assembles both hosted references. Its [container and deployment configuration](mobile-sdk-api/) serves Dokka at `sdk.docs.walt.id/wallet-mobile/` and DocC at `ios-sdk.docs.walt.id/documentation/walletsdk/`.
 
@@ -539,7 +538,7 @@ Android/KMP source API intentional before it reaches generated docs or Swift.
 
 The modules that configure Kotlin `abiValidation` own committed ABI baselines in
 `api/`. This includes mdoc proximity, crypto2 and its provider/interop modules,
-JOSE, wallet-mobile, persistence-mobile, recovery and enterprise custody. Gradle's
+JOSE, wallet-mobile, recovery and enterprise custody. Gradle's
 unqualified `checkKotlinAbi` task selects every configured module, so new ABI-enabled
 modules join the contract checks without adding another task to the workflow.
 
@@ -616,7 +615,12 @@ Build APKs from each release bundle for the same bundletool device spec and comp
 compare the app's `StorageStats.appBytes` on the same device at first launch. Record
 wallet data and cache separately.
 
-To check an upgrade, receive a test credential with the previous minified release.
+The first public mobile release requires fresh storage. Keep preview installations, keys
+and custom stores separate. Build the app and its extensions against the same SDK.
+The managed database records the release format in SQLite's `application_id` and uses
+SQLDelight's generated schema version for upgrades within that format.
+
+For later upgrades, receive a test credential with the previous supported minified release.
 Install the new release over it with the same application ID and signing key, reopen the
 wallet and present the stored credential. Clearing app data would skip the migration.
 

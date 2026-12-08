@@ -241,7 +241,7 @@ enum class IssuanceRetry {
  *
  * For each saved ID, look up its configuration and granted dataset in the live result's `storedTargets`.
  * Protect any association the app needs to retain. The shared JSON format and 24-hour history omit
- * this mapping. See [receiving credentials](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials).
+ * this mapping. See [Record Partial Results](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#record-partial-results).
  */
 @Serializable
 sealed interface WalletIssuanceOutcome {

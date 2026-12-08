@@ -88,8 +88,6 @@ val modules = listOfNotNull(
         "waltid-openid4vp-wallet",
         "waltid-18013-7-verifier",
         "waltid-openid4vc-wallet",
-        "waltid-openid4vc-wallet-persistence-mobile" whenEnabled enableAndroidBuild,
-        "waltid-openid4vc-wallet-persistence-mobile" whenEnabled enableIosBuild,
         "waltid-openid4vc-wallet-persistence-server",
         "waltid-openid4vc-wallet-mobile" whenEnabled enableAndroidBuild,
         "waltid-openid4vc-wallet-mobile" whenEnabled enableIosBuild,

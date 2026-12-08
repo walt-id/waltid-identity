@@ -310,7 +310,7 @@ private actor FailingRecoveryFixture: IdentityRecoveryProvider {
 /// Public, test-only encryption material. Each fixture has a unique wallet database.
 private struct CustodyDatabaseKeyFixture: DatabaseEncryptionKeyProvider {
     func getOrCreateKey(walletID: String, databaseName: String) async throws -> DatabaseEncryptionKey {
-        DatabaseEncryptionKey(keyID: "fixture-\(walletID)", material: Data(repeating: 0x74, count: 32))
+        DatabaseEncryptionKey(material: Data(repeating: 0x74, count: 32))
     }
     func deleteKey(walletID: String, databaseName: String) async throws {}
 }

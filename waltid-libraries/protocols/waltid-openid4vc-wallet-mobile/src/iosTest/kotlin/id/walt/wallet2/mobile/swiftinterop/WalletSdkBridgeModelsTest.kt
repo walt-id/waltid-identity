@@ -102,8 +102,6 @@ class WalletSdkBridgeModelsTest {
         assertEquals("DatabaseUnlockFailed", error.causeClass)
         val busy = WalletBridgeError.fromThrowable(id.walt.wallet2.mobile.WalletStorageInUseException("still open"))
         assertEquals(WalletBridgeErrorCategory.storageInUse, busy.category)
-        assertEquals("WalletBridgeDatabaseEncryptionKey(keyId=test, material=<redacted>)",
-            WalletBridgeDatabaseEncryptionKey("test", byteArrayOf(13, 37)).toString())
     }
 
     @Test

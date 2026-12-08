@@ -43,6 +43,8 @@ public data class IssuanceConfiguration(
      * Supply only the scheme, host and optional port. Never derive exceptions from an offer or
      * metadata. Leave empty in production to require HTTPS for discovery and issuer endpoints.
      * Supply the same exceptions on reopen to continue a local test.
+     * This setting does not override platform transport policy or the Android client's separate
+     * loopback guard. See [local test setup](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials).
      */
     public val developmentHttpOrigins: Set<String> = emptySet(),
 ) {
