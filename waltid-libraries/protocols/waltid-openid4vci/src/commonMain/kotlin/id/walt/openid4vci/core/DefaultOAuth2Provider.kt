@@ -289,16 +289,22 @@ class DefaultOAuth2Provider(
             )
         }
 
-        return when (val result = validateAuthorizationParameters(effectiveParameters)) {
-            is AuthorizationRequestResult.Success -> bindAuthorizationRequestToDPoP(
-                request = result.request.withAuthenticatedClient(authenticatedClient),
-                parameters = effectiveParameters,
-                headers = headers,
-                parEndpointUri = parEndpointUri,
-            )
-
-            is AuthorizationRequestResult.Failure -> result
+        val request = when (val result = validateAuthorizationParameters(effectiveParameters)) {
+            is AuthorizationRequestResult.Success -> result.request
+            is AuthorizationRequestResult.Failure -> return result
         }
+        // FAPI 2.0 §5.3.2.2 requires the client to include redirect_uri at PAR.
+        if (effectiveParameters["redirect_uri"].orEmpty().none { it.isNotBlank() }) {
+            return AuthorizationRequestResult.Failure(
+                OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Missing redirect_uri"),
+            )
+        }
+        return bindAuthorizationRequestToDPoP(
+            request = request.withAuthenticatedClient(authenticatedClient),
+            parameters = effectiveParameters,
+            headers = headers,
+            parEndpointUri = parEndpointUri,
+        )
     }
 
     private suspend fun bindAuthorizationRequestToDPoP(

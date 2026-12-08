@@ -209,6 +209,17 @@ class Issuer2PARRouteTest {
     }
 
     @Test
+    fun `par requires an explicit redirect uri`() = testParApplication { client ->
+        val response = client.post("/openid4vci/par") {
+            setBody(validParForm(redirectUri = null))
+        }
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        val payload = response.body<JsonObject>()
+        assertEquals("invalid_request", payload["error"]?.jsonPrimitive?.content)
+        assertNull(payload["request_uri"])
+    }
+
+    @Test
     fun `par validation failure publishes an uncorrelated failure`() = testParApplication { client ->
         val requestId = "par-validation-failure"
         val (response, event) = client.postParAndCaptureEvent(
@@ -634,12 +645,13 @@ class Issuer2PARRouteTest {
     private fun validParForm(
         clientId: String = "test-client",
         issuerState: String? = null,
+        redirectUri: String? = "https://wallet.example/callback",
     ) =
         FormDataContent(
             Parameters.build {
                 append("client_id", clientId)
                 append("response_type", "code")
-                append("redirect_uri", "https://wallet.example/callback")
+                redirectUri?.let { append("redirect_uri", it) }
                 append("scope", "openid")
                 append("state", "state123")
                 issuerState?.let { append("issuer_state", it) }

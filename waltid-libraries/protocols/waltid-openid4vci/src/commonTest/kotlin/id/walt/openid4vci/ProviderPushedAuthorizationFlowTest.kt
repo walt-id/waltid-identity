@@ -764,6 +764,22 @@ class ProviderPushedAuthorizationFlowTest {
         assertEquals(complete, Json.decodeFromString<DefaultAuthorizationRequest>(encoded))
     }
 
+    @Test
+    fun `PAR requires the caller to supply redirect_uri even with a registered callback`() = runTest {
+        val parameters = validPushedParameters()
+        val registered = assertIs<AuthorizationRequestResult.Success>(
+            DefaultAuthorizationRequestValidator().validate(parameters),
+        ).request.toDefaultAuthorizationRequest().copy(redirectUri = null)
+        val provider = buildOAuth2Provider(createTestConfig(
+            authorizationRequestValidator = AuthorizationRequestValidator { AuthorizationRequestResult.Success(registered) },
+        ))
+
+        for (request in listOf(parameters - "redirect_uri", parameters + ("redirect_uri" to listOf(" ")))) {
+            val failure = assertIs<AuthorizationRequestResult.Failure>(provider.createPushedAuthorizationRequest(request))
+            assertEquals(OAuthErrorCodes.INVALID_REQUEST, failure.error.error)
+        }
+    }
+
     private fun buildParProvider(
         repository: InMemoryPARRepository = InMemoryPARRepository(),
         enforcePushedAuthorizationRequests: Boolean = false,
