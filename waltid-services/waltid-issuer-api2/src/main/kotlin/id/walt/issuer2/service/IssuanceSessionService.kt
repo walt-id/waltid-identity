@@ -66,6 +66,15 @@ class IssuanceSessionService(
         }
     }
 
+    internal suspend fun getOrCreateProfileSession(
+        sessionId: String,
+        create: () -> IssuanceSession,
+    ): IssuanceSession {
+        repository.get(sessionId)?.let { return it }
+        repository.insertProfileSession(create())
+        return requireNotNull(repository.get(sessionId)) { "Profile issuance session is no longer available" }
+    }
+
     suspend fun createSession(session: IssuanceSession): IssuanceSession = repository.save(session)
 
     internal suspend fun trySaveWalletNotification(

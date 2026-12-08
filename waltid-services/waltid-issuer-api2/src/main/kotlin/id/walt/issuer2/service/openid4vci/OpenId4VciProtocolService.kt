@@ -1966,21 +1966,35 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         authorizationRequest: AuthorizationRequest,
         parameters: Map<String, List<String>>,
     ): IssuanceSession {
+        val parId = authorizationRequest.pushedRequestId
+        if (parId == null) {
+            return sessionService.createSession(buildProfileSession(UUID.randomUUID().toString(), authorizationRequest, parameters))
+        }
+
+        val sessionId = UUID.nameUUIDFromBytes("issuer2:wallet-par:$parId".encodeToByteArray()).toString()
+        return sessionService.getOrCreateProfileSession(sessionId) {
+            buildProfileSession(sessionId, authorizationRequest, parameters)
+        }
+    }
+
+    private fun buildProfileSession(
+        sessionId: String,
+        authorizationRequest: AuthorizationRequest,
+        parameters: Map<String, List<String>>,
+    ): IssuanceSession {
         val credentialConfigurationIds = resolveRequestedCredentialConfigurationIds(authorizationRequest, parameters)
         val profiles = credentialConfigurationIds.map(profileService::resolveProfileByCredentialConfigurationId)
-        val notifications = profiles.map { it.notifications }.distinct().singleOrNull()
+        val notifications = profiles.first().notifications
         require(profiles.all { it.notifications == notifications }) {
             "All credentials in an issuance session must resolve to the same notification configuration"
         }
-        return sessionService.createSession(
-            IssuanceSession(
-                sessionId = UUID.randomUUID().toString(),
-                authenticationMethod = AuthenticationMethod.AUTHORIZED,
-                issuanceRequests = profiles.map(::createIssuanceRequest),
-                authorizationRequest = authorizationRequest.toDefaultAuthorizationRequest(),
-                expiresAt = Clock.System.now() + DEFAULT_ISSUANCE_SESSION_LIFETIME,
-                notifications = notifications,
-            )
+        return IssuanceSession(
+            sessionId = sessionId,
+            authenticationMethod = AuthenticationMethod.AUTHORIZED,
+            issuanceRequests = profiles.map(::createIssuanceRequest),
+            authorizationRequest = authorizationRequest.toDefaultAuthorizationRequest(),
+            expiresAt = Clock.System.now() + DEFAULT_ISSUANCE_SESSION_LIFETIME,
+            notifications = notifications,
         )
     }
 

@@ -930,8 +930,9 @@ Discovery exposes the setting as `require_pushed_authorization_requests`.
 
 When required, POST the authorization parameters to `/par`, then open `/authorize`
 with `client_id` and the returned `request_uri`. References expire after 90 seconds by default.
-The wallet can reopen a valid URI before completing login. Each visit has its own login state and expires at the earlier of the offer expiry and ten minutes after that visit. The PAR store sets its cleanup deadline when the wallet pushes the request.
+The wallet can reopen a valid URI before completing login. Each visit has its own login state and expires at the earlier of the issuance session expiry and ten minutes after that visit. The PAR store sets its cleanup deadline when the wallet pushes the request.
 The first approval or explicit denial consumes the reference across all visits.
+Wallet-initiated visits reuse the same profile-derived issuance session. Custom OSS issuance-session repositories must implement `insertProfileSession` atomically to support wallet-initiated PAR.
 
 When upgrading replicas that share Redis, drain the previous issuer2 version from authorization, callback and session traffic before upgraded replicas write sessions. The previous version reads every stored session to find a callback and rejects the new private login fields. Upgraded replicas can finish pending logins written by the previous release.
 

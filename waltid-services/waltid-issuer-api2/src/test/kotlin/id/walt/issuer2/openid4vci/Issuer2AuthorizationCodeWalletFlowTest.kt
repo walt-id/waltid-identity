@@ -42,6 +42,9 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.http.Url
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -516,22 +519,33 @@ class Issuer2AuthorizationCodeWalletFlowTest {
             ?.content
         assertNotNull(requestUri)
 
-        val authorizationResponse = client.get("/openid4vci/authorize") {
-            parameter("client_id", clientId)
-            parameter("request_uri", requestUri)
+        val loginRedirects = coroutineScope {
+            List(2) {
+                async {
+                    val response = client.get("/openid4vci/authorize") {
+                        parameter("client_id", clientId)
+                        parameter("request_uri", requestUri)
+                    }
+                    assertEquals(HttpStatusCode.Found, response.status, response.bodyAsText())
+                    assertNotNull(response.headers[HttpHeaders.Location])
+                }
+            }.awaitAll()
         }
-
-        assertEquals(HttpStatusCode.Found, authorizationResponse.status, authorizationResponse.bodyAsText())
-        val externalLoginRedirect = assertNotNull(authorizationResponse.headers[HttpHeaders.Location])
-        val authorizationRequestParameters = externalLoginRedirect.substringAfter("/external_login/")
-            .decodeExternalLoginAuthorizationParameters()
+        val loginParameters = loginRedirects.map {
+            it.substringAfter("/external_login/").decodeExternalLoginAuthorizationParameters()
+        }
+        val sessionId = loginParameters.map { it.getValue("_issuer2_session_id").single() }.distinct().single()
+        assertNotEquals(loginParameters[0]["_issuer2_login_visit"], loginParameters[1]["_issuer2_login_visit"])
+        val externalLoginRedirect = loginRedirects.first()
+        val authorizationRequestParameters = loginParameters.first()
         assertEquals(listOf(walletRedirectUri), authorizationRequestParameters["redirect_uri"])
         val tampered = (authorizationRequestParameters + ("issuer_state" to listOf("tampered")))
             .encodeExternalLoginAuthorizationParameters()
         val rejected = client.get(externalLoginRedirect.substringBeforeLast('/') + "/" + tampered)
         assertEquals(HttpStatusCode.BadRequest, rejected.status, rejected.bodyAsText())
-        val sessionId = authorizationRequestParameters.getValue("_issuer2_session_id").single()
-        assertNull(client.listSessions().single { it.sessionId == sessionId }.externalAuthorizationState)
+        val session = client.listSessions().single()
+        assertEquals(sessionId, session.sessionId)
+        assertNull(session.externalAuthorizationState)
     }
 
     @Test
