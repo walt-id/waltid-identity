@@ -9,6 +9,7 @@ import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.crypto2.keys.KeyUseAuthorizationUnsupportedReason
 import id.walt.wallet2.handlers.PreviewSessionException
 import id.walt.wallet2.handlers.PreviewSessionFailureReason
+import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationTarget
 import id.walt.wallet2.mobile.digitalcredentials.WalletAppGroupAccess
 import id.walt.wallet2.persistence.encryption.WalletPersistenceException
@@ -28,17 +29,17 @@ class WalletSdkBridgeModelsTest {
             requestError, IllegalArgumentException("Unbound response destination"),
         )
         val error = WalletBridgeError.fromThrowable(failure)
-        assertEquals(WalletBridgeErrorCategory.presentationValidation, error.category)
+        assertEquals(WalletFailure.presentationValidation, error.category)
         val details = requireNotNull(error.presentationValidationFailure)
         assertEquals(id.walt.wallet2.mobile.presentation.PresentationErrorCode.invalidRequest, details.errorCode)
         assertEquals(requestError.message, details.message)
         assertEquals("Unbound response destination", details.responseSafetyFailure)
         assertEquals(failure.message, error.message)
         assertFailsWith<IllegalArgumentException> {
-            WalletBridgeError(WalletBridgeErrorCategory.presentationValidation, "Missing details")
+            WalletBridgeError(WalletFailure.presentationValidation, "Missing details")
         }
         assertFailsWith<IllegalArgumentException> {
-            WalletBridgeError(WalletBridgeErrorCategory.invalidInput, "Wrong category", presentationValidationFailure = details)
+            WalletBridgeError(WalletFailure.invalidInput, "Wrong category", presentationValidationFailure = details)
         }
     }
 
@@ -47,15 +48,15 @@ class WalletSdkBridgeModelsTest {
         for (reason in id.walt.wallet2.consent.PaymentConsentFailure.entries) {
             val failure = id.walt.wallet2.consent.PaymentConsentException(reason)
             val error = WalletBridgeError.fromThrowable(failure)
-            assertEquals(WalletBridgeErrorCategory.paymentConsent, error.category)
+            assertEquals(WalletFailure.paymentConsent, error.category)
             assertEquals(reason, error.paymentConsentFailure)
             assertEquals(failure.message, error.message)
         }
         assertFailsWith<IllegalArgumentException> {
-            WalletBridgeError(WalletBridgeErrorCategory.paymentConsent, "Missing reason")
+            WalletBridgeError(WalletFailure.paymentConsent, "Missing reason")
         }
         assertFailsWith<IllegalArgumentException> {
-            WalletBridgeError(WalletBridgeErrorCategory.internalFailure, "Wrong category",
+            WalletBridgeError(WalletFailure.internalFailure, "Wrong category",
                 paymentConsentFailure = id.walt.wallet2.consent.PaymentConsentFailure.STALE_CONSENT)
         }
     }
@@ -69,13 +70,13 @@ class WalletSdkBridgeModelsTest {
             PreviewSessionException(PreviewSessionFailureReason.EXPIRED, "Preview expired")
         )
 
-        assertEquals(WalletBridgeErrorCategory.invalidInput, invalid.category)
+        assertEquals(WalletFailure.invalidInput, invalid.category)
         assertEquals("bad offer", invalid.message)
         assertEquals("IllegalArgumentException", invalid.causeClass)
 
-        assertEquals(WalletBridgeErrorCategory.internalFailure, unknown.category)
+        assertEquals(WalletFailure.internalFailure, unknown.category)
         assertEquals("boom", unknown.message)
-        assertEquals(WalletBridgeErrorCategory.invalidInput, stalePreview.category)
+        assertEquals(WalletFailure.invalidInput, stalePreview.category)
         assertEquals("Preview expired", stalePreview.message)
     }
 
@@ -85,23 +86,23 @@ class WalletSdkBridgeModelsTest {
             WalletPersistenceException.DatabaseUnlockFailed(walletId = "wallet-1")
         )
 
-        assertEquals(WalletBridgeErrorCategory.databaseUnlockFailed, error.category)
+        assertEquals(WalletFailure.databaseUnlockFailed, error.category)
         assertEquals(
-            WalletBridgeErrorCategory.databaseKeyMissing,
+            WalletFailure.databaseKeyMissing,
             WalletBridgeError.fromThrowable(WalletPersistenceException.DatabaseKeyMissing("wallet-1")).category,
         )
         assertEquals(
-            WalletBridgeErrorCategory.unsupportedDatabaseVersion,
+            WalletFailure.unsupportedDatabaseVersion,
             WalletBridgeError.fromThrowable(WalletPersistenceException.UnsupportedDatabaseVersion(4)).category,
         )
         assertEquals(
-            WalletBridgeErrorCategory.encryptionConfigurationFailed,
+            WalletFailure.encryptionConfigurationFailed,
             WalletBridgeError.fromThrowable(WalletPersistenceException.EncryptionConfigurationFailed("wallet-1")).category,
         )
         assertEquals("Wallet 'wallet-1' database could not be unlocked", error.message)
         assertEquals("DatabaseUnlockFailed", error.causeClass)
         val busy = WalletBridgeError.fromThrowable(id.walt.wallet2.mobile.WalletStorageInUseException("still open"))
-        assertEquals(WalletBridgeErrorCategory.storageInUse, busy.category)
+        assertEquals(WalletFailure.storageInUse, busy.category)
     }
 
     @Test
@@ -113,7 +114,7 @@ class WalletSdkBridgeModelsTest {
             )
         )
 
-        assertEquals(WalletBridgeErrorCategory.authorization, error.category)
+        assertEquals(WalletFailure.authorization, error.category)
         assertEquals(KeyUseAuthorizationFailure.ProtectedKeyUnavailable, error.authorizationFailure)
     }
 
@@ -128,7 +129,7 @@ class WalletSdkBridgeModelsTest {
         assertEquals(listOf("credential-1"), success.value)
 
         assertIs<WalletBridgeResult.Failure>(failure)
-        assertEquals(WalletBridgeErrorCategory.internalFailure, failure.error.category)
+        assertEquals(WalletFailure.internalFailure, failure.error.category)
     }
 
     @Test
@@ -192,11 +193,11 @@ class WalletSdkBridgeModelsTest {
     @Test
     fun bridgeErrorRequiresAuthorizationFailureExactlyForAuthorizationCategory() {
         assertFailsWith<IllegalArgumentException> {
-            WalletBridgeError(WalletBridgeErrorCategory.authorization, "missing failure")
+            WalletBridgeError(WalletFailure.authorization, "missing failure")
         }
         assertFailsWith<IllegalArgumentException> {
             WalletBridgeError(
-                WalletBridgeErrorCategory.internalFailure,
+                WalletFailure.internalFailure,
                 "unexpected failure field",
                 authorizationFailure = KeyUseAuthorizationFailure.AuthorizationNotCompleted,
             )
