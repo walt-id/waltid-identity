@@ -66,6 +66,13 @@ extension WalletBridgeError {
                 return .internalFailure("Authorization error did not include a failure reason")
             }
             return .keyUseAuthorization(authorizationFailure.toSwiftAuthorizationFailure())
+        case .storage: return .storage(message)
+        case .cancelled: return .cancelled
+        case .timeout: return .timeout
+        case .network: return .network
+        case .remoteResponse: return .remoteResponse
+        case .crypto: return .crypto
+        case .issuanceOutcomeUncertain: return .issuanceOutcomeUncertain
         case .internalFailure:
             return .internalFailure(message)
         }

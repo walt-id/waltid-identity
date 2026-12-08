@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.logic
 
+import id.walt.wallet2.mobile.WalletFailure
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceEnrollment
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
 import id.walt.wallet2.mobile.issuance.DeferredIssuanceId
@@ -294,7 +295,7 @@ internal class SdkDemoWallet(
     ).toDemoIssuanceSession()
 
     override suspend fun beginAuthorizationIssuance(sessionId: String, redirectUri: String, credentials: List<WalletDemoCredentialSelection>): WalletDemoIssuanceAuthorization =
-        (requireNotNull(wallet.resumeIssuance(IssuanceSessionId(sessionId))) as IssuanceSession.AuthorizationCode)
+        wallet.reviewedOffer<IssuanceSession.AuthorizationCode>(sessionId)
             .beginAuthorization(IssuanceClientRegistration("eudiw-abca", redirectUri), credentials.toIssuanceSelections())
             .let { pending -> WalletDemoIssuanceAuthorization(pending.id.value, pending.request.url) }
 
@@ -453,12 +454,25 @@ private fun PresentationResult.toDemoOperationResult(
         is PresentationResult.Unconfirmed -> WalletDemoOperationResult.Failure("$failureMessage. Check with the verifier before trying again.")
     }
 
+private suspend inline fun <reified T : IssuanceSession> Wallet.reviewedOffer(sessionId: String): T {
+    val session = try {
+        resumeIssuance(IssuanceSessionId(sessionId))
+    } catch (error: Exception) {
+        val failure = WalletFailure.classify(error)
+        if (failure != WalletFailure.issuanceOutcomeUncertain) throw error
+        throw ReviewedOfferUnavailable(WalletDemoIssuanceOutcome.Failed(
+            failure.userMessage, kind = WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain,
+        ))
+    }
+    return session as? T ?: throw ReviewedOfferUnavailable()
+}
+
 suspend fun Wallet.acceptDemoOffer(
     sessionId: String,
     transactionCode: String?,
     credentials: List<WalletDemoCredentialSelection>,
 ): WalletDemoIssuanceOutcome {
-    val offer = requireNotNull(resumeIssuance(IssuanceSessionId(sessionId))) as IssuanceSession.PreAuthorized
+    val offer = reviewedOffer<IssuanceSession.PreAuthorized>(sessionId)
     val selected = credentials.toIssuanceSelections()
     return offer.accept(transactionCode, selected, clientId = "eudiw-abca".takeIf { offer.requiresClientId(selected) })
         .toDemoIssuanceOutcome()
