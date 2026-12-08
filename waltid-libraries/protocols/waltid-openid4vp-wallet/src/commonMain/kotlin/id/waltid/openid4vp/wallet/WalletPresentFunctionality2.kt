@@ -464,9 +464,15 @@ object WalletPresentFunctionality2 {
         OpenID4VPResponseMode.FRAGMENT ->
             WalletPresentResult(getUrl = "$destination#${fields.formUrlEncode()}", deliverBefore = deadline)
 
-        OpenID4VPResponseMode.QUERY -> WalletPresentResult(
-            getUrl = URLBuilder(destination).apply { parameters.appendAll(fields) }.buildString(), deliverBefore = deadline,
-        )
+        OpenID4VPResponseMode.QUERY -> {
+            // Preserve the reviewed URI verbatim. URLBuilder adds a host to single-slash app callbacks.
+            val separator = when {
+                '?' !in destination -> "?"
+                destination.indexOf('?') == destination.lastIndex || destination.endsWith('&') -> ""
+                else -> "&"
+            }
+            WalletPresentResult(getUrl = "$destination$separator${fields.formUrlEncode()}", deliverBefore = deadline)
+        }
 
         OpenID4VPResponseMode.FORM_POST -> WalletPresentResult(
             deliverBefore = deadline,
@@ -544,24 +550,6 @@ object WalletPresentFunctionality2 {
             redirectTo = redirect.takeIf { valid },
             httpStatus = status,
         )
-    }
-
-    // Keep the original bytes. The host must also allow the scheme and destination before opening it.
-    private fun String.isAbsoluteContinuation(): Boolean {
-        if (!matches(Regex("""[A-Za-z][A-Za-z0-9+.\-]*:[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+""")) ||
-            contains(Regex("""%(?![0-9A-Fa-f]{2})""")) || count { it == '#' } > 1) return false
-        val scheme = substringBefore(':').lowercase()
-        if (scheme in setOf("javascript", "data", "file", "intent", "content")) return false
-        val rest = substringAfter(':')
-        val authority = if (rest.startsWith("//")) rest.drop(2).takeWhile { it !in "/?#" } else null
-        val pathAndQuery = if (authority == null) rest else rest.drop(2 + authority.length)
-        if ('[' in pathAndQuery || ']' in pathAndQuery) return false
-        if (authority.isNullOrEmpty()) return scheme != "http" && scheme != "https"
-        if ('@' in authority) return false
-        return runCatching {
-            val url = Url(this)
-            url.host.isNotBlank() && (url.host.none { it in "[]" } || hostIsIp(url.host))
-        }.getOrDefault(false)
     }
 
     /**
@@ -1755,3 +1743,43 @@ object WalletPresentFunctionality2 {
  */
 internal fun AuthorizationRequest.presentingWith(metadata: ClientMetadata?): AuthorizationRequest =
     if (metadata == null || metadata == clientMetadata) this else copy(clientMetadata = metadata)
+
+private val continuationSyntax = Regex("""[A-Za-z][A-Za-z0-9+.-]*:[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+""")
+private val hostAndPort = Regex("""(\[[0-9A-Fa-f:.]+\]|[^\[\]:@]+)(?::([0-9]+))?""")
+private val ipv6Group = Regex("[0-9A-Fa-f]{1,4}")
+private val invalidEscape = Regex("%(?![0-9A-Fa-f]{2})")
+
+// Keep the original bytes. The host must also allow the scheme and destination before opening it.
+internal fun String.isAbsoluteContinuation(): Boolean {
+    if (!continuationSyntax.matches(this) || invalidEscape.containsMatchIn(this) || count { it == '#' } > 1) return false
+    val scheme = substringBefore(':').lowercase()
+    if (scheme in setOf("javascript", "data", "file", "intent", "content")) return false
+
+    val rest = substringAfter(':')
+    val hasAuthority = rest.startsWith("//")
+    val authority = if (hasAuthority) rest.drop(2).takeWhile { it != '/' && it != '?' && it != '#' } else ""
+    val pathAndQuery = if (hasAuthority) rest.drop(2 + authority.length) else rest
+    if ('[' in pathAndQuery || ']' in pathAndQuery) return false
+    if (authority.isEmpty()) return scheme != "http" && scheme != "https"
+
+    val (host, port) = hostAndPort.matchEntire(authority)?.destructured ?: return false
+    if (port.isNotEmpty() && port.toIntOrNull() !in 0..65535) return false
+    return !host.startsWith('[') || host.drop(1).dropLast(1).isIpv6Literal()
+}
+
+private fun String.isIpv6Literal(): Boolean {
+    // An embedded IPv4 address occupies the last two groups.
+    val address = if ('.' in this) {
+        val octets = substringAfterLast(':').split('.')
+        if (octets.size != 4 || octets.any { it.toUByteOrNull()?.toString() != it }) return false
+        substringBeforeLast(':') + ":0:0"
+    } else this
+    val sides = address.split("::", limit = 3)
+    val groups = sides.filter { it.isNotEmpty() }.flatMap { it.split(':') }
+    if (!groups.all(ipv6Group::matches)) return false
+    return when (sides.size) {
+        1 -> groups.size == 8
+        2 -> groups.size < 8
+        else -> false
+    }
+}
