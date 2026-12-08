@@ -200,7 +200,7 @@ class WalletIssuanceSessionServiceTest {
             }
             for (offer in listOf(JsonObject(base - "grants"), JsonObject(base + ("grants" to JsonObject(emptyMap()))))) {
                 if (browser) assertEquals(WalletIssuanceGrant.AUTHORIZATION_CODE, service.start(template.copy(offerJson = offer)).offer.grant)
-                else assertFailsWith<IllegalStateException> { service.start(template.copy(offerJson = offer)) }
+                else assertFailsWith<IllegalArgumentException> { service.start(template.copy(offerJson = offer)) }
             }
         }
     }
@@ -267,7 +267,7 @@ class WalletIssuanceSessionServiceTest {
                 else -> error("Only discovery is expected")
             }
         }
-        assertFailsWith<IllegalStateException> { sessions.start(preAuthorizedRequest()) }
+        assertFailsWith<IllegalArgumentException> { sessions.start(preAuthorizedRequest()) }
     }
 
     @Test
