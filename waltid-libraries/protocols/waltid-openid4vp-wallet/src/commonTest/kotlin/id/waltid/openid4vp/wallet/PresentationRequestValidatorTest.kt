@@ -7,15 +7,18 @@ import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.CredentialSetQuery
 import id.walt.dcql.models.DcqlQuery
 import id.walt.dcql.models.meta.NoMeta
+import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.waltid.openid4vp.wallet.request.AuthenticatedClientFacts
+import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
 import id.waltid.openid4vp.wallet.request.RequestObjectAuthentication
 import id.walt.openid4vp.clientidprefix.prefixes.PreRegistered
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -463,6 +466,75 @@ class PresentationRequestValidatorTest {
     }
 
     @Test
+    fun invalidCallbacksCannotBeApprovedOrUsedToReportAnError() {
+        val callback = request(responseMode = OpenID4VPResponseMode.QUERY, responseUri = null)
+        val invalid = listOf(
+            "relative/path", "demo:/return#", "demo:/bad%2", "demo:/a b", "javascript:alert(1)",
+            "https:/no-host", "https://:443/return", "https://user@example.org", "https://example.org:65536",
+            "https://[:::1]/return", "demo:/return?%73tate=old", "demo:/return?x=1&vp_token",
+            "demo:/return?id_token=old", "demo:/return?error=denied", "demo:/return?error_description=x",
+            "demo:/return?error_uri=x",
+        )
+        for (target in invalid) {
+            val request = callback.copy(redirectUri = target)
+            val resolved = ResolvedAuthorizationRequest.Plain(request, AuthenticatedClientFacts.redirectUriBound(request))
+            assertFailsWith<IllegalArgumentException>(target) { validate(request, resolvedRequest = resolved) }
+            val failure = assertFailsWith<UnsafePresentationErrorResponseException>(target) {
+                val malformed = request.copy(nonce = null)
+                validate(malformed, resolvedRequest = resolved.copy(authorizationRequest = malformed))
+            }
+            assertEquals(WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST, failure.error.code)
+        }
+    }
+
+    @Test
+    fun aRegisteredResponseUriCannotAuthorizeAnotherRedirect() = runTest {
+        val registered = "https://registered.example/return"
+        val trust = ClientIdTrustConfiguration(
+            preRegisteredClients = mapOf("verifier" to ClientMetadata(redirectUris = listOf(registered))),
+        )
+        suspend fun resolve(target: String, responseUri: String?) = AuthorizationRequestResolver.resolve(
+            requestUrl = request(
+                clientId = "verifier",
+                responseMode = OpenID4VPResponseMode.FRAGMENT,
+                redirectUri = target,
+                responseUri = responseUri,
+            ).toHttpUrl(),
+            fetchRequestUri = { _, _ -> error("Expected an inline request") },
+            trustConfiguration = trust,
+        )
+
+        val valid = resolve(registered, null)
+        assertIs<PresentationRequestValidationResult.Valid>(validate(valid.authorizationRequest, resolvedRequest = valid))
+        val other = "https://other.example/return"
+        assertFailsWith<IllegalArgumentException> { resolve(other, registered) }
+
+        val changed = valid.authorizationRequest.copy(redirectUri = other)
+        val stale = ResolvedAuthorizationRequest.Plain(changed, valid.client)
+        assertFailsWith<IllegalArgumentException> { validate(changed, resolvedRequest = stale) }
+        assertFailsWith<IllegalArgumentException> { PresentationRequestValidator.requireErrorResponseCanBeSent(stale) }
+
+        val request = changed.copy(responseUri = registered)
+        assertFailsWith<IllegalArgumentException> {
+            WalletPresentFunctionality2.sendAuthorizationResponse(request, vpToken = "token").getOrThrow()
+        }
+        assertFailsWith<IllegalArgumentException> { WalletPresentFunctionality2.walletRejectHandling(request).getOrThrow() }
+    }
+
+    @Test
+    fun stepwiseResolutionChecksTheCallbackEvenForTheDefaultFragmentMode() = runTest {
+        suspend fun resolve(target: String) = WalletPresentFunctionality2.resolveAuthorizationRequest(
+            request(clientId = "redirect_uri:$target", responseMode = null, responseUri = null).toHttpUrl(),
+        )
+
+        val target = "org.example.wallet:/return?via=%2Fapp"
+        val resolved = resolve(target)
+        assertEquals(target, resolved.redirectUri)
+        assertEquals("$target#vp_token=a%2Bb", WalletPresentFunctionality2.sendAuthorizationResponse(resolved, "a+b").getOrThrow().getUrl)
+        assertFailsWith<IllegalArgumentException> { resolve("$target#fragment") }
+    }
+
+    @Test
     fun mismatchedPlainRedirectRequestRemainsLocal() {
         val request = request(
             clientId = "redirect_uri:https://attacker.example/callback",
@@ -634,7 +706,7 @@ class PresentationRequestValidatorTest {
     private fun request(
         clientId: String? = "did:jwk:verifier",
         responseType: OpenID4VPResponseType = OpenID4VPResponseType.VP_TOKEN,
-        responseMode: OpenID4VPResponseMode = OpenID4VPResponseMode.DIRECT_POST,
+        responseMode: OpenID4VPResponseMode? = OpenID4VPResponseMode.DIRECT_POST,
         responseUri: String? = "https://verifier.example/response",
         redirectUri: String? = null,
         nonce: String? = "nonce",

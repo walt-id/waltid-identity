@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -63,25 +64,37 @@ class WalletRejectHandlingTest {
         assertEquals("https://wallet.example/callback#error=access_denied", result.getUrl)
     }
 
-    // --- QUERY --------------------------------------------------------------
+    @Test
+    fun queryResponsesPreserveTheCallbackAndEncodeOnlyNewFields() = runTest {
+        for ((target, separator) in listOf(
+            "org.example.wallet:/return" to "?",
+            "https://EXAMPLE.org:443/return?next=%2fhome+now&x=1&x=2" to "&",
+            "http://[::1]:8080/return?" to "",
+            "https://[::ffff:192.0.2.1]/return?x=%23&&" to "",
+            "org.example.wallet:/return?x=1&" to "",
+            "org.example.wallet:/return?next=where?" to "&",
+        )) {
+            val request = AuthorizationRequest(
+                redirectUri = target, responseMode = OpenID4VPResponseMode.QUERY, state = "a&b",
+            )
+            val approval = WalletPresentFunctionality2.sendAuthorizationResponse(request, vpToken = "a+b", idToken = "%2f")
+            val refusal = WalletPresentFunctionality2.walletRejectHandling(request, errorDescription = "A&B")
+            assertEquals("${target}${separator}vp_token=a%2Bb&id_token=%252f&state=a%26b", approval.getOrThrow().getUrl)
+            assertEquals("${target}${separator}error=access_denied&error_description=A%26B&state=a%26b", refusal.getOrThrow().getUrl)
+        }
+    }
 
     @Test
-    fun queryErrorResponse_appendsErrorParametersAsQueryString() = runTest {
-        val result = WalletPresentFunctionality2.walletRejectHandling(
-            authorizationRequest = AuthorizationRequest(
-                redirectUri = "https://wallet.example/callback",
-                responseMode = OpenID4VPResponseMode.QUERY,
-                state = "state-abc",
-            ),
-            error = WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST,
-            errorDescription = "bad request",
-        ).getOrThrow()
-
-        val url = assertNotNull(result.getUrl)
-        assertTrue(url.startsWith("https://wallet.example/callback?"))
-        assertTrue("error=invalid_request" in url)
-        assertTrue("error_description=bad+request" in url || "error_description=bad%20request" in url)
-        assertTrue("state=state-abc" in url)
+    fun directResponseConstructionRejectsConflictingCallbacksInEveryRedirectMode() = runTest {
+        for (mode in listOf(OpenID4VPResponseMode.QUERY, OpenID4VPResponseMode.FRAGMENT, OpenID4VPResponseMode.FORM_POST)) {
+            val request = AuthorizationRequest(redirectUri = "demo:/return?state=old", responseMode = mode)
+            assertFailsWith<IllegalArgumentException> {
+                WalletPresentFunctionality2.sendAuthorizationResponse(request, vpToken = "token").getOrThrow()
+            }
+            assertFailsWith<IllegalArgumentException> {
+                WalletPresentFunctionality2.walletRejectHandling(request).getOrThrow()
+            }
+        }
     }
 
     // --- FORM_POST ----------------------------------------------------------
@@ -90,7 +103,7 @@ class WalletRejectHandlingTest {
     fun formPostErrorResponse_generatesSelfSubmittingHtmlWithEscapedFields() = runTest {
         val result = WalletPresentFunctionality2.walletRejectHandling(
             authorizationRequest = AuthorizationRequest(
-                redirectUri = "https://wallet.example/callback",
+                redirectUri = "https://wallet.example/callback?x=%2f&x=2",
                 responseMode = OpenID4VPResponseMode.FORM_POST,
                 state = "state-<123>",
             ),
@@ -100,7 +113,7 @@ class WalletRejectHandlingTest {
 
         val html = assertNotNull(result.formPostHtml)
         assertTrue("<form method=\"POST\"" in html)
-        assertTrue("action=\"https://wallet.example/callback\"" in html)
+        assertTrue("action=\"https://wallet.example/callback?x=%2f&amp;x=2\"" in html)
         assertTrue("name=\"error\" value=\"access_denied\"" in html)
         // error_description should be HTML-escaped
         assertTrue("name=\"error_description\" value=\"User &lt;denied&gt; &amp; stopped\"" in html)
