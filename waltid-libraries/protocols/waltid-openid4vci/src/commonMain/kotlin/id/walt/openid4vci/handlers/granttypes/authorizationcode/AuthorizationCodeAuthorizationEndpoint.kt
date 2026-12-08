@@ -75,6 +75,11 @@ class AuthorizationCodeAuthorizationEndpoint(
             is PkceAuthorizationResult.Failure -> return AuthorizationResponseResult.Failure(result.error)
         }
 
+        val dpopBinding = authorizationRequest.dpopBinding
+            ?: return AuthorizationResponseResult.Failure(
+                OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Restart authorization to establish DPoP binding state"),
+            )
+
         val lifetime = codeConfig.lifetime()
         val issuedAt = codeConfig.clock.now()
         val expiresAt = issuedAt + lifetime
@@ -89,6 +94,7 @@ class AuthorizationCodeAuthorizationEndpoint(
                 expiresAt = expiresAt,
                 issuedAt = issuedAt,
                 pkceBinding = pkceBinding,
+                dpopBinding = dpopBinding,
             )
         }
 

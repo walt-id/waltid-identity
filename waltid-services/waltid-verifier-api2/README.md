@@ -259,6 +259,20 @@ Accept: text/event-stream
 
 ## Configuration
 
+### Verifier attestation
+
+For both same-device and cross-device sessions, set `core_flow.clientId` to `verifier_attestation:<subject>`,
+set `core_flow.signed_request` to `true`, and pass the attester-issued JWT in `core_flow.verifier_attestation`.
+The configured request-signing key must match the attestation's
+`cnf.jwk`. Verifier2 places the token in the signed request's `jwt` JOSE header and retains it when binding a wallet nonce.
+
+The wallet must trust the attestation issuer through `clientIdTrust.trustedVerifierAttestationIssuers` in its Wallet2
+service configuration. It validates the issuer signature, expiry, subject, optional authorized response URLs and proof
+of possession. Verifier2 does not issue its own attestation or choose the wallet's trusted issuers. See
+[OpenID4VP 1.0 sections 5.9.3 and 12](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-12).
+
+### Request signing and storage
+
 `requestSigningStoredKey` optionally carries an encoded crypto2 `StoredKey` and takes precedence over the legacy `key` in `verifier-service.conf`. When both are configured, startup validates that they represent the same signing and verification key. Without the StoredKey, a legacy JWK is migrated only in memory; the source file is not rewritten. Malformed or mismatched StoredKey values fail startup without legacy fallback.
 
 See `config/` for service, web, and feature toggles. SSE and webhook delivery can be wired via `waltid-ktor-notifications`.

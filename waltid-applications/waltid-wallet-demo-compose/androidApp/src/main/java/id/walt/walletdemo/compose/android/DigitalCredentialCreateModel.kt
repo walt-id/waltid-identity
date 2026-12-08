@@ -13,6 +13,8 @@ import id.walt.walletdemo.compose.logic.*
 import id.walt.walletdemo.compose.ui.WalletDemoOfferCreateUiState
 import id.walt.walletdemo.compose.ui.WalletDemoOfferDraft
 import id.walt.walletdemo.compose.ui.prefetchOfferCardArt
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -149,7 +151,7 @@ internal class DigitalCredentialCreateModel(
         receiptOperation(previous) {
             val pending = client.continuations()
                 .filter { it.id in previous.receipt.pendingIds }
-            val saved = client.credentials().filter { it.id in previous.receivedIds }
+            val saved = previous.receivedIds.mapNotNull { client.credential(it) }
             currentCoroutineContext().ensureActive()
             state = previous.copy(saved = saved, pending = pending, refreshError = null)
         }
@@ -206,7 +208,7 @@ internal class DigitalCredentialCreateModel(
         }
         val ids = previous?.receivedIds.orEmpty() + newIds
         val pending = previous?.pending.orEmpty().filterNot { it.id == resumingId } + newPending
-        val saved = try { client.credentials().filter { it.id in ids } }
+        val saved = try { ids.mapNotNull { client.credential(it) } }
         catch (cause: CancellationException) { throw cause }
         catch (cause: Exception) {
             // The confirmed IDs keep missing details visible and recoverable in the receipt.
@@ -240,10 +242,14 @@ internal class DigitalCredentialCreateModel(
     }
 
     override suspend fun releaseRequest() {
-        session?.id?.let { id ->
-            DigitalCredentialCreateAuthHandoff.clear(context, id)
-            // Leave both completed and interrupted remote work for the SDK continuation path.
-            if (!preserveContinuations) runCatching { client.cancel(id) }
+        try {
+            session?.id?.let { id ->
+                DigitalCredentialCreateAuthHandoff.clear(context, id)
+                // Leave both completed and interrupted remote work for the SDK continuation path.
+                if (!preserveContinuations) runCatching { client.cancel(id) }
+            }
+        } finally {
+            withContext(NonCancellable) { client.close() }
         }
     }
 }

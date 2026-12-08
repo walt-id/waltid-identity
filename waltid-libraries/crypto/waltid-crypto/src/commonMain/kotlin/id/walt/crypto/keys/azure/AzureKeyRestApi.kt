@@ -316,14 +316,21 @@ class AzureKeyRestApi(
             val publicKey: JWKKey
         )
 
-        internal suspend fun parseAzurePublicKey(publicKeyJson: JsonObject): ParsedAzurePublicKey {
+        /** Shared Azure response conversion for the REST and SDK adapters. HSM protection is not a JWK key type. */
+        suspend fun parseAzurePublicKey(publicKeyJson: JsonObject): ParsedAzurePublicKey {
             val kid = publicKeyJson["kid"]?.jsonPrimitive?.content ?: error("No key id in key response")
             val azureKeyType = publicKeyJson["kty"]?.jsonPrimitive?.content ?: error("Missing key type in public key response")
             val crvFromResponse = publicKeyJson["crv"]?.jsonPrimitive?.content
-            // Vault URL kids are ops locators — strip before import so getKeyId()/exports use thumbprint.
+            val jwkKeyType = when (azureKeyType) {
+                "EC-HSM" -> "EC"
+                "RSA-HSM" -> "RSA"
+                else -> azureKeyType
+            }
+            // Vault URL kids are ops locators - strip before import so getKeyId()/exports use thumbprint.
             val publicKeyJsonModified = publicKeyJson.toMutableMap().apply {
                 remove("key_ops")
                 remove("kid")
+                put("kty", JsonPrimitive(jwkKeyType))
             }
             val materialOnly = JWKKey.importJWK(publicKeyJsonModified.toMap().toJsonElement().toString())
                 .getOrElse { exception -> throw IllegalArgumentException("Invalid JWK in public key: $publicKeyJson", exception) }
@@ -334,10 +341,10 @@ class AzureKeyRestApi(
                 throw IllegalArgumentException("Failed to assign public thumbprint kid: $publicKeyJson", exception)
             }
 
-            val keyType = if (azureKeyType == "RSA") {
+            val keyType = if (jwkKeyType == "RSA") {
                 publicKey.keyType
             } else {
-                azureKeyToKeyTypeMapping(crvFromResponse, azureKeyType)
+                azureKeyToKeyTypeMapping(crvFromResponse, jwkKeyType)
             }
 
             return ParsedAzurePublicKey(kid, azureKeyType, crvFromResponse, keyType, publicKey)
