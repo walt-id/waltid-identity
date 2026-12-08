@@ -55,6 +55,11 @@ protocol code and validation message explain the request failure. The separate
 `responseSafetyFailure` explains why the wallet withheld the error response from the verifier.
 A changed presentation or credential-status review needs fresh holder review.
 
+When protected issuance returns ``IssuanceErrorCode/walletUnitRevoked``, show any saved
+credentials and outstanding deliveries. The provider has deactivated this wallet on this
+device. Direct the holder to the provider for setup help. Requesting another offer cannot
+reactivate the wallet unit.
+
 ### Handle interruption
 
 Cancelling a task during an offer fetch or decode throws `CancellationError`. At that point

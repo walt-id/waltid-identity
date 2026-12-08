@@ -47,8 +47,10 @@ internal fun IssuanceResultContent(
                 if (problem.failedTargetCount > 0) Text(stringResource(Res.string.issuance_failed_targets, problem.failedTargetCount))
                 if (problem.notAttemptedTargetCount > 0) Text(stringResource(Res.string.issuance_unattempted_targets, problem.notAttemptedTargetCount))
                 Text(problem.message, style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(Res.string.issuance_consumed_hint), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (problem.kind != WalletDemoIssuanceFailureKind.WalletUnitRevoked) {
+                    Text(stringResource(Res.string.issuance_consumed_hint), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
