@@ -15,5 +15,10 @@ data class WebConfig(
     /**
      * Slower, but human-readable: Pretty-print encoded JSON results
      */
-    val humanReadableResultEncoding: Boolean = false
+    val humanReadableResultEncoding: Boolean = false,
+
+    /** Exact HTTP(S) browser origins allowed to call the API. Empty disables cross-origin access. */
+    val corsAllowedOrigins: List<String> = emptyList(),
+    /** Send credentialed CORS responses only to the configured origins. */
+    val corsAllowCredentials: Boolean = false,
 )
