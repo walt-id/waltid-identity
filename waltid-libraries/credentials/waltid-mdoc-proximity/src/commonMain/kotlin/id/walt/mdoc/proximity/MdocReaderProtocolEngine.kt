@@ -61,6 +61,11 @@ class MdocReaderProtocolEngine(
         } catch (cancelled: CancellationException) {
             reason = if (cancelled is TimeoutCancellationException) ProximityCloseReason.TIMEOUT else ProximityCloseReason.CANCELLED
             throw cancelled
+        } catch (failure: ProximityException) {
+            if (failure.error is ProximityError.Transport && failure.error.code == "peer_disconnected") {
+                reason = ProximityCloseReason.PEER_DISCONNECTED
+            }
+            throw failure
         } finally {
             withContext(NonCancellable) {
                 try { onProgress(ReaderProgress.CLOSING) } finally { connection.close(reason) }
@@ -127,7 +132,9 @@ class MdocReaderProtocolEngine(
     }
 
     private suspend fun receive(connection: ProximityConnection, cipher: MdocSessionCipher): DeviceResponse? {
-        val bytes = connection.receive() ?: throw ReaderProtocolException("Disconnected before response")
+        val bytes = connection.receive() ?: throw ProximityException(
+            ProximityError.Transport("peer_disconnected", "Holder disconnected before sending a response"),
+        )
         var terminate = true
         var status = SessionStatusCode.CBOR_DECODING_ERROR
         try {

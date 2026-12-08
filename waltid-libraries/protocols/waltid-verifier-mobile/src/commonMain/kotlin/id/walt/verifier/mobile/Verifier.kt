@@ -1,6 +1,8 @@
 package id.walt.verifier.mobile
 
 import id.walt.mdoc.proximity.MdocReaderProtocolEngine
+import id.walt.mdoc.proximity.ProximityError
+import id.walt.mdoc.proximity.ProximityException
 import id.walt.mdoc.proximity.ReaderDocumentRequest
 import id.walt.mdoc.proximity.ReaderElementRequest
 import id.walt.mdoc.proximity.ReaderProgress
@@ -157,6 +159,13 @@ private class LiveSession(
                 terminal = failure(VerificationFailure.SIGNING, "Reader authentication failed")
             } catch (_: ReaderProtocolException) {
                 terminal = failure(VerificationFailure.PROTOCOL, "The presentation could not be processed")
+            } catch (problem: ProximityException) {
+                terminal = when (problem.error) {
+                    is ProximityError.Protocol, is ProximityError.Security, is ProximityError.Policy ->
+                        failure(VerificationFailure.PROTOCOL, "The presentation could not be processed")
+                    is ProximityError.Transport, is ProximityError.Capability ->
+                        failure(VerificationFailure.TRANSPORT, "The reader could not complete the exchange")
+                }
             } catch (_: Throwable) {
                 // Some native parsing providers throw direct Throwable subclasses. Never pass
                 // their diagnostics (which can include credential bytes) through the bridge.

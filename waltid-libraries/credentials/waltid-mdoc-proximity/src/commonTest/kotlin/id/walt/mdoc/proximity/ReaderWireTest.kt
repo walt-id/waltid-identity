@@ -121,6 +121,22 @@ class ReaderWireTest {
     }
 
     @Test
+    fun disconnectAfterRequestIsTransportLoss() = runTest {
+        withContext(Dispatchers.Default) {
+            val loop = FakeProximityLoopback.create()
+            val peer = async {
+                assertNotNull(loop.holder.receive())
+                loop.holder.close(ProximityCloseReason.PEER_DISCONNECTED)
+            }
+            val failure = assertFailsWith<ProximityException> {
+                MdocReaderProtocolEngine(request, emptyList()).run(engagement(), MdocSessionHandover.Qr, loop.reader)
+            }
+            assertEquals("peer_disconnected", assertIs<ProximityError.Transport>(failure.error).code)
+            peer.await()
+        }
+    }
+
+    @Test
     fun wireFailuresReturnDistinctTerminalStatuses() = runTest {
         withContext(Dispatchers.Default) {
             val invalidTag = coseCompliantCbor.encodeToByteArray(SessionData(data = ByteArray(16)))

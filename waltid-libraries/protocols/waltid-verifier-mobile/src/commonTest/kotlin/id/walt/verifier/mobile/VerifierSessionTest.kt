@@ -2,6 +2,7 @@ package id.walt.verifier.mobile
 
 import id.walt.mdoc.proximity.ProximityConnection
 import id.walt.mdoc.proximity.ProximityError
+import id.walt.mdoc.proximity.ProximityException
 import id.walt.mdoc.proximity.mobile.ReaderEngagement
 import id.walt.mdoc.proximity.mobile.ReaderTransport
 import kotlinx.coroutines.CoroutineStart
@@ -42,6 +43,27 @@ class VerifierSessionTest {
         session.close()
         assertEquals(VerificationPhase.FAILED, session.state.value.phase)
         verifier.close()
+    }
+
+    @Test
+    fun preservesFailureCategoryWithoutExposingPeerDiagnostics() = runTest {
+        for ((problem, expected) in listOf(
+            ProximityError.Protocol("malformed", "private payload") to VerificationFailure.PROTOCOL,
+            ProximityError.Transport("peer_disconnected", "private payload") to VerificationFailure.TRANSPORT,
+        )) {
+            val radio = object : ReaderTransport by TestRadio() {
+                override suspend fun readNfc(central: Boolean, peripheral: Boolean): ReaderEngagement =
+                    throw ProximityException(problem)
+            }
+            val verifier = MobileVerifier(radio, StandardTestDispatcher(testScheduler))
+            val session = verifier.startProximityVerification(request.copy(engagement = Engagement.NFC))
+            advanceUntilIdle()
+            val result = session.state.value
+            assertEquals(VerificationPhase.FAILED, result.phase)
+            assertEquals(expected, result.failure)
+            assertFalse(result.message.orEmpty().contains(problem.message))
+            verifier.close()
+        }
     }
 
     @Test
