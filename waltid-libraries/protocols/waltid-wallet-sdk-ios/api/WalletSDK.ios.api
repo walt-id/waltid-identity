@@ -569,6 +569,7 @@ public enum IssuanceErrorCode : Equatable, Sendable {
     case crypto
     case storage
     case `protocol`
+    case walletUnitRevoked
 }
 public struct IssuanceFailure : Equatable, Sendable {
     public let code: WalletSDK.IssuanceErrorCode

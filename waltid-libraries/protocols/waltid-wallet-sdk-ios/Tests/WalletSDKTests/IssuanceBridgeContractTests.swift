@@ -68,9 +68,10 @@ final class IssuanceBridgeContractTests: XCTestCase {
         }
     }
 
-    func testUncertainOutcomesRemainDistinctFromNetworkAndStorageFailures() throws {
+    func testIssuanceFailureReasonsPreserveRecoveryAndPartialProgress() throws {
         let codes: [(Waltid_openid4vc_walletWalletIssuanceErrorCode, IssuanceErrorCode)] = [
-            (.network, .network), (.storage, .storage),
+            (.network, .network), (.storage, .storage), (.authorizationFailed, .authorizationFailed),
+            (.walletUnitRevoked, .walletUnitRevoked),
             (.remoteOutcomeUncertain, .remoteOutcomeUncertain), (.storageOutcomeUncertain, .storageOutcomeUncertain),
         ]
         let pending = Waltid_openid4vc_walletWalletIssuanceContinuation(id: "handle",
@@ -84,6 +85,7 @@ final class IssuanceBridgeContractTests: XCTestCase {
                 return XCTFail("Expected an explicit failure outcome")
             }
             XCTAssertEqual(error.code, swiftCode)
+            XCTAssertNil(error.retry)
             XCTAssertEqual(stored.map(\.id), ["stored"])
             XCTAssertEqual(deferred.map(\.id.rawValue), ["handle"])
         }

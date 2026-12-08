@@ -93,8 +93,10 @@ fun WalletIssuanceOutcome.toDemoIssuanceOutcome(): WalletDemoIssuanceOutcome =
                     (listOf(stopped.target) + stopped.notAttempted).map { it.credentialConfigurationId }
                 }.orEmpty())
             },
+            failedConfigurationId = failure?.target?.credentialConfigurationId,
             kind = when (error.code) {
                 WalletIssuanceErrorCode.INVALID_CALLBACK -> WalletDemoIssuanceFailureKind.InvalidCallback
+                WalletIssuanceErrorCode.WALLET_UNIT_REVOKED -> WalletDemoIssuanceFailureKind.WalletUnitRevoked
                 WalletIssuanceErrorCode.STORAGE -> WalletDemoIssuanceFailureKind.Storage
                 WalletIssuanceErrorCode.REMOTE_OUTCOME_UNCERTAIN -> WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain
                 WalletIssuanceErrorCode.STORAGE_OUTCOME_UNCERTAIN -> WalletDemoIssuanceFailureKind.StorageOutcomeUncertain

@@ -73,8 +73,10 @@ public struct IssuanceResultContent: View {
                             }
                         }
                         Text(problem.message)
-                        Text(String(localized: "Saved credentials remain in your wallet. Ask the issuer for a new offer for any targets that could not be completed.", bundle: .module))
-                            .font(.footnote).foregroundStyle(.secondary)
+                        if problem.code != .walletUnitRevoked {
+                            Text(String(localized: "Saved credentials remain in your wallet. Ask the issuer for a new offer for any targets that could not be completed.", bundle: .module))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                     }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }

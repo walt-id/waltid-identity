@@ -57,6 +57,7 @@ internal class KeyAttestationIssuer(
     private val records = InMemoryIssuanceSessionStore()
     private val credentials = InMemoryCredentialStore()
     private var savedHolder: Key? = null
+    var mintRejection: HttpStatusCode? = null
     val providerBodies = mutableListOf<String>()
     var rejectProviderSession = false
     val proofs = mutableListOf<String>()
@@ -147,7 +148,9 @@ internal class KeyAttestationIssuer(
                 }
                 url.startsWith("$PROVIDER/v2/org.demo.wallet-provider/wallet-provider-api/") -> {
                     providerBodies += body
-                    if (rejectProviderSession) HttpStatusCode.Unauthorized to "private provider detail"
+                    val rejection = if (rejectProviderSession) HttpStatusCode.Unauthorized
+                        else mintRejection?.takeIf { url.endsWith("/wua") }
+                    if (rejection != null) rejection to "private provider detail"
                     else HttpStatusCode.OK to providerResponse(url, body, attester, attesterJwk, x5c)
                 }
                 else -> error("Unexpected request $url")

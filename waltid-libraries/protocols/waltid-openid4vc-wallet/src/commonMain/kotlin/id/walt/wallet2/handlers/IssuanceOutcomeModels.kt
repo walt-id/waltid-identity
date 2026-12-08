@@ -171,6 +171,8 @@ enum class WalletIssuanceErrorCode {
     STORAGE,
     /** The exchange violated a protocol requirement or used an unsupported combination. */
     PROTOCOL,
+    /** The wallet provider refused attestation because the registered wallet unit was revoked. */
+    WALLET_UNIT_REVOKED,
 }
 
 /**
