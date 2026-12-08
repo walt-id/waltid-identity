@@ -6,6 +6,46 @@ import XCTest
 
 @MainActor
 final class WalletViewModelReceiveTests: XCTestCase {
+    #if DEBUG
+    private func holdUntilCancelled(_ gate: MockOperationGate, finished: XCTestExpectation) -> Task<Void, Never> {
+        Task {
+            defer { finished.fulfill() }
+            do {
+                try await gate.wait()
+                XCTFail("Cancelled mock operation completed successfully")
+            } catch {
+                XCTAssertTrue(error is CancellationError)
+            }
+        }
+    }
+
+    func testCancellingHeldMockOperationClearsTheControl() async throws {
+        let gate = MockOperationGate()
+        let finished = expectation(description: "Cancelled operation returned")
+        let held = holdUntilCancelled(gate, finished: finished)
+        try await waitUntil { gate.isPending }
+        held.cancel()
+        await fulfillment(of: [finished], timeout: 2)
+        XCTAssertFalse(gate.isPending)
+    }
+
+    func testCancelledMockOperationCannotReleaseItsReplacement() async throws {
+        let gate = MockOperationGate()
+        let finished = expectation(description: "First operation returned")
+        let first = holdUntilCancelled(gate, finished: finished)
+        try await waitUntil { gate.isPending }
+
+        // Queue the replacement before cancellation schedules cleanup on the main actor.
+        let replacement = Task { try await gate.wait() }
+        first.cancel()
+        await fulfillment(of: [finished], timeout: 2)
+        try await waitUntil { gate.isPending }
+        gate.complete()
+        try await replacement.value
+        XCTAssertFalse(gate.isPending)
+    }
+    #endif
+
     func testIncompleteSavedReceiptRetainsEveryIDAndLocalRefreshCompletesIt() async throws {
         for visible in [Set<String>(), Set(["credential-1"])] {
             let client = TransactionCodeWalletClient(transactionCode: nil, storedCredentialIDs: ["credential-1", "credential-2"])
