@@ -10,6 +10,7 @@ import id.walt.issuer2.config.Issuer2ServiceConfig
 import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.domain.IssuanceRequest
 import id.walt.issuer2.domain.IssuanceSessionStatus
+import id.walt.issuer2.models.DEFAULT_ISSUANCE_SESSION_LIFETIME
 import id.walt.issuer2.repository.IssuanceSessionRepository
 import id.walt.issuer2.service.CredentialProfileService
 import id.walt.issuer2.service.IssuanceSessionService
@@ -20,6 +21,7 @@ import id.walt.issuer2.service.openid4vci.MetadataService
 import id.walt.issuer2.service.openid4vci.OpenId4VciProtocolService
 import id.walt.ktornotifications.SseNotifier
 import id.walt.ktornotifications.core.KtorSessionUpdate
+import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.offers.AuthenticationMethod
@@ -29,7 +31,10 @@ import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepo
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.repository.preauthorized.InMemoryPreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
+import id.walt.openid4vci.requests.authorization.AuthorizationRequest
+import id.walt.openid4vci.responses.par.PushedAuthorizationResponseResult
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
+import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseHttp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -45,6 +50,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -561,6 +567,7 @@ class AuthorizationEventTest {
         sessionId: String,
         externalState: String? = null,
         idTokenClaimsMapping: Map<String, String>? = null,
+        credentialData: JsonObject = buildJsonObject {},
     ) = IssuanceSession(
         sessionId = sessionId,
         authenticationMethod = AuthenticationMethod.AUTHORIZED,
@@ -570,7 +577,7 @@ class AuthorizationEventTest {
                 profileId = "test-profile",
                 credentialConfigurationId = "identity_credential",
                 issuerKey = JsonObject(emptyMap()),
-                credentialData = buildJsonObject { },
+                credentialData = credentialData,
                 idTokenClaimsMapping = idTokenClaimsMapping,
             )
         ),
@@ -671,6 +678,109 @@ class AuthorizationEventTest {
         kotlin.test.assertIs<AuthorizationRequestResult.Failure>(provider.createAuthorizationRequest(mapOf(
             "client_id" to listOf("demo-client"), "request_uri" to listOf(par.requestUri),
         )))
+    }
+
+    private suspend fun OAuth2Provider.pushForLogin(sessionId: String): Map<String, List<String>> {
+        val request = assertIs<AuthorizationRequestResult.Success>(
+            createPushedAuthorizationRequest(validAuthorizationParameters(sessionId)),
+        ).request
+        val par = assertIs<PushedAuthorizationResponseResult.Success>(createPushedAuthorizationResponse(request))
+        return mapOf("client_id" to listOf(request.client.id), "request_uri" to listOf(par.response.requestUri))
+    }
+
+    @Test
+    fun `a delayed authorize visit preserves the completed login and mapped claims`() = runTest {
+        val offer = session(
+            "delayed-visit", idTokenClaimsMapping = mapOf("$.sub" to "$.name"),
+            credentialData = buildJsonObject { put("name", "") },
+        )
+        val repository = InMemorySessionRepository(listOf(offer))
+        val retained = CompletableDeferred<Unit>()
+        val resumeVisit = CompletableDeferred<Unit>()
+        var pauseVisit = false
+        lateinit var provider: OAuth2Provider
+        val service = protocolService(sessionRepository = repository, oauth2ProviderDecorator = { delegate ->
+            provider = delegate
+            object : OAuth2Provider by delegate {
+                override suspend fun retainAuthorizationForLogin(request: AuthorizationRequest, until: Instant): Boolean {
+                    val result = delegate.retainAuthorizationForLogin(request, until)
+                    if (pauseVisit) {
+                        retained.complete(Unit)
+                        resumeVisit.await()
+                    }
+                    return result
+                }
+            }
+        })
+        val params = provider.pushForLogin(offer.sessionId)
+        val first = service.processAuthorizeRequest(params, "first")
+        service.processExternalLoginInterception("https://idp.example/authorize?state=upstream",
+            assertNotNull(first.redirectUri).substringAfter("/external_login/"), "login")
+        val idToken = JWKKey.generate(KeyType.secp256r1).signJws("""{"sub":"wallet-user"}""".encodeToByteArray())
+        pauseVisit = true
+        val delayed = async { service.processAuthorizeRequest(params, "delayed") }
+        retained.await()
+        try {
+            val callback = service.processExternalAuthorizationCallback("upstream", idToken, "winner")
+            assertNotNull(callback.parameters["code"], callback.parameters["error_description"])
+        } finally {
+            resumeVisit.complete(Unit)
+        }
+        assertEquals(400, delayed.await().status)
+        val winner = assertNotNull(repository.get(offer.sessionId))
+        assertEquals(JsonPrimitive("wallet-user"), winner.authorizationClaims?.get("sub"))
+        assertEquals(JsonPrimitive("wallet-user"), winner.issuanceRequests.single().credentialData["name"])
+        assertTrue(winner.externalLoginStarted)
+    }
+
+    @Test
+    fun `denial consumes the PAR and prevents a pending approval`() = runTest {
+        val offer = session("denied-par")
+        lateinit var provider: OAuth2Provider
+        val service = protocolService(offer, oauth2ProviderDecorator = { delegate ->
+            provider = delegate
+            delegate
+        })
+        val params = provider.pushForLogin(offer.sessionId)
+        val pending = assertIs<AuthorizationRequestResult.Success>(provider.createAuthorizationRequest(params)).request
+        val visit = service.processAuthorizeRequest(params, "visit")
+        service.processExternalLoginInterception("https://idp.example/authorize?state=upstream",
+            assertNotNull(visit.redirectUri).substringAfter("/external_login/"), "login")
+
+        val denial = service.processExternalAuthorizationCallback("upstream", null, "deny", accessDenied = true)
+        assertEquals("wallet-state", denial.parameters["state"])
+        assertEquals(OAuthErrorCodes.ACCESS_DENIED, denial.parameters["error"])
+        assertNull(denial.parameters["code"])
+        assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI, assertIs<AuthorizationRequestResult.Failure>(
+            provider.createAuthorizationRequest(params)).error.error)
+        val stale = provider.createAuthorizationResponse(pending, DefaultSession(subject = "wallet-user"))
+        assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI,
+            assertIs<AuthorizationResponseResult.Failure>(stale).error.error)
+    }
+
+    @Test
+    fun `PAR retention is bounded by the login window and the offer expiry`() = runTest {
+        val short = session("short-offer").copy(expiresAt = Clock.System.now() + DEFAULT_ISSUANCE_SESSION_LIFETIME / 2)
+        val unlimited = session("unlimited-offer").copy(expiresAt = Instant.DISTANT_FUTURE)
+        val repository = InMemorySessionRepository(listOf(short, unlimited))
+        lateinit var provider: OAuth2Provider
+        val deadlines = mutableListOf<Instant>()
+        val service = protocolService(sessionRepository = repository, oauth2ProviderDecorator = { delegate ->
+            provider = delegate
+            object : OAuth2Provider by delegate {
+                override suspend fun retainAuthorizationForLogin(request: AuthorizationRequest, until: Instant): Boolean {
+                    deadlines += until
+                    return delegate.retainAuthorizationForLogin(request, until)
+                }
+            }
+        })
+        val before = Clock.System.now()
+        for (offer in listOf(short, unlimited)) {
+            assertEquals(302, service.processAuthorizeRequest(provider.pushForLogin(offer.sessionId), "visit").status)
+            assertEquals(offer.expiresAt, repository.get(offer.sessionId)?.expiresAt)
+        }
+        assertEquals(short.expiresAt, deadlines.first())
+        assertTrue(deadlines.last() in (before + DEFAULT_ISSUANCE_SESSION_LIFETIME)..(Clock.System.now() + DEFAULT_ISSUANCE_SESSION_LIFETIME))
     }
 
     @Test

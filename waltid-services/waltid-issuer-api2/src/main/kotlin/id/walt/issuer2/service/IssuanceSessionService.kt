@@ -11,6 +11,7 @@ import id.walt.openid4vci.deferred.DeferredIssuanceStore
 import id.walt.openid4vci.deferred.DeferredSessionSnapshot
 import id.walt.openid4vci.deferred.DeferredIssuanceState
 import id.walt.openid4vci.deferred.DeferredStatus
+import id.walt.openid4vci.requests.authorization.DefaultAuthorizationRequest
 import id.walt.openid4vci.requests.notification.IssuedCredentialNotificationChange
 import io.ktor.server.plugins.NotFoundException
 import id.walt.openid4vci.responses.credential.CredentialResponse
@@ -252,6 +253,11 @@ class IssuanceSessionService(
 
     suspend fun findByExternalAuthorizationState(state: String): IssuanceSession? =
         repository.list().firstOrNull { it.externalAuthorizationState == state }
+
+    internal suspend fun prepareExternalLogin(session: IssuanceSession, request: DefaultAuthorizationRequest): Boolean =
+        session.issuanceClaimId == null && repository.compareAndSet(
+            session, session.copy(authorizationRequest = request, externalAuthorizationState = null, externalLoginStarted = false),
+        )
 
     internal suspend fun startExternalLogin(session: IssuanceSession, state: String): Boolean =
         repository.compareAndSet(session, session.copy(externalAuthorizationState = state, externalLoginStarted = true))

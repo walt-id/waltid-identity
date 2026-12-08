@@ -180,18 +180,25 @@ class DefaultOAuth2Provider(
         return config.pushedAuthorizationConfig?.repository?.retainForLogin(requestId, Clock.System.now(), until) == true
     }
 
+    override suspend fun denyAuthorization(request: AuthorizationRequest): OAuthError =
+        claimPushedAuthorization(request) ?: OAuthError(OAuthErrorCodes.ACCESS_DENIED)
+
+    private suspend fun claimPushedAuthorization(request: AuthorizationRequest): OAuthError? {
+        val requestId = request.pushedRequestId ?: return null
+        val record = config.pushedAuthorizationConfig?.repository?.consume(requestId, Clock.System.now())
+        return if (record != null && record.authorizationRequest.id == request.id && record.clientId == request.client.id) {
+            null
+        } else {
+            OAuthError(OAuthErrorCodes.INVALID_REQUEST_URI, "request_uri is no longer available")
+        }
+    }
+
     override suspend fun createAuthorizationResponse(
         authorizationRequest: AuthorizationRequest,
         session: Session
     ): AuthorizationResponseResult {
         validatePkce(authorizationRequest)?.let { return AuthorizationResponseResult.Failure(it) }
-        // All login continuations for this PAR compete for one claim before any handler can save a code.
-        authorizationRequest.pushedRequestId?.let { requestId ->
-            val record = config.pushedAuthorizationConfig?.repository?.consume(requestId, Clock.System.now())
-            if (record == null || record.authorizationRequest.id != authorizationRequest.id || record.clientId != authorizationRequest.client.id) {
-                return AuthorizationResponseResult.Failure(OAuthError(OAuthErrorCodes.INVALID_REQUEST_URI, "request_uri is no longer available"))
-            }
-        }
+        claimPushedAuthorization(authorizationRequest)?.let { return AuthorizationResponseResult.Failure(it) }
         val responses = mutableListOf<AuthorizationResponseResult>()
         for (handler in config.authorizationEndpointHandlers) {
             responses += handler.handleAuthorizationEndpointRequest(authorizationRequest, session)

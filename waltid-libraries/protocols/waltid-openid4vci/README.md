@@ -202,7 +202,8 @@ and authentication information. Direct requests also run the validator.
 Before redirecting to login, call `retainAuthorizationForLogin(request, loginDeadline)` and check its result.
 Save the accepted request using `toDefaultAuthorizationRequest()`. A wallet can reopen the URI until
 it expires or authorization completes. Pass the saved request to `createAuthorizationResponse()`,
-which atomically consumes the record before issuing a code. A storage failure after consumption requires a fresh PAR.
+which atomically consumes the record before issuing a code. On explicit user denial, pass the saved request to
+`denyAuthorization(request)` and return its OAuth error. Approval and denial share the same one-time claim. A storage failure after consumption requires a fresh PAR.
 
 **Storage upgrade:** repositories now store `PARRecord.authorizationRequest` instead of
 `requestParameters`. `DefaultPARRecord` and `DefaultAuthorizationRequest` are serializable.

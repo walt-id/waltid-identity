@@ -58,6 +58,9 @@ import kotlin.time.Instant
  */
 interface OAuth2Provider {
     // OAuth2.0 - Authorization Endpoint
+    /** Finalize an explicit user denial and return the error to send to the wallet. */
+    suspend fun denyAuthorization(request: AuthorizationRequest): OAuthError
+
     suspend fun retainAuthorizationForLogin(request: AuthorizationRequest, until: Instant): Boolean
 
     suspend fun createAuthorizationRequest(parameters: Map<String, List<String>>): AuthorizationRequestResult
