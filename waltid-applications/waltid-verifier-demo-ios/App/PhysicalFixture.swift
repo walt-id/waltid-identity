@@ -35,6 +35,7 @@ struct PhysicalFixture: View {
             defer { UIApplication.shared.isIdleTimerDisabled = false }
             model.requests = [.licence]
             model.requests[0].fields.removeAll { $0.name == "portrait" }
+            model.useBundled = false
             model.roots = environment["WAL_READER_ROOT"] ?? ""
             let role = environment["WAL_READER_ROLE"] ?? "dual"
             let method = environment["WAL_READER_ENGAGEMENT"] ?? "qr"

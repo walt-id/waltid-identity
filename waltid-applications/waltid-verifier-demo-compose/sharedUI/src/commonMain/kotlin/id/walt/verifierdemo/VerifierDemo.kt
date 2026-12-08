@@ -2,15 +2,12 @@ package id.walt.verifierdemo
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
@@ -23,6 +20,10 @@ import org.publicvalue.multiplatform.qrcode.CameraPosition
 import org.publicvalue.multiplatform.qrcode.CodeType
 import org.publicvalue.multiplatform.qrcode.ScannerWithPermissions
 
+private enum class Screen(val title: String) {
+    HOME("walt.id Verifier"), SETTINGS("Settings"), EDITOR("Advanced request")
+}
+
 /** The composition owns one foreground exchange. Closing always precedes another start. */
 @Composable
 internal fun Demo(
@@ -33,14 +34,11 @@ internal fun Demo(
     permissionResult: Engagement?,
     consumePermission: () -> Unit,
     permissionError: String?,
+    handleBack: @Composable (Boolean, () -> Unit) -> Unit = { _, _ -> },
     onBackground: @Composable (() -> Unit) -> Unit,
 ) {
-    var drafts by remember { mutableStateOf(listOf(DraftDocument())) }
-    var roots by remember { mutableStateOf("") }
-    var chain by remember { mutableStateOf("") }
-    var signed by remember { mutableStateOf(false) }
-    var central by remember { mutableStateOf(true) }
-    var peripheral by remember { mutableStateOf(true) }
+    var screen by remember { mutableStateOf(Screen.HOME) }
+    val settings = remember(demoRoot) { ReaderSettings(demoRoot) }
     var error by remember { mutableStateOf<String?>(null) }
     var session by remember { mutableStateOf<ProximityVerificationSession?>(null) }
     var state by remember { mutableStateOf<ProximityVerificationState?>(null) }
@@ -61,9 +59,9 @@ internal fun Demo(
             var owner: Verifier? = null
             try {
                 val request = ProximityVerificationConfiguration(
-                    documents(drafts), certificates(roots), method,
-                    if (signed) readerKey.identity(certificates(chain).also { require(it.isNotEmpty()) }) else null,
-                    central, peripheral,
+                    documents(settings.drafts), issuerRoots(demoRoot.takeIf { settings.useBundle }, settings.roots), method,
+                    if (settings.signed) readerKey.identity(certificates(settings.chain).also { require(it.isNotEmpty()) }) else null,
+                    settings.central, settings.peripheral,
                 )
                 val reader = verifier()
                 owner = reader
@@ -76,7 +74,7 @@ internal fun Demo(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                error = "Could not start. Check the document fields, certificates and reader key."
+                error = "Could not start. Open Settings to check the request fields, certificates and reader key."
             } finally {
                 withContext(NonCancellable) {
                     session?.close()
@@ -89,81 +87,125 @@ internal fun Demo(
         job.invokeOnCompletion { if (exchange === job) exchange = null }
         job.start()
     }
-    val colors = if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xffadc6ff))
-        else lightColorScheme(primary = Color(0xff0565cd), background = Color(0xfff5f7fb))
-    MaterialTheme(colorScheme = colors) {
+    val showingExchange = exchange != null || state != null
+    val back: () -> Unit = {
+        when {
+            showingExchange -> {
+                exchange?.cancel()
+                state = null
+            }
+            screen == Screen.EDITOR -> screen = Screen.SETTINGS
+            else -> screen = Screen.HOME
+        }
+    }
+    handleBack(showingExchange || screen != Screen.HOME, back)
+    VerifierTheme {
         Surface(Modifier.fillMaxSize()) {
-            key(exchange != null || state != null) {
-                Column(
-                    Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Text("walt.id   /   Verifier", style = MaterialTheme.typography.labelLarge, color = colors.primary)
-                    if (exchange != null || state != null) {
-                        Status(state, session, engagement)
-                        Button(onClick = {
-                            exchange?.cancel()
-                            state = null
-                        }) { Text(if (exchange != null) "Cancel" else "Clear and start again") }
-                    } else {
-                        Text("Verify in person", style = MaterialTheme.typography.headlineLarge)
-                        Text("Choose what the wallet should share. This demo checks the response offline and keeps it in memory.")
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton({ drafts = listOf(DraftDocument()) }) { Text("Age 18+") }
-                            OutlinedButton({ drafts = listOf(DraftDocument(fields = drivingLicence())) }) { Text("Driving licence") }
-                            OutlinedButton({ drafts = listOf(euPid()) }) { Text("EU PID") }
+            Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
+                Column(Modifier.widthIn(max = 480.dp).fillMaxSize()) {
+                    when {
+                        showingExchange -> VerifierHeader(Screen.HOME.title)
+                        screen == Screen.HOME -> VerifierHeader(screen.title, settings = {
+                            error = null
+                            screen = Screen.SETTINGS
+                        })
+                        else -> VerifierHeader(screen.title, back = back)
+                    }
+                    if (!showingExchange && screen == Screen.HOME) {
+                        val blocked = when {
+                            !settings.central && !settings.peripheral -> "Enable a Bluetooth reader role in Settings."
+                            runCatching { documents(settings.drafts) }.isFailure ->
+                                "Check the documents and fields in Settings → Advanced request."
+                            else -> null
                         }
-                        Panel("This request") {
-                            drafts.forEach { draft ->
-                                Text(draft.type, style = MaterialTheme.typography.titleSmall)
-                                Text(draft.fields.joinToString { it.name }.ifBlank { "Choose at least one field" })
-                            }
-                            Text(if (roots.isBlank()) "No trusted issuers. Add a test root below for a trusted result."
-                                else "Using the configured issuer roots.")
-                            Text(if (signed) "Signed reader request" else "Anonymous reader request")
+                        VerifierHome(settings.preset, settings.drafts, choose = {
+                            settings.preset = it
+                            settings.drafts = listOf(it.document)
+                            error = null
+                        }, problem = blocked ?: error ?: permissionError, enabled = blocked == null) { method ->
+                            requestPermissions(method, settings.central, settings.peripheral)
                         }
-                        (error ?: permissionError)?.let { Text(it, color = colors.error) }
-                        val enabled = (central || peripheral) && drafts.all { it.fields.isNotEmpty() }
-                        Button({ requestPermissions(Engagement.QR, central, peripheral) }, Modifier.fillMaxWidth(), enabled) { Text("Scan wallet QR") }
-                        OutlinedButton({ requestPermissions(Engagement.NFC, central, peripheral) }, Modifier.fillMaxWidth(), enabled) { Text("Tap wallet with NFC") }
-                        drafts.forEachIndexed { index, draft ->
-                            DocumentEditor(draft, index + 1, drafts.size > 1, update = { value ->
-                                drafts = drafts.toMutableList().apply { set(index, value) }
-                            }, remove = {
-                                drafts = drafts.filterIndexed { i, _ -> i != index }
-                            })
-                        }
-                        OutlinedButton({
-                            drafts = drafts + DraftDocument("", listOf(RequestedElement("", "")))
-                        }) { Text("Add document") }
-                        Panel("Demo trust and reader identity") {
-                            Text("Paste trusted test IACA roots. With no roots, a presentation cannot be verified. Revocation is unchecked.")
-                            if (demoRoot != null) {
-                                if (roots.trim() == demoRoot.trim()) {
-                                    Text("Using the public walt.id OSS test issuer. Only use synthetic documents.")
-                                    TextButton({ roots = "" }) { Text("Clear test root") }
-                                } else {
-                                    OutlinedButton({ roots = demoRoot }) { Text("Use walt.id OSS test issuer only") }
+                    } else key(screen, showingExchange) {
+                        Column(
+                            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            when {
+                                showingExchange -> {
+                                    Status(state, session, engagement, settings.useBundle)
+                                    Button(back) { Text(if (exchange != null) "Cancel" else "Clear and start again") }
                                 }
+                                screen == Screen.SETTINGS -> settings.Settings(readerKey) { screen = Screen.EDITOR }
+                                else -> settings.RequestEditor()
                             }
-                            Input("Issuer roots (PEM)", roots) { roots = it }
-                            Toggle("Sign the request", signed) { signed = it }
-                            if (signed) {
-                                Text("Have your test reader CA certify this app’s public key. Paste the reader chain, leaf first.")
-                                val pem = remember(readerKey) { runCatching { readerKey.publicKeyPem() }.getOrNull() }
-                                SelectionContainer { Text(pem ?: "Signing key unavailable", style = MaterialTheme.typography.bodySmall) }
-                                Input("Reader chain (PEM)", chain) { chain = it }
-                            }
-                        }
-                        Panel("Bluetooth reader roles") {
-                            Toggle("Central", central) { central = it }
-                            Toggle("Peripheral", peripheral) { peripheral = it }
                         }
                     }
                 }
             }
         }
     }
+}
+
+private class ReaderSettings(val demoRoot: String?) {
+    var preset by mutableStateOf(Preset.AGE)
+    var drafts by mutableStateOf(listOf(preset.document))
+    var useBundle by mutableStateOf(!demoRoot.isNullOrBlank())
+    var roots by mutableStateOf("")
+    var chain by mutableStateOf("")
+    var signed by mutableStateOf(false)
+    var central by mutableStateOf(true)
+    var peripheral by mutableStateOf(true)
+}
+
+@Composable
+private fun ReaderSettings.Settings(readerKey: ReaderKey, edit: () -> Unit) {
+    Panel("Issuer trust") {
+        if (demoRoot.isNullOrBlank()) {
+            Text("Bundled test issuers are unavailable. Add a trusted issuer below.")
+        } else {
+            Toggle("Use bundled test issuers", useBundle) { useBundle = it }
+            Text("The OSS issuer and Portal2 Test and Demo mDL roots are for synthetic documents only. Turn them off to trust only your own roots.")
+        }
+        Input("Custom issuer roots (PEM)", roots) { roots = it }
+        Text("Add IACA certificates obtained independently from your issuer. Revocation is unchecked.")
+        if (!useBundle && roots.isBlank()) {
+            Text("No issuers are trusted. A presentation cannot pass verification.")
+        }
+    }
+    Panel("Reader authentication") {
+        Toggle("Sign the request", signed) { signed = it }
+        if (signed) {
+            Text("Have your test reader CA certify this app’s public key. Paste the reader chain, leaf first.")
+            val pem = remember(readerKey) { runCatching { readerKey.publicKeyPem() }.getOrNull() }
+            SelectionContainer {
+                Text(pem ?: "Signing key unavailable", style = MaterialTheme.typography.bodySmall)
+            }
+            Input("Reader chain (PEM)", chain) { chain = it }
+        }
+    }
+    Panel("Bluetooth reader roles") {
+        Toggle("Central", central) { central = it }
+        Toggle("Peripheral", peripheral) { peripheral = it }
+        if (!central && !peripheral) Text("Enable at least one role.")
+    }
+    OutlinedButton({ edit() }, Modifier.fillMaxWidth()) {
+        Text("Advanced request")
+    }
+}
+
+@Composable
+private fun ReaderSettings.RequestEditor() {
+    Text("Edit the selected request. Choosing a preset on the home screen replaces these changes.")
+    drafts.forEachIndexed { index, draft ->
+        DocumentEditor(draft, index + 1, drafts.size > 1, update = { value ->
+            drafts = drafts.toMutableList().apply { set(index, value) }
+        }, remove = {
+            drafts = drafts.filterIndexed { i, _ -> i != index }
+        })
+    }
+    OutlinedButton({
+        drafts = drafts + DraftDocument("", listOf(RequestedElement("", "")))
+    }) { Text("Add document") }
 }
 
 @Composable
@@ -204,24 +246,38 @@ private fun Input(label: String, value: String, change: (String) -> Unit) {
 
 @Composable
 private fun Toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value, role = Role.Switch, onValueChange = change),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
         Text(label, Modifier.weight(1f))
-        Switch(value, change, Modifier.semantics { contentDescription = label })
+        Switch(value, null)
     }
 }
 
 @Composable
 private fun Panel(title: String, content: @Composable ColumnScope.() -> Unit) {
-    ElevatedCard(Modifier.fillMaxWidth()) {
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+    ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             content()
         }
     }
 }
 
 @Composable
-private fun Status(state: ProximityVerificationState?, session: ProximityVerificationSession?, method: Engagement) {
+private fun Status(
+    state: ProximityVerificationState?,
+    session: ProximityVerificationSession?,
+    method: Engagement,
+    useBundledIssuers: Boolean,
+) {
     val scope = rememberCoroutineScope()
     val title = when (state?.phase) {
         null, VerificationPhase.CHECKING_PREREQUISITES -> "Checking this device"
@@ -274,6 +330,7 @@ private fun Status(state: ProximityVerificationState?, session: ProximityVerific
         TextButton({ manual = !manual }) { Text(if (manual) "Use camera" else "Enter manually") }
     }
     state?.result?.let { result ->
+        if (useBundledIssuers) Text("Test issuers enabled. Use synthetic documents only.")
         result.failedCheck?.let { Text("Failed check · " + it.replace('_', ' '), color = MaterialTheme.colorScheme.error) }
         Text("Revocation was not checked. Read the disclosed values before acting.")
         if (result.documents.any { doc -> doc.elements.any {

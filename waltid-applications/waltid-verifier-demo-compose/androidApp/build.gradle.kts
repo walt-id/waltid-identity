@@ -30,25 +30,30 @@ android {
     }
 }
 
-// Copy only this public test certificate. Never bundle the issuer configuration directory.
+// Only these public demo anchors belong in the app. Never copy an issuer configuration directory.
 abstract class CopyDemoTrust : DefaultTask() {
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val certificate: RegularFileProperty
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val certificates: ConfigurableFileCollection
 
     @get:OutputDirectory
     abstract val output: DirectoryProperty
 
     @TaskAction
-    fun copyCertificate() {
-        val source = certificate.get().asFile
-        source.copyTo(output.file(source.name).get().asFile, overwrite = true)
+    fun copyCertificates() {
+        certificates.forEach { source ->
+            source.copyTo(output.file(source.name).get().asFile, overwrite = true)
+        }
     }
 }
 
 androidComponents.onVariants { variant ->
     val copyTrust = tasks.register<CopyDemoTrust>("copyDemoTrustFor${variant.name.replaceFirstChar { it.uppercase() }}") {
-        certificate.set(layout.projectDirectory.file("../../../waltid-services/waltid-issuer-api2/config/trust/oss-issuer2-test-iaca.pem"))
+        certificates.from(
+            layout.projectDirectory.file("../../../waltid-services/waltid-issuer-api2/config/trust/oss-issuer2-test-iaca.pem"),
+            layout.projectDirectory.file("../../../waltid-services/waltid-openid4vp-conformance-runners/src/test/resources/certs/issuer2-demo-mdl-root-ca.pem"),
+            layout.projectDirectory.file("../../waltid-verifier-demo-ios/Shared/portal2-demo-iacas.pem"),
+        )
     }
     variant.sources.assets?.addGeneratedSourceDirectory(copyTrust, CopyDemoTrust::output)
 }

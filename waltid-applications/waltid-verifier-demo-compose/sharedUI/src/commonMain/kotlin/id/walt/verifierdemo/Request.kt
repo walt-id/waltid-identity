@@ -11,6 +11,20 @@ internal data class DraftDocument(
     val fields: List<RequestedElement> = ageCheck(),
 )
 
+internal enum class Preset(val title: String, val summary: String, val document: DraftDocument) {
+    AGE("Age 18+", "Check whether the holder is 18 or older.", DraftDocument()),
+    LICENCE("Driving licence", "Given name, family name and optional portrait.", DraftDocument(fields = drivingLicence())),
+    PID("EU PID", "Given name and family name.", euPid()),
+}
+
+/** Custom anchors remain active independently of the demo trust switch. */
+internal fun issuerRoots(bundle: String?, custom: String): List<ByteArray> = buildList {
+    val bundled = bundle?.let { certificates(it).also { roots -> require(roots.isNotEmpty()) } }.orEmpty()
+    for (root in bundled + certificates(custom)) {
+        if (none { it.contentEquals(root) }) add(root)
+    }
+}
+
 internal fun documents(drafts: List<DraftDocument>): List<RequestedDocument> {
     val documents = drafts.map { document(it.type, it.fields) }
     require(documents.isNotEmpty() && documents.distinctBy { it.docType }.size == documents.size)

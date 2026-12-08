@@ -1,4 +1,5 @@
 import CryptoKit
+import Security
 import XCTest
 @testable import VerifierDemo
 
@@ -32,8 +33,48 @@ final class RequestTests: XCTestCase {
         XCTAssertFalse(key.isValidSignature(signature, for: Data()))
     }
 
+    @MainActor
+    func testPresetRestoresEditedFieldsAndLeavesTrustChoiceAlone() throws {
+        let model = VerifierModel()
+        XCTAssertTrue(model.useBundled)
+        model.useBundled = false
+        model.select(.licence)
+        XCTAssertNil(model.customSummary)
+        model.requests[0].fields[0].retain = true
+        XCTAssertNotNil(model.customSummary)
+        model.select(.euPid)
+        XCTAssertEqual(try documents(model.requests), [try Request.euPid.document()])
+        XCTAssertNil(model.customSummary)
+        XCTAssertFalse(model.useBundled)
+    }
+
+    private func pem(_ body: String) -> String { "-----BEGIN CERTIFICATE-----\n\(body)\n-----END CERTIFICATE-----" }
+
+    func testBundledTrustIsAdditiveAndExplicitlyOptional() throws {
+        let bundle = pem("AQ==") + pem("Ag==")
+        XCTAssertEqual(try issuerRoots(useBundled: true, bundle: bundle, custom: pem("Aw==")),
+                       [Data([1]), Data([2]), Data([3])])
+        XCTAssertEqual(try issuerRoots(useBundled: false, bundle: bundle, custom: pem("Aw==")), [Data([3])])
+        XCTAssertTrue(try issuerRoots(useBundled: false, bundle: bundle, custom: "").isEmpty)
+        for invalid in [nil, "", bundle + "bad"] {
+            XCTAssertThrowsError(try issuerRoots(useBundled: true, bundle: invalid, custom: pem("Aw==")))
+        }
+    }
+
+    func testPackagedTrustContainsCertificates() throws {
+        let roots = try issuerRoots(useBundled: true, bundle: demoIssuerRoot(), custom: "")
+        // Adding a default trust anchor must be an explicit decision, including on rotation.
+        let fingerprints = roots.map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() }
+        XCTAssertEqual(fingerprints.sorted(), [
+            "31aa01bd86b0abccb3465de8c6dbdcdeff07e3044b1a1a7f0f6273823cb11caa",
+            "4ca419b5acd2b72ff79e0aaf12b2833b55a8632f49680dca90432b84fbf25df1",
+            "914f89f7f3d7951843d22cb85bdae54ee1c4327f8cf5123b477350cad57234d0",
+            "fa0634129e0b4f41d4e71452765169368691c94e343a6f9818b5583c59b84428",
+        ])
+        XCTAssertTrue(roots.allSatisfy { SecCertificateCreateWithData(nil, $0 as CFData) != nil })
+    }
+
     func testCertificateOrderAndMalformedSuffix() throws {
-        func pem(_ body: String) -> String { "-----BEGIN CERTIFICATE-----\n\(body)\n-----END CERTIFICATE-----" }
         XCTAssertEqual(try certificates(pem("AQ==") + pem("Ag==")), [Data([1]), Data([2])])
         XCTAssertThrowsError(try certificates(pem("AQ==") + "bad"))
     }

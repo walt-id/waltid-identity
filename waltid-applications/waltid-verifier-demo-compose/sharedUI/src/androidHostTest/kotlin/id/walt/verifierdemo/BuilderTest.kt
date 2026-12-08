@@ -1,6 +1,8 @@
 package id.walt.verifierdemo
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
 import id.walt.verifier.mobile.Engagement
@@ -14,34 +16,61 @@ import org.robolectric.annotation.Config
 @OptIn(ExperimentalTestApi::class)
 class BuilderTest {
     @Test
-    fun malformedTrustInputStopsBeforeStartingTheReaderAndAllowsEditing() = runComposeUiTest {
-        val method = mutableStateOf<Engagement?>(null)
-        setContent {
-            Demo(
-                verifier = { throw AssertionError("Invalid configuration must not start a reader") },
-                readerKey = object : ReaderKey {
-                    override fun publicKeyPem() = error("Unsigned")
-                    override fun identity(chain: List<ByteArray>) = error("Unsigned")
-                },
-                demoRoot = null,
-                requestPermissions = { value, _, _ -> method.value = value },
-                permissionResult = method.value,
-                consumePermission = { method.value = null },
-                permissionError = null,
-                onBackground = {},
-            )
-        }
-        onNodeWithText("Issuer roots (PEM)").performScrollTo().performTextInput("invalid")
+    fun bundledTrustIsAnExplicitSettingAndMalformedCustomRootsStopTheReader() = runComposeUiTest {
+        setContent { TestDemo() }
+        onNodeWithText("Age 18+").assertIsSelected()
+        onNodeWithText("Custom issuer roots (PEM)").assertDoesNotExist()
+        onNodeWithContentDescription("Settings").performClick()
+        onNodeWithText("Use bundled test issuers").assertIsOn().performClick()
+        onNodeWithText("No issuers are trusted.", substring = true).assertExists()
+        onNodeWithText("Custom issuer roots (PEM)").performScrollTo().performTextInput("invalid")
+        onNodeWithContentDescription("Back").performClick()
         onNodeWithText("Scan wallet QR").performScrollTo().performClick()
         onNodeWithText("Could not start.", substring = true).performScrollTo().assertIsDisplayed()
-        onNodeWithText("Driving licence").performScrollTo().performClick()
-        onNodeWithText("portrait").performScrollTo().assertIsDisplayed()
-        onNodeWithText("age_over_18").assertDoesNotExist()
-        onNodeWithText("EU PID").performScrollTo().performClick()
-        onNodeWithText("given_name, family_name").performScrollTo().assertIsDisplayed()
+        onNodeWithContentDescription("Settings").performClick()
+        onNodeWithText("Use bundled test issuers").assertIsOff()
+    }
+
+    @Test
+    fun incompleteAdvancedRequestBlocksBothActionsUntilAPresetRestoresIt() = runComposeUiTest {
+        setContent { TestDemo() }
+        onNodeWithText("EU PID").performClick().assertIsSelected()
+        onNodeWithText("Age 18+").assertIsNotSelected()
+        onNodeWithContentDescription("Settings").performClick()
+        onNodeWithText("Advanced request").performScrollTo().performClick()
+        onNodeWithText("given_name").assertExists()
+        onNodeWithText("family_name").assertExists()
         onNodeWithText("Add document").performScrollTo().performClick()
         onNodeWithText("Document 2").performScrollTo().assertIsDisplayed()
-        onAllNodesWithText("Remove document")[1].performScrollTo().performClick()
+        onNodeWithContentDescription("Back").performClick()
+        onNodeWithContentDescription("Back").performClick()
+        onNodeWithText("Custom request", substring = true).assertExists()
+        onNodeWithText("Scan wallet QR").assertIsNotEnabled()
+        onNodeWithText("Tap wallet with NFC").assertIsNotEnabled()
+        onNodeWithText("Driving licence").performClick().assertIsSelected()
+        onNodeWithText("Scan wallet QR").assertIsEnabled()
+        onNodeWithText("Tap wallet with NFC").assertIsEnabled()
+        onNodeWithContentDescription("Settings").performClick()
+        onNodeWithText("Advanced request").performScrollTo().performClick()
         onNodeWithText("Document 2").assertDoesNotExist()
+        onNodeWithText("portrait").assertExists()
+    }
+
+    @Composable
+    private fun TestDemo() {
+        val method = remember { mutableStateOf<Engagement?>(null) }
+        Demo(
+            verifier = { throw AssertionError("Invalid configuration must not start a reader") },
+            readerKey = object : ReaderKey {
+                override fun publicKeyPem() = error("Unsigned")
+                override fun identity(chain: List<ByteArray>) = error("Unsigned")
+            },
+            demoRoot = "-----BEGIN CERTIFICATE-----\nAQ==\n-----END CERTIFICATE-----",
+            requestPermissions = { value, _, _ -> method.value = value },
+            permissionResult = method.value,
+            consumePermission = { method.value = null },
+            permissionError = null,
+            onBackground = {},
+        )
     }
 }

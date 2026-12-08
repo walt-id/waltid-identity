@@ -29,14 +29,15 @@ private struct ReaderView: View {
                 if model.busy || model.state != nil {
                     Exchange(model: model)
                 } else {
-                    Builder(model: model)
+                    Home(model: model)
                 }
             }
             .navigationTitle("walt.id Verifier")
+            .navigationBarTitleDisplayMode(.inline)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
         }
-        .tint(Color(red: 0.02, green: 0.42, blue: 0.85))
+        .tint(brandBlue)
         .privacySensitive()
         .accessibilityHidden(scenePhase != .active)
         .overlay {
@@ -57,32 +58,176 @@ private struct ReaderView: View {
     }
 }
 
-private struct Builder: View {
+private struct Home: View {
+    @ObservedObject var model: VerifierModel
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var height
+
+    private var inlineActions: Bool { typeSize.isAccessibilitySize || height == .compact }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                ForEach(Preset.allCases, id: \.self) { preset in
+                    let selected = model.preset == preset
+                    PresetCard(preset: preset, selected: selected,
+                               custom: selected ? model.customSummary : nil) {
+                        model.select(preset)
+                    }
+                }
+                if let error = model.requestIssue ?? model.error {
+                    Text(error).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if inlineActions { actions }
+            }
+            .frame(maxWidth: 360)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom)
+            .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !inlineActions {
+                actions.frame(maxWidth: 360).padding(16).frame(maxWidth: .infinity)
+                    .background(.regularMaterial)
+            }
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                NavigationLink {
+                    SettingsView(model: model)
+                } label: {
+                    Image(systemName: "gearshape").font(.system(size: 18, weight: .medium))
+                        .frame(width: 22, height: 22)
+                }
+                .accessibilityLabel("Settings")
+                .accessibilityIdentifier("verifier.settings")
+            }
+        }
+    }
+
+    private var actions: some View {
+        VStack(spacing: 12) {
+            Button { model.start(.qr) } label: {
+                Label("Scan wallet QR", systemImage: "qrcode.viewfinder")
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .foregroundStyle(.white).background(brandBlue, in: Capsule())
+            }
+            Button { model.start(.nfc) } label: {
+                Label("Tap wallet with NFC", systemImage: "wave.3.right")
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .overlay(Capsule().strokeBorder(Color.accentColor, lineWidth: 1.5))
+                    .contentShape(Capsule())
+            }
+        }
+        .font(.body.weight(.semibold))
+        .disabled(model.requestIssue != nil)
+        .opacity(model.requestIssue == nil ? 1 : 0.45)
+    }
+}
+
+// Match WalletDemoBranding without importing the wallet or its storage dependencies.
+private let brandBlue = Color(red: 5 / 255, green: 115 / 255, blue: 240 / 255)
+
+private struct PresetCard: View {
+    let preset: Preset
+    let selected: Bool
+    let custom: String?
+    let select: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var icon: String {
+        switch preset {
+        case .age: return "checkmark.shield.fill"
+        case .licence: return "car.fill"
+        case .euPid: return "person.text.rectangle"
+        }
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        Button(action: select) {
+            HStack(spacing: 14) {
+                if !typeSize.isAccessibilitySize {
+                    Image(systemName: icon).font(.title2)
+                        .foregroundStyle(Color(red: 0, green: 46 / 255, blue: 105 / 255))
+                        .frame(width: 48, height: 48)
+                        .background(Color(red: 216 / 255, green: 226 / 255, blue: 1),
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(preset.rawValue).font(.headline)
+                    Text(custom ?? preset.summary).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title2).foregroundStyle(selected ? brandBlue : Color.secondary)
+            }
+            .padding(16)
+            .frame(minHeight: 96)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
+            .overlay(shape.strokeBorder(selected ? brandBlue : .clear, lineWidth: 2))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(preset.rawValue)
+        .accessibilityValue(custom ?? preset.summary)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityRemoveTraits(selected ? [] : .isSelected)
+        .accessibilityHint(custom == nil ? "Select this request" : "Restore the original fields for this request")
+    }
+}
+
+private struct SettingsView: View {
     @ObservedObject var model: VerifierModel
     @State private var publicKey = ""
 
     var body: some View {
         Form {
-            Section("Verify in person") {
-                Text("Choose what the wallet should share. This demo checks the response offline and keeps it in memory.")
-                Button("Age 18+") { model.requests = [Request()] }
-                Button("Driving licence") { model.requests = [.licence] }
-                Button("EU PID") { model.requests = [.euPid] }
-            }
-            Section("This request") {
-                ForEach(model.requests) { request in
-                    Text(request.type).font(.headline)
-                    Text(request.fields.map(\.name).joined(separator: ", "))
-                }
-                Text(model.roots.isEmpty ? "No trusted issuers. Add a test root below for a trusted result."
-                                        : "Using the configured issuer roots.")
-                Text(model.signed ? "Signed reader request" : "Anonymous reader request")
-            }
-            if let error = model.error { Text(error).foregroundStyle(.red) }
             Section {
-                Button("Scan wallet QR") { model.start(.qr) }
-                Button("Tap wallet with NFC") { model.start(.nfc) }
-            }.disabled(model.requests.contains { $0.fields.isEmpty } || !(model.central || model.peripheral))
+                Toggle("Use bundled test issuers", isOn: $model.useBundled)
+                    .accessibilityIdentifier("verifier.bundledTrust")
+                TextField("Custom issuer roots (PEM)", text: $model.roots, axis: .vertical).lineLimit(1...5)
+            } header: {
+                Text("Issuer trust")
+            } footer: {
+                Text("Use bundled issuers only with synthetic documents. Custom roots add to the selected trust anchors. With no roots, issuers remain untrusted. Revocation is unchecked.")
+            }
+            Section("Reader authentication") {
+                Toggle("Sign the request", isOn: $model.signed)
+                if model.signed {
+                    Text("Have your test reader CA certify this app’s public key. Paste the reader chain, leaf first.")
+                    Text(publicKey).font(.caption.monospaced()).textSelection(.enabled)
+                        .onAppear { publicKey = (try? DemoReaderKey.publicPEM()) ?? "Signing key unavailable" }
+                    TextField("Reader chain (PEM)", text: $model.chain, axis: .vertical).lineLimit(1...5)
+                }
+            }
+            Section("Bluetooth reader roles") {
+                Toggle("Central", isOn: $model.central)
+                Toggle("Peripheral", isOn: $model.peripheral)
+            }
+            Section {
+                NavigationLink("Advanced request") { RequestEditor(model: model) }
+            } footer: {
+                Text("Edit documents, required fields and retention intent. Selecting a preset replaces your edits.")
+            }
+        }
+        .navigationTitle("Settings")
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+    }
+}
+
+private struct RequestEditor: View {
+    @ObservedObject var model: VerifierModel
+
+    var body: some View {
+        Form {
             ForEach($model.requests) { $request in
                 Section("Requested document") {
                     TextField("Document type", text: $request.type)
@@ -110,30 +255,10 @@ private struct Builder: View {
             Button("Add document") {
                 model.requests.append(Request(type: "", fields: [Field(namespace: "", name: "")]))
             }
-            Section("Demo trust and reader identity") {
-                Text("Paste trusted test IACA roots. With no roots, a presentation cannot be verified. Revocation is unchecked.")
-                if let root = demoIssuerRoot() {
-                    if model.roots.trimmingCharacters(in: .whitespacesAndNewlines) == root.trimmingCharacters(in: .whitespacesAndNewlines) {
-                        Text("Using the public walt.id OSS test issuer. Only use synthetic documents.")
-                        Button("Clear test root") { model.roots = "" }
-                    } else {
-                        Button("Use walt.id OSS test issuer only") { model.roots = root }
-                    }
-                }
-                TextField("Issuer roots (PEM)", text: $model.roots, axis: .vertical).lineLimit(1...5)
-                Toggle("Sign the request", isOn: $model.signed)
-                if model.signed {
-                    Text("Have your test reader CA certify this app’s public key. Paste the reader chain, leaf first.")
-                    Text(publicKey).font(.caption.monospaced()).textSelection(.enabled)
-                        .onAppear { publicKey = (try? DemoReaderKey.publicPEM()) ?? "Signing key unavailable" }
-                    TextField("Reader chain (PEM)", text: $model.chain, axis: .vertical).lineLimit(1...5)
-                }
-            }
-            Section("Bluetooth reader roles") {
-                Toggle("Central", isOn: $model.central)
-                Toggle("Peripheral", isOn: $model.peripheral)
-            }
         }
+        .navigationTitle("Advanced request")
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
     }
 }
 
@@ -167,7 +292,12 @@ private struct Exchange: View {
                     Button(manual ? "Use camera" : "Enter manually") { manual.toggle() }
                 }
             }
-            if let result = model.state?.result { ResultDetails(result: result) }
+            if let result = model.state?.result {
+                if model.useBundled {
+                    Label("Test issuers enabled. Use synthetic documents only.", systemImage: "info.circle")
+                }
+                ResultDetails(result: result)
+            }
             Button(model.busy ? "Cancel" : "Clear and start again") { model.clear() }
         }
     }

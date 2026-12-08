@@ -1,6 +1,28 @@
 import Foundation
 import VerifierSDK
 
+enum Preset: String, CaseIterable {
+    case age = "Age 18+"
+    case licence = "Driving licence"
+    case euPid = "EU PID"
+
+    var request: Request {
+        switch self {
+        case .age: return Request()
+        case .licence: return .licence
+        case .euPid: return .euPid
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .age: return "Check whether the holder is 18 or older."
+        case .licence: return "Given name, family name and optional portrait."
+        case .euPid: return "Given name and family name."
+        }
+    }
+}
+
 struct Field: Identifiable {
     let id = UUID()
     var namespace = "org.iso.18013.5.1"
@@ -64,4 +86,15 @@ func certificates(_ input: String) throws -> [Data] {
         text = text[end.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
     }
     return result
+}
+
+/// An explicitly enabled bundle must load completely. Custom roots are additive.
+func issuerRoots(useBundled: Bool, bundle: String?, custom: String) throws -> [Data] {
+    var roots = [Data]()
+    if useBundled {
+        guard let bundle else { throw VerifierError.invalidConfiguration }
+        roots = try certificates(bundle)
+        guard !roots.isEmpty else { throw VerifierError.invalidConfiguration }
+    }
+    return try roots + certificates(custom)
 }

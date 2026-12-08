@@ -14,7 +14,13 @@ Assemble the local binary dependency from the Identity root before opening the p
 
 Open `VerifierDemo.xcodeproj`, select a signing team with NFC Tag Reading enabled and run the VerifierDemo scheme. Use Product → Test for request, certificate, signing and interface tests. The signing test verifies the shared Compose host helper against the public key displayed for certification. Simulator results exercise a software key. Regenerate the checked-in project with `xcodegen generate` when target membership changes.
 
-Follow the [shared demo walkthrough and device checks](../waltid-verifier-demo-compose/README.md#try-a-presentation). Start with no trusted roots, paste your own PEM certificates or explicitly select the bundled public walt.id OSS test issuer for synthetic credentials. For ReaderAuth, have a test reader CA certify this app's displayed public key. On physical iPhones the key is generated in the Secure Enclave. A certificate issued for another app's key cannot be reused. The simulator uses Keychain storage for development and cannot qualify NFC or Bluetooth exchanges.
+## Try a presentation
+
+Choose Age 18+, Driving licence or EU PID, then scan the wallet QR or tap with NFC. Open the gear for Settings. Under Advanced request, edit document types, fields, required flags and retention intent. Returning home keeps those edits. Selecting a preset replaces them.
+
+The [bundled demo issuer roots](../../docs/mobile-verifier-development.md#demo-issuer-trust) are enabled by default. They cover the OSS issuer and the Portal2 Test and Demo mDL issuers. Use synthetic documents only. Additional PEM roots extend trust. Turn off **Use bundled test issuers** to rely exclusively on your roots, or leave the custom field empty as well to inspect presentations without trusting any issuer. The physical fixture uses only its supplied roots.
+
+Follow the [shared demo walkthrough and device checks](../waltid-verifier-demo-compose/README.md#try-a-presentation). For ReaderAuth, have a test reader CA certify this app's displayed public key. On physical iPhones the key is generated in the Secure Enclave. A certificate issued for another app's key cannot be reused. The simulator uses Keychain storage for development and cannot qualify NFC or Bluetooth exchanges.
 
 The app keeps results in memory. It covers the interface while the scene is inactive, including during system prompts, and clears results when backgrounded. Each camera callback targets only the session that opened the scanner. A verified presentation establishes authenticity and required disclosure under the configured roots. Inspect the values separately. Revocation is unchecked.
 

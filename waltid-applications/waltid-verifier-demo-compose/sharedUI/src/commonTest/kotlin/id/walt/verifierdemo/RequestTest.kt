@@ -29,6 +29,18 @@ class RequestTest {
     }
 
     @Test
+    fun bundledAndCustomTrustAreIndependentAndRepeatedRootsDoNotMultiply() {
+        fun pem(body: String) = "-----BEGIN CERTIFICATE-----\n$body\n-----END CERTIFICATE-----"
+        val bundle = pem("AQ==") + pem("Ag==")
+        val custom = pem("Ag==") + pem("Aw==")
+        assertEquals(listOf(1, 2, 3), issuerRoots(bundle, custom).map { it.single().toInt() })
+        assertEquals(listOf(2, 3), issuerRoots(null, custom).map { it.single().toInt() })
+        assertTrue(issuerRoots(null, "").isEmpty())
+        assertFailsWith<IllegalArgumentException> { issuerRoots(bundle, "invalid") }
+        assertFailsWith<IllegalArgumentException> { issuerRoots("invalid", custom) }
+    }
+
+    @Test
     fun preservesChainOrderAndRejectsUnconsumedText() {
         fun pem(body: String) = "-----BEGIN CERTIFICATE-----\n$body\n-----END CERTIFICATE-----"
         val chain = certificates(pem("AQ==") + "\r\n" + pem("Ag=="))

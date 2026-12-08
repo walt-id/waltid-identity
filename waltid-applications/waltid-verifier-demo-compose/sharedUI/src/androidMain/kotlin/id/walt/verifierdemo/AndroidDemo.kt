@@ -5,6 +5,7 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
@@ -56,7 +57,9 @@ fun VerifierDemo(activity: ComponentActivity) {
         verifier = { createVerifier(activity) },
         readerKey = AndroidReaderKey,
         demoRoot = remember(activity) {
-            activity.assets.open("oss-issuer2-test-iaca.pem").bufferedReader().use { it.readText() }
+            listOf("oss-issuer2-test-iaca.pem", "issuer2-demo-mdl-root-ca.pem", "portal2-demo-iacas.pem").joinToString("\n") { name ->
+                activity.assets.open(name).bufferedReader().use { it.readText() }
+            }
         },
         requestPermissions = { method, central, peripheral ->
             error = null
@@ -76,6 +79,7 @@ fun VerifierDemo(activity: ComponentActivity) {
         permissionResult = granted,
         consumePermission = { granted = null },
         permissionError = error,
+        handleBack = { enabled, back -> BackHandler(enabled, back) },
     ) { cancel ->
         val current by rememberUpdatedState(cancel)
         DisposableEffect(activity) {

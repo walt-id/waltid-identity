@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		4CDE869493B9E43DAABFFA7F /* portal2-demo-iacas.pem in Resources */ = {isa = PBXBuildFile; fileRef = DA5C50ABB44A60A6C57AD251 /* portal2-demo-iacas.pem */; };
+		6D5F82C9C98029745764BD9F /* issuer2-demo-mdl-root-ca.pem in Resources */ = {isa = PBXBuildFile; fileRef = E29B0FBF1299321D13F068B4 /* issuer2-demo-mdl-root-ca.pem */; };
 		BB98B88ABD9F2A1F3F2F9D4E /* DemoReaderKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 696B3821D5F79E1C6F80DC5D /* DemoReaderKey.swift */; };
 		D3E0A995060EA9A8074BA9DC /* oss-issuer2-test-iaca.pem in Resources */ = {isa = PBXBuildFile; fileRef = D628D21267AF7EE45D7BAC82 /* oss-issuer2-test-iaca.pem */; };
 		F613D28A9BA72CAB146D5FE4 /* VerifierApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A1B7548542565B59322488B /* VerifierApp.swift */; };
@@ -20,7 +22,9 @@
 		4CAE8D1BBF3E6BB1E957842A /* Reader.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Reader.entitlements; sourceTree = "<group>"; };
 		696B3821D5F79E1C6F80DC5D /* DemoReaderKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoReaderKey.swift; sourceTree = "<group>"; };
 		D628D21267AF7EE45D7BAC82 /* oss-issuer2-test-iaca.pem */ = {isa = PBXFileReference; path = "oss-issuer2-test-iaca.pem"; sourceTree = "<group>"; };
+		DA5C50ABB44A60A6C57AD251 /* portal2-demo-iacas.pem */ = {isa = PBXFileReference; path = "portal2-demo-iacas.pem"; sourceTree = "<group>"; };
 		DD94088EF351465F87D00CF9 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		E29B0FBF1299321D13F068B4 /* issuer2-demo-mdl-root-ca.pem */ = {isa = PBXFileReference; path = "issuer2-demo-mdl-root-ca.pem"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -37,6 +41,7 @@
 			isa = PBXGroup;
 			children = (
 				9675730F5E7F320100D8E7F7 /* App */,
+				E7DF6919FA4288DD780FAE32 /* certs */,
 				FDC7D35E008C2C7EA549E424 /* Shared */,
 				0FC6F9B953247629CADAEC78 /* trust */,
 				75C5D2744D40F53DEC432B9C /* Products */,
@@ -61,11 +66,21 @@
 			path = App;
 			sourceTree = "<group>";
 		};
+		E7DF6919FA4288DD780FAE32 /* certs */ = {
+			isa = PBXGroup;
+			children = (
+				E29B0FBF1299321D13F068B4 /* issuer2-demo-mdl-root-ca.pem */,
+			);
+			name = certs;
+			path = "../../../waltid-services/waltid-openid4vp-conformance-runners/src/test/resources/certs";
+			sourceTree = "<group>";
+		};
 		FDC7D35E008C2C7EA549E424 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
 				494989280D7F862CAA59F423 /* BluetoothPermission.swift */,
 				696B3821D5F79E1C6F80DC5D /* DemoReaderKey.swift */,
+				DA5C50ABB44A60A6C57AD251 /* portal2-demo-iacas.pem */,
 			);
 			name = Shared;
 			path = "../../waltid-verifier-demo-ios/Shared";
@@ -128,7 +143,9 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6D5F82C9C98029745764BD9F /* issuer2-demo-mdl-root-ca.pem in Resources */,
 				D3E0A995060EA9A8074BA9DC /* oss-issuer2-test-iaca.pem in Resources */,
+				4CDE869493B9E43DAABFFA7F /* portal2-demo-iacas.pem in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

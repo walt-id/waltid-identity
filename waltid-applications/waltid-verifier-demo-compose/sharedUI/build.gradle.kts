@@ -1,3 +1,4 @@
+import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 
 plugins {
@@ -24,6 +25,8 @@ kotlin {
             implementation(identityLibs.compose.foundation)
             implementation(identityLibs.compose.ui)
             implementation(identityLibs.compose.material3)
+            implementation(identityLibs.compose.material.icons.core)
+            implementation(identityLibs.compose.resources)
             implementation(identityLibs.coil.compose)
             implementation(identityLibs.easyqrscan)
             implementation(identityLibs.kotlinx.coroutines.core)
@@ -37,6 +40,17 @@ kotlin {
                 implementation(identityLibs.compose.ui.test)
             }
         }
+    }
+}
+
+compose.resources {
+    packageOfResClass = "id.walt.verifierdemo.resources"
+}
+
+// Package Compose vector drawables in the Android KMP library's assets.
+if (enableAndroidBuild) {
+    extensions.configure<KotlinMultiplatformAndroidComponentsExtension>("androidComponents") {
+        finalizeDsl { android -> android.androidResources.enable = true }
     }
 }
 

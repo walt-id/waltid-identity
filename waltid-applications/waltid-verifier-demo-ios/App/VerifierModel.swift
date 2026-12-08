@@ -3,7 +3,9 @@ import VerifierSDK
 
 @MainActor
 final class VerifierModel: ObservableObject {
-    @Published var requests = [Request()]
+    @Published private(set) var preset: Preset = .age
+    @Published var requests = [Preset.age.request]
+    @Published var useBundled = true
     @Published var roots = ""
     @Published var chain = ""
     @Published var signed = false
@@ -21,6 +23,25 @@ final class VerifierModel: ObservableObject {
     func requestBluetooth() { permission.requestIfNeeded() }
     #endif
 
+    func select(_ next: Preset) {
+        preset = next
+        requests = [next.request]
+        error = nil
+    }
+
+    var customSummary: String? {
+        if let current = try? documents(requests),
+           let original = try? preset.request.document(), current == [original] { return nil }
+        let names = requests.flatMap(\.fields).map(\.name).filter { !$0.isEmpty }
+        return names.isEmpty ? "Custom request" : "Custom request · " + names.joined(separator: ", ")
+    }
+
+    var requestIssue: String? {
+        if !central && !peripheral { return "Enable a Bluetooth reader role in Settings." }
+        if (try? documents(requests)) == nil { return "Check the documents and fields in Settings → Advanced request." }
+        return nil
+    }
+
     func start(_ method: Engagement) {
         guard !busy else { return }
         error = nil
@@ -32,7 +53,9 @@ final class VerifierModel: ObservableObject {
             do {
                 let identity = signed ? try ReaderIdentity(chain: certificates(chain), privateKey: DemoReaderKey.load()) : nil
                 let config = try ProximityVerificationConfiguration(
-                    documents: documents(requests), issuerRoots: certificates(roots), engagement: method,
+                    documents: documents(requests),
+                    issuerRoots: issuerRoots(useBundled: useBundled, bundle: demoIssuerRoot(), custom: roots),
+                    engagement: method,
                     identity: identity, central: central, peripheral: peripheral
                 )
                 permission.requestIfNeeded()
