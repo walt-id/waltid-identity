@@ -54,7 +54,7 @@ This portal enables users to:
 2. **Create Offer**: Portal calls the Issuer API to generate a credential offer
 3. **Deliver to wallet** using one of:
    - **QR / deep link**: A QR code is displayed for the wallet to scan (enter PIN if required)
-   - **Digital Credentials API**: The portal enriches the offer with issuer/AS metadata and calls `navigator.credentials.create` with protocol `openid4vci-v1` to engage a wallet (Chrome may show a proximity QR). Browser create() handoff success/failure is ignored; the result log follows issuer OpenID4VCI SSE only. The issuer stays standard OpenID4VCI — there is no issuer-side DC API protocol mode.
+   - **Digital Credentials API**: The portal enriches the offer with issuer/AS metadata and calls `navigator.credentials.create` with protocol `openid4vci-v1` to engage a wallet (Chrome may show a proximity QR).
 4. **Monitor Events**: Real-time SSE events show each issuer step (`requested_token`, `generated_mdoc`, `issuance_status`, etc.)
 5. **Wallet Receives**: User accepts the credential in their wallet
 
@@ -63,6 +63,16 @@ This portal enables users to:
 Chrome 155 and later support issuance from a secure context (HTTPS or localhost). Use a compatible Android wallet on the same device or scan Chrome’s cross-device QR code with an Android device. The browser hands the offer to the wallet, which completes issuance with the issuer. [Chrome issuance guide](https://developer.chrome.com/blog/digital-credentials-api-issuance)
 
 In Simple view, selecting Digital Credentials API fixes **Quantity** at **Single** and **Collection** at **Instant**. Returning to QR / deep link restores the previous issuance choices. The EUDI Reference Wallet receives issuance offers by QR / deep link and uses DC API for presentation. [EUDI wallet DC API protocols](https://github.com/eu-digital-identity-wallet/eudi-lib-android-wallet-core/blob/main/DIGITAL_CREDENTIAL_API.md#supported-protocols)
+
+#### When the browser rejects a handoff
+
+[Google confirmed a Play services issue](https://issues.chromium.org/issues/581467761#comment4) that can cause Chrome to reject a cross-device handoff after issuance succeeds. Portal2 logs the browser callback separately and keeps listening for issuer events. Check the wallet separately to confirm storage.
+
+For Community issuers, Portal2 also checks the same session every two seconds for up to 30 seconds.
+
+- A final issuer status takes precedence. If polling finishes first, the result log includes the available status reason and protocol error.
+- If the outcome is still unknown, **Check issuance again** repeats the lookup without creating another offer.
+- If the browser clock is past the offer deadline, Portal2 stops automatic polling and keeps listening for issuer events. Each click on **Check issuance again** fetches the session once, even if the event stream is unavailable.
 
 ### Credential Verification Flow
 
@@ -80,6 +90,9 @@ Create a `.env` file to connect to dependency services:
 
 ```text
 NUXT_PUBLIC_ISSUER_BASE=http://localhost:7005
+# Optional server-only issuer address. When set, Portal2 returns /issuer-api
+# URLs for browser metadata, session checks and event streams.
+# NUXT_ISSUER_PROXY_TARGET=http://caddy:7005
 NUXT_PUBLIC_VERIFIER_BASE=http://localhost:7004
 NUXT_PUBLIC_WALLET_URL=http://localhost:7101
 NUXT_VERIFIER_PROXY_TARGET=

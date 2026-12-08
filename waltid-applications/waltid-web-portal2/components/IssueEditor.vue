@@ -380,8 +380,8 @@ async function submit() {
         Creates a by-value OpenID4VCI offer, embeds issuer/AS metadata, and calls
         <code>navigator.credentials.create</code> with protocol
         <code>openid4vci-v1</code> to engage a wallet. Browser handoff
-        cancellation or failure is shown as non-fatal feedback; the result log
-        follows issuer OpenID4VCI SSE events.
+        cancellation or failure leaves the issuer event stream open. Check the
+        issuer outcome before creating another offer.
       </p>
       <label
         v-if="useDcApi"
