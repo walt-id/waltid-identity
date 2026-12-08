@@ -15,6 +15,8 @@ class WalletDemoAppIosTest {
 
     @Test fun keySetupDefaultNeedsOneConfirmation() = scenarios.keySetupDefaultNeedsOneConfirmation()
 
+    @Test fun revokedWalletUnitShowsProviderRecoveryAndDone() = scenarios.revokedWalletUnitShowsProviderRecoveryAndDone()
+
     @Test fun pendingIssuanceIsReachableAndSavedDetailsDoNotResumeIt() = scenarios.pendingIssuanceIsReachableAndSavedDetailsDoNotResumeIt()
 
     @Test fun walletAccessChangesPinUsingTheSharedEntryFlow() = scenarios.walletAccessChangesPinUsingTheSharedEntryFlow()
