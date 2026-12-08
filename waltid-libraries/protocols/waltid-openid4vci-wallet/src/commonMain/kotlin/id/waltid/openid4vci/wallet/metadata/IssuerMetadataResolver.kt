@@ -16,7 +16,8 @@ import io.ktor.client.plugins.retry
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
-import kotlinx.coroutines.CancellationException
+import id.waltid.openid4vci.wallet.DiscoveryException
+import id.waltid.openid4vci.wallet.discoveryFailure
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -38,8 +39,8 @@ data class ResolvedAuthorizationServerMetadata(val metadata: AuthorizationServer
  * A signed response is accepted only after the configured `metadataTrustResolver` independently establishes
  * both the JWS signature and the signer's authority for the credential issuer.
  *
- * Direct callers receive detailed resolution errors, including attempted endpoints and underlying
- * causes. Treat them as private diagnostics. Keep them out of application logs and user messages.
+ * A failed fetch throws [DiscoveryException]. Invalid responses throw [IllegalArgumentException].
+ * When discovery exhausts fallback endpoints, a missing resource takes precedence only if all were missing.
  *
  * @property httpClient HTTP client used to fetch metadata.
  * @property metadataTrustResolver Optional trust boundary for signed metadata. Without it,
@@ -83,7 +84,7 @@ class IssuerMetadataResolver(
         log.debug { "Attempting to fetch metadata from ${urlsToTry.size} well-known endpoints" }
 
         val acceptLanguage = LocalizedMetadata.acceptLanguageValue(preferredLocales)
-        val failures = mutableListOf<ResolveFailure>()
+        val failures = mutableListOf<Exception>()
         for (metadataUrl in urlsToTry) {
             val response: HttpResponse = try {
                 httpClient.get(metadataUrl) {
@@ -96,8 +97,7 @@ class IssuerMetadataResolver(
                     acceptLanguage?.let { header(HttpHeaders.AcceptLanguage, it) }
                 }
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                failures += ResolveFailure.Network(metadataUrl, e)
+                failures += e.discoveryFailure(decoding = false)
                 continue
             }
 
@@ -117,21 +117,15 @@ class IssuerMetadataResolver(
                         )
                     }
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    failures += ResolveFailure.Parse(metadataUrl, e)
+                    failures += e.discoveryFailure(decoding = true)
                     continue
                 }
             } else {
-                failures += ResolveFailure.HttpStatus(metadataUrl, response.status)
+                failures += DiscoveryException.Http(response.status.value)
             }
         }
 
-        throw resolutionException(
-            "credential issuer metadata",
-            credentialIssuerUrl,
-            urlsToTry,
-            failures,
-        )
+        throw failures.primaryFailure()
     }
 
     private suspend fun parseSignedMetadata(
@@ -234,7 +228,7 @@ class IssuerMetadataResolver(
             )
         }.distinct()
 
-        val failures = mutableListOf<ResolveFailure>()
+        val failures = mutableListOf<Exception>()
         var attestationChallenge: String? = null
         var dpopNonce: String? = null
         for (metadataUrl in urlsToTry) {
@@ -245,8 +239,7 @@ class IssuerMetadataResolver(
                     retry { noRetry() }
                 }
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                failures += ResolveFailure.Network(metadataUrl, e)
+                failures += e.discoveryFailure(decoding = false)
                 continue
             }
 
@@ -258,9 +251,7 @@ class IssuerMetadataResolver(
                 val metadata = try {
                     response.body<AuthorizationServerMetadata>()
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-
-                    failures += ResolveFailure.Parse(metadataUrl, e)
+                    failures += e.discoveryFailure(decoding = true)
                     continue
                 }
                 // Identity failures are terminal, not parsing failures eligible for fallback.
@@ -275,17 +266,11 @@ class IssuerMetadataResolver(
                     dpopNonce?.let { set(DPOP_NONCE_HEADER, it) }
                 })
             } else {
-
-                failures += ResolveFailure.HttpStatus(metadataUrl, response.status)
+                failures += DiscoveryException.Http(response.status.value)
             }
         }
 
-        throw resolutionException(
-            "authorization server metadata",
-            authorizationServerUrl,
-            urlsToTry,
-            failures,
-        )
+        throw failures.primaryFailure()
     }
 
     /**
@@ -305,13 +290,12 @@ class IssuerMetadataResolver(
             listOf(buildMetadataUrl(providerUrl, OPENID_CONFIGURATION_WELL_KNOWN_PATH))
         }.distinct()
 
-        val failures = mutableListOf<ResolveFailure>()
+        val failures = mutableListOf<Exception>()
         for (metadataUrl in urlsToTry) {
             val response: HttpResponse = try {
                 httpClient.get(metadataUrl)
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                failures += ResolveFailure.Network(metadataUrl, e)
+                failures += e.discoveryFailure(decoding = false)
                 continue
             }
 
@@ -319,23 +303,15 @@ class IssuerMetadataResolver(
                 try {
                     return response.body<OpenIDProviderMetadata>()
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-
-                    failures += ResolveFailure.Parse(metadataUrl, e)
+                    failures += e.discoveryFailure(decoding = true)
                     continue
                 }
             } else {
-
-                failures += ResolveFailure.HttpStatus(metadataUrl, response.status)
+                failures += DiscoveryException.Http(response.status.value)
             }
         }
 
-        throw resolutionException(
-            "OpenID provider metadata",
-            providerUrl,
-            urlsToTry,
-            failures,
-        )
+        throw failures.primaryFailure()
     }
 
     /**
@@ -419,78 +395,6 @@ private val lenientJson = Json { ignoreUnknownKeys = true }
 private fun JsonElement?.strictLongOrNull(): Long? =
     (this as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
 
-/**
- * Per-URL failure captured while iterating candidate well-known endpoints. Used to build the
- * final resolution error so wallet integrators can distinguish HTTP status, network, and
- * parse failures at a glance instead of only seeing the URL list.
- */
-private sealed class ResolveFailure {
-    abstract val url: String
-    abstract fun describe(): String
-    abstract val throwable: Throwable?
-
-    data class Network(override val url: String, val error: Throwable) : ResolveFailure() {
-        override val throwable: Throwable get() = error
-        override fun describe(): String {
-            val name = error::class.simpleName ?: "Exception"
-            val message = error.message?.takeIf { it.isNotBlank() } ?: "no message"
-            return "$url → network error: $name: $message"
-        }
-    }
-
-    data class HttpStatus(
-        override val url: String,
-        val status: HttpStatusCode,
-    ) : ResolveFailure() {
-        override val throwable: Throwable? = null
-        override fun describe(): String = "$url → HTTP ${status.value} ${status.description}"
-    }
-
-    data class Parse(
-        override val url: String,
-        val error: Throwable,
-    ) : ResolveFailure() {
-        override val throwable: Throwable get() = error
-        override fun describe(): String {
-            val name = error::class.simpleName ?: "Exception"
-            val message = error.message?.takeIf { it.isNotBlank() } ?: "no message"
-            return "$url → parse error: $name: $message"
-        }
-    }
-}
-
-/**
- * Builds a final resolution [Exception] whose message names each attempted URL, the outcome for
- * each, and which chains the first underlying [Throwable] as `cause` for full-stack diagnostics
- * (parse errors are the common case for external issuers that ship spec-non-compliant metadata).
- */
-private fun resolutionException(
-    what: String,
-    target: String,
-    urlsToTry: List<String>,
-    failures: List<ResolveFailure>,
-): Exception {
-    val summary = buildString {
-        append("Failed to resolve ")
-        append(what)
-        append(" for ")
-        append(target)
-        append(". Tried ${urlsToTry.size} endpoint(s):")
-        if (failures.isEmpty()) {
-            append(" ")
-            append(urlsToTry.joinToString())
-        } else {
-            failures.forEach { failure ->
-                append('\n')
-                append("  - ")
-                append(failure.describe())
-            }
-        }
-    }
-    val cause = failures.firstNotNullOfOrNull { it.throwable }
-    return if (cause is IllegalArgumentException) {
-        IllegalArgumentException(summary, cause)
-    } else {
-        Exception(summary, cause)
-    }
-}
+// A missing well-known resource permits fallback. Prefer the first substantive failure.
+private fun List<Exception>.primaryFailure(): Exception =
+    firstOrNull { it !is DiscoveryException.Http || (it.statusCode != 404 && it.statusCode != 410) } ?: first()
