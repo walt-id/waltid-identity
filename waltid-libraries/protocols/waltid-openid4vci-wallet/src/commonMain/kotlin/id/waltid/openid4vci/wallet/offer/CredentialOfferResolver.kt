@@ -8,9 +8,8 @@ import io.ktor.client.request.get
 import io.ktor.http.Url
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import id.waltid.openid4vci.wallet.DiscoveryException
+import id.waltid.openid4vci.wallet.discoveryFailure
 
 /**
  * Resolves inline and referenced OpenID4VCI credential offers.
@@ -25,9 +24,9 @@ class CredentialOfferResolver(
      * Fetches the offer at [credentialOfferUri]. Failures identify the step and, when available,
      * the HTTP status. Transport and decoder exceptions can contain the offer and are omitted.
      *
-     * @throws IllegalArgumentException if the reference is blank or malformed.
+     * @throws IllegalArgumentException if the reference or response is invalid.
      * @throws CancellationException if the caller cancels discovery.
-     * @throws Exception if fetching or decoding fails.
+     * @throws DiscoveryException if the fetch fails.
      */
     suspend fun resolveCredentialOfferUri(credentialOfferUri: String): CredentialOffer {
         require(credentialOfferUri.isNotBlank()) { "Credential offer URI cannot be blank" }
@@ -39,23 +38,16 @@ class CredentialOfferResolver(
         val response = try {
             httpClient.get(url) { expectSuccess = false }
         } catch (error: Exception) {
-            failDiscovery(error, "Failed to fetch credential offer")
+            throw error.discoveryFailure(decoding = false)
         }
         if (!response.status.isSuccess()) {
-            throw Exception("Failed to fetch credential offer (HTTP ${response.status.value})")
+            throw DiscoveryException.Http(response.status.value)
         }
         return try {
             response.body<CredentialOffer>()
         } catch (error: Exception) {
-            failDiscovery(error, "Failed to parse credential offer response")
+            throw error.discoveryFailure(decoding = true)
         }
-    }
-
-    private suspend fun failDiscovery(error: Exception, message: String): Nothing {
-        // A transport timeout can expire while the caller is still active.
-        currentCoroutineContext().ensureActive()
-        if (error is CancellationException && error !is TimeoutCancellationException) throw error
-        throw Exception(message)
     }
 
     /**

@@ -1,5 +1,6 @@
 package id.walt.wallet2.handlers
 
+import id.waltid.openid4vci.wallet.DiscoveryException
 import id.walt.openid4vci.GrantType
 import id.walt.openid4vci.clientauth.ClientAuthenticationMethods
 import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadata
@@ -74,11 +75,12 @@ internal suspend fun WalletIssuanceOfferRequest.resolveSessionOffer(
     return ResolvedSessionOffer(offer, issuerMetadata, asResolution.metadata, offered, grant, asResolution.headers)
 }
 
-// Direct parser and metadata clients receive detailed diagnostics. Session failures cross the
-// app and Swift boundaries, so keep only the failure category and a wallet-owned explanation.
+// Only explicitly sanitized failures may cross the app and Swift boundaries unchanged.
 private inline fun <T> discover(message: String, block: () -> T): T = try {
     block()
 } catch (error: CancellationException) {
+    throw error
+} catch (error: DiscoveryException) {
     throw error
 } catch (error: AuthorizationServerIssuerMismatchException) {
     throw error
