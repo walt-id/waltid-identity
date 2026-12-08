@@ -275,7 +275,9 @@ object WalletPresentationHandler {
             holderDid = did,
             presentationRequestUrl = request.requestUrl,
             selectCredentialsForQuery = { query ->
-                // Each selection pass reads, parses and matches the wallet's credentials again.
+                // Timed and counted: the presentation flow is believed to run this selection more than
+                // once per presentation (see submitPresentation and buildVpToken), and each pass reads,
+                // parses and DCQL-matches the wallet's credentials again.
                 val selectionStart = TimeSource.Monotonic.markNow()
                 selectPresentableFromStores(wallet, query)
                     .also {
