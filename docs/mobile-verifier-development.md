@@ -4,6 +4,11 @@ The reader runs locally and keeps one exchange in memory. Use a holder on a
 second device. The reader scans the holder's QR or taps it for conventional
 NFC handover, then retrieves over BLE GATT.
 
+The [wallet changes](https://github.com/walt-id/waltid-identity/pull/2663)
+own Android tap routing and response delivery on both platforms. The reader
+owns scan retries before selection and teardown after the holder's response.
+For iPhone holder behaviour, see the [Swift wallet integration](../waltid-libraries/protocols/waltid-wallet-sdk-ios/README.md).
+
 | Integration | Start here |
 |---|---|
 | Kotlin on Android or Compose on iOS | [Mobile SDK](../waltid-libraries/protocols/waltid-verifier-mobile/README.md) |
