@@ -83,6 +83,7 @@ data class IssuanceSession(
     val credentialStatusIssuance: CredentialStatusIssuanceState? = null,
     /** Whether the stored authorization request has already started external login. */
     internal val externalLoginStarted: Boolean = externalAuthorizationState != null || authorizationClaims != null,
+    val deferredCompletion: id.walt.issuer2.models.DeferredOfferCompletion? = null,
 ) {
     /** All items in a session must respect the same persistent processing fence. */
     val requiresCredentialStatusLease: Boolean

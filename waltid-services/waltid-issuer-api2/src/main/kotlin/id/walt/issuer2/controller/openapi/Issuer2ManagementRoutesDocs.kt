@@ -90,7 +90,7 @@ object Issuer2ManagementRoutesDocs {
             - Immediate authorization-code offers default to `issuerStateMode: OMIT`, matching Enterprise. Missing or null
               `issuerStateMode` omits `issuer_state` in both request formats and both delivery modes.
             - Set `deferred: true` to require backend approval using the returned `offerId`. Complete or deny
-              with a bodyless POST to `/issuer2/credential-offers/{offerId}/deferred/complete` or `/deny`.
+              with a POST to `/issuer2/credential-offers/{offerId}/deferred/complete` (optional final runtime overrides) or `/deny`.
               Completion does not sign credentials. Deferred authorization-code offers default to INCLUDE
               and reject explicit OMIT. The seven-day deferred deadline begins at first token issuance.
             - For immediate offers, runtime overrides require explicit `issuerStateMode: INCLUDE` for authorization-code offers.

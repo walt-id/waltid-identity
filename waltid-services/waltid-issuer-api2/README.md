@@ -791,6 +791,61 @@ signer certificates fetch the CRL from the demo HTTPS URL embedded in those cert
 ./gradlew :waltid-services:waltid-issuer-api2:test
 ```
 
+### Playwright browser setup
+
+Run these commands from the `waltid-identity` root, or from the unified-build root
+when using a unified checkout. After the usual project setup, Gradle resolves the
+Playwright Java dependency and installs its matching browser before the `test`
+and `browserTest` tasks. Chromium is the default; a separate global Playwright,
+Node.js, or Chrome installation is not required. Keycloak tests still need a
+reachable configured identity provider and its client credentials.
+
+On a fresh supported Ubuntu or Debian machine, include the system libraries:
+
+```bash
+./gradlew :waltid-services:waltid-issuer-api2:test -Pplaywright.installWithDeps=true
+```
+
+The flag adds Playwright's `--with-deps` option and may request your `sudo`
+password to install Linux packages. It defaults to `false` in this module:
+without it, Gradle installs the browser but assumes the system libraries already
+exist. `PLAYWRIGHT_INSTALL_WITH_DEPS=true` enables the same behavior, unless
+overridden by the Gradle property.
+
+On Windows, use PowerShell:
+
+```powershell
+.\gradlew.bat :waltid-services:waltid-issuer-api2:test
+```
+
+On macOS:
+
+```bash
+./gradlew :waltid-services:waltid-issuer-api2:test
+```
+
+For the default Chromium tests on supported Windows and macOS versions, Gradle
+downloads the appropriate browser build without the Linux package-install step.
+WSL uses the Linux instructions. See
+[Playwright's supported operating systems](https://playwright.dev/java/docs/intro#system-requirements)
+and [system dependency installation](https://playwright.dev/java/docs/browsers#install-system-dependencies).
+
+To install browsers before running tests from an IDE, replace `:test` above with
+`:installPlaywrightBrowsers`. To run only the browser-tagged tests, use
+`:browserTest` instead, retaining the dependency flag on a fresh Linux machine.
+
+The reusable OSS Gradle CI workflow installs Chromium and system libraries once
+with `PLAYWRIGHT_INSTALL_WITH_DEPS=true`, then sets it to `false` for subsequent
+build/test steps to avoid concurrent Linux package-manager operations.
+
+The [conformance runners](../waltid-openid4vp-conformance-runners/docs/VCI-ISSUER.md)
+have their own setup and installer task. Wallet browser screenshot tests also use
+Playwright, but require their
+[pinned Linux container](../../waltid-applications/waltid-wallet-demo-compose/webApp/visual/README.md)
+on Windows and macOS to match the committed references.
+
+### Docker image
+
 Build a local Docker image:
 
 ```bash
@@ -1016,8 +1071,7 @@ neither can substitute for the other.
 ## Deferred issuance
 
 Set `"deferred": true` on either single-profile or multi-credential offer requests.
-The existing `offerId` identifies the approval decision; credential data and mappings
-still come from the profile and offer overrides. Existing offers remain immediate.
+The existing `offerId` identifies the approval decision. A backend can finalize the saved credential settings at approval. Existing offers remain immediate.
 
 ```json
 {
@@ -1027,11 +1081,33 @@ still come from the profile and offer overrides. Existing offers remain immediat
 }
 ```
 
-Approve the entire offer with a bodyless `POST /issuer2/credential-offers/{offerId}/deferred/complete`,
-or deny it with `POST /issuer2/credential-offers/{offerId}/deferred/deny`.
-Both return `204`. Repeating the same decision succeeds; reversing it or using an
-ordinary offer returns `409`. Unknown or expired offers return `404`.
-Completion leaves the session `ACTIVE` and performs no signing or issuance accounting.
+Call `POST /issuer2/credential-offers/{offerId}/deferred/complete` with an empty body to approve the saved offer, or send final runtime overrides. For a single credential, the offer ID identifies the entry.
+
+```json
+{"runtimeOverrides":{"credentialData":{"department":"Finance"}}}
+```
+
+For a multi-credential offer, target each entry by its unique profile ID. A successful call approves the entire offer, including untargeted entries.
+
+```json
+{"credentials":[
+  {"profileId":"identityCredentialSdJwt","runtimeOverrides":{"credentialData":{"department":"Finance"}}},
+  {"profileId":"hotelReservation","runtimeOverrides":{"credentialData":{"credentialSubject":{"department":"Finance"}}}}
+]}
+```
+
+Final overrides use the OSS offer fields. Nested claim objects merge over the saved session and arrays replace the previous value. Approval can correct previously mapped ID-token claims. It rejects `subjectId`, `idTokenClaimsMapping`, unknown fields, and format-incompatible settings. All entries must resolve to one notification configuration for future events. Signing takes place on wallet collection.
+
+OSS embeds caller-managed credential status entries. At approval with overrides, issuer2 validates the entry selected for signing. The dedicated `credentialStatus` field takes precedence over inline claims. When that field is absent, issuer2 uses `credentialData.status` for SD-JWT or `credentialData.credentialStatus` for W3C JWT credentials. mdoc takes its status from the dedicated field. For preallocated status entries, approval checks the per-copy configuration and Redis requirement. Wallet collection consumes the entries.
+
+| HTTP status | Meaning |
+| --- | --- |
+| 204 | Approved, including an identical retry or a bodyless repeat. |
+| 400 | Invalid final claims, key, certificate, status, or format settings, conflicting notifications, or a missing, repeated, or ambiguous target. The offer stays pending. |
+| 404 | Unknown or expired offer. |
+| 409 | Ordinary offer, conflicting decision, or different overrides after approval. |
+
+Repeated profiles are supported at creation and for bodyless approval. Use `POST /issuer2/credential-offers/{offerId}/deferred/deny` to deny the whole offer.
 
 Existing session inspection includes `deferredStatus`: `PENDING`, `READY`, or `DENIED`.
 Successful collection of all selected credentials changes the session to `SUCCESSFUL`

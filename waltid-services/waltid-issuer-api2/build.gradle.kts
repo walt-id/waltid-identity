@@ -40,6 +40,7 @@ dependencies {
     implementation(identityLibs.kotlinx.datetime)
 
     implementation(identityLibs.swagger.models)
+    implementation(identityLibs.optimumcode.jsonschemavalidator)
 
     implementation(identityLibs.hoplite.core)
     implementation(identityLibs.hoplite.hocon)

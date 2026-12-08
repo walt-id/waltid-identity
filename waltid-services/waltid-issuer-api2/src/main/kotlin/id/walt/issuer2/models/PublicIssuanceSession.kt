@@ -44,7 +44,7 @@ private val publicIssuanceRequestDescriptor: SerialDescriptor =
         }
     }
 
-private val privateSessionFields = setOf("deferredState", "issuanceClaimId", "credentialStatusIssuance", "externalLoginStarted")
+private val privateSessionFields = setOf("deferredCompletion", "deferredState", "issuanceClaimId", "credentialStatusIssuance", "externalLoginStarted")
 
 val multiIssuanceSessionDescriptor: SerialDescriptor =
     buildClassSerialDescriptor("id.walt.issuer2.models.MultiIssuanceSession") {
@@ -132,7 +132,7 @@ fun IssuanceSession.toPublicJson(json: Json = Json): JsonObject {
     }
     val request = publicRequests.single()
     val fields = encoded.toMutableMap()
-    fields.keys.removeAll(setOf("issuanceRequests", "issuanceResults", "authorizedCredentialIdentifiers", "deferredState"))
+    fields.keys.removeAll(setOf("issuanceRequests", "issuanceResults", "authorizedCredentialIdentifiers", "deferredState", "deferredCompletion"))
     fields.putAll(
         publicRequest(request) - setOf(
             "credentialIdentifier",

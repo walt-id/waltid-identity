@@ -1,5 +1,7 @@
 package id.walt.issuer2.service.openid4vci
 
+import id.walt.issuer2.domain.IssuanceRequest
+import id.walt.sdjwt.metadata.type.validateIssuanceInput
 import id.walt.openid4vci.metadata.issuer.signing.MetadataSigningKeyReferenceResolver
 import id.walt.openid4vci.metadata.issuer.signing.MetadataSigningCertificateReferenceResolver
 
@@ -152,6 +154,16 @@ class MetadataService @JvmOverloads constructor(
                 jwksUri = metadata.jwksUri,
             )
         }
+
+    internal suspend fun validateIssuanceInput(issuance: IssuanceRequest, configuration: CredentialConfiguration) {
+        typeMetadata.resolve(configuration)?.use { context ->
+            context.resolved.validateIssuanceInput(
+                issuance.credentialData, issuance.selectiveDisclosure,
+                issuance.mapping.orEmpty().keys + setOf("iss", "cnf", "vct", "vct#integrity", "_sd_alg", "display", "status") +
+                    if (issuance.idTokenClaimsMapping.isNullOrEmpty()) emptySet() else issuance.credentialData.keys,
+            )
+        }
+    }
 
     fun getCredentialConfiguration(credentialConfigurationId: String): CredentialConfiguration? =
         credentialConfigurations[credentialConfigurationId]
