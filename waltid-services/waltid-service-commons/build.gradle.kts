@@ -22,6 +22,7 @@ dependencies {
 
     // Ktor
     api(identityLibs.ktor.server.core)
+    api(identityLibs.ktor.server.cors)
     api(identityLibs.ktor.server.cio)
     api(identityLibs.ktor.server.status.pages)
     api(identityLibs.ktor.server.content.negotiation)
@@ -53,6 +54,7 @@ dependencies {
     api(platform(identityLibs.jackson.bom.tools))
     api(identityLibs.smiley4.service.openapi)
     implementation(identityLibs.smiley4.service.swagger.ui)
+    implementation(identityLibs.swagger.ui)
     implementation(identityLibs.smiley4.service.redoc)
     implementation(libs.bundles.smiley4.schema.kenerator)
     constraints {

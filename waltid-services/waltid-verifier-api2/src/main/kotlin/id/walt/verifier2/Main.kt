@@ -1,5 +1,6 @@
 package id.walt.verifier2
 
+import id.walt.commons.web.plugins.configureCors
 import id.walt.commons.ServiceConfiguration
 import id.walt.commons.ServiceInitialization
 import id.walt.commons.ServiceMain
@@ -17,7 +18,6 @@ import io.ktor.server.application.*
 import io.ktor.server.plugins.callid.*
 import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.compression.*
-import io.ktor.server.plugins.cors.routing.*
 import io.ktor.server.plugins.forwardedheaders.*
 import io.ktor.server.request.*
 import io.ktor.server.routing.*
@@ -68,16 +68,8 @@ fun Application.verifierModule(withPlugins: Boolean = true) {
 
 fun Application.configureHTTP() {
     install(Compression)
-    install(CORS) {
-
-        // TODO: Restrict CORS settings in production.
-        allowHeaders { true }
-        allowMethod(HttpMethod.Options)
-        allowNonSimpleContentTypes = true
-        allowCredentials = true
-        allowOrigins { true }
-
-    }
+    // Restrict production browser access with corsAllowedOrigins in web.conf.
+    configureCors()
     install(ForwardedHeaders) // WARNING: for security, do not include this if not behind a reverse proxy
     install(XForwardedHeaders) // WARNING: for security, do not include this if not behind a reverse proxy
 }
