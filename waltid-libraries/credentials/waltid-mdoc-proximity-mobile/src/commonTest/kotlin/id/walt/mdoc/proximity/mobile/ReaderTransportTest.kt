@@ -39,6 +39,22 @@ class ReaderTransportTest {
     }
 
     @Test
+    fun onlyInitialSelectionMayRequestAnotherTap() = runTest {
+        for (status in listOf("6985", "6a82")) {
+            assertEquals(null, ReaderNfcHandover { status.hexToByteArray() }.readTap(true, false))
+            var first = true
+            val failure = assertFailsWith<ProximityException> {
+                ReaderNfcHandover {
+                    if (first) "9000".hexToByteArray().also { first = false } else status.hexToByteArray()
+                }.readTap(true, false)
+            }
+            assertEquals("nfc_command_failed", failure.error.code)
+        }
+        assertEquals(null, ReaderNfcHandover { error("First field lost") }.readTap(true, false))
+        assertFailsWith<ProximityException> { ReaderNfcHandover { byteArrayOf(0) }.readTap(true, false) }
+    }
+
+    @Test
     fun qrPreservesExactInputAndSelectsOneComplementaryRole() {
         val bytes = ("a3" + security + "0063312e300281830201a400f501f50a5000112233445566778899aabbccddeeff" +
             "0b50ffeeddccbbaa99887766554433221100").hexToByteArray()

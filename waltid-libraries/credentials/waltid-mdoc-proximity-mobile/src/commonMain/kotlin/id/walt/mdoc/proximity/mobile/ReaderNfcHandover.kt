@@ -17,9 +17,19 @@ import kotlin.uuid.Uuid
 
 /** A single NFC Forum Type 4 Tag transaction. The selected transport survives field loss. */
 internal class ReaderNfcHandover(private val exchange: suspend (ByteArray) -> ByteArray) {
+    private var selected = false
     private var readLimit = 15
     private var writeLimit = 0
     private var fileSize = 0
+
+    // Android may need a field just to choose a wallet, unlock it and arm HCE.
+    // Retry only before NDEF selection. Never replay a partially completed handover.
+    suspend fun readTap(central: Boolean, peripheral: Boolean): ReaderEngagement? = try {
+        read(central, peripheral)
+    } catch (failure: ProximityException) {
+        if (!selected && failure.error.code in setOf("nfc_interrupted", "nfc_wallet_not_ready")) null
+        else throw failure
+    }
 
     suspend fun read(central: Boolean, peripheral: Boolean): ReaderEngagement {
         readerRoles(central, peripheral)
@@ -36,6 +46,7 @@ internal class ReaderNfcHandover(private val exchange: suspend (ByteArray) -> By
 
     private suspend fun handover(central: Boolean, peripheral: Boolean): ReaderEngagement {
         send(NfcCommandApdu(0u, 0xa4u, 4u, 0u, MdocNfcAid.NDEF_APPLICATION, 256))
+        selected = true
         select(0xe103)
         val cc = readBinary(0, 15)
         require(cc.short(0) >= 15 && cc[2].toInt() ushr 4 == 2 && cc[7].toInt() == 4 && cc[8].toInt() == 6)
@@ -169,6 +180,9 @@ internal class ReaderNfcHandover(private val exchange: suspend (ByteArray) -> By
             throw ProximityException(ProximityError.Transport("nfc_interrupted", "NFC exchange interrupted"), failure)
         }
         val response = NfcResponseApdu.decode(reply)
+        if (!selected && (response.statusWord == NfcStatusWord.CONDITIONS_NOT_SATISFIED ||
+                response.statusWord == NfcStatusWord.FILE_NOT_FOUND)
+        ) throw ProximityException(ProximityError.Transport("nfc_wallet_not_ready", "Select the wallet and tap again"))
         if (response.statusWord != NfcStatusWord.SUCCESS) throw ProximityException(
             ProximityError.Transport("nfc_command_failed", "The wallet rejected an NFC handover command"),
         )

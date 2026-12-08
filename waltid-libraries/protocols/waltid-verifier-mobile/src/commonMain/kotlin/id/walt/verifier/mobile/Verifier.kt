@@ -228,7 +228,7 @@ private class LiveSession(
             Engagement.NFC -> {
                 current.value = ProximityVerificationState(
                     VerificationPhase.AWAITING_ENGAGEMENT,
-                    "Start NFC sharing in the wallet before tapping. Separate the devices once Bluetooth connects.",
+                    "Tap the wallet. If prompted, separate the devices, choose and unlock the wallet, then tap again. You can also start nearby sharing in the wallet first.",
                 )
                 transport.readNfc(central, peripheral)
             }

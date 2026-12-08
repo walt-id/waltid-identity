@@ -9,6 +9,8 @@ import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -40,7 +42,7 @@ public class IosReaderTransport : ReaderTransport {
         nfcProblem()?.let { throw ProximityException(it) }
         val delegate = ReaderTagDelegate()
         val session = NFCTagReaderSession(NFCPollingISO14443, delegate, null)
-        session.alertMessage = "Start NFC sharing in the wallet. Hold the phones together until the checkmark appears."
+        session.alertMessage = "Hold the phones together. If prompted, choose and unlock the wallet, then tap again."
         session.beginSession()
         try {
             val exchange = async { delegate.exchange(session, central, peripheral) }
@@ -95,7 +97,7 @@ private fun nfcFailure() = ProximityException(
 
 private class ReaderTagDelegate : NSObject(), NFCTagReaderSessionDelegateProtocol {
     val invalidated = CompletableDeferred<ProximityException>()
-    private val detected = CompletableDeferred<NFCTagProtocol>()
+    private val detected = Channel<NFCTagProtocol>(capacity = 1)
 
     @ObjCSignatureOverride
     override fun tagReaderSession(session: NFCTagReaderSession, didInvalidateWithError: NSError) {
@@ -112,17 +114,31 @@ private class ReaderTagDelegate : NSObject(), NFCTagReaderSessionDelegateProtoco
     @ObjCSignatureOverride
     override fun tagReaderSession(session: NFCTagReaderSession, didDetectTags: List<*>) {
         val tag = didDetectTags.singleOrNull() as? NFCTagProtocol
-        if (tag == null) detected.completeExceptionally(nfcFailure()) else detected.complete(tag)
+        if (tag == null) detected.close(nfcFailure()) else detected.trySend(tag)
     }
 
     suspend fun exchange(session: NFCTagReaderSession, central: Boolean, peripheral: Boolean): ReaderEngagement {
-        val tag = detected.await()
-        val iso = tag.asNFCISO7816Tag() ?: throw nfcFailure()
-        suspendCancellableCoroutine<Unit> { continuation ->
-            session.connectToTag(tag) { error ->
-                if (error != null) continuation.resumeWithException(nfcFailure()) else continuation.resume(Unit)
-            }
+        while (true) {
+            readTag(session, detected.receive(), central, peripheral)?.let { return it }
+            session.alertMessage = "Separate the phones. Choose and unlock the wallet, then tap again when it is ready."
+            // Allow time to remove the first field. The original Core NFC deadline still applies.
+            delay(400)
+            detected.tryReceive()
+            session.restartPolling()
         }
+    }
+
+    private suspend fun readTag(
+        session: NFCTagReaderSession,
+        tag: NFCTagProtocol,
+        central: Boolean,
+        peripheral: Boolean,
+    ): ReaderEngagement? {
+        val iso = tag.asNFCISO7816Tag() ?: throw nfcFailure()
+        val connected = suspendCancellableCoroutine { continuation ->
+            session.connectToTag(tag) { error -> continuation.resume(error == null) }
+        }
+        if (!connected) return null
         return ReaderNfcHandover { command ->
             suspendCancellableCoroutine { continuation ->
                 iso.sendCommandAPDU(NFCISO7816APDU(data = command.toNSData())) { data, sw1, sw2, error ->
@@ -130,6 +146,6 @@ private class ReaderTagDelegate : NSObject(), NFCTagReaderSessionDelegateProtoco
                     else continuation.resume((data?.toByteArray() ?: byteArrayOf()) + byteArrayOf(sw1.toByte(), sw2.toByte()))
                 }
             }
-        }.read(central, peripheral)
+        }.readTap(central, peripheral)
     }
 }

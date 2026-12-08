@@ -219,7 +219,7 @@ separate evidence.
 
 ## Tapping the installed Android wallet with the Compose iPhone verifier
 
-With multiple Android wallets installed, open **Share nearby → Hold near the
+To bypass Android’s app chooser, open **Share nearby → Hold near the
 reader** before tapping. A second NFC field after handover can bring up Android's
 app chooser and interrupt consent on older wallet builds. Restart sharing on
 both devices if that happens. The updated holder keeps its foreground route
@@ -248,6 +248,48 @@ role, signing settings and device proof were not independently recorded.
 This is one installed-wallet interoperability observation. Repeat both
 roles separately for release qualification.
 
+### QR delivery and reader-initiated taps on 8 December 2026
+
+On the same phones the Android wallet reported submission while the iPhone
+remained on Waiting for holder. Android began disconnecting within a millisecond
+of the last notification callback. That callback can precede delivery. The
+holder now keeps GATT available until disconnect or a one-second deadline.
+The tester reported working driving licence QR after updating just the wallet.
+The exact verdict and end-to-end latency were not recorded.
+
+Both verifier apps observe session events. There is no result polling interval.
+The reader can close immediately when the holder includes termination with
+its response. If the reader sends termination it still allows the write to drain.
+This change removes up to one second of cleanup in the former case. It does
+not bound transfer, cryptographic verification or rendering time.
+
+With the updated Android demo, start **Tap wallet with NFC** on the reader.
+Tap the unlocked Android phone, choose walt.id if prompted and follow the
+system prompt to tap again. Unlock the wallet when needed. Keep the scan
+open and repeat the tap when sharing is ready. Separate at the checkmark.
+Android routing and launch restrictions can require starting sharing manually.
+
+A generic NDEF selection can request the sharing screen. The app only accepts
+the latest in-process request, for up to one minute, after wallet unlock and
+trust loading. Normal permissions and disclosure approval still apply. A
+reader may retry before successful NDEF selection within its original deadline.
+After selection, an interrupted handover requires a fresh exchange.
+
+The tester then confirmed that starting from the unlocked Android home screen
+opened sharing automatically, kept the Compose iPhone scan active and reached
+a verdict. Driving licence QR also worked and felt faster. No exact timing,
+verdict label or BLE role was captured. These observations cover local Compose
+builds on the phones above. They do not qualify SwiftUI or distributed builds.
+
+| Tested component | SHA-256 |
+|---|---|
+| Android wallet APK | `f3f05aca580f3ed8725d828e6078e3ca9a8055c8d35cd4c7772181398bba5d53` |
+| Compose iPhone debug library | `1cb51807523b5d5a4248fe0d39cabf88ba76f04c270ee8a8f2f29b0a073a4e4f` |
+
+Later changes tightened pending tap handling, covered Android reader field loss
+during connect and removed a duplicate wait in the iOS holder. Repeat the
+physical checks on the release candidate.
+
 ## Physical release checklist
 
 Each cell below needs an independent record for every supported engagement.
@@ -257,7 +299,7 @@ and the reason explicitly.
 | Reader | walt.id Android | walt.id iOS | EUDI Android | EUDI iOS |
 |---|---|---|---|---|
 | Compose Android | | | | |
-| Compose iOS | Tester reported successful camera QR and NFC tap | | | |
+| Compose iOS | Tester reported successful camera QR, prepared NFC and NFC from the Android home screen | | | |
 | SwiftUI iOS | Camera QR, untrusted | | Camera QR, no matching document | |
 
 The two SwiftUI camera observations were reported by the tester using the same
