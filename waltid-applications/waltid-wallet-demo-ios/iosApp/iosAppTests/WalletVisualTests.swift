@@ -902,7 +902,11 @@ final class WalletVisualTests: XCTestCase {
         if showDisclosures {
             let content = screen.environment(\.walletDemoBranding, .default).tint(WalletDemoBranding.default.primary)
                 .environment(\.locale, Locale(identifier: "en_US")).environment(\.sizeCategory, .accessibilityMedium)
-            try await captureWhenReady(content, id: "nearby.review.disclosures", config: .iPhoneSe, sizeCategory: .accessibilityMedium, isReady: { true }, failure: "Review not ready", scrollToBottom: true)
+            // The final scroll position shows the device proof below the selected value and retention notice.
+            try await captureWhenReady(
+                content, id: "nearby.review.disclosures", config: .iPhoneSe, sizeCategory: .accessibilityMedium,
+                isReady: { true }, failure: "Review not ready", scrollToBottom: true, scrollFraction: 0.52
+            )
         } else {
             try capture(screen, id: "nearby.\(kind)", config: kind == "review" ? .iPhoneSe : .iPhone13,
                 sizeCategory: kind == "review" ? .accessibilityMedium : .large)
