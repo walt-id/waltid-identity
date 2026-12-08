@@ -1,6 +1,9 @@
 package id.walt.wallet2.mobile
 
 import id.walt.webdatafetching.DataFetchingException
+import id.walt.webdatafetching.WebDataFetcher
+import id.walt.webdatafetching.WebDataFetchingConfiguration
+import id.walt.webdatafetching.config.RequestConfiguration
 import id.walt.webdatafetching.ssrf.BlockedAddressException
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -18,6 +21,23 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 
 class WalletFailureTest {
+    @Test
+    fun configuredFetchRejectionsRetainOnlyTheStatusAndCancellationStillEscapes() = runTest {
+        val url = "https://issuer.example/private-request"
+        val client = HttpClient(MockEngine { request ->
+            if (request.url.encodedPath == "/cancel") throw CancellationException("cancelled")
+            respond("private response", HttpStatusCode.Forbidden)
+        })
+        val config = WebDataFetchingConfiguration(request = RequestConfiguration(expectSuccess = true))
+        WebDataFetcher.wrapping(client, "wallet-failure", config).use { fetcher ->
+            val rejected = assertFailsWith<DataFetchingException> { fetcher.rawFetch(url) }
+            assertEquals(403, rejected.statusCode)
+            assertEquals(WalletFailure.remoteResponse, WalletFailure.classify(rejected))
+            assertFalse("private" in rejected.stackTraceToString())
+            assertFailsWith<CancellationException> { fetcher.fetch<String>("https://issuer.example/cancel") }
+        }
+    }
+
     @Test
     fun callersCanDistinguishTimeoutAndRejectionWithoutReadingDiagnostics() = runTest {
         val diagnostic = "private issuer diagnostic"
