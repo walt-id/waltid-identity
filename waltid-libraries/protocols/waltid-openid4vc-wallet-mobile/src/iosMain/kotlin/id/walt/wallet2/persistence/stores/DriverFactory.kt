@@ -87,15 +87,7 @@ internal class DriverFactory(internal val appGroupIdentifier: String? = null) {
                 throw WalletPersistenceException.EncryptionConfigurationFailed(walletId)
             }
 
-            driver.executeQuery(
-                identifier = null,
-                sql = "SELECT count(*) FROM sqlite_master",
-                mapper = { cursor ->
-                    QueryResult.Value(cursor.next().value)
-                },
-                parameters = 0,
-                binders = null,
-            )
+            MobileWalletSchema.requireSupported(driver)
             driver
         }.getOrElse { cause ->
             driver.close()
@@ -112,7 +104,7 @@ internal class DriverFactory(internal val appGroupIdentifier: String? = null) {
         databaseName: String, location: String, encryptionKey: DatabaseEncryptionKey, walletId: String,
     ): SqlDriver? {
         if (location != existingLocation()) return null
-        return ExistingSqlCipherDriver.open(databasePath(walletId, databaseName), encryptionKey.material.toSqlCipherPassphrase())
+        return ExistingSqlCipherDriver.openForMaintenance(databasePath(walletId, databaseName), encryptionKey.material.toSqlCipherPassphrase())
     }
 
     internal fun databasePath(walletId: String, databaseName: String): String {
@@ -130,8 +122,8 @@ internal class DriverFactory(internal val appGroupIdentifier: String? = null) {
      * Deletes the native database file and SQLite sidecar files for [databaseName].
      */
     @OptIn(ExperimentalForeignApi::class)
-    fun deleteDatabase(databaseName: String) {
-        val path = databasePath(databaseName.removePrefix("wallet_"), databaseName)
+    fun deleteDatabase(databaseName: String, walletId: String = databaseName) {
+        val path = databasePath(walletId, databaseName)
         for (suffix in listOf("-journal", "-shm", "-wal", "")) {
             check(unlink(path + suffix) == 0 || errno == ENOENT) { "Wallet database erasure could not be completed" }
         }

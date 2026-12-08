@@ -35,9 +35,11 @@ internal class AndroidDatabaseEncryptionKeyProvider(context: Context) : Database
                 if (!Files.notExists(file.toPath())) throw WalletPersistenceException.DatabaseUnlockFailed(walletId)
             }
 
+            // Without the wrapped value we cannot establish ownership of an existing alias.
+            if (keyStore().containsAlias(keyId)) throw WalletPersistenceException.DatabaseKeyMissing(walletId)
             val material = ByteArray(DATABASE_KEY_BYTES).also(secureRandom::nextBytes)
             persistStoredKey(walletId, keyId, encryptKeyMaterial(keyId, material))
-            DatabaseEncryptionKey(keyId = keyId, material = material)
+            DatabaseEncryptionKey(material = material)
         }
 
     /** Reads the stored key using its existing Keystore alias. Missing material is never provisioned. */
@@ -56,7 +58,7 @@ internal class AndroidDatabaseEncryptionKeyProvider(context: Context) : Database
 
     private fun readStoredKey(walletId: String, keyId: String): DatabaseEncryptionKey? {
         val stored = preferences.getString(keyId, null) ?: return null
-        return DatabaseEncryptionKey(keyId, decryptStoredKey(walletId, keyId, stored))
+        return DatabaseEncryptionKey(decryptStoredKey(walletId, keyId, stored))
     }
 
     private fun removeStoredKey(walletId: String, keyId: String) {
@@ -83,7 +85,7 @@ internal class AndroidDatabaseEncryptionKeyProvider(context: Context) : Database
 
     private fun encryptKeyMaterial(keyId: String, material: ByteArray): String {
         val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateWrappingKey(keyId))
+        cipher.init(Cipher.ENCRYPT_MODE, createWrappingKey(keyId))
         val encrypted = cipher.doFinal(material)
         val iv = cipher.iv
         require(iv.size <= UByte.MAX_VALUE.toInt()) { "GCM IV is too large to encode" }
@@ -116,9 +118,7 @@ internal class AndroidDatabaseEncryptionKeyProvider(context: Context) : Database
         return key ?: throw WalletPersistenceException.DatabaseKeyMissing(walletId)
     }
 
-    private fun getOrCreateWrappingKey(keyId: String): SecretKey {
-        (keyStore().getKey(keyId, null) as? SecretKey)?.let { return it }
-
+    private fun createWrappingKey(keyId: String): SecretKey {
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         val spec = KeyGenParameterSpec.Builder(
             keyId,
@@ -141,7 +141,7 @@ internal class AndroidDatabaseEncryptionKeyProvider(context: Context) : Database
             .digest("$walletId:$databaseName".toByteArray(Charsets.UTF_8))
         val suffix = Base64.encodeToString(digest, Base64.NO_WRAP or Base64.URL_SAFE)
             .trimEnd('=')
-        return "walt.wallet.db.$suffix"
+        return "walt.wallet.db.v1.$suffix"
     }
 
     private companion object {

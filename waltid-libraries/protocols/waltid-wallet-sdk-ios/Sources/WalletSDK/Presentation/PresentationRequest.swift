@@ -6,7 +6,7 @@ import Foundation
 /// Its nonce remains optional because a missing nonce can itself be the
 /// validation error. A ready preview exposes a validated, non-optional nonce
 /// through ``PresentationRequest``.
-public struct PartialPresentationRequest: Equatable, Sendable {
+public struct PartialPresentationRequest: Equatable, Sendable, CustomStringConvertible {
     /// Validated OpenID4VP client identifier.
     public let clientID: String
 
@@ -63,6 +63,9 @@ public struct PartialPresentationRequest: Equatable, Sendable {
     static func hasValidClientID(_ clientID: String) -> Bool {
         isPresentationIdentifierNonBlank(clientID)
     }
+
+    /// Omits private presentation data from the default textual description.
+    public var description: String { "PartialPresentationRequest(<redacted>)" }
 }
 
 /// Message protection for a presentation or refusal, independent of transport security and verifier trust.
@@ -113,7 +116,7 @@ public struct ResponseEncryptionDetails: Equatable, Sendable {
 /// Authentication established for an OpenID4VP authorization request.
 ///
 /// Apply [your verifier policy](https://docs.walt.id/community-stack/mobile-wallet/security#authenticate-a-remote-verifier) before replying. A verifier can use a [Client Identifier Prefix](https://openid.net/specs/openid-4-verifiable-presentations-1_0.html#section-5.9) or an identifier registered with the wallet.
-public enum PresentationRequestAuthentication: Equatable, Sendable {
+public enum PresentationRequestAuthentication: Equatable, Sendable, CustomStringConvertible {
     /// No signed Request Object authenticated this request.
     case unauthenticated
     /// The Request Object was authenticated by the OpenID4VP client-ID layer.
@@ -123,6 +126,9 @@ public enum PresentationRequestAuthentication: Equatable, Sendable {
         keyID: String?,
         clientIdentificationMethod: ClientIdentificationMethod
     )
+
+    /// Omits private presentation data from the default textual description.
+    public var description: String { "PresentationRequestAuthentication(<redacted>)" }
 }
 
 /// How the wallet identified the verifier that signed an OpenID4VP request.
@@ -141,7 +147,7 @@ public enum ClientIdentificationMethod: Equatable, Sendable {
 }
 
 /// Verifier, transaction, and response-protection metadata extracted from a presentation request.
-public struct PresentationRequest: Equatable, Sendable {
+public struct PresentationRequest: Equatable, Sendable, CustomStringConvertible {
     /// OpenID4VP client identifier.
     public let clientID: String
 
@@ -211,4 +217,7 @@ public struct PresentationRequest: Equatable, Sendable {
         !clientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
             !nonce.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+
+    /// Omits private presentation data from the default textual description.
+    public var description: String { "PresentationRequest(<redacted>)" }
 }

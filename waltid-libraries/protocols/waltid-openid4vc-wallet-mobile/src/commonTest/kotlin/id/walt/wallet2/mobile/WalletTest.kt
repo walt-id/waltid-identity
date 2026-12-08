@@ -92,13 +92,13 @@ import id.walt.wallet2.handlers.WalletIssuanceSessionRecordKind
 import id.walt.wallet2.mobile.persistence.DatabaseKeySource
 import id.walt.wallet2.mobile.persistence.WalletPersistence
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCDocumentRequest
-import id.walt.wallet2.mobile.digitalcredentials.AnnexCParsedRequest
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCRequest
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCRawRequest
 import id.walt.wallet2.mobile.digitalcredentials.AnnexCSubmission
 import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationResult
 import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationTarget
 import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistry
+import id.walt.wallet2.mobile.digitalcredentials.DisabledCredentialRegistry
 import id.walt.wallet2.mobile.digitalcredentials.RegistryEntry
 import id.walt.wallet2.mobile.digitalcredentials.RegistryEntryDisplay
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialFormat
@@ -122,12 +122,9 @@ import id.walt.wallet2.mobile.presentation.PresentationConfiguration
 import id.walt.wallet2.mobile.presentation.PresentationCredentialOption
 import id.walt.wallet2.mobile.presentation.PresentationCredentialRequirement
 import id.walt.wallet2.mobile.presentation.PresentationCredentialSelection
-import id.walt.wallet2.mobile.presentation.DisclosureDisposition
 import id.walt.wallet2.mobile.presentation.disclosureDisposition
 import id.walt.wallet2.mobile.presentation.PresentationDisclosure
 import id.walt.wallet2.mobile.presentation.PresentationErrorCode
-import id.walt.wallet2.mobile.presentation.PresentationPreview
-import id.walt.wallet2.mobile.presentation.PresentationPreviewHandle
 import id.walt.wallet2.mobile.presentation.PresentationPreviewResult
 import id.walt.wallet2.mobile.presentation.PartialPresentationRequest
 import id.walt.wallet2.mobile.presentation.PresentationRequest
@@ -684,6 +681,10 @@ class WalletTest {
             assertEquals("EdDSA", authentication.algorithm)
             assertEquals(verifierKey.getKeyId(), authentication.keyId)
             assertEquals(ClientIdentificationMethod.PRE_REGISTERED, authentication.clientIdentificationMethod)
+            assertFalse(authentication.compactRequestObject in authentication.toString())
+            assertFalse(assertNotNull(authentication.keyId) in authentication.toString())
+            assertFalse(clientId in preview.request.toString())
+            assertFalse(preview.request.responseUri in preview.request.toString())
         }
     }
 
@@ -925,10 +926,13 @@ class WalletTest {
 
     @Test
     fun presentationResultCarriesVerifierResponseAsJsonString() {
-        val result = PresentationResult.Acknowledged(
-            verifierResponseJson = """{"accepted":true}""",
-            redirectUrl = "wallet://return",
-        )
+        val result = WalletPresentResult(
+            transmissionSuccess = true,
+            httpStatus = 200,
+            verifierResponse = buildJsonObject { put("accepted", true) },
+            redirectTo = "wallet://return",
+        ).toPresentationResult()
+        assertIs<PresentationResult.Acknowledged>(result)
 
         assertEquals("""{"accepted":true}""", result.verifierResponseJson)
         assertEquals("wallet://return", result.redirectUrl)
@@ -1041,60 +1045,13 @@ class WalletTest {
     }
 
     @Test
-    fun presentationPreviewUsesSwiftFriendlyCredentialAndClaimDtos() {
-        val preview = PresentationPreview(
-            previewHandle = PresentationPreviewHandle("preview-1"),
-            request = PresentationRequest(
-                clientId = "https://verifier.example",
-                verifierMetadata = VerifierMetadata(
-                    display = MetadataDisplay(
-                        name = "Example Verifier",
-                        locale = "en",
-                        logoUri = null,
-                        logoAltText = null,
-                    ),
-                    clientUri = "https://verifier.example",
-                    policyUri = null,
-                    termsOfServiceUri = null,
-                ),
-                requestAuthentication = PresentationRequestAuthentication.Unauthenticated,
-                responseUri = "https://verifier.example/direct-post",
-                state = "state-1",
-                nonce = "nonce-1",
-                responseEncryption = PresentationResponseEncryption.NotRequired,
-            ),
-            credentialOptions = listOf(
-                PresentationCredentialOption(
-                    queryId = "pid",
-                    credential = CredentialSummary(
-                        id = "credential-1",
-                        format = "vc+sd-jwt",
-                        issuer = "https://issuer.example",
-                        subject = "did:key:subject",
-                        label = "PID",
-                    ),
-                    multiple = true,
-                    disclosures = listOf(
-                        PresentationDisclosure(
-                            path = "$.given_name",
-                            name = "given_name",
-                            valueJson = """"Ada"""",
-                            displayValue = "Ada",
-                            disposition = DisclosureDisposition.Selectable,
-                        )
-                    ),
-                )
-            ),
-            credentialRequirements = listOf(
-                PresentationCredentialRequirement(options = listOf(listOf("pid")))
-            ),
-        )
-
-        assertEquals("https://verifier.example", preview.request.clientId)
-        assertEquals("credential-1", preview.credentialOptions.single().credential.id)
-        assertEquals(true, preview.credentialOptions.single().multiple)
-        assertEquals("Ada", preview.credentialOptions.single().disclosures.single().displayValue)
-        assertEquals(listOf(listOf("pid")), preview.credentialRequirements.single().options)
+    fun presentationRequestOmitsVerifierAndSessionDataFromDiagnostics() {
+        val request = presentationRequestInfo().copy(state = "private-state")
+        val diagnostic = request.toString()
+        assertFalse(request.clientId in diagnostic)
+        assertFalse(request.responseUri in diagnostic)
+        assertFalse(request.nonce in diagnostic)
+        assertFalse("private-state" in diagnostic)
     }
 
     @Test
@@ -1396,6 +1353,8 @@ class WalletTest {
         val registry = RecordingMetadataRegistry()
         val (_, credential) = CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2)
         val sdJwt = assertIs<SdJwtCredential>(credential)
+        // The parser leaves this declaration in the resolved claims. The registry must omit it.
+        assertTrue(sdJwt.credentialData.containsKey("_sd_alg"))
         val selectivelyDisclosablePaths = requireNotNull(sdJwt.disclosures)
             .mapNotNull { disclosure ->
                 disclosure.location?.mapNotNull { component -> component.jsonPrimitive.contentOrNull }
@@ -1430,30 +1389,6 @@ class WalletTest {
             setOf(listOf("sub"), listOf("given_name"), listOf("family_name"), listOf("birthdate")),
             fields.map { it.path }.toSet(),
         )
-    }
-
-    @Test
-    fun digitalCredentialRegistryExcludesSdJwtHashAlgorithmDeclaration() = runTest {
-        val registry = RecordingMetadataRegistry()
-        val (_, credential) = CredentialParser.detectAndParse(SdJwtExamples.sdJwtVcSignedExample2)
-        // Disclosure resolution strips `_sd` but not its sibling `_sd_alg`, so the raw claims still
-        // carry it and the registry has to exclude it explicitly.
-        assertTrue(assertIs<SdJwtCredential>(credential).credentialData.containsKey("_sd_alg"))
-        val wallet = Wallet(
-            walletId = "registry-sd-alg-wallet",
-            keyStore = PreloadedKeyStore(WalletKeyInfo(keyId = "custom-key", keyType = "secp256r1")),
-            didStore = PreloadedDidStore(WalletDidEntry(did = "did:key:custom", document = JsonObject(emptyMap()))),
-            credentialStore = RecordingCredentialStore(
-                StoredCredential(id = "pid-1", credential = credential, label = "PID"),
-            ),
-
-            credentialRegistry = registry,
-        )
-
-        wallet.refreshDigitalCredentialRegistration()
-
-        val fields = registry.replacements.single().second.single().fields
-        assertFalse(fields.any { "_sd_alg" in it.path || "_sd" in it.path })
     }
 
     @Test
@@ -1600,25 +1535,8 @@ class WalletTest {
     @Test
     fun failedRegistrySynchronizationDoesNotTurnStoredIssuanceIntoFailedIssuance() = runTest {
         val registry = FailingMetadataRegistry(IllegalStateException("Credential Manager rejected the registry"))
-        val holderKey = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
-            GenerateSoftwareKeyRequest(
-                id = KeyId("issuance-holder-key"),
-                spec = KeySpec.Ec(EcCurve.P256),
-                usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
-            )
-        )
         val credentialStore = InMemoryCredentialStore()
-        val wallet = Wallet(
-            walletId = "issuance-registry-failure-wallet",
-            keyStore = InMemoryPolicyAwareWalletKeyStore().also { it.addCrypto2Key(holderKey) },
-            didStore = InMemoryDidStore().also {
-                it.addDid(WalletDidEntry(did = "did:key:holder", document = JsonObject(emptyMap())))
-            },
-            credentialStore = credentialStore,
-
-            credentialRegistry = registry,
-            issuanceHttpClient = mockIssuer(),
-        )
+        val wallet = issuanceWallet("issuance-registry-failure-wallet", mockIssuer(), credentialStore, registry)
 
         val session = wallet.startIssuance(
             IssuanceRequest(
@@ -1640,63 +1558,25 @@ class WalletTest {
     }
 
     @Test
-    fun startIssuanceAcceptsInlineOfferJsonUsedByDigitalCredentialsCreate() = runTest {
-        val holderKey = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
-            GenerateSoftwareKeyRequest(
-                id = KeyId("offer-json-holder-key"),
-                spec = KeySpec.Ec(EcCurve.P256),
-                usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
-            )
+    fun preAuthorizedIssuanceStoresAndNotifiesForUriAndInlineOffers() = runTest {
+        val offers = listOf(
+            CredentialOfferInput.Uri(preAuthorizedOfferUrl()),
+            CredentialOfferInput.InlineJson(preAuthorizedOfferJson()),
         )
-        val wallet = Wallet(
-            walletId = "offer-json-wallet",
-            keyStore = InMemoryPolicyAwareWalletKeyStore().also { it.addCrypto2Key(holderKey) },
-            didStore = InMemoryDidStore().also {
-                it.addDid(WalletDidEntry(did = "did:key:holder", document = JsonObject(emptyMap())))
-            },
-            credentialStore = InMemoryCredentialStore(),
-
-            issuanceHttpClient = mockIssuer(),
-        )
-
-        val session = wallet.startIssuance(
-            IssuanceRequest(
-                offer = CredentialOfferInput.InlineJson(preAuthorizedOfferJson()),
-            )
-        )
-        assertEquals(WalletIssuanceGrant.PRE_AUTHORIZED_CODE, session.offer.grant)
-
-        val outcome = assertIs<WalletIssuanceOutcome.Stored>((session as IssuanceSession.PreAuthorized).accept(clientId = "eudiw-abca"))
-        assertEquals(1, outcome.credentialIds.size)
-    }
-
-    @Test
-    fun continuePreAuthorizedIssuancePostsCredentialAccepted() = runTest {
-        val notifications = mutableListOf<String>()
-        val holderKey = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
-            GenerateSoftwareKeyRequest(
-                id = KeyId("accepted-notification-holder-key"),
-                spec = KeySpec.Ec(EcCurve.P256),
-                usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
-            )
-        )
-        val wallet = Wallet(
-            walletId = "accepted-notification-wallet",
-            keyStore = InMemoryPolicyAwareWalletKeyStore().also { it.addCrypto2Key(holderKey) },
-            didStore = InMemoryDidStore().also {
-                it.addDid(WalletDidEntry(did = "did:key:holder", document = JsonObject(emptyMap())))
-            },
-            credentialStore = InMemoryCredentialStore(),
-            issuanceHttpClient = mockIssuer(notifications),
-        )
-
-        val session = wallet.startIssuance(
-            IssuanceRequest(
-                offer = CredentialOfferInput.Uri(preAuthorizedOfferUrl()),
-            )
-        )
-        assertIs<WalletIssuanceOutcome.Stored>((session as IssuanceSession.PreAuthorized).accept(clientId = "eudiw-abca"))
-        assertEquals(listOf("credential_accepted"), notifications)
+        for (offer in offers) {
+            val notifications = mutableListOf<String>()
+            val wallet = issuanceWallet("issuance-wallet", mockIssuer(notifications))
+            try {
+                val session = wallet.startIssuance(IssuanceRequest(offer = offer))
+                assertEquals(WalletIssuanceGrant.PRE_AUTHORIZED_CODE, session.offer.grant)
+                val result = assertIs<IssuanceSession.PreAuthorized>(session).accept(clientId = "eudiw-abca")
+                val stored = assertIs<WalletIssuanceOutcome.Stored>(result)
+                assertEquals(listOf(wallet.credentials().single().id), stored.credentialIds)
+                assertEquals(listOf("credential_accepted"), notifications)
+            } finally {
+                wallet.close()
+            }
+        }
     }
 
     @Test
@@ -2125,33 +2005,26 @@ class WalletTest {
 
     @Test
     fun annexCParserPreservesRetentionAndPreviewRejectsParsedRawMismatchBeforeConsent() = runTest {
-        val wallet = Wallet(
-            walletId = "annex-c-wallet",
-            annexCReaderPolicy = AnnexCReaderPolicy.AllowUntrusted(),
-            keyStore = PreloadedKeyStore(WalletKeyInfo(keyId = "custom-key", keyType = "secp256r1")),
-            didStore = PreloadedDidStore(WalletDidEntry(did = "did:key:custom", document = JsonObject(emptyMap()))),
-            credentialStore = RecordingCredentialStore(),
-
-        )
-        val raw = DeviceRequest(
-            docType = "org.iso.18013.5.1.mDL",
+        val wallet = annexCWalletWithMdl("annex-c-wallet")
+        fun raw(type: String) = DeviceRequest(
+            docType = type,
             requestedElements = mapOf("org.iso.18013.5.1" to listOf("given_name", "family_name")),
         ).encodeToBase64Url()
 
-        val parsed = wallet.parseAnnexCDeviceRequest(raw)
-
-        assertEquals("org.iso.18013.5.1.mDL", parsed.documents.single().docType)
+        val mdl = "org.iso.18013.5.1.mDL"
+        val parsed = wallet.parseAnnexCDeviceRequest(raw(mdl))
+        assertEquals(mdl, parsed.documents.single().docType)
         assertEquals(mapOf("family_name" to false, "given_name" to false), parsed.documents.single().intentToRetain.values.single())
+
+        fun request(rawType: String) = AnnexCRequest(
+            parsedRequest = parsed,
+            verifiedOrigin = "https://verifier.example",
+            rawRequest = AnnexCRawRequest(raw(rawType), READER_ENCRYPTION_INFO),
+        )
+        val preview = wallet.previewAnnexCPresentation(request(mdl))
+        wallet.discardAnnexCPreview(preview.requestId)
         assertFailsWith<IllegalArgumentException> {
-            wallet.previewAnnexCPresentation(
-                AnnexCRequest(
-                    parsedRequest = AnnexCParsedRequest(
-                        listOf(parsed.documents.single().copy(docType = "eu.europa.ec.eudi.pid.1"))
-                    ),
-                    verifiedOrigin = "https://verifier.example",
-                    rawRequest = AnnexCRawRequest(raw, "not-reached"),
-                )
-            )
+            wallet.previewAnnexCPresentation(request("eu.europa.ec.eudi.pid.1"))
         }
     }
 
@@ -2986,6 +2859,31 @@ class WalletTest {
      * Only the endpoints the flow reaches are served, so a request the wallet should not make surfaces
      * as a 404 instead of being silently absorbed.
      */
+    private suspend fun issuanceWallet(
+        walletId: String,
+        issuer: HttpClient,
+        credentialStore: WalletCredentialStore = InMemoryCredentialStore(),
+        registry: CredentialRegistry = DisabledCredentialRegistry(),
+    ): Wallet {
+        val holderKey = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
+            GenerateSoftwareKeyRequest(
+                id = KeyId("issuance-holder-key"),
+                spec = KeySpec.Ec(EcCurve.P256),
+                usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
+            )
+        )
+        return Wallet(
+            walletId = walletId,
+            keyStore = InMemoryPolicyAwareWalletKeyStore().also { it.addCrypto2Key(holderKey) },
+            didStore = InMemoryDidStore().also {
+                it.addDid(WalletDidEntry(did = "did:key:holder", document = JsonObject(emptyMap())))
+            },
+            credentialStore = credentialStore,
+            credentialRegistry = registry,
+            issuanceHttpClient = issuer,
+        )
+    }
+
     private fun mockIssuer(notifications: MutableList<String>? = null): HttpClient = HttpClient(MockEngine) {
         engine {
             addHandler { request ->
@@ -3127,7 +3025,7 @@ class WalletTest {
 
     private class RecordingDatabaseKeyProvider : DatabaseEncryptionKeyProvider {
         override suspend fun getOrCreateKey(walletId: String, databaseName: String): DatabaseEncryptionKey =
-            DatabaseEncryptionKey("$walletId:$databaseName", ByteArray(32))
+            DatabaseEncryptionKey(ByteArray(32))
 
         override suspend fun deleteKey(walletId: String, databaseName: String) = Unit
     }

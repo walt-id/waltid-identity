@@ -5,6 +5,7 @@ import id.walt.did.dids.DidService
 import id.walt.did.dids.resolver.LocalResolver
 import id.walt.wallet2.mobile.identity.WalletDidSupport
 import id.walt.wallet2.mobile.isValidWalletId
+import id.walt.wallet2.mobile.walletDatabaseName
 import id.walt.wallet2.persistence.db.WalletPersistenceQueries
 import id.walt.wallet2.persistence.encryption.WalletPersistenceException
 import id.walt.wallet2.persistence.stores.SqlDelightStatusMaintenanceStore
@@ -71,7 +72,7 @@ public sealed interface CredentialStatusMaintenanceResult {
 
 @Serializable
 internal data class StatusMaintenanceBinding(val walletId: String, val location: String, val grantId: String) {
-    val databaseName: String get() = "wallet_$walletId"
+    val databaseName: String get() = walletDatabaseName(walletId)
 }
 
 internal class StatusMaintenanceEnrollmentStore(

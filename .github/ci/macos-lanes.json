@@ -38,7 +38,6 @@
         "waltid-libraries/*/build.gradle.kts",
         "waltid-libraries/*/*/build.gradle.kts",
         "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/*",
-        "waltid-libraries/protocols/waltid-openid4vc-wallet-persistence-mobile/*",
         "*/src/iosSimulatorArm64Test/*",
         ".github/scripts/mobile-ci/verify_platform_test_results.py",
         "scripts/*recovery*",
@@ -63,7 +62,6 @@
         "waltid-libraries/protocols/waltid-openid4vp-wallet/*",
         "waltid-libraries/protocols/waltid-openid4vc-wallet/*",
         "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/*",
-        "waltid-libraries/protocols/waltid-openid4vc-wallet-persistence-mobile/*",
         "waltid-libraries/protocols/waltid-wallet-sdk-ios/*",
         "waltid-applications/waltid-wallet-demo-test-fixtures/key-attestation/Resources/*",
         "waltid-applications/waltid-wallet-demo-test-fixtures/key-attestation/swift/*"
@@ -81,7 +79,6 @@
         "waltid-applications/waltid-wallet-demo-shared-ios/*",
         "waltid-applications/mobile-e2e-fixtures/ios/*",
         "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/*",
-        "waltid-libraries/protocols/waltid-openid4vc-wallet-persistence-mobile/*",
         "waltid-libraries/protocols/waltid-wallet-sdk-ios/*",
         "waltid-applications/waltid-wallet-demo-test-fixtures/key-attestation/Resources/*",
         "waltid-applications/waltid-wallet-demo-test-fixtures/key-attestation/kotlin/*",
@@ -98,7 +95,6 @@
         "waltid-applications/mobile-e2e-fixtures/ios/*",
         "waltid-applications/waltid-wallet-demo-test-fixtures/key-attestation/*",
         "waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/*",
-        "waltid-libraries/protocols/waltid-openid4vc-wallet-persistence-mobile/*",
         "waltid-libraries/protocols/waltid-wallet-sdk-ios/*"
       ]
     },

@@ -37,7 +37,7 @@ public data class IosIdentityDocumentProjectionRecord(
  * One wallet rather than a union of several: Apple hands the provider extension the parsed request,
  * the requesting origin, `sendResponse` and `cancel`, but not the matched registration's
  * `documentIdentifier`, so an extension cannot tell which wallet a request was registered for. The
- * wallet that refreshed last is the active one, and [walletId] names the `wallet_${walletId}` database
+ * wallet that refreshed last is the active one, and [walletId] identifies the database
  * the extension must open.
  *
  * @constructor Supply all desired registrations for the active wallet. An empty list requests removal of its
@@ -221,8 +221,8 @@ public class IosIdentityDocumentRegistry(
 
     /** Shared-defaults contract between the wallet core, the iOS host app, and its provider extension. */
     public companion object {
-        /** Shared-defaults key holding the serialized [IosIdentityDocumentProjectionState]. */
-        public const val PROJECTION_STATE_KEY: String = "id.walt.wallet.identity-document-projection"
+        /** Shared-defaults key for [IosIdentityDocumentProjectionState]. Rebuild the app and extension together. */
+        public const val PROJECTION_STATE_KEY: String = "id.walt.wallet.identity-document-projection.v1"
         /**
          * Reads the active wallet's desired state from [appGroupIdentifier].
          *
@@ -243,7 +243,7 @@ public class IosIdentityDocumentRegistry(
             NSUserDefaults(suiteName = appGroupIdentifier)
                 .setObject(status.storedValue, forKey = REGISTRATION_STATUS_KEY)
         }
-        internal const val REGISTRATION_STATUS_KEY: String = "id.walt.wallet.identity-document-registration-status"
+        internal const val REGISTRATION_STATUS_KEY: String = "id.walt.wallet.identity-document-registration-status.v1"
 
         // Wallet replacement can leave two process-local handles draining at the same time.
         private val projectionMutex = Mutex()

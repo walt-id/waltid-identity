@@ -30,6 +30,8 @@ implementation(project(":waltid-libraries:protocols:waltid-openid4vc-wallet-mobi
 
 ## Open a wallet
 
+Start with fresh storage for the first public release. The SDK cannot upgrade preview wallets. Keep the original installation and its keys if you need that data. Keep the new wallet's app storage, custom keys and stores separate. On iOS, use a separate App Group for shared storage and update the app and extension together.
+
 This first read lists credential cards (an empty list for a new wallet). Call it from a coroutine.
 
 <!-- doc-snippet:start kotlin-open-wallet -->
@@ -55,6 +57,10 @@ suspend fun storedCards(context: Context): List<CredentialSummary> {
 For signing, [configure the wallet and its identity](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk). Follow the [issuance](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials) and [presentation](https://docs.walt.id/community-stack/mobile-wallet/present-credentials) guides alongside the [compiled Kotlin example](src/commonTest/kotlin/examples/WalletJourney.kt). It covers browser callbacks, consent and cleanup.
 
 For in-person mdoc exchange, see the [paired examples](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#integrate-the-session) and [transport notes](docs/proximity.md).
+
+## Storage
+
+Use the [keys and storage guide](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage) for custom stores, database keys, backup exclusions and erasure. The SDK owns the encrypted database even when the app supplies its credential and DID stores. When changing the [internal schema](src/commonMain/sqldelight/id/walt/wallet2/persistence/db/WalletPersistence.sq) or platform drivers, check opening, reopening and erasing a wallet with each key source on both platforms.
 
 ## Contributing
 

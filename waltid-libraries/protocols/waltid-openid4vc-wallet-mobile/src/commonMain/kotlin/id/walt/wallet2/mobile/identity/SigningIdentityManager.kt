@@ -41,6 +41,7 @@ import id.walt.wallet2.persistence.keys.WalletKeyCreationRequest
 import id.walt.wallet2.persistence.keys.WalletKeyProtection
 import id.walt.wallet2.persistence.keys.WalletKeyRequirements
 import id.walt.wallet2.persistence.stores.SqlDelightKeyStore
+import kotlin.io.encoding.Base64
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -129,7 +130,7 @@ public class SigningIdentityManager internal constructor(
         catch (cause: Exception) { return@updateIdentity failed(signingIdentityFailure(cause)) }
         if (!valid) return@updateIdentity failed(SigningIdentityFailure.StaleOption)
         if (currentState() !is SigningIdentityState.Absent) return@updateIdentity failed(SigningIdentityFailure.ExistingIdentity)
-        val id = Uuid.random().toString()
+        val id = IDENTITY_ID_PREFIX + Uuid.random()
         val keyId = "wallet_identity_${Uuid.random()}"
         val material = try {
             if (option.recoverable) {
@@ -154,7 +155,7 @@ public class SigningIdentityManager internal constructor(
             val publicJwk = publicJwk(key)
             val recovery = material?.let { RecoveryRecord(
                 identityId = id, keyId = keyId, did = registered.did, publicJwk = publicJwk,
-                secret = RecoverySecret.Exported(it.data.toByteArray().decodeToString()),
+                privateJwk = it.data.toByteArray().decodeToString(),
                 constraints = configuration.recoveryConstraints(preparing),
             ) }
             val identity = describe(preparing, registered.did, publicJwk, key)
@@ -257,8 +258,7 @@ public class SigningIdentityManager internal constructor(
                 requireAvailable(provider) != option.recoveryAvailability) return@writeIdentity failed(SigningIdentityFailure.StaleOption)
             val original = recoveryRecord(record) ?: return@writeIdentity failed(SigningIdentityFailure.UnsupportedPolicy)
             // Retry with the same bytes even after switching destinations or tightening the local minimum.
-            val encodedMinimum = record.backupConfirmations[reference.providerId]
-                ?: if (reference == record.backup) original.constraints.confirmation else required
+            val encodedMinimum = record.backupConfirmations[reference.providerId] ?: required
             val recovery = original.copy(constraints = original.constraints.copy(confirmation = encodedMinimum))
             val attempt = record.copy(recoveryConfirmation = required,
                 backupConfirmations = record.backupConfirmations + (reference.providerId to encodedMinimum))
@@ -320,7 +320,8 @@ public class SigningIdentityManager internal constructor(
     }
 
     /**
-     * Returns references from configured providers. Providers may read secret data to list them.
+     * Returns references with current wallet record IDs. Preview backups stay outside discovery
+     * and cannot be selected for restoration or deletion. Providers may read secret data to list IDs.
      * Android Block Store reads all records for this app before filtering by namespace. Authorize
      * that access before discovery. Check both candidates and failures. Validate a chosen record
      * with [restorationOptions] on this same manager.
@@ -331,7 +332,7 @@ public class SigningIdentityManager internal constructor(
         for (provider in providers.values) {
             try {
                 requireAvailable(provider)
-                candidates += provider.list().distinct().filter { it.length in 1..256 }.map {
+                candidates += provider.list().filter(identityIdPattern::matches).distinct().map {
                     SigningIdentityRecoveryCandidate(owner, IdentityBackupReference(provider.id, it), provider.displayName)
                 }
             } catch (cause: CancellationException) { throw cause }
@@ -415,6 +416,7 @@ public class SigningIdentityManager internal constructor(
      * not confirm remote backup. If provider confirmation is required, the encrypted wallet keeps
      * the additional recovery copy until a subsequent [backup] obtains that receipt, even under
      * [LocalRecoveryMaterialRetention.DiscardAfterConfirmation]. After interruption inspect [state].
+     * See [Back Up and Restore](https://docs.walt.id/community-stack/mobile-wallet/backup-and-recovery#back-up-and-restore).
      */
     public suspend fun restore(option: SigningIdentityRestorationOption): SigningIdentityOperationResult = updateIdentity {
         if (option.owner !== owner || configuration.policy != SigningIdentityKeyPolicy.GeneralPurpose ||
@@ -556,7 +558,7 @@ public class SigningIdentityManager internal constructor(
             val exported = key.capabilities.privateKeyExporter?.exportPrivateKey() as? EncodedKey.Jwk
                 ?: return null
             RecoveryRecord(identityId = identity.id, keyId = identity.keyId, did = identity.did,
-                publicJwk = identity.publicJwk, secret = RecoverySecret.Exported(exported.data.toByteArray().decodeToString()),
+                publicJwk = identity.publicJwk, privateJwk = exported.data.toByteArray().decodeToString(),
                 constraints = configuration.recoveryConstraints(record))
                 .also {
                     val bytes = it.encode()
@@ -801,7 +803,10 @@ public class SigningIdentityManager internal constructor(
     private suspend fun matchesDid(did: String, publicJwk: String, spec: KeySpec = identitySpec): Boolean {
         if (!did.startsWith("did:jwk:") && !did.startsWith("did:key:")) return false
         requirePublicJwk(publicJwk)
-        if (did.startsWith("did:jwk:")) requirePublicJwk(recoveryBase64.decode(did.removePrefix("did:jwk:")).decodeToString())
+        if (did.startsWith("did:jwk:")) {
+            val base64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+            requirePublicJwk(base64.decode(did.removePrefix("did:jwk:")).decodeToString())
+        }
         WalletDidSupport.ensureInitialized()
         val expected = EncodedKey.Jwk(BinaryData(publicJwk.encodeToByteArray()), false).toSpkiDer(spec)
         return didService.resolveToKeys(did).getOrThrow().any { key ->

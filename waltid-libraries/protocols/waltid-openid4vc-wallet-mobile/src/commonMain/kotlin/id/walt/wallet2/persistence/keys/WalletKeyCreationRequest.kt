@@ -13,15 +13,15 @@ import kotlinx.serialization.Serializable
  *
  * @constructor Choose a stable logical ID, the required key capabilities and localized prompt text.
  */
-public data class WalletKeyCreationRequest(
+internal data class WalletKeyCreationRequest(
     /** Logical identifier assigned to the generated key. Recovery can change its native alias. */
-    public val id: KeyId,
+    val id: KeyId,
     /** Capabilities that the generated key must satisfy. */
-    public val requirements: WalletKeyRequirements,
+    val requirements: WalletKeyRequirements,
     /** Text for the system authorization prompt on supported platforms. */
-    public val prompt: KeyUseAuthorizationPrompt = KeyUseAuthorizationPrompt(),
+    val prompt: KeyUseAuthorizationPrompt = KeyUseAuthorizationPrompt(),
     /** Native alias; identity recovery uses a fresh alias while preserving the logical key ID. */
-    public val nativeAlias: String = id.value,
+    val nativeAlias: String = id.value,
 )
 
 /**
@@ -30,19 +30,19 @@ public data class WalletKeyCreationRequest(
  * @constructor Provide at least one usage. An empty usage set raises [IllegalArgumentException].
  */
 @Serializable
-public data class WalletKeyRequirements(
+internal data class WalletKeyRequirements(
     /** Required key type, curve or size. */
-    public val spec: KeySpec,
+    val spec: KeySpec,
     /** Nonempty set of operations that this key must support. */
-    public val usages: Set<KeyUsage>,
+    val usages: Set<KeyUsage>,
     /** Authentication required for private-key use. The default requests none. */
-    public val authorizationPolicy: KeyUseAuthorizationPolicy = KeyUseAuthorizationPolicy.None,
+    val authorizationPolicy: KeyUseAuthorizationPolicy = KeyUseAuthorizationPolicy.None,
     /** Required native protection. The wallet checks the observed key properties. */
-    public val protection: WalletKeyProtection = WalletKeyProtection.PlatformDefault,
+    val protection: WalletKeyProtection = WalletKeyProtection.PlatformDefault,
     /** Additional backend settings. Use the default for platform-independent requirements. */
-    public val platform: PlatformKeyConfiguration = PlatformKeyConfiguration.Default,
+    val platform: PlatformKeyConfiguration = PlatformKeyConfiguration.Default,
     /** Fresh native generation challenge; import cannot satisfy native key-generation attestation. */
-    public val attestationChallenge: BinaryData? = null,
+    val attestationChallenge: BinaryData? = null,
 ) {
     init {
         require(usages.isNotEmpty()) { "Wallet key usages cannot be empty" }
@@ -51,7 +51,7 @@ public data class WalletKeyRequirements(
 
 /** Signing-key protection is independent of the authorization needed to use the key. */
 @Serializable
-public enum class WalletKeyProtection {
+internal enum class WalletKeyProtection {
     /** Preserves the historical native policy, including hardware required by biometric defaults. */
     PlatformDefault,
     /** Creation fails unless the native backend observes secure hardware. */

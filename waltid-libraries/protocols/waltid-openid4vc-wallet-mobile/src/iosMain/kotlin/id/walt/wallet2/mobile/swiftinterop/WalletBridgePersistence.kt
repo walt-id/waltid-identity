@@ -38,27 +38,13 @@ public data class WalletBridgePersistence(
 )
 
 /**
- * Database key material returned by a Swift-owned database key provider.
- *
- * @property keyId Stable identifier for the database key.
- * @property material Raw SQLCipher key material.
- */
-public data class WalletBridgeDatabaseEncryptionKey(
-    public val keyId: String,
-    public val material: ByteArray,
-) {
-    /** Describes the key reference while redacting its material. */
-    override fun toString(): String = "WalletBridgeDatabaseEncryptionKey(keyId=$keyId, material=<redacted>)"
-}
-
-/**
  * Swift-facing provider for app-supplied encrypted wallet database keys.
  */
 public interface WalletBridgeDatabaseEncryptionKeyProvider {
     /**
-     * Returns the existing encryption key for [databaseName] or creates one if this provider owns creation.
+     * Returns the existing key bytes for [databaseName] or creates them if this provider owns creation. Keep these bytes private.
      */
-    public suspend fun getOrCreateKey(walletId: String, databaseName: String): WalletBridgeDatabaseEncryptionKey
+    public suspend fun getOrCreateKey(walletId: String, databaseName: String): ByteArray
 
     /**
      * Deletes provider-owned key material for [databaseName], if present.
@@ -174,13 +160,8 @@ internal fun WalletBridgePersistence.toWalletPersistence(): WalletPersistence = 
 private class BridgeDatabaseEncryptionKeyProvider(
     private val bridgeProvider: WalletBridgeDatabaseEncryptionKeyProvider,
 ) : DatabaseEncryptionKeyProvider {
-    override suspend fun getOrCreateKey(walletId: String, databaseName: String): DatabaseEncryptionKey {
-        val key = bridgeProvider.getOrCreateKey(walletId, databaseName)
-        return DatabaseEncryptionKey(
-            keyId = key.keyId,
-            material = key.material,
-        )
-    }
+    override suspend fun getOrCreateKey(walletId: String, databaseName: String): DatabaseEncryptionKey =
+        DatabaseEncryptionKey(bridgeProvider.getOrCreateKey(walletId, databaseName))
 
     override suspend fun deleteKey(walletId: String, databaseName: String) {
         bridgeProvider.deleteKey(walletId, databaseName)

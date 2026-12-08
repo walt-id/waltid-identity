@@ -412,12 +412,7 @@ class WalletSdkBridgeTest {
     @Test
     fun factoryMapsProvidedDatabaseKeyProviderToWalletConfiguration() = runTest {
         var capturedConfig: WalletConfiguration? = null
-        val bridgeKeyProvider = RecordingBridgeDatabaseKeyProvider(
-            WalletBridgeDatabaseEncryptionKey(
-                keyId = "swift-key",
-                material = byteArrayOf(1, 2, 3),
-            )
-        )
+        val bridgeKeyProvider = RecordingBridgeDatabaseKeyProvider(byteArrayOf(1, 2, 3))
         val factory = WalletSdkBridgeFactory.forOperationsFactory { config ->
             capturedConfig = config
             FakeWalletSdkBridgeOperations()
@@ -435,11 +430,11 @@ class WalletSdkBridgeTest {
         assertIs<WalletBridgeResult.Success<WalletSdkBridge>>(result)
         val persistence = capturedConfig?.persistence
         val databaseKeySource = assertIs<DatabaseKeySource.Provided>(persistence?.databaseKeySource)
-        val key = databaseKeySource.provider.getOrCreateKey("swift-managed-wallet", "wallet_swift-managed-wallet")
+        val key = databaseKeySource.provider.getOrCreateKey("swift-managed-wallet", "wallet-swift-managed-wallet")
 
-        assertEquals(DatabaseEncryptionKey("swift-key", byteArrayOf(1, 2, 3)), key)
-        databaseKeySource.provider.deleteKey("swift-managed-wallet", "wallet_swift-managed-wallet")
-        assertEquals(listOf("swift-managed-wallet:wallet_swift-managed-wallet"), bridgeKeyProvider.deletedKeys)
+        assertEquals(DatabaseEncryptionKey(byteArrayOf(1, 2, 3)), key)
+        databaseKeySource.provider.deleteKey("swift-managed-wallet", "wallet-swift-managed-wallet")
+        assertEquals(listOf("swift-managed-wallet:wallet-swift-managed-wallet"), bridgeKeyProvider.deletedKeys)
     }
 
     @Test
@@ -577,12 +572,7 @@ class WalletSdkBridgeTest {
     @Test
     fun factoryCombinesSwiftDatabaseKeyProviderAndCredentialStoreOverride() = runTest {
         var capturedConfig: WalletConfiguration? = null
-        val bridgeKeyProvider = RecordingBridgeDatabaseKeyProvider(
-            WalletBridgeDatabaseEncryptionKey(
-                keyId = "swift-key",
-                material = byteArrayOf(4, 5, 6),
-            )
-        )
+        val bridgeKeyProvider = RecordingBridgeDatabaseKeyProvider(byteArrayOf(4, 5, 6))
         val bridgeCredentialStore = RecordingBridgeCredentialStore()
         val factory = WalletSdkBridgeFactory.forOperationsFactory { config ->
             capturedConfig = config
@@ -602,9 +592,9 @@ class WalletSdkBridgeTest {
         assertIs<WalletBridgeResult.Success<WalletSdkBridge>>(result)
         val persistence = capturedConfig?.persistence
         val databaseKeySource = assertIs<DatabaseKeySource.Provided>(persistence?.databaseKeySource)
-        val key = databaseKeySource.provider.getOrCreateKey("swift-combined-wallet", "wallet_swift-combined-wallet")
+        val key = databaseKeySource.provider.getOrCreateKey("swift-combined-wallet", "wallet-swift-combined-wallet")
 
-        assertEquals(DatabaseEncryptionKey("swift-key", byteArrayOf(4, 5, 6)), key)
+        assertEquals(DatabaseEncryptionKey(byteArrayOf(4, 5, 6)), key)
         assertNull(persistence?.didStore)
         assertEquals(true, persistence?.credentialStore?.invoke("swift-combined-wallet")?.removeCredential("credential-1"))
         assertEquals(listOf("credential-1"), bridgeCredentialStore.removedCredentialIds)
@@ -888,11 +878,11 @@ class WalletSdkBridgeTest {
     }
 
     private class RecordingBridgeDatabaseKeyProvider(
-        private val key: WalletBridgeDatabaseEncryptionKey,
+        private val key: ByteArray,
     ) : WalletBridgeDatabaseEncryptionKeyProvider {
         val deletedKeys = mutableListOf<String>()
 
-        override suspend fun getOrCreateKey(walletId: String, databaseName: String): WalletBridgeDatabaseEncryptionKey =
+        override suspend fun getOrCreateKey(walletId: String, databaseName: String): ByteArray =
             key
 
         override suspend fun deleteKey(walletId: String, databaseName: String) {

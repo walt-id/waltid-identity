@@ -34,7 +34,11 @@ In Xcode, add `waltid-libraries/protocols/waltid-wallet-sdk-ios` as a local pack
 
 Link `WalletSDK` in a single executable. For an app with an Identity Document Provider extension, link `WalletSDKShared` in both targets. [Choose products, embedding settings and optional adapters](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk#choose-swift-package-products).
 
+The framework includes arm64 device and simulator builds. For Release builds on an Apple silicon simulator, select that simulator and build only its active architecture.
+
 ## Open a wallet
+
+Start with fresh storage for the first public release. The SDK cannot upgrade preview wallets. Keep the original installation and its keys if you need that data. Keep the new wallet's app storage, custom keys and stores separate. On iOS, use a separate App Group for shared storage and update the app and extension together.
 
 This first read lists credential cards (an empty array for a new wallet).
 

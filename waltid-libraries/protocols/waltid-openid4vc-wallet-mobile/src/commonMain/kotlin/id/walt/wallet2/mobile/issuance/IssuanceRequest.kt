@@ -59,13 +59,12 @@ public data class IssuanceRequest(
     /** Credential offer as a URI or inline JSON object. */
     public val offer: CredentialOfferInput,
     /**
-     * Wallet key for OAuth, DPoP and the default proof. Omit it to use the active signing identity or,
-     * in a wallet without identity management, the default key.
+     * Wallet key for OAuth, DPoP and the default proof. Omit it to use the active signing identity's key.
      */
     public val keyId: String? = null,
     /**
-     * Holder DID to use when DID binding is required. Omission lets the wallet select the active identity's DID
-     * or its default DID.
+     * Holder DID for DID binding. Omission selects the active signing identity's DID, even when
+     * `keyId` is supplied. When using a different holder key, supply its corresponding DID.
      */
     public val did: String? = null,
     /**
@@ -117,8 +116,7 @@ public sealed interface IssuanceHolders {
 
     /**
      * Creates distinct platform keys inside acceptance, using the active signing identity's
-     * authorization policy. Wallets without identity management use their configured default policy.
-     * A managed identity must be active. This option requires a general-purpose issuance request.
+     * authorization policy. This option requires a general-purpose issuance request.
      * Repeating this choice on an accepted offer reuses those keys. Start another offer for fresh keys.
      *
      * @constructor Request at least one instance. The wallet creates the keys during acceptance.
