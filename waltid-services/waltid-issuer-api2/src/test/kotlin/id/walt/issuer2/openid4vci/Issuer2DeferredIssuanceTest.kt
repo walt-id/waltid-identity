@@ -36,9 +36,17 @@ class Issuer2DeferredIssuanceTest {
 
     @Test fun pendingApprovalRefreshedTokenBatchAndConsumption() = testApplication {
         val attestation = createIssuer2ClientAttestationTestMaterial()
-        installIssuer2WithConfigFiles(configureServiceConfig = {
-            it.copy(clientAuthenticationConfig = attestation.clientAuthenticationConfig, batchCredentialIssuance = BatchCredentialIssuance(3), deferredIssuance = DeferredIssuanceConfig(17))
-        })
+        val scenario = Issuer2CredentialScenarios.identitySdJwt
+        val schema = Json.parseToJsonElement("""{"required":["iss","cnf","vct","vct#integrity"],"properties":{"department":{"type":"string"}}}""").jsonObject
+        installIssuer2WithConfigFiles(
+            configureServiceConfig = {
+                it.copy(clientAuthenticationConfig = attestation.clientAuthenticationConfig, batchCredentialIssuance = BatchCredentialIssuance(3), deferredIssuance = DeferredIssuanceConfig(17))
+            },
+            configureMetadataConfig = { config ->
+                config.copy(sdJwtVcTypeMetadataConfiguration = config.sdJwtVcTypeMetadataConfiguration +
+                    (scenario.credentialConfigurationId to id.walt.sdjwt.metadata.type.SdJwtVcTypeMetadataDraft04(schema = schema)))
+            },
+        )
         val client = apiClient()
         val wallet = Issuer2WalletFlowDriver(client, attestationAssembler = attestation.attestationAssembler)
         val example = Issuer2RequestExamples.PROFILE_PRE_AUTHORIZED_OFFER_BY_REFERENCE.copy(profileId = Issuer2CredentialScenarios.identitySdJwt.profileId)
@@ -107,7 +115,7 @@ class Issuer2DeferredIssuanceTest {
     @Test fun completionValidatesTheEntireSavedOfferBeforeWriting() = testApplication {
         val sd = Issuer2CredentialScenarios.identitySdJwt
         val mdl = Issuer2CredentialScenarios.isoMdl
-        val schema = Json.parseToJsonElement("""{"properties":{"department":{"type":"string"}}}""").jsonObject
+        val schema = Json.parseToJsonElement("""{"required":["iss","cnf","vct","vct#integrity"],"properties":{"department":{"type":"string"}}}""").jsonObject
         installIssuer2WithConfigFiles(configureMetadataConfig = { config ->
             config.copy(sdJwtVcTypeMetadataConfiguration = config.sdJwtVcTypeMetadataConfiguration +
                 (sd.credentialConfigurationId to id.walt.sdjwt.metadata.type.SdJwtVcTypeMetadataDraft04(schema = schema)))

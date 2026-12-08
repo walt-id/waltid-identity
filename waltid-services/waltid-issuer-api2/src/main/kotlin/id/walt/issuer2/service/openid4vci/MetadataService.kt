@@ -1,10 +1,8 @@
 package id.walt.issuer2.service.openid4vci
 
+import id.walt.issuer2.service.validateApprovalClaimProperties
 import id.walt.issuer2.domain.IssuanceRequest
 import id.walt.sdjwt.metadata.type.validateIssuanceInput
-import id.walt.sdjwt.SDJwtVC
-import id.walt.sdjwt.SDPayload
-import id.walt.sdjwt.metadata.type.validateForIssuance
 import id.walt.openid4vci.metadata.issuer.signing.MetadataSigningKeyReferenceResolver
 import id.walt.openid4vci.metadata.issuer.signing.MetadataSigningCertificateReferenceResolver
 
@@ -165,11 +163,7 @@ class MetadataService @JvmOverloads constructor(
                 issuance.mapping.orEmpty().keys + setOf("iss", "cnf", "vct", "vct#integrity", "_sd_alg", "display", "status") +
                     if (issuance.idTokenClaimsMapping.isNullOrEmpty()) emptySet() else issuance.credentialData.keys,
             )
-            if (context.resolved.schemas.isNotEmpty()) {
-                val claims = JsonObject(issuance.credentialData + ("vct" to JsonPrimitive(context.publication.vct)))
-                val disclosure = SDJwtVC.effectiveDisclosureMap(issuance.selectiveDisclosure, setOf("display", "_sd_alg"))
-                context.resolved.validateForIssuance(listOf(SDPayload.createSDPayload(claims, disclosure)), context::readDocument)
-            }
+            context.validateApprovalClaimProperties(issuance.credentialData, issuance.mapping.orEmpty().keys)
         }
     }
 
