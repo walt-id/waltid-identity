@@ -1,6 +1,7 @@
 package id.walt.crypto.keys.azure
 
 import com.azure.core.exception.ResourceNotFoundException
+import com.azure.core.exception.HttpResponseException
 import com.azure.security.keyvault.keys.cryptography.CryptographyAsyncClient
 import com.azure.security.keyvault.keys.cryptography.models.SignatureAlgorithm
 import com.azure.security.keyvault.keys.models.CreateEcKeyOptions
@@ -44,6 +45,9 @@ class AzureKey(
         get() = true
 
     override fun toString(): String = "[Azure ${keyType.name} key @KeyVault - $id]"
+
+    // Older serialized SDK keys used "keys/<name>"; Azure KeyClient expects the bare name.
+    private val keyName: String get() = id.removePrefix("keys/")
 
     override suspend fun getKeyId(): String = getPublicKey().getThumbprint()
 
@@ -99,7 +103,7 @@ class AzureKey(
             throw e
         } catch (e: ResourceNotFoundException) {
             throw KeyNotFoundException(id, "Key not found in Azure Key Vault", e)
-        } catch (e: com.azure.core.exception.HttpResponseException) {
+        } catch (e: HttpResponseException) {
             when (e.response.statusCode) {
                 403 -> throw UnauthorizedKeyAccess("Access denied to key '$id'. Check RBAC permissions.", e)
                 else -> throw KeyVaultUnavailable("Azure Key Vault request failed: ${e.message}", e)
@@ -155,7 +159,7 @@ class AzureKey(
             Result.failure(e)
         } catch (e: ResourceNotFoundException) {
             Result.failure(KeyNotFoundException(id, "Key not found in Azure Key Vault", e))
-        } catch (e: com.azure.core.exception.HttpResponseException) {
+        } catch (e: HttpResponseException) {
             when (e.response.statusCode) {
                 403 -> Result.failure(UnauthorizedKeyAccess("Access denied to key '$id'", e))
                 else -> Result.failure(KeyVaultUnavailable("Azure Key Vault request failed: ${e.message}", e))
@@ -193,26 +197,26 @@ class AzureKey(
     private var keyVersion: String? = null
 
     override suspend fun getPublicKey(): Key = keyVersionLock.withLock {
-        (_publicKey ?: DirectSerializedKey(getAzurePublicKey(config, id)).also { _publicKey = it }).key
+        (_publicKey ?: DirectSerializedKey(getAzurePublicKey(config, keyName)).also { _publicKey = it }).key
     }
 
     private suspend fun versionedCryptoClient(): CryptographyAsyncClient =
-        KeyVaultClientFactory.cryptoClient(config.auth.keyVaultUrl, id, keyVersionLock.withLock { resolveKeyVersion() })
+        KeyVaultClientFactory.cryptoClient(config.auth.keyVaultUrl, keyName, keyVersionLock.withLock { resolveKeyVersion() })
 
     // Called under keyVersionLock. Existing records may have only the key name and the original public material.
     private suspend fun resolveKeyVersion(): String = keyVersion ?: withContext(Dispatchers.IO) {
         val keys = KeyVaultClientFactory.keyClient(config.auth.keyVaultUrl)
-        val latest = keys.getKey(id)
+        val latest = keys.getKey(keyName)
         val latestVersion = latest.version()
         val latestPublicKey = latest.toWaltPublicKey()
         val expectedThumbprint = _publicKey?.key?.getThumbprint()
         val matchingVersion = if (expectedThumbprint == null || latestPublicKey.getThumbprint() == expectedThumbprint) {
             latestVersion
         } else {
-            keys.listPropertiesOfKeyVersions(id).firstNotNullOfOrNull { properties ->
+            keys.listPropertiesOfKeyVersions(keyName).firstNotNullOfOrNull { properties ->
                 val version = properties.version?.takeIf { it.isNotBlank() && it != latestVersion }
                     ?: return@firstNotNullOfOrNull null
-                keys.getKey(id, version).takeIf { it.toWaltPublicKey().getThumbprint() == expectedThumbprint }?.version()
+                keys.getKey(keyName, version).takeIf { it.toWaltPublicKey().getThumbprint() == expectedThumbprint }?.version()
             } ?: throw KeyNotFoundException(id, "No Azure Key Vault version matches the stored public key")
         }
         if (_publicKey == null) _publicKey = DirectSerializedKey(latestPublicKey)
@@ -230,12 +234,12 @@ class AzureKey(
     override suspend fun deleteKey(): Boolean {
         return try {
             val keyClient = KeyVaultClientFactory.keyClient(config.auth.keyVaultUrl)
-            val poller = keyClient.beginDeleteKey(id)
+            val poller = keyClient.beginDeleteKey(keyName)
             poller.waitForCompletion()
             true
         } catch (e: ResourceNotFoundException) {
             throw KeyNotFoundException(id, "Key not found in Azure Key Vault", e)
-        } catch (e: com.azure.core.exception.HttpResponseException) {
+        } catch (e: HttpResponseException) {
             when (e.response.statusCode) {
                 403 -> throw UnauthorizedKeyAccess("Access denied to delete key '$id'", e)
                 else -> throw KeyVaultUnavailable("Failed to delete key: ${e.message}", e)
@@ -253,8 +257,7 @@ class AzureKey(
             requireNotNull(properties.version?.takeIf { it.isNotBlank() }) { "Azure Key Vault did not return a key version" }
 
         private suspend fun KeyVaultKey.toWaltPublicKey(): JWKKey {
-            val imported = JWKKey.importJWK(key.toString()).getOrThrow()
-            return parseAzurePublicKey(imported.exportJWKObject()).publicKey
+            return parseAzurePublicKey(Json.parseToJsonElement(key.toString()).jsonObject).publicKey
         }
 
         data class ParsedAzurePublicKey(
@@ -265,35 +268,9 @@ class AzureKey(
             val publicKey: JWKKey,
         )
 
-        internal fun azureKeyToKeyTypeMapping(crv: String, kty: String): KeyType =
-            KeyTypes.getKeyTypeByJwkId(jwkKty = kty, jwkCrv = crv)
-
         internal suspend fun parseAzurePublicKey(publicKeyJson: JsonObject): ParsedAzurePublicKey {
-            val kid = publicKeyJson["kid"]?.jsonPrimitive?.content ?: error("No key id in key response")
-            val azureKeyType =
-                publicKeyJson["kty"]?.jsonPrimitive?.content ?: error("Missing key type in public key response")
-            val crvFromResponse = publicKeyJson["crv"]?.jsonPrimitive?.content
-            val publicKeyJsonModified = publicKeyJson.toMutableMap().apply {
-                remove("key_ops")
-                remove("kid")
-            }
-            val materialOnly = JWKKey.importJWK(publicKeyJsonModified.toMap().toJsonElement().toString())
-                .getOrElse { exception ->
-                    throw IllegalArgumentException(
-                        "Invalid JWK in public key: $publicKeyJson",
-                        exception
-                    )
-                }
-            val thumbprint = materialOnly.getThumbprint()
-            val publicKey = JWKKey.importJWK(
-                JsonObject(materialOnly.exportJWKObject() + ("kid" to JsonPrimitive(thumbprint))).toString()
-            ).getOrElse { exception ->
-                throw IllegalArgumentException("Failed to assign public thumbprint kid: $publicKeyJson", exception)
-            }
-
-            val keyType = azureKeyToKeyTypeMapping(crvFromResponse ?: "", azureKeyType)
-
-            return ParsedAzurePublicKey(kid, azureKeyType, crvFromResponse, keyType, publicKey)
+            val parsed = AzureKeyRestApi.AzureKeyFunctions.parseAzurePublicKey(publicKeyJson)
+            return ParsedAzurePublicKey(parsed.kid, parsed.azureKeyType, parsed.curve, parsed.keyType, parsed.publicKey)
         }
 
         suspend fun generateKey(keyType: KeyType, config: AzureKeyMetadataSDK): AzureKey {
@@ -335,7 +312,7 @@ class AzureKey(
                     _publicKey = DirectSerializedKey(keyVaultKey.toWaltPublicKey()),
                     _keyType = keyType
                 ).also { it.keyVersion = keyVaultKey.version() }
-            } catch (e: com.azure.core.exception.HttpResponseException) {
+            } catch (e: HttpResponseException) {
                 when (e.response.statusCode) {
                     403 -> throw UnauthorizedKeyAccess("Access denied. Check RBAC permissions for Key Vault.", e)
                     else -> throw KeyVaultUnavailable("Failed to create key in Azure Key Vault: ${e.message}", e)
@@ -356,7 +333,7 @@ class AzureKey(
                 keyVaultKey.toWaltPublicKey()
             } catch (e: ResourceNotFoundException) {
                 throw KeyNotFoundException(keyName, "Key not found in Azure Key Vault", e)
-            } catch (e: com.azure.core.exception.HttpResponseException) {
+            } catch (e: HttpResponseException) {
                 when (e.response.statusCode) {
                     403 -> throw UnauthorizedKeyAccess("Access denied to key '$keyName'", e)
                     else -> throw KeyVaultUnavailable("Failed to retrieve key: ${e.message}", e)

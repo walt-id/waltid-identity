@@ -684,6 +684,28 @@ class Issuer2CredentialOfferEndpointTest {
         assertEquals(HttpStatusCode.NotFound, response.status)
     }
 
+    @Test
+    fun shouldTreatReportedLookupInputsAsExactIdentifiers() = testApplication {
+        installIssuer2WithConfigFiles {
+            configureStatusPages()
+            issuer2Module(withPlugins = true)
+        }
+        val client = apiClient()
+        for (path in listOf(
+            "/issuer2/profiles/%3Cexample%3E",
+            "/issuer2/sessions/%3Cexample%3E",
+            "/openid4vci/credential-offer?id=%3Cexample%3E",
+        )) {
+            val response = client.get(path)
+            assertEquals(HttpStatusCode.NotFound, response.status, "$path: ${response.bodyAsText()}")
+            assertEquals(ContentType.Application.Json, response.contentType()?.withoutParameters())
+            assertTrue(Json.parseToJsonElement(response.bodyAsText()) is JsonObject)
+        }
+        assertEquals(HttpStatusCode.BadRequest, client.get("/openid4vci/credential-offer").status)
+        assertEquals(HttpStatusCode.OK, client.get("/issuer2/profiles/$OPEN_BADGE_PROFILE_ID").status)
+        assertEquals(emptyList(), client.listSessions())
+    }
+
     private suspend fun assertAuthorizedByReferenceOffer(client: HttpClient) {
         val response = client.createCredentialOffer(
             CredentialOfferCreateRequest(
