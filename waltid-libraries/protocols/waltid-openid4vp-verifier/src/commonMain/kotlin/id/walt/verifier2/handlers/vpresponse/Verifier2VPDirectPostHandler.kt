@@ -213,9 +213,11 @@ object Verifier2VPDirectPostHandler {
             JsonObject(Json.decodeFromString(MapSerializer(uniqueParameterName, JsonElement.serializer()), plaintext))
         } catch (_: SerializationException) {
             // JSON decoder exceptions can include decrypted content.
-            throw IllegalArgumentException("Invalid JSON in encrypted response")
+            throw MalformedEncryptedResponse()
         }
     }
+
+    private class MalformedEncryptedResponse : IllegalArgumentException("Invalid JSON in encrypted response")
 
     // RFC 6749 Appendix A.7 and A.8 allow printable ASCII except double quote and backslash.
     private fun String.isOAuthErrorValue() = isNotEmpty() && all { it in ' '..'~' && it != '"' && it != '\\' }
@@ -437,7 +439,7 @@ object Verifier2VPDirectPostHandler {
             // Parsing failures are client errors. Keep parser classes and submitted values out of
             // the public response while preserving claim cleanup through the normal callback.
             if (!processingResponse || (e !is IllegalArgumentException && e !is BadRequestException)) throw e
-            log.debug { "Invalid presentation response" }
+            log.debug(e as? MalformedEncryptedResponse) { "Invalid presentation response" }
             beforeRespond(e)
             call.respond(HttpStatusCode.BadRequest, buildMap {
                 put("error", "invalid_request")

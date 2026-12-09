@@ -163,10 +163,15 @@ class RequestBodyErrorMessagesTest {
         assertEquals(HttpStatusCode.InternalServerError, statusCodeForException(RuntimeException("broken")))
         assertEquals(HttpStatusCode.NotFound, statusCodeForException(NotFoundException("absent")))
         assertEquals(HttpStatusCode.BadRequest, statusCodeForException(BadRequestException("bad")))
-        val stored = SerializationException("PRIVATE_STORED_VALUE")
-        val status = statusCodeForException(stored)
-        assertEquals(HttpStatusCode.InternalServerError, status)
-        assertFalse("PRIVATE_STORED_VALUE" in exceptionMap(stored, status).toString())
+    }
+
+    @Test
+    fun `a standalone decoder failure retains 400 and omits the submitted value`() {
+        val error = SerializationException("PRIVATE_DECODER_VALUE")
+        val status = statusCodeForException(error)
+        assertEquals(HttpStatusCode.BadRequest, status)
+        assertEquals("Invalid request data", clientVisibleMessage(error))
+        assertFalse("PRIVATE_DECODER_VALUE" in exceptionMap(error, status).toString())
     }
 
 

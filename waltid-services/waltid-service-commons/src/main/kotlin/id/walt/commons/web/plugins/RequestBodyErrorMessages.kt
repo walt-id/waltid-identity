@@ -49,7 +49,9 @@ private val DISCRIMINATOR_FIELD_REGEX =
  * request-body conversion / JSON deserialization failure; otherwise `null`.
  */
 fun humanizeRequestBodyError(cause: Throwable): RequestBodyErrorInfo? {
-    if (cause is ClientFacingError || !isRequestBodyConversionFailure(cause)) return null
+    if (cause is ClientFacingError) return null
+    if (cause is SerializationException) return RequestBodyErrorInfo("Invalid request data")
+    if (!isRequestBodyConversionFailure(cause)) return null
 
     val authored = findInCauseChain(cause) { it is ClientFacingError }
     authored?.message?.let { return RequestBodyErrorInfo(it) }

@@ -44,7 +44,7 @@ internal fun statusCodeForException(cause: Throwable): HttpStatusCode = when (ca
     // Before the type rules below: a status error may also be, e.g., an IllegalArgumentException.
     is HttpStatusError -> HttpStatusCode.fromValue(cause.status)
     is KeyAlreadyExistsException -> HttpStatusCode.Conflict
-    is KeySerializationException, is kotlinx.serialization.SerializationException -> HttpStatusCode.InternalServerError
+    is KeySerializationException -> HttpStatusCode.InternalServerError
     is NotFoundException -> HttpStatusCode.NotFound
     is IllegalArgumentException -> HttpStatusCode.BadRequest
     is BadRequestException -> HttpStatusCode.BadRequest
