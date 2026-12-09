@@ -9,7 +9,9 @@ python3 scripts/mobile-wallet/clean/stage.py --revision "$(git rev-parse HEAD)" 
   --version 1.4.0-rehearsal --output /tmp/wallet-sample --sample
 ```
 
-The sample publishes only DCQL for JS and iOS arm64 to a local directory. Omit `--sample` to run `stageMobileWallet` with the intended version. Full runs require the wrapper, scanner and Maven verifier to match the selected commit. The build downloads dependencies again and uses two workers.
+The sample accepts a rehearsal version and stages only DCQL for JS and iOS arm64. The build downloads dependencies again and uses two workers.
+
+For a full run, omit `--sample` and supply the intended `MAJOR.MINOR.PATCH-alphaNN` version. The wrapper rejects other version formats before starting Gradle. Full runs use `stageMobileWallet` and require the wrapper, scanner and Maven verifier to match the selected commit.
 
 The wrapper exports the commit under `/tmp/walt-wallet-stage`, ignores working-tree edits and uses fresh home, Gradle, Kotlin/Native, Maven and temporary directories. It disables the build and configuration caches. Only one run can own that path. After an interrupted run, check for active builds and inspect any leftover directory before moving it aside. Use a new output directory for each attempt.
 
