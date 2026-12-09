@@ -6,7 +6,7 @@ Use one exact version for the SDK and the shared libraries it needs. The entry p
 
 ## Release from GitHub Actions
 
-Follow the [mobile alpha workflow](CI.md) on Identity main. Dispatching it makes the candidate downloadable. CI builds once, qualifies those files and waits for separate Maven approval. Use the downloaded `mobile-maven` artifact for hands-on tests. Its `repository/` directory already contains just the versioned files. Keep the receipt and inventory with it.
+Follow the [mobile release instructions](CI.md). Supply the reviewed commit in the mobile field of the Identity release workflow. An empty field starts a stack release. Dispatching it makes the candidate downloadable. CI builds once, qualifies those files and waits for separate Maven approval. Use the downloaded `mobile-maven` artifact for hands-on tests. Its `repository/` directory already contains just the versioned files. Keep the receipt and inventory with it.
 
 ## Optional private rehearsal
 

@@ -1,0 +1,94 @@
+name: Check mobile Maven consumers
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      public:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [android, kmp, demo]
+    runs-on: ${{ matrix.target == 'android' && 'ubuntu-24.04' || 'xcode-27' }}
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ inputs.version }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-maven
+          path: ${{ runner.temp }}/candidate
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Build against the exact packages
+        shell: bash
+        env:
+          PUBLIC: ${{ inputs.public }}
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+            export KONAN_DATA_DIR="$RUNNER_TEMP/konan"
+          fi
+          set -- "$TARGET" "$RUNNER_TEMP/candidate/repository" "$VERSION" "$RUNNER_TEMP/consumer"
+          if [[ "$PUBLIC" == true ]]; then set -- "$@" --public; fi
+          scripts/mobile-wallet/qualification/check.sh "$@"
+      - uses: actions/setup-node@v6
+        if: matrix.target == 'android'
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Prepare the Android emulator
+        if: matrix.target == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdkmanager 'emulator' 'system-images;android-37.0;google_apis;x86_64'
+      - uses: reactivecircus/android-emulator-runner@v2.38.0
+        if: matrix.target == 'android'
+        with:
+          api-level: '37.0'
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: scripts/mobile-wallet/qualification/journey.sh "$RUNNER_TEMP/consumer" emulator-5554
+      - uses: actions/upload-artifact@v7
+        if: matrix.target != 'kmp'
+        with:
+          name: ${{ matrix.target }}-${{ inputs.public && format('public-{0}', github.run_attempt) || 'candidate' }}
+          path: |
+            ${{ runner.temp }}/consumer/*-runtime.txt
+            ${{ runner.temp }}/consumer/journey.*/app.log
+            ${{ runner.temp }}/consumer/journey.*/peer.log
+          if-no-files-found: error
+      - uses: actions/download-artifact@v8
+        if: inputs.public && matrix.target != 'kmp'
+        with:
+          name: ${{ matrix.target }}-candidate
+          path: ${{ runner.temp }}/expected
+      - name: Compare both resolved runtime graphs with the candidate
+        if: inputs.public && matrix.target != 'kmp'
+        run: |
+          for report in "$RUNNER_TEMP/consumer/"*-runtime.txt; do
+            diff -u "$RUNNER_TEMP/expected/$(basename "$report")" "$report"
+          done
