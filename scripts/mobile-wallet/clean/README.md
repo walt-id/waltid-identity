@@ -2,6 +2,10 @@
 
 Kotlin stores absolute filenames for both checked-in and generated sources in JS and Native KLIBs. Rebuild them from the selected commit. Editing binary strings after compilation would invalidate the staged hashes.
 
+Inline functions can also carry paths from an already compiled dependency. For alpha01, set `WALLET_KLIB_SOURCE_ROOT` to the original checkout prefix ending in `kotlinx.serialization` from the published `kotlinx-serialization-core` KLIB. Find it in the archive's IR string tables by looking for `/core/commonMain/src/kotlinx/serialization/SerialFormat.kt`. Keep the prefix local. The directory need not exist on your machine.
+
+During staging, Kotlin writes paths under that prefix relative to it. This keeps the source filenames for debugging. The same path scan still applies to every file. Recheck the prefix when changing the dependency.
+
 On macOS, set `JAVA_HOME` to JDK 21, set `ANDROID_HOME` and select the intended Xcode. Allow Gradle to provision the JDK 17 library toolchain if needed. Use the repository root and a new output directory.
 
 ```sh

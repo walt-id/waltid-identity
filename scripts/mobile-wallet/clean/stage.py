@@ -41,8 +41,8 @@ def build(args):
                 raise ValueError(f"{script} must match the selected release revision")
 
     # Do not inherit Gradle init scripts, local properties, JVM flags or credentials.
-    env = {key: os.environ[key] for key in ("PATH", "JAVA_HOME", "ANDROID_HOME", "DEVELOPER_DIR")
-           if key in os.environ}
+    inputs = ("PATH", "JAVA_HOME", "ANDROID_HOME", "DEVELOPER_DIR", "WALLET_KLIB_SOURCE_ROOT")
+    env = {key: os.environ[key] for key in inputs if key in os.environ}
     env.update(HOME=str(home), TMPDIR=str(tmp), LANG="en_US.UTF-8",
                GRADLE_USER_HOME=str(home / ".gradle"), KONAN_DATA_DIR=str(home / ".konan"),
                JAVA_TOOL_OPTIONS=f"-Duser.home={home} -Djava.io.tmpdir={tmp} -XX:ActiveProcessorCount=2")

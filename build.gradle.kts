@@ -1,4 +1,7 @@
 import com.github.benmanes.gradle.versions.updates.DependencyUpdatesTask
+import org.jetbrains.kotlin.gradle.dsl.KotlinJsCompilerOptions
+import org.jetbrains.kotlin.gradle.dsl.KotlinNativeCompilerOptions
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 
 plugins {
     alias(identityLibs.plugins.android.application) apply false
@@ -37,5 +40,16 @@ tasks.withType<DependencyUpdatesTask>().configureEach {
 }
 
 if (providers.gradleProperty("walletStagingRepository").isPresent) {
+    // Inline code can carry the dependency producer's source paths into our KLIBs.
+    providers.environmentVariable("WALLET_KLIB_SOURCE_ROOT").orNull?.let { root ->
+        require(File(root).isAbsolute && File(root).parent != null) { "Expected a dependency checkout path" }
+        allprojects {
+            tasks.withType<KotlinCompilationTask<*>>().configureEach {
+                if (compilerOptions is KotlinJsCompilerOptions || compilerOptions is KotlinNativeCompilerOptions) {
+                    compilerOptions.freeCompilerArgs.add("-Xklib-relative-path-base=$root")
+                }
+            }
+        }
+    }
     apply(from = "scripts/stage-mobile-wallet.gradle.kts")
 }

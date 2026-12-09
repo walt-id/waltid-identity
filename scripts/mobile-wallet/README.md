@@ -6,7 +6,7 @@ Use one exact version for the SDK and the shared libraries it needs. The entry p
 
 ## Prepare privately
 
-Work from the Identity root on macOS with Python 3.9+, JDK 21 and the [mobile toolchains](../../docs/mobile-wallet-development.md). Start with the short [clean build sample](clean/README.md) to check the host. Choose and review the exact commit before staging a full build. Use a fresh output directory outside the checkout and keep it through public verification.
+Work from the Identity root on macOS with Python 3.9+, JDK 21 and the [mobile toolchains](../../docs/mobile-wallet-development.md). Follow the [clean build instructions](clean/README.md) to set `WALLET_KLIB_SOURCE_ROOT` for alpha01 and check the host with a short sample. Choose and review the exact commit before staging a full build. Use a fresh output directory outside the checkout and keep it through public verification.
 
 ```sh
 tools=scripts/mobile-wallet
