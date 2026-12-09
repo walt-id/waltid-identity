@@ -771,7 +771,12 @@ class ProviderPushedAuthorizationFlowTest {
             DefaultAuthorizationRequestValidator().validate(parameters),
         ).request.toDefaultAuthorizationRequest().copy(redirectUri = null)
         val provider = buildOAuth2Provider(createTestConfig(
-            authorizationRequestValidator = AuthorizationRequestValidator { AuthorizationRequestResult.Success(registered) },
+            authorizationRequestValidator = AuthorizationRequestValidator { submitted ->
+                AuthorizationRequestResult.Success(registered.copy(
+                    redirectUri = submitted["redirect_uri"]?.singleOrNull(),
+                    requestForm = submitted,
+                ))
+            },
         ))
 
         for (request in listOf(parameters - "redirect_uri", parameters + ("redirect_uri" to listOf(" ")))) {

@@ -216,6 +216,8 @@ class Issuer2PARRouteTest {
         assertEquals(HttpStatusCode.BadRequest, response.status)
         val payload = response.body<JsonObject>()
         assertEquals("invalid_request", payload["error"]?.jsonPrimitive?.content)
+        val description = assertNotNull(payload["error_description"]?.jsonPrimitive?.content)
+        assertTrue(description.contains("redirect_uri"), description)
         assertNull(payload["request_uri"])
     }
 
