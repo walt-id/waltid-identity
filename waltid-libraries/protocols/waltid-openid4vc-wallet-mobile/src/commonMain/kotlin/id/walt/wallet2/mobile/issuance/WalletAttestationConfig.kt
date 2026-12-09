@@ -12,9 +12,9 @@ package id.walt.wallet2.mobile.issuance
 public data class WalletAttestationConfig(
     /** Base URL of the deployment that hosts the attester service. */
     public val baseUrl: String,
-    /** Path to the attester endpoint, relative to [baseUrl][WalletAttestationConfig.baseUrl]. */
+    /** Service resource path in `/v1/{attesterPath}/client-attester-api/attest` under [baseUrl]. */
     public val attesterPath: String,
-    /** Optional bearer token for protected attester endpoints. */
+    /** Optional bearer token for this service. Reopen with a new configuration to replace it. */
     public val bearerToken: String = "",
     /** Optional `Host` header override for tunneled local tests. */
     public val hostHeader: String = "",
