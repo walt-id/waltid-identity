@@ -177,24 +177,23 @@ class Repository:
         print("COSE", versions[0], COSE_SHA)
 
 
-class Local:
-    """A write-once file repository for the offline rehearsal."""
-
-    def __init__(self, directory):
-        self.directory = directory
-
-    def get(self, path):
-        file = self.directory / path
-        return file.read_bytes() if file.exists() else None
-
-    def put(self, path, data):
-        file = self.directory / path
-        file.parent.mkdir(parents=True, exist_ok=True)
-        with file.open("xb") as stream:
-            stream.write(data)
+def manifest(files):
+    return "".join(f"{digest}  {path}\n" for path, digest in sorted(files.items())).encode()
 
 
-def transfer(source, destination, files, modules, version, mode, resume, baseline=None):
+def verify_bundle(bundle, version, revision, files):
+    expected = manifest(files)
+    require((bundle / "inventory.sha256").read_bytes() == expected, "Files differ from the inventory")
+    digest = sha(expected)
+    receipt = json.loads((bundle / "build.json").read_text())
+    require(receipt["scope"] == "full" and receipt["version"] == version
+            and re.fullmatch(r"[a-f0-9]{40}", revision) and receipt["revision"] == revision
+            and receipt["inventory_sha256"] == digest,
+            "Need a matching full clean build")
+    return digest
+
+
+def transfer(source, destination, files, modules, version, action):
     # Never send the staging repository's single-version metadata or its checksums.
     metadata = {k + "/maven-metadata.xml": destination.get(k + "/maven-metadata.xml") for k in sorted(modules)}
     for path, data in metadata.items():
@@ -206,21 +205,21 @@ def transfer(source, destination, files, modules, version, mode, resume, baselin
     for path in sorted(files, key=order):
         existing = destination.get(path)
         if existing is None:
-            require(mode != "check", f"Missing published file: {path}")
+            require(action != "check", f"Missing published file: {path}")
             missing.append(path)
         else:
-            require((resume or mode == "check") and sha(existing) == files[path],
+            require(action != "preflight" and sha(existing) == files[path],
                     f"Already exists: {path}. Only identical bytes may be resumed.")
     print(f"Preflight complete. {len(missing)} missing, {len(files) - len(missing)} identical.")
-    if baseline is not None:
-        # A resumed upload must preserve the indexes from before the first write.
-        hashes = {path: sha(data) if data is not None else None for path, data in metadata.items()}
-        if resume or mode == "check":
-            require(json.loads(baseline.read_text()) == hashes, "Release indexes changed since the initial upload")
-        else:
-            with baseline.open("x") as stream:
-                json.dump(hashes, stream, indent=2, sort_keys=True)
-    if mode != "write":
+    # A retry must use the indexes captured before the first write.
+    baseline = source.parent / "release-indexes.json"
+    hashes = {path: sha(data) if data is not None else None for path, data in metadata.items()}
+    if action == "preflight":
+        with baseline.open("x") as stream:
+            json.dump(hashes, stream, sort_keys=True)
+        return
+    require(json.loads(baseline.read_text()) == hashes, "Release indexes changed since preflight")
+    if action != "publish":
         return
     for path in missing:
         payload = (source / path).read_bytes()
@@ -230,7 +229,7 @@ def transfer(source, destination, files, modules, version, mode, resume, baselin
         if existing is None:
             destination.put(path, payload)
             existing = destination.get(path)
-        elif not resume and path.rsplit(".", 1)[-1] not in CHECKSUMS:
+        elif path.rsplit(".", 1)[-1] not in CHECKSUMS:
             raise ValueError(f"File appeared during upload: {path}")
         require(existing is not None and sha(existing) == files[path], f"Read-back mismatch: {path}")
         if path.endswith(".pom"):
@@ -241,64 +240,27 @@ def transfer(source, destination, files, modules, version, mode, resume, baselin
     print(f"Verified {len(files)} files. Shared version indexes unchanged.")
 
 
-def approved_build(root, version, fingerprint, approval):
-    require(approval == fingerprint, "Supply the reviewed inventory SHA-256 with --approve")
-    receipt = json.loads((root.parent / "build.json").read_text())
-    require(receipt["scope"] == "full" and receipt["version"] == version
-            and receipt.get("inventory_sha256") == fingerprint
-            and re.fullmatch(r"[a-f0-9]{40}", receipt["revision"]), "Need a matching full clean build")
-    return receipt["revision"]
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("verify", "rehearse", "preflight", "publish", "check"))
-    parser.add_argument("repository", type=Path)
+    parser.add_argument("action", choices=("preflight", "publish", "check"))
+    parser.add_argument("bundle", type=Path)
     parser.add_argument("--version", required=True)
-    parser.add_argument("--manifest", type=Path, help="Write the reviewed SHA-256 list to a new file outside the repository")
-    parser.add_argument("--destination", type=Path, help="Local output for rehearse")
-    parser.add_argument("--resume", action="store_true", help="Accept identical files from an interrupted upload")
-    parser.add_argument("--save-indexes", action="store_true", help="Keep the initial preflight index hashes for a later CI job")
-    parser.add_argument("--approve", metavar="SHA256", help="Exact reviewed inventory fingerprint for publish")
+    parser.add_argument("--revision", required=True)
+    parser.add_argument("--approve", metavar="SHA256", help="Reviewed inventory digest required for publication")
     args = parser.parse_args()
-    root = args.repository.resolve()
-    require(args.destination is None or args.action == "rehearse", "--destination is for local rehearsals only")
-    require(args.approve is None or args.action == "publish", "--approve is for publish only")
-    require(not args.save_indexes or (args.action == "preflight" and not args.resume),
-            "--save-indexes requires a fresh preflight")
+    root = args.bundle / "repository"
     files, modules, external = inventory(root, args.version)
-    manifest = "".join(f"{digest}  {path}\n" for path, digest in sorted(files.items()))
-    fingerprint = sha(manifest.encode())
-    print(f"{len(modules)} publications, {len(files)} files, {len(external)} external dependencies.")
-    print("Inventory SHA-256:", fingerprint, flush=True)
-    if args.manifest:
-        require(not args.manifest.resolve().is_relative_to(root), "Store the manifest outside the repository")
-        with args.manifest.open("xb") as stream:
-            stream.write(manifest.encode())
-    if COSE in external:
-        print("COSE snapshot exception applies. Remote checks verify the approved JAR.")
-    if args.action == "verify":
-        return
-    if args.action == "rehearse":
-        require(args.destination is not None and not args.destination.resolve().is_relative_to(root),
-                "Specify a separate local --destination")
-        require(not args.destination.exists() or (args.destination.is_dir()
-                and not any(p.is_symlink() for p in args.destination.rglob("*"))),
-                "Choose a local directory without symlinks")
-        transfer(root, Local(args.destination), files, modules, args.version, "write", args.resume)
-        return
+    digest = verify_bundle(args.bundle, args.version, args.revision, files)
+    print(f"{len(modules)} publications, {len(files)} files. Inventory SHA-256: {digest}", flush=True)
     if args.action == "publish":
-        revision = approved_build(root, args.version, fingerprint, args.approve)
+        require(args.approve == digest, "Supply the reviewed inventory SHA-256 with --approve")
         require(os.environ.get("MAVEN_USERNAME") and os.environ.get("MAVEN_PASSWORD"),
                 "Set MAVEN_USERNAME and MAVEN_PASSWORD for publication")
         subprocess.run([sys.executable, Path(__file__).parent / "clean/check_paths.py", root], check=True)
-        print("Publishing approved inventory from", revision)
     remote = Repository()
     if COSE in external:
         remote.check_cose()
-    transfer(root, remote, files, modules, args.version,
-             {"preflight": "plan", "publish": "write", "check": "check"}[args.action], args.resume,
-             None if args.action == "preflight" and not args.save_indexes else root.parent / "release-indexes.json")
+    transfer(root, remote, files, modules, args.version, args.action)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,8 @@
 name: Release candidate on manual push
 # Enterprise release evidence matches the stack run title.
-run-name: ${{ inputs.mobile_wallet_sha && 'Mobile Maven' || 'Release candidate' }} ${{ inputs.release_version }}
+run-name: >-
+  ${{ (inputs.mobile_candidate_run || inputs.mobile_inventory_sha256) && 'Publish mobile Maven' ||
+      inputs.mobile_wallet_sha && 'Build mobile Maven' || 'Release candidate' }} ${{ inputs.release_version }}
 
 on:
   workflow_dispatch:
@@ -9,18 +11,26 @@ on:
         description: 'Release version'
         required: true
       mobile_wallet_sha:
-        description: 'Mobile Maven only: full reviewed commit of the selected branch. Leave empty for a stack release.'
+        description: 'Mobile Maven: reviewed branch commit for both steps. Leave all mobile fields empty for the stack.'
+        type: string
+      mobile_candidate_run:
+        description: 'Publish only: successful mobile build run ID. Leave empty to build.'
+        type: string
+      mobile_inventory_sha256:
+        description: 'Publish only: approved inventory SHA-256 from that run. Leave empty to build.'
         type: string
 
 concurrency:
   # Only the mobile upload needs the shared release queue.
-  group: ${{ inputs.mobile_wallet_sha && format('mobile-{0}', github.run_id) || 'release-pipeline' }}
+  group: >-
+    ${{ (inputs.mobile_wallet_sha || inputs.mobile_candidate_run || inputs.mobile_inventory_sha256)
+        && format('mobile-{0}', github.run_id) || 'release-pipeline' }}
   queue: max
 
 jobs:
   # All stack jobs depend on version. Keep the two release paths exclusive.
   version:
-    if: inputs.mobile_wallet_sha == ''
+    if: ${{ !inputs.mobile_wallet_sha && !inputs.mobile_candidate_run && !inputs.mobile_inventory_sha256 }}
     uses: ./.github/workflows/version.yml
     with:
       preferred: ${{ inputs.release_version }}
@@ -330,29 +340,23 @@ jobs:
       oss: test-identity-main
       enterprise: test-enterprise-main
 
-  # Mobile Maven only. Build, review and publish files from the same commit.
+  # First dispatch. Build and qualify without writing to Maven.
   mobile-build:
     permissions:
       contents: read
-    if: inputs.mobile_wallet_sha != ''
+    if: inputs.mobile_wallet_sha && !inputs.mobile_candidate_run && !inputs.mobile_inventory_sha256
     runs-on: xcode-27
     timeout-minutes: 120
     env:
       VERSION: ${{ inputs.release_version }}
       REVISION: ${{ inputs.mobile_wallet_sha }}
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    outputs:
-      digest: ${{ steps.stage.outputs.digest }}
     steps:
       - name: Require the reviewed branch commit and an alpha version
         shell: bash
         run: |
           if [[ "$GITHUB_REF_TYPE" != branch || "$REVISION" != "$GITHUB_SHA" ]]; then
             echo "::error::Select the branch at the reviewed commit. Check the revision before dispatching again."
-            exit 1
-          fi
-          if ! [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha[0-9]+$ ]]; then
-            echo "::error::Use a new mobile alpha version such as 1.4.0-alpha01."
             exit 1
           fi
       - uses: actions/checkout@v6
@@ -367,23 +371,14 @@ jobs:
           cmdline-tools-version: '16111833'
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
       - name: Build once and retain only versioned files
-        id: stage
         env:
           WALLET_KLIB_SOURCE_ROOT: ${{ secrets.WALLET_KLIB_SOURCE_ROOT }}
         run: |
           : "${WALLET_KLIB_SOURCE_ROOT:?Configure the serialization source prefix before staging}"
-          test "$(git rev-parse HEAD)" = "$REVISION"
-          tools=scripts/mobile-wallet
-          out="$RUNNER_TEMP/build"
           bundle="$RUNNER_TEMP/candidate"
-          python3 "$tools/clean/stage.py" --revision "$REVISION" --version "$VERSION" --output "$out"
-          python3 "$tools/maven.py" rehearse "$out/repository" --version "$VERSION" --destination "$bundle/repository"
-          cp "$out/build.json" "$out/inventory.sha256" "$bundle/"
+          python3 scripts/mobile-wallet/stage.py --revision "$REVISION" --version "$VERSION" --output "$bundle"
           cp LICENSE NOTICE.md THIRD-PARTY-NOTICE.md "$bundle/"
           cp -R build-logic/src/main/resources/license-texts "$bundle/LICENSES"
-          digest=$(shasum -a 256 "$bundle/inventory.sha256" | cut -d ' ' -f1)
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          printf 'Review %s from %s\n\nInventory SHA-256 %s\n' "$VERSION" "$REVISION" "$digest" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: mobile-maven
@@ -394,6 +389,7 @@ jobs:
   mobile-consumers:
     permissions:
       contents: read
+      actions: read
     needs: mobile-build
     uses: ./.github/workflows/mobile-maven-consumers.yml
     with:
@@ -408,8 +404,6 @@ jobs:
     env:
       VERSION: ${{ inputs.release_version }}
       REVISION: ${{ inputs.mobile_wallet_sha }}
-    outputs:
-      baseline: ${{ steps.indexes.outputs.name }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -419,38 +413,56 @@ jobs:
           name: mobile-maven
           path: candidate
       - name: Check the release inputs and record indexes before any write
-        id: indexes
-        env:
-          DIGEST: ${{ needs.mobile-build.outputs.digest }}
         run: |
           python3 -m unittest discover -s scripts/mobile-wallet
           python3 -m unittest discover -s scripts/mobile-wallet/clean
-          jq -e --arg rev "$REVISION" --arg digest "$DIGEST" --arg version "$VERSION" \
-            '.scope == "full" and .revision == $rev and .inventory_sha256 == $digest and .version == $version' candidate/build.json
-          echo "$DIGEST  candidate/inventory.sha256" | sha256sum --check
-          python3 scripts/mobile-wallet/maven.py preflight candidate/repository --version "$VERSION" --save-indexes --manifest verified.sha256
-          cmp candidate/inventory.sha256 verified.sha256
-          echo "name=initial-indexes-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-          printf 'Approve only after reviewing the candidate, smoke tests and repository window.\n\n%s · %s · %s\n' "$VERSION" "$REVISION" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/mobile-wallet/maven.py preflight candidate --version "$VERSION" --revision "$REVISION"
+          DIGEST=$(sha256sum candidate/inventory.sha256 | cut -d ' ' -f1)
+          {
+            echo "Review the bundle and smoke results before dispatching publication."
+            echo
+            echo "    release_version=$VERSION"
+            echo "    mobile_wallet_sha=$REVISION"
+            echo "    mobile_candidate_run=$GITHUB_RUN_ID"
+            echo "    mobile_inventory_sha256=$DIGEST"
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
-          name: initial-indexes-${{ github.run_attempt }}
+          name: mobile-indexes
           path: candidate/release-indexes.json
           if-no-files-found: error
 
+  # Second dispatch. Either publication field selects this path so incomplete input fails closed.
   mobile-publish:
+    if: inputs.mobile_candidate_run || inputs.mobile_inventory_sha256
     permissions:
       contents: read
-    needs: [mobile-build, mobile-preflight]
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 180
-    environment: mobile-maven
     env:
       VERSION: ${{ inputs.release_version }}
+      REVISION: ${{ inputs.mobile_wallet_sha }}
+      CANDIDATE_RUN: ${{ inputs.mobile_candidate_run }}
+      DIGEST: ${{ inputs.mobile_inventory_sha256 }}
     concurrency:
       group: release-pipeline
       queue: max
     steps:
+      - name: Require a successful manual candidate from this workflow and commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" != branch || "$REVISION" != "$GITHUB_SHA" ||
+                ! "$CANDIDATE_RUN" =~ ^[1-9][0-9]*$ || ! "$DIGEST" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Supply the reviewed branch commit, successful candidate run ID and inventory SHA-256."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" |
+            jq -e --arg rev "$REVISION" '
+              .path == ".github/workflows/release-candidate.yml" and .event == "workflow_dispatch"
+              and .head_sha == $rev and .status == "completed" and .conclusion == "success"'
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -458,27 +470,29 @@ jobs:
         with:
           name: mobile-maven
           path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.mobile_candidate_run }}
       - uses: actions/download-artifact@v8
         with:
-          name: ${{ needs.mobile-preflight.outputs.baseline }}
+          name: mobile-indexes
           path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.mobile_candidate_run }}
       - name: Publish the reviewed files
         env:
-          DIGEST: ${{ needs.mobile-build.outputs.digest }}
-          MAVEN_USERNAME: ${{ secrets.MOBILE_MAVEN_USERNAME }}
-          MAVEN_PASSWORD: ${{ secrets.MOBILE_MAVEN_PASSWORD }}
+          MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
         run: |
-          # Preflight proved every destination absent and saved the original indexes.
-          # Reusing that baseline lets a failed job continue only byte-identical uploads.
-          python3 scripts/mobile-wallet/maven.py publish candidate/repository --version "$VERSION" --approve "$DIGEST" --resume
+          python3 scripts/mobile-wallet/maven.py publish candidate --version "$VERSION" --revision "$REVISION" --approve "$DIGEST"
       - name: Verify public files and indexes without credentials
-        run: python3 scripts/mobile-wallet/maven.py check candidate/repository --version "$VERSION"
+        run: python3 scripts/mobile-wallet/maven.py check candidate --version "$VERSION" --revision "$REVISION"
 
   mobile-public-install:
     permissions:
       contents: read
+      actions: read
     needs: mobile-publish
     uses: ./.github/workflows/mobile-maven-consumers.yml
     with:
       version: ${{ inputs.release_version }}
-      public: true
+      candidate_run: ${{ inputs.mobile_candidate_run }}

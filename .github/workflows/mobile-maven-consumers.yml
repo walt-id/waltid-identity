@@ -6,12 +6,13 @@ on:
       version:
         required: true
         type: string
-      public:
-        type: boolean
-        default: false
+      candidate_run:
+        description: When set, install from public Maven and compare with this candidate run.
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   consumer:
@@ -32,6 +33,8 @@ jobs:
         with:
           name: mobile-maven
           path: ${{ runner.temp }}/candidate
+          github-token: ${{ inputs.candidate_run && github.token || '' }}
+          run-id: ${{ inputs.candidate_run || github.run_id }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -43,7 +46,7 @@ jobs:
       - name: Build against the exact packages
         shell: bash
         env:
-          PUBLIC: ${{ inputs.public }}
+          PUBLIC: ${{ inputs.candidate_run != '' }}
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
             export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
@@ -75,19 +78,21 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: matrix.target != 'kmp'
         with:
-          name: ${{ matrix.target }}-${{ inputs.public && format('public-{0}', github.run_attempt) || 'candidate' }}
+          name: ${{ matrix.target }}-${{ inputs.candidate_run && format('public-{0}', github.run_attempt) || 'candidate' }}
           path: |
             ${{ runner.temp }}/consumer/*-runtime.txt
             ${{ runner.temp }}/consumer/journey.*/app.log
             ${{ runner.temp }}/consumer/journey.*/peer.log
           if-no-files-found: error
       - uses: actions/download-artifact@v8
-        if: inputs.public && matrix.target != 'kmp'
+        if: inputs.candidate_run && matrix.target != 'kmp'
         with:
           name: ${{ matrix.target }}-candidate
           path: ${{ runner.temp }}/expected
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
       - name: Compare both resolved runtime graphs with the candidate
-        if: inputs.public && matrix.target != 'kmp'
+        if: inputs.candidate_run && matrix.target != 'kmp'
         run: |
           for report in "$RUNNER_TEMP/consumer/"*-runtime.txt; do
             diff -u "$RUNNER_TEMP/expected/$(basename "$report")" "$report"

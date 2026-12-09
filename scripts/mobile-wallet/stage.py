@@ -2,7 +2,6 @@
 """Stage mobile Maven artifacts locally from an exact Git commit on macOS."""
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,13 +10,27 @@ import shutil
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[3]
+import maven
+
+ROOT = Path(__file__).resolve().parents[2]
 # Kotlin serializes absolute source filenames in JS and Native IR.
 WORK = Path("/tmp/walt-wallet-stage")
 SAMPLE = [
     f":waltid-libraries:credentials:waltid-dcql:publish{target}PublicationToWalletStagingRepository"
     for target in ("Js", "IosArm64")
 ]
+
+
+def stage_repository(repo, output, version):
+    # Gradle also writes module indexes. Only export the versioned files the publisher accepts.
+    files, _, _ = maven.inventory(repo, version)
+    for path in files:
+        target = output / "repository" / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(repo / path, target)
+    inventory = maven.manifest(files)
+    (output / "inventory.sha256").write_bytes(inventory)
+    return maven.sha(inventory)
 
 
 def build(args):
@@ -36,7 +49,7 @@ def build(args):
     verifier = scripts / "maven.py"
     scanner = scripts / "clean/check_paths.py"
     if not args.sample:
-        for script in (scripts / "clean/stage.py", scanner, verifier):
+        for script in (scripts / "stage.py", scanner, verifier):
             if (src / script).read_bytes() != (ROOT / script).read_bytes():
                 raise ValueError(f"{script} must match the selected release revision")
 
@@ -60,15 +73,10 @@ def build(args):
     }
     receipt = dict(revision=args.revision, version=args.version,
                    scope="sample" if args.sample else "full", tasks=tasks, toolchain=toolchain)
-    staged = args.output / "repository"
-    shutil.copytree(repo, staged)
-    if not args.sample:
-        inventory = args.output / "inventory.sha256"
-        subprocess.run([
-            sys.executable, src / verifier, "verify", staged, "--version", args.version,
-            "--manifest", inventory,
-        ], cwd=src, check=True)
-        receipt["inventory_sha256"] = hashlib.sha256(inventory.read_bytes()).hexdigest()
+    if args.sample:
+        shutil.copytree(repo, args.output / "repository")
+    else:
+        receipt["inventory_sha256"] = stage_repository(repo, args.output, args.version)
     (args.output / "build.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 
