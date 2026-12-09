@@ -17,6 +17,13 @@ class WalletApi2AuthorizationCallbackTest {
             val expected = if (response.startsWith("code")) WalletApi2AuthorizationCallback.Code("auth-code")
                 else WalletApi2AuthorizationCallback.Denied
             assertEquals(expected, parse("https://as.example"))
+            val withoutIssuer = callback.substringBefore("&iss=")
+            for (requireIssuer in listOf(false, true)) {
+                val result = parseWalletApi2AuthorizationCallback(
+                    withoutIssuer, "state-1", "https://wallet.example/callback", "https://as.example", requireIssuer,
+                )
+                if (requireIssuer) assertIs<WalletApi2AuthorizationCallback.Invalid>(result) else assertEquals(expected, result)
+            }
         }
     }
 

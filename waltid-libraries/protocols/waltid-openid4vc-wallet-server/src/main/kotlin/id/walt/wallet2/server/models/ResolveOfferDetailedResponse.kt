@@ -38,6 +38,9 @@ data class ResolveOfferDetailedResponse(
     /** Exact issuer from the resolved authorization server metadata, when requested. */
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER) val authorizationServerIssuer: String? = null,
+    /** When true, both success and error callbacks must contain the expected issuer. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val authorizationResponseIssParameterSupported: Boolean = false,
 )
 
 /** Batch capability alongside the released offer details. */
@@ -109,6 +112,7 @@ fun WalletOfferResolution.toDetailedResponse(
 ): ResolveOfferDetailedResponse = ResolveOfferDetailedResponse(
     credentialIssuer = summary.credentialIssuer,
     authorizationServerIssuer = authorizationServerIssuer,
+    authorizationResponseIssParameterSupported = authorizationResponseIssParameterSupported,
     credentialConfigurationIds = summary.credentialConfigurationIds,
     grantType = summary.grantType,
     preAuthorizedCode = summary.preAuthorizedCode,

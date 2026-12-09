@@ -155,6 +155,8 @@ data class WalletOfferResolution(
     val transactionCode: TxCode?,
     /** Authorization server discovered for this preview when requested. */
     @IntroducedAt("2") val authorizationServerIssuer: String? = null,
+    /** Whether this server advertises issuer identification in its response. */
+    @IntroducedAt("2") val authorizationResponseIssParameterSupported: Boolean = false,
 )
 
 /**
