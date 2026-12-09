@@ -186,8 +186,9 @@ Base path: `/verification-session`
   - Returns: Authorization Request (plain JSON or signed JAR JWT string)
 
 - `POST /verification-session/{sessionId}/response`
-  - Form fields: `vp_token` (required), `state` (recommended)
-  - Action: Validates presentations, updates session status, returns a JSON result
+  - For `direct_post`, submit form fields with either `vp_token` or `error` and an optional `error_description`. Echo the exact `state` when requested.
+  - For `direct_post.jwt`, send these fields inside the encrypted `response` JWE. A wallet that cannot encrypt may still return a plain error.
+  - HTTP 200 acknowledges a processed wallet error. The session records a failed attempt and emits `wallet_error_response_received`.
 
 - `GET /verification-session/{sessionId}/events` (SSE)
   - Streams live session updates (`event`, `session`)
