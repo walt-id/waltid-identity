@@ -629,6 +629,7 @@ object WalletIssuanceHandler {
             resolvedIssuerMetadata = resolved.resolvedIssuerMetadata,
             offeredCredentials = resolved.offeredCredentials,
             transactionCode = resolved.preAuthorizedGrant?.txCode,
+            authorizationServerIssuer = resolved.authorizationServerMetadata.issuer.takeIf { request.includeAuthorizationServerIssuer },
         )
     }
 
