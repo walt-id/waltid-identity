@@ -5471,6 +5471,9 @@ private class FakeDemoWallet(
     ): WalletDemoIssuanceOutcome {
         completedAuthorizationIds += authorizationId
         authorizationCallbackUris += callbackUri
+        if (savedAuthorizationId == authorizationId && !authorizationOutcome.retainsBrowserAuthorization) {
+            savedAuthorizationId = null
+        }
         return authorizationOutcome
     }
 
