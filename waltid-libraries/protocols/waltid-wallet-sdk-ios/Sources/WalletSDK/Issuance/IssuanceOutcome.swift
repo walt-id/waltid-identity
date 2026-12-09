@@ -93,8 +93,9 @@ public enum IssuanceErrorCode: Equatable, Sendable {
 
 /// The next action the wallet can still accept for this issuance.
 public enum IssuanceRetry: Equatable, Sendable {
-    /// Reopen the offer and reuse any accepted choices. A retry can still fail. For example,
-    /// `invalid_grant` can mean the grant expired even when the transaction code is correct.
+    /// Reopen the offer and reuse any accepted choices. After a dismissed token proof,
+    /// start a fresh browser authorization for the authorization-code grant. Never replay the old return.
+    /// A retry can still fail. For example, `invalid_grant` can mean the grant expired.
     case offer
     /// Ask the holder before retrying the remaining proofs on the same session.
     case signing
