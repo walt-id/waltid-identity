@@ -1,7 +1,7 @@
 package id.walt.wallet2.mobile
 
 import id.walt.crypto2.jose.CompactJws
-import id.walt.wallet2.handlers.KeyAttestationProviderResolver
+import id.walt.wallet2.mobile.issuance.KeyAttestationDecision
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.mobile.issuance.CredentialOfferInput
 import id.walt.wallet2.mobile.issuance.IssuanceCredentialSelection
@@ -10,12 +10,14 @@ import id.walt.wallet2.mobile.issuance.IssuanceHolders
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.IssuanceSession
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 
 class KeyOnlyProviderIssuanceTest {
@@ -64,14 +66,92 @@ class KeyOnlyProviderIssuanceTest {
         val trace = KeyAttestationIssuer()
         val attester = trace.trustedProvider()
         var resolutions = 0
-        val wallet = trace.open(resolver = KeyAttestationProviderResolver { issuer ->
-            if (++resolutions == 1 && issuer == KeyAttestationIssuer.ISSUER) attester else null
+        val wallet = trace.open(resolver = { issuer ->
+            check(++resolutions == 1 && issuer == KeyAttestationIssuer.ISSUER)
+            KeyAttestationDecision.Custom(attester)
         })
         val grant = assertIs<IssuanceSession.PreAuthorized>(wallet.startIssuance(request))
-        assertFalse(grant.requiresClientId())
+        assertTrue(grant.requiresClientId(), "The wallet cannot rule out delegation until acceptance")
         assertIs<WalletIssuanceOutcome.Stored>(grant.accept())
         assertEquals(1, resolutions)
         assertTrue(trace.providerBodies.isEmpty())
+    }
+
+    @Test
+    fun setupCanRetryAndExplicitDelegationUsesOneDecisionForTheHandle() = runTest {
+        val trace = KeyAttestationIssuer()
+        var choices = 0
+        val wallet = trace.open(
+            resolver = { KeyAttestationDecision.WalletProvider },
+            config = {
+                check(++choices > 1) { "Finish setup" }
+                trace.providerConfiguration()
+            },
+        )
+        assertTrue(wallet.listDeferredIssuance().isEmpty())
+        assertEquals(0, choices)
+        assertFailsWith<IllegalStateException> { wallet.startIssuance(request) }
+        val offer = assertIs<IssuanceSession.PreAuthorized>(wallet.startIssuance(request))
+        assertTrue(offer.requiresClientId())
+        assertIs<WalletIssuanceOutcome.Stored>(offer.accept(clientId = "delegated"))
+        assertEquals(listOf("delegated"), trace.unitClientIds)
+        assertNull(trace.tokenClientId)
+        assertNull(trace.proofIssuer)
+        wallet.cancelIssuance(wallet.startIssuance(request).id)
+        assertEquals(2, choices)
+        wallet.close()
+    }
+
+    @Test
+    fun explicitOptOutIsStableAndCannotSupplyRequiredKeys() = runTest {
+        val trace = KeyAttestationIssuer()
+        var choices = 0
+        val wallet = trace.open(config = { if (++choices == 1) null else trace.providerConfiguration() })
+        repeat(2) {
+            val offer = assertIs<IssuanceSession.PreAuthorized>(wallet.startIssuance(request))
+            assertFalse(offer.requiresClientId())
+            val failed = assertIs<WalletIssuanceOutcome.Failed>(offer.accept())
+            assertTrue("requires Wallet Provider attestation" in failed.error.message)
+        }
+        assertEquals(1, choices)
+        assertEquals(0, trace.tokenCalls)
+        assertTrue(trace.providerBodies.isEmpty())
+        wallet.close()
+    }
+
+    @Test
+    fun cancellingSelectionNeverDelegatesOrRedeemsAndTheReviewCanResume() = runTest {
+        val trace = KeyAttestationIssuer()
+        var cancelled = false
+        val wallet = trace.open(resolver = {
+            if (!cancelled) {
+                cancelled = true
+                throw CancellationException("cancelled")
+            }
+            KeyAttestationDecision.WalletProvider
+        })
+        val offer = assertIs<IssuanceSession.PreAuthorized>(wallet.startIssuance(request))
+        assertFailsWith<CancellationException> { offer.accept(clientId = "wallet") }
+        assertTrue(trace.providerBodies.isEmpty())
+        assertEquals(0, trace.tokenCalls)
+        val resumed = assertIs<IssuanceSession.PreAuthorized>(wallet.resumeIssuance(offer.id))
+        assertIs<WalletIssuanceOutcome.Stored>(resumed.accept(clientId = "wallet"))
+        wallet.close()
+    }
+
+    @Test
+    fun rejectedProofSessionGivesRecoveryWithoutRetryingTheGrant() = runTest {
+        val trace = KeyAttestationIssuer().apply { rejectProviderSession = true }
+        val wallet = trace.open()
+        val offer = assertIs<IssuanceSession.PreAuthorized>(wallet.startIssuance(request))
+        val failed = assertIs<WalletIssuanceOutcome.Failed>(offer.accept(clientId = "wallet"))
+        assertTrue("Refresh the provider session" in failed.error.message, failed.error.message)
+        assertFalse("private provider detail" in failed.error.message)
+        assertFalse(failed.error.canRetryOffer)
+        assertEquals(1, trace.tokenCalls)
+        assertEquals(1, trace.providerBodies.size)
+        assertTrue(trace.proofs.isEmpty())
+        wallet.close()
     }
 
     @Test
@@ -120,7 +200,7 @@ class KeyOnlyProviderIssuanceTest {
     fun unsupportedIssuerNeverFallsThroughToEnterpriseIncludingAfterReopening() = runTest {
         val trace = KeyAttestationIssuer()
         val issuers = mutableListOf<String>()
-        val deny = KeyAttestationProviderResolver { issuers += it; null }
+        val deny: suspend (String) -> KeyAttestationDecision = { issuers += it; KeyAttestationDecision.Reject }
         val wallet = trace.open(deny)
         val id = wallet.startIssuance(request).id
         wallet.close()

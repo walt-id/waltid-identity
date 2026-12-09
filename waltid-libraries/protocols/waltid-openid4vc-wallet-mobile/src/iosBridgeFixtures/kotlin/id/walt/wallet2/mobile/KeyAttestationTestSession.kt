@@ -15,6 +15,6 @@ public class KeyAttestationTestSession {
 
     public suspend fun openWallet(configuration: WalletBridgeIssuanceConfiguration): Wallet {
         val issuance = configuration.toIssuanceConfiguration()
-        return peer.open(issuance.keyAttestationProviderResolver, requireNotNull(issuance.walletProvider))
+        return peer.open(issuance.keyAttestation, requireNotNull(issuance.walletProvider))
     }
 }

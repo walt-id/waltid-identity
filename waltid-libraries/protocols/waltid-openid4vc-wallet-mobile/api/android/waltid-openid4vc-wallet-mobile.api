@@ -1695,23 +1695,23 @@ public final class id/walt/wallet2/mobile/issuance/IssuanceClientRegistration {
 
 public final class id/walt/wallet2/mobile/issuance/IssuanceConfiguration {
 	public fun <init> ()V
-	public fun <init> (Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;Ljava/util/Set;)V
-	public synthetic fun <init> (Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lkotlin/jvm/functions/Function0;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lkotlin/jvm/functions/Function2;Ljava/util/Set;)V
+	public synthetic fun <init> (Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lkotlin/jvm/functions/Function0;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lkotlin/jvm/functions/Function2;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;
-	public final fun component2 ()Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;
+	public final fun component2 ()Lkotlin/jvm/functions/Function0;
 	public final fun component3 ()Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;
 	public final fun component4 ()Lid/walt/wallet2/issuance/CredentialReceiptTrust;
-	public final fun component5 ()Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;
+	public final fun component5 ()Lkotlin/jvm/functions/Function2;
 	public final fun component6 ()Ljava/util/Set;
-	public final fun copy (Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;Ljava/util/Set;)Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;Ljava/util/Set;ILjava/lang/Object;)Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;
+	public final fun copy (Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lkotlin/jvm/functions/Function0;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lkotlin/jvm/functions/Function2;Ljava/util/Set;)Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;Lkotlin/jvm/functions/Function0;Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;Lid/walt/wallet2/issuance/CredentialReceiptTrust;Lkotlin/jvm/functions/Function2;Ljava/util/Set;ILjava/lang/Object;)Lid/walt/wallet2/mobile/issuance/IssuanceConfiguration;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAttestation ()Lid/walt/wallet2/mobile/issuance/WalletAttestationConfig;
 	public final fun getDevelopmentHttpOrigins ()Ljava/util/Set;
-	public final fun getKeyAttestationProviderResolver ()Lid/walt/wallet2/handlers/KeyAttestationProviderResolver;
+	public final fun getKeyAttestation ()Lkotlin/jvm/functions/Function2;
 	public final fun getMetadataTrustResolver ()Lid/waltid/openid4vci/wallet/metadata/CredentialIssuerMetadataTrustResolver;
 	public final fun getReceiptTrust ()Lid/walt/wallet2/issuance/CredentialReceiptTrust;
-	public final fun getWalletProvider ()Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;
+	public final fun getWalletProvider ()Lkotlin/jvm/functions/Function0;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -1823,6 +1823,28 @@ public final class id/walt/wallet2/mobile/issuance/IssuanceSessionKt {
 	public static final fun getOfferSessionId (Lid/walt/wallet2/handlers/WalletIssuanceOutcome;)Lid/walt/wallet2/mobile/issuance/IssuanceSessionId;
 }
 
+public abstract interface class id/walt/wallet2/mobile/issuance/KeyAttestationDecision {
+}
+
+public final class id/walt/wallet2/mobile/issuance/KeyAttestationDecision$Custom : id/walt/wallet2/mobile/issuance/KeyAttestationDecision {
+	public fun <init> (Lid/walt/wallet2/handlers/KeyAttestationProvider;)V
+	public final fun getProvider ()Lid/walt/wallet2/handlers/KeyAttestationProvider;
+}
+
+public final class id/walt/wallet2/mobile/issuance/KeyAttestationDecision$Reject : id/walt/wallet2/mobile/issuance/KeyAttestationDecision {
+	public static final field INSTANCE Lid/walt/wallet2/mobile/issuance/KeyAttestationDecision$Reject;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class id/walt/wallet2/mobile/issuance/KeyAttestationDecision$WalletProvider : id/walt/wallet2/mobile/issuance/KeyAttestationDecision {
+	public static final field INSTANCE Lid/walt/wallet2/mobile/issuance/KeyAttestationDecision$WalletProvider;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class id/walt/wallet2/mobile/issuance/PendingIssuanceAuthorization {
 	public final fun complete (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun getId ()Lid/walt/wallet2/mobile/issuance/IssuanceAuthorizationId;
@@ -1848,18 +1870,18 @@ public final class id/walt/wallet2/mobile/issuance/WalletAttestationConfig {
 }
 
 public final class id/walt/wallet2/mobile/issuance/WalletProviderConfig {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig$Composition;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig$Composition;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig$Composition;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig$Composition;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Ljava/lang/String;
+	public final fun component3 ()Lkotlin/jvm/functions/Function1;
 	public final fun component4 ()Ljava/lang/String;
 	public final fun component5 ()Lid/walt/wallet2/mobile/issuance/WalletProviderConfig$Composition;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig$Composition;)Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;
-	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig$Composition;ILjava/lang/Object;)Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig$Composition;)Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;
+	public static synthetic fun copy$default (Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Lid/walt/wallet2/mobile/issuance/WalletProviderConfig$Composition;ILjava/lang/Object;)Lid/walt/wallet2/mobile/issuance/WalletProviderConfig;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBaseUrl ()Ljava/lang/String;
-	public final fun getBearerToken ()Ljava/lang/String;
+	public final fun getBearerToken ()Lkotlin/jvm/functions/Function1;
 	public final fun getComposition ()Lid/walt/wallet2/mobile/issuance/WalletProviderConfig$Composition;
 	public final fun getHostHeader ()Ljava/lang/String;
 	public final fun getServicePath ()Ljava/lang/String;

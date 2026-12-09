@@ -78,7 +78,9 @@ private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
  *
  * @constructor Create a wallet-bound engine. Share `runtimeState` across callers coordinating the same wallet.
  * If you also pass `sessionStore`, it must be the same instance held by that state.
- * @param attestationAssembler supplies client authentication when the authorization server requires it.
+ * @param clientAttestation supplies client authentication lazily so local recovery can run before onboarding.
+ * @param canDelegateKeyAttestation reports whether a selected proof key could use a Wallet Provider unit.
+ * The review then asks for the unit's wallet client ID before the issuer-specific decision runs.
  * @param metadataTrustResolver verifies signed issuer metadata. Apply the app's unsigned metadata policy at review.
  * @param onEvent receives progress. Reconcile saved IDs and pending deliveries from the returned outcome.
  * @param httpClient caller-owned transport. Close it after all engines using it finish.
@@ -89,7 +91,7 @@ private val crypto2Runtime = CryptoRuntime(defaultSoftwareKeyProviders())
  */
 class WalletIssuanceSessionService(
     private val wallet: Wallet,
-    private val attestationAssembler: ClientAttestationAssembler? = null,
+    clientAttestation: () -> ClientAttestationAssembler?,
     private val metadataTrustResolver: CredentialIssuerMetadataTrustResolver? = null,
     private val onEvent: suspend (WalletSessionEvent) -> Unit = {},
     sessionStore: WalletIssuanceSessionStore? = null,
@@ -101,7 +103,22 @@ class WalletIssuanceSessionService(
     private val checkKeyPolicy: (suspend (keyId: String, policy: String) -> Unit)? = null,
     /** Mobile hosts pass an empty set for HTTPS only. Null preserves transport selection for server wallets. */
     developmentHttpOrigins: Set<String>? = null,
+    /** Request a wallet client ID for attested targets when an issuer-specific decision can delegate to a unit. */
+    private val canDelegateKeyAttestation: () -> Boolean = { false },
 ) : AutoCloseable {
+    /** Shares the supplied runtime with other engines for this wallet. A null state creates a private runtime. */
+    constructor(
+        wallet: Wallet,
+        attestationAssembler: ClientAttestationAssembler? = null,
+        metadataTrustResolver: CredentialIssuerMetadataTrustResolver? = null,
+        onEvent: suspend (WalletSessionEvent) -> Unit = {},
+        sessionStore: WalletIssuanceSessionStore? = null,
+        httpClient: HttpClient? = null,
+        sessionPolicy: WalletIssuanceSessionPolicy = WalletIssuanceSessionPolicy(),
+        now: () -> Instant = { Clock.System.now() },
+        runtimeState: WalletIssuanceSessionState?,
+    ) : this(wallet, { attestationAssembler }, metadataTrustResolver, onEvent, sessionStore, httpClient, sessionPolicy, now, runtimeState)
+
     /** Creates an engine with a private runtime. Pass the same protected store on reopen to recover persisted work. */
     constructor(
         wallet: Wallet,
@@ -114,6 +131,7 @@ class WalletIssuanceSessionService(
         now: () -> Instant = { Clock.System.now() },
     ) : this(wallet, attestationAssembler, metadataTrustResolver, onEvent, sessionStore, httpClient, sessionPolicy, now, null)
 
+    private val attestationAssembler by lazy(clientAttestation)
     private val runtime = (runtimeState ?: WalletIssuanceSessionState(wallet.id, sessionStore)).also {
         require(sessionStore == null || sessionStore === it.store) { "Conflicting issuance stores" }
     }
@@ -243,7 +261,8 @@ class WalletIssuanceSessionService(
     ): WalletIssuanceOfferReview = startSession(request, preferredLocales, null, null).review()
 
     private fun ActiveSession.review() = toOfferReview(
-        attestationAssembler != null, wallet.attachedKeyAttestationProvider() is WalletProviderHttpClient,
+        attestationAssembler != null,
+        canDelegateKeyAttestation() || wallet.attachedKeyAttestationProvider() is WalletProviderHttpClient,
     )
 
     /** Returns the retained offer while it still awaits the holder's acceptance. */
@@ -475,6 +494,8 @@ class WalletIssuanceSessionService(
         } catch (error: CancellationException) {
             withContext(NonCancellable) { restoreOffer(active) }
             throw error
+        } catch (_: WalletProviderRequiredException) {
+            return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT, WALLET_PROVIDER_REQUIRED_RECOVERY)
         } catch (_: IllegalArgumentException) {
             return restoreOfferAfterFailure(active, WalletIssuanceErrorCode.INVALID_INPUT)
         } catch (_: Exception) {
@@ -1171,13 +1192,25 @@ class WalletIssuanceSessionService(
             if (retryTokenRejection && storedIds.isEmpty() && error.statusCode == 400 && error.oauthError == "invalid_grant") {
                 restoreOfferAfterFailure(active, code)
             } else {
-                failAndRemove(active, code, storedIds, storedTargets = storedTargets)
+                val providerRequired = error.oauthError == "invalid_client" && attestationAssembler == null &&
+                    active.resolved.authorizationServerMetadata.tokenEndpointAuthMethodsSupported
+                        ?.singleOrNull() == ClientAuthenticationMethods.ATTEST_JWT_CLIENT_AUTH &&
+                    parseManualClientAttestationHeaders(active.request.tokenRequestHeaders) == null
+                failAndRemove(active, code, storedIds, storedTargets = storedTargets,
+                    message = WALLET_PROVIDER_REQUIRED_RECOVERY.takeIf { providerRequired })
             }
         } catch (error: WalletProviderAuthenticationException) {
-            failAndRemove(active, WalletIssuanceErrorCode.AUTHORIZATION_FAILED, storedIds, deferredResults,
-                message = error.message)
+            failAndRemove(active, failure(WalletIssuanceErrorCode.AUTHORIZATION_FAILED), storedIds, deferredResults,
+                storedTargets = storedTargets, message = error.message)
         } catch (error: IssuanceStageException) {
-            failAndRemove(active, failure(error.code), storedIds, deferredResults, error.failure, error.receiptFailure, storedTargets)
+            val cause = (error.cause as? CredentialIssuanceException)?.cause ?: error.cause
+            val recovery = when (cause) {
+                is WalletProviderRequiredException -> WALLET_PROVIDER_REQUIRED_RECOVERY
+                is WalletProviderAuthenticationException -> cause.message
+                else -> null
+            }
+            failAndRemove(active, failure(error.code), storedIds, deferredResults, error.failure, error.receiptFailure,
+                storedTargets, message = recovery)
         } catch (_: IllegalArgumentException) {
             failAndRemove(active, failure(WalletIssuanceErrorCode.PROTOCOL), storedIds, deferredResults, storedTargets = storedTargets)
         } catch (_: Exception) {
@@ -1478,9 +1511,8 @@ class WalletIssuanceSessionService(
         require(!active.requiresKeyAttestationResolver || wallet.hasKeyAttestationResolver()) {
             "Reopen the wallet with its issuer-specific key attestation resolver"
         }
-        val provider = requireNotNull(wallet.keyAttestationProviderFor(active.resolved.issuerMetadata.metadata.credentialIssuer)) {
-            "No key attestation provider accepts this issuer"
-        }
+        val provider = wallet.keyAttestationProviderFor(active.resolved.issuerMetadata.metadata.credentialIssuer)
+            ?: throw WalletProviderRequiredException(WALLET_PROVIDER_REQUIRED_RECOVERY)
         require(provider !is WalletProviderHttpClient || !active.clientId.isNullOrBlank()) {
             "The Wallet Provider needs the wallet OAuth client ID"
         }
@@ -2329,7 +2361,11 @@ class WalletIssuanceSessionService(
         true
     }
 
-    private suspend fun restoreOfferAfterFailure(active: ActiveSession, code: WalletIssuanceErrorCode): WalletIssuanceOutcome.Failed {
+    private suspend fun restoreOfferAfterFailure(
+        active: ActiveSession,
+        code: WalletIssuanceErrorCode,
+        message: String? = null,
+    ): WalletIssuanceOutcome.Failed {
         val canRetry = try {
             restoreOffer(active)
         } catch (error: CancellationException) {
@@ -2337,7 +2373,7 @@ class WalletIssuanceSessionService(
         } catch (error: Exception) {
             return failAndRemove(active, (error as? IssuanceStageException)?.code ?: WalletIssuanceErrorCode.STORAGE)
         }
-        return failed(active.public.id, code, retry = IssuanceRetry.OFFER.takeIf { canRetry })
+        return failed(active.public.id, code, retry = IssuanceRetry.OFFER.takeIf { canRetry }, message = message)
     }
 
     private suspend fun rollbackAuthorizationStart(active: ActiveSession) {
@@ -2363,10 +2399,11 @@ class WalletIssuanceSessionService(
         failure: CredentialIssuanceFailure? = null,
         receiptFailure: CredentialReceiptTrustException? = null,
         storedTargets: Map<String, CredentialIssuanceTarget> = emptyMap(),
+        message: String? = null,
     ): WalletIssuanceOutcome.Failed {
         invalidateActiveSessionBestEffort(active.public.id, expected = active)
         return failed(active.public.id, code, storedIds, deferredCredentials, failure, receiptFailure = receiptFailure,
-            storedTargets = storedTargets)
+            storedTargets = storedTargets, message = message)
     }
 
     private suspend fun failed(

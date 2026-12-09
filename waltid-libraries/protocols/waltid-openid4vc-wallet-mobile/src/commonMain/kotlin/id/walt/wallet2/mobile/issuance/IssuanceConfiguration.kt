@@ -1,6 +1,6 @@
 package id.walt.wallet2.mobile.issuance
 
-import id.walt.wallet2.handlers.KeyAttestationProviderResolver
+import id.walt.wallet2.handlers.KeyAttestationProvider
 import id.walt.wallet2.issuance.CredentialReceiptTrust
 import id.walt.crypto.utils.requireEndpointHost
 import id.walt.crypto.utils.requireHttpEndpoint
@@ -11,13 +11,18 @@ import io.ktor.http.Url
  * Issuer trust and attestation services.
  *
  * @constructor By default no attestation service, signed metadata resolver or receipt trust profile is
- * configured. Construction checks configured service URLs, paths and host overrides.
+ * configured. Service configurations validate their destinations when constructed.
  */
 public data class IssuanceConfiguration(
     /** Optional client-attestation service for issuers that require it. */
     public val attestation: WalletAttestationConfig? = null,
-    /** Enterprise service supplying wallet-instance or holder-key attestations. */
-    public val walletProvider: WalletProviderConfig? = null,
+    /**
+     * Selects the Enterprise service on first issuance. Return a fixed [WalletProviderConfig] or read
+     * the choice made during setup. The first successful result, including null for explicit opt-out,
+     * lasts until close. Throw if setup is incomplete so the next attempt can retry. Local wallet
+     * opening and listing pending deliveries do not need a choice. Keep this synchronous lookup short.
+     */
+    public val walletProvider: (() -> WalletProviderConfig?)? = null,
     /**
      * Verifier for signed Credential Issuer Metadata. When absent, the wallet neither requests nor accepts
      * signed metadata. A configured resolver still permits unsigned JSON. Check the offer’s metadata
@@ -33,11 +38,12 @@ public data class IssuanceConfiguration(
      */
     public val receiptTrust: CredentialReceiptTrust? = null,
     /**
-     * Selects the trusted key attester for each issuer. Returning null rejects a required attestation,
-     * even with an Enterprise provider configured. Supply the resolver again when reopening the wallet.
-     * Omit it to use a key-capable [walletProvider][IssuanceConfiguration.walletProvider]. Wallet-instance authentication is independent.
+     * Selects the proof-key attester for the exact credential issuer when a chosen credential needs
+     * one. Reattach this policy after reopening, including for browser and signing continuations.
+     * Without a policy the wallet uses a key-capable [walletProvider]. Wallet-instance authentication
+     * is independent. A rejection or exception never delegates to another provider.
      */
-    public val keyAttestationProviderResolver: KeyAttestationProviderResolver? = null,
+    public val keyAttestation: (suspend (credentialIssuer: String) -> KeyAttestationDecision)? = null,
     /**
      * Exact HTTP origins for controlled local development, for example `http://127.0.0.1:33334`.
      * Supply only the scheme, host and optional port. Never derive exceptions from an offer or
@@ -50,11 +56,25 @@ public data class IssuanceConfiguration(
 ) {
     init {
         attestation?.let { requireServiceEndpoint(it.baseUrl, it.attesterPath, it.hostHeader) }
-        walletProvider?.let { requireServiceEndpoint(it.baseUrl, it.servicePath, it.hostHeader) }
     }
 }
 
-private fun requireServiceEndpoint(baseUrl: String, path: String, hostHeader: String) {
+/** How to satisfy an issuer's proof-key attestation requirement. */
+public sealed interface KeyAttestationDecision {
+    /** Use this independently trusted attester for the current exchange. */
+    public class Custom(
+        /** Signs and verifies the attestation for the selected proof key. */
+        public val provider: KeyAttestationProvider,
+    ) : KeyAttestationDecision
+
+    /** Delegate to the configured Wallet Provider. Issuance stops if it cannot attest keys. */
+    public data object WalletProvider : KeyAttestationDecision
+
+    /** Decline this issuer even when a Wallet Provider is configured. */
+    public data object Reject : KeyAttestationDecision
+}
+
+internal fun requireServiceEndpoint(baseUrl: String, path: String, hostHeader: String) {
     requireHttpEndpoint(baseUrl, "Attestation service")
     require(baseUrl.none(Char::isWhitespace)) { "Attestation service URL cannot contain whitespace" }
     require(runCatching { Url(baseUrl).port in 1..65535 }.getOrDefault(false)) { "Invalid attestation service URL or port" }

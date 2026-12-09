@@ -17,7 +17,7 @@ import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.openid4vci.proofs.ProofType
 import id.walt.wallet2.handlers.KeyAttestationProvider
-import id.walt.wallet2.handlers.KeyAttestationProviderResolver
+import id.walt.wallet2.mobile.issuance.KeyAttestationDecision
 import id.walt.wallet2.handlers.KeyAttestationRequest
 import id.walt.wallet2.mobile.issuance.WalletProviderConfig
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
@@ -58,6 +58,7 @@ internal class KeyAttestationIssuer(
     private val credentials = InMemoryCredentialStore()
     private var savedHolder: Key? = null
     val providerBodies = mutableListOf<String>()
+    var rejectProviderSession = false
     val proofs = mutableListOf<String>()
     var tokenCalls = 0
     var tokenAttestation: String? = null
@@ -70,13 +71,8 @@ internal class KeyAttestationIssuer(
     ).jsonObject["iss"]?.jsonPrimitive?.content
 
     suspend fun open(
-        resolver: KeyAttestationProviderResolver? = null,
-        config: WalletProviderConfig = WalletProviderConfig(
-            baseUrl = PROVIDER,
-            servicePath = "org.demo.wallet-provider",
-            bearerToken = "provider-token",
-            composition = WalletProviderConfig.Composition.Key,
-        ),
+        resolver: (suspend (String) -> KeyAttestationDecision)? = null,
+        config: () -> WalletProviderConfig? = ::providerConfiguration,
     ): Wallet {
         val holder = savedHolder ?: key("holder").also { savedHolder = it }
         val keys = InMemoryPolicyAwareWalletKeyStore().apply { addCrypto2Key(holder) }
@@ -95,11 +91,18 @@ internal class KeyAttestationIssuer(
             didStore = InMemoryDidStore(),
             credentialStore = credentials,
             issuanceSessionStore = records,
-            keyAttestationProviderResolver = resolver,
-            walletProviderConfig = config,
+            keyAttestation = resolver,
+            walletProvider = config,
             issuanceHttpClient = client(attester, attesterJwk, x5c, holder),
         )
     }
+
+    fun providerConfiguration() = WalletProviderConfig(
+        baseUrl = PROVIDER,
+        servicePath = "org.demo.wallet-provider",
+        bearerToken = { "provider-token" },
+        composition = WalletProviderConfig.Composition.Key,
+    )
 
     private var codeRequired = false
 
@@ -144,7 +147,8 @@ internal class KeyAttestationIssuer(
                 }
                 url.startsWith("$PROVIDER/v2/org.demo.wallet-provider/wallet-provider-api/") -> {
                     providerBodies += body
-                    HttpStatusCode.OK to providerResponse(url, body, attester, attesterJwk, x5c)
+                    if (rejectProviderSession) HttpStatusCode.Unauthorized to "private provider detail"
+                    else HttpStatusCode.OK to providerResponse(url, body, attester, attesterJwk, x5c)
                 }
                 else -> error("Unexpected request $url")
             }

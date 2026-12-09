@@ -14,13 +14,13 @@ import kotlinx.serialization.json.Json
  * Issuance integrations supplied by a native Swift wallet.
  *
  * @property attestation Optional client-attestation configuration.
- * @property walletProvider Wallet provider for instance attestation and, when no resolver is supplied, key attestation.
+ * @property walletProvider Deferred provider decision for instance and key attestation.
  * @property issuerMetadataTrustResolver Host verifier for signed credential issuer metadata.
  * @property receiptAuthoritiesJson Encoded receipt authorities. An absent profile uses ordinary storage.
  */
 public data class WalletBridgeIssuanceConfiguration(
     public val attestation: WalletAttestationConfig? = null,
-    public val walletProvider: WalletProviderConfig? = null,
+    public val walletProvider: WalletBridgeProviderSource? = null,
     public val issuerMetadataTrustResolver: WalletBridgeIssuerMetadataTrustResolver? = null,
     public val receiptAuthoritiesJson: String? = null,
     /** Native host resolver for issuer-specific key attestations. */
@@ -68,8 +68,21 @@ public interface WalletBridgeIssuerMetadataTrustResolver {
 internal fun WalletBridgeIssuanceConfiguration.toIssuanceConfiguration(): IssuanceConfiguration = IssuanceConfiguration(
     attestation = attestation,
     developmentHttpOrigins = developmentHttpOrigins.toSet(),
-    keyAttestationProviderResolver = keyAttestationProviderResolver?.toKeyAttestationProviderResolver(),
-    walletProvider = walletProvider,
+    keyAttestation = keyAttestationProviderResolver?.let { resolver -> { issuer -> resolver.resolve(issuer).toKeyAttestation() } },
+    walletProvider = walletProvider?.let { source ->
+        {
+            val provider = source.resolve()
+            provider.configuration?.let { config ->
+                WalletProviderConfig(
+                    baseUrl = config.baseUrl,
+                    servicePath = config.servicePath,
+                    hostHeader = config.hostHeader,
+                    composition = config.composition,
+                    bearerToken = { provider.bearerToken() },
+                )
+            }
+        }
+    },
     receiptTrust = receiptAuthoritiesJson?.let { CredentialReceiptTrust(Json.decodeFromString<List<CredentialReceiptAuthority>>(it)) },
     metadataTrustResolver = issuerMetadataTrustResolver?.let { bridgeResolver ->
         CredentialIssuerMetadataTrustResolver { compactJwt, expectedCredentialIssuer ->
@@ -85,4 +98,33 @@ private fun WalletBridgeIssuerMetadataSigner.toMetadataSigner(): MetadataSigner 
         WalletBridgeIssuerMetadataSignerTrustType.TrustedIssuer -> MetadataSignerTrustType.TRUSTED_ISSUER
         WalletBridgeIssuerMetadataSignerTrustType.TrustedDelegate -> MetadataSignerTrustType.TRUSTED_DELEGATE
     },
+)
+
+/** Swift adapter for deferred provider selection. A thrown error leaves the decision unresolved. */
+public interface WalletBridgeProviderSource {
+    /** Returns a decision. A non-null result keeps Swift throwing methods representable in Objective-C. */
+    @Throws(Exception::class)
+    public fun resolve(): WalletBridgeProvider
+}
+
+/** A stable route with a replaceable credential. */
+public interface WalletBridgeProvider {
+    /** Public route and attestation composition, or null for explicit opt-out. */
+    public val configuration: WalletBridgeProviderConfiguration?
+
+    /** Reads the current session, returning an empty string only for an intentionally unauthenticated request. */
+    @Throws(Exception::class)
+    public fun bearerToken(): String
+}
+
+/** Fixed destination and attestation capabilities selected by Swift. */
+public class WalletBridgeProviderConfiguration(
+    /** Enterprise deployment origin. */
+    public val baseUrl: String,
+    /** Service path within the deployment. */
+    public val servicePath: String,
+    /** Optional host override for controlled tests. */
+    public val hostHeader: String,
+    /** Attestations supplied by this service. */
+    public val composition: WalletProviderConfig.Composition,
 )

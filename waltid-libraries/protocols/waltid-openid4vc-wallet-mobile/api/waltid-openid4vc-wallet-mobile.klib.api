@@ -896,7 +896,18 @@ abstract interface id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestatio
 }
 
 abstract interface id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestationProviderResolver { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestationProviderResolver|null[0]
-    abstract suspend fun resolve(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestationProvider? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestationProviderResolver.resolve|resolve(kotlin.String){}[0]
+    abstract suspend fun resolve(kotlin/String): id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestationProviderResolver.resolve|resolve(kotlin.String){}[0]
+}
+
+abstract interface id.walt.wallet2.mobile.swiftinterop/WalletBridgeProvider { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProvider|null[0]
+    abstract val configuration // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProvider.configuration|{}configuration[0]
+        abstract fun <get-configuration>(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderConfiguration? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProvider.configuration.<get-configuration>|<get-configuration>(){}[0]
+
+    abstract fun bearerToken(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProvider.bearerToken|bearerToken(){}[0]
+}
+
+abstract interface id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderSource { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderSource|null[0]
+    abstract fun resolve(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeProvider // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderSource.resolve|resolve(){}[0]
 }
 
 abstract interface id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoreIdentity { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeStoreIdentity|null[0]
@@ -1541,6 +1552,27 @@ sealed interface id.walt.wallet2.mobile.issuance/IssuanceHolders { // id.walt.wa
         final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.issuance/IssuanceHolders.NewKeys.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.issuance/IssuanceHolders.NewKeys.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // id.walt.wallet2.mobile.issuance/IssuanceHolders.NewKeys.toString|toString(){}[0]
+    }
+}
+
+sealed interface id.walt.wallet2.mobile.issuance/KeyAttestationDecision { // id.walt.wallet2.mobile.issuance/KeyAttestationDecision|null[0]
+    final class Custom : id.walt.wallet2.mobile.issuance/KeyAttestationDecision { // id.walt.wallet2.mobile.issuance/KeyAttestationDecision.Custom|null[0]
+        constructor <init>(id.walt.wallet2.handlers/KeyAttestationProvider) // id.walt.wallet2.mobile.issuance/KeyAttestationDecision.Custom.<init>|<init>(id.walt.wallet2.handlers.KeyAttestationProvider){}[0]
+
+        final val provider // id.walt.wallet2.mobile.issuance/KeyAttestationDecision.Custom.provider|{}provider[0]
+            final fun <get-provider>(): id.walt.wallet2.handlers/KeyAttestationProvider // id.walt.wallet2.mobile.issuance/KeyAttestationDecision.Custom.provider.<get-provider>|<get-provider>(){}[0]
+    }
+
+    final object Reject : id.walt.wallet2.mobile.issuance/KeyAttestationDecision { // id.walt.wallet2.mobile.issuance/KeyAttestationDecision.Reject|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.issuance/KeyAttestationDecision.Reject.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.issuance/KeyAttestationDecision.Reject.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // id.walt.wallet2.mobile.issuance/KeyAttestationDecision.Reject.toString|toString(){}[0]
+    }
+
+    final object WalletProvider : id.walt.wallet2.mobile.issuance/KeyAttestationDecision { // id.walt.wallet2.mobile.issuance/KeyAttestationDecision.WalletProvider|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.issuance/KeyAttestationDecision.WalletProvider.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.issuance/KeyAttestationDecision.WalletProvider.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // id.walt.wallet2.mobile.issuance/KeyAttestationDecision.WalletProvider.toString|toString(){}[0]
     }
 }
 
@@ -3432,28 +3464,28 @@ final class id.walt.wallet2.mobile.issuance/IssuanceClientRegistration { // id.w
 }
 
 final class id.walt.wallet2.mobile.issuance/IssuanceConfiguration { // id.walt.wallet2.mobile.issuance/IssuanceConfiguration|null[0]
-    constructor <init>(id.walt.wallet2.mobile.issuance/WalletAttestationConfig? = ..., id.walt.wallet2.mobile.issuance/WalletProviderConfig? = ..., id.waltid.openid4vci.wallet.metadata/CredentialIssuerMetadataTrustResolver? = ..., id.walt.wallet2.issuance/CredentialReceiptTrust? = ..., id.walt.wallet2.handlers/KeyAttestationProviderResolver? = ..., kotlin.collections/Set<kotlin/String> = ...) // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.<init>|<init>(id.walt.wallet2.mobile.issuance.WalletAttestationConfig?;id.walt.wallet2.mobile.issuance.WalletProviderConfig?;id.waltid.openid4vci.wallet.metadata.CredentialIssuerMetadataTrustResolver?;id.walt.wallet2.issuance.CredentialReceiptTrust?;id.walt.wallet2.handlers.KeyAttestationProviderResolver?;kotlin.collections.Set<kotlin.String>){}[0]
+    constructor <init>(id.walt.wallet2.mobile.issuance/WalletAttestationConfig? = ..., kotlin/Function0<id.walt.wallet2.mobile.issuance/WalletProviderConfig?>? = ..., id.waltid.openid4vci.wallet.metadata/CredentialIssuerMetadataTrustResolver? = ..., id.walt.wallet2.issuance/CredentialReceiptTrust? = ..., kotlin.coroutines/SuspendFunction1<kotlin/String, id.walt.wallet2.mobile.issuance/KeyAttestationDecision>? = ..., kotlin.collections/Set<kotlin/String> = ...) // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.<init>|<init>(id.walt.wallet2.mobile.issuance.WalletAttestationConfig?;kotlin.Function0<id.walt.wallet2.mobile.issuance.WalletProviderConfig?>?;id.waltid.openid4vci.wallet.metadata.CredentialIssuerMetadataTrustResolver?;id.walt.wallet2.issuance.CredentialReceiptTrust?;kotlin.coroutines.SuspendFunction1<kotlin.String,id.walt.wallet2.mobile.issuance.KeyAttestationDecision>?;kotlin.collections.Set<kotlin.String>){}[0]
 
     final val attestation // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.attestation|{}attestation[0]
         final fun <get-attestation>(): id.walt.wallet2.mobile.issuance/WalletAttestationConfig? // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.attestation.<get-attestation>|<get-attestation>(){}[0]
     final val developmentHttpOrigins // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.developmentHttpOrigins|{}developmentHttpOrigins[0]
         final fun <get-developmentHttpOrigins>(): kotlin.collections/Set<kotlin/String> // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.developmentHttpOrigins.<get-developmentHttpOrigins>|<get-developmentHttpOrigins>(){}[0]
-    final val keyAttestationProviderResolver // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.keyAttestationProviderResolver|{}keyAttestationProviderResolver[0]
-        final fun <get-keyAttestationProviderResolver>(): id.walt.wallet2.handlers/KeyAttestationProviderResolver? // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.keyAttestationProviderResolver.<get-keyAttestationProviderResolver>|<get-keyAttestationProviderResolver>(){}[0]
+    final val keyAttestation // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.keyAttestation|{}keyAttestation[0]
+        final fun <get-keyAttestation>(): kotlin.coroutines/SuspendFunction1<kotlin/String, id.walt.wallet2.mobile.issuance/KeyAttestationDecision>? // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.keyAttestation.<get-keyAttestation>|<get-keyAttestation>(){}[0]
     final val metadataTrustResolver // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.metadataTrustResolver|{}metadataTrustResolver[0]
         final fun <get-metadataTrustResolver>(): id.waltid.openid4vci.wallet.metadata/CredentialIssuerMetadataTrustResolver? // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.metadataTrustResolver.<get-metadataTrustResolver>|<get-metadataTrustResolver>(){}[0]
     final val receiptTrust // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.receiptTrust|{}receiptTrust[0]
         final fun <get-receiptTrust>(): id.walt.wallet2.issuance/CredentialReceiptTrust? // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.receiptTrust.<get-receiptTrust>|<get-receiptTrust>(){}[0]
     final val walletProvider // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.walletProvider|{}walletProvider[0]
-        final fun <get-walletProvider>(): id.walt.wallet2.mobile.issuance/WalletProviderConfig? // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.walletProvider.<get-walletProvider>|<get-walletProvider>(){}[0]
+        final fun <get-walletProvider>(): kotlin/Function0<id.walt.wallet2.mobile.issuance/WalletProviderConfig?>? // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.walletProvider.<get-walletProvider>|<get-walletProvider>(){}[0]
 
     final fun component1(): id.walt.wallet2.mobile.issuance/WalletAttestationConfig? // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.component1|component1(){}[0]
-    final fun component2(): id.walt.wallet2.mobile.issuance/WalletProviderConfig? // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.component2|component2(){}[0]
+    final fun component2(): kotlin/Function0<id.walt.wallet2.mobile.issuance/WalletProviderConfig?>? // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.component2|component2(){}[0]
     final fun component3(): id.waltid.openid4vci.wallet.metadata/CredentialIssuerMetadataTrustResolver? // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.component3|component3(){}[0]
     final fun component4(): id.walt.wallet2.issuance/CredentialReceiptTrust? // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.component4|component4(){}[0]
-    final fun component5(): id.walt.wallet2.handlers/KeyAttestationProviderResolver? // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.component5|component5(){}[0]
+    final fun component5(): kotlin.coroutines/SuspendFunction1<kotlin/String, id.walt.wallet2.mobile.issuance/KeyAttestationDecision>? // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.component5|component5(){}[0]
     final fun component6(): kotlin.collections/Set<kotlin/String> // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.component6|component6(){}[0]
-    final fun copy(id.walt.wallet2.mobile.issuance/WalletAttestationConfig? = ..., id.walt.wallet2.mobile.issuance/WalletProviderConfig? = ..., id.waltid.openid4vci.wallet.metadata/CredentialIssuerMetadataTrustResolver? = ..., id.walt.wallet2.issuance/CredentialReceiptTrust? = ..., id.walt.wallet2.handlers/KeyAttestationProviderResolver? = ..., kotlin.collections/Set<kotlin/String> = ...): id.walt.wallet2.mobile.issuance/IssuanceConfiguration // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.copy|copy(id.walt.wallet2.mobile.issuance.WalletAttestationConfig?;id.walt.wallet2.mobile.issuance.WalletProviderConfig?;id.waltid.openid4vci.wallet.metadata.CredentialIssuerMetadataTrustResolver?;id.walt.wallet2.issuance.CredentialReceiptTrust?;id.walt.wallet2.handlers.KeyAttestationProviderResolver?;kotlin.collections.Set<kotlin.String>){}[0]
+    final fun copy(id.walt.wallet2.mobile.issuance/WalletAttestationConfig? = ..., kotlin/Function0<id.walt.wallet2.mobile.issuance/WalletProviderConfig?>? = ..., id.waltid.openid4vci.wallet.metadata/CredentialIssuerMetadataTrustResolver? = ..., id.walt.wallet2.issuance/CredentialReceiptTrust? = ..., kotlin.coroutines/SuspendFunction1<kotlin/String, id.walt.wallet2.mobile.issuance/KeyAttestationDecision>? = ..., kotlin.collections/Set<kotlin/String> = ...): id.walt.wallet2.mobile.issuance/IssuanceConfiguration // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.copy|copy(id.walt.wallet2.mobile.issuance.WalletAttestationConfig?;kotlin.Function0<id.walt.wallet2.mobile.issuance.WalletProviderConfig?>?;id.waltid.openid4vci.wallet.metadata.CredentialIssuerMetadataTrustResolver?;id.walt.wallet2.issuance.CredentialReceiptTrust?;kotlin.coroutines.SuspendFunction1<kotlin.String,id.walt.wallet2.mobile.issuance.KeyAttestationDecision>?;kotlin.collections.Set<kotlin.String>){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // id.walt.wallet2.mobile.issuance/IssuanceConfiguration.toString|toString(){}[0]
@@ -3561,12 +3593,12 @@ final class id.walt.wallet2.mobile.issuance/WalletAttestationConfig { // id.walt
 }
 
 final class id.walt.wallet2.mobile.issuance/WalletProviderConfig { // id.walt.wallet2.mobile.issuance/WalletProviderConfig|null[0]
-    constructor <init>(kotlin/String, kotlin/String, kotlin/String = ..., kotlin/String = ..., id.walt.wallet2.mobile.issuance/WalletProviderConfig.Composition = ...) // id.walt.wallet2.mobile.issuance/WalletProviderConfig.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;kotlin.String;id.walt.wallet2.mobile.issuance.WalletProviderConfig.Composition){}[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin.coroutines/SuspendFunction0<kotlin/String?> = ..., kotlin/String = ..., id.walt.wallet2.mobile.issuance/WalletProviderConfig.Composition = ...) // id.walt.wallet2.mobile.issuance/WalletProviderConfig.<init>|<init>(kotlin.String;kotlin.String;kotlin.coroutines.SuspendFunction0<kotlin.String?>;kotlin.String;id.walt.wallet2.mobile.issuance.WalletProviderConfig.Composition){}[0]
 
     final val baseUrl // id.walt.wallet2.mobile.issuance/WalletProviderConfig.baseUrl|{}baseUrl[0]
         final fun <get-baseUrl>(): kotlin/String // id.walt.wallet2.mobile.issuance/WalletProviderConfig.baseUrl.<get-baseUrl>|<get-baseUrl>(){}[0]
     final val bearerToken // id.walt.wallet2.mobile.issuance/WalletProviderConfig.bearerToken|{}bearerToken[0]
-        final fun <get-bearerToken>(): kotlin/String // id.walt.wallet2.mobile.issuance/WalletProviderConfig.bearerToken.<get-bearerToken>|<get-bearerToken>(){}[0]
+        final fun <get-bearerToken>(): kotlin.coroutines/SuspendFunction0<kotlin/String?> // id.walt.wallet2.mobile.issuance/WalletProviderConfig.bearerToken.<get-bearerToken>|<get-bearerToken>(){}[0]
     final val composition // id.walt.wallet2.mobile.issuance/WalletProviderConfig.composition|{}composition[0]
         final fun <get-composition>(): id.walt.wallet2.mobile.issuance/WalletProviderConfig.Composition // id.walt.wallet2.mobile.issuance/WalletProviderConfig.composition.<get-composition>|<get-composition>(){}[0]
     final val hostHeader // id.walt.wallet2.mobile.issuance/WalletProviderConfig.hostHeader|{}hostHeader[0]
@@ -3576,10 +3608,10 @@ final class id.walt.wallet2.mobile.issuance/WalletProviderConfig { // id.walt.wa
 
     final fun component1(): kotlin/String // id.walt.wallet2.mobile.issuance/WalletProviderConfig.component1|component1(){}[0]
     final fun component2(): kotlin/String // id.walt.wallet2.mobile.issuance/WalletProviderConfig.component2|component2(){}[0]
-    final fun component3(): kotlin/String // id.walt.wallet2.mobile.issuance/WalletProviderConfig.component3|component3(){}[0]
+    final fun component3(): kotlin.coroutines/SuspendFunction0<kotlin/String?> // id.walt.wallet2.mobile.issuance/WalletProviderConfig.component3|component3(){}[0]
     final fun component4(): kotlin/String // id.walt.wallet2.mobile.issuance/WalletProviderConfig.component4|component4(){}[0]
     final fun component5(): id.walt.wallet2.mobile.issuance/WalletProviderConfig.Composition // id.walt.wallet2.mobile.issuance/WalletProviderConfig.component5|component5(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., kotlin/String = ..., id.walt.wallet2.mobile.issuance/WalletProviderConfig.Composition = ...): id.walt.wallet2.mobile.issuance/WalletProviderConfig // id.walt.wallet2.mobile.issuance/WalletProviderConfig.copy|copy(kotlin.String;kotlin.String;kotlin.String;kotlin.String;id.walt.wallet2.mobile.issuance.WalletProviderConfig.Composition){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin.coroutines/SuspendFunction0<kotlin/String?> = ..., kotlin/String = ..., id.walt.wallet2.mobile.issuance/WalletProviderConfig.Composition = ...): id.walt.wallet2.mobile.issuance/WalletProviderConfig // id.walt.wallet2.mobile.issuance/WalletProviderConfig.copy|copy(kotlin.String;kotlin.String;kotlin.coroutines.SuspendFunction0<kotlin.String?>;kotlin.String;id.walt.wallet2.mobile.issuance.WalletProviderConfig.Composition){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.issuance/WalletProviderConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.issuance/WalletProviderConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // id.walt.wallet2.mobile.issuance/WalletProviderConfig.toString|toString(){}[0]
@@ -5186,7 +5218,7 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeError { // id.walt.w
 }
 
 final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration|null[0]
-    constructor <init>(id.walt.wallet2.mobile.issuance/WalletAttestationConfig? = ..., id.walt.wallet2.mobile.issuance/WalletProviderConfig? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuerMetadataTrustResolver? = ..., kotlin/String? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestationProviderResolver? = ..., kotlin.collections/List<kotlin/String> = ...) // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.<init>|<init>(id.walt.wallet2.mobile.issuance.WalletAttestationConfig?;id.walt.wallet2.mobile.issuance.WalletProviderConfig?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeIssuerMetadataTrustResolver?;kotlin.String?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeKeyAttestationProviderResolver?;kotlin.collections.List<kotlin.String>){}[0]
+    constructor <init>(id.walt.wallet2.mobile.issuance/WalletAttestationConfig? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderSource? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuerMetadataTrustResolver? = ..., kotlin/String? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestationProviderResolver? = ..., kotlin.collections/List<kotlin/String> = ...) // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.<init>|<init>(id.walt.wallet2.mobile.issuance.WalletAttestationConfig?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeProviderSource?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeIssuerMetadataTrustResolver?;kotlin.String?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeKeyAttestationProviderResolver?;kotlin.collections.List<kotlin.String>){}[0]
 
     final val attestation // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.attestation|{}attestation[0]
         final fun <get-attestation>(): id.walt.wallet2.mobile.issuance/WalletAttestationConfig? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.attestation.<get-attestation>|<get-attestation>(){}[0]
@@ -5199,15 +5231,15 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguratio
     final val receiptAuthoritiesJson // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.receiptAuthoritiesJson|{}receiptAuthoritiesJson[0]
         final fun <get-receiptAuthoritiesJson>(): kotlin/String? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.receiptAuthoritiesJson.<get-receiptAuthoritiesJson>|<get-receiptAuthoritiesJson>(){}[0]
     final val walletProvider // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.walletProvider|{}walletProvider[0]
-        final fun <get-walletProvider>(): id.walt.wallet2.mobile.issuance/WalletProviderConfig? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.walletProvider.<get-walletProvider>|<get-walletProvider>(){}[0]
+        final fun <get-walletProvider>(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderSource? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.walletProvider.<get-walletProvider>|<get-walletProvider>(){}[0]
 
     final fun component1(): id.walt.wallet2.mobile.issuance/WalletAttestationConfig? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.component1|component1(){}[0]
-    final fun component2(): id.walt.wallet2.mobile.issuance/WalletProviderConfig? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.component2|component2(){}[0]
+    final fun component2(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderSource? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.component2|component2(){}[0]
     final fun component3(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuerMetadataTrustResolver? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.component3|component3(){}[0]
     final fun component4(): kotlin/String? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.component4|component4(){}[0]
     final fun component5(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestationProviderResolver? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.component5|component5(){}[0]
     final fun component6(): kotlin.collections/List<kotlin/String> // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.component6|component6(){}[0]
-    final fun copy(id.walt.wallet2.mobile.issuance/WalletAttestationConfig? = ..., id.walt.wallet2.mobile.issuance/WalletProviderConfig? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuerMetadataTrustResolver? = ..., kotlin/String? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestationProviderResolver? = ..., kotlin.collections/List<kotlin/String> = ...): id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.copy|copy(id.walt.wallet2.mobile.issuance.WalletAttestationConfig?;id.walt.wallet2.mobile.issuance.WalletProviderConfig?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeIssuerMetadataTrustResolver?;kotlin.String?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeKeyAttestationProviderResolver?;kotlin.collections.List<kotlin.String>){}[0]
+    final fun copy(id.walt.wallet2.mobile.issuance/WalletAttestationConfig? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderSource? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuerMetadataTrustResolver? = ..., kotlin/String? = ..., id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestationProviderResolver? = ..., kotlin.collections/List<kotlin/String> = ...): id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.copy|copy(id.walt.wallet2.mobile.issuance.WalletAttestationConfig?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeProviderSource?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeIssuerMetadataTrustResolver?;kotlin.String?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeKeyAttestationProviderResolver?;kotlin.collections.List<kotlin.String>){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeIssuanceConfiguration.toString|toString(){}[0]
@@ -5434,6 +5466,19 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletBridgePresentationValidati
     }
 }
 
+final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderConfiguration { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderConfiguration|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String, id.walt.wallet2.mobile.issuance/WalletProviderConfig.Composition) // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderConfiguration.<init>|<init>(kotlin.String;kotlin.String;kotlin.String;id.walt.wallet2.mobile.issuance.WalletProviderConfig.Composition){}[0]
+
+    final val baseUrl // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderConfiguration.baseUrl|{}baseUrl[0]
+        final fun <get-baseUrl>(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderConfiguration.baseUrl.<get-baseUrl>|<get-baseUrl>(){}[0]
+    final val composition // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderConfiguration.composition|{}composition[0]
+        final fun <get-composition>(): id.walt.wallet2.mobile.issuance/WalletProviderConfig.Composition // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderConfiguration.composition.<get-composition>|<get-composition>(){}[0]
+    final val hostHeader // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderConfiguration.hostHeader|{}hostHeader[0]
+        final fun <get-hostHeader>(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderConfiguration.hostHeader.<get-hostHeader>|<get-hostHeader>(){}[0]
+    final val servicePath // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderConfiguration.servicePath|{}servicePath[0]
+        final fun <get-servicePath>(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderConfiguration.servicePath.<get-servicePath>|<get-servicePath>(){}[0]
+}
+
 final class id.walt.wallet2.mobile.swiftinterop/WalletBridgeSigningLookup { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeSigningLookup|null[0]
     final val review // id.walt.wallet2.mobile.swiftinterop/WalletBridgeSigningLookup.review|{}review[0]
         final fun <get-review>(): id.walt.wallet2.handlers/WalletIssuanceSigningReview? // id.walt.wallet2.mobile.swiftinterop/WalletBridgeSigningLookup.review.<get-review>|<get-review>(){}[0]
@@ -5597,7 +5642,6 @@ final class id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge { // id.walt.wal
 
 final class id.walt.wallet2.mobile.swiftinterop/WalletSdkBridgeFactory { // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridgeFactory|null[0]
     constructor <init>(id.walt.mdoc.proximity.mobile/NfcHostPlatformAdapter? = ...) // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridgeFactory.<init>|<init>(id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter?){}[0]
-    constructor <init>(id.walt.mdoc.proximity.mobile/NfcHostPlatformAdapter?, id.walt.wallet2.mobile.swiftinterop/WalletBridgeProviderSource) // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridgeFactory.<init>|<init>(id.walt.mdoc.proximity.mobile.NfcHostPlatformAdapter?;id.walt.wallet2.mobile.swiftinterop.WalletBridgeProviderSource){}[0]
 
     final suspend fun create(id.walt.wallet2.mobile.swiftinterop/WalletBridgeConfiguration = ...): id.walt.wallet2.mobile.swiftinterop/WalletBridgeResult<id.walt.wallet2.mobile.swiftinterop/WalletSdkBridge> // id.walt.wallet2.mobile.swiftinterop/WalletSdkBridgeFactory.create|create(id.walt.wallet2.mobile.swiftinterop.WalletBridgeConfiguration){}[0]
 }
@@ -5808,6 +5852,27 @@ sealed class id.walt.wallet2.mobile.issuance/IssuanceSession { // id.walt.wallet
     }
 }
 
+sealed class id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation|null[0]
+    final class Custom : id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation.Custom|null[0]
+        constructor <init>(id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestationProvider) // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation.Custom.<init>|<init>(id.walt.wallet2.mobile.swiftinterop.WalletBridgeKeyAttestationProvider){}[0]
+
+        final val provider // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation.Custom.provider|{}provider[0]
+            final fun <get-provider>(): id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestationProvider // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation.Custom.provider.<get-provider>|<get-provider>(){}[0]
+    }
+
+    final object Reject : id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation.Reject|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation.Reject.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation.Reject.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation.Reject.toString|toString(){}[0]
+    }
+
+    final object WalletProvider : id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation { // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation.WalletProvider|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation.WalletProvider.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation.WalletProvider.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // id.walt.wallet2.mobile.swiftinterop/WalletBridgeKeyAttestation.WalletProvider.toString|toString(){}[0]
+    }
+}
+
 sealed class id.walt.wallet2.persistence.encryption/WalletPersistenceException : kotlin/RuntimeException { // id.walt.wallet2.persistence.encryption/WalletPersistenceException|null[0]
     final class DatabaseKeyMissing : id.walt.wallet2.persistence.encryption/WalletPersistenceException { // id.walt.wallet2.persistence.encryption/WalletPersistenceException.DatabaseKeyMissing|null[0]
         constructor <init>(kotlin/String) // id.walt.wallet2.persistence.encryption/WalletPersistenceException.DatabaseKeyMissing.<init>|<init>(kotlin.String){}[0]
@@ -5857,15 +5922,6 @@ final object id.walt.wallet2.mobile.proximity/UnconfiguredProximityCredentialSta
 
 final object id.walt.wallet2.mobile.proximity/UnconfiguredProximityReaderTrustEvaluator : id.walt.wallet2.mobile.proximity/ProximityReaderTrustEvaluator { // id.walt.wallet2.mobile.proximity/UnconfiguredProximityReaderTrustEvaluator|null[0]
     final suspend fun evaluate(id.walt.wallet2.mobile.proximity/ProximityReaderEvidence): id.walt.wallet2.mobile.proximity/ProximityReaderTrustDecision // id.walt.wallet2.mobile.proximity/UnconfiguredProximityReaderTrustEvaluator.evaluate|evaluate(id.walt.wallet2.mobile.proximity.ProximityReaderEvidence){}[0]
-}
-
-final class id.walt.wallet2.mobile/WalletProviderConnection { // id.walt.wallet2.mobile/WalletProviderConnection|null[0]
-    constructor <init>(id.walt.wallet2.mobile/WalletProviderConfig, kotlin.coroutines/SuspendFunction0<kotlin/String?> = ...) // id.walt.wallet2.mobile/WalletProviderConnection.<init>|<init>(id.walt.wallet2.mobile.WalletProviderConfig;kotlin.coroutines.SuspendFunction0<kotlin.String?>){}[0]
-
-    final val bearerToken // id.walt.wallet2.mobile/WalletProviderConnection.bearerToken|{}bearerToken[0]
-        final fun <get-bearerToken>(): kotlin.coroutines/SuspendFunction0<kotlin/String?> // id.walt.wallet2.mobile/WalletProviderConnection.bearerToken.<get-bearerToken>|<get-bearerToken>(){}[0]
-    final val config // id.walt.wallet2.mobile/WalletProviderConnection.config|{}config[0]
-        final fun <get-config>(): id.walt.wallet2.mobile/WalletProviderConfig // id.walt.wallet2.mobile/WalletProviderConnection.config.<get-config>|<get-config>(){}[0]
 }
 
 final object id.walt.wallet2.mobile.swiftinterop/WalletIdentityProviderErrors { // id.walt.wallet2.mobile.swiftinterop/WalletIdentityProviderErrors|null[0]
