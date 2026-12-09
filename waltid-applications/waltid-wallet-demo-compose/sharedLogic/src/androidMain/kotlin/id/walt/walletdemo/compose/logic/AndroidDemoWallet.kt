@@ -10,10 +10,8 @@ import id.walt.wallet2.mobile.digitalcredentials.AnnexCReaderPolicy
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialsConfiguration
 import id.walt.wallet2.mobile.open
 import id.walt.wallet2.mobile.identity.WalletKeyAuthorization
-import id.walt.wallet2.mobile.issuance.IssuanceConfiguration
 import id.walt.wallet2.mobile.presentation.PresentationConfiguration
 import id.walt.wallet2.persistence.keys.KeyUseAuthorizationPrompt
-import id.walt.walletdemo.attestation.DemoKeyAttestationProviders
 
 /**
  * An Android demo [Wallet] together with anything the caller must warn the user about.
@@ -32,6 +30,7 @@ data class AndroidDemoWallet(
         check(availability == WalletDemoSigningProtectionAvailability.Available) {
             "Signing protection is unavailable: $availability"
         }
+        val result = demoWallet.bootstrap(signingProtection)
         check(result.signingProtection == signingProtection) {
             "Open the wallet app to apply the configured signing protection before using Digital Credentials"
         }
@@ -82,12 +81,7 @@ suspend fun openAndroidDemoWallet(
                     ),
                     alternativeAuthorizations = config.signingProtectionMode.alternativeAuthorizations(),
                 ),
-                issuance = IssuanceConfiguration(
-                    developmentHttpOrigins = config.developmentHttpOrigins,
-                    attestation = config.toWalletAttestationConfig(),
-                    walletProvider = config.toWalletProviderConfig(),
-                    keyAttestationProviderResolver = DemoKeyAttestationProviders(),
-                ),
+                issuance = config.issuanceConfiguration(createAndroidDemoWalletProviderPreferences(context, config)),
                 presentation = PresentationConfiguration(
                     verifierTrust = DemoClientIdTrust.configuration,
                     transactionDataProfiles = transactionDataProfiles.profiles,
