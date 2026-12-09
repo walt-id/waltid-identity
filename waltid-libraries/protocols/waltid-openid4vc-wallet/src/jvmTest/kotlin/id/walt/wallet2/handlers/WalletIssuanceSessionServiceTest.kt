@@ -1417,10 +1417,17 @@ class WalletIssuanceSessionServiceTest {
             val first = open()
             val offer = if (browser) authRequest() else preAuthorizedRequest()
             val id = first.start(offer.copy(keyId = holder.id.value)).id
+            var previousReturn: WalletIssuanceAuthorizationCallback? = null
             suspend fun approve(service: WalletIssuanceSessionService): WalletIssuanceOutcome {
                 if (!browser) return service.continuePreAuthorized(id)
                 val authorization = service.beginAuthorization(id)
-                return service.continueAuthorization(WalletIssuanceAuthorizationCallback(id, callback(authorization, "code")))
+                previousReturn?.let { stale ->
+                    val rejected = assertIs<WalletIssuanceOutcome.Failed>(service.continueAuthorization(stale))
+                    assertEquals(WalletIssuanceErrorCode.INVALID_CALLBACK, rejected.error.code)
+                }
+                val reply = WalletIssuanceAuthorizationCallback(id, callback(authorization, "code"))
+                previousReturn = reply
+                return service.continueAuthorization(reply)
             }
             val approving = async { approve(first) }
             signerEntered.await()
