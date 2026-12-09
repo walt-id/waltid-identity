@@ -2,6 +2,8 @@
 
 package id.walt.policies2.vp.policies
 
+import id.walt.mdoc.verification.MdocCertificateProfile
+
 object VPVerificationPolicyManager {
 
     val simpleDcSdJwtPolicies: Array<DcSdJwtVPPolicy> = arrayOf(
@@ -31,6 +33,7 @@ object VPVerificationPolicyManager {
         DeviceKeyAuthMdocVpPolicy(),
         TransactionDataMdocVpPolicy(),
         IssuerAuthMdocVpPolicy(),
+        CertificateProfileMdocVpPolicy(),
         IssuerSignedDataMdocVpPolicy(),
         MsoVerificationMdocVpPolicy()
     )
@@ -68,6 +71,7 @@ object VPVerificationPolicyManager {
         is NbfCheckSdJwtVPPolicy -> policy.clockSkewSeconds == 2L
         is ExpCheckJwtVcJsonVPPolicy -> policy.clockSkewSeconds == 2L
         is NbfCheckJwtVcJsonVPPolicy -> policy.clockSkewSeconds == 2L
+        is CertificateProfileMdocVpPolicy -> policy.args.profile == MdocCertificateProfile.AUTO
         is MsoVerificationMdocVpPolicy -> !policy.strictEtsiPrecision
         else -> isSimplePolicy(policy.id)
     }
