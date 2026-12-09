@@ -1,0 +1,201 @@
+name: Mobile Maven alpha
+run-name: Mobile Maven ${{ inputs.version }} from ${{ inputs.revision }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Reviewed Identity commit (full SHA). Starting this run makes the candidate downloadable.
+        required: true
+      version:
+        description: New mobile version (for example 1.4.0-alpha01)
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+  REVISION: ${{ inputs.revision }}
+
+jobs:
+  build:
+    # Keep the workflow and publisher on main even when building a feature commit.
+    if: github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    outputs:
+      digest: ${{ steps.stage.outputs.digest }}
+    steps:
+      - name: Require an exact revision and an alpha version
+        shell: bash
+        run: |
+          [[ $REVISION =~ ^[0-9a-f]{40}$ ]]
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha[0-9]+$ ]]
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Build once and retain only versioned files
+        id: stage
+        env:
+          WALLET_KLIB_SOURCE_ROOT: ${{ secrets.WALLET_KLIB_SOURCE_ROOT }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          tools=scripts/mobile-wallet
+          out="$RUNNER_TEMP/build"
+          bundle="$RUNNER_TEMP/candidate"
+          python3 "$tools/clean/stage.py" --revision "$REVISION" --version "$VERSION" --output "$out"
+          python3 "$tools/maven.py" rehearse "$out/repository" --version "$VERSION" --destination "$bundle/repository"
+          cp "$out/build.json" "$out/inventory.sha256" "$bundle/"
+          digest=$(shasum -a 256 "$bundle/inventory.sha256" | cut -d ' ' -f1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          printf 'Review %s from %s\n\nInventory SHA-256 %s\n' "$VERSION" "$REVISION" "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mobile-maven
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          compression-level: 0
+
+  consumers:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [kmp, demo]
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      KONAN_DATA_DIR: ${{ github.workspace }}/.konan
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '16111833'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-maven
+          path: ${{ runner.temp }}/candidate
+      - name: Build against the candidate
+        run: |
+          scripts/mobile-wallet/qualification/check.sh ${{ matrix.target }} "$RUNNER_TEMP/candidate/repository" "$VERSION" "$RUNNER_TEMP/consumer"
+      - uses: actions/upload-artifact@v7
+        if: matrix.target == 'demo'
+        with:
+          name: demo-runtime-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/consumer/*-runtime.txt
+          if-no-files-found: error
+
+  android:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/qualify-mobile-maven
+        with:
+          revision: ${{ inputs.revision }}
+          version: ${{ inputs.version }}
+
+  preflight:
+    needs: [build, consumers, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      baseline: ${{ steps.indexes.outputs.name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-maven
+          path: candidate
+      - name: Check the release inputs and record indexes before any write
+        id: indexes
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          python3 -m unittest discover -s scripts/mobile-wallet
+          python3 -m unittest discover -s scripts/mobile-wallet/clean
+          jq -e --arg rev "$REVISION" --arg digest "$DIGEST" --arg version "$VERSION" \
+            '.scope == "full" and .revision == $rev and .inventory_sha256 == $digest and .version == $version' candidate/build.json
+          echo "$DIGEST  candidate/inventory.sha256" | sha256sum --check
+          python3 scripts/mobile-wallet/maven.py preflight candidate/repository --version "$VERSION" --save-indexes --manifest verified.sha256
+          cmp candidate/inventory.sha256 verified.sha256
+          echo "name=initial-indexes-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          printf 'Approve only after reviewing the candidate, smoke tests and repository window.\n\n%s · %s · %s\n' "$VERSION" "$REVISION" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: initial-indexes-${{ github.run_attempt }}
+          path: candidate/release-indexes.json
+          if-no-files-found: error
+
+  publish:
+    needs: [build, preflight]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    environment: mobile-maven
+    concurrency:
+      group: release-pipeline
+      queue: max
+    steps:
+      # Only the trusted workflow revision executes with publishing credentials.
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mobile-maven
+          path: candidate
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.preflight.outputs.baseline }}
+          path: candidate
+      - name: Publish the reviewed files
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          MAVEN_USERNAME: ${{ secrets.MOBILE_MAVEN_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.MOBILE_MAVEN_PASSWORD }}
+        run: |
+          # Preflight proved every destination absent and saved the original indexes.
+          # Reusing that baseline lets a failed job continue only byte-identical uploads.
+          python3 scripts/mobile-wallet/maven.py publish candidate/repository --version "$VERSION" --approve "$DIGEST" --resume
+      - name: Verify public files and indexes without credentials
+        run: python3 scripts/mobile-wallet/maven.py check candidate/repository --version "$VERSION"
+
+  public-install:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/qualify-mobile-maven
+        with:
+          revision: ${{ inputs.revision }}
+          version: ${{ inputs.version }}
+          public: 'true'
