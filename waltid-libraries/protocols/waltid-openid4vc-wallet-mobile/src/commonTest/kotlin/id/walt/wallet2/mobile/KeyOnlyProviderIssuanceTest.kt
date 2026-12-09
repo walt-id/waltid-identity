@@ -44,6 +44,7 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -58,6 +59,7 @@ class KeyOnlyProviderIssuanceTest {
         }
         assertTrue(wallet.credentials().isEmpty())
         assertTrue(wallet.listDeferredIssuance().isEmpty())
+        assertFalse(wallet.canResumeAuthorizationSetup("unknown-session"))
         wallet.close()
         wallet.deleteWallet()
         assertEquals(0, resolutions)
