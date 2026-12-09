@@ -105,6 +105,7 @@ import id.walt.walletdemo.compose.logic.WalletDemoIssuanceAuthorization
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceGrant
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceFailureKind
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceOutcome
+import id.walt.walletdemo.compose.logic.WalletDemoIssuanceRetry
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceSession
 import id.walt.walletdemo.compose.logic.WalletDemoOfferPreview
 import id.walt.walletdemo.compose.logic.WalletDemoOfferedCredentialMetadata
@@ -1442,7 +1443,12 @@ class WalletDemoAppTestScenarios(
             override suspend fun continuePreAuthorizedIssuance(
                 sessionId: String, transactionCode: String?, credentials: List<WalletDemoCredentialSelection>,
             ): WalletDemoIssuanceOutcome {
-                check(transactionCode == "123456") { "The transaction code is incorrect" }
+                if (transactionCode != "123456") {
+                    return WalletDemoIssuanceOutcome.Failed(
+                        message = "The transaction code is incorrect",
+                        retry = WalletDemoIssuanceRetry.Offer(sessionId),
+                    )
+                }
                 return backing.continuePreAuthorizedIssuance(sessionId, transactionCode, credentials)
             }
         }
