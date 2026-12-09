@@ -104,6 +104,7 @@ internal class DeferredOfferCompletionService(
                 throw e
             } catch (e: Exception) {
                 // A failed key or schema decoder can include its input in the exception.
+                e.deferredApprovalDependencyFailure()?.let { throw it }
                 throw DeferredDecisionException(400, "Invalid final configuration for '$configId'")
             }
         }

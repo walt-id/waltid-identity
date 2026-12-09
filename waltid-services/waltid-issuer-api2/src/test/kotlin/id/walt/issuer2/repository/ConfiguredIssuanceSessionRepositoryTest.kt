@@ -1,5 +1,6 @@
 package id.walt.issuer2.repository
 
+import id.walt.issuer2.service.deferredApprovalDependencyFailure
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.Persistence
 import id.walt.crypto.keys.KeySerialization
@@ -287,6 +288,16 @@ class ConfiguredIssuanceSessionRepositoryTest {
             putJsonObject("credentialData") { put("given_name", "Approved") }
         })
         try {
+            val dependencyFailure = assertFailsWith<DeferredDecisionException> {
+                first.complete(original.sessionId, patch) {
+                    val wrapped = IllegalArgumentException("Invalid configuration", java.net.SocketTimeoutException("private endpoint"))
+                    throw assertNotNull(wrapped.deferredApprovalDependencyFailure())
+                }
+            }
+            assertEquals(503, dependencyFailure.httpStatus)
+            assertEquals("Approval dependency temporarily unavailable. Retry the same request.", dependencyFailure.message)
+            assertNull(IllegalArgumentException("Unsupported settings").deferredApprovalDependencyFailure())
+            assertEquals(DeferredStatus.PENDING, first.getSession(original.sessionId).deferredStatus)
             first.complete(original.sessionId, patch) { current ->
                 current.copy(issuanceRequests = current.issuanceRequests.map {
                     it.copy(issuerKey = newKey, crypto2IssuerStoredKey = null,

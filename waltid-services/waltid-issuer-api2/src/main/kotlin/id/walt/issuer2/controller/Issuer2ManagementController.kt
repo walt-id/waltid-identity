@@ -98,6 +98,9 @@ class Issuer2ManagementController(
                     response {
                         HttpStatusCode.NoContent to { description = "Decision recorded (idempotent)" }
                         if (decision == DeferredStatus.READY) HttpStatusCode.BadRequest to { description = "Invalid final settings or ambiguous profile" }
+                        if (decision == DeferredStatus.READY) HttpStatusCode.ServiceUnavailable to {
+                            description = "Approval dependency temporarily unavailable. Retry the same request."
+                        }
                         HttpStatusCode.NotFound to { description = "Unknown or expired offer" }
                         HttpStatusCode.Conflict to { description = "Ordinary offer, conflicting decision or different approval body" }
                     }

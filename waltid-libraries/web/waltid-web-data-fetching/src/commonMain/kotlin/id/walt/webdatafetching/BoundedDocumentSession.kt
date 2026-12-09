@@ -3,6 +3,8 @@ package id.walt.webdatafetching
 import kotlin.time.TimeSource
 import id.walt.webdatafetching.config.RequestConfiguration
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.ResponseException
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.*
@@ -36,13 +38,14 @@ class BoundedDocumentSession(
 
     suspend fun read(uri: String): ByteArray = try {
         val requestedUrl = checkedUrl(uri)
-        val bytes = documents[uri] ?: withTimeoutOrNull(minOf(10_000L, (30_000L - started.elapsedNow().inWholeMilliseconds).coerceAtLeast(1L))) {
+        val timeoutMillis = minOf(10_000L, (30_000L - started.elapsedNow().inWholeMilliseconds).coerceAtLeast(1L))
+        val bytes = documents[uri] ?: withTimeoutOrNull(timeoutMillis) {
             if (documents.size >= MAX_DOCUMENTS) throw IllegalArgumentException("Metadata document unavailable or retrieval limit exceeded")
             retrieve(requestedUrl).also {
                 require(documents.values.sumOf { value -> value.size.toLong() } + it.size <= MAX_TOTAL_BYTES) { "Metadata byte budget exceeded" }
                 documents[uri] = it
             }
-        } ?: throw IllegalArgumentException("Metadata document unavailable or retrieval limit exceeded")
+        } ?: throw HttpRequestTimeoutException("metadata document", timeoutMillis)
         bytes.copyOf()
     } catch (cause: CancellationException) {
         throw cause
@@ -73,6 +76,9 @@ class BoundedDocumentSession(
                         encodedPath = removeDotSegments(encodedPath)
                     }.buildString())
                     return@execute null
+                }
+                if (response.status.value == 429 || response.status.value in 500..599) {
+                    throw ResponseException(response, "")
                 }
                 if (!response.status.isSuccess()) throw IllegalArgumentException("Metadata document unavailable or retrieval limit exceeded")
                 if ((response.contentLength() ?: 0) > MAX_BYTES) throw IllegalArgumentException("Metadata document unavailable or retrieval limit exceeded")

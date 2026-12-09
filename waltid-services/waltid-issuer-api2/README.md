@@ -1051,6 +1051,7 @@ OSS embeds caller-managed credential status entries. At approval with overrides,
 | 400 | Invalid final claims, key, certificate, status, or format settings, conflicting notifications, or a missing, repeated, or ambiguous target. The offer stays pending. |
 | 404 | Unknown or expired offer. |
 | 409 | Ordinary offer, conflicting decision, or different overrides after approval. |
+| 503 | An approval dependency is temporarily unavailable. The offer stays pending. Retry the same request. |
 
 Some SD-JWT constraints depend on data that becomes available only at collection, such as login claims or wallet binding. If collection fails because the final credential violates its schema, correct the source data or profile, create a new deferred offer, and have the wallet start issuance with that offer. Approval is final for the original offer. Its transaction cannot be transferred to the replacement offer.
 
