@@ -5,21 +5,76 @@
 #   stop <pid_file>                                              stops cloudflared, deletes the tunnel and its DNS record
 #   cleanup [max_age_hours]                                      deletes CI tunnels and DNS records older than max_age_hours
 #
-# With CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_ZONE_ID and CLOUDFLARE_TUNNEL_DOMAIN set, start
+# start tries a free trycloudflare.com quick tunnel first, up to QUICK_TUNNEL_ATTEMPTS times (default 3).
+# An attempt only counts when the URL appears and the edge routes it to us. If every attempt fails, and
+# CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_ZONE_ID and CLOUDFLARE_TUNNEL_DOMAIN are set, it
 # creates a named tunnel on our own Cloudflare account, at ci-<run>-<attempt>-<label>.<domain>.
-# Without them (forks, or before the account is configured), or when the named tunnel cannot be created,
-# it falls back to a trycloudflare.com quick tunnel.
+# Without them (forks, or before the account is configured) start fails after the quick attempts.
 #
 # Free plan limits worth knowing: 200 DNS records per zone (5 per conformance run), 1,200 API calls per
 # 5 minutes, one subdomain level for the universal certificate, 100 MB uploads, 125 s origin response timeout.
 set -euo pipefail
 
-script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 api=https://api.cloudflare.com/client/v4
 name_prefix=ci-
 record_comment=waltid-ci-tunnel
 
 log() { printf '%s\n' "$*" >&2; }
+
+# wait_routed <url> <tries> <pid> succeeds once the edge routes the URL to our cloudflared. 530 or no answer
+# means it does not yet; anything else (502 included, as the origin may only start later in the job) means
+# it does. DNS goes over DoH so a lookup made before the record exists is not cached by the runner.
+wait_routed() {
+  local url=$1 tries=$2 pid=$3 code=000 i
+  for ((i = 0; i < tries; i++)); do
+    kill -0 "$pid" 2>/dev/null || { log 'cloudflared exited.'; return 1; }
+    code=$(curl --silent --output /dev/null --write-out '%{http_code}' --doh-url https://1.1.1.1/dns-query \
+      --connect-timeout 5 --max-time 10 "$url/" || true)
+    [[ $code != 000 && $code != 530 ]] && return 0
+    sleep 5
+  done
+  log "$url did not route to the tunnel (last status $code)."
+  return 1
+}
+
+kill_tunnel() {
+  local pid_file=$1 pid i
+  [[ -f $pid_file ]] || return 0
+  pid=$(<"$pid_file")
+  if [[ $pid =~ ^[1-9][0-9]*$ ]]; then
+    kill "$pid" 2>/dev/null || true
+    for ((i = 0; i < 10; i++)); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  rm -f "$pid_file"
+}
+
+start_quick() {
+  local cloudflared=$1 origin=$2 log_file=$3 pid_file=$4 attempts=${QUICK_TUNNEL_ATTEMPTS:-3}
+  local pattern='https://[a-z0-9-]+\.trycloudflare\.com' attempt elapsed pid url
+  for ((attempt = 1; attempt <= attempts; attempt++)); do
+    "$cloudflared" tunnel --no-autoupdate --url "$origin" </dev/null >"$log_file" 2>&1 &
+    pid=$!
+    disown "$pid"
+    printf '%s\n' "$pid" >"$pid_file"
+    url=''
+    for ((elapsed = 0; elapsed < 60; elapsed++)); do
+      kill -0 "$pid" 2>/dev/null || break
+      if [[ $(<"$log_file") =~ $pattern ]]; then url=${BASH_REMATCH[0]}; break; fi
+      sleep 1
+    done
+    if [[ -n $url ]] && wait_routed "$url" 12 "$pid"; then
+      printf '%s\n' "$url"
+      return 0
+    fi
+    log "Quick tunnel attempt ${attempt}/${attempts} failed${url:+ ($url)}."
+    cat "$log_file" >&2
+    kill_tunnel "$pid_file"
+    ((attempt < attempts)) && sleep 5
+  done
+  return 1
+}
 
 named_tunnels_configured() {
   [[ -n ${CLOUDFLARE_API_TOKEN:-} && -n ${CLOUDFLARE_ACCOUNT_ID:-} && -n ${CLOUDFLARE_ZONE_ID:-} && -n ${CLOUDFLARE_TUNNEL_DOMAIN:-} ]]
@@ -52,7 +107,7 @@ hostname_for() {
 
 start_named() {
   local cloudflared=$1 origin=$2 log_file=$3 pid_file=$4 label=$5
-  local host state tunnel_id dns_id token pid code
+  local host state tunnel_id dns_id token pid elapsed
   host=$(hostname_for "$label")
   state=$(state_file_for "$pid_file")
   : >"$state"
@@ -76,9 +131,9 @@ start_named() {
 
   TUNNEL_TOKEN=$token "$cloudflared" tunnel --no-autoupdate run </dev/null >"$log_file" 2>&1 &
   pid=$!
+  disown "$pid"
   printf '%s\n' "$pid" >"$pid_file"
 
-  local elapsed
   for ((elapsed = 0; elapsed < 60; elapsed++)); do
     kill -0 "$pid" 2>/dev/null || { log 'cloudflared exited before connecting.'; cat "$log_file" >&2; return 1; }
     grep -q 'Registered tunnel connection' "$log_file" && break
@@ -86,30 +141,13 @@ start_named() {
   done
   ((elapsed < 60)) || { log 'cloudflared did not register a connection within 60s.'; cat "$log_file" >&2; return 1; }
 
-  # 530 means Cloudflare cannot reach the tunnel yet. Any other answer (502 included, as the origin
-  # may only start later in the job) means the edge routes this hostname to us.
-  for ((elapsed = 0; elapsed < 24; elapsed++)); do
-    code=$(curl --silent --output /dev/null --write-out '%{http_code}' --connect-timeout 5 --max-time 10 \
-      "https://${host}.${CLOUDFLARE_TUNNEL_DOMAIN}/" || true)
-    [[ $code != 000 && $code != 530 ]] && break
-    sleep 5
-  done
-  ((elapsed < 24)) || { log "https://${host}.${CLOUDFLARE_TUNNEL_DOMAIN} did not route to the tunnel (last status ${code})."; return 1; }
-
+  wait_routed "https://${host}.${CLOUDFLARE_TUNNEL_DOMAIN}" 24 "$pid" || return 1
   printf 'https://%s.%s\n' "$host" "$CLOUDFLARE_TUNNEL_DOMAIN"
 }
 
 stop() {
-  local pid_file=$1 state pid TUNNEL_ID='' DNS_ID='' attempt
-  if [[ -f $pid_file ]]; then
-    pid=$(<"$pid_file")
-    if [[ $pid =~ ^[1-9][0-9]*$ ]]; then
-      kill "$pid" 2>/dev/null || true
-      for ((attempt = 0; attempt < 10; attempt++)); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-      kill -KILL "$pid" 2>/dev/null || true
-    fi
-    rm -f "$pid_file"
-  fi
+  local pid_file=$1 state TUNNEL_ID='' DNS_ID='' attempt
+  kill_tunnel "$pid_file"
 
   state=$(state_file_for "$pid_file")
   [[ -f $state ]] || return 0
@@ -131,16 +169,16 @@ stop() {
 
 start() {
   local cloudflared=$1 origin=$2 log_file=$3 pid_file=$4 label=$5
-  if named_tunnels_configured; then
-    if start_named "$cloudflared" "$origin" "$log_file" "$pid_file" "$label"; then
-      return 0
-    fi
-    log '::warning::Named Cloudflare tunnel failed; falling back to a quick tunnel.'
-    stop "$pid_file" || true
-  else
-    log 'Cloudflare account not configured for this run; using a quick tunnel.'
+  start_quick "$cloudflared" "$origin" "$log_file" "$pid_file" && return 0
+  if ! named_tunnels_configured; then
+    log '::error::Quick tunnel failed and the Cloudflare account is not configured for this run.'
+    return 1
   fi
-  bash "$script_dir/start-quick-tunnel.sh" "$cloudflared" "$origin" "$log_file" "$pid_file"
+  log '::warning::Quick tunnel failed; using a named tunnel on our Cloudflare account.'
+  start_named "$cloudflared" "$origin" "$log_file" "$pid_file" "$label" && return 0
+  stop "$pid_file" || true
+  log '::error::Quick tunnel and named Cloudflare tunnel both failed.'
+  return 1
 }
 
 # Lists every page of a collection endpoint as one JSON array.
