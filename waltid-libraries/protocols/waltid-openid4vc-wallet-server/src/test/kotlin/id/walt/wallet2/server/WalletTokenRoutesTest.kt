@@ -27,14 +27,15 @@ class WalletTokenRoutesTest {
     fun isolatedRoutesPreserveReleasedWireAndExposeBatchMetadata() = testApplication {
         val issuer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val issuerUrl = "http://127.0.0.1:${issuer.address.port}"
+        val authorizationServer = "$issuerUrl/as"
         val tokenCalls = AtomicInteger()
         issuer.createContext("/") { exchange ->
             val response = when (exchange.requestURI.path) {
                 "/.well-known/openid-credential-issuer" -> """{
-                  "credential_issuer":"$issuerUrl","credential_endpoint":"$issuerUrl/credential","batch_credential_issuance":{"batch_size":2},
+                  "credential_issuer":"$issuerUrl","authorization_servers":["$authorizationServer"],"credential_endpoint":"$issuerUrl/credential","batch_credential_issuance":{"batch_size":2},
                   "credential_configurations_supported":{"identity":{"format":"dc+sd-jwt","vct":"identity","scope":"identity"}}}"""
-                "/.well-known/oauth-authorization-server" -> """{
-                  "issuer":"$issuerUrl","token_endpoint":"$issuerUrl/token","authorization_endpoint":"$issuerUrl/authorize",
+                "/.well-known/oauth-authorization-server/as" -> """{
+                  "issuer":"$authorizationServer","token_endpoint":"$issuerUrl/token","authorization_endpoint":"$issuerUrl/authorize",
                   "response_types_supported":["code"]}"""
                 "/token" -> {
                     exchange.requestBody.use { it.readBytes() }
@@ -95,11 +96,11 @@ class WalletTokenRoutesTest {
                 }
                 assertEquals(before + 1, tokenCalls.get())
             }
-            for (batch in listOf(false, true)) {
+            for (batch in listOf(false, true)) for (includeIssuer in listOf(false, true)) {
                 val path = "/wallet/${wallet.id}/credentials/receive/resolve-offer" + if (batch) "/batch" else ""
                 val response = client.post(path) {
                     contentType(ContentType.Application.Json)
-                    setBody("""{"offerJson":{"credential_issuer":"$issuerUrl","credential_configuration_ids":["identity"],
+                    setBody("""{"includeAuthorizationServerIssuer":$includeIssuer,"offerJson":{"credential_issuer":"$issuerUrl","credential_configuration_ids":["identity"],
                       "grants":{"urn:ietf:params:oauth:grant-type:pre-authorized_code":{"pre-authorized_code":"code"}}}}""")
                 }
                 assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
@@ -108,6 +109,10 @@ class WalletTokenRoutesTest {
                     assertEquals(2, result.batchSize)
                     result.offer
                 } else Json.decodeFromString<ResolveOfferDetailedResponse>(response.bodyAsText())
+                val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+                val details = if (batch) body.getValue("offer").jsonObject else body
+                assertEquals(includeIssuer, "authorizationServerIssuer" in details)
+                assertEquals(authorizationServer.takeIf { includeIssuer }, offer.authorizationServerIssuer)
                 assertEquals(issuerUrl, offer.credentialIssuer)
                 assertEquals(listOf("identity"), offer.credentialConfigurationIds)
                 assertEquals("code", offer.preAuthorizedCode)

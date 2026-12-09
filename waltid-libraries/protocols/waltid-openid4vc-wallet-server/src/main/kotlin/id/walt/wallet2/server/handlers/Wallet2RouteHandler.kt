@@ -980,7 +980,8 @@ object Wallet2RouteHandler {
                         "Resolves the credential offer and returns grant/endpoint summary together with " +
                                 "issuer display metadata and offered-credential display/claims for a " +
                                 "consent-first UI. Does not retain a preview handle; complete issuance by " +
-                                "re-sending the offer to the pre-authorized or authorization-code endpoints."
+                                "re-sending the offer to the pre-authorized or authorization-code endpoints. " +
+                                "Set includeAuthorizationServerIssuer to true to obtain the expected callback iss."
                     request { pathParameter<String>("walletId"); body<ResolveOfferRequest>() }
                     response { HttpStatusCode.OK to { if (batch) body<ResolveBatchOfferResponse>() else body<ResolveOfferDetailedResponse>() } }
                 }) {
