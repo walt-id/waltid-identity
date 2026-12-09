@@ -8,10 +8,8 @@ import id.walt.wallet2.mobile.digitalcredentials.WalletAppGroupAccess
 import id.walt.wallet2.mobile.digitalcredentials.CredentialRegistrationTarget
 import id.walt.wallet2.mobile.digitalcredentials.DigitalCredentialsConfiguration
 import id.walt.wallet2.mobile.identity.WalletKeyAuthorization
-import id.walt.wallet2.mobile.issuance.IssuanceConfiguration
 import id.walt.wallet2.mobile.presentation.PresentationConfiguration
 import id.walt.wallet2.persistence.keys.KeyUseAuthorizationPrompt
-import id.walt.walletdemo.attestation.DemoKeyAttestationProviders
 
 /**
  * Creates the Compose demo's iOS wallet.
@@ -58,12 +56,7 @@ fun createIosDemoWallet(
                         alternativeAuthorizations = config.signingProtectionMode.alternativeAuthorizations(),
                         platform = id.walt.crypto2.keys.PlatformKeyConfiguration.IosKeychain(accessGroup = crossProcessAccess.keychainAccessGroup),
                     ),
-                    issuance = IssuanceConfiguration(
-                        developmentHttpOrigins = config.developmentHttpOrigins,
-                        attestation = config.toWalletAttestationConfig(),
-                        walletProvider = config.toWalletProviderConfig(),
-                        keyAttestationProviderResolver = DemoKeyAttestationProviders(),
-                    ),
+                    issuance = config.issuanceConfiguration(providerPreferences),
                     presentation = PresentationConfiguration(
                         verifierTrust = DemoClientIdTrust.configuration,
                         transactionDataProfiles = transactionDataProfiles.profiles,

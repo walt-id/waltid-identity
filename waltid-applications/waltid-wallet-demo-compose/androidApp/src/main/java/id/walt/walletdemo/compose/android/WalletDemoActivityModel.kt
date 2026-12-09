@@ -15,6 +15,7 @@ import id.walt.walletdemo.compose.logic.createAndroidDemoReaderTrustSettingsStor
 import id.walt.walletdemo.compose.logic.createAndroidDemoSharingSettingsStore
 import id.walt.walletdemo.compose.logic.createAndroidDemoWallet
 import id.walt.walletdemo.compose.logic.createAndroidDemoWalletProviderPreferences
+import id.walt.walletdemo.compose.logic.sessionScope
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -28,18 +29,19 @@ internal class WalletDemoActivityModel(
     private val applicationContext = context.applicationContext
     private var activityReference = WeakReference(activity)
     private val wallet = createAndroidDemoWallet(context.applicationContext, config) { activityReference.get() }
+    private val walletScope = wallet.sessionScope(viewModelScope)
     private val sharingSettings = createAndroidDemoSharingSettingsStore(context.applicationContext)
 
     val readerTrustSettingsController = DemoReaderTrustSettingsController(
         createAndroidDemoReaderTrustSettingsStore(context.applicationContext),
-        scope = viewModelScope,
+        scope = walletScope,
     )
     val proximityController = WalletDemoProximityController(
         wallet = wallet,
         profileProvider = sharingSettings::proximityTransportProfile,
         approvalModeProvider = sharingSettings::proximityApprovalMode,
         readerTrustSettingsProvider = readerTrustSettingsController::sessionSnapshot,
-        scope = viewModelScope,
+        scope = walletScope,
     )
 
     val controller = WalletDemoController(
@@ -55,12 +57,12 @@ internal class WalletDemoActivityModel(
         initialForeground = false,
         clearStatusNotification = { AndroidCredentialStatusNotifications.clear(applicationContext) },
         canOpenExternalRequest = { !proximityController.state.value.active },
-        scope = viewModelScope,
+        scope = walletScope,
         walletProviderPreferences = createAndroidDemoWalletProviderPreferences(applicationContext, config),
     )
 
     init {
-        viewModelScope.launch {
+        walletScope.launch {
             AndroidBackgroundCredentialStatus.completed.collect { controller.invalidateBackgroundStatusSnapshot() }
         }
     }
@@ -69,7 +71,7 @@ internal class WalletDemoActivityModel(
     fun drainOrphanCreateAuthorization() {
         while (true) {
             val (authorizationId, callbackUri) = OrphanAuthorizationCallback.take() ?: return
-            viewModelScope.launch {
+            walletScope.launch {
                 try {
                     wallet.bootstrap(config.selectedSigningProtection(applicationContext))
                     val outcome = wallet.completeAuthorization(authorizationId, callbackUri)

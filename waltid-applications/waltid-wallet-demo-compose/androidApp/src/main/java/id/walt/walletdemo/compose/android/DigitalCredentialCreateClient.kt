@@ -46,18 +46,24 @@ internal class WalletDigitalCredentialCreateClient(
     private val activity: () -> FragmentActivity?,
 ) : DigitalCredentialCreateClient {
     private var wallet: Wallet? = null
-    private fun wallet() = requireNotNull(wallet) { "Wallet has not opened" }
+    private val config = demoWalletConfig()
+    private val preferences = createAndroidDemoWalletProviderPreferences(context, config)
+
+    private fun wallet(): Wallet {
+        preferences.providerForIssuance()
+        return requireNotNull(wallet) { "Wallet has not opened" }
+    }
 
     override suspend fun prepare(): DigitalCredentialCreateClient.Offer {
         val allowlist = context.assets.open("privileged_apps.json").bufferedReader().use { it.readText() }
         val input = AndroidDigitalCredentialCreateProvider.extract(requireNotNull(activity()), credentialBrokers, allowlist)
-        val config = demoWalletConfig()
+        preferences.providerForIssuance()
         val created = openAndroidDemoWallet(context, config, activity)
         wallet = created.wallet
         currentCoroutineContext().ensureActive()
         val identity = created.bootstrap(config.selectedSigningProtection(context))
         currentCoroutineContext().ensureActive()
-        val session = created.wallet.startIssuance(IssuanceRequest(
+        val session = wallet().startIssuance(IssuanceRequest(
             offer = CredentialOfferInput.InlineJson(input.offerJson),
         )).toDemoIssuanceSession()
         return DigitalCredentialCreateClient.Offer(
@@ -68,8 +74,7 @@ internal class WalletDigitalCredentialCreateClient(
     override suspend fun approveSigning(id: String) = wallet().retryIssuanceSigning(IssuanceSessionId(id)).toDemoIssuanceOutcome()
     override suspend fun declineSigning(id: String) = wallet().declineIssuanceSigning(IssuanceSessionId(id)).toDemoIssuanceOutcome()
     override suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>) =
-        (requireNotNull(wallet().resumeIssuance(IssuanceSessionId(id))) as IssuanceSession.PreAuthorized)
-            .accept(code, selections.toIssuanceSelections(), clientId = "eudiw-abca").toDemoIssuanceOutcome()
+        wallet().acceptDemoOffer(id, code, selections)
     override suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>) =
         (requireNotNull(wallet().resumeIssuance(IssuanceSessionId(id))) as IssuanceSession.AuthorizationCode)
             .beginAuthorization(IssuanceClientRegistration("eudiw-abca", DigitalCredentialCreateAuthHandoff.REDIRECT_URI), selections.toIssuanceSelections())
@@ -80,7 +85,7 @@ internal class WalletDigitalCredentialCreateClient(
         wallet?.close()
         wallet = null
     }
-    override suspend fun cancel(id: String) { wallet().cancelIssuance(IssuanceSessionId(id)) }
+    override suspend fun cancel(id: String) { wallet?.cancelIssuance(IssuanceSessionId(id)) }
     override suspend fun resume(id: String) = wallet().resumeDeferredIssuance(DeferredIssuanceId(id)).toDemoIssuanceOutcome()
     override suspend fun credential(id: String) = wallet().credentialWithStatus(id)?.credential?.toDemoCredential()
     override suspend fun continuations() = wallet().listDeferredIssuance().map { it.toDemoDeferredCredential() }

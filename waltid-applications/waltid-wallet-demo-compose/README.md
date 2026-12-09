@@ -226,7 +226,7 @@ The web demo uses account sign-in instead of a local PIN. Its Settings root reta
 
 ## Wallet Provider setup
 
-After PIN confirmation, the fourth row of **Set up your wallet** offers **No Wallet Provider**, the deployment preset when configured, and **Add a Wallet Provider**. To add a provider, enter its display name, API origin, and `organization.tenant.service` path. Creating or restoring the signing key saves that choice per wallet and restores it for issuance links and Android Credential Manager. Resetting the wallet clears the choice and its session. Existing wallets without a saved choice keep the previous default.
+After PIN confirmation, the fourth row of **Set up your wallet** offers **No Wallet Provider**, the deployment preset when configured, and **Add a Wallet Provider**. To add a provider, enter its display name, API origin, and `organization.tenant.service` path. Creating or restoring the signing key saves that choice per wallet and restores it for issuance links and Android Credential Manager. Resetting the wallet clears the choice and its session.
 
 The service must support the [Wallet Units API](https://docs.walt.id/enterprise-stack/services/wallet-provider-service/wallet-units) and combined wallet-instance and key attestations (`wia_ka`). The provider assigns the wallet-unit ID. Selecting it does not activate a unit or sign you in.
 
@@ -242,7 +242,9 @@ Loopback HTTP is available for local fixtures. On iOS, scheme environment variab
 
 If authentication is required, obtain a short-lived session from the deployment. Enter the token without the `Bearer` prefix. Android keeps encrypted session data outside backups and protects it with Android Keystore. iOS uses device-only Keychain storage. Replace or remove the session in Settings. The next provider request reads the change. After a rejection, obtain a new offer. Never put a real session into the app build, test data or screenshots.
 
-Existing wallets without a choice keep legacy configuration. New wallets use the onboarding choice. They never retry rejected provider authentication via the legacy direct attester. See the [SDK examples](../../docs/mobile-wallet-development.md#wallet-provider) and [controlled issuance tests](../mobile-e2e-fixtures/README.md#wallet-provider).
+Use a fresh installation with storage, keys and App Groups separate from preview builds. A saved PIN alone cannot authorize issuance. If the choice is missing, confirm the destination or opt out in Settings. Explicitly clearing a session allows anonymous requests. Lost or unreadable session data stops the request until you save the session again.
+
+The demo uses its issuer-specific test attesters for ITB and EUDI. Other issuers that require key attestation use the selected Wallet Provider. A failed attestation never switches services. See the [SDK examples](../../docs/mobile-wallet-development.md#wallet-provider) and [controlled issuance tests](../mobile-e2e-fixtures/README.md#wallet-provider).
 
 ## Automatic test key attestations
 
@@ -291,7 +293,7 @@ Clean demo installs use the public walt.id demo profile endpoint for OpenID4VP t
 https://wallet2.demo.walt.id/transaction-data-profiles
 ```
 
-Android builds can override it with `-PtransactionDataProfiles.url=...`. Compose iOS can override it with the `TRANSACTION_DATA_PROFILES_URL` launch environment variable or `UserDefaults` key. Only legacy wallets without a saved provider choice use direct client-attestation overrides through `attestation.*` Gradle properties on Android and `ATTESTATION_*` environment/UserDefaults values on iOS; no bearer token is defaulted.
+Android builds can override it with `-PtransactionDataProfiles.url=...`. Compose iOS can override it with the `TRANSACTION_DATA_PROFILES_URL` launch environment variable or `UserDefaults` key.
 
 ## Target status
 

@@ -122,8 +122,12 @@ class WalletProviderJourneyTest {
         capture("credential-manager")
         clickByTag(device, "wallet.provider.done")
         WalletComposeE2EHelper.relaunchAndUnlock(context, device)
-        assertEquals(2, device.credentialCardTags().size)
+        val cards = device.credentialCardTags()
+        assertEquals(2, cards.size)
 
+        // Destroy the first wallet Activity in the same process. Its handle must not block reset.
+        WalletComposeE2EHelper.relaunchAndUnlock(context, device)
+        assertEquals(cards, device.credentialCardTags())
         clickByTag(device, "wallet.settingsButton")
         clickByTag(device, "wallet.settingsReset")
         assertTrue(device.wait(Until.hasObject(By.text("Reset wallet?")), 10_000))
