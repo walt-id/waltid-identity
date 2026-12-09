@@ -701,15 +701,14 @@ public struct KeyAttestation : Sendable {
     public let statement: Data
     public let certificateChain: [Data]
 }
-public protocol KeyAttestationProvider : WalletSDK.KeyAttestationProviderResolver {
+public enum KeyAttestationDecision : Sendable {
+    case custom(any WalletSDK.KeyAttestationProvider)
+    case walletProvider
+    case reject
+}
+public protocol KeyAttestationProvider : Sendable {
     var verificationPublicJWK: String { get }
     func attest(_ request: WalletSDK.KeyAttestationRequest) async throws -> String
-}
-extension KeyAttestationProvider {
-    public func resolve(credentialIssuer: String) async throws -> (any WalletSDK.KeyAttestationProvider)?
-}
-public protocol KeyAttestationProviderResolver : Sendable {
-    func resolve(credentialIssuer: String) async throws -> (any WalletSDK.KeyAttestationProvider)?
 }
 public struct KeyAttestationRequest : Sendable {
     public let credentialIssuer: String
@@ -1937,12 +1936,12 @@ public struct WalletConfiguration : Sendable {
     }
     public struct Issuance : Sendable {
         public var attestation: WalletSDK.WalletAttestationConfiguration?
-        public var walletProvider: WalletSDK.WalletProviderConfiguration?
+        public var walletProvider: (@Sendable () throws -> WalletSDK.WalletProviderConfiguration?)?
         public var metadataTrustResolver: (any WalletSDK.IssuerMetadataTrustResolver)?
         public var receiptAuthorities: [WalletSDK.CredentialReceiptAuthority]?
-        public var keyAttestationProvider: (any WalletSDK.KeyAttestationProviderResolver)?
+        public var keyAttestation: (@Sendable (String) async throws -> WalletSDK.KeyAttestationDecision)?
         public var developmentHttpOrigins: Set<String>
-        public init(attestation: WalletSDK.WalletAttestationConfiguration? = nil, walletProvider: WalletSDK.WalletProviderConfiguration? = nil, metadataTrustResolver: (any WalletSDK.IssuerMetadataTrustResolver)? = nil, receiptAuthorities: [WalletSDK.CredentialReceiptAuthority]? = nil, keyAttestationProvider: (any WalletSDK.KeyAttestationProviderResolver)? = nil, developmentHttpOrigins: Set<String> = [])
+        public init(attestation: WalletSDK.WalletAttestationConfiguration? = nil, walletProvider: (@Sendable () throws -> WalletSDK.WalletProviderConfiguration?)? = nil, metadataTrustResolver: (any WalletSDK.IssuerMetadataTrustResolver)? = nil, receiptAuthorities: [WalletSDK.CredentialReceiptAuthority]? = nil, keyAttestation: (@Sendable (String) async throws -> WalletSDK.KeyAttestationDecision)? = nil, developmentHttpOrigins: Set<String> = [])
     }
     public struct Presentation : Sendable, Equatable {
         public let verifierTrust: WalletSDK.WalletClientIDTrustConfiguration
@@ -2100,7 +2099,7 @@ public struct WalletPersistence : Sendable {
     public var didStore: (@Sendable (_ walletID: String) -> any WalletSDK.WalletDidStore)?
     public init(databaseKeySource: WalletSDK.DatabaseKeySource = .managed, credentialStore: (@Sendable (_ walletID: String) -> any WalletSDK.WalletCredentialStore)? = nil, didStore: (@Sendable (_ walletID: String) -> any WalletSDK.WalletDidStore)? = nil)
 }
-public struct WalletProviderConfiguration : Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+public struct WalletProviderConfiguration : Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public enum Composition : Equatable, Sendable {
         case walletInstance
         case key
@@ -2110,10 +2109,10 @@ public struct WalletProviderConfiguration : Equatable, Sendable, CustomStringCon
     public var debugDescription: String { get }
     public var baseURL: String
     public var servicePath: String
-    public var bearerToken: String
     public var hostHeader: String
     public var composition: WalletSDK.WalletProviderConfiguration.Composition
-    public init(baseURL: String, servicePath: String, bearerToken: String = "", hostHeader: String = "", composition: WalletSDK.WalletProviderConfiguration.Composition = .walletInstanceAndKey)
+    public var bearerToken: @Sendable () throws -> String?
+    public init(baseURL: String, servicePath: String, hostHeader: String = "", composition: WalletSDK.WalletProviderConfiguration.Composition = .walletInstanceAndKey, bearerToken: @escaping @Sendable () throws -> String? = { nil })
 }
 public enum WalletRecoveryAvailability : Sendable {
     case available(protection: WalletSDK.WalletRecoveryProtection, scope: WalletSDK.WalletRecoveryScope, maximumConfirmation: WalletSDK.WalletRecoveryConfirmation = .localAcceptance, accessPolicy: String? = nil)

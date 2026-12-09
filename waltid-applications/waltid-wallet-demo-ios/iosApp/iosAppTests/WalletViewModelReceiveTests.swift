@@ -701,6 +701,29 @@ final class WalletViewModelReceiveTests: XCTestCase {
         try await client.deleteLocalData()
     }
 
+    func testReplacingTheSceneReleasesItsWalletForReset() async throws {
+        let config = WalletConfiguration(walletID: UUID().uuidString)
+        let replacement = SDKWalletClient(configuration: .success(config))
+        var original: SDKWalletClient? = SDKWalletClient(configuration: .success(config))
+        _ = try await original?.credentialSummaries()
+        do {
+            try await replacement.deleteLocalData()
+            XCTFail("An open scene still owns this wallet")
+        } catch WalletError.storageInUse {}
+
+        original = nil
+        // Scene teardown closes the handle asynchronously. Only a busy refusal is safe to retry.
+        let deadline = Date().addingTimeInterval(5)
+        while true {
+            do {
+                try await replacement.deleteLocalData()
+                return
+            } catch WalletError.storageInUse where Date() < deadline {
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+        }
+    }
+
     func testAuthorizationCodeOfferResumesAfterColdReturnAndUnlock() async throws {
         let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode)
         let walletID = UUID().uuidString
@@ -734,6 +757,27 @@ final class WalletViewModelReceiveTests: XCTestCase {
         XCTAssertEqual(starts, 1)
         reopened.handleDeepLink(callback)
         XCTAssertEqual(reopened.externalFlow, .unavailableCallback(callback))
+    }
+
+    func testMissingProviderChoiceStopsOfferUntilExplicitOptOut() async throws {
+        let store = DemoProviderStore(walletID: UUID().uuidString)
+        defer {
+            try? store.setResetting(true)
+            try? store.finishReset {}
+        }
+        let client = TransactionCodeWalletClient()
+        let model = WalletViewModel(walletClient: client, providerStore: store, identityDocumentRegistrationUpdate: {})
+        model.unlockForTests()
+        try await waitUntil { model.isReady && !model.isLoading }
+        model.offerUrl = "openid-credential-offer://issuer.example"
+        model.previewOffer()
+        XCTAssertTrue(model.statusMessage.contains("Settings → Wallet Provider"))
+        let starts = await client.issuanceStartCalls
+        XCTAssertEqual(starts, 0)
+        try store.stage(.none, token: "")
+        try store.finishSetup()
+        model.previewOffer()
+        try await waitUntil { model.offerPreview != nil }
     }
 
     func testOfferStatusUsesOnlyTheFailureCategory() async throws {

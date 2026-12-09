@@ -97,12 +97,13 @@ public struct EffectivePresentationReview: Equatable {
         func addChoices(to display: inout EffectiveClaimContribution, for contribution: PresentationCredentialClaims) throws {
             let option = try optionFor(contribution)
             let metadata = metadataByOption[option.selection, default: []]
+            guard !option.groupedChoices else { return }
             var nodes = display.nodes
             var detached = display.detachedChoices
             for (index, disclosure) in option.disclosures.enumerated() where disclosure.selectable {
-                let key = PresentationDisclosureSelection(queryID: option.queryID, credentialID: option.credentialID, path: disclosure.path)
-                let target = path(key.path, option.format)
-                if !disclosure.requested && isCredentialSummaryClaim(target, format: option.format) { continue }
+                let key = PresentationDisclosureSelection(queryID: option.queryID, credentialID: option.credential.id, path: disclosure.path)
+                let target = path(key.path, option.credential.format)
+                if !disclosure.requested && isCredentialSummaryClaim(target, format: option.credential.format) { continue }
                 let matches = try prepared.credentials.flatMap { other -> [(PresentationCredentialClaims, PresentationClaimLocation)] in
                     guard other.credentialID == contribution.credentialID else { return [] }
                     return try other.locations.filter { reviewPathMatches(target, try concreteReviewPath($0.sourcePathJSON)) }.map { (other, $0) }
@@ -123,15 +124,15 @@ public struct EffectivePresentationReview: Equatable {
                         }
                     }
                 }
-                let candidate = CredentialDisplayNormalizer.disclosureItem(disclosure, index: index, format: option.format)
-                    .applyingClaimMetadata(metadata, format: option.format, expression: .init(segments: target))
+                let candidate = CredentialDisplayNormalizer.disclosureItem(disclosure, index: index, format: option.credential.format)
+                    .applyingClaimMetadata(metadata, format: option.credential.format, expression: .init(segments: target))
                 let item = ClaimItem(path: candidate.path, pathComponents: candidate.pathComponents,
                     label: label(key.path, option: option), value: candidate.value, rawValue: candidate.rawValue,
                     roles: candidate.roles, labelSource: candidate.labelSource, displayOrder: candidate.displayOrder)
                 let choice = EffectiveClaimChoice(selection: key, item: item,
                     selected: selection.disclosures.contains(key), included: !matches.isEmpty, forcedReason: forced)
                 if !target.isEmpty && !wildcard && (forced == nil || nodes.containsReviewPath(target)) {
-                    nodes = try nodes.addingReviewChoice(target, choice: choice, metadata: metadata, format: option.format)
+                    nodes = try nodes.addingReviewChoice(target, choice: choice, metadata: metadata, format: option.credential.format)
                 } else if target.count == 1, case .key = target[0] {
                     // Keep the status in issuer order without copying the other requirement's value.
                     nodes.append(EffectiveClaimNode(
@@ -212,48 +213,12 @@ public struct EffectivePresentationReview: Equatable {
                 if isCredentialSummaryClaim(try concreteReviewPath(location.sourcePathJSON), format: option.credential.format) { return nil }
                 return try makeNode(member.value, received: received, fallback: CredentialDisplayVocabulary.humanizedLabel(member.key))
             }
-            var detached: [EffectiveClaimChoice] = []
-            for (index, disclosure) in option.disclosures.enumerated() where disclosure.selectable && !option.groupedChoices {
-                let key = PresentationDisclosureSelection(queryID: option.queryID, credentialID: option.credential.id, path: disclosure.path)
-                let target = path(key.path, option.credential.format)
-                if !disclosure.requested && isCredentialSummaryClaim(target, format: option.credential.format) { continue }
-                let matches = try prepared.credentials.flatMap { other -> [(PresentationCredentialClaims, PresentationClaimLocation)] in
-                    guard other.credentialID == contribution.credentialID else { return [] }
-                    return try other.locations.filter { reviewPathMatches(target, try concreteReviewPath($0.sourcePathJSON)) }.map { (other, $0) }
-                }
-                let wildcard = target.contains(.wildcard)
-                var forced: String?
-                if !wildcard {
-                    for (other, location) in matches {
-                        if location.alwaysCarried { forced = "Always included by this credential"; break }
-                        let otherOption = try optionFor(other)
-                        if let cause = location.sharedBy.first(where: { cause in
-                            let same = other.queryID == key.queryID && cause == key.path
-                            let required = otherOption.disclosures.contains { $0.path == cause && ($0.required || !$0.selectivelyDisclosable) }
-                            return !same && (!selection.disclosures.contains(key) || required)
-                        }) {
-                            forced = other.queryID == key.queryID ? "Included with \(label(cause, option: otherOption))" : "Included by another selected requirement"
-                            break
-                        }
-                    }
-                }
-                let candidate = CredentialDisplayNormalizer.disclosureItem(disclosure, index: index, format: option.credential.format)
-                    .applyingClaimMetadata(metadata, format: option.credential.format, expression: .init(segments: target))
-                let item = ClaimItem(path: candidate.path, pathComponents: candidate.pathComponents,
-                    label: label(key.path, option: option), value: candidate.value, rawValue: candidate.rawValue,
-                    roles: candidate.roles, labelSource: candidate.labelSource, displayOrder: candidate.displayOrder)
-                let choice = EffectiveClaimChoice(selection: key, item: item,
-                    selected: selection.disclosures.contains(key), included: !matches.isEmpty, forcedReason: forced)
-                if !target.isEmpty && !wildcard && (forced == nil || nodes.containsReviewPath(target)) {
-                    nodes = try nodes.addingReviewChoice(target, choice: choice, metadata: metadata, format: option.credential.format)
-                } else { detached.append(choice) }
-            }
             let title = CredentialDisplayNormalizer.sharingDetails(
                 for: option, includeDisclosures: false, preferredLocales: preferredLocales
             ).cardTitle
             rendered.append(EffectiveClaimContribution(id: option.selection.id, credentialID: option.credential.id, title: title,
                 wholeCredential: contribution.wholeCredential, separatesAlwaysShared: ["dc+sd-jwt", "vc+sd-jwt"].contains(option.credential.format),
-                nodes: nodes, detachedChoices: detached))
+                nodes: nodes, detachedChoices: []))
         }
         // Identical values may share a view only when original/received identities also agree.
         // Keep overlapping optional controls query-specific instead of inventing a union checkbox.
@@ -296,7 +261,7 @@ public struct EffectivePresentationReview: Equatable {
             let option = try optionFor(prepared.credentials[first])
             let metadata = metadataByOption[option.selection, default: []]
             display.nodes.sort {
-                reviewMetadataOrder($0.path, metadata, option.format) < reviewMetadataOrder($1.path, metadata, option.format)
+                reviewMetadataOrder($0.path, metadata, option.credential.format) < reviewMetadataOrder($1.path, metadata, option.credential.format)
             }
             return display
         }

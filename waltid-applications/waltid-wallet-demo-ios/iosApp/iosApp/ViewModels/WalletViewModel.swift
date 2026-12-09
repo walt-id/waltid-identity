@@ -464,6 +464,7 @@ class WalletViewModel: ObservableObject {
 
     func resetWallet() {
         guard resetState != .resetting else { return }
+        let resuming = resetState != nil || providerStore?.isResetting == true
         resetState = .resetting
         access.cancelAttempt()
         receiveTask?.cancel()
@@ -476,8 +477,16 @@ class WalletViewModel: ObservableObject {
             cancelActiveWalletOperations()
             do {
                 await proximityPresentation.closeAndAwait()
-                try providerStore?.beginReset()
-                try await deleteWalletAndReconcileBackground()
+                try providerStore?.setResetting(true)
+                do {
+                    try await deleteWalletAndReconcileBackground()
+                } catch WalletError.storageInUse(let reason) where !resuming {
+                    // This attempt changed nothing. An earlier interrupted reset may have removed keys.
+                    try providerStore?.setResetting(false)
+                    resetState = nil
+                    setError(WalletStatusText.failure(WalletStatusText.resetWalletFailed, reason))
+                    return
+                }
                 if let providerStore {
                     try providerStore.finishReset(clearPin: access.reset)
                 } else {
@@ -488,8 +497,6 @@ class WalletViewModel: ObservableObject {
                 resetState = nil
                 refreshBiometricSigningAvailability()
                 reconcileIdentityDocumentRegistrations()
-            } catch WalletError.storageInUse(let reason) {
-                setError(WalletStatusText.failure(WalletStatusText.resetWalletFailed, reason))
             } catch {
                 // Cleanup may have removed keys before failing. Keep reset available, but do not
                 // present the old identity and credentials as a usable wallet.
@@ -993,10 +1000,6 @@ class WalletViewModel: ObservableObject {
 
     init(
         walletID: String = "default",
-        attestationBaseUrl: String? = nil,
-        attestationAttesterPath: String? = nil,
-        attestationBearerToken: String? = nil,
-        attestationHostHeader: String? = nil,
         transactionDataProfilesUrl: String? = nil,
         signingProtectionMode: WalletDemoSigningProtectionMode = .disabled,
         signingProtectionStore: (any WalletDemoSigningProtectionStore)? = nil,
@@ -1025,6 +1028,9 @@ class WalletViewModel: ObservableObject {
         } else {
             transactionDataProfiles = TransactionDataProfilesConfiguration(profiles: [])
         }
+        let accessStore = pinStore ?? (walletClient == nil ? UserDefaultsDemoPinStore(walletID: walletID) : InMemoryDemoPinStore())
+        let providers = providerStore ?? (walletClient == nil ? DemoProviderStore(walletID: walletID) : nil)
+        self.providerStore = providers
         let presentation = WalletConfiguration.Presentation(
             verifierTrust: DemoClientIdTrust.clientIDTrustConfiguration,
             transactionDataProfiles: transactionDataProfiles.profiles,
@@ -1060,13 +1066,8 @@ class WalletViewModel: ObservableObject {
                     recoveryProviders: [KeychainIdentityRecovery(namespace: "wallet-demo",
                         accessGroup: access.keychainAccessGroup)]),
                 issuance: .init(
-                    attestation: Self.attestationConfiguration(
-                        baseUrl: attestationBaseUrl,
-                        attesterPath: attestationAttesterPath,
-                        bearerToken: attestationBearerToken,
-                        hostHeader: attestationHostHeader
-                    ),
-                    keyAttestationProvider: DemoKeyAttestationProviders(),
+                    walletProvider: { try providers?.connection() },
+                    keyAttestation: { try await DemoKeyAttestationProviders.resolve(credentialIssuer: $0) },
                     developmentHttpOrigins: testOrigins
                 ),
                 presentation: presentation,
@@ -1335,6 +1336,10 @@ class WalletViewModel: ObservableObject {
     func previewOffer() {
         resetInputFocus()
         guard !isLoading, offerPreview == nil else { return }
+        guard providerStore?.needsRepair != true else {
+            setError("Open Settings → Wallet Provider to confirm the destination before receiving credentials.", tab: .receive)
+            return
+        }
         let trimmedOfferUrl = offerUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let offer = URL(string: trimmedOfferUrl) else {
             setError(WalletStatusText.failure(WalletStatusText.receiveFailed, WalletStatusText.invalidOfferURL), tab: .receive)
@@ -2364,25 +2369,6 @@ class WalletViewModel: ObservableObject {
         statusExpanded = false
         statusDismissedKey = nil
         signingProtectionWarning = nil
-    }
-
-    private static func attestationConfiguration(
-        baseUrl: String?,
-        attesterPath: String?,
-        bearerToken: String?,
-        hostHeader: String?
-    ) -> WalletAttestationConfiguration? {
-        guard let baseUrl = baseUrl?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !baseUrl.isEmpty else {
-            return nil
-        }
-
-        return WalletAttestationConfiguration(
-            baseURL: baseUrl,
-            attesterPath: attesterPath ?? "",
-            bearerToken: bearerToken ?? "",
-            hostHeader: hostHeader ?? ""
-        )
     }
 
     /// Cross-process access for this demo, or a crash naming what is missing.
