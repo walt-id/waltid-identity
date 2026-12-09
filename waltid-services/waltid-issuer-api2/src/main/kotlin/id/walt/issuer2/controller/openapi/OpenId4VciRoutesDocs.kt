@@ -191,7 +191,7 @@ object OpenId4VciRoutesDocs {
                 ATTESTATION_CHALLENGE_RETRY
         request {
             body(ObjectSchema().apply {
-                addProperty("redirect_uri", StringSchema().minLength(1))
+                addProperty("redirect_uri", StringSchema().minLength(1).pattern("""\S"""))
                 required = listOf("redirect_uri")
                 additionalProperties = StringSchema()
             }) {

@@ -13,6 +13,7 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.*
 import org.junit.jupiter.api.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -45,6 +46,13 @@ class Issuer2ParOpenApiTest {
         val callback = schema.getValue("properties").jsonObject.getValue("redirect_uri").jsonObject
         assertEquals("string", callback.getValue("type").jsonPrimitive.content)
         assertEquals(1, callback.getValue("minLength").jsonPrimitive.int)
+        val pattern = callback.getValue("pattern").jsonPrimitive.content
+        assertEquals("""\S""", pattern)
+        val callbackPattern = Regex(pattern)
+        for (blank in listOf("", " ", "\t\r\n")) {
+            assertFalse(callbackPattern.containsMatchIn(blank), "Callback pattern must reject a blank value")
+        }
+        assertTrue(callbackPattern.containsMatchIn("https://wallet.example/callback"))
         assertEquals("string", schema.getValue("additionalProperties").jsonObject.getValue("type").jsonPrimitive.content)
         val examples = form.getValue("examples").jsonObject
         assertEquals(2, examples.size)
