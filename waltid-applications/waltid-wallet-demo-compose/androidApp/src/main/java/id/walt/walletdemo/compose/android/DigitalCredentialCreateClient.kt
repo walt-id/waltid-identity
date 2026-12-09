@@ -65,7 +65,8 @@ internal class MobileDigitalCredentialCreateClient(
     override suspend fun declineSigning(id: String) = wallet().declineIssuanceSigning(id).toDemoIssuanceOutcome()
     override suspend fun accept(id: String, code: String?, selections: List<WalletDemoCredentialSelection>?) =
         wallet().continuePreAuthorizedIssuance(id, code, selections?.toMobileSelections()).toDemoIssuanceOutcome()
-    override suspend fun canResumeAuthorizationSetup(id: String) = wallet().canResumeAuthorizationSetup(id)
+    override suspend fun canResumeAuthorizationSetup(id: String) =
+        requireNotNull(wallet) { "Wallet has not opened" }.canResumeAuthorizationSetup(id)
     override suspend fun authorize(id: String, selections: List<WalletDemoCredentialSelection>?) =
         wallet().beginAuthorizationIssuance(id, selections?.toMobileSelections())
     override suspend fun continueAuthorization(id: String, callback: String) =

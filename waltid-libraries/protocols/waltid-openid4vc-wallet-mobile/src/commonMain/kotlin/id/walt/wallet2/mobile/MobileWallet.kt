@@ -590,11 +590,11 @@ public class MobileWallet internal constructor(
     }
 
     /**
-     * True if this session is waiting for browser setup with its accepted holders intact.
+     * Checks whether the local session is waiting for browser setup with its accepted holders intact.
      * Check after setup fails or the wallet reopens. A retry can still fail or the session can expire.
      */
     public suspend fun canResumeAuthorizationSetup(sessionId: String): Boolean = lifecycle.use {
-        issuanceSessions.canResumeAuthorizationSetup(sessionId)
+        localSessions.canResumeAuthorizationSetup(sessionId)
     }
 
     /**
