@@ -9,6 +9,7 @@ import id.walt.wallet2.mobile.issuance.IssuanceHolderBinding
 import id.walt.wallet2.mobile.issuance.IssuanceHolders
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
 import id.walt.wallet2.mobile.issuance.IssuanceSession
+import id.walt.wallet2.mobile.issuance.WalletProviderConfig.Composition
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -78,6 +79,20 @@ class KeyOnlyProviderIssuanceTest {
     }
 
     @Test
+    fun localReadsAndShutdownNeverResolveAnUnavailableProvider() = runTest {
+        var choices = 0
+        val wallet = KeyAttestationIssuer().open(config = {
+            choices++
+            error("Provider unavailable")
+        })
+        assertTrue(wallet.credentials().isEmpty())
+        assertTrue(wallet.listDeferredIssuance().isEmpty())
+        wallet.close()
+        wallet.deleteLocalData()
+        assertEquals(0, choices)
+    }
+
+    @Test
     fun setupCanRetryAndExplicitDelegationUsesOneDecisionForTheHandle() = runTest {
         val trace = KeyAttestationIssuer()
         var choices = 0
@@ -88,8 +103,6 @@ class KeyOnlyProviderIssuanceTest {
                 trace.providerConfiguration()
             },
         )
-        assertTrue(wallet.listDeferredIssuance().isEmpty())
-        assertEquals(0, choices)
         assertFailsWith<IllegalStateException> { wallet.startIssuance(request) }
         val offer = assertIs<IssuanceSession.PreAuthorized>(wallet.startIssuance(request))
         assertTrue(offer.requiresClientId())
@@ -113,8 +126,15 @@ class KeyOnlyProviderIssuanceTest {
             val failed = assertIs<WalletIssuanceOutcome.Failed>(offer.accept())
             assertTrue("requires Wallet Provider attestation" in failed.error.message)
         }
-        assertEquals(1, choices)
         assertEquals(0, trace.tokenCalls)
+        val plain = KeyAttestationIssuer.OFFER.replace("test-credential", "plain")
+        val ordinary = assertIs<IssuanceSession.PreAuthorized>(
+            wallet.startIssuance(request.copy(offer = CredentialOfferInput.InlineJson(plain))),
+        )
+        assertIs<WalletIssuanceOutcome.Stored>(ordinary.accept())
+        assertEquals(1, wallet.credentials().size)
+        assertFalse("key_attestation" in CompactJws.decodeUnverified(trace.proofs.single()).protectedHeader)
+        assertEquals(1, choices)
         assertTrue(trace.providerBodies.isEmpty())
         wallet.close()
     }
@@ -140,18 +160,23 @@ class KeyOnlyProviderIssuanceTest {
     }
 
     @Test
-    fun rejectedProofSessionGivesRecoveryWithoutRetryingTheGrant() = runTest {
-        val trace = KeyAttestationIssuer().apply { rejectProviderSession = true }
-        val wallet = trace.open()
-        val offer = assertIs<IssuanceSession.PreAuthorized>(wallet.startIssuance(request))
-        val failed = assertIs<WalletIssuanceOutcome.Failed>(offer.accept(clientId = "wallet"))
-        assertTrue("Refresh the provider session" in failed.error.message, failed.error.message)
-        assertFalse("private provider detail" in failed.error.message)
-        assertFalse(failed.error.canRetryOffer)
-        assertEquals(1, trace.tokenCalls)
-        assertEquals(1, trace.providerBodies.size)
-        assertTrue(trace.proofs.isEmpty())
-        wallet.close()
+    fun rejectedProviderSessionStopsAtTheFirstRequiredAttestation() = runTest {
+        for ((composition, exchanges) in listOf(Composition.WalletInstanceAndKey to 0, Composition.Key to 1)) {
+            val trace = KeyAttestationIssuer(keyAttestation = composition == Composition.Key).apply {
+                rejectProviderSession = true
+            }
+            val wallet = trace.open(config = { trace.providerConfiguration().copy(composition = composition) })
+            val offer = assertIs<IssuanceSession.PreAuthorized>(wallet.startIssuance(request))
+            val failed = assertIs<WalletIssuanceOutcome.Failed>(offer.accept(clientId = "wallet"))
+            assertTrue("Refresh the provider session" in failed.error.message, failed.error.message)
+            assertFalse("private provider detail" in failed.error.message)
+            assertEquals(exchanges, trace.tokenCalls, composition.name)
+            if (exchanges > 0) assertFalse(failed.error.canRetryOffer)
+            assertEquals(1, trace.providerBodies.size)
+            assertTrue(trace.proofs.isEmpty())
+            assertTrue(wallet.credentials().isEmpty())
+            wallet.close()
+        }
     }
 
     @Test
