@@ -52,6 +52,7 @@ class InMemoryPersistence<V : Any> @JvmOverloads constructor(
         if (expected == null) pruneExpired(store)
         if (store.valid(id)?.value != expected) false
         else {
+            if (expected == null) pruneExpired(store)
             store[id] = entry(replacement, ttl)
             true
         }
