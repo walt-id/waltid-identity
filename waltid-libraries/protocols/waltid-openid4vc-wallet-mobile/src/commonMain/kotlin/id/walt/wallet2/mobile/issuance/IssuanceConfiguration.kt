@@ -64,7 +64,12 @@ public data class IssuanceConfiguration(
 
 /** How to satisfy an issuer's proof-key attestation requirement. */
 public sealed interface KeyAttestationDecision {
-    /** Use this independently trusted attester for the current exchange. */
+    /**
+     * Use an independently trusted proof-key attester for the current exchange.
+     *
+     * @constructor Supply a [provider] you trust for the issuer passed to
+     * [IssuanceConfiguration.keyAttestation]. This choice leaves wallet-instance authentication unchanged.
+     */
     public class Custom(
         /** Signs and verifies the attestation for the selected proof key. */
         public val provider: KeyAttestationProvider,
