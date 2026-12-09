@@ -47,6 +47,7 @@ import id.walt.walletdemo.compose.logic.createAndroidDemoSharingSettingsStore
 import id.walt.walletdemo.compose.ui.WalletDemoSharingReviewTestTags
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.cbor.CborByteString
@@ -257,10 +258,36 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
             expectedOrigins = listOf(nativeAppOrigin(fixture.context)),
         )
 
-        val (credential, pickerText) = fixture.shareWithoutWalletReview(
-            request = fixture.startCredentialRequest(session.requestJson),
-            candidateText = MDL_DOC_TYPE,
-        )
+        val request = fixture.startCredentialRequest(session.requestJson)
+        val device = fixture.device
+        fun pickerText(text: String) = By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text(text)
+        val details = requireNotNull(device.wait(Until.findObject(pickerText("View details")), UI_ELEMENT_TIMEOUT)) {
+            "Credential Manager did not offer to show the requested values"
+        }
+        val caller = fixture.context.applicationInfo.loadLabel(fixture.context.packageManager)
+        assertTrue("Picker omitted the requesting app", device.hasObject(
+            By.pkg(CREDENTIAL_SELECTOR_PACKAGE).textContains(caller.toString()),
+        ))
+        assertTrue("Picker omitted the selected mDL", device.hasObject(pickerText(MDL_DOC_TYPE)))
+        details.click()
+        val share = requireNotNull(device.wait(Until.findObject(pickerText("Continue")), UI_ELEMENT_TIMEOUT)) {
+            "Credential Manager did not open the disclosure details"
+        }
+        val displayed = device.findObjects(By.pkg(CREDENTIAL_SELECTOR_PACKAGE))
+            .filterNot { it.visibleBounds.isEmpty }
+            .mapNotNull { it.text }
+            .zipWithNext()
+        share.click()
+
+        val response = withTimeout(CREDENTIAL_OPERATION_TIMEOUT) {
+            while (!request.isComplete) {
+                assertFalse("Unexpected wallet review for the simple picker request", fixture.walletReviewVisible())
+                delay(200)
+            }
+            request.await().getOrThrow()
+        }
+        assertFalse("Unexpected wallet review for the simple picker request", fixture.walletReviewVisible())
+        val credential = requireNotNull(response.credential as? DigitalCredential)
         val info = assertVerifierAccepted(
             sessionId = session.sessionId,
             responseJson = credential.credentialJson,
@@ -270,10 +297,11 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
         val data = info.getValue("presented_credentials").jsonObject.getValue("mdl").jsonArray.single().jsonObject
             .getValue("credentialData").jsonObject
         val names = data.getValue(MDL_NAMESPACE).jsonObject
-        assertEquals(setOf("given_name", "family_name"), names.keys)
-        for ((field, value) in names) {
-            assertTrue("Picker omitted the field $field", pickerText.any { field in it })
-            assertTrue("Picker omitted the value for $field", pickerText.any { value.jsonPrimitive.content in it })
+        val labels = mapOf("given_name" to "Given name", "family_name" to "Family name")
+        assertEquals(labels.keys, names.keys)
+        for ((field, label) in labels) {
+            val value = names.getValue(field).jsonPrimitive.content
+            assertTrue("Picker did not show the received value under $label", (label to value) in displayed)
         }
     }
 

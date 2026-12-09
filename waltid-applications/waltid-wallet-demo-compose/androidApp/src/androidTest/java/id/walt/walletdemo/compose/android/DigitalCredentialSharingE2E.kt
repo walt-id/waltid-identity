@@ -159,55 +159,6 @@ internal abstract class DigitalCredentialSharingE2E {
         }
     }
 
-    /** Selects a Credential Manager candidate and requires completion without a wallet review. */
-    protected suspend fun Fixture.shareWithoutWalletReview(
-        request: DigitalCredentialRequestHandle,
-        candidateText: String,
-    ): Pair<DigitalCredential, List<String>> {
-        val pickerText = mutableListOf<String>()
-        fun recordPicker() {
-            pickerText += device.credentialManagerNodes().mapNotNull { node ->
-                runCatching { node.text?.takeIf { !node.visibleBounds.isEmpty } }.getOrNull()
-            }
-        }
-        val deadline = System.currentTimeMillis() + CREDENTIAL_OPERATION_TIMEOUT
-        var candidateSelected = false
-
-        while (!request.isComplete && System.currentTimeMillis() < deadline) {
-            assertFalse("Unexpected wallet review for the simple picker request", walletReviewVisible())
-            // Credential Manager can show just the field names until the holder opens the values.
-            if (device.clickCredentialManagerNode { it.text == "View details" }) {
-                delay(CLEANUP_POLL_MILLIS)
-                continue
-            }
-            if (!candidateSelected && device.findCredentialManagerText(candidateText) != null) {
-                recordPicker()
-                assertTrue(
-                    "Could not click the '$candidateText' candidate",
-                    device.clickCredentialManagerCandidate(candidateText),
-                )
-                candidateSelected = true
-            } else if (device.findEnabledCredentialManagerContinue() != null) {
-                recordPicker()
-                assertTrue(
-                    "Could not click Credential Manager's Continue button",
-                    device.clickCredentialManagerNode(::isCredentialManagerContinue),
-                )
-            }
-            delay(CLEANUP_POLL_MILLIS)
-        }
-
-        if (!request.isComplete) {
-            fail(
-                "Credential Manager did not complete without a wallet review.\n" +
-                    pickerDiagnostic(request, candidateText, candidateSelected),
-            )
-        }
-        assertFalse("Unexpected wallet review for the simple picker request", walletReviewVisible())
-        val credential = request.await().getOrThrow().credential
-        return requireNotNull(credential as? DigitalCredential) { "Caller did not receive a digital credential" } to pickerText
-    }
-
     protected fun Fixture.dismissProviderFailure(request: DigitalCredentialRequestHandle, expectedMessage: String) {
         assertTrue("Provider failure was not displayed",
             device.wait(Until.hasObject(By.pkg(context.packageName).text("Unable to share")), UI_ELEMENT_TIMEOUT))
@@ -229,12 +180,19 @@ internal abstract class DigitalCredentialSharingE2E {
         var promptAsserted = false
         var candidateSelected = false
 
-        while (System.currentTimeMillis() < deadline) {
-            if (walletReviewVisible()) return
+        // The last picker interaction can span the deadline. Check the resulting screen first.
+        while (!walletReviewVisible()) {
             if (request.isComplete) {
                 fail(
                     "Credential Manager completed the request before wallet provider review opened: " +
                         request.completedResultDescription(),
+                )
+            }
+
+            if (System.currentTimeMillis() >= deadline) {
+                fail(
+                    "Credential Manager did not open wallet provider review.\n" +
+                        pickerDiagnostic(request, candidateText, candidateSelected),
                 )
             }
 
@@ -265,11 +223,6 @@ internal abstract class DigitalCredentialSharingE2E {
 
             Thread.sleep(CLEANUP_POLL_MILLIS)
         }
-
-        fail(
-            "Credential Manager did not open wallet provider review.\n" +
-                pickerDiagnostic(request, candidateText, candidateSelected),
-        )
     }
 
     protected suspend fun Fixture.awaitCancellationOutcome(
@@ -446,10 +399,7 @@ internal abstract class DigitalCredentialSharingE2E {
         }.getOrDefault(false)
 
     private fun UiDevice.credentialManagerNodes(): List<UiObject2> =
-        findObjects(By.pkg(CREDENTIAL_SELECTOR_PACKAGE)).flatMap { it.flatten() }
-
-    private fun UiObject2.flatten(): List<UiObject2> =
-        listOf(this) + runCatching { children.flatMap { it.flatten() } }.getOrDefault(emptyList())
+        findObjects(By.pkg(CREDENTIAL_SELECTOR_PACKAGE))
 
     protected fun pickerDiagnostic(
         request: DigitalCredentialRequestHandle,
