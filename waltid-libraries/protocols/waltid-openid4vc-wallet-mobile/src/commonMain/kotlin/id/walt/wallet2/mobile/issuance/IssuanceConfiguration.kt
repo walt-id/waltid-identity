@@ -15,7 +15,7 @@ import io.ktor.http.Url
  */
 public data class IssuanceConfiguration(
     /**
-     * Separate client attester for authorization servers that require it. A [walletProvider]
+     * Separate client attester for authorization servers that require it. A [walletProvider][IssuanceConfiguration.walletProvider]
      * configured for wallet instances takes precedence. A failed request never switches services.
      */
     public val attestation: WalletAttestationConfig? = null,
@@ -43,7 +43,7 @@ public data class IssuanceConfiguration(
     /**
      * Selects the proof-key attester for the exact credential issuer when a chosen credential needs
      * one. Reattach this policy after reopening, including for browser and signing continuations.
-     * Without a policy the wallet uses a key-capable [walletProvider]. Wallet-instance authentication
+     * Without a policy the wallet uses a key-capable [walletProvider][IssuanceConfiguration.walletProvider]. Wallet-instance authentication
      * is independent. A rejection or exception never delegates to another provider.
      */
     public val keyAttestation: (suspend (credentialIssuer: String) -> KeyAttestationDecision)? = null,
