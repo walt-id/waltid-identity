@@ -70,7 +70,7 @@ class IssuanceMappingTest {
         ).toDemoIssuanceOutcome() as WalletDemoIssuanceOutcome.Failed
 
         assertFalse(retryable.offerConsumed)
-        assertEquals(WalletDemoIssuanceRetry.Offer, retryable.retry)
+        assertEquals(WalletDemoIssuanceRetry.Offer("issuance-retryable"), retryable.retry)
         assertTrue(terminal.offerConsumed)
         assertFalse(signing.offerConsumed)
         assertEquals(WalletDemoIssuanceRetry.Signing("issuance-signing"), signing.retry)

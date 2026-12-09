@@ -560,6 +560,27 @@ final class WalletViewModelReceiveTests: XCTestCase {
         }
     }
 
+    func testBrowserReturnAfterLockRestoresOfferForFreshAuthorization() async throws {
+        let failure = IssuanceFailure(code: .crypto, message: "Token signing dismissed", retry: .offer)
+        let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: .authorizationCode, firstAcceptanceFailure: failure)
+        let (model, _) = try await openReview(client)
+        model.acceptOffer()
+        try await waitUntil { model.authorizationRequestURL != nil }
+        model.authorizationRequestOpened()
+        model.lock()
+        model.unlockForTests()
+        try await waitUntil { model.isReady }
+        model.handleDeepLink(try XCTUnwrap(URL(string: "openid://callback?code=old&state=state-1")))
+        try await waitUntil { model.acceptOfferEnabled && !model.isLoading }
+        XCTAssertFalse(model.awaitingSigning)
+        XCTAssertEqual(model.issuanceCopyCounts, ["ExampleCredential": 1])
+        XCTAssertNil(model.authorizationRequestURL)
+        model.acceptOffer()
+        try await waitUntil { model.authorizationRequestURL != nil }
+        let callbacks = await client.issuanceContinuationCalls
+        XCTAssertEqual(callbacks, 1)
+    }
+
     func testBrowserReturnAfterLockRestoresSigningWithoutReplayingOffer() async throws {
         let (model, client) = try await offerBeforeSigning(withProgress: false, grant: .authorizationCode)
         model.acceptOffer()
@@ -570,7 +591,7 @@ final class WalletViewModelReceiveTests: XCTestCase {
         try await waitUntil { model.isReady }
         await client.failNextSigningRead()
         model.handleDeepLink(try XCTUnwrap(URL(string: "openid://callback?code=code-1&state=state-1")))
-        try await waitUntil { model.issuanceReceipt?.pendingSigning != nil && !model.isLoading }
+        try await waitUntil { model.issuanceReceipt?.pendingReview != nil && !model.isLoading }
         XCTAssertFalse(model.acceptOfferEnabled)
         model.refreshIssuanceStatus()
         try await waitUntil { model.awaitingSigning && !model.isLoading }
@@ -1267,6 +1288,10 @@ final class WalletViewModelReceiveTests: XCTestCase {
             retry: .signing
         )
         let client = TransactionCodeWalletClient(transactionCode: nil, issuanceGrant: grant, firstAcceptanceFailure: failure, failWithProgress: withProgress)
+        return try await openReview(client)
+    }
+
+    private func openReview(_ client: TransactionCodeWalletClient) async throws -> (WalletViewModel, TransactionCodeWalletClient) {
         let model = WalletViewModel(walletClient: client, identityDocumentRegistrationUpdate: {})
         model.unlockForTests()
         try await waitUntil { model.isReady }
@@ -1525,13 +1550,13 @@ private actor TransactionCodeWalletClient: WalletClient {
     private var signingReadFails = false
     func failNextSigningRead() { signingReadFails = true }
 
-    func pendingIssuanceSigning(_ id: IssuanceSessionID) async throws -> RestoredSigningOffer? {
+    func pendingReview(_ id: IssuanceSessionID, retry: IssuanceRetry) async throws -> RestoredIssuanceReview? {
         if signingReadFails {
             signingReadFails = false
             throw WalletError.invalidInput("Session temporarily unavailable")
         }
         guard id == reviewedOffer.id else { return nil }
-        return RestoredSigningOffer(offer: reviewedOffer.offer, copyCounts: ["ExampleCredential": 2])
+        return RestoredIssuanceReview(offer: reviewedOffer.offer, copyCounts: ["ExampleCredential": retry == .signing ? 2 : 1])
     }
 
     private var reviewedOffer: ReviewedIssuanceOffer {

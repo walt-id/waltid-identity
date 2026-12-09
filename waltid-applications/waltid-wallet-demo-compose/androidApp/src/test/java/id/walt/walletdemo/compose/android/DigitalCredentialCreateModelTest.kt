@@ -244,7 +244,7 @@ class DigitalCredentialCreateModelTest {
 
     @Test fun recoverableCodeFailureRetainsTheDraftAndFailedDetailsRefreshDoesNotLoseTheSavedIds() = runTest(dispatcher) {
         val client = Client()
-        client.outcome = WalletDemoIssuanceOutcome.Failed("Incorrect code", retry = WalletDemoIssuanceRetry.Offer)
+        client.outcome = WalletDemoIssuanceOutcome.Failed("Incorrect code", retry = WalletDemoIssuanceRetry.Offer("issuance-session"))
         val model = model(client)
         model.start(false); runCurrent()
         model.draft.transactionCode = "1234"

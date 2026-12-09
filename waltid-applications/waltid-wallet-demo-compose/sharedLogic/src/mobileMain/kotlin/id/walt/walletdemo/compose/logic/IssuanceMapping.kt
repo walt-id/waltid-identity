@@ -88,7 +88,7 @@ fun WalletIssuanceOutcome.toDemoIssuanceOutcome(): WalletDemoIssuanceOutcome =
             notAttemptedTargetCount = failure?.notAttempted?.size ?: 0,
             retry = when (retry) {
                 null -> null
-                IssuanceRetry.OFFER -> WalletDemoIssuanceRetry.Offer
+                IssuanceRetry.OFFER -> WalletDemoIssuanceRetry.Offer(sessionId)
                 IssuanceRetry.SIGNING -> WalletDemoIssuanceRetry.Signing(sessionId, failure?.let { stopped ->
                     (listOf(stopped.target) + stopped.notAttempted).map { it.credentialConfigurationId }
                 }.orEmpty())
