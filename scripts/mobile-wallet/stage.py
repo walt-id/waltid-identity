@@ -10,15 +10,12 @@ import shutil
 import subprocess
 import sys
 
+from check_paths import check_paths
 import maven
 
 ROOT = Path(__file__).resolve().parents[2]
 # Kotlin serializes absolute source filenames in JS and Native IR.
 WORK = Path("/tmp/walt-wallet-stage")
-SAMPLE = [
-    f":waltid-libraries:credentials:waltid-dcql:publish{target}PublicationToWalletStagingRepository"
-    for target in ("Js", "IosArm64")
-]
 
 
 def stage_repository(repo, output, version):
@@ -46,37 +43,32 @@ def build(args):
     subprocess.run(["tar", "-xf", archive, "-C", src], check=True)
 
     scripts = Path("scripts/mobile-wallet")
-    verifier = scripts / "maven.py"
-    scanner = scripts / "clean/check_paths.py"
-    if not args.sample:
-        for script in (scripts / "stage.py", scanner, verifier):
-            if (src / script).read_bytes() != (ROOT / script).read_bytes():
-                raise ValueError(f"{script} must match the selected release revision")
+    for name in ("stage.py", "check_paths.py", "maven.py"):
+        script = scripts / name
+        if (src / script).read_bytes() != (ROOT / script).read_bytes():
+            raise ValueError(f"{script} must match the selected release revision")
 
     # Do not inherit Gradle init scripts, local properties, JVM flags or credentials.
-    inputs = ("PATH", "JAVA_HOME", "ANDROID_HOME", "DEVELOPER_DIR", "WALLET_KLIB_SOURCE_ROOT")
+    inputs = ("PATH", "JAVA_HOME", "ANDROID_HOME", "DEVELOPER_DIR")
     env = {key: os.environ[key] for key in inputs if key in os.environ}
     env.update(HOME=str(home), TMPDIR=str(tmp), LANG="en_US.UTF-8",
                GRADLE_USER_HOME=str(home / ".gradle"), KONAN_DATA_DIR=str(home / ".konan"),
                JAVA_TOOL_OPTIONS=f"-Duser.home={home} -Djava.io.tmpdir={tmp} -XX:ActiveProcessorCount=2")
-    tasks = SAMPLE if args.sample else ["stageMobileWallet"]
+    tasks = ["stageMobileWallet"]
     subprocess.run([
         "./gradlew", "--no-daemon", "--no-build-cache", "--no-configuration-cache",
         "--console=plain", "--max-workers=2", f"-Dmaven.repo.local={home / '.m2/repository'}",
         "-PenableAndroidBuild=true", "-PenableIosBuild=true",
         f"-Pversion={args.version}", f"-PwalletStagingRepository={repo}", *tasks,
     ], cwd=src, env=env, check=True)
-    subprocess.run([sys.executable, (ROOT if args.sample else src) / scanner, repo], check=True)
+    check_paths(repo)
     toolchain = {
         name: subprocess.check_output(command, cwd=src, env=env, text=True).strip()
         for name, command in (("gradle", ["./gradlew", "--version"]), ("xcode", ["xcodebuild", "-version"]))
     }
     receipt = dict(revision=args.revision, version=args.version,
-                   scope="sample" if args.sample else "full", tasks=tasks, toolchain=toolchain)
-    if args.sample:
-        shutil.copytree(repo, args.output / "repository")
-    else:
-        receipt["inventory_sha256"] = stage_repository(repo, args.output, args.version)
+                   scope="full", tasks=tasks, toolchain=toolchain,
+                   inventory_sha256=stage_repository(repo, args.output, args.version))
     (args.output / "build.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 
@@ -85,16 +77,13 @@ def main():
     parser.add_argument("--revision", required=True, help="full Git commit SHA to export")
     parser.add_argument("--version", required=True, help="local Maven version")
     parser.add_argument("--output", required=True, type=Path, help="new directory for repository/ and build.json")
-    parser.add_argument("--sample", action="store_true", help="only rehearse DCQL JS and iOS arm64")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.revision) or subprocess.check_output(
         ["git", "--no-replace-objects", "cat-file", "-t", args.revision], cwd=ROOT, text=True
     ).strip() != "commit":
         parser.error("--revision must identify an exact Git commit")
-    if not re.fullmatch(r"[0-9][A-Za-z0-9._-]*", args.version):
-        parser.error("invalid Maven version")
-    if not args.sample and not re.fullmatch(r"\d+\.\d+\.\d+-alpha\d+", args.version):
-        parser.error("full staging requires a mobile alpha version")
+    if not re.fullmatch(r"\d+\.\d+\.\d+-alpha\d+", args.version):
+        parser.error("expected a mobile alpha version")
     if not all(os.environ.get(key) for key in ("JAVA_HOME", "ANDROID_HOME")):
         parser.error("set JAVA_HOME and ANDROID_HOME")
     args.output = args.output.resolve()

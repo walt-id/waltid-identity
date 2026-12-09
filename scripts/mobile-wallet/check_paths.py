@@ -1,10 +1,7 @@
-#!/usr/bin/env python3
 """Reject developer paths in a local Maven tree, including nested ZIP members."""
 
-import argparse
 from io import BytesIO
 from pathlib import Path
-import sys
 import zipfile
 
 ARCHIVES = {".aar", ".jar", ".klib", ".zip"}
@@ -41,31 +38,15 @@ def inputs(directory):
             raise ValueError(f"unexpected repository entry at {path}")
 
 
-def check(repository):
-    files = archives = failures = 0
+def check_paths(repository):
     if not repository.is_dir() or repository.is_symlink():
         raise ValueError(f"expected a Maven repository directory at {repository}")
+    archives = 0
+    hits = []
     for path in inputs(repository):
-        files += 1
         archives += path.suffix.lower() in ARCHIVES
-        hits = list(inspect(str(path.relative_to(repository)), path.read_bytes()))
-        failures += bool(hits)
-        for hit in hits:
-            print(f"developer path in {hit}", file=sys.stderr)
-    print(f"Scanned {files} files ({archives} archives), found developer paths in {failures} files.")
+        hits.extend(inspect(str(path.relative_to(repository)), path.read_bytes()))
+    if hits:
+        raise ValueError("developer paths in " + ", ".join(hits))
     if not archives:
         raise ValueError("no Maven archives to inspect")
-    return failures == 0
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("repository", type=Path)
-    try:
-        return 0 if check(parser.parse_args().repository) else 1
-    except (OSError, ValueError) as error:
-        parser.error(str(error))
-
-
-if __name__ == "__main__":
-    sys.exit(main())

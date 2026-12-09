@@ -40,14 +40,20 @@ tasks.withType<DependencyUpdatesTask>().configureEach {
 }
 
 if (providers.gradleProperty("walletStagingRepository").isPresent) {
-    // Inline code can carry the dependency producer's source paths into our KLIBs.
-    providers.environmentVariable("WALLET_KLIB_SOURCE_ROOT").orNull?.let { root ->
-        require(File(root).isAbsolute && File(root).parent != null) { "Expected a dependency checkout path" }
-        allprojects {
-            tasks.withType<KotlinCompilationTask<*>>().configureEach {
-                if (compilerOptions is KotlinJsCompilerOptions || compilerOptions is KotlinNativeCompilerOptions) {
-                    compilerOptions.freeCompilerArgs.add("-Xklib-relative-path-base=$root")
-                }
+    // Our serialization fork embeds its checkout path in inline code shared by JS and Native.
+    // Read it from the pinned KLIB. The final archive scan catches any other absolute home paths.
+    val version = identityLibs.kotlinx.serialization.json.get().version
+    val core = dependencies.create("org.jetbrains.kotlinx:kotlinx-serialization-core-js:$version@klib")
+    val klib = configurations.detachedConfiguration(core).apply {
+        attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named("kotlin-api"))
+    }.singleFile
+    val paths = zipTree(klib).matching { include("**/strings.knt") }
+    val checkout = Regex("""/home/[\w./-]+/kotlinx\.serialization(?=/core/commonMain/)""")
+    val bases = paths.mapNotNull { checkout.find(it.readText(Charsets.ISO_8859_1))?.value }.distinct()
+    allprojects {
+        tasks.withType<KotlinCompilationTask<*>>().configureEach {
+            if (compilerOptions is KotlinJsCompilerOptions || compilerOptions is KotlinNativeCompilerOptions) {
+                compilerOptions.freeCompilerArgs.addAll(bases.map { "-Xklib-relative-path-base=$it" })
             }
         }
     }

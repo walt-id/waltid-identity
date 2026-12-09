@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         target: [android, kmp, demo]
-    runs-on: ${{ matrix.target == 'android' && 'ubuntu-24.04' || 'xcode-27' }}
+    runs-on: ${{ matrix.target == 'kmp' && 'xcode-27' || 'ubuntu-24.04' }}
     timeout-minutes: 120
     env:
       VERSION: ${{ inputs.version }}
@@ -55,34 +55,26 @@ jobs:
           set -- "$TARGET" "$RUNNER_TEMP/candidate/repository" "$VERSION" "$RUNNER_TEMP/consumer"
           if [[ "$PUBLIC" == true ]]; then set -- "$@" --public; fi
           scripts/mobile-wallet/qualification/check.sh "$@"
-      - uses: actions/setup-node@v6
-        if: matrix.target == 'android'
-        with:
-          node-version: '24'
-          package-manager-cache: false
       - name: Prepare the Android emulator
-        if: matrix.target == 'android'
+        if: matrix.target != 'kmp'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sdkmanager 'emulator' 'system-images;android-37.0;google_apis;x86_64'
       - uses: reactivecircus/android-emulator-runner@v2.38.0
-        if: matrix.target == 'android'
+        if: matrix.target != 'kmp'
         with:
           api-level: '37.0'
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: scripts/mobile-wallet/qualification/journey.sh "$RUNNER_TEMP/consumer" emulator-5554
+          script: scripts/mobile-wallet/qualification/journey.sh "${{ matrix.target }}" "$RUNNER_TEMP/consumer" emulator-5554
       - uses: actions/upload-artifact@v7
         if: matrix.target != 'kmp'
         with:
           name: ${{ matrix.target }}-${{ inputs.candidate_run && format('public-{0}', github.run_attempt) || 'candidate' }}
-          path: |
-            ${{ runner.temp }}/consumer/*-runtime.txt
-            ${{ runner.temp }}/consumer/journey.*/app.log
-            ${{ runner.temp }}/consumer/journey.*/peer.log
+          path: ${{ runner.temp }}/consumer/*-runtime.txt
           if-no-files-found: error
       - uses: actions/download-artifact@v8
         if: inputs.candidate_run && matrix.target != 'kmp'

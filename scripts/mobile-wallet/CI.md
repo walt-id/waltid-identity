@@ -2,7 +2,7 @@
 
 Use [Release candidate on manual push](../../.github/workflows/release-candidate.yml) twice on the same reviewed commit. **Leaving all mobile fields empty starts a stack release.** Before merge, use the CLI to [select the branch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow). Stop if GitHub rejects the mobile inputs.
 
-The upload uses the existing stack Maven credentials. Confirm write access, retention of unlisted versions, preservation of indexes during maintenance and protection against concurrent writes. For alpha01 configure the masked repository setting [`WALLET_KLIB_SOURCE_ROOT`](clean/README.md) and retain the [COSE snapshot](README.md#cose-exception-for-140-alpha01).
+The upload uses the existing stack Maven credentials. Confirm write access, retention of unlisted versions, preservation of indexes during maintenance and protection against concurrent writes. For alpha01 retain the [COSE snapshot](README.md#cose-exception-for-140-alpha01).
 
 ## 1. Build
 

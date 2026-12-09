@@ -30,7 +30,7 @@ cd "$WALLET_REPORT/project"
 if [[ $1 == demo ]]; then
     git -C "$root" archive "$revision" | tar -xf -
     app=:waltid-applications:waltid-wallet-demo-compose:androidApp
-    tasks=(-PenableAndroidBuild=true -PenableIosBuild=true "-Pversion=$3"
+    tasks=(-PenableAndroidBuild=true -PenableIosBuild=false "-Pversion=$3"
         "$app:assemblePreviewDebug" "$app:assemblePreviewDebugAndroidTest"
         "$app:assemblePreviewRelease" "$app:checkWalletRuntime")
 else

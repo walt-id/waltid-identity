@@ -8,10 +8,11 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
+
+from check_paths import check_paths
 
 HOST = "maven.waltid.dev"
 ROOT = "id/walt/protocols/waltid-openid4vc-wallet-"
@@ -256,7 +257,7 @@ def main():
         require(args.approve == digest, "Supply the reviewed inventory SHA-256 with --approve")
         require(os.environ.get("MAVEN_USERNAME") and os.environ.get("MAVEN_PASSWORD"),
                 "Set MAVEN_USERNAME and MAVEN_PASSWORD for publication")
-        subprocess.run([sys.executable, Path(__file__).parent / "clean/check_paths.py", root], check=True)
+        check_paths(root)
     remote = Repository()
     if COSE in external:
         remote.check_cose()
@@ -267,5 +268,5 @@ if __name__ == "__main__":
     try:
         main()
     except (ValueError, KeyError, TypeError, OSError, ET.ParseError, http.client.HTTPException,
-            zipfile.BadZipFile, subprocess.CalledProcessError) as error:
+            zipfile.BadZipFile) as error:
         sys.exit(f"Stopped: {error}")

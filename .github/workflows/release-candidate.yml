@@ -371,10 +371,7 @@ jobs:
           cmdline-tools-version: '16111833'
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
       - name: Build once and retain only versioned files
-        env:
-          WALLET_KLIB_SOURCE_ROOT: ${{ secrets.WALLET_KLIB_SOURCE_ROOT }}
         run: |
-          : "${WALLET_KLIB_SOURCE_ROOT:?Configure the serialization source prefix before staging}"
           bundle="$RUNNER_TEMP/candidate"
           python3 scripts/mobile-wallet/stage.py --revision "$REVISION" --version "$VERSION" --output "$bundle"
           cp LICENSE NOTICE.md THIRD-PARTY-NOTICE.md "$bundle/"
@@ -415,7 +412,6 @@ jobs:
       - name: Check the release inputs and record indexes before any write
         run: |
           python3 -m unittest discover -s scripts/mobile-wallet
-          python3 -m unittest discover -s scripts/mobile-wallet/clean
           python3 scripts/mobile-wallet/maven.py preflight candidate --version "$VERSION" --revision "$REVISION"
           DIGEST=$(sha256sum candidate/inventory.sha256 | cut -d ' ' -f1)
           {
