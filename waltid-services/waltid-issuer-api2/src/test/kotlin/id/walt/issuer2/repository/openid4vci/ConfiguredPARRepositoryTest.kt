@@ -85,6 +85,19 @@ class ConfiguredPARRepositoryTest {
         assertNull(repository.consume(record.requestId, Clock.System.now()))
     }
 
+    @Test
+    fun earlierLoginRetentionPayloadsRequireAFreshPar() = runTest {
+        val raw = ConfiguredPersistence<String>("issuer2_pushed_authorization_requests", 90.seconds, { it }, { it })
+        val repository = ConfiguredPARRepository(raw)
+        val record = testRecord()
+        val previous = JsonObject(Json.encodeToJsonElement(record).jsonObject +
+            ("retainUntil" to JsonPrimitive(record.expiresAt.toString())))
+        raw.set(record.requestId, previous.toString(), 90.seconds)
+
+        assertNull(repository.get(record.requestId, record.createdAt))
+        assertNull(repository.consume(record.requestId, record.createdAt))
+    }
+
     private fun testRecord(): DefaultPARRecord {
         val now = Clock.System.now()
         val requestId = "par-${now.toEpochMilliseconds()}"

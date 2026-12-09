@@ -953,9 +953,14 @@ The wallet can reopen a valid URI before completing login. Each visit has its ow
 The first approval or explicit denial consumes the reference across all visits.
 Wallet-initiated visits reuse the same profile-derived issuance session. Custom OSS issuance-session repositories must implement `insertProfileSession` atomically to support wallet-initiated PAR.
 
-When upgrading replicas that share Redis, drain the previous issuer2 version from authorization, callback and session traffic before upgraded replicas write sessions. The previous version reads every stored session to find a callback and rejects the new private login fields. Upgraded replicas can finish pending logins written by the previous release.
+When upgrading replicas that share Redis, stop the old replicas from writing PARs and
+drain them from authorization, callback, and session traffic. Before accepting browser
+visits on upgraded replicas, wait the longest configured old `expires_in` after the
+last old PAR write, plus any clock skew. Old Redis records can expire during an
+accepted login because their storage TTL ends at the public URI deadline.
+Wallets with outstanding PAR logins must start with a fresh `/par` request.
 
-**Upgrade:** no migration is provided. Old PAR entries are rejected unless explicitly
+**Upgrade:** no migration is provided. Old raw-map PAR entries are rejected unless explicitly
 migrated to valid typed records preserving client binding, authentication information,
 and original expiry. Otherwise, clients must submit a new PAR request. Unmigrated
 raw-map authorization sessions are closed and must restart. Old unbound login links

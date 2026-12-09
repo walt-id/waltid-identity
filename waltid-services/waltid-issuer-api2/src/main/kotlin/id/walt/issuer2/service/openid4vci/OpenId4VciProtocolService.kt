@@ -385,8 +385,8 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
             val error = when {
                 parId != null && parRepository == null ->
                     OAuthError(OAuthErrorCodes.SERVER_ERROR, "External PAR login requires the provider's PAR repository")
-                // A competing callback may have finished between the provider's lookup and the session read.
-                parId != null && storedRequest?.pushedRequestId == parId && parRepository?.get(parId, Clock.System.now()) == null ->
+                // Check for a competing completion using the time of this visit's admission.
+                parId != null && storedRequest?.pushedRequestId == parId && parRepository?.get(parId, visitStartedAt) == null ->
                     OAuthError(OAuthErrorCodes.INVALID_REQUEST_URI, "request_uri is no longer available")
                 !sessionService.prepareExternalLogin(issuanceSession, authorizationRequest.toDefaultAuthorizationRequest(), visitId, loginDeadline) ->
                     OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Authorization session changed")
@@ -431,7 +431,7 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         val visit = parameters[INTERNAL_LOGIN_VISIT_PARAMETER]
         val deadline = when {
             visit != null -> requireNotNull(session.externalLoginVisits[visit.singleOrNull()]?.expiresAt) { "Invalid login reference" }
-            stored.pushedRequestId != null -> requireNotNull(session.externalLoginExpiresAt) { "Missing login visit" }
+            stored.pushedRequestId != null -> throw IllegalArgumentException("Missing login visit")
             else -> null
         }
         require(session.isActiveExternalLogin(deadline)) { "Expired or invalid login reference" }
@@ -564,7 +564,6 @@ class OpenId4VciProtocolService @JvmOverloads constructor(
         val authorizationRequest = storedAuthorizationRequest.withIssuer(metadataService.issuerBaseUrl())
 
         val deadline = pendingSession.externalLoginVisits.values.firstOrNull { it.state == resolvedAuthServerState }?.expiresAt
-            ?: pendingSession.externalLoginExpiresAt
         if (!pendingSession.isActiveExternalLogin(deadline)) {
             val authorizationError = OAuthError(OAuthErrorCodes.INVALID_REQUEST, "issuer_state is invalid")
             notificationService.notify(

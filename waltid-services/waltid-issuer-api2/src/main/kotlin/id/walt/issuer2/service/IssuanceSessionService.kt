@@ -263,7 +263,8 @@ class IssuanceSessionService(
 
     suspend fun findByExternalAuthorizationState(state: String): IssuanceSession? =
         repository.list().firstOrNull { session ->
-            session.externalAuthorizationState == state || session.externalLoginVisits.values.any { it.state == state }
+            if (session.authorizationRequest?.pushedRequestId == null) session.externalAuthorizationState == state
+            else session.externalLoginVisits.values.any { it.state == state }
         }
 
     internal suspend fun prepareExternalLogin(
@@ -273,7 +274,7 @@ class IssuanceSessionService(
         if (visitId == null) {
             return repository.compareAndSet(session, session.copy(
                 authorizationRequest = request, externalAuthorizationState = null, externalLoginStarted = false,
-                externalLoginExpiresAt = null, externalLoginVisits = emptyMap(),
+                externalLoginVisits = emptyMap(),
             ))
         }
         val visit = ExternalLoginVisit(requireNotNull(expiresAt))
@@ -286,8 +287,7 @@ class IssuanceSessionService(
             val visits = if (sameRequest) current.externalLoginVisits.filterValues { it.expiresAt > now() } else emptyMap()
             current.copy(
                 authorizationRequest = request, externalLoginStarted = sameRequest && current.externalLoginStarted,
-                externalAuthorizationState = current.externalAuthorizationState.takeIf { sameRequest },
-                externalLoginExpiresAt = current.externalLoginExpiresAt.takeIf { sameRequest },
+                externalAuthorizationState = null,
                 externalLoginVisits = visits + (visitId to visit),
             )
         } != null
@@ -305,7 +305,7 @@ class IssuanceSessionService(
 
     internal suspend fun consumeExternalAuthorizationState(session: IssuanceSession, state: String): IssuanceSession? =
         updateLogin(session) { current ->
-            val deadline = current.externalLoginVisits.values.firstOrNull { it.state == state }?.expiresAt ?: current.externalLoginExpiresAt
+            val deadline = current.externalLoginVisits.values.firstOrNull { it.state == state }?.expiresAt
             if (deadline != null && deadline <= now()) null else current.withoutLoginState(state)
         }
 
@@ -333,7 +333,7 @@ class IssuanceSessionService(
 
     private fun IssuanceSession.withoutLoginState(state: String): IssuanceSession? {
         val visitId = externalLoginVisits.entries.firstOrNull { it.value.state == state }?.key
-        if (state != externalAuthorizationState && visitId == null) return null
+        if (visitId == null && (authorizationRequest?.pushedRequestId != null || state != externalAuthorizationState)) return null
         return copy(
             externalAuthorizationState = externalAuthorizationState.takeUnless { it == state },
             externalLoginStarted = true,

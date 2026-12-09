@@ -28,15 +28,16 @@ class PublicIssuanceSessionTest {
             responseTypes = setOf("code"), redirectUri = "https://wallet.example/cb", state = "wallet-state", pushedRequestId = "stored-par",
         )
         val single = original.copy(
-            authorizationRequest = request, externalLoginStarted = true, externalLoginExpiresAt = original.expiresAt,
+            authorizationRequest = request, externalLoginStarted = true,
             externalLoginVisits = mapOf("visit" to ExternalLoginVisit(original.expiresAt, "upstream-state")),
         )
         val batch = single.copy(issuanceRequests = single.issuanceRequests + single.issuanceRequests.single().copy(credentialIdentifier = "B"))
         for (session in listOf(single, batch)) {
-            val restored = IssuanceSessionStorageCodec.decode(Json.encodeToString(session))
+            val oldSnapshot = JsonObject(Json.encodeToJsonElement(session).jsonObject +
+                ("externalLoginExpiresAt" to JsonPrimitive(original.expiresAt.toString())))
+            val restored = IssuanceSessionStorageCodec.decode(oldSnapshot.toString())
             assertNull(restored.externalAuthorizationState)
             assertTrue(restored.externalLoginStarted)
-            assertEquals(single.externalLoginExpiresAt, restored.externalLoginExpiresAt)
             assertEquals(single.externalLoginVisits, restored.externalLoginVisits)
             assertEquals(request.pushedRequestId, restored.authorizationRequest?.pushedRequestId)
             for (json in listOf(Json, Json { encodeDefaults = true })) {

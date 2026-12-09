@@ -35,8 +35,8 @@ class ConfiguredPARRepository(
     private fun decode(stored: String): DefaultPARRecord? {
         val document = Json.parseToJsonElement(stored).jsonObject
         if ((document["authorizationRequest"] as? JsonObject)?.get("client") !is JsonObject) return null
-        // Earlier versions stored a per-login retention deadline. Their persistence TTL still applies.
-        return Json.decodeFromJsonElement<DefaultPARRecord>(JsonObject(document - "retainUntil"))
+        if ("retainUntil" in document) return null
+        return Json.decodeFromJsonElement<DefaultPARRecord>(document)
     }
 }
 

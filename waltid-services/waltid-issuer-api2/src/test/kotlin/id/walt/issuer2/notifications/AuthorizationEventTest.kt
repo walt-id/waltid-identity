@@ -772,6 +772,73 @@ class AuthorizationEventTest {
     }
 
     @Test
+    fun `an admitted PAR visit can finish when the URI expires during the session read`() = runTest {
+        val offer = session("admitted-before-expiry")
+        val sessions = InMemorySessionRepository(listOf(offer))
+        val sessionRead = CompletableDeferred<Unit>()
+        val resumeVisit = CompletableDeferred<Unit>()
+        var pauseVisit = false
+        var uriDeadline = Instant.DISTANT_FUTURE
+        val delayedReads = object : IssuanceSessionRepository by sessions {
+            override suspend fun get(sessionId: String): IssuanceSession? {
+                if (pauseVisit) {
+                    pauseVisit = false
+                    sessionRead.complete(Unit)
+                    resumeVisit.await()
+                }
+                return sessions.get(sessionId)
+            }
+        }
+        val store = InMemoryPARRepository(DEFAULT_ISSUANCE_SESSION_LIFETIME)
+        val parRepository = object : PARRepository by store {
+            override suspend fun get(requestId: String, now: Instant): PARRecord? =
+                if (now < uriDeadline) store.get(requestId, now) else null
+        }
+        lateinit var provider: OAuth2Provider
+        val service = protocolService(sessionRepository = delayedReads, parRepository = parRepository,
+            oauth2ProviderDecorator = { provider = it; it },
+        )
+        val params = provider.pushForLogin(offer.sessionId)
+        assertEquals(302, service.processAuthorizeRequest(params, "first").status)
+        pauseVisit = true
+        val admitted = async { service.processAuthorizeRequest(params, "admitted") }
+        sessionRead.await()
+        uriDeadline = Clock.System.now()
+        resumeVisit.complete(Unit)
+
+        val response = admitted.await()
+        assertEquals(302, response.status)
+        val fresh = assertIs<AuthorizationRequestResult.Failure>(provider.createAuthorizationRequest(params))
+        assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI, fresh.error.error)
+        assertEquals(400, service.processAuthorizeRequest(params, "expired").status)
+
+        service.processExternalLoginInterception("https://idp.example/authorize?state=upstream",
+            assertNotNull(response.redirectUri).substringAfter("/external_login/"), "login")
+        val idToken = JWKKey.generate(KeyType.secp256r1).signJws("""{"sub":"wallet-user"}""".encodeToByteArray())
+        val callback = service.processExternalAuthorizationCallback("upstream", idToken, "approved")
+        assertNotNull(callback.parameters["code"], callback.parameters["error_description"])
+    }
+
+    @Test
+    fun `a saved scalar login can finish only for direct authorization`() = runTest {
+        val direct = session("old-direct", externalState = "direct-state").copy(externalLoginStarted = true)
+        val legacyPar = session("old-par", externalState = "par-state").let {
+            it.copy(authorizationRequest = requireNotNull(it.authorizationRequest).copy(pushedRequestId = "legacy-par"))
+        }
+        val service = protocolService(direct, legacyPar)
+        assertFailsWith<IllegalArgumentException> { service.resolveExternalLoginSession(legacyPar.loginEnvelope()) }
+        val rejected = service.processExternalAuthorizationCallback("par-state", null, "stale", accessDenied = true)
+        assertEquals(400, rejected.status)
+        assertNull(rejected.redirectUri)
+        val error = Json.parseToJsonElement(requireNotNull(rejected.body)).jsonObject
+        assertEquals(JsonPrimitive(OAuthErrorCodes.INVALID_REQUEST), error["error"])
+
+        val idToken = JWKKey.generate(KeyType.secp256r1).signJws("""{"sub":"wallet-user"}""".encodeToByteArray())
+        val completed = service.processExternalAuthorizationCallback("direct-state", idToken, "approved")
+        assertNotNull(completed.parameters["code"], completed.parameters["error_description"])
+    }
+
+    @Test
     fun `a delayed authorize visit preserves the completed login and mapped claims`() = runTest {
         verifyDelayedVisit(snapshotBeforeCallback = true)
         verifyDelayedVisit(snapshotBeforeCallback = false)

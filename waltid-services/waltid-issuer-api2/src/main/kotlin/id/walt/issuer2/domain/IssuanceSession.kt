@@ -86,10 +86,6 @@ data class IssuanceSession(
     val credentialStatusIssuance: CredentialStatusIssuanceState? = null,
     /** Whether the stored authorization request has already started external login. */
     internal val externalLoginStarted: Boolean = externalAuthorizationState != null || authorizationClaims != null,
-    /** Deadline for this PAR login, independent of how long the credential offer remains valid. */
-    @OptIn(ExperimentalSerializationApi::class)
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    internal val externalLoginExpiresAt: Instant? = null,
     /** Accepted PAR visits, each with a one-use login reference and its own upstream OAuth state. */
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
