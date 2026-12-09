@@ -23,6 +23,7 @@ import id.walt.openid4vci.proofs.ProofType
 import id.walt.openid4vci.requests.notification.NotificationEvent
 import id.walt.openid4vci.responses.credential.CredentialResponse
 import id.walt.wallet2.data.*
+import id.walt.wallet2.trust.IssuerNotTrustedException
 import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetcherId
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationAssembler
@@ -345,6 +346,15 @@ enum class WalletIssuanceErrorCode {
     CRYPTO,
     STORAGE,
     PROTOCOL,
+
+    /** The wallet's issuance trust refused the issuer of a received credential. No credentials from this issuer response were stored. */
+    ISSUER_NOT_TRUSTED,
+
+    /**
+     * The wallet's issuance trust could not judge the issuer: its trust source is not configured, failed or gave no
+     * answer. No credentials from this issuer response were stored.
+     */
+    ISSUER_TRUST_UNAVAILABLE,
 }
 
 @Serializable
@@ -1078,11 +1088,20 @@ class WalletIssuanceSessionService(
                 // Preserve that contract, but still reject any explicit binding to a different public key.
                 val bindings = if (request.validation is DeferredResponseValidation.ReleasedSingleKey)
                     List(credentials.size) { request.bindings.single() } else request.bindings
-                val prepared = wallet.prepareIssuedCredentials(credentials.map {
-                    val value = it.credential
-                    if (value is JsonPrimitive) value.content else value.toString()
-                }, bindings, request.label, request.metadata, configured?.proofRequired ?: false,
-                    expectedConfiguration = configured?.configuration, typeMetadataHttpClient = httpClient)
+                val prepared = try {
+                    wallet.prepareIssuedCredentials(credentials.map {
+                        val value = it.credential
+                        if (value is JsonPrimitive) value.content else value.toString()
+                    }, bindings, request.label, request.metadata, configured?.proofRequired ?: false,
+                        expectedConfiguration = configured?.configuration, typeMetadataHttpClient = httpClient)
+                } catch (error: IssuerNotTrustedException) {
+                    // The issuer has answered its transaction and the wallet refused it, so nothing is left to poll.
+                    // Remove the continuation first: only its owner may tell the issuer that the credential failed.
+                    removeDeferred(record)
+                    deliverCredentialNotification(httpClient, record.copy(notificationId = issued.notificationId).notificationTarget(),
+                        NotificationEvent.CREDENTIAL_FAILURE)
+                    return failed(record.sessionId, error.errorCode())
+                }
                 record = record.copy(
                     content = DeferredContent.Received(prepared),
                     claimed = false,
@@ -1370,6 +1389,7 @@ class WalletIssuanceSessionService(
                     NonceRequestError.ISSUER_RESPONSE -> WalletIssuanceErrorCode.ISSUER_RESPONSE
                     NonceRequestError.INVALID_RESPONSE -> WalletIssuanceErrorCode.PROTOCOL
                 }
+                cause is IssuerNotTrustedException -> cause.errorCode()
                 error.failure.stage == CredentialIssuanceStage.PROOF -> WalletIssuanceErrorCode.CRYPTO
                 cause is CredentialEndpointException -> WalletIssuanceErrorCode.ISSUER_RESPONSE
                 cause is IllegalArgumentException || error.failure.stage == CredentialIssuanceStage.RESPONSE -> WalletIssuanceErrorCode.PROTOCOL
@@ -2605,7 +2625,12 @@ class WalletIssuanceSessionService(
         WalletIssuanceErrorCode.CRYPTO -> "The selected holder key could not create the required proof."
         WalletIssuanceErrorCode.STORAGE -> "The issued credential could not be stored."
         WalletIssuanceErrorCode.PROTOCOL -> "The issuance response did not satisfy OpenID4VCI 1.0 requirements."
+        WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED -> "The credential issuer is not trusted. No credentials from this issuer response were stored."
+        WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE -> "The trust of the credential issuer could not be established. No credentials from this issuer response were stored."
     }
+
+    private fun IssuerNotTrustedException.errorCode(): WalletIssuanceErrorCode =
+        if (trustSourceUnavailable) WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE else WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED
 
     private fun nextDeferredPoll(intervalSeconds: Long, current: Long = nowEpochMilliseconds()): Long {
         val delay = intervalSeconds.seconds.inWholeMilliseconds

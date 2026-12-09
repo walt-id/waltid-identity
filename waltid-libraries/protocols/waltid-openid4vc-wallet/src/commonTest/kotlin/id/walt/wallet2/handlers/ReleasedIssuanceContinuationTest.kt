@@ -34,6 +34,8 @@ class ReleasedIssuanceContinuationTest {
         val copied = failed.copy(storedCredentialIds = listOf("saved"))
         assertEquals(failed.deferredCredentials, copied.deferredCredentials)
         assertEquals(failed.failure, copied.failure)
+        val refused = assertNotNull(failed.failure).copy(reason = CredentialIssuanceFailureReason.ISSUER_NOT_TRUSTED)
+        assertEquals(refused.reason, refused.copy(stage = CredentialIssuanceStage.RESPONSE).reason)
         val previousFailure = strict.encodeToString(failed)
         assertFalse("signingApprovalRequired" in strict.parseToJsonElement(previousFailure).jsonObject)
         assertEquals(failed, strict.decodeFromString<WalletIssuanceOutcome.Failed>(previousFailure))
