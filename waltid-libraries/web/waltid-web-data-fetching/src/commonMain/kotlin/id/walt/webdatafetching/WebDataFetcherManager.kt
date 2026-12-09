@@ -16,6 +16,16 @@ object WebDataFetcherManager {
         if (instanceDefaultConfiguration != null) result = result.mergeWith(instanceDefaultConfiguration)
         val perIdConfig = fetcherConfigurations[id]
         if (perIdConfig != null) result = result.mergeWith(perIdConfig)
+        // A reviewed wallet response discloses data to one destination. General fetch settings
+        // must not resend it, log it, change the HTTP method or turn an HTTP error into an exception.
+        if (id == WebDataFetcherId.OPENID4VP_WALLET_POST_TOKEN.name) {
+            return result.copy(
+                retry = null,
+                engine = result.engine?.copy(followRedirects = false),
+                request = result.request?.copy(method = null, expectSuccess = false),
+                logging = result.logging.copy(enable = false),
+            )
+        }
         return result
     }
 

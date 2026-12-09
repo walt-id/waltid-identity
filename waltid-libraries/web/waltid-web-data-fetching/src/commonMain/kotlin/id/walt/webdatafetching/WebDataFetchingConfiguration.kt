@@ -16,7 +16,8 @@ import kotlin.time.Duration.Companion.seconds
  * [timeouts] stays null until a layer sets it, so an unset layer does not replace a lower one.
  * [applyConfigurationToHttpClient] uses [DEFAULT_TIMEOUTS] when [timeouts] is null.
  * An explicit [id.walt.webdatafetching.config.TimeoutConfiguration] with null fields turns timeouts off.
- * A deployment that needs redirects or retries sets [engine] or [retry] for that fetcher.
+ * A deployment can opt into redirects or retries with [engine] or [retry], except for
+ * [WebDataFetcherId.OPENID4VP_WALLET_POST_TOKEN].
  */
 @Serializable
 data class WebDataFetchingConfiguration(
