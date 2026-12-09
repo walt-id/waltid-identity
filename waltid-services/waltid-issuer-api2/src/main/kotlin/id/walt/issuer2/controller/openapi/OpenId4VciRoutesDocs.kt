@@ -189,7 +189,8 @@ object OpenId4VciRoutesDocs {
                 ATTESTATION_CHALLENGE_RETRY
         request {
             body<Map<String, List<String>>> {
-                description = "Form-encoded authorization parameters. Optional dpop_jkt is an unpadded base64url-encoded SHA-256 JWK thumbprint."
+                description = "Form-encoded authorization parameters. Every pushed request must include a nonblank redirect_uri, " +
+                        "even if the client has a registered callback. Optional dpop_jkt is an unpadded base64url-encoded SHA-256 JWK thumbprint."
                 example("S256 PKCE authorization") { value = pkceAuthorizationExample }
                 example("Authorization with DPoP key binding") {
                     value = pkceAuthorizationExample + ("dpop_jkt" to listOf("NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"))
