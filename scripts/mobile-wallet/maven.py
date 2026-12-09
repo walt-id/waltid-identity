@@ -258,11 +258,14 @@ def main():
     parser.add_argument("--manifest", type=Path, help="Write the reviewed SHA-256 list to a new file outside the repository")
     parser.add_argument("--destination", type=Path, help="Local output for rehearse")
     parser.add_argument("--resume", action="store_true", help="Accept identical files from an interrupted upload")
+    parser.add_argument("--save-indexes", action="store_true", help="Keep the initial preflight index hashes for a later CI job")
     parser.add_argument("--approve", metavar="SHA256", help="Exact reviewed inventory fingerprint for publish")
     args = parser.parse_args()
     root = args.repository.resolve()
     require(args.destination is None or args.action == "rehearse", "--destination is for local rehearsals only")
     require(args.approve is None or args.action == "publish", "--approve is for publish only")
+    require(not args.save_indexes or (args.action == "preflight" and not args.resume),
+            "--save-indexes requires a fresh preflight")
     files, modules, external = inventory(root, args.version)
     manifest = "".join(f"{digest}  {path}\n" for path, digest in sorted(files.items()))
     fingerprint = sha(manifest.encode())
@@ -295,7 +298,7 @@ def main():
         remote.check_cose()
     transfer(root, remote, files, modules, args.version,
              {"preflight": "plan", "publish": "write", "check": "check"}[args.action], args.resume,
-             None if args.action == "preflight" else root.parent / "release-indexes.json")
+             None if args.action == "preflight" and not args.save_indexes else root.parent / "release-indexes.json")
 
 
 if __name__ == "__main__":

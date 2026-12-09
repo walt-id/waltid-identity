@@ -78,15 +78,24 @@ class PromotionTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Repository changed"):
             self.run_transfer()
 
-    def test_resume_and_final_check_compare_with_the_original_indexes(self):
+    def test_ci_can_resume_after_a_partial_upload_only_against_the_fresh_preflight(self):
         baseline = self.source.directory.parent / "release-indexes.json"
         args = (self.source.directory, self.target, self.files, {self.key}, self.version)
-        transfer(*args, "write", False, baseline)
+        transfer(*args, "plan", False, baseline)
+        self.assertIsNone(self.target.get(self.jar))
+        self.target.put(self.jar, b"jar")
+        original = self.target.get(self.index)
+        index = self.target.directory / self.index
+        index.write_bytes(b"<metadata/>")
+        with self.assertRaisesRegex(ValueError, "indexes changed"):
+            transfer(*args, "write", True, baseline)
+        self.assertIsNone(self.target.get(self.pom))
+        index.write_bytes(original)
+        transfer(*args, "write", True, baseline)
         transfer(*args, "check", False, baseline)
-        (self.target.directory / self.index).write_bytes(b"<metadata/>")
-        for action in ("write", "check"):
-            with self.assertRaisesRegex(ValueError, "indexes changed"):
-                transfer(*args, action, True, baseline)
+        index.write_bytes(b"<metadata/>")
+        with self.assertRaisesRegex(ValueError, "indexes changed"):
+            transfer(*args, "check", False, baseline)
 
     def test_publish_requires_both_an_approved_hash_and_the_same_full_build(self):
         root = self.source.directory
