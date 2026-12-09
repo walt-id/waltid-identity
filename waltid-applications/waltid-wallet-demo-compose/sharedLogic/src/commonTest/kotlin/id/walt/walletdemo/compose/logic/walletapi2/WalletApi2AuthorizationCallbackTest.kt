@@ -7,6 +7,20 @@ import kotlin.test.assertIs
 class WalletApi2AuthorizationCallbackTest {
 
     @Test
+    fun checksIssuerOnSuccessAndDenial() {
+        for (response in listOf("code=auth-code", "error=access_denied")) {
+            val callback = "https://wallet.example/callback?state=state-1&$response&iss=https://as.example"
+            fun parse(expectedIssuer: String?) =
+                parseWalletApi2AuthorizationCallback(callback, "state-1", "https://wallet.example/callback", expectedIssuer)
+            assertIs<WalletApi2AuthorizationCallback.Invalid>(parse("https://other.example"))
+            assertIs<WalletApi2AuthorizationCallback.Invalid>(parse(null))
+            val expected = if (response.startsWith("code")) WalletApi2AuthorizationCallback.Code("auth-code")
+                else WalletApi2AuthorizationCallback.Denied
+            assertEquals(expected, parse("https://as.example"))
+        }
+    }
+
+    @Test
     fun matchingCallbackReturnsCode() {
         val parsed = parseWalletApi2AuthorizationCallback(
             callbackUri = "http://localhost:7106/?code=auth-code&state=state-1",

@@ -345,7 +345,9 @@ data class DeferredCredentialTransaction(
 @Serializable
 data class ResolveOfferRequest(
     override val offerUrl: Url? = null,
-    override val offerJson: JsonObject? = null
+    override val offerJson: JsonObject? = null,
+    /** Include the discovered authorization server issuer in the HTTP preview for callback validation. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val includeAuthorizationServerIssuer: Boolean = false,
 ) : CredentialOfferSource {
     init {
         checkOfferSource()
@@ -412,6 +414,7 @@ data class WalletOfferResolution(
     val resolvedIssuerMetadata: ResolvedCredentialIssuerMetadata,
     val offeredCredentials: List<OfferedCredentialResolver.ResolvedCredentialOffer>,
     val transactionCode: TxCode?,
+    val authorizationServerIssuer: String? = null,
 )
 
 /**
@@ -1666,6 +1669,7 @@ object WalletIssuanceHandler {
             resolvedIssuerMetadata = resolved.resolvedIssuerMetadata,
             offeredCredentials = resolved.offeredCredentials,
             transactionCode = resolved.offer.grants?.preAuthorizedCode?.txCode,
+            authorizationServerIssuer = resolved.authorizationServerMetadata.issuer.takeIf { request.includeAuthorizationServerIssuer },
         )
     }
 

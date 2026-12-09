@@ -122,6 +122,7 @@ internal class WalletApi2DemoWallet(
             grant = resolved.toDemoGrant(),
             preview = issuancePreview(resolved, batchOffer.batchSize),
             credentialIssuer = resolved.credentialIssuer,
+            authorizationServerIssuer = resolved.authorizationServerIssuer,
             credentialEndpoint = resolved.credentialEndpoint,
             nonceEndpoint = resolved.nonceEndpoint,
             tokenEndpoint = resolved.tokenEndpoint,
@@ -182,6 +183,7 @@ internal class WalletApi2DemoWallet(
         val parsed = parseWalletApi2AuthorizationCallback(
             callbackUri = callbackUri,
             expectedState = session.authorizationState,
+            expectedIssuer = session.authorizationServerIssuer,
             expectedRedirectUri = session.redirectUri,
         )
         val code = when (parsed) {
@@ -593,6 +595,7 @@ private data class Api2IssuanceSession(
     val did: String?,
     val grant: id.walt.walletdemo.compose.logic.WalletDemoIssuanceGrant,
     val preview: id.walt.walletdemo.compose.logic.WalletDemoOfferPreview,
+    val authorizationServerIssuer: String?,
     val credentialIssuer: String,
     val credentialEndpoint: String,
     val nonceEndpoint: String?,
@@ -617,6 +620,7 @@ private fun Api2IssuanceSession.toPersisted(walletId: String) = PersistedAuthori
     redirectUri = redirectUri,
     did = did,
     credentialIssuer = credentialIssuer,
+    authorizationServerIssuer = authorizationServerIssuer,
     credentialEndpoint = credentialEndpoint,
     nonceEndpoint = nonceEndpoint,
     codeVerifier = codeVerifier,
@@ -633,6 +637,7 @@ private fun PersistedAuthorizationIssuance.toApi2Session() = Api2IssuanceSession
     grant = WalletDemoIssuanceGrant.AuthorizationCode,
     preview = emptyOfferPreview(credentialIssuer),
     credentialIssuer = credentialIssuer,
+    authorizationServerIssuer = authorizationServerIssuer,
     credentialEndpoint = credentialEndpoint,
     nonceEndpoint = nonceEndpoint,
     codeVerifier = codeVerifier,

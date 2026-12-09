@@ -174,7 +174,7 @@ class WalletApi2IssuanceOwnershipTest {
             val restored = newWallet()
             assertEquals(session, assertNotNull(restored.pendingAuthorizationIssuance()).id)
             assertIs<WalletDemoIssuanceOutcome.Stored>(
-                restored.continueAuthorizationIssuance(session, "https://wallet.example/callback?code=code&state=state"),
+                restored.continueAuthorizationIssuance(session, "https://wallet.example/callback?code=code&state=state&iss=https://as.example"),
             )
             assertEquals(2, generatedKeys)
             val bindings = receiveBodies.single()["credentials"]!!.jsonArray.single().jsonObject["holderBindings"]!!.jsonArray
@@ -452,7 +452,11 @@ class WalletApi2IssuanceOwnershipTest {
                 request.method == HttpMethod.Get && path.endsWith("/dids") -> """[{"did":"did:jwk:bootstrap"}]"""
                 request.method == HttpMethod.Put && path.endsWith("set-default") -> { status = HttpStatusCode.NoContent; "" }
                 request.method == HttpMethod.Get && path.endsWith("/credentials") -> "[]"
-                path.endsWith("resolve-offer/batch") -> """{"offer":{"credentialIssuer":"https://issuer.example","credentialEndpoint":"https://issuer.example/credential","preAuthorizedCode":${if (authorizationOffer) "null" else "\"pre-authorized-code\""},"issuer":{"credentialIssuer":"https://issuer.example"},"offeredCredentials":[{"configurationId":"pid","format":"mso_mdoc"}]},"batchSize":2}"""
+                path.endsWith("resolve-offer/batch") -> {
+                    val body = walletApi2Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                    assertEquals("true", body["includeAuthorizationServerIssuer"]?.jsonPrimitive?.content)
+                    """{"offer":{"authorizationServerIssuer":"https://as.example","credentialIssuer":"https://issuer.example","credentialEndpoint":"https://issuer.example/credential","preAuthorizedCode":${if (authorizationOffer) "null" else "\"pre-authorized-code\""},"issuer":{"credentialIssuer":"https://issuer.example"},"offeredCredentials":[{"configurationId":"pid","format":"mso_mdoc"}]},"batchSize":2}"""
+                }
                 path.endsWith("keys/generate") -> {
                     generatedKeys++
                     status = HttpStatusCode.Created

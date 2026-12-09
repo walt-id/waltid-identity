@@ -8,6 +8,8 @@ import id.walt.openid4vci.offers.TxCode
 import id.walt.wallet2.handlers.WalletOfferResolution
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.http.Url
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
@@ -33,6 +35,9 @@ data class ResolveOfferDetailedResponse(
     val issuer: OfferIssuerMetadata,
     val offeredCredentials: List<OfferedCredentialMetadata>,
     val transactionCode: OfferTransactionCodeRequirement? = null,
+    /** Exact issuer from the resolved authorization server metadata, when requested. */
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val authorizationServerIssuer: String? = null,
 )
 
 /** Batch capability alongside the released offer details. */
@@ -103,6 +108,7 @@ fun WalletOfferResolution.toDetailedResponse(
     preferredLocales: List<String> = emptyList(),
 ): ResolveOfferDetailedResponse = ResolveOfferDetailedResponse(
     credentialIssuer = summary.credentialIssuer,
+    authorizationServerIssuer = authorizationServerIssuer,
     credentialConfigurationIds = summary.credentialConfigurationIds,
     grantType = summary.grantType,
     preAuthorizedCode = summary.preAuthorizedCode,
