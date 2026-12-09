@@ -70,57 +70,13 @@ jobs:
 
   consumers:
     needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [kmp, demo]
-    runs-on: xcode-27
-    timeout-minutes: 120
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      KONAN_DATA_DIR: ${{ github.workspace }}/.konan
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.revision }}
-          persist-credentials: false
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: android-actions/setup-android@v3
-        with:
-          cmdline-tools-version: '16111833'
-          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
-      - uses: actions/download-artifact@v8
-        with:
-          name: mobile-maven
-          path: ${{ runner.temp }}/candidate
-      - name: Build against the candidate
-        run: |
-          scripts/mobile-wallet/qualification/check.sh ${{ matrix.target }} "$RUNNER_TEMP/candidate/repository" "$VERSION" "$RUNNER_TEMP/consumer"
-      - uses: actions/upload-artifact@v7
-        if: matrix.target == 'demo'
-        with:
-          name: demo-runtime-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/consumer/*-runtime.txt
-          if-no-files-found: error
-
-  android:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/qualify-mobile-maven
-        with:
-          revision: ${{ inputs.revision }}
-          version: ${{ inputs.version }}
+    uses: ./.github/workflows/mobile-maven-consumers.yml
+    with:
+      revision: ${{ inputs.revision }}
+      version: ${{ inputs.version }}
 
   preflight:
-    needs: [build, consumers, android]
+    needs: [build, consumers]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
@@ -188,14 +144,8 @@ jobs:
 
   public-install:
     needs: publish
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/qualify-mobile-maven
-        with:
-          revision: ${{ inputs.revision }}
-          version: ${{ inputs.version }}
-          public: 'true'
+    uses: ./.github/workflows/mobile-maven-consumers.yml
+    with:
+      revision: ${{ inputs.revision }}
+      version: ${{ inputs.version }}
+      public: true

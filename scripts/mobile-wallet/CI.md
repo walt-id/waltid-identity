@@ -17,7 +17,7 @@ Run **Mobile Maven alpha** in Identity Actions from `main`. Choose a reviewed Id
 3. Review the matching instructions, API links, notices, third-party versions and limitations. Warn evaluation users that mobile source, binary and data compatibility may change. Use disposable data. Keep Apple claims within the tested deployment range.
 4. Preflight checks every destination, the COSE exception and the existing indexes without writing to Maven. Compare the source, version and inventory digest in the job summary with the evidence. Save the original index artifact. Reject the deployment to stop here.
 5. Approve the `mobile-maven` deployment only for the reviewed bundle. The Ubuntu job shares the ordinary release queue, rechecks destinations and publishes those files to [releases](https://maven.waltid.dev/releases). It preserves all version indexes. Exact versions are required. No stack tags, images, deployments or Swift releases are created.
-6. Check anonymous readback and the fresh public Android journey. Repeat any remaining public checks before announcing availability. Publish version-matched instructions and recheck stable selection after repository maintenance.
+6. Check anonymous readback and the repeated public consumer jobs. CI compares the Android and demo runtime reports and repeats the emulator journey. Repeat the remaining hands-on checks before announcing availability. Publish version-matched instructions and recheck stable selection after repository maintenance.
 
 ## Recovery and later cuts
 
