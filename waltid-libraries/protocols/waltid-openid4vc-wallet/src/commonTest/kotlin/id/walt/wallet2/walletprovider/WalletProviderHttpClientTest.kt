@@ -172,11 +172,11 @@ class WalletProviderHttpClientTest {
             val provider = provider(client, softwareKey("provider"))
             val holder = publicKey("holder")
             assertEquals("fixture-wia", provider.getAttestationJwt(holder, "wallet-client"))
-            val failures = List(3) {
-                assertFailsWith<Exception> { provider.getAttestationJwt(holder, "wallet-client") }
+            for (expected in listOf("HTTP 404", "Invalid wallet provider response", "Could not contact wallet provider")) {
+                val failure = assertFailsWith<IllegalStateException> { provider.getAttestationJwt(holder, "wallet-client") }
+                assertTrue(expected in failure.message.orEmpty(), expected)
+                assertFalse("private-" in failure.stackTraceToString())
             }
-            assertTrue("HTTP 404" in failures.first().message.orEmpty())
-            for (failure in failures) assertFalse("private-" in failure.stackTraceToString())
         } finally {
             client.close()
         }

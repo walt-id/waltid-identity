@@ -757,7 +757,8 @@ class WalletTest {
         assertFailsWith<IllegalArgumentException> { valid.copy(issuance = valid.issuance.copy(attestation = valid.issuance.attestation!!.copy(attesterPath = "tenant?query"))) }
         assertFailsWith<IllegalArgumentException> { valid.copy(issuance = valid.issuance.copy(attestation = valid.issuance.attestation!!.copy(hostHeader = "bad host"))) }
         assertFalse("sentinel" in valid.issuance.attestation.toString())
-        assertFalse("sentinel" in WalletProviderConfig("https://provider.example", "org.service", { "sentinel" }).toString())
+        val provider = WalletProviderConfig("https://provider.example", "org.service")
+        assertEquals("WalletProviderConfig(composition=WalletInstanceAndKey)", provider.toString())
     }
 
     @Test
