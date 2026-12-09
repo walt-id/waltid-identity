@@ -101,6 +101,12 @@ use this behavior to prevent HTTPS downgrades. Node can follow allowed redirects
 
 ### Engine
 
+`STATUS_POLICY`, `STATUS_POLICY2`, `JWKS_KEY_PROVIDER` and `WELL_KNOWN_KEY_RESOLVER` disable wire logging.
+On JVM and Android, they use direct OkHttp connections and check the addresses used to connect. JVM system proxies
+are ignored. An effective `engine.proxy` for these IDs in `httpclient.conf` fails service startup with the fetcher ID.
+Use `WebDataFetcher.direct("my-fetcher")` to apply the same policy to a custom ID. With
+`WebDataFetcher.wrapping(client, id)`, the caller controls the injected client's transport.
+
 - Enable / disable follow redirects: `"followRedirects": false`
 - Configurable proxy (HTTP or SOCKS):
     - `{"type": "http", "url": "..."}`

@@ -178,6 +178,31 @@ class UrlAllowListHttpClientTest {
     }
 
     @Test
+    fun `proxy configuration is rejected before publishing any settings`() {
+        val previous = WebDataFetcherManager.globalDefaultConfiguration
+        val proxy = RequestEngineConfiguration.HttpProxyConfiguration(Url("http://proxy.invalid"))
+        val proxied = WebDataFetchingConfiguration(engine = RequestEngineConfiguration(proxy = proxy))
+        val id = WebDataFetcherId.STATUS_POLICY2.name
+        val failure = assertFailsWith<IllegalArgumentException> {
+            WebDataFetcherManager.applyConfigurations(previous.copy(http = HttpEngine.Java), mapOf(id to proxied))
+        }
+        assertTrue("httpclient.conf" in failure.message.orEmpty() && id in failure.message.orEmpty())
+        assertEquals(previous, WebDataFetcherManager.globalDefaultConfiguration)
+        assertNull(WebDataFetcherManager.getConfigurationForId(id, null).engine?.proxy)
+        assertFailsWith<IllegalArgumentException> { WebDataFetcherManager.globalDefaultConfiguration = proxied }
+        assertEquals(previous, WebDataFetcherManager.globalDefaultConfiguration)
+    }
+
+    @Test
+    fun `a custom ID can request the direct transport`() {
+        WebDataFetcher.direct("custom-issuer", WebDataFetchingConfiguration(http = HttpEngine.CIO)).use { fetcher ->
+            val engine = fetcher.httpClient.engine.config as OkHttpConfig
+            assertSame(ConnectTimeDns, engine.dns)
+            assertEquals(Proxy.NO_PROXY, engine.proxy)
+        }
+    }
+
+    @Test
     fun `credential fetch logs omit query values on success and refusal`() = runTest {
         val marker = "synthetic-private-query"
         val output = ByteArrayOutputStream()

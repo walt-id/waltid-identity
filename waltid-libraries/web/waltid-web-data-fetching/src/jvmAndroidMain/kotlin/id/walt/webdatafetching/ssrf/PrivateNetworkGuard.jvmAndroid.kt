@@ -119,14 +119,20 @@ internal object ConnectTimeDns : Dns {
         val addresses = Dns.SYSTEM.lookup(hostname)
         val trustedHost = PrivateNetworkGuardSettings.isTrustedHost(hostname)
         if (addresses.any { isBlockedAddress(it, trustedHost) }) {
-            throw UnknownHostException("Destination not allowed: $hostname")
+            throw UnknownHostException("Destination not allowed: $hostname").apply {
+                initCause(BlockedAddressException("Destination address is blocked"))
+            }
         }
         return addresses
     }
 }
 
-internal actual fun WebDataFetchingConfiguration.credentialHttpClient(configure: HttpClientConfig<*>.() -> Unit): HttpClient {
-    require(engine?.proxy == null) { "Status-list and JWKS fetches require a direct connection for destination validation" }
+internal actual fun WebDataFetchingConfiguration.validateDirectConnection(id: String) {
+    require(engine?.proxy == null) { "httpclient.conf: $id requires a direct connection. Remove engine.proxy for this fetcher." }
+}
+
+internal actual fun WebDataFetchingConfiguration.directHttpClient(id: String, configure: HttpClientConfig<*>.() -> Unit): HttpClient {
+    validateDirectConnection(id)
     return OkHttpEngine.getHttpClient {
         configure()
         engine { proxy = Proxy.NO_PROXY }
@@ -135,7 +141,7 @@ internal actual fun WebDataFetchingConfiguration.credentialHttpClient(configure:
 
 actual fun HttpClientConfig<*>.installPrivateNetworkGuard() = installPrivateNetworkGuard(false) { null }
 
-internal actual fun HttpClientConfig<*>.installPrivateNetworkGuard(credentialFetch: Boolean, urlPolicy: () -> UrlConfiguration?) {
+internal actual fun HttpClientConfig<*>.installPrivateNetworkGuard(directConnection: Boolean, urlPolicy: () -> UrlConfiguration?) {
     // OkHttp connects to the addresses its Dns returns. The engine type is not visible on HttpClientConfig<*>,
     // so this is a no-op for every other engine, which keeps the pre-connect check below.
     val clientFollowsRedirects = this
