@@ -13,6 +13,7 @@ internal fun parseWalletApi2AuthorizationCallback(
     expectedState: String?,
     expectedRedirectUri: String,
     expectedIssuer: String? = null,
+    requireIssuer: Boolean = false,
 ): WalletApi2AuthorizationCallback {
     if (callbackUri.isBlank()) {
         return WalletApi2AuthorizationCallback.Invalid("Authorization callback is missing")
@@ -40,6 +41,9 @@ internal fun parseWalletApi2AuthorizationCallback(
         return WalletApi2AuthorizationCallback.Invalid("Authorization callback state does not match the issuance session")
     }
     val issuer = parameters["iss"]
+    if (requireIssuer && issuer == null) {
+        return WalletApi2AuthorizationCallback.Invalid("Authorization callback is missing the required issuer")
+    }
     if (issuer != null && (issuer.isBlank() || issuer != expectedIssuer)) {
         return WalletApi2AuthorizationCallback.Invalid("Authorization callback issuer does not match the issuance session")
     }

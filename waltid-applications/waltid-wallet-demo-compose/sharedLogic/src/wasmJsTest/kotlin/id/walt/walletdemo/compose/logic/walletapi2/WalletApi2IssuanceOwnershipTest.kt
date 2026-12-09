@@ -173,6 +173,10 @@ class WalletApi2IssuanceOwnershipTest {
             val accepted = assertNotNull(WalletApi2BrowserSessionStore.loadPendingIssuance()).credentials
             val restored = newWallet()
             assertEquals(session, assertNotNull(restored.pendingAuthorizationIssuance()).id)
+            assertIs<WalletDemoIssuanceOutcome.Failed>(
+                restored.continueAuthorizationIssuance(session, "https://wallet.example/callback?code=code&state=state"),
+            )
+            assertTrue(receiveBodies.isEmpty())
             assertIs<WalletDemoIssuanceOutcome.Stored>(
                 restored.continueAuthorizationIssuance(session, "https://wallet.example/callback?code=code&state=state&iss=https://as.example"),
             )
@@ -234,7 +238,7 @@ class WalletApi2IssuanceOwnershipTest {
                 { start() },
                 { wallet.beginAuthorizationIssuance(session, copies()) },
                 { wallet.continuePreAuthorizedIssuance(session, null, copies()) },
-                { wallet.continueAuthorizationIssuance(session, "https://wallet.example/callback?code=code&state=state") },
+                { wallet.continueAuthorizationIssuance(session, "https://wallet.example/callback?code=code&state=state&iss=https://as.example") },
                 { wallet.resumeDeferredIssuance("deferred") },
                 { wallet.previewPresentation("request") },
                 { wallet.submitPresentation(handle, emptyList(), emptyList(), null) },
@@ -327,7 +331,7 @@ class WalletApi2IssuanceOwnershipTest {
             val other = walletFor("other-wallet")
             assertNull(other.pendingAuthorizationIssuance())
             assertFailsWith<IllegalStateException> {
-                other.continueAuthorizationIssuance(session, "https://wallet.example/callback?code=code&state=state")
+                other.continueAuthorizationIssuance(session, "https://wallet.example/callback?code=code&state=state&iss=https://as.example")
             }
             assertEquals(session, wallet.pendingAuthorizationIssuance()?.id)
             assertTrue(receiveBodies.isEmpty())
@@ -455,7 +459,7 @@ class WalletApi2IssuanceOwnershipTest {
                 path.endsWith("resolve-offer/batch") -> {
                     val body = walletApi2Json.parseToJsonElement((request.body as TextContent).text).jsonObject
                     assertEquals("true", body["includeAuthorizationServerIssuer"]?.jsonPrimitive?.content)
-                    """{"offer":{"authorizationServerIssuer":"https://as.example","credentialIssuer":"https://issuer.example","credentialEndpoint":"https://issuer.example/credential","preAuthorizedCode":${if (authorizationOffer) "null" else "\"pre-authorized-code\""},"issuer":{"credentialIssuer":"https://issuer.example"},"offeredCredentials":[{"configurationId":"pid","format":"mso_mdoc"}]},"batchSize":2}"""
+                    """{"offer":{"authorizationServerIssuer":"https://as.example","authorizationResponseIssParameterSupported":true,"credentialIssuer":"https://issuer.example","credentialEndpoint":"https://issuer.example/credential","preAuthorizedCode":${if (authorizationOffer) "null" else "\"pre-authorized-code\""},"issuer":{"credentialIssuer":"https://issuer.example"},"offeredCredentials":[{"configurationId":"pid","format":"mso_mdoc"}]},"batchSize":2}"""
                 }
                 path.endsWith("keys/generate") -> {
                     generatedKeys++

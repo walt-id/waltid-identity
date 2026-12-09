@@ -415,6 +415,7 @@ data class WalletOfferResolution(
     val offeredCredentials: List<OfferedCredentialResolver.ResolvedCredentialOffer>,
     val transactionCode: TxCode?,
     val authorizationServerIssuer: String? = null,
+    val authorizationResponseIssParameterSupported: Boolean = false,
 )
 
 /**
@@ -1670,6 +1671,8 @@ object WalletIssuanceHandler {
             offeredCredentials = resolved.offeredCredentials,
             transactionCode = resolved.offer.grants?.preAuthorizedCode?.txCode,
             authorizationServerIssuer = resolved.authorizationServerMetadata.issuer.takeIf { request.includeAuthorizationServerIssuer },
+            authorizationResponseIssParameterSupported = request.includeAuthorizationServerIssuer &&
+                resolved.authorizationServerMetadata.authorizationResponseIssParameterSupported == true,
         )
     }
 
