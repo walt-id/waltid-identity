@@ -1,6 +1,7 @@
 package id.walt.issuer2.repository
 
 import id.walt.openid4vci.deferred.*
+import id.walt.openid4vci.repository.replay.ProofReplayNamespace
 import id.walt.openid4vci.requests.credential.AcceptedCredentialRequest
 import id.walt.openid4vci.requests.credential.DefaultCredentialRequest
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
@@ -41,6 +42,7 @@ import id.walt.issuer2.domain.CredentialStatusConfigurationTest.Companion.w3cSta
 import id.walt.issuer2.domain.IssuanceResult
 import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.repository.openid4vci.ConfiguredAuthorizationCodeRepository
+import id.walt.issuer2.repository.openid4vci.ConfiguredProofReplayRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredPARRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredPreAuthorizedCodeRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredRefreshTokenRepository
@@ -58,6 +60,7 @@ import id.walt.openid4vci.requests.token.DefaultAccessTokenRequest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.microseconds
@@ -95,6 +98,21 @@ class ConfiguredRedisRepositoryTest {
     @Test
     fun authorizationCodesRedeemAcrossRedisBackedIssuerProcessesOnce() = runBlocking {
         checkRedisIssuerReplicas(redisContainer.host, redisContainer.firstMappedPort)
+    }
+
+    @Test
+    fun reopenedReplayRepositoryRecognizesPreviouslyRecordedKeys() = runTest {
+        configureRedisPersistence()
+        val issuer = "https://issuer.example/openid4vci"
+        val replayKey = java.util.UUID.randomUUID().toString()
+        val now = Clock.System.now()
+        val retainUntil = now + 1.minutes
+        ConfiguredProofReplayRepository(issuer).use { first ->
+            assertTrue(first.recordIfUnused(ProofReplayNamespace.DPOP, replayKey, now, retainUntil))
+        }
+        ConfiguredProofReplayRepository(issuer).use { reopened ->
+            assertFalse(reopened.recordIfUnused(ProofReplayNamespace.DPOP, replayKey, now, retainUntil))
+        }
     }
 
     @Test

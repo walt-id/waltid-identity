@@ -15,6 +15,7 @@ import id.walt.issuer2.repository.CredentialStatusConsumptionRepository
 import id.walt.issuer2.repository.configuredCredentialStatusStorage
 import id.walt.issuer2.repository.ConfiguredCredentialStatusConsumptionRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredAuthorizationCodeRepository
+import id.walt.issuer2.repository.openid4vci.ConfiguredProofReplayRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredPARRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredPreAuthorizedCodeRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredRefreshTokenRepository
@@ -45,6 +46,7 @@ class Issuer2Module @JvmOverloads constructor(
 ) : AutoCloseable {
     private val typeMetadata = IssuerTypeMetadataCatalogue(serviceConfig, metadataConfig)
     private val ownedStatusStorage = lazy(::configuredCredentialStatusStorage)
+    private val proofReplayRepository = lazy { ConfiguredProofReplayRepository(serviceConfig.openId4VciBaseUrl()) }
     private val authorizationCodeRepository = ConfiguredAuthorizationCodeRepository()
     private val refreshTokenRepository = ConfiguredRefreshTokenRepository()
     internal val statusConsumption: CredentialStatusConsumptionRepository
@@ -65,6 +67,7 @@ class Issuer2Module @JvmOverloads constructor(
                 preAuthorizedCodeRepository = preAuthorizedCodeRepository,
                 parRepository = parRepository,
                 refreshTokenRepository = refreshTokenRepository,
+                proofReplayRepository = proofReplayRepository.value,
                 keyAttestationKeyResolver = keyAttestationKeyResolver,
                 metadataResolver = typeMetadata,
             )
@@ -140,7 +143,11 @@ class Issuer2Module @JvmOverloads constructor(
         try {
             typeMetadata.close()
         } finally {
-            if (ownedStatusStorage.isInitialized()) ownedStatusStorage.value.close()
+            try {
+                if (ownedStatusStorage.isInitialized()) ownedStatusStorage.value.close()
+            } finally {
+                if (proofReplayRepository.isInitialized()) proofReplayRepository.value.close()
+            }
         }
     }
 

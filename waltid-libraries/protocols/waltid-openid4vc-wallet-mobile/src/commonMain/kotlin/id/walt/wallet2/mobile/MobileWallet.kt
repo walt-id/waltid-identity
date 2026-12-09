@@ -101,10 +101,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.cbor.CborByteString
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -235,7 +237,7 @@ public data class WalletProviderConfig(
 )
 
 /** Registration adapters select their projection at platform factory wiring; presentation uses full records. */
-internal enum class MobileWalletRegistryProjection { Full, MdocIdentity }
+internal enum class MobileWalletRegistryProjection { Full, MdocIdentity, AndroidPicker }
 
 /**
  * Android and iOS facade for the walt.id wallet SDK.
@@ -1527,17 +1529,9 @@ public class MobileWallet internal constructor(
                         credentialId = stored.id,
                         format = MobileWalletDigitalCredentialFormat.MDOC,
                         type = credential.docType,
-                        fields = credential.credentialData
-                            .filterKeys { it != "docType" }
-                            .flatMap { (namespace, value) ->
-                                value.jsonObject.map { (element, elementValue) ->
-                                    MobileWalletCredentialRegistryField(
-                                        path = listOf(namespace, element),
-                                        valueJson = Json.encodeToString(JsonElement.serializer(), elementValue),
-                                        selectivelyDisclosable = true,
-                                    )
-                                }
-                            },
+                        fields = credential.mdocRegistryFields(
+                            omitByteStrings = projection == MobileWalletRegistryProjection.AndroidPicker,
+                        ),
                         displayName = display.title,
                         subtitle = display.subtitle,
                         cardArtImageUris = cardArt.imageUris,
@@ -1789,6 +1783,32 @@ private fun PreparedPresentationReview.toMobileReview() =
                 JsonArray(location.sourcePath).toString(),
                 JsonArray(location.receivedPath).toString(), location.sharedBy, location.alwaysCarried, location.isBinary) })
     })
+
+/** Keeps Android picker labels and field presence while excluding CBOR byte strings from value display. */
+internal fun MdocsCredential.mdocRegistryFields(omitByteStrings: Boolean): List<MobileWalletCredentialRegistryField> {
+    // The generic JSON projection represents both byte strings and arrays as JSON arrays.
+    // Use the issuer-signed CBOR types before deciding which values to omit.
+    val namespaces = if (omitByteStrings && signed != null) {
+        runCatching { document.issuerSigned.namespaces }.getOrNull().orEmpty()
+    } else emptyMap()
+
+    return credentialData.filterKeys { it != "docType" }.flatMap { (namespace, value) ->
+        val binaryElements = namespaces[namespace]?.entries.orEmpty()
+            .mapNotNull { wrapped ->
+                wrapped.value.elementIdentifier.takeIf { wrapped.value.elementValue is CborByteString }
+            }
+            .toSet()
+        value.jsonObject.map { (element, elementValue) ->
+            MobileWalletCredentialRegistryField(
+                path = listOf(namespace, element),
+                valueJson = Json.encodeToString(
+                    JsonElement.serializer(), if (element in binaryElements) JsonNull else elementValue,
+                ),
+                selectivelyDisclosable = true,
+            )
+        }
+    }
+}
 
 /** Reuse a decoded scalar for the wallet lifetime only on platforms where that reduces memory pressure. */
 internal expect fun walletDisclosureReader(): SdJwtDisclosureReader?
