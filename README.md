@@ -87,6 +87,9 @@ and testing. Use synthetic credentials and data in these environments.
 - **Wallet SDK** - ([Docs](https://docs.walt.id/community-stack/mobile-wallet/getting-started) | [GitHub](https://github.com/walt-id/waltid-identity/tree/main/waltid-libraries/protocols/waltid-openid4vc-wallet)) - a complete wallet library supporting both OpenID4VCI 1.0 and OpenID4VP 1.0, for non-custodial or hybrid wallets in native Android and iOS apps.
   - **Compose Wallet** - ([Android via APK](https://github.com/walt-id/waltid-identity/releases) | [Android via Firebase](https://appdistribution.firebase.dev/i/c44f974707e7c1be) | [iOS Testflight](https://testflight.apple.com/join/QUyV6wT2) | [Github](https://github.com/walt-id/waltid-identity/tree/main/waltid-applications/waltid-wallet-demo-compose))
   - **iOS Wallet** - ([iOS Testflight](https://testflight.apple.com/join/Ug3kRbQX) | [Github](https://github.com/walt-id/waltid-identity/tree/main/waltid-applications/waltid-wallet-demo-ios))
+- **Proximity verifier** — scan a wallet’s QR code or tap it with NFC to verify an mdoc offline.
+  - **Android (Compose)** — [Join the Firebase tester group](https://appdistribution.firebase.dev/i/c44f974707e7c1be), then [open the verifier in Firebase App Distribution](https://appdistribution.firebase.google.com/testerapps/1:548517295104:android:874bc341f48858b7e154e5).
+  - **iOS** — [Join the Compose verifier on TestFlight](https://testflight.apple.com/join/Mv3rtqCC) or [join the native SwiftUI verifier on TestFlight](https://testflight.apple.com/join/en9sY7nd).
 
 Use the [walt.id identity package](https://github.com/walt-id/waltid-identity/tree/main/docker-compose) to run all APIs and Apps with docker:
 
