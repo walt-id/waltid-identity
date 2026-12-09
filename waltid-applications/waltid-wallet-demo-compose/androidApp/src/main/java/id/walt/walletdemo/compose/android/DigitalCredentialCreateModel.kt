@@ -123,7 +123,7 @@ internal class DigitalCredentialCreateModel(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    error.message ?: "Could not decline signing."
+                    error.issuanceMessage("Could not decline signing. Check the request in your wallet.")
                 }
                 currentCoroutineContext().ensureActive()
                 if (failure == null) finish(Intent().also { AndroidDigitalCredentialCreateProvider.setCancellation(it) })
@@ -172,7 +172,7 @@ internal class DigitalCredentialCreateModel(
         perform {
             try { action() }
             catch (cause: CancellationException) { throw cause }
-            catch (cause: Exception) { state = previous.copy(refreshError = WalletFailure.classify(cause).userMessage) }
+            catch (cause: Exception) { state = previous.copy(refreshError = cause.issuanceMessage()) }
         }
     }
 
@@ -188,7 +188,8 @@ internal class DigitalCredentialCreateModel(
         val latest = try { client.continuations() }
         catch (cause: CancellationException) { throw cause }
         catch (cause: Exception) {
-            refreshError = "Could not refresh pending credentials. Check the wallet before starting another request."
+            val reason = cause.issuanceMessage("Could not refresh pending credentials.")
+            refreshError = "$reason Check the wallet before starting another request."
             null
         }
         val outcome = mapped.withContinuations(latest, resumingId, signingReview)
@@ -246,11 +247,15 @@ internal class DigitalCredentialCreateModel(
         else -> false
     }
 
+    private fun Exception.issuanceMessage(fallback: String = WalletFailure.classify(this).userMessage): String =
+        if (this is WalletDemoProviderActionRequired) instruction else fallback
+
     override fun showFailure(cause: Exception) {
         val failure = WalletFailure.classify(cause)
-        Log.e("WaltDigitalCredentials", "Digital credential issuance failed (${failure.name})")
+        val category = if (cause is WalletDemoProviderActionRequired) "providerSetup" else failure.name
+        Log.e("WaltDigitalCredentials", "Digital credential issuance failed ($category)")
         clearAuthorization()
-        state = WalletDemoOfferCreateUiState.Failure(failure.userMessage)
+        state = WalletDemoOfferCreateUiState.Failure(cause.issuanceMessage(failure.userMessage))
     }
 
     override suspend fun releaseRequest() {

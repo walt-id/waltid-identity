@@ -3,8 +3,6 @@ package id.walt.walletdemo.compose.android
 import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -113,12 +111,6 @@ class WalletProviderJourneyTest {
         openCredentialManagerOffer()
         clickAccept()
         assertNotNull("Credential Manager offer did not finish: ${latestStatus(device)}", waitForResource(device, "wallet.provider.done", 35_000))
-        var pickerRequest: Intent? = null
-        instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                .filterIsInstance<DigitalCredentialCreateActivity>().single()
-            pickerRequest = Intent(activity.intent).setClass(context, DigitalCredentialCreateActivity::class.java)
-        }
         capture("credential-manager")
         clickByTag(device, "wallet.provider.done")
         WalletComposeE2EHelper.relaunchAndUnlock(context, device)
@@ -129,13 +121,14 @@ class WalletProviderJourneyTest {
         WalletComposeE2EHelper.relaunchAndUnlock(context, device)
         assertEquals(cards, device.credentialCardTags())
         clickByTag(device, "wallet.settingsButton")
+        val pendingOffer = offer()
         clickByTag(device, "wallet.settingsReset")
         assertTrue(device.wait(Until.hasObject(By.text("Reset wallet?")), 10_000))
         requireNotNull(device.wait(Until.findObject(By.pkg(context.packageName).text("Reset wallet")), 10_000)).click()
         assertTrue(device.wait(Until.hasObject(By.text("Step 1 of 2")), 30_000))
 
-        // A request already handed off by the picker can outlive wallet setup.
-        context.startActivity(requireNotNull(pickerRequest).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        // Deliver an earlier offer through the real picker so Android supplies the caller.
+        openCredentialManagerOffer(pendingOffer)
         assertTrue(device.wait(Until.hasObject(By.text("Open the wallet app and complete Wallet Provider setup before using this wallet.")), 25_000))
         assertFalse(device.hasObject(By.res("wallet.offerAcceptButton")))
         capture("credential-manager-after-reset")
@@ -157,10 +150,13 @@ class WalletProviderJourneyTest {
         assertEquals(1, device.credentialCardTags().size)
     }
 
-    private fun openCredentialManagerOffer() {
-        val offer = runBlocking { resolveEnterpriseOffer(offer()) }
+    private fun openCredentialManagerOffer(offerUrl: String = offer()) {
+        val offer = runBlocking { resolveEnterpriseOffer(offerUrl) }
         DigitalCredentialTestIssuer.reset("""{"requests":[{"protocol":"openid4vci-v1","data":$offer}]}""")
-        context.startActivity(Intent(context, DigitalCredentialTestIssuerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(
+            Intent(context, DigitalCredentialTestIssuerActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
         device.selectWalletCreateCandidate()
     }
 
