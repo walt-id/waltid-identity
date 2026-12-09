@@ -178,8 +178,8 @@ internal fun openSqlDelightWallet(
             ))
         },
         attestationConfig = config.issuance.attestation,
-        keyAttestationProviderResolver = config.issuance.keyAttestationProviderResolver,
-        walletProviderConfig = config.issuance.walletProvider,
+        keyAttestation = config.issuance.keyAttestation,
+        walletProvider = config.issuance.walletProvider,
         preferredLocales = config.preferredLocales,
         receiptTrust = config.issuance.receiptTrust,
         developmentHttpOrigins = config.issuance.developmentHttpOrigins.toSet(),

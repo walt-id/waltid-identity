@@ -25,6 +25,7 @@ import androidx.credentials.registry.provider.digitalcredentials.DigitalCredenti
 import androidx.credentials.registry.provider.digitalcredentials.VerificationEntryDisplayProperties
 import androidx.credentials.registry.provider.digitalcredentials.VerificationFieldDisplayProperties
 import id.walt.cose.coseCompliantCbor
+import id.walt.wallet2.mobile.AndroidCredentialPickerDisplay
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -57,7 +58,8 @@ import kotlinx.serialization.json.putJsonObject
  * @constructor Select what the wallet may share with Credential Manager.
  * @param context Android application or activity context.
  * @param includeClaimValues Send eligible decoded scalars for exact matching and display. This can
- * include subject identifiers and nested claims. Compound values and recognized media remain paths.
+ * include subject identifiers and nested claims. The picker can summarize compound fields by
+ * count. Recognized media remain paths. No values or counts are shown by default.
  * @param fetchRemoteArtwork Allow separate HTTPS requests to credential or issuer artwork servers.
  * These servers can observe the request. The app icon is available without a download.
  */
@@ -66,7 +68,8 @@ public class AndroidDigitalCredentialRegistry(
     includeClaimValues: Boolean = false,
     fetchRemoteArtwork: Boolean = false,
 ) : CredentialRegistry {
-    internal val projection = RegistryProjection.Android(includeClaimValues, fetchRemoteArtwork)
+    private val pickerDisplay = AndroidCredentialPickerDisplay(context.applicationContext)
+    internal val projection = RegistryProjection.Android(includeClaimValues, fetchRemoteArtwork, pickerDisplay::label)
 
     // The same adapter can be supplied to wallets with different reader policies. Never mutate
     // configuration on the shared instance. An empty Annex C replacement retires earlier entries.
@@ -316,8 +319,8 @@ public class AndroidDigitalCredentialRegistry(
                                         val value = field.matcherValue()
                                         val rawValue = value?.content.orEmpty()
                                         field.path[1] to listOf(
-                                            field.path[1],
-                                            value?.registryDisplayValue().orEmpty(),
+                                            pickerDisplay.label(field.path[1]),
+                                            field.displayValue(value).orEmpty(),
                                             rawValue.takeIf { it.length < MAX_MATCHER_VALUE_LENGTH }.orEmpty(),
                                         )
                                     }
@@ -382,6 +385,9 @@ public class AndroidDigitalCredentialRegistry(
     private fun RegistryField.matcherValue(): JsonPrimitive? =
         if (projection.includeClaimValues) valueJson.registryScalar() else null
 
+    private fun RegistryField.displayValue(scalar: JsonPrimitive?): String? =
+        if (projection.includeClaimValues) pickerDisplay.value(valueJson, scalar) else null
+
     internal fun RegistryEntry.toAndroidEntry(): DigitalCredentialEntry {
         val display = setOf(
             VerificationEntryDisplayProperties(
@@ -404,7 +410,7 @@ public class AndroidDigitalCredentialRegistry(
                         identifier = field.path[1],
                         fieldValue = value?.toPlatformValue(),
                         fieldDisplayPropertySet = setOf(
-                            VerificationFieldDisplayProperties(field.path[1], value?.registryDisplayValue())
+                            VerificationFieldDisplayProperties(pickerDisplay.label(field.path[1]), field.displayValue(value))
                         ),
                     )
                 },
@@ -420,7 +426,7 @@ public class AndroidDigitalCredentialRegistry(
                         path = field.path,
                         value = value?.toPlatformValue(),
                         fieldDisplayPropertySet = setOf(
-                            VerificationFieldDisplayProperties(field.path.last(), value?.registryDisplayValue())
+                            VerificationFieldDisplayProperties(pickerDisplay.label(field.path), field.displayValue(value))
                         ),
                         isSelectivelyDisclosable = field.selectivelyDisclosable,
                     )

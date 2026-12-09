@@ -13,6 +13,7 @@ import id.walt.wallet2.handlers.resolvedSdJwtVcTypes
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.toList
+import kotlinx.serialization.cbor.CborByteString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -29,7 +30,11 @@ import kotlinx.serialization.json.jsonPrimitive
 internal sealed interface RegistryProjection {
     data object Full : RegistryProjection
     data object MdocIdentity : RegistryProjection
-    data class Android(val includeClaimValues: Boolean, val fetchRemoteArtwork: Boolean) : RegistryProjection
+    class Android(
+        val includeClaimValues: Boolean,
+        val fetchRemoteArtwork: Boolean,
+        val fieldLabel: (String) -> String = { it },
+    ) : RegistryProjection
 }
 
 internal suspend fun Wallet.registryRecords(
@@ -67,17 +72,7 @@ internal suspend fun Wallet.registryRecords(
                     format = DigitalCredentialFormat.MDOC,
                     type = credential.docType,
                     display = stored.registryDisplay(DigitalCredentialFormat.MDOC, credential.docType, projection, preferredLocales),
-                    fields = credential.credentialData
-                        .filterKeys { it != "docType" }
-                        .flatMap { (namespace, value) ->
-                            value.jsonObject.map { (element, elementValue) ->
-                                RegistryField(
-                                    path = listOf(namespace, element),
-                                    valueJson = if (pathsOnly) "null" else elementValue.toString(),
-                                    selectivelyDisclosable = true,
-                                )
-                            }
-                        },
+                    fields = credential.mdocRegistryFields(projection),
                 )
             }
             else -> {
@@ -108,6 +103,28 @@ internal suspend fun Wallet.registryRecords(
         }
         types.map { record.copy(type = it) }
     }.toList().flatten()
+
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+internal fun MdocsCredential.mdocRegistryFields(projection: RegistryProjection): List<RegistryField> {
+    val android = projection as? RegistryProjection.Android
+    val pathsOnly = android?.includeClaimValues == false
+    // JSON represents byte strings and arrays alike. Only actual arrays can have a picker count.
+    val namespaces = if (android?.includeClaimValues == true && signed != null) {
+        runCatching { document.issuerSigned.namespaces }.getOrNull().orEmpty()
+    } else emptyMap()
+    return credentialData.filterKeys { it != "docType" }.flatMap { (namespace, value) ->
+        val binary = namespaces[namespace]?.entries.orEmpty().mapNotNull { item ->
+            item.value.elementIdentifier.takeIf { item.value.elementValue is CborByteString }
+        }.toSet()
+        value.jsonObject.map { (element, elementValue) ->
+            RegistryField(
+                path = listOf(namespace, element),
+                valueJson = if (pathsOnly || element in binary) "null" else elementValue.toString(),
+                selectivelyDisclosable = true,
+            )
+        }
+    }
+}
 
 private fun StoredCredential.registryDisplay(
     format: DigitalCredentialFormat,
@@ -169,6 +186,7 @@ internal fun pickerCoversDisclosure(
     request: AuthorizationRequest,
     record: StoredCredential,
     actual: PresentationCredentialClaims,
+    projection: RegistryProjection,
 ): Boolean {
     val query = request.dcqlQuery ?: return false
     val card = query.credentials.singleOrNull() ?: return false
@@ -183,10 +201,11 @@ internal fun pickerCoversDisclosure(
     for ((namespace, elements) in actual.claims) {
         val registered = record.credential.credentialData[namespace] as? JsonObject ?: return false
         for ((name, value) in elements as? JsonObject ?: return false) {
-            if (name.isBlank() || !labels.add(name)) return false
+            val label = (projection as? RegistryProjection.Android)?.fieldLabel?.invoke(name) ?: name
+            if (name.isBlank() || !labels.add(label)) return false
             if (!remaining.remove(listOf(JsonPrimitive(namespace), JsonPrimitive(name)))) return false
             val scalar = value.toString().registryScalar() ?: return false
-            if (registered[name] != scalar || scalar.content.isBlank() || scalar.registryDisplayValue() != scalar.content) return false
+            if (registered[name] != scalar || scalar.content.isBlank() || scalar.content.length > MAX_FIELD_DISPLAY_LENGTH) return false
         }
     }
     return remaining.isEmpty()

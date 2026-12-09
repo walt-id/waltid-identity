@@ -13,7 +13,6 @@ import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.WalletDidIndex
 import id.walt.wallet2.data.WalletDidStore
 import id.walt.wallet2.data.WalletSessionEvent
-import id.walt.wallet2.handlers.KeyAttestationProviderResolver
 import id.walt.wallet2.handlers.PresentationPreviewHandle as CorePresentationPreviewHandle
 import id.walt.wallet2.handlers.PreviewDcApiPresentationRequest
 import id.walt.wallet2.handlers.PreviewPresentationRequest
@@ -80,6 +79,7 @@ import id.walt.wallet2.mobile.issuance.IssuanceSession
 import id.walt.wallet2.mobile.issuance.IssuanceSessionId
 import id.walt.wallet2.mobile.issuance.IssuanceKeys
 import id.walt.wallet2.mobile.issuance.IssuanceProviders
+import id.walt.wallet2.mobile.issuance.KeyAttestationDecision
 import id.walt.wallet2.mobile.issuance.WalletAttestationConfig
 import id.walt.wallet2.mobile.issuance.WalletProviderConfig
 import id.walt.wallet2.mobile.presentation.PresentationErrorCode
@@ -143,14 +143,14 @@ public class Wallet internal constructor(
         { _, _ -> error("Holder key creation requires a wallet opened with Wallet.open") },
     attestationConfig: WalletAttestationConfig? = null,
     attestationProvider: WalletAttestationProvider? = null,
-    walletProviderConfig: WalletProviderConfig? = null,
-    keyAttestationProviderResolver: KeyAttestationProviderResolver? = null,
+    walletProvider: (() -> WalletProviderConfig?)? = null,
+    keyAttestation: (suspend (String) -> KeyAttestationDecision)? = null,
     private val preferredLocales: List<String> = emptyList(),
     receiptTrust: CredentialReceiptTrust? = null,
     private val presentation: PresentationConfiguration = PresentationConfiguration(),
     private val credentialIssuerMetadataTrustResolver: CredentialIssuerMetadataTrustResolver? = null,
     credentialRegistry: CredentialRegistry = DisabledCredentialRegistry(),
-    registrationProjection: RegistryProjection = RegistryProjection.Full,
+    private val registrationProjection: RegistryProjection = RegistryProjection.Full,
     private val annexCReaderPolicy: AnnexCReaderPolicy? = null,
     onDigitalCredentialRegistryChanged: suspend () -> Unit = {},
     private val persistenceOwner: WalletPersistenceOwner? = null,
@@ -293,7 +293,7 @@ public class Wallet internal constructor(
 
     /** Restores the issuer and remaining targets for fresh approval, or null if no signing is pending. */
     public suspend fun pendingIssuanceSigning(id: IssuanceSessionId): WalletIssuanceSigningReview? = lifecycle.use {
-        issuanceSessions.pendingSigning(id.value)
+        localSessions.pendingSigning(id.value)
     }
 
     /**
@@ -323,7 +323,7 @@ public class Wallet internal constructor(
 
     /** Declines outstanding signing and preserves credentials already delivered or deferred by the issuer. */
     public suspend fun declineIssuanceSigning(sessionId: IssuanceSessionId): WalletIssuanceOutcome = lifecycle.use {
-        issuanceSessions.declineSigning(sessionId.value)
+        localSessions.declineSigning(sessionId.value)
     }
 
     /**
@@ -332,7 +332,7 @@ public class Wallet internal constructor(
      * Use [declineIssuanceSigning] for signing and [discardDeferredIssuance] only for explicit removal.
      */
     public suspend fun cancelIssuance(sessionId: IssuanceSessionId): WalletIssuanceOutcome = lifecycle.use {
-        issuanceSessions.cancelOffer(sessionId.value)
+        localSessions.cancelOffer(sessionId.value)
     }
 
     /**
@@ -344,7 +344,7 @@ public class Wallet internal constructor(
      * @throws IllegalStateException if the delivery is in progress, uncertain or changes during removal.
      */
     public suspend fun discardDeferredIssuance(id: DeferredIssuanceId): Unit = lifecycle.use {
-        issuanceSessions.discardDeferred(id.value)
+        localSessions.discardDeferred(id.value)
     }
 
     /**
@@ -357,7 +357,7 @@ public class Wallet internal constructor(
      * reached the issuer. Check with the issuer before trying another exchange.
      */
     public suspend fun recentIssuanceResults(sessionId: IssuanceSessionId): List<WalletIssuanceReceipt> =
-        lifecycle.use { issuanceSessions.recentResults(sessionId.value) }
+        lifecycle.use { localSessions.recentResults(sessionId.value) }
 
     /**
      * Lists this wallet's outstanding deliveries without contacting the issuer. Match each to its
@@ -613,7 +613,7 @@ public class Wallet internal constructor(
             clientIdTrustConfiguration = presentation.verifierTrust,
             onEvent = ::emitSessionEvent,
             pickerCoversDisclosure = entries.singleOrNull()?.let { entryId ->
-                { authorization, record, claims -> pickerCoversDisclosure(ownerId, entryId, authorization, record, claims) }
+                { authorization, record, claims -> pickerCoversDisclosure(ownerId, entryId, authorization, record, claims, registrationProjection) }
             },
         )
         result.toDigitalCredentialPreview(request.protocol, preferredLocales, presentation.transactionDataProfiles)
@@ -943,13 +943,13 @@ public class Wallet internal constructor(
         proximityCoordinator.shutdown()
         wallet.awaitCredentialStatusServiceClose()
         disclosureReader?.close()
-        if (issuanceService.isInitialized()) issuanceSessions.close()
+        if (issuanceService.isInitialized()) localSessions.close()
     }
 
     private fun closePersistence() {
         if (persistenceClosed) return
         persistenceOwner?.close?.invoke()
-        issuanceProviders.close()
+        if (providers.isInitialized()) issuanceProviders.close()
         persistenceClosed = true
     }
 
@@ -957,9 +957,9 @@ public class Wallet internal constructor(
         statusMaintenance?.retire()
         stopWalletWork()
         try {
-            issuanceSessions.closeSessions()
+            localSessions.closeSessions()
         } finally {
-            issuanceSessions.close()
+            localSessions.close()
         }
         signingIdentityManager?.removePendingKeyForErase()
         keyStore.listKeys().toList().forEach { key -> keyStore.removeKey(key.keyId) }
@@ -984,7 +984,11 @@ public class Wallet internal constructor(
 
     private val eventStream = walletEventStream()
 
-    private val issuanceProviders = IssuanceProviders(walletProviderConfig, attestationConfig, attestationProvider, issuanceHttpClient)
+    // Successful selection (including opt-out) belongs to this handle. A thrown lookup remains retryable.
+    private val providers = lazy {
+        IssuanceProviders(walletProvider?.invoke(), keyAttestation, attestationConfig, attestationProvider, issuanceHttpClient)
+    }
+    private val issuanceProviders by providers
 
     private val issuanceSessionState = WalletIssuanceSessionState(walletId, issuanceSessionStore, retainResults = true)
 
@@ -996,11 +1000,6 @@ public class Wallet internal constructor(
     ).isolatePresentationPreviews().attachReceiptTrust(receiptTrust).attachIssuanceSessionState(issuanceSessionState).also { created ->
         if (managedCredentialStatus) created.configureCredentialStatusService {
             WalletCredentialStatusService.managed(it, disclosureReader ?: EmptyCoroutineContext, ::managedCredentialStatusTrustPolicy)
-        }
-        if (keyAttestationProviderResolver != null) {
-            created.attachKeyAttestationProviderResolver(keyAttestationProviderResolver)
-        } else if (issuanceProviders.walletProviderComposition != WalletProviderConfig.Composition.WalletInstance) {
-            issuanceProviders.walletProviderClient?.let { created.attachKeyAttestationProvider(it) }
         }
     }
 
@@ -1024,19 +1023,25 @@ public class Wallet internal constructor(
         keyStore, didStore, signingIdentityManager, defaultKeyUseAuthorizationPolicy, generateAndPersistHolderKey,
     )
 
+    // Use one engine for local recovery and remote exchanges. Only the latter need a provider decision.
     private val issuanceService = lazy {
         WalletIssuanceSessionService(
-                wallet = wallet,
-                attestationAssembler = issuanceProviders.attestationAssembler,
-                metadataTrustResolver = credentialIssuerMetadataTrustResolver,
-                onEvent = ::emitSessionEvent,
-                runtimeState = issuanceSessionState,
-                httpClient = issuanceHttpClient,
-                checkKeyPolicy = issuanceKeys::checkPolicy,
-                developmentHttpOrigins = developmentHttpOrigins,
-            )
+            wallet = wallet,
+            clientAttestation = { issuanceProviders.attestationAssembler },
+            metadataTrustResolver = credentialIssuerMetadataTrustResolver,
+            onEvent = ::emitSessionEvent,
+            runtimeState = issuanceSessionState,
+            httpClient = issuanceHttpClient,
+            checkKeyPolicy = issuanceKeys::checkPolicy,
+            developmentHttpOrigins = developmentHttpOrigins,
+            canDelegateKeyAttestation = { issuanceProviders.canDelegateKeys },
+        )
     }
-    private val issuanceSessions by issuanceService
+    private val localSessions by issuanceService
+    private val issuanceSessions by lazy {
+        issuanceProviders.configure(wallet)
+        localSessions
+    }
 
     private val statusUpdates: Flow<WalletCredentialStatusSnapshot> = flow {
         val service = lifecycle.use { wallet.credentialStatuses() }
