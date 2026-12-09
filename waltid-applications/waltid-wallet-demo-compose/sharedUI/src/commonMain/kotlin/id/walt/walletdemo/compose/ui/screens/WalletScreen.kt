@@ -53,6 +53,7 @@ internal fun WalletScreen(
     val setup = state.session as? WalletSessionState.IdentitySetup
     if (setup != null) {
         IdentitySetupScreen(setup.setup, state.warning, controller::chooseIdentity, controller::resumeSigningIdentity, controller::cancelIdentity, controller::refreshIdentityChoices, progress = state.identityProgress,
+            providerSetup = state.walletProviderSetup, onEditProvider = controller::editWalletProvider,
             biometricAvailability = state.biometricSigningAvailability?.recoveryAvailability(state.access.biometricAvailability)
                 ?: DemoBiometricAvailability.Unavailable, biometricKind = state.access.biometricKind)
         return
@@ -127,6 +128,8 @@ internal fun WalletScreen(
             walletAccessContent = { WalletAccessSettingsScreen(controller, state.access) },
             onCancelPinChange = controller::cancelPinChange,
             onDismissStatusMessage = controller::dismissCredentialStatusNotice,
+            onUpdateProviderSession = controller::updateWalletProviderSession,
+            onRepairProvider = controller::repairWalletProvider,
         )
         return
     }

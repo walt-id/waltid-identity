@@ -23,16 +23,16 @@ data class AndroidDemoMobileWallet(
 ) {
     suspend fun bootstrap(signingProtection: WalletDemoSigningProtection): WalletDemoBootstrapResult {
         val demoWallet = MobileDemoWallet(wallet, transactionDataProfilesWarning)
+        val result = demoWallet.bootstrap(signingProtection)
         val availability = demoWallet.signingProtectionAvailability(signingProtection)
         check(availability == WalletDemoSigningProtectionAvailability.Available) {
             "Signing protection is unavailable: $availability"
         }
-        return demoWallet.bootstrap(signingProtection).also { result ->
-            check(result.signingProtection == signingProtection) {
-                "Open the wallet app to apply the configured signing protection before using Digital Credentials"
-            }
-            demoWallet.refreshDigitalCredentialRegistration()
+        check(result.signingProtection == signingProtection) {
+            "Open the wallet app to apply the configured signing protection before using Digital Credentials"
         }
+        demoWallet.refreshDigitalCredentialRegistration()
+        return result
     }
 }
 
@@ -50,6 +50,9 @@ suspend fun createAndroidDemoMobileWallet(
     config: DemoWalletConfig = DemoWalletConfig(),
     interactionContextProvider: () -> FragmentActivity? = { null },
 ): AndroidDemoMobileWallet {
+    val providerPreferences = createAndroidDemoWalletProviderPreferences(context, config)
+    val pinStore = createAndroidDemoPinStore(context, config.walletId)
+    val legacy = providerPreferences.load() == null && pinStore.hasPin()
     val transactionDataProfiles = config.resolveDemoTransactionDataProfiles()
     return AndroidDemoMobileWallet(
         wallet = MobileWalletFactory(
@@ -67,8 +70,7 @@ suspend fun createAndroidDemoMobileWallet(
                     ),
                     alternativeAuthorizations = config.signingProtectionMode.alternativeAuthorizations(),
                 ),
-                attestationConfig = config.toWalletAttestationConfig(),
-                walletProvider = config.toWalletProviderConfig(),
+                attestationConfig = if (legacy) config.toWalletAttestationConfig() else null,
                 transactionDataProfiles = transactionDataProfiles.profiles,
                 paymentCredentialIssuers = config.paymentCredentialIssuers(),
                 preferredLocales = LocaleList.getDefault().let { locales ->
@@ -82,6 +84,9 @@ suspend fun createAndroidDemoMobileWallet(
                 ),
             ),
             DemoClientIdTrust.configuration,
+            walletProviderSource = {
+                config.toWalletProviderConnection(providerPreferences, providerPreferences.loadForIssuance(pinStore::hasPin))
+            },
         ).attachKeyAttestationProviderResolver(DemoKeyAttestationProviders()),
         transactionDataProfilesWarning = transactionDataProfiles.warning,
     )
