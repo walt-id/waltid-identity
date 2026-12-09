@@ -6,7 +6,7 @@ struct ReviewedIssuanceOffer: Sendable {
     let offer: IssuanceOfferPreview
 }
 
-struct RestoredSigningOffer: Sendable {
+struct RestoredIssuanceReview: Sendable {
     let offer: IssuanceOfferPreview
     let copyCounts: [String: Int]
 }
@@ -41,7 +41,7 @@ protocol WalletClient {
     func beginAuthorizationIssuance(sessionID: IssuanceSessionID, credentials: [IssuanceCredentialSelection]?) async throws -> BrowserIssuanceRequest
     func continuePreAuthorizedIssuance(sessionID: IssuanceSessionID, transactionCode: String?, credentials: [IssuanceCredentialSelection]?) async throws -> IssuanceOutcome
     func completeAuthorization(_ authorizationID: IssuanceAuthorizationID, callback: URL) async throws -> IssuanceOutcome
-    func pendingIssuanceSigning(_ id: IssuanceSessionID) async throws -> RestoredSigningOffer?
+    func pendingReview(_ id: IssuanceSessionID, retry: IssuanceRetry) async throws -> RestoredIssuanceReview?
     func approveSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome
     func declineSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome
     func cancelIssuance(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome
@@ -54,7 +54,7 @@ protocol WalletClient {
 }
 
 extension WalletClient {
-    func pendingIssuanceSigning(_ id: IssuanceSessionID) async throws -> RestoredSigningOffer? { nil }
+    func pendingReview(_ id: IssuanceSessionID, retry: IssuanceRetry) async throws -> RestoredIssuanceReview? { nil }
     func approveSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing approval unavailable") }
     func declineSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing decline unavailable") }
     func reconcileBackgroundStatus(automaticChecks: Bool, resumePaused: Bool) async throws -> CredentialStatusMaintenanceEnrollment? { nil }
@@ -181,9 +181,21 @@ final class SDKWalletClient: WalletClient {
         try await wallet().completeAuthorization(authorizationID, callback: callback)
     }
 
-    func pendingIssuanceSigning(_ id: IssuanceSessionID) async throws -> RestoredSigningOffer? {
+    func pendingReview(_ id: IssuanceSessionID, retry: IssuanceRetry) async throws -> RestoredIssuanceReview? {
+        if retry == .offer {
+            guard let session = try await wallet().resumeIssuance(id),
+                  let accepted = session.acceptedCredentials else { return nil }
+            var counts = Dictionary(uniqueKeysWithValues: session.offer.credentials.map { ($0.configurationID, 0) })
+            for selection in accepted {
+                switch selection.holders {
+                case .existing(let bindings): counts[selection.configurationID] = bindings.count
+                case .newKeys(let count): counts[selection.configurationID] = count
+                }
+            }
+            return RestoredIssuanceReview(offer: session.offer, copyCounts: counts)
+        }
         guard let review = try await wallet().pendingIssuanceSigning(id) else { return nil }
-        return RestoredSigningOffer(
+        return RestoredIssuanceReview(
             offer: review.offer,
             copyCounts: Dictionary(review.remaining.map { ($0.target.configurationID, $0.copies) }, uniquingKeysWith: max)
         )

@@ -7,15 +7,15 @@ public struct IssuanceResultSummary {
     public let pendingIDs: Set<DeferredIssuanceID>
     public let problem: IssuanceFailure?
     public let detailsError: String?
-    public let pendingSigning: IssuanceOutcome?
+    public let pendingReview: IssuanceOutcome?
 
     public init(issuer: IssuanceIssuerPreview? = nil, pendingIDs: Set<DeferredIssuanceID> = [], problem: IssuanceFailure? = nil,
-                detailsError: String? = nil, pendingSigning: IssuanceOutcome? = nil) {
+                detailsError: String? = nil, pendingReview: IssuanceOutcome? = nil) {
         self.issuer = issuer
         self.pendingIDs = pendingIDs
         self.problem = problem
         self.detailsError = detailsError
-        self.pendingSigning = pendingSigning
+        self.pendingReview = pendingReview
     }
 }
 

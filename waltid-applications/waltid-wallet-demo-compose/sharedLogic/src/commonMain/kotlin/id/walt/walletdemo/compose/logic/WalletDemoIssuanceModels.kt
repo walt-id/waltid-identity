@@ -26,7 +26,7 @@ data class WalletDemoIssuanceSession(
     val preview: WalletDemoOfferPreview,
 )
 
-data class WalletDemoSigningReview(
+data class WalletDemoIssuanceReview(
     val session: WalletDemoIssuanceSession,
     val copyCounts: Map<String, Int>,
 )
@@ -69,12 +69,13 @@ data class WalletDemoIssuanceReceipt(
     val pendingIds: Set<String> = emptySet(),
     val problem: WalletDemoIssuanceProblem? = null,
     val detailsError: String? = null,
-    val pendingSigning: WalletDemoIssuanceOutcome.Failed? = null,
+    val pendingReview: WalletDemoIssuanceOutcome.Failed? = null,
 )
 
 sealed interface WalletDemoIssuanceRetry {
-    data object Offer : WalletDemoIssuanceRetry
-    data class Signing(val sessionId: String, val targets: List<String> = emptyList()) : WalletDemoIssuanceRetry
+    val sessionId: String
+    data class Offer(override val sessionId: String) : WalletDemoIssuanceRetry
+    data class Signing(override val sessionId: String, val targets: List<String> = emptyList()) : WalletDemoIssuanceRetry
 }
 
 sealed interface WalletDemoIssuanceOutcome {
