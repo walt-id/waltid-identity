@@ -69,6 +69,19 @@ sealed interface WalletDemoProviderChoice : WalletDemoProviderRecord {
     data class Custom(val provider: WalletDemoProviderDescriptor) : WalletDemoProviderChoice
 }
 
+/** Only these local setup instructions may be shown directly by the Credential Manager host. */
+class WalletDemoProviderActionRequired private constructor(val instruction: String) : IllegalStateException(instruction) {
+    internal companion object {
+        fun finishReset() = WalletDemoProviderActionRequired("Open the wallet app to finish resetting the wallet.")
+        fun completeSetup() = WalletDemoProviderActionRequired(
+            "Open the wallet app and complete Wallet Provider setup before using this wallet.",
+        )
+        fun confirmDestination() = WalletDemoProviderActionRequired(
+            "Open Settings → Wallet Provider to confirm the destination before receiving.",
+        )
+    }
+}
+
 /** The choice contains public routing settings. The platform supplies the separate secure session store. */
 class WalletDemoProviderPreferences internal constructor(
     internal val preset: WalletDemoProviderDescriptor?,
@@ -104,20 +117,16 @@ class WalletDemoProviderPreferences internal constructor(
         choice != WalletDemoProviderRecord.Resetting && choice != WalletDemoProviderChoice.None && providerFor(choice) == null
 
     private fun requireResetComplete(record: WalletDemoProviderRecord? = load()) {
-        check(record != WalletDemoProviderRecord.Resetting) { "Open the wallet app to finish resetting the wallet." }
+        if (record == WalletDemoProviderRecord.Resetting) throw WalletDemoProviderActionRequired.finishReset()
     }
 
     /** Only an explicit opt-out permits issuance without a provider. */
     fun providerForIssuance(): WalletDemoProviderDescriptor? {
         val choice = load()
         requireResetComplete(choice)
-        check(choice != null && !choice.isSetup) {
-            "Open the wallet app and complete Wallet Provider setup before using this wallet."
-        }
+        if (choice == null || choice.isSetup) throw WalletDemoProviderActionRequired.completeSetup()
         if (choice == WalletDemoProviderChoice.None) return null
-        return checkNotNull(providerFor(choice)) {
-            "Open Settings → Wallet Provider to confirm the destination before receiving."
-        }
+        return providerFor(choice) ?: throw WalletDemoProviderActionRequired.confirmDestination()
     }
 
     internal fun providerFor(choice: WalletDemoProviderRecord?): WalletDemoProviderDescriptor? = when (choice) {

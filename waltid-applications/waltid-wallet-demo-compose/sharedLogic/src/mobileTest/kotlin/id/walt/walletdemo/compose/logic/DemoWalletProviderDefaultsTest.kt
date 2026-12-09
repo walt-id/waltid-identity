@@ -69,10 +69,13 @@ class DemoWalletProviderDefaultsTest {
             preset, { stored }, { stored = it }, { secure }, { secure = it },
         )
         store(first).stage(WalletDemoProviderChoice.Preset(first.id), "first-session")
-        assertFailsWith<IllegalStateException> { store(first).providerForIssuance() }
+        fun instruction(preset: WalletDemoProviderDescriptor) = WalletDisplayText.safeFailureMessage(
+            assertFailsWith<IllegalStateException> { store(preset).providerForIssuance() },
+        )
+        assertEquals("Open the wallet app and complete Wallet Provider setup before using this wallet.", instruction(first))
         store(first).finishSetup()
         assertFailsWith<IllegalStateException> { store(null).providerForIssuance() }
-        assertFailsWith<IllegalStateException> { store(moved).providerForIssuance() }
+        assertEquals("Open Settings → Wallet Provider to confirm the destination before receiving.", instruction(moved))
         store(moved).repair(WalletDemoProviderChoice.Preset(moved.id), "second-session")
         assertFailsWith<IllegalStateException> { store(moved).session(first) }
         assertEquals("second-session", store(moved).session(moved))
@@ -81,6 +84,8 @@ class DemoWalletProviderDefaultsTest {
         store(moved).repair(WalletDemoProviderChoice.None, "")
         assertNull(secure)
         assertNull(store(moved).providerForIssuance())
+        store(moved).beginReset()
+        assertEquals("Open the wallet app to finish resetting the wallet.", instruction(moved))
     }
 
     @Test
