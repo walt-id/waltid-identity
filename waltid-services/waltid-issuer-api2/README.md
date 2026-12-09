@@ -951,9 +951,18 @@ Discovery exposes the setting as `require_pushed_authorization_requests`.
 
 When required, POST the authorization parameters to `/par`, then open `/authorize`
 with `client_id` and the returned `request_uri`. References expire after 90 seconds by default.
-Login callbacks use the saved authorization request without redeeming the reference again.
+The wallet can reopen a valid URI before completing login. Each visit has its own login state and expires at the earlier of the issuance session expiry and ten minutes after that visit. The PAR store sets its cleanup deadline when the wallet pushes the request.
+The first approval or explicit denial consumes the reference across all visits.
+Wallet-initiated visits reuse the same profile-derived issuance session. Custom OSS issuance-session repositories must implement `insertProfileSession` atomically to support wallet-initiated PAR.
 
-**Upgrade:** no migration is provided. Old PAR entries are rejected unless explicitly
+When upgrading replicas that share Redis, stop the old replicas from writing PARs and
+drain them from authorization, callback, and session traffic. Before accepting browser
+visits on upgraded replicas, wait the longest configured old `expires_in` after the
+last old PAR write, plus any clock skew. Old Redis records can expire during an
+accepted login because their storage TTL ends at the public URI deadline.
+Wallets with outstanding PAR logins must start with a fresh `/par` request.
+
+**Upgrade:** no migration is provided. Old raw-map PAR entries are rejected unless explicitly
 migrated to valid typed records preserving client binding, authentication information,
 and original expiry. Otherwise, clients must submit a new PAR request. Unmigrated
 raw-map authorization sessions are closed and must restart. Old unbound login links

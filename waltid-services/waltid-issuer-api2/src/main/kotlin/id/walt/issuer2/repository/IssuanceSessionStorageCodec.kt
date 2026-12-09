@@ -10,6 +10,8 @@ object IssuanceSessionStorageCodec {
 
     internal fun normalize(stored: JsonObject): JsonObject {
         val normalized = stored.toMutableMap()
+        // Earlier PAR snapshots stored a deadline on the session itself.
+        normalized.remove("externalLoginExpiresAt")
         val authorizationRequest = stored["authorizationRequest"] as? JsonObject
         if (authorizationRequest != null && authorizationRequest["client"] !is JsonObject) {
             normalized["authorizationRequest"] = JsonNull
