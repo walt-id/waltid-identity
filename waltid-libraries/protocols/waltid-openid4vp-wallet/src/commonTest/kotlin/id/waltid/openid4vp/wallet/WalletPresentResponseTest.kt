@@ -7,6 +7,19 @@ import kotlin.test.assertNull
 
 class WalletPresentResponseTest {
     @Test
+    fun redirectsRemainUnconfirmedWhetherOrNotTheTransportExposesTheStatus() {
+        for ((code, expected) in listOf(0 to null, 307 to 307, 308 to 308)) {
+            val response = WalletPresentFunctionality2.directPostResult(code, ContentType.Application.Json, "{}")
+            val unreadable = WalletPresentFunctionality2.directPostResult(code)
+            for (result in listOf(response, unreadable)) {
+                assertEquals(expected, result.httpStatus)
+                assertEquals(false, result.transmissionSuccess)
+                assertNull(result.redirectTo)
+            }
+        }
+    }
+
+    @Test
     fun onlyAProtocolAcknowledgementCanContinue() {
         fun result(body: String, status: Int = 200, type: ContentType? = ContentType.Application.Json) =
             WalletPresentFunctionality2.directPostResult(status, type, body)
@@ -18,10 +31,19 @@ class WalletPresentResponseTest {
         assertEquals(true, ack.transmissionSuccess)
         assertEquals(uri, ack.redirectTo)
         assertEquals(false, ack.toString().contains("private"))
-        for (continuation in listOf("app:done", "my.wallet://return/path", "https://[::1]/done?value=%24%26")) {
+        val validContinuations = listOf(
+            "app:done", "my.wallet://return/path", "my.wallet:/return#done",
+            "https://[::1]/done?value=%24%26", "https://%65xample.org#done",
+        )
+        for (continuation in validContinuations) {
             assertEquals(continuation, result("""{"redirect_uri":"$continuation"}""").redirectTo)
         }
-        for (continuation in listOf("https://example.org:99999", "https://example.org/%zz", "app://[broken", "app:done#one#two", "https://user@example.org", "https://example.org/a b")) {
+        val invalidContinuations = listOf(
+            "https://example.org:99999", "https://example.org/%zz", "app://[broken", "app:done#one#two",
+            "https://user@example.org", "https://example.org/a b", "https://%2F/return", "https://%00/return",
+            "https://%C0/return",
+        )
+        for (continuation in invalidContinuations) {
             val invalid = result("""{"redirect_uri":"$continuation"}""")
             assertEquals(false, invalid.transmissionSuccess, continuation)
             assertNull(invalid.redirectTo)

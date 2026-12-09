@@ -356,7 +356,10 @@ object WalletPresentFunctionality2 {
         @IntroducedAt("2") @SerialName("deliver_before")
         val deliverBefore: Instant? = null,
 
-        /** HTTP status when known. Only a conforming direct post acknowledgement sets transmissionSuccess to true. */
+        /**
+         * HTTP status when visible. A browser can hide it on a redirect.
+         * Only a conforming direct post acknowledgement sets [transmissionSuccess] to true.
+         */
         @IntroducedAt("2") @SerialName("http_status")
         val httpStatus: Int? = null,
     ) {
@@ -479,7 +482,7 @@ object WalletPresentFunctionality2 {
             formPostHtml = buildFormPostHtml(
                 actionUrl = destination,
                 title = formTitle,
-                fields = fields.entries().flatMap { (name, values) -> values.map { name to it } },
+                fields = fields,
             )
         )
 
@@ -523,19 +526,22 @@ object WalletPresentFunctionality2 {
         var status: Int? = null
         return try {
             val response = webPostToken.sendForm(responseUri, parameters)
-            val code = response.status.value
-            status = code
-            directPostResult(code, response.contentType(), response.bodyAsText())
+            status = response.status.value
+            directPostResult(status, response.contentType(), response.bodyAsText())
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             // Once dispatch starts a lost reply cannot establish that disclosure failed.
-            WalletPresentResult(transmissionSuccess = false, httpStatus = status)
+            directPostResult(status)
         }
     }
 
     // OpenID4VP 1.0 §8.2 acknowledges receipt of an approval or refusal independently of verification.
-    internal fun directPostResult(status: Int, mediaType: ContentType?, responseBody: String): WalletPresentResult {
+    internal fun directPostResult(
+        status: Int?,
+        mediaType: ContentType? = null,
+        responseBody: String = "",
+    ): WalletPresentResult {
         val body = if (mediaType?.match(ContentType.Application.Json) == true) {
             runCatching {
                 require(!jsonHasDuplicateMembers(responseBody))
@@ -548,7 +554,7 @@ object WalletPresentFunctionality2 {
             transmissionSuccess = valid,
             verifierResponse = body,
             redirectTo = redirect.takeIf { valid },
-            httpStatus = status,
+            httpStatus = status?.takeUnless { it == 0 }, // Fetch uses zero for an opaque redirect.
         )
     }
 
@@ -1743,43 +1749,3 @@ object WalletPresentFunctionality2 {
  */
 internal fun AuthorizationRequest.presentingWith(metadata: ClientMetadata?): AuthorizationRequest =
     if (metadata == null || metadata == clientMetadata) this else copy(clientMetadata = metadata)
-
-private val continuationSyntax = Regex("""[A-Za-z][A-Za-z0-9+.-]*:[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+""")
-private val hostAndPort = Regex("""(\[[0-9A-Fa-f:.]+\]|[^\[\]:@]+)(?::([0-9]+))?""")
-private val ipv6Group = Regex("[0-9A-Fa-f]{1,4}")
-private val invalidEscape = Regex("%(?![0-9A-Fa-f]{2})")
-
-// Keep the original bytes. The host must also allow the scheme and destination before opening it.
-internal fun String.isAbsoluteContinuation(): Boolean {
-    if (!continuationSyntax.matches(this) || invalidEscape.containsMatchIn(this) || count { it == '#' } > 1) return false
-    val scheme = substringBefore(':').lowercase()
-    if (scheme in setOf("javascript", "data", "file", "intent", "content")) return false
-
-    val rest = substringAfter(':')
-    val hasAuthority = rest.startsWith("//")
-    val authority = if (hasAuthority) rest.drop(2).takeWhile { it != '/' && it != '?' && it != '#' } else ""
-    val pathAndQuery = if (hasAuthority) rest.drop(2 + authority.length) else rest
-    if ('[' in pathAndQuery || ']' in pathAndQuery) return false
-    if (authority.isEmpty()) return scheme != "http" && scheme != "https"
-
-    val (host, port) = hostAndPort.matchEntire(authority)?.destructured ?: return false
-    if (port.isNotEmpty() && port.toIntOrNull() !in 0..65535) return false
-    return !host.startsWith('[') || host.drop(1).dropLast(1).isIpv6Literal()
-}
-
-private fun String.isIpv6Literal(): Boolean {
-    // An embedded IPv4 address occupies the last two groups.
-    val address = if ('.' in this) {
-        val octets = substringAfterLast(':').split('.')
-        if (octets.size != 4 || octets.any { it.toUByteOrNull()?.toString() != it }) return false
-        substringBeforeLast(':') + ":0:0"
-    } else this
-    val sides = address.split("::", limit = 3)
-    val groups = sides.filter { it.isNotEmpty() }.flatMap { it.split(':') }
-    if (!groups.all(ipv6Group::matches)) return false
-    return when (sides.size) {
-        1 -> groups.size == 8
-        2 -> groups.size < 8
-        else -> false
-    }
-}
