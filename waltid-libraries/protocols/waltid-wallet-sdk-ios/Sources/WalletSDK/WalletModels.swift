@@ -16,8 +16,14 @@ public struct WalletConfiguration: Sendable {
     /// Optional enterprise attestation configuration.
     public var attestation: WalletAttestationConfiguration?
 
-    /// Enterprise Wallet Provider. The demo value points at a deployment that is not set up yet.
+    /// A fixed Wallet Provider. Leave unset when using `walletProviderSource`.
     public var walletProvider: WalletProviderConfiguration?
+
+    /// Selects a provider when issuance starts. Local signing-key discovery and listing deferred
+    /// credentials do not resolve it. Supply either this source or a fixed `walletProvider`.
+    /// Return nil to opt out. The wallet retains that decision, including nil, until reopened.
+    /// Throw while setup is incomplete so resolution can be retried. The closure may run off the main actor.
+    public var walletProviderSource: (@Sendable () throws -> WalletProviderConnection?)?
 
     /// Trust anchors used to authenticate verifier Request Objects.
     public var clientIDTrustConfiguration: WalletClientIDTrustConfiguration
@@ -49,7 +55,7 @@ public struct WalletConfiguration: Sendable {
     ///     and persisted wallet state.
     ///   - attestation: Optional wallet attestation configuration for issuers
     ///     that require client attestation.
-    ///   - walletProvider: Optional Enterprise Wallet Provider. Sample apps leave this unset.
+    ///   - walletProvider: Optional fixed Enterprise Wallet Provider.
     ///     The demo value names a deployment that is not provisioned yet.
     ///   - clientIDTrustConfiguration: Trust anchors used to authenticate verifier
     ///     Request Objects. The default trusts no X.509 verifier by configuration.
@@ -601,6 +607,28 @@ public struct WalletProviderConfiguration: Equatable, Sendable {
         self.bearerToken = bearerToken
         self.hostHeader = hostHeader
         self.composition = composition
+    }
+}
+
+/// One provider destination and a request-time credential reader for `WalletConfiguration.walletProviderSource`.
+public struct WalletProviderConnection: Sendable {
+    let configuration: WalletProviderConfiguration
+    let bearerToken: @Sendable () throws -> String?
+
+    /// Creates a connection to one Wallet Provider with request-time authentication.
+    ///
+    /// - Parameters:
+    ///   - baseURL: Wallet Provider API origin without a service path.
+    ///   - servicePath: Wallet Provider target in `organization.tenant.service` form.
+    ///   - hostHeader: Optional `Host` header override for tunneled local tests.
+    ///   - composition: An attestation composition the provider can mint. Use `wia`, `ka`, or `wia_ka` (default).
+    ///   - bearerToken: Reads the current token on each provider request. Return `nil` to omit authentication
+    ///     or throw on storage failure. Token replacement takes effect without reopening the wallet.
+    public init(baseURL: String, servicePath: String, hostHeader: String = "", composition: String = "wia_ka",
+                bearerToken: @escaping @Sendable () throws -> String?) {
+        self.configuration = WalletProviderConfiguration(baseURL: baseURL, servicePath: servicePath,
+                                                         hostHeader: hostHeader, composition: composition)
+        self.bearerToken = bearerToken
     }
 }
 

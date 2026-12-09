@@ -65,7 +65,13 @@ final class WalletIdentityScreenModel: ObservableObject {
         setupOptions.first { $0.id == selectedID }
             ?? Self.resolveSetupOption(setupOptions, approvalID: requestedApproval.id)
     }
-    var canCreate: Bool { selected?.approval.id == requestedApproval.id && !loadFailed }
+    private let providers: DemoProviderStore?
+    var providerStore: DemoProviderStore? { providers?.isSettingUp == true ? providers : nil }
+    @Published var providerDraft: ProviderDraft
+    var approvalUnavailable: Bool { selected.map { $0.approval.id != requestedApproval.id } ?? false }
+    var canCreate: Bool {
+        selected != nil && !approvalUnavailable && !loadFailed && (providerStore == nil || !providerDraft.needsReview)
+    }
 
     /// The fallback is display-only; continueSetup also checks the requested approval.
     static func resolveSetupOption(_ options: [SetupOption], recoveryID: String? = nil,
@@ -97,8 +103,26 @@ final class WalletIdentityScreenModel: ObservableObject {
         guard let selected, !busy && !refreshing else { return }
         if step == .summary {
             guard canCreate else { return }
-            perform(selected.restoring ? "Restoring key…" : "Creating key…", selected.perform)
+            perform(selected.restoring ? "Restoring key…" : "Creating key…") { [self] in
+                do { try providerStore?.stage(providerDraft.choice, token: providerDraft.token) }
+                catch { throw KeyOperationError(errorDescription: "Could not save the Wallet Provider. Check the destination and session.") }
+                forgetDraftSession()
+                do {
+                    try await selected.perform()
+                } catch {
+                    // A failed operation can leave a resumable identity. Keep that identity's staged route.
+                    await refresh()
+                    if identity != nil { onActivated() }
+                    throw error
+                }
+            }
         } else { step = .summary }
+    }
+
+    func forgetDraftSession() {
+        guard !providerDraft.token.isEmpty else { return }
+        providerDraft.token = ""
+        providerDraft.needsReview = true
     }
 
     @Published private(set) var identity: SigningIdentity?
@@ -123,8 +147,12 @@ final class WalletIdentityScreenModel: ObservableObject {
     private let service: SigningIdentityManager
     private let onActivated: @MainActor () -> Void
 
-    init(service: SigningIdentityManager, preferredAuthorization: WalletKeyUseAuthorizationPolicy, onActivated: @escaping @MainActor () -> Void) {
+    init(service: SigningIdentityManager, preferredAuthorization: WalletKeyUseAuthorizationPolicy,
+         providerStore: DemoProviderStore? = nil, onActivated: @escaping @MainActor () -> Void) {
         self.service = service
+        self.providers = providerStore
+        let choice = providerStore?.choice ?? .none
+        providerDraft = ProviderDraft(choice: choice, needsReview: choice != .none)
         self.requestedApproval = Self.approvalChoice(preferredAuthorization)
         self.onActivated = onActivated
     }
@@ -171,6 +199,7 @@ final class WalletIdentityScreenModel: ObservableObject {
                     })
                 }
             case .pending(let id, let reason):
+                forgetDraftSession()
                 identity = nil
                 message = reason.explanation
                 if reason.canRetry {
@@ -182,6 +211,7 @@ final class WalletIdentityScreenModel: ObservableObject {
                     try await service.cancelPending(identityID: id)
                 })
             case .absent:
+                try providerStore?.discardStagedSession()
                 identity = nil
                 var unavailableReasons: [String] = []
                 for intent in [SigningIdentityIntent.withoutRecovery, .recoverable] {

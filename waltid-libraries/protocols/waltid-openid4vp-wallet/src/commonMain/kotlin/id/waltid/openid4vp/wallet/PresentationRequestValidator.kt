@@ -152,7 +152,7 @@ object PresentationRequestValidator {
         }
 
         if (transport == PresentationValidationTransport.Http) {
-            requireUsableResponse(request)
+            requireUsableResponse(resolvedRequest)
         }
         return PresentationRequestValidationResult.Valid(transactionData)
     }
@@ -205,8 +205,7 @@ object PresentationRequestValidator {
      * A valid preview needs this check only if the caller later rejects it.
      */
     fun requireErrorResponseCanBeSent(resolvedRequest: ResolvedAuthorizationRequest) {
-        val request = resolvedRequest.authorizationRequest
-        requireUsableResponse(request)
+        requireUsableResponse(resolvedRequest)
         require(resolvedRequest.client.responseDestinationAuthenticated) {
             "An Authorization Request must bind its response destination before an error response can be sent safely"
         }
@@ -226,7 +225,8 @@ object PresentationRequestValidator {
         }
     }
 
-    private fun requireUsableResponse(request: AuthorizationRequest) {
+    internal fun requireUsableResponse(resolved: ResolvedAuthorizationRequest) {
+        val request = resolved.authorizationRequest
         require(!request.clientId.isNullOrBlank()) {
             "Authorization Request client_id is required"
         }
@@ -234,8 +234,13 @@ object PresentationRequestValidator {
             OpenID4VPResponseMode.FRAGMENT,
             OpenID4VPResponseMode.QUERY,
             OpenID4VPResponseMode.FORM_POST,
-            -> require(!request.redirectUri.isNullOrBlank()) {
-                "Authorization Request redirect_uri is required; an error response cannot be sent safely"
+            -> {
+                val callback = request.requireCallback()
+                if (resolved.client.responseDestinationAuthenticated) {
+                    require(callback == resolved.client.boundResponseDestination) {
+                        "Authorization Request redirect_uri differs from the authenticated destination"
+                    }
+                }
             }
 
             OpenID4VPResponseMode.DIRECT_POST,

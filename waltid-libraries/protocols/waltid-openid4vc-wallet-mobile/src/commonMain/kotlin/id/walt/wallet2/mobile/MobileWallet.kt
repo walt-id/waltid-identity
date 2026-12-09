@@ -220,7 +220,7 @@ public data class WalletAttestationConfig(
  * Opt-in Enterprise Wallet Provider used for wallet instance and key attestations.
  *
  * The default address is the hosted Enterprise Stack demo. That deployment does not yet run the
- * wallet-provider feature, and [servicePath] is not provisioned. Sample apps leave this unset.
+ * wallet-provider feature, and [servicePath] is not provisioned. Apps should supply a provisioned destination.
  *
  * @property baseUrl Origin of the Enterprise API, without a service path.
  * @property servicePath Wallet-provider target, `organization.tenant.service`.
@@ -234,6 +234,21 @@ public data class WalletProviderConfig(
     public val bearerToken: String = "",
     public val hostHeader: String = "",
     public val composition: String = "wia_ka",
+) {
+    /** Returns a diagnostic description containing only the attestation composition. */
+    override fun toString(): String = "WalletProviderConfig(composition=$composition)"
+}
+
+/**
+ * One wallet's selected provider and the source of its current request credential.
+ *
+ * @property config Provider endpoint and attestation settings for this wallet.
+ * @property bearerToken Reads the current bearer token before each provider request. Defaults to
+ * [WalletProviderConfig.bearerToken]. A null or blank result sends the request without an Authorization header.
+ */
+public class WalletProviderConnection(
+    public val config: WalletProviderConfig,
+    public val bearerToken: suspend () -> String? = { config.bearerToken },
 )
 
 /** Registration adapters select their projection at platform factory wiring; presentation uses full records. */
@@ -257,9 +272,10 @@ public class MobileWallet internal constructor(
     private val defaultKeyUseAuthorizationPolicy: KeyUseAuthorizationPolicy = KeyUseAuthorizationPolicy.BiometricCurrentSet,
     private val generateAndPersistHolderKey: suspend (MobileWalletKeyType, KeyUseAuthorizationPolicy) -> id.walt.crypto2.keys.Key =
         { _, _ -> error("Holder key creation requires the persistent mobile wallet factory") },
-    attestationConfig: WalletAttestationConfig? = null,
-    attestationProvider: id.waltid.openid4vci.wallet.attestation.WalletAttestationProvider? = null,
+    private val attestationConfig: WalletAttestationConfig? = null,
+    private val attestationProvider: id.waltid.openid4vci.wallet.attestation.WalletAttestationProvider? = null,
     walletProviderConfig: WalletProviderConfig? = null,
+    walletProviderSource: (() -> WalletProviderConnection?)? = null,
     private val preferredLocales: List<String> = emptyList(),
     private val transactionDataProfiles: List<MobileWalletTransactionDataProfile> = emptyList(),
     private val clientIdTrustConfiguration: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
@@ -307,33 +323,43 @@ public class MobileWallet internal constructor(
     private val registrationMutex = Mutex()
     private val lastRegistrationResult = MutableStateFlow<MobileWalletCredentialRegistrationResult?>(null)
 
-    private val ownedProviderTransport = if (walletProviderConfig != null && issuanceHttpClient == null) HttpClient() else null
+    private val ownedProviderTransport = lazy { HttpClient { followRedirects = false } }
 
-    private val walletProviderClient: WalletProviderHttpClient? = walletProviderConfig?.let { config ->
-        WalletProviderHttpClient(
-            baseUrl = config.baseUrl,
-            servicePath = config.servicePath,
-            bearerToken = config.bearerToken,
-            hostHeader = config.hostHeader,
-            composition = config.composition,
-            httpClient = issuanceHttpClient ?: requireNotNull(ownedProviderTransport),
-            verificationKeyFromJwt = { jwt ->
-                walletProviderVerificationKey(jwt) { pem ->
-                    X509CertificateUtil.parseCertificatePem(pem)
-                        .restoreSubjectPublicKey(CryptoRuntime(defaultSoftwareKeyProviders()))
-                }
-            },
-        )
+    private val providerConnection by lazy {
+        if (walletProviderSource != null) walletProviderSource() else walletProviderConfig?.let { WalletProviderConnection(it) }
+    }
+    private val walletProviderClient by lazy {
+        providerConnection?.let { connection ->
+            val config = connection.config
+            WalletProviderHttpClient(
+                baseUrl = config.baseUrl,
+                servicePath = config.servicePath,
+                bearerToken = connection.bearerToken,
+                hostHeader = config.hostHeader,
+                composition = config.composition,
+                httpClient = issuanceHttpClient ?: ownedProviderTransport.value,
+                verificationKeyFromJwt = { jwt ->
+                    walletProviderVerificationKey(jwt) { pem ->
+                        X509CertificateUtil.parseCertificatePem(pem)
+                            .restoreSubjectPublicKey(CryptoRuntime(defaultSoftwareKeyProviders()))
+                    }
+                },
+            )
+        }
     }
 
-    private val walletProviderComposition = walletProviderConfig?.composition
+    private val walletProviderComposition get() = providerConnection?.config?.composition
 
-    private val attestationSource = walletProviderClient?.takeIf { walletProviderComposition?.includesWalletInstanceAttestation() == true }
-        ?: attestationProvider
-    private val ownedAttestationProvider = if (attestationSource == null) attestationConfig?.let {
-        HttpWalletAttestationProvider(it.baseUrl, it.attesterPath, it.bearerToken, it.hostHeader)
-    } else null
-    private val attestationAssembler = (attestationSource ?: ownedAttestationProvider)?.let(::ClientAttestationAssembler)
+    private val ownedAttestationProvider = lazy {
+        attestationConfig?.let { HttpWalletAttestationProvider(it.baseUrl, it.attesterPath, it.bearerToken, it.hostHeader) }
+    }
+
+    private fun attestationAssembler(): ClientAttestationAssembler? = when {
+        walletProviderComposition?.includesWalletInstanceAttestation() == true ->
+            ClientAttestationAssembler(checkNotNull(walletProviderClient))
+        attestationProvider != null -> ClientAttestationAssembler(attestationProvider)
+        else -> ownedAttestationProvider.value?.let(::ClientAttestationAssembler)
+    }
 
     private val issuanceSessionState = id.walt.wallet2.handlers.WalletIssuanceSessionState(walletId, issuanceSessionStore)
 
@@ -348,8 +374,10 @@ public class MobileWallet internal constructor(
                 it, disclosureReader ?: EmptyCoroutineContext, ::managedCredentialStatusTrustPolicy,
             )
         }
-        if (walletProviderClient != null && walletProviderComposition?.includesKeyAttestation() == true) {
-            created.attachKeyAttestationProvider(walletProviderClient)
+        if (walletProviderSource != null) {
+            created.attachKeyAttestationProviderResolver { configuredKeyAttester() }
+        } else if (walletProviderConfig?.composition?.includesKeyAttestation() == true) {
+            created.attachKeyAttestationProvider(checkNotNull(walletProviderClient))
         }
     }
 
@@ -361,19 +389,19 @@ public class MobileWallet internal constructor(
         wallet.attachKeyAttestationProvider(provider)
     }
 
-    /** Attaches issuer-specific key attestation support. Supply it again after wallet recreation. */
+    /**
+     * Resolves the issuer-specific key attester first. A null result delegates to the configured
+     * Wallet Provider if it supports key attestation. A failure stops issuance. Reattach on reopen.
+     */
     public fun attachKeyAttestationProviderResolver(
         resolver: KeyAttestationProviderResolver,
     ): MobileWallet = apply {
-        val fallback = walletProviderClient?.takeIf {
-            walletProviderComposition?.includesKeyAttestation() == true
-        }
-        wallet.attachKeyAttestationProviderResolver(
-            if (fallback == null) resolver else KeyAttestationProviderResolver { issuer ->
-                resolver.resolve(issuer) ?: fallback
-            },
-        )
+        wallet.attachKeyAttestationProviderResolver { issuer -> resolver.resolve(issuer) ?: configuredKeyAttester() }
     }
+
+    private fun configuredKeyAttester(): KeyAttestationProvider? =
+        if (walletProviderComposition?.includesKeyAttestation() == true) walletProviderClient else null
+
 
     private val annexCEngine = MobileWalletAnnexCEngine(
         wallet = wallet,
@@ -409,17 +437,21 @@ public class MobileWallet internal constructor(
         proximityCoordinator.start(configuration)
     }
 
-    private val issuanceService = lazy {
-        WalletIssuanceSessionService(
-            wallet = wallet,
-            attestationAssembler = attestationAssembler,
-            metadataTrustResolver = credentialIssuerMetadataTrustResolver,
-            onEvent = ::emitSessionEvent,
-            runtimeState = issuanceSessionState,
-            httpClient = issuanceHttpClient,
-        )
-    }
-    private val issuanceSessions by issuanceService
+    // Both engines share the same wallet-owned session state and lock. Local operations must
+    // work before onboarding completes and when a provider is unavailable.
+    private val localIssuanceService = lazy { createIssuanceSessions(null) }
+    private val localSessions by localIssuanceService
+    private val attestedIssuanceService = lazy { attestationAssembler()?.let(::createIssuanceSessions) }
+    private val issuanceSessions get() = attestedIssuanceService.value ?: localSessions
+
+    private fun createIssuanceSessions(assembler: ClientAttestationAssembler?) = WalletIssuanceSessionService(
+        wallet = wallet,
+        attestationAssembler = assembler,
+        metadataTrustResolver = credentialIssuerMetadataTrustResolver,
+        onEvent = ::emitSessionEvent,
+        runtimeState = issuanceSessionState,
+        httpClient = issuanceHttpClient,
+    )
 
     private val signingIdentityManager = createSigningIdentityManager?.invoke(lifecycle, ::syncDigitalCredentialRegistration)
 
@@ -629,17 +661,17 @@ public class MobileWallet internal constructor(
 
     /** Declines outstanding signing and preserves credentials already delivered or deferred by the issuer. */
     public suspend fun declineIssuanceSigning(sessionId: String): WalletIssuanceOutcome = lifecycle.use {
-        issuanceSessions.declineSigning(sessionId)
+        localSessions.declineSigning(sessionId)
     }
 
     /** Cancels an active issuance session and discards its protocol continuation material. */
     public suspend fun cancelIssuance(sessionId: String): WalletIssuanceOutcome = lifecycle.use {
-        issuanceSessions.cancel(sessionId)
+        localSessions.cancel(sessionId)
     }
 
     /** Recovers retained deferred handles after an interrupted flow or wallet recreation. */
     public suspend fun listDeferredIssuance(): List<WalletIssuanceContinuation> = lifecycle.use {
-        issuanceSessions.listIssuanceContinuations()
+        localSessions.listIssuanceContinuations()
     }
 
     /**
@@ -845,9 +877,10 @@ public class MobileWallet internal constructor(
         disclosureReader?.close()
         proximityCoordinator.shutdown()
         wallet.awaitCredentialStatusServiceClose()
-        if (issuanceService.isInitialized()) issuanceSessions.close()
-        ownedAttestationProvider?.close()
-        ownedProviderTransport?.close()
+        if (attestedIssuanceService.isInitialized()) attestedIssuanceService.value?.close()
+        if (localIssuanceService.isInitialized()) localSessions.close()
+        if (ownedAttestationProvider.isInitialized()) ownedAttestationProvider.value?.close()
+        if (ownedProviderTransport.isInitialized()) ownedProviderTransport.value.close()
     }
 
     /** Returns the native adapter's current runtime capability snapshot. */
@@ -1388,11 +1421,7 @@ public class MobileWallet internal constructor(
             if (!localStoresCleared) {
                 preparePersistenceForDeletion()
                 statusMaintenance?.retire()
-                try {
-                    issuanceSessions.closeSessions()
-                } finally {
-                    issuanceSessions.close()
-                }
+                localSessions.use { it.closeSessions() }
                 WalletPresentationHandler.clearPreviews(wallet)
                 keyStore.listKeys().toList().forEach { key -> keyStore.removeKey(key.keyId) }
                 orderedCredentialIds().forEach { id -> credentialStore.removeCredential(id) }

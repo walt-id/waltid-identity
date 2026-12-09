@@ -115,6 +115,37 @@ class WalletPresentFunctionality2Test {
     }
 
     @Test
+    fun resolvedRequestWithInvalidWebCallbackFailsBeforeCredentialSelection() = runTest {
+        val holderKey = JWKKey.generate(KeyType.Ed25519)
+        val query = DcqlQuery(credentials = listOf(CredentialQuery(id = "pid", format = CredentialFormat.DC_SD_JWT, meta = NoMeta)))
+        for (target in listOf("https://%2F/return", "https://%00/return")) {
+            val request = AuthorizationRequest(
+                clientId = "redirect_uri:$target",
+                responseType = OpenID4VPResponseType.VP_TOKEN,
+                responseMode = OpenID4VPResponseMode.FRAGMENT,
+                redirectUri = target,
+                nonce = "nonce",
+                dcqlQuery = query,
+            )
+            val failure = assertFailsWith<IllegalArgumentException>(target) {
+                WalletPresentFunctionality2.walletPresentHandling(
+                    holderKey = holderKey,
+                    holderDid = "did:example:holder",
+                    presentationRequestUrl = Url("openid4vp://authorize"),
+                    resolvedAuthorizationRequest = ResolvedAuthorizationRequest.Plain(
+                        request, AuthenticatedClientFacts.redirectUriBound(request),
+                    ),
+                    selectCredentialsForQuery = { fail("An invalid callback must stop before credential selection") },
+                    holderPoliciesToRun = null,
+                    runPolicies = null,
+                    transactionDataTypeRegistry = TransactionDataTypeRegistry(emptySet()),
+                ).getOrThrow()
+            }
+            assertTrue(failure.message.orEmpty().contains("redirect_uri must be an absolute callback"))
+        }
+    }
+
+    @Test
     fun vpOnlyRequestWithCrypto2OnlyKeyNeverRequiresALegacyKey() = runTest {
         val holderKey = CryptoRuntime(defaultSoftwareKeyProviders()).generateSoftwareKey(
             GenerateSoftwareKeyRequest(

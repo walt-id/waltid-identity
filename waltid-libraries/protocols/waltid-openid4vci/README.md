@@ -160,6 +160,13 @@ The provider is configured via `OAuth2ProviderConfig`:
 - **Repositories** - Store authorization codes and pre-authorized codes
 - **Token Issuer** - Issue and sign access tokens
 
+### Migrating client authentication from v1.3.1
+
+Recompile Kotlin consumers of `ClientAuthenticationConfig.toClientAuthenticationServiceConfig`.
+Its JVM signature has changed. With client attestation disabled, call
+`config.toClientAuthenticationServiceConfig(proofReplayRepository = null)`. With attestation
+enabled, pass the issuer's shared `ProofReplayRepository`. Configuration fails if it is missing.
+
 ### DPoP replay protection
 
 For a single-process issuer, set `dpopProofVerifier = DefaultDPoPProofVerifier()`

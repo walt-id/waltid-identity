@@ -16,6 +16,7 @@ import id.walt.openid4vci.clientauth.ClientAuthenticationMethods
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationSigningAlgorithms
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
 import id.walt.openid4vci.metadata.issuer.CredentialIssuerMetadata
+import id.walt.wallet2.walletprovider.WalletProviderAuthenticationException
 import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
 import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.proofs.ProofType
@@ -1267,10 +1268,24 @@ class WalletIssuanceSessionService(
             if (retryTokenRejection && storedIds.isEmpty() && error.oauthError == "invalid_grant") {
                 restoreOfferAfterFailure(active, code)
             } else {
-                failAndRemove(active, code, storedIds)
+                val providerRequired = error.oauthError == "invalid_client" && attestationAssembler == null &&
+                    active.resolved.authorizationServerMetadata.tokenEndpointAuthMethodsSupported
+                        ?.singleOrNull() == ClientAuthenticationMethods.ATTEST_JWT_CLIENT_AUTH &&
+                    parseManualClientAttestationHeaders(active.request.tokenRequestHeaders) == null
+                failAndRemove(active, code, storedIds,
+                    message = WALLET_PROVIDER_REQUIRED_RECOVERY.takeIf { providerRequired })
             }
+        } catch (error: WalletProviderAuthenticationException) {
+            failAndRemove(active, WalletIssuanceErrorCode.AUTHORIZATION_FAILED, storedIds, deferredResults,
+                message = error.message)
         } catch (error: IssuanceStageException) {
-            failAndRemove(active, error.code, storedIds, deferredResults, error.failure)
+            val providerError = (error.cause as? CredentialIssuanceException)?.cause
+            val recovery = when (providerError) {
+                is WalletProviderRequiredException -> WALLET_PROVIDER_REQUIRED_RECOVERY
+                is WalletProviderAuthenticationException -> providerError.message
+                else -> null
+            }
+            failAndRemove(active, error.code, storedIds, deferredResults, error.failure, message = recovery)
         } catch (_: IllegalArgumentException) {
             failAndRemove(active, WalletIssuanceErrorCode.PROTOCOL, storedIds, deferredResults)
         } catch (_: Exception) {
@@ -2550,9 +2565,10 @@ class WalletIssuanceSessionService(
         storedIds: List<String> = emptyList(),
         deferredCredentials: List<WalletIssuanceContinuation> = emptyList(),
         failure: CredentialIssuanceFailure? = null,
+        message: String? = null,
     ): WalletIssuanceOutcome.Failed {
         invalidateActiveSessionBestEffort(active.public.id, expected = active)
-        return failed(active.public.id, code, storedIds, deferredCredentials, failure)
+        return failed(active.public.id, code, storedIds, deferredCredentials, failure, message = message)
     }
 
     private enum class IssuanceRetry { OFFER, SIGNING }

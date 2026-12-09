@@ -7,14 +7,15 @@ data class DemoWalletConfig(
     val attestationBearerToken: String = DemoPublicBackendDefaults.attestationBearerToken,
     val attestationHostHeader: String = DemoPublicBackendDefaults.attestationHostHeader,
     val walletProviderEnabled: Boolean = false,
-    val walletProviderBaseUrl: String = DemoPublicBackendDefaults.walletProviderBaseUrl,
-    val walletProviderServicePath: String = DemoPublicBackendDefaults.walletProviderServicePath,
+    val walletProviderBaseUrl: String = "",
+    val walletProviderServicePath: String = "",
     val walletProviderBearerToken: String = "",
     val transactionDataProfilesUrl: String = DemoPublicBackendDefaults.transactionDataProfilesUrl,
     /** Product constraint for runtime signing protection selection. */
     val signingProtectionMode: WalletDemoSigningProtectionMode = WalletDemoSigningProtectionMode.Optional,
     /** Independent issuer identifiers and public signing JWKs for payment consent verification. */
     val paymentCredentialIssuerKeys: Map<String, String> = emptyMap(),
+    val walletProviderDisplayName: String = "",
 )
 
 object DemoPublicBackendDefaults {

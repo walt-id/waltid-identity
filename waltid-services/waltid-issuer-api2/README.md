@@ -662,11 +662,13 @@ and Redis nodes within 15 seconds of one another. Issuer2 derives a replay key f
 the verified DPoP key thumbprint and the proof's `jti`. It retains the record
 for 15 seconds after the proof expires to cover that clock difference.
 Use Redis `maxmemory-policy noeviction` so live replay records survive memory pressure.
-Redis Cluster replicates writes asynchronously. After failover, the promoted replica can be missing
-a recently acknowledged replay record, allowing the same proof to be accepted again before it expires.
-If single use must survive a promotion, gate DPoP requests at ingress with HTTP 503 before
-switching primaries. Reopen traffic once every proof accepted by the former primary has
-expired on all issuer replicas, accounting for clock skew.
+A Redis or Redis Cluster replica can be missing acknowledged replay records after promotion.
+If you cannot confirm that it has all acknowledged writes, return HTTP 503 at ingress for
+DPoP requests and requests authenticated with client attestation (including attestation-only
+refreshes) before the promoted replica serves them. Take the former primary out of service.
+From its last possible proof acceptance, allow for the longer of the configured DPoP and
+attestation proof lifetimes, including allowed future issuance times and clock skew. Reopen
+traffic after the last second in which any issuer replica could still accept either proof.
 See [Redis Cluster write safety](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/#write-safety).
 In-memory mode keeps a bounded replay cache for the lifetime of the issuer process.
 Use a fresh DPoP proof for each credential request, deferred poll, and notification
@@ -1012,6 +1014,26 @@ OAuth errors, and explicitly configured anonymous pre-authorized requests remain
 Attestation challenges are separate from credential proof `c_nonce` values from `/nonce`;
 neither can substitute for the other.
 
+## Retrying a refresh after a lost response
+
+If the wallet loses the response to an ordinary sender-constrained refresh, retry the
+token endpoint with the same refresh token while it is still valid. Sign a fresh proof
+with a new `jti` for each required proof type. For DPoP, use the original DPoP key.
+For client attestation, present a valid attestation for the original client-instance key
+and sign a fresh attestation PoP with that key. A successful retry returns an access
+token and the same refresh token with its original expiry.
+
+An unbound bearer refresh token rotates on successful refresh. Save the replacement
+when it arrives. If the issuer already rotated the token and the wallet lost the response,
+the wallet needs a new grant. The first attested refresh of an unbound token also rotates
+it and binds the replacement to the verified client-instance key.
+
+If the issuer starts requiring client attestation while the wallet holds a DPoP-only
+refresh token, omitting the attestation returns HTTP 401 `invalid_client` before the
+issuer processes the refresh grant. If both the DPoP proof and client attestation
+validate, the issuer returns HTTP 400 `invalid_grant` because the existing grant is
+DPoP-only. Obtain a new grant under the issuer’s current authentication policy. A new
+grant is also needed if the bound key is lost or replaced, or the refresh token has expired.
 
 ## Deferred issuance
 
