@@ -3,14 +3,11 @@
 package id.waltid.openid4vp.wallet
 
 import id.walt.dcql.models.DcqlQuery
-import id.walt.verifier.openid.models.authorization.AuthorizationRequest
-import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
 import id.walt.verifier.openid.transactiondata.DecodedTransactionData
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier.openid.transactiondata.validateRequestTransactionData
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
-import io.ktor.http.decodeURLQueryComponent
 
 /**
  * Reason a wallet could not process a presentation request. Check whether the response channel
@@ -261,55 +258,3 @@ object PresentationRequestValidator {
         OpenID4VPResponseType.VP_TOKEN_ID_TOKEN,
     )
 }
-
-internal fun AuthorizationRequest.walletResponseMode(): OpenID4VPResponseMode? =
-    responseMode ?: when (responseType) {
-        OpenID4VPResponseType.VP_TOKEN,
-        OpenID4VPResponseType.VP_TOKEN_ID_TOKEN,
-        -> OpenID4VPResponseMode.FRAGMENT
-
-        OpenID4VPResponseType.CODE -> OpenID4VPResponseMode.QUERY
-        null -> null
-    }
-
-internal fun AuthorizationRequest.requireWalletResponseMode(): OpenID4VPResponseMode =
-    requireNotNull(walletResponseMode()) { "Authorization Request response mode cannot be determined" }
-
-internal fun AuthorizationRequest.hasForbiddenRedirect(): Boolean =
-    responseMode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES && redirectUri != null
-
-// OpenID4VP 1.0 §8.2 permits only an invalid_request reply to a bound direct post
-// destination when redirect_uri is also present. Redirect flows have no such fallback.
-internal fun AuthorizationRequest.httpDestination(mode: OpenID4VPResponseMode? = walletResponseMode()): String? {
-    if (mode in OpenID4VPResponseMode.DC_API_RESPONSES) return null
-    if (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) return responseUri
-    require(responseUri == null || redirectUri == null) {
-        "Authorization Request cannot contain both response_uri and redirect_uri"
-    }
-    return redirectUri
-}
-
-internal fun AuthorizationRequest.requireHttpDestination(mode: OpenID4VPResponseMode): String {
-    if (mode in OpenID4VPResponseMode.DC_API_RESPONSES) {
-        throw UnsupportedOperationException("Digital Credentials API response modes are not supported by this wallet flow")
-    }
-    val destination = httpDestination(mode)
-    require(!destination.isNullOrBlank()) {
-        val parameter = if (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) "response_uri" else "redirect_uri"
-        "Authorization Request $parameter is required; an error response cannot be sent safely"
-    }
-    if (mode !in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
-        // RFC 6749 §3.1.2 permits an existing query, but no fragment. Refuse ambiguous
-        // response fields before signing, including when reporting an error to a registered URI.
-        require(destination.isAbsoluteContinuation() && '#' !in destination) {
-            "redirect_uri must be an absolute callback without a fragment"
-        }
-        val query = destination.substringAfter('?', "")
-        require(query.splitToSequence('&').none { it.substringBefore('=').decodeURLQueryComponent() in responseNames }) {
-            "redirect_uri already contains an authorization response parameter"
-        }
-    }
-    return destination
-}
-
-private val responseNames = setOf("vp_token", "id_token", "state", "error", "error_description", "error_uri")
