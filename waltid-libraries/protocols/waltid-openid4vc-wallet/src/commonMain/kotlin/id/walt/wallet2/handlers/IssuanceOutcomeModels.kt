@@ -171,7 +171,7 @@ enum class WalletIssuanceErrorCode {
     STORAGE,
     /** The exchange violated a protocol requirement or used an unsupported combination. */
     PROTOCOL,
-    /** The wallet provider refused attestation because the registered wallet unit was revoked. */
+    /** The provider revoked this unit. Keep earlier saves and contact the provider to set up the wallet again. */
     WALLET_UNIT_REVOKED,
 }
 
@@ -221,8 +221,9 @@ data class WalletIssuanceError(
 /** The only transition the wallet can retry after an issuance failure. */
 enum class IssuanceRetry {
     /**
-     * Reopen the offer and reuse any accepted choices. A retry can still fail. For example,
-     * `invalid_grant` can mean the grant expired even when the transaction code is correct.
+     * Reopen the offer and reuse any accepted choices. After a dismissed token proof,
+     * start a fresh browser authorization for the authorization-code grant. Never replay the old return.
+     * A retry can still fail. For example, `invalid_grant` can mean the grant expired.
      */
     OFFER,
     /** Ask the holder to approve the remaining proofs on the original session. */
