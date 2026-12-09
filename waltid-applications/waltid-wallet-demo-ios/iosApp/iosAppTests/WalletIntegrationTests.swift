@@ -17,9 +17,9 @@ import CryptoKit
 /// without UI automation.
 final class WalletIntegrationTests: XCTestCase {
     func testDemoItbAttestationSignatureKeyNonceAndUnassessedClaims() async throws {
-        let resolver = DemoKeyAttestationProviders()
-        let selected = try await resolver.resolve(credentialIssuer: DemoKeyAttestationProviders.itbIssuer)
-        let provider = try XCTUnwrap(selected)
+        guard case .custom(let provider) = try await DemoKeyAttestationProviders.resolve(credentialIssuer: DemoKeyAttestationProviders.itbIssuer) else {
+            return XCTFail("Expected the ITB test attester")
+        }
         let proofKey = P256.Signing.PrivateKey().publicKey.x963Representation
         func base64URL(_ data: Data) -> String {
             data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
@@ -62,8 +62,9 @@ final class WalletIntegrationTests: XCTestCase {
         let statusList = try XCTUnwrap(statusBody["status_list"] as? [String: Any])
         XCTAssertEqual(statusList["idx"] as? Int, 0)
         XCTAssertEqual(statusList["uri"] as? String, "https://example.invalid/walt-id/itb/no-status-list")
-        let unsupported = try await resolver.resolve(credentialIssuer: DemoKeyAttestationProviders.itbIssuer + "/other")
-        XCTAssertNil(unsupported)
+        guard case .walletProvider = try await DemoKeyAttestationProviders.resolve(credentialIssuer: DemoKeyAttestationProviders.itbIssuer + "/other") else {
+            return XCTFail("Only the exact ITB issuer may use the ITB test attester")
+        }
     }
 
 
@@ -98,7 +99,7 @@ final class WalletIntegrationTests: XCTestCase {
             configuration: WalletConfiguration(
                 walletID: walletId ?? testWalletId,
                 keyAuthorization: .init(policy: .none),
-                issuance: .init(keyAttestationProvider: DemoKeyAttestationProviders()),
+                issuance: .init(keyAttestation: { try await DemoKeyAttestationProviders.resolve(credentialIssuer: $0) }),
                 presentation: .init(
                     verifierTrust: WalletClientIDTrustConfiguration(
                         x509TrustAnchorsPEM: [EudiTestBackend.verifierTrustAnchorPEM]

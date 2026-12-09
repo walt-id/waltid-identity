@@ -259,8 +259,14 @@ final class MockWalletUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["txn-1"].exists)
         XCTAssertFalse(app.staticTexts["bound-but-hidden"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["payment-security-hint"].exists)
-        ui.tapElement(identifier: "payment-details-toggle")
-        XCTAssertTrue(app.staticTexts["txn-1"].waitForExistence(timeout: 5))
+        let toggle = app.buttons["payment-details-toggle"]
+        revealReviewElement(toggle, in: app)
+        toggle.tap()
+        let transaction = app.staticTexts["txn-1"]
+        XCTAssertTrue(transaction.waitForExistence(timeout: 5))
+        revealReviewElement(transaction, in: app)
+        XCTAssertTrue(app.staticTexts["Transaktions-ID"].exists)
+        XCTAssertEqual(app.buttons["wallet.presentationSubmitButton"].label, "Zahlen")
         let details = XCTAttachment(screenshot: app.screenshot())
         details.name = "payment-localized-details"
         details.lifetime = .keepAlways
@@ -1008,17 +1014,15 @@ final class MockWalletUITests: XCTestCase {
         card.tap()
         ui.assertExists(identifier: "wallet.credentialDetailsScreen", timeout: 10)
         ui.assertExists(identifier: "wallet.claim.given_name")
-        ui.assertExists(identifier: ui.claimImageIdentifier(path: "portrait"), timeout: 10)
-        ui.assertExists(identifier: ui.claimImageIdentifier(path: "signature_usual_mark"), timeout: 10)
-        let artifactImageIdentifier = ui.claimImageIdentifier(path: "verification_artifact")
-        ui.assertExists(identifier: artifactImageIdentifier, timeout: 10)
-        ui.tapElement(identifier: artifactImageIdentifier)
+        ui.assertClaimImage("portrait")
+        ui.assertClaimImage("signature_usual_mark")
+        ui.assertClaimImage("verification_artifact").tap()
         ui.assertExists(identifierPrefix: "wallet.claimImageViewer.", timeout: 10)
         XCTAssertTrue(app.images["Full-screen credential image"].waitForExistence(timeout: 10))
         ui.tapElement(identifierPrefix: "wallet.claimImageViewerClose.")
         XCTAssertFalse(app.images["Full-screen credential image"].waitForExistence(timeout: 1))
         ui.assertExists(identifier: "wallet.credentialDetailsScreen", timeout: 10)
-        ui.assertExists(identifier: artifactImageIdentifier, timeout: 10)
+        ui.assertClaimImage("verification_artifact")
         ui.tapButton(identifier: "credential-technical-details", fallbackLabel: "Technical details")
         XCTAssertTrue(app.navigationBars["Technical details"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.navigationBars.allElementsBoundByIndex.filter(\.isHittable).count, 1)
@@ -1119,7 +1123,7 @@ final class MockWalletUITests: XCTestCase {
         let personal = app.buttons["wallet.claimGroupDisclosure.Personal_details"]
         XCTAssertTrue(personal.waitForExistence(timeout: 10))
         XCTAssertEqual(personal.value as? String, "Expanded")
-        ui.assertExists(identifier: ui.claimImageIdentifier(path: "portrait"), timeout: 10)
+        ui.assertClaimImage("portrait")
         XCTAssertTrue(app.staticTexts["Mobile Driving Licence"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Issuer: Example Issuer"].waitForExistence(timeout: 10))
         ui.assertExists(identifier: "wallet.claim.given_name")
@@ -1537,6 +1541,8 @@ final class WalletIdentitySetupUITests: XCTestCase {
         let row = app.buttons["wallet.keySetupEdit.Provider"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
+        XCTAssertTrue(app.buttons["wallet.provider.none"].waitForExistence(timeout: 10))
+        capture("native-provider-choices", app: app)
         ui.tapButton(identifier: "wallet.provider.add", fallbackLabel: "Add a Wallet Provider")
         for (key, value) in [("name", "Example Provider"), ("origin", "https://provider.example"), ("service", "org.demo.provider")] {
             let field = app.textFields["wallet.provider.\(key)"]
@@ -1547,6 +1553,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         ui.tapButton(identifier: "wallet.provider.saveCustom", fallbackLabel: "Done")
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertTrue(row.label.contains("Example Provider"))
+        capture("native-provider-summary", app: app)
         row.tap()
         ui.tapButton(identifier: "wallet.provider.edit", fallbackLabel: "Edit Wallet Provider")
         let name = app.textFields["wallet.provider.name"]

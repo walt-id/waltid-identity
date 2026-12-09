@@ -95,11 +95,18 @@ public struct WalletConfiguration: Sendable {
 
     /// Issuer trust and attestation services.
     public struct Issuance: Sendable {
-        /// Optional client-attestation service.
+        /// Optional client attester used when no Wallet Provider is selected or the selected
+        /// service supplies only key attestations. A provider configured for wallet-instance
+        /// attestation takes precedence, even if its request fails.
         public var attestation: WalletAttestationConfiguration?
 
-        /// Enterprise service supplying wallet-instance or holder-key attestations.
-        public var walletProvider: WalletProviderConfiguration?
+        /// Selects the Wallet Provider on first use. For a fixed service, return the same
+        /// configuration each time. For onboarding, read the saved choice here.
+        ///
+        /// The wallet retains the first successful decision, including `nil` for no provider,
+        /// until close. Throw if setup is incomplete so a later operation can try again.
+        /// Keep this lookup thread-safe. Supply it again when reopening the wallet.
+        public var walletProvider: (@Sendable () throws -> WalletProviderConfiguration?)?
 
         /// Verifier for signed Credential Issuer Metadata. The wallet requests signed metadata only when configured.
         /// Unsigned JSON can still arrive. Check offer provenance before acceptance if signatures are required.
@@ -110,10 +117,14 @@ public struct WalletConfiguration: Sendable {
         /// old and new keys while rotating a document signer.
         public var receiptAuthorities: [CredentialReceiptAuthority]?
 
-        /// Selects the trusted proof-key attester for each issuer. Returning `nil` rejects required
-        /// key attestation even when Enterprise is configured. Supply the resolver again on reopen.
-        /// Omit it to use a key-capable Enterprise provider. Instance authentication is independent.
-        public var keyAttestationProvider: (any KeyAttestationProviderResolver)?
+        /// Decides how to attest a proof key when a selected credential requires it.
+        ///
+        /// The input is the credential issuer identifier. Return ``KeyAttestationDecision/reject``
+        /// to refuse or ``KeyAttestationDecision/walletProvider`` to delegate explicitly. Without this
+        /// callback the wallet uses a key-capable Wallet Provider if available. Supply the same
+        /// policy again on reopen, including for browser and signing continuations. A refusal
+        /// or thrown error stops delegation. Wallet-instance authentication is independent.
+        public var keyAttestation: (@Sendable (String) async throws -> KeyAttestationDecision)?
 
         /// Exact HTTP origins for controlled local tests, such as `http://127.0.0.1:33334`.
         /// Use only a scheme, host and optional port from your test setup. Never copy an origin
@@ -122,25 +133,25 @@ public struct WalletConfiguration: Sendable {
 
         /// Creates these settings.
         /// - Parameters:
-        ///   - attestation: Optional client-attestation service.
-        ///   - walletProvider: Enterprise service supplying wallet-instance or holder-key attestations.
+        ///   - attestation: Optional client attester for use without a wallet-instance provider.
+        ///   - walletProvider: Thread-safe first-use selection. Omit for no Wallet Provider.
         ///   - metadataTrustResolver: Verifier for signed Credential Issuer Metadata. The wallet requests signed metadata only when configured.
         ///   - receiptAuthorities: Independently provisioned issuer verification keys. Nil uses ordinary receipt.
-        ///   - keyAttestationProvider: Runtime attester for issuers requiring holder-key attestation. Supply it again when reopening the wallet.
+        ///   - keyAttestation: Proof-key attestation decision for a credential issuer. Defaults to the Wallet Provider when available.
         ///   - developmentHttpOrigins: Explicit local HTTP exceptions. Empty requires HTTPS for issuer endpoints.
         public init(
             attestation: WalletAttestationConfiguration? = nil,
-            walletProvider: WalletProviderConfiguration? = nil,
+            walletProvider: (@Sendable () throws -> WalletProviderConfiguration?)? = nil,
             metadataTrustResolver: (any IssuerMetadataTrustResolver)? = nil,
             receiptAuthorities: [CredentialReceiptAuthority]? = nil,
-            keyAttestationProvider: (any KeyAttestationProviderResolver)? = nil,
+            keyAttestation: (@Sendable (String) async throws -> KeyAttestationDecision)? = nil,
             developmentHttpOrigins: Set<String> = []
         ) {
             self.attestation = attestation
             self.walletProvider = walletProvider
             self.metadataTrustResolver = metadataTrustResolver
             self.receiptAuthorities = receiptAuthorities
-            self.keyAttestationProvider = keyAttestationProvider
+            self.keyAttestation = keyAttestation
             self.developmentHttpOrigins = developmentHttpOrigins
         }
     }
