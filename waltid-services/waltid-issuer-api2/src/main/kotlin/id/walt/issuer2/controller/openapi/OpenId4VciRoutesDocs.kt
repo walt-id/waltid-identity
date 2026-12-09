@@ -14,6 +14,8 @@ import io.github.smiley4.ktoropenapi.config.RouteConfig
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpHeaders
+import io.swagger.v3.oas.models.media.ObjectSchema
+import io.swagger.v3.oas.models.media.StringSchema
 import kotlinx.serialization.json.JsonObject
 
 object OpenId4VciRoutesDocs {
@@ -188,12 +190,17 @@ object OpenId4VciRoutesDocs {
                 "To bind the code to a key, send dpop_jkt, a DPoP header proof for this endpoint, or both with the same key." +
                 ATTESTATION_CHALLENGE_RETRY
         request {
-            body<Map<String, List<String>>> {
+            body(ObjectSchema().apply {
+                addProperty("redirect_uri", StringSchema().minLength(1))
+                required = listOf("redirect_uri")
+                additionalProperties = StringSchema()
+            }) {
                 description = "Form-encoded authorization parameters. Every pushed request must include a nonblank redirect_uri, " +
                         "even if the client has a registered callback. Optional dpop_jkt is an unpadded base64url-encoded SHA-256 JWK thumbprint."
-                example("S256 PKCE authorization") { value = pkceAuthorizationExample }
+                example("S256 PKCE authorization") { value = pkceAuthorizationExample.mapValues { it.value.single() } }
                 example("Authorization with DPoP key binding") {
-                    value = pkceAuthorizationExample + ("dpop_jkt" to listOf("NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"))
+                    value = pkceAuthorizationExample.mapValues { it.value.single() } +
+                            ("dpop_jkt" to "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs")
                 }
                 mediaTypes(ContentType.Application.FormUrlEncoded)
             }
