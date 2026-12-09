@@ -92,6 +92,8 @@ object PrivateNetworkGuardSettings {
  */
 expect fun HttpClientConfig<*>.installPrivateNetworkGuard()
 
-internal expect fun HttpClientConfig<*>.installPrivateNetworkGuard(credentialFetch: Boolean, urlPolicy: () -> UrlConfiguration?)
+internal expect fun HttpClientConfig<*>.installPrivateNetworkGuard(directConnection: Boolean, urlPolicy: () -> UrlConfiguration?)
 
-internal expect fun WebDataFetchingConfiguration.credentialHttpClient(configure: HttpClientConfig<*>.() -> Unit): HttpClient
+internal expect fun WebDataFetchingConfiguration.validateDirectConnection(id: String)
+
+internal expect fun WebDataFetchingConfiguration.directHttpClient(id: String, configure: HttpClientConfig<*>.() -> Unit): HttpClient

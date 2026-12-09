@@ -11,13 +11,13 @@ import io.ktor.http.Url
 actual fun HttpClientConfig<*>.installPrivateNetworkGuard() {
 }
 
-internal actual fun HttpClientConfig<*>.installPrivateNetworkGuard(credentialFetch: Boolean, urlPolicy: () -> UrlConfiguration?) {
+internal actual fun HttpClientConfig<*>.installPrivateNetworkGuard(directConnection: Boolean, urlPolicy: () -> UrlConfiguration?) {
     engine {
         if (this is JsClientEngineConfig) {
             val send = fetch
             fetch = { url, options ->
                 val policy = urlPolicy()
-                if (policy == null && !credentialFetch) {
+                if (policy == null && !directConnection) {
                     send(url, options)
                 } else {
                     policy?.requireUrlAllowed(Url(url))
@@ -33,5 +33,7 @@ internal actual fun HttpClientConfig<*>.installPrivateNetworkGuard(credentialFet
     }
 }
 
-internal actual fun WebDataFetchingConfiguration.credentialHttpClient(configure: HttpClientConfig<*>.() -> Unit): HttpClient =
+internal actual fun WebDataFetchingConfiguration.validateDirectConnection(id: String) = Unit
+
+internal actual fun WebDataFetchingConfiguration.directHttpClient(id: String, configure: HttpClientConfig<*>.() -> Unit): HttpClient =
     http.engineCreator().getHttpClient(configure)

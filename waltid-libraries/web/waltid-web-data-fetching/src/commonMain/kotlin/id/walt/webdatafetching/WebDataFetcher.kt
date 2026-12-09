@@ -1,7 +1,7 @@
 package id.walt.webdatafetching
 
 import id.walt.webdatafetching.config.RequestConfiguration
-import id.walt.webdatafetching.ssrf.credentialHttpClient
+import id.walt.webdatafetching.ssrf.directHttpClient
 import id.walt.webdatafetching.ssrf.installPrivateNetworkGuard
 import id.walt.webdatafetching.utils.UrlUtils
 import io.ktor.client.*
@@ -20,6 +20,7 @@ class WebDataFetcher private constructor(
     private val id: String,
     private val defaultConfiguration: WebDataFetchingConfiguration?,
     clientOverride: HttpClient?,
+    private val directConnection: Boolean = WebDataFetcherId.entries.any { it.name == id && it.directConnection },
 ) : AutoCloseable {
 
     constructor(id: String, defaultConfiguration: WebDataFetchingConfiguration? = null) : this(
@@ -38,20 +39,19 @@ class WebDataFetcher private constructor(
     val httpClient = clientOverride ?: buildHttpClient()
 
     private fun buildHttpClient(): HttpClient {
-        val credentialFetch = id in credentialFetcherIds
         val configure: HttpClientConfig<*>.() -> Unit = {
             // Ktor wire logging includes the entire URL and redirect Location, even at HEADERS.
-            val configuration = if (credentialFetch) {
+            val configuration = if (directConnection) {
                 dataFetcherConfiguration.copy(logging = dataFetcherConfiguration.logging.copy(enable = false))
             } else {
                 dataFetcherConfiguration
             }
             configuration.applyConfigurationToHttpClient(this)
-            installPrivateNetworkGuard(credentialFetch, ::currentUrlPolicy)
+            installPrivateNetworkGuard(directConnection, ::currentUrlPolicy)
             install(ContentNegotiation) { json() }
         }
-        return if (credentialFetch) {
-            dataFetcherConfiguration.credentialHttpClient(configure)
+        return if (directConnection) {
+            dataFetcherConfiguration.directHttpClient(id, configure)
         } else {
             dataFetcherConfiguration.http.engineCreator().getHttpClient(configure)
         }
@@ -68,12 +68,9 @@ class WebDataFetcher private constructor(
     }
 
     companion object {
-        private val credentialFetcherIds = setOf(
-            WebDataFetcherId.STATUS_POLICY.name,
-            WebDataFetcherId.STATUS_POLICY2.name,
-            WebDataFetcherId.JWKS_KEY_PROVIDER.name,
-            WebDataFetcherId.WELL_KNOWN_KEY_RESOLVER.name,
-        )
+        /** Opt a custom fetcher ID into the same transport policy as status and issuer-key retrieval. */
+        fun direct(id: String, defaultConfiguration: WebDataFetchingConfiguration? = null): WebDataFetcher =
+            WebDataFetcher(id, defaultConfiguration, clientOverride = null, directConnection = true)
 
         /**
          * Build a [WebDataFetcher] backed by a caller-provided [HttpClient] instead of one created

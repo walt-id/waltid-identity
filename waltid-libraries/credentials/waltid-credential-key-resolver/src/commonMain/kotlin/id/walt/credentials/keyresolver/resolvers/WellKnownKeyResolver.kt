@@ -5,12 +5,21 @@ import id.walt.crypto2.keys.EncodedKey
 import id.walt.crypto2.serialization.BinaryData
 import id.walt.webdatafetching.WebDataFetcher
 import id.walt.webdatafetching.WebDataFetcherId
+import id.walt.webdatafetching.config.url.UrlNotAllowedException
+import id.walt.webdatafetching.ssrf.BlockedAddressException
+import io.ktor.client.call.NoTransformationFoundException
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.ResponseException
 import io.ktor.client.plugins.expectSuccess
 import io.ktor.http.URLBuilder
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import io.ktor.http.encodedPath
 import kotlinx.coroutines.CancellationException
+import io.ktor.serialization.JsonConvertException
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -78,10 +87,23 @@ object WellKnownKeyResolver : BaseKeyResolver {
         web.fetch<JsonObject>(url) { expectSuccess = true }.body
     } catch (cause: CancellationException) {
         throw cause
-    } catch (_: Exception) {
-        // Transport and decoding errors can include the full retrieval URL or response body.
-        throw IllegalArgumentException("Could not retrieve issuer key document")
+    } catch (cause: Exception) {
+        // A Ktor exception (including its cause) can contain the URL, headers or response body.
+        throw IllegalArgumentException(retrievalFailureMessage(cause))
     }
+}
+
+private fun retrievalFailureMessage(error: Exception): String {
+    for (cause in generateSequence<Throwable>(error) { it.cause }) {
+        when (cause) {
+            is CancellationException -> throw cause
+            is BlockedAddressException, is UrlNotAllowedException -> return "Issuer key document destination is blocked"
+            is HttpRequestTimeoutException, is ConnectTimeoutException, is SocketTimeoutException -> return "Issuer key document request timed out"
+            is ResponseException -> return "Issuer key document endpoint returned HTTP ${cause.response.status.value}"
+            is SerializationException, is JsonConvertException, is NoTransformationFoundException -> return "Invalid issuer key document"
+        }
+    }
+    return "Could not retrieve issuer key document"
 }
 
 internal fun keySetRetrievalUrl(issuer: Url, location: String): Url {
