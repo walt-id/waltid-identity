@@ -33,6 +33,13 @@ data class KeyAttestationRequest(
     val clientId: String? = null,
 )
 
+internal const val WALLET_PROVIDER_REQUIRED_RECOVERY =
+    "This issuer requires Wallet Provider attestation. Set up a wallet with a compatible Wallet Provider, then request a new offer."
+
+internal class WalletProviderRequiredException(
+    message: String = "No key-attestation provider is configured for this credential issuer",
+) : IllegalArgumentException(message)
+
 internal suspend fun keyAttestationForProof(
     provider: KeyAttestationProvider?,
     requirements: KeyAttestationsRequired?,
@@ -42,9 +49,9 @@ internal suspend fun keyAttestationForProof(
     acceptedAlgorithms: Set<String>?,
     clientId: String? = null,
 ): String? = requirements?.let { required ->
-    val attester = requireNotNull(provider) {
-        "Issuer requires key attestation but no wallet-provider service is configured"
-    }
+    val attester = provider ?: throw WalletProviderRequiredException(
+        "Issuer requires key attestation but no wallet-provider service is configured",
+    )
     val publicKey = requireNotNull(proofKey.capabilities.publicKeyExporter) {
         "Credential proof key cannot export public material for attestation"
     }.exportPublicKey().toPublicJwk(proofKey.spec)

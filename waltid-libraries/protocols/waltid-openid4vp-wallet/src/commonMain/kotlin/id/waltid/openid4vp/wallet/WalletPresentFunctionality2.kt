@@ -367,30 +367,11 @@ object WalletPresentFunctionality2 {
     ): Result<WalletPresentResult> = runCatching {
         val responseMode = authorizationRequest.walletResponseMode()
         val errorParameters = buildErrorResponseParameters(authorizationRequest, error, errorDescription)
-        val redirectUri = authorizationRequest.redirectUri
         val responseUri = authorizationRequest.responseUri
 
         when (responseMode) {
-            OpenID4VPResponseMode.FRAGMENT -> {
-                requireNotNull(redirectUri) { "Invalid AuthorizationRequest: 'redirect_uri' is required for response_mode 'fragment'." }
-                WalletPresentResult(getUrl = "${redirectUri}#${errorParameters.formUrlEncode()}")
-            }
-
-            OpenID4VPResponseMode.QUERY -> {
-                requireNotNull(redirectUri) { "Invalid AuthorizationRequest: 'redirect_uri' is required for response_mode 'query'." }
-                WalletPresentResult(getUrl = URLBuilder(redirectUri).apply { parameters.appendAll(errorParameters) }.buildString())
-            }
-
-            OpenID4VPResponseMode.FORM_POST -> {
-                requireNotNull(redirectUri) { "Invalid AuthorizationRequest: 'redirect_uri' is required for response_mode 'form_post'." }
-                WalletPresentResult(
-                    formPostHtml = buildFormPostHtml(
-                        actionUrl = redirectUri,
-                        title = "Submitting Error Response...",
-                        fields = errorParameters.entries().flatMap { (name, values) -> values.map { name to it } },
-                    )
-                )
-            }
+            OpenID4VPResponseMode.FRAGMENT, OpenID4VPResponseMode.QUERY, OpenID4VPResponseMode.FORM_POST ->
+                callbackResponse(authorizationRequest, responseMode, errorParameters, "Submitting Error Response...")
 
             OpenID4VPResponseMode.DIRECT_POST, OpenID4VPResponseMode.DIRECT_POST_JWT -> {
                 require(responseUri != null) { "Invalid AuthorizationRequest: 'response_uri' is required for response_mode '$responseMode'." }
@@ -450,6 +431,31 @@ object WalletPresentFunctionality2 {
         )
     }
 
+    private fun callbackResponse(
+        request: AuthorizationRequest,
+        mode: OpenID4VPResponseMode,
+        fields: Parameters,
+        formTitle: String,
+    ): WalletPresentResult {
+        val target = request.requireCallback()
+        return when (mode) {
+            OpenID4VPResponseMode.FRAGMENT -> WalletPresentResult(getUrl = "$target#${fields.formUrlEncode()}")
+            OpenID4VPResponseMode.QUERY -> {
+                // URLBuilder can add a localhost authority to a single-slash native callback.
+                val separator = when {
+                    '?' !in target -> "?"
+                    target.indexOf('?') == target.lastIndex || target.endsWith('&') -> ""
+                    else -> "&"
+                }
+                WalletPresentResult(getUrl = "$target$separator${fields.formUrlEncode()}")
+            }
+            OpenID4VPResponseMode.FORM_POST -> WalletPresentResult(
+                formPostHtml = buildFormPostHtml(target, formTitle, fields),
+            )
+            else -> error("Expected a redirect response mode")
+        }
+    }
+
     /**
      * Build a self-submitting `form_post` HTML page that POSTs [fields] to [actionUrl].
      * Shared by [walletPresentHandling] (carrying `vp_token`) and [walletRejectHandling]
@@ -458,7 +464,7 @@ object WalletPresentFunctionality2 {
     private fun buildFormPostHtml(
         actionUrl: String,
         title: String,
-        fields: List<Pair<String, String>>,
+        fields: Parameters,
     ): String = buildString {
         appendLine("<!DOCTYPE html>")
         appendLine("<html>")
@@ -466,7 +472,8 @@ object WalletPresentFunctionality2 {
         appendLine("<body onload=\"document.forms[0].submit()\">")
         appendLine("<noscript><p>Your browser does not support JavaScript. Please press the button below to continue.</p></noscript>")
         appendLine("<form method=\"POST\" action=\"${actionUrl.escapeHTML()}\">")
-        fields.forEach { (name, value) ->
+        fields.entries().forEach { (name, values) ->
+            val value = values.single()
             appendLine("<input type=\"hidden\" name=\"${name.escapeHTML()}\" value=\"${value.escapeHTML()}\"/>")
         }
         appendLine("<input type=\"submit\" value=\"Continue\"/>")
@@ -531,7 +538,8 @@ object WalletPresentFunctionality2 {
         requestUriPostWalletMetadata = requestUriPostWalletMetadata,
     ).authorizationRequest
 
-    private fun validateAuthorizationRequest(request: AuthorizationRequest) {
+    private fun validateAuthorizationRequest(resolved: ResolvedAuthorizationRequest) {
+        val request = resolved.authorizationRequest
         require(!request.clientId.isNullOrBlank()) { "Authorization Request client_id is required" }
         require(!request.nonce.isNullOrBlank()) { "Authorization Request nonce is required" }
         require(request.dcqlQuery != null) {
@@ -541,13 +549,9 @@ object WalletPresentFunctionality2 {
                 "Authorization Request must contain dcql_query"
             }
         }
-        if (request.responseMode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
-            require(request.redirectUri == null) {
-                "redirect_uri must not be present with response_mode=${request.responseMode}"
-            }
-            require(!request.responseUri.isNullOrBlank()) {
-                "response_uri is required with response_mode=${request.responseMode}"
-            }
+        val mode = request.walletResponseMode()
+        if (mode != null && mode !in OpenID4VPResponseMode.DC_API_RESPONSES) {
+            PresentationRequestValidator.requireUsableResponse(resolved)
         }
     }
 
@@ -913,63 +917,22 @@ object WalletPresentFunctionality2 {
         }
         log.trace { "Sending AuthorizationResponse (mode=${authorizationRequest.responseMode})" }
 
-        when (authorizationRequest.responseMode) {
-            OpenID4VPResponseMode.FRAGMENT -> {
-                require(authorizationRequest.redirectUri != null) {
-                    "Invalid AuthorizationRequest: 'redirect_uri' is required for response_mode 'fragment'."
-                }
-                val fragmentParameters = ParametersBuilder().apply {
-                    append("vp_token", vpToken)
-                    idToken?.let { append("id_token", it) }
-                    authorizationRequest.state?.let { append("state", it) }
-                }.build()
-                WalletPresentResult(getUrl = "${authorizationRequest.redirectUri}#${fragmentParameters.formUrlEncode()}")
-            }
+        fun presentationFields() = ParametersBuilder().apply {
+            append("vp_token", vpToken)
+            idToken?.let { append("id_token", it) }
+            authorizationRequest.state?.let { append("state", it) }
+        }.build()
 
-            OpenID4VPResponseMode.QUERY -> {
-                require(authorizationRequest.redirectUri != null) {
-                    "Invalid AuthorizationRequest: 'redirect_uri' is required for response_mode 'query'."
-                }
-                val queryParameters = ParametersBuilder().apply {
-                    append("vp_token", vpToken)
-                    idToken?.let { append("id_token", it) }
-                    authorizationRequest.state?.let { append("state", it) }
-                }.build()
-                WalletPresentResult(
-                    getUrl = URLBuilder(authorizationRequest.redirectUri!!).apply {
-                        parameters.appendAll(queryParameters)
-                    }.buildString()
-                )
-            }
-
-            OpenID4VPResponseMode.FORM_POST -> {
-                requireNotNull(authorizationRequest.redirectUri) {
-                    "Invalid AuthorizationRequest: 'redirect_uri' is required for response_mode 'form_post'."
-                }
-                val fields = buildList {
-                    add("vp_token" to vpToken)
-                    idToken?.let { add("id_token" to it) }
-                    authorizationRequest.state?.let { add("state" to it) }
-                }
-                WalletPresentResult(
-                    formPostHtml = buildFormPostHtml(
-                        actionUrl = authorizationRequest.redirectUri!!,
-                        title = "Submitting Presentation...",
-                        fields = fields,
-                    )
-                )
-            }
+        when (val mode = authorizationRequest.responseMode) {
+            OpenID4VPResponseMode.FRAGMENT, OpenID4VPResponseMode.QUERY, OpenID4VPResponseMode.FORM_POST ->
+                callbackResponse(authorizationRequest, mode, presentationFields(), "Submitting Presentation...")
 
             OpenID4VPResponseMode.DIRECT_POST -> {
                 val responseUri = authorizationRequest.responseUri
                 requireNotNull(responseUri) {
                     "Invalid AuthorizationRequest: 'response_uri' is required for response_mode 'direct_post'."
                 }
-                val parameters = ParametersBuilder().apply {
-                    append("vp_token", vpToken)
-                    idToken?.let { append("id_token", it) }
-                    authorizationRequest.state?.let { append("state", it) }
-                }.build()
+                val parameters = presentationFields()
                 requireCurrentPayment()
                 requireCurrentPresentationReview()
                 postFormResponse(responseUri, parameters)
@@ -1055,7 +1018,7 @@ object WalletPresentFunctionality2 {
             clientIdTrustConfiguration,
             expectedRequestObjectAudience,
             requestUriPostWalletMetadata,
-        ).also { validateAuthorizationRequest(it.authorizationRequest) }
+        ).also(::validateAuthorizationRequest)
     } catch (cause: CancellationException) {
         throw cause
     } catch (cause: Exception) {
@@ -1410,7 +1373,8 @@ object WalletPresentFunctionality2 {
                 WalletPresentResult(transmissionSuccess = true, verifierResponse = fallback.result)
             )
         }
-        val authorizationRequest = resolvedRequest.authorizationRequest.also(::validateAuthorizationRequest)
+        validateAuthorizationRequest(resolvedRequest)
+        val authorizationRequest = resolvedRequest.authorizationRequest
 
         log.trace { "Wallet will try to present to AuthorizationRequest: $authorizationRequest" }
 

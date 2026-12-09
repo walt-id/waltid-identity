@@ -48,9 +48,16 @@ public actual class MobileWalletFactory(
         clientIdTrustConfiguration: ClientIdTrustConfiguration,
     ): MobileWallet = createWallet(config, clientIdTrustConfiguration)
 
+    public actual suspend fun create(
+        config: MobileWalletConfig,
+        clientIdTrustConfiguration: ClientIdTrustConfiguration,
+        walletProviderSource: () -> WalletProviderConnection?,
+    ): MobileWallet = createWallet(config, clientIdTrustConfiguration, walletProviderSource)
+
     private suspend fun createWallet(
         config: MobileWalletConfig,
         clientIdTrustConfiguration: ClientIdTrustConfiguration,
+        walletProviderSource: (() -> WalletProviderConnection?)? = null,
     ): MobileWallet {
         val applicationContext = context.applicationContext
         val driverFactory = DriverFactory(applicationContext)
@@ -67,6 +74,7 @@ public actual class MobileWalletFactory(
         } else config
         return createEncryptedSqlDelightMobileWallet(
             config = platformConfig,
+            walletProviderSource = walletProviderSource,
             clientIdTrustConfiguration = clientIdTrustConfiguration,
             managedDatabaseKeyProvider = AndroidDatabaseEncryptionKeyProvider(applicationContext),
             platformKeyProvider = AndroidPlatformKeyProvider(applicationContext, interactionContextProvider),

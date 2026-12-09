@@ -37,6 +37,7 @@ import id.walt.walletdemo.compose.logic.WalletSessionState
 import id.walt.walletdemo.compose.logic.canDismissExternalFlow
 import id.walt.walletdemo.compose.ui.components.WalletIcon
 import id.walt.walletdemo.compose.ui.components.WalletSymbol
+import id.walt.walletdemo.compose.ui.screens.WalletOpeningScreen
 import id.walt.walletdemo.compose.ui.screens.PinScreen
 import id.walt.walletdemo.compose.ui.screens.BiometricSetupScreen
 import id.walt.walletdemo.compose.ui.screens.PinStorageUnavailableScreen
@@ -118,7 +119,10 @@ internal fun WalletDemoAppHost(
                         WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
                     ),
             ) {
-                when (val auth = state.auth) {
+                val reset = state.session as? WalletSessionState.Resetting
+                if (reset != null) {
+                    WalletOpeningScreen(reset.failure, onResetWallet, resetting = true)
+                } else when (val auth = state.auth) {
                     is WalletAuthState.BiometricSetup -> BiometricSetupScreen(
                         auth, state.isAuthenticating, state.access.biometricAvailability,
                         controller::retryBiometricSetup, controller::continueWithoutBiometrics, state.access.biometricKind,
