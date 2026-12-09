@@ -277,6 +277,40 @@ class SDJwtTest {
     }
 
     @Test
+    fun testParsedSDPayloadAcceptsOnlySha256HashAlgorithm() {
+        fun encode(json: JsonElement) = json.toString().encodeToByteArray().encodeToBase64Url()
+        val disclosure = encode(buildJsonArray { add("salt-1"); add("value"); add("a") })
+        val digest = SHA256().digest(disclosure.encodeToByteArray()).encodeToBase64Url()
+        fun parsed(algorithm: JsonElement?) = SDPayload.parse(
+            encode(buildJsonObject { algorithm?.let { put("_sd_alg", it) }; putJsonArray("_sd") { add(digest) } }),
+            setOf(disclosure),
+        )
+
+        // Digests match under SHA-256, but the payload declares another algorithm (RFC 9901 §7.1 step 2.d).
+        for (algorithm in listOf(JsonPrimitive("sha-384"), JsonPrimitive(256))) {
+            val payload = parsed(algorithm)
+            assertFailsWith<SDJwtVerificationException> { payload.fullPayload }
+            assertFalse(payload.verifyDisclosures())
+        }
+
+        // Through the public verify API, and with no disclosures to resolve.
+        val noDisclosures = SDJwt.parse(
+            "${encode(buildJsonObject { put("alg", "none") })}.${encode(buildJsonObject { put("_sd_alg", "sha-384"); put("value", "a") })}.c2ln~"
+        )
+        val verified = noDisclosures.verify(object : JWTCryptoProvider {
+            override fun sign(payload: JsonObject, keyID: String?, typ: String, headers: Map<String, Any>): String = error("unused")
+            override fun verify(jwt: String, keyID: String?) = JwtVerificationResult(true)
+        })
+        assertTrue(verified.signatureVerified)
+        assertFalse(verified.disclosuresVerified)
+
+        // An omitted _sd_alg defaults to sha-256 (RFC 9901 §4.1.1).
+        for (algorithm in listOf(JsonPrimitive("sha-256"), null)) {
+            assertEquals("a", parsed(algorithm).fullPayload.getValue("value").jsonPrimitive.content)
+        }
+    }
+
+    @Test
     fun testParseKeyBindingJwt() {
         val issuerJwt =
             "eyJhbGciOiAiRVMyNTYiLCAidHlwIjogImV4YW1wbGUrc2Qtand0In0.eyJfc2QiOiBbIkNyUWU3UzVrcUJBSHQtbk1ZWGdjNmJkdDJTSDVhVFkxc1VfTS1QZ2tqUEkiLCAiSnpZakg0c3ZsaUgwUjNQeUVNZmVadTZKdDY5dTVxZWhabzdGN0VQWWxTRSIsICJQb3JGYnBLdVZ1Nnh5bUphZ3ZrRnNGWEFiUm9jMkpHbEFVQTJCQTRvN2NJIiwgIlRHZjRvTGJnd2Q1SlFhSHlLVlFaVTlVZEdFMHc1cnREc3JaemZVYW9tTG8iLCAiWFFfM2tQS3QxWHlYN0tBTmtxVlI2eVoyVmE1TnJQSXZQWWJ5TXZSS0JNTSIsICJYekZyendzY002R242Q0pEYzZ2Vks4QmtNbmZHOHZPU0tmcFBJWmRBZmRFIiwgImdiT3NJNEVkcTJ4Mkt3LXc1d1BFemFrb2I5aFYxY1JEMEFUTjNvUUw5Sk0iLCAianN1OXlWdWx3UVFsaEZsTV8zSmx6TWFTRnpnbGhRRzBEcGZheVF3TFVLNCJdLCAiaXNzIjogImh0dHBzOi8vaXNzdWVyLmV4YW1wbGUuY29tIiwgImlhdCI6IDE2ODMwMDAwMDAsICJleHAiOiAxODgzMDAwMDAwLCAic3ViIjogInVzZXJfNDIiLCAibmF0aW9uYWxpdGllcyI6IFt7Ii4uLiI6ICJwRm5kamtaX1ZDem15VGE2VWpsWm8zZGgta284YUlLUWM5RGxHemhhVllvIn0sIHsiLi4uIjogIjdDZjZKa1B1ZHJ5M2xjYndIZ2VaOGtoQXYxVTFPU2xlclAwVmtCSnJXWjAifV0sICJfc2RfYWxnIjogInNoYS0yNTYiLCAiY25mIjogeyJqd2siOiB7Imt0eSI6ICJFQyIsICJjcnYiOiAiUC0yNTYiLCAieCI6ICJUQ0FFUjE5WnZ1M09IRjRqNFc0dmZTVm9ISVAxSUxpbERsczd2Q2VHZW1jIiwgInkiOiAiWnhqaVdXYlpNUUdIVldLVlE0aGJTSWlyc1ZmdWVjQ0U2dDRqVDlGMkhaUSJ9fX0.Ds6Agd3LwQJuQW0V7EZLaX-ed2CpEvA7gFrVjuVJaPCzIAvLXhDzcmEzDzXJxx27iPs91uodf0wGVrpe529ZmQ~WyJlbHVWNU9nM2dTTklJOEVZbnN4QV9BIiwgImZhbWlseV9uYW1lIiwgIkRvZSJd~WyJBSngtMDk1VlBycFR0TjRRTU9xUk9BIiwgImFkZHJlc3MiLCB7InN0cmVldF9hZGRyZXNzIjogIjEyMyBNYWluIFN0IiwgImxvY2FsaXR5IjogIkFueXRvd24iLCAicmVnaW9uIjogIkFueXN0YXRlIiwgImNvdW50cnkiOiAiVVMifV0~WyIyR0xDNDJzS1F2ZUNmR2ZyeU5STjl3IiwgImdpdmVuX25hbWUiLCAiSm9obiJd~WyJsa2x4RjVqTVlsR1RQVW92TU5JdkNBIiwgIlVTIl0~"
