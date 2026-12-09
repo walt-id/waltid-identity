@@ -124,7 +124,7 @@ internal class DigitalCredentialRegistrationE2ETest : DigitalCredentialSharingE2
             assertTrue(second.deleteCredential(id))
             assertNull(other.getCredential(id))
             assertEquals(
-                CredentialRegistrationResult.Unavailable("Test inventory read failed"),
+                CredentialRegistrationResult.Unavailable("The platform could not register the stored credentials."),
                 second.digitalCredentialRegistration.value,
             )
             fixture.checkPicker(exact = true, offered = true)

@@ -161,43 +161,6 @@ internal abstract class DigitalCredentialSharingE2E {
         }
     }
 
-    /** Selects a Credential Manager candidate and requires completion without a wallet review. */
-    protected suspend fun Fixture.shareWithoutWalletReview(
-        request: DigitalCredentialRequestHandle,
-        candidateText: String,
-    ): Pair<DigitalCredential, List<String>> {
-        val pickerText = mutableListOf<String>()
-        fun recordPicker() {
-            pickerText += device.findObjects(By.pkg(CREDENTIAL_SELECTOR_PACKAGE)).mapNotNull { node ->
-                runCatching { node.text?.takeIf { !node.visibleBounds.isEmpty } }.getOrNull()
-            }
-        }
-        val picker = Picker(device, candidateText) { recordPicker() }
-        val deadline = SystemClock.elapsedRealtime() + CREDENTIAL_OPERATION_TIMEOUT
-        while (!request.isComplete && SystemClock.elapsedRealtime() < deadline) {
-            assertFalse("Unexpected wallet review for the simple picker request", walletReviewVisible())
-            // Credential Manager can show just the field names until the holder opens the values.
-            val details = device.findObject(By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text("View details"))
-            if (details != null) {
-                details.clickAncestorOrSelf()
-                delay(CLEANUP_POLL_MILLIS)
-                continue
-            }
-            picker.advance()
-            delay(CLEANUP_POLL_MILLIS)
-        }
-        picker.assertPromptChecked()
-        if (!request.isComplete) {
-            fail(
-                "Credential Manager did not complete without a wallet review.\n" +
-                    pickerDiagnostic(request, candidateText, picker.candidateSelected),
-            )
-        }
-        assertFalse("Unexpected wallet review for the simple picker request", walletReviewVisible())
-        val credential = request.await().getOrThrow().credential
-        return requireNotNull(credential as? DigitalCredential) { "Caller did not receive a digital credential" } to pickerText
-    }
-
     protected fun Fixture.dismissProviderFailure(request: DigitalCredentialRequestHandle, expectedMessage: String) {
         assertTrue("Provider failure was not displayed",
             device.wait(Until.hasObject(By.pkg(context.packageName).text("Unable to share")), UI_ELEMENT_TIMEOUT))
