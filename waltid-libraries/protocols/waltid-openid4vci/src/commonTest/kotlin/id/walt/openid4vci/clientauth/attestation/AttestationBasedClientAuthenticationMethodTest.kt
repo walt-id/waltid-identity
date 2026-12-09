@@ -195,6 +195,7 @@ class AttestationBasedClientAuthenticationMethodTest {
         )
         val method = AttestationBasedClientAuthenticationMethod(
             attestationVerifier = KeyBasedClientAttestationVerifier { _, _ -> listOf(attesterKey.getPublicKey()) },
+            proofReplayRepository = InMemoryProofReplayRepository(),
             challengeService = challengeService,
         )
 
@@ -216,6 +217,7 @@ class AttestationBasedClientAuthenticationMethodTest {
         val now = Clock.System.now().epochSeconds
         val method = AttestationBasedClientAuthenticationMethod(
             trustedAttesterKeys = { _, _ -> listOf(attesterKey.getPublicKey()) },
+            proofReplayRepository = InMemoryProofReplayRepository(),
             acceptedAttestationSigningAlgorithms = setOf("none"),
             popMaxAgeSeconds = 1,
             clockSkewSeconds = 0,
@@ -267,6 +269,7 @@ class AttestationBasedClientAuthenticationMethodTest {
         val now = Clock.System.now().epochSeconds
         val method = AttestationBasedClientAuthenticationMethod(
             trustedAttesterKeys = { _, _ -> listOf(attesterKey.getPublicKey()) },
+            proofReplayRepository = InMemoryProofReplayRepository(),
             popMaxAgeSeconds = 1,
             clockSkewSeconds = 0,
         ).withAttestationVerifier { it }
