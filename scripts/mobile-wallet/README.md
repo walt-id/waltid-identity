@@ -1,34 +1,38 @@
-# Rehearse a mobile Wallet SDK release
+# Release the mobile Wallet SDK on Maven
 
 > **Alpha for evaluation.** Mobile APIs, binary compatibility and stored wallet formats may change between alphas and before the stable release. Upgrading may require code changes, a fresh wallet and credential reissuance. Keep existing wallet data separate.
 
-Use a clean checkout on macOS with the Android and Apple toolchains from the [development guide](../../docs/mobile-wallet-development.md). Record the commit and tool versions. Build the [Swift package](swift/STAGING.md) separately.
+Use one exact version for the SDK and the shared libraries it needs. The entry point is `id.walt.protocols:waltid-openid4vc-wallet-mobile`. The optional modules in that group end in `-custody-enterprise`, `-recovery-blockstore` (Android) and `-recovery-keychain` (iOS). Gradle selects platform artifacts. [Swift package distribution](swift/STAGING.md) is separate.
 
-## Stage Maven artifacts
+## Prepare privately
 
-Use a fresh output directory and one version for the wallet and the shared libraries it needs. Keep prereleases separate from normal stack releases. Check that the version is unused before publishing.
+Work from the Identity root on macOS with Python 3.9+, JDK 21 and the [mobile toolchains](../../docs/mobile-wallet-development.md). Start with the short [clean build sample](clean/README.md) to check the host. Choose and review the exact commit before staging a full build. Use a fresh output directory outside the checkout and keep it through public verification.
 
 ```sh
-stage="$(mktemp -d)"
-./gradlew --no-configuration-cache -PenableAndroidBuild=true -PenableIosBuild=true \
-  -Pversion=1.4.0-alpha01 -PwalletStagingRepository="$stage" stageMobileWallet
+tools=scripts/mobile-wallet
+version=1.4.0-alpha01
+out=$(mktemp -d)
+repo=$out/build/repository
+python3 "$tools/clean/stage.py" --revision "$(git rev-parse HEAD)" --version "$version" --output "$out/build"
+python3 "$tools/maven.py" verify "$repo" --version "$version"
+python3 "$tools/maven.py" rehearse "$repo" --version "$version" --destination "$out/install"
 ```
 
-This task writes to the file repository only. The staging property leaves the normal walt.id remote out of the Maven convention. It opts the mobile libraries into publication. Without it, regular stack builds leave them out.
+Staging exports committed sources, runs `stageMobileWallet` with a local file destination and scans for developer paths. Only explicit staging enables the additional mobile publications and leaves the normal remote out of the publishing convention. Keep `build.json`, `inventory.sha256` and the repository together. A sample or an incomplete build cannot be published with this tool.
 
-The root artifact is `id.walt.protocols:waltid-openid4vc-wallet-mobile`. The optional modules in that group end in `-custody-enterprise`, `-recovery-blockstore` (Android) and `-recovery-keychain` (iOS). Gradle selects platform artifacts. Stage every variant advertised by the shared modules, including variants outside mobile.
+The verifier follows internal dependencies and platform links in POMs and Gradle metadata, including shared variants outside mobile. It checks payloads, checksums and Android matcher assets and notices. Review the inventory and the [project](../../NOTICE.md) and [third-party](../../THIRD-PARTY-NOTICE.md) notices for the actual distribution. Record the inventory SHA-256 printed by the verifier with the source commit and qualification results.
 
-## Check the candidate
+**Install by exact version.** Rehearsal and publication copy only versioned files. Never mirror the staging directory wholesale. Its generated `maven-metadata.xml` files list only this build and would make the alpha the latest release of shared modules. Leave all existing version indexes untouched. Dynamic selectors and version discovery are unsupported for this alpha.
 
-1. Inspect Gradle metadata, POMs, dependency versions, notices and hashes. Follow every variant link. Build under neutral paths and inspect Kotlin libraries for embedded local paths. Check that the Android wallet AAR includes its matcher assets. Flag mutable dependencies. The COSE exception below applies only to this alpha.
-2. Start a standalone Android project with a clean Gradle home. Add Google, Maven Central, the walt.id releases repository and the file repository. Restrict the candidate version to the file repository. Leave out Maven Local and composite builds. Apply the snapshot filter below.
-3. Follow the [integration guide](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk) using the exact candidate version. Compile a separate KMP consumer for both iOS targets and Android. Build the demo against the same external modules. Check the resolved runtime graph and run an optimized Android build.
-4. Receive a disposable credential, close the process, reopen the wallet, review a request and share it. Confirm the peer accepted just the reviewed disclosures. Exercise dismissal, refusal, retry and interrupted delivery. Record the formats, grants, trust setup and platforms actually exercised.
-5. Keep the candidate private until release approval. Provide matching references, notices, limitations and the alpha warning. Repeat installation from the public locations. Never overwrite a published version.
+## Qualify the bytes
 
-## COSE dependency for 1.4.0-alpha01
+1. Use `$out/install` as the repository in the [consumer checks](qualification/README.md). Build the standalone Android app, KMP consumer and Compose demo. Check the runtime hashes and run the emulator journey on debug and optimized APKs. Keep the reports with the inventory.
+2. Follow the proposed [integration guide](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk) in a separate app. Exercise the demo and the device and browser steps needed for the advertised flows. Check receive, restart, refusal, interruption and sharing against an independent peer. Compare what the holder reviewed with what the verifier accepted. Record the formats, grants, trust setup and platforms exercised.
+3. Prepare the exact coordinates, matching source and API references, notices, limitations and alpha warning. Check the impact on released shared libraries. Keep the availability notice accurate until public installation works. Get approval for this specific inventory. Any change to the bytes needs fresh qualification.
 
-Android inherits `org.cose:cose-java:1.1.1-WALT-SNAPSHOT` through the JVM mdoc library. This snapshot is accepted for the alpha. Include the following entry in the consumer repository list alongside walt.id releases. Only this module needs the snapshots repository.
+### COSE exception for 1.4.0-alpha01
+
+Android inherits `org.cose:cose-java:1.1.1-WALT-SNAPSHOT` through the JVM mdoc library. This is the only approved snapshot. Alongside walt.id releases, add this repository to the consumer settings.
 
 ```kotlin
 maven("https://maven.waltid.dev/snapshots") {
@@ -36,4 +40,23 @@ maven("https://maven.waltid.dev/snapshots") {
 }
 ```
 
-Record the timestamped build and JAR checksum used for qualification. Keep that build available. Compare the resolved bytes again before publishing and repeat affected checks if they changed. The repository filter limits the scope of snapshot resolution but cannot pin the bytes. Revisit the dependency for the stable release under [WAL-1339](https://linear.app/walt-new/issue/WAL-1339).
+Keep the timestamped build available. Record its version and JAR SHA-256 from the runtime reports. The filter limits snapshot resolution to one module but the bytes can still change. Remote checks compare the snapshot JAR with the approved hash. Stop and requalify if it changes. Track the stable replacement in [WAL-1339](https://linear.app/walt-new/issue/WAL-1339).
+
+## Publish only after approval
+
+The destination is [walt.id releases](https://maven.waltid.dev/releases). Confirm with its operator that exact-version writes preserve indexes, including during later maintenance. Require write-once storage or exclusive access for the upload. A server may ignore conditional writes. If these conditions cannot be met, stop and arrange an isolated prerelease repository before proceeding.
+
+Run the read-only preflight. It checks the public COSE dependency, existing indexes and every intended destination path. Allow time for thousands of requests. Check that the version is unused. Supply `MAVEN_USERNAME` and `MAVEN_PASSWORD` through the release environment for the upload only. Set `approved` to the independently reviewed inventory SHA-256.
+
+```sh
+python3 "$tools/maven.py" preflight "$repo" --version "$version"
+# The next command writes publicly. Stop here until explicitly approved.
+python3 "$tools/maven.py" publish "$repo" --version "$version" --approve "$approved"
+python3 "$tools/maven.py" check "$repo" --version "$version"
+```
+
+Publication rechecks the full build receipt, path scan and destination. It saves the original index hashes beside the receipt in `release-indexes.json` and reads each upload back anonymously. **Publication is not atomic.** On interruption, preserve the directory. Inspect the failure and rerun preflight and publish with `--resume` only for the same approved upload. This accepts byte-identical files and fills gaps. Stop on any mismatch or index change. Involve the repository operator and use a new version for changed artifacts. Never overwrite or delete published versions.
+
+The final read-only check compares all public files and indexes. Repeat consumer checks with `--public` and fresh outputs, then repeat the journeys. Only then mark the package available, update the guide pins and share the tested installation steps.
+
+Run offline tool tests with `python3 -m unittest discover -s scripts/mobile-wallet` and `python3 -m unittest discover -s scripts/mobile-wallet/clean`.

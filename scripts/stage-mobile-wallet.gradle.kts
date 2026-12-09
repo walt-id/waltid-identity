@@ -1,4 +1,5 @@
 import org.gradle.api.publish.PublishingExtension
+import org.gradle.api.publish.maven.MavenPublication
 
 // Keep the rehearsal isolated from the normal stack release and from Maven Local.
 val destination = file(providers.gradleProperty("walletStagingRepository").get())
@@ -20,6 +21,13 @@ val wallets = listOf("mobile", "recovery-blockstore", "recovery-keychain", "cust
 (wallets + project(":waltid-libraries:credentials:waltid-mdoc-proximity-mobile")).forEach { library ->
     library.pluginManager.withPlugin("waltid.mobile.base") {
         library.pluginManager.apply("waltid.publish.maven")
+        val publications = library.extensions.getByType<PublishingExtension>().publications
+        publications.withType(MavenPublication::class.java).configureEach {
+            pom.description.set(
+                "Mobile Wallet SDK alpha for evaluation. Later versions may break source, binary and stored-data " +
+                    "compatibility. Upgrading may require a fresh wallet and credential reissuance."
+            )
+        }
     }
 }
 
