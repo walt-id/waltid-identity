@@ -8,7 +8,7 @@ fun createIosDemoWalletProviderPreferences(
     saveSession: (String, String?) -> Boolean,
 ): WalletDemoProviderPreferences {
     val defaults = NSUserDefaults.standardUserDefaults
-    val key = "wallet-provider-choice:${config.walletId}"
+    val key = "wallet-provider-choice-v1:${config.walletId}"
     return WalletDemoProviderPreferences(
         preset = config.walletProviderPreset,
         invalidPreset = config.invalidWalletProviderPreset,

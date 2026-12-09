@@ -148,7 +148,7 @@ private fun EffectiveClaim(node: SharingClaimNode, interaction: ClaimInteraction
             SharingClaimNode.Kind.Scalar -> {
                 if (choice != null) ClaimChoice(choice, interaction)
                 else if (showLabel) Text(node.label, style = MaterialTheme.typography.titleSmall)
-                ClaimValue(requireNotNull(node.value), node.path)
+                node.value?.let { ClaimValue(it, node.path) }
                 node.retentionNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
             SharingClaimNode.Kind.Object -> {

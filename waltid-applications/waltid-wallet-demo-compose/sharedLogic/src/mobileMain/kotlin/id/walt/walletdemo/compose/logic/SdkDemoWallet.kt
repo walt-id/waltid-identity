@@ -33,7 +33,10 @@ import id.walt.wallet2.mobile.presentation.PresentationTransactionData
 import id.walt.wallet2.mobile.presentation.VerifierMetadata
 import id.walt.wallet2.mobile.issuance.CredentialOfferInput
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
-import id.walt.wallet2.mobile.issuance.WalletAttestationConfig
+import id.walt.wallet2.mobile.issuance.IssuanceConfiguration
+import id.walt.wallet2.mobile.issuance.KeyAttestationDecision
+import id.walt.wallet2.mobile.issuance.WalletProviderConfig
+import id.walt.walletdemo.attestation.DemoKeyAttestationProviders
 import id.walt.crypto2.keys.KeyOrigin
 import id.walt.crypto2.keys.KeySecurityLevel
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
@@ -213,7 +216,7 @@ internal class SdkDemoWallet(
 
     override suspend fun bootstrap(signingProtection: WalletDemoSigningProtection): WalletDemoBootstrapResult =
         (wallet.signingIdentity.state() as? SigningIdentityState.Active)?.identity.let { selected ->
-            val result = requireNotNull(selected) { "Select a signing identity before opening the wallet" }
+            val result = requireNotNull(selected) { "Open the wallet app and finish setting up your signing key." }
             WalletDemoBootstrapResult(
                 keyId = result.keyId,
                 did = result.did,
@@ -318,11 +321,7 @@ internal class SdkDemoWallet(
         transactionCode: String?,
         credentials: List<WalletDemoCredentialSelection>,
     ): WalletDemoIssuanceOutcome =
-        (requireNotNull(wallet.resumeIssuance(IssuanceSessionId(sessionId))) as IssuanceSession.PreAuthorized)
-            .let { offer ->
-                val selected = credentials.toIssuanceSelections()
-                offer.accept(transactionCode, selected, clientId = "eudiw-abca".takeIf { offer.requiresClientId(selected) })
-            }.toDemoIssuanceOutcome()
+        wallet.acceptDemoOffer(sessionId, transactionCode, credentials)
 
     override suspend fun completeAuthorization(
         authorizationId: String,
@@ -383,6 +382,8 @@ internal class SdkDemoWallet(
 
     override suspend fun deleteCredential(credentialId: String): Boolean =
         wallet.deleteCredential(credentialId)
+
+    override suspend fun close() = wallet.close()
 
     override suspend fun deleteWallet() {
         try {
@@ -452,22 +453,31 @@ private fun PresentationResult.toDemoOperationResult(
         is PresentationResult.Unconfirmed -> WalletDemoOperationResult.Failure("$failureMessage. Check with the verifier before trying again.")
     }
 
-internal fun DemoWalletConfig.toWalletProviderConfig(): id.walt.wallet2.mobile.issuance.WalletProviderConfig? =
-    if (!walletProviderEnabled) null else id.walt.wallet2.mobile.issuance.WalletProviderConfig(
-        baseUrl = walletProviderBaseUrl,
-        servicePath = walletProviderServicePath,
-        bearerToken = walletProviderBearerToken,
-    )
+suspend fun Wallet.acceptDemoOffer(
+    sessionId: String,
+    transactionCode: String?,
+    credentials: List<WalletDemoCredentialSelection>,
+): WalletDemoIssuanceOutcome {
+    val offer = requireNotNull(resumeIssuance(IssuanceSessionId(sessionId))) as IssuanceSession.PreAuthorized
+    val selected = credentials.toIssuanceSelections()
+    return offer.accept(transactionCode, selected, clientId = "eudiw-abca".takeIf { offer.requiresClientId(selected) })
+        .toDemoIssuanceOutcome()
+}
 
-internal fun DemoWalletConfig.toWalletAttestationConfig(): WalletAttestationConfig? =
-    attestationBaseUrl.takeIf { it.isNotBlank() }?.let {
-        WalletAttestationConfig(
-            baseUrl = it,
-            attesterPath = attestationAttesterPath,
-            bearerToken = attestationBearerToken,
-            hostHeader = attestationHostHeader,
-        )
-    }
+internal fun DemoWalletConfig.issuanceConfiguration(preferences: WalletDemoProviderPreferences): IssuanceConfiguration {
+    val demoAttesters = DemoKeyAttestationProviders()
+    return IssuanceConfiguration(
+        developmentHttpOrigins = developmentHttpOrigins,
+        walletProvider = {
+            preferences.providerForIssuance()?.let { provider ->
+                WalletProviderConfig(provider.baseUrl, provider.servicePath, bearerToken = { preferences.session(provider) })
+            }
+        },
+        keyAttestation = { issuer ->
+            demoAttesters.resolve(issuer)?.let { KeyAttestationDecision.Custom(it) } ?: KeyAttestationDecision.WalletProvider
+        },
+    )
+}
 
 internal fun PresentationPreviewResult.toDemoPreviewResult(): WalletDemoPresentationPreviewResult =
     when (this) {

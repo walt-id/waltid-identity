@@ -31,10 +31,6 @@ internal var testIssuerOrigin: String? = null
  */
 internal fun demoWalletConfig(): DemoWalletConfig = DemoWalletConfig(
     developmentHttpOrigins = if (BuildConfig.DEBUG) setOfNotNull(testIssuerOrigin) else emptySet(),
-    attestationBaseUrl = BuildConfig.ATTESTATION_BASE_URL,
-    attestationAttesterPath = BuildConfig.ATTESTATION_ATTESTER_PATH,
-    attestationBearerToken = BuildConfig.ATTESTATION_BEARER_TOKEN,
-    attestationHostHeader = BuildConfig.ATTESTATION_HOST_HEADER,
     walletProviderDisplayName = BuildConfig.WALLET_PROVIDER_DISPLAY_NAME,
     walletProviderBaseUrl = BuildConfig.WALLET_PROVIDER_BASE_URL,
     walletProviderServicePath = BuildConfig.WALLET_PROVIDER_SERVICE_PATH,

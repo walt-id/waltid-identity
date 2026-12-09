@@ -6,7 +6,7 @@ fun createAndroidDemoWalletProviderPreferences(
     context: Context,
     config: DemoWalletConfig,
 ): WalletDemoProviderPreferences {
-    val preferences = context.applicationContext.getSharedPreferences("walt_wallet_demo_provider", Context.MODE_PRIVATE)
+    val preferences = context.applicationContext.getSharedPreferences("walt_wallet_demo_provider_v1", Context.MODE_PRIVATE)
     val key = "choice:${config.walletId}"
     return WalletDemoProviderPreferences(
         preset = config.walletProviderPreset,

@@ -1,19 +1,51 @@
 package id.walt.walletdemo.compose.logic
 
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** Release the host's storage handle only after its controllers finish cancellation cleanup. */
+fun DemoWallet.sessionScope(owner: CoroutineScope): CoroutineScope {
+    val work = SupervisorJob(owner.coroutineContext.job)
+    owner.launch(start = CoroutineStart.UNDISPATCHED) {
+        withContext(NonCancellable + Dispatchers.Default) {
+            work.join()
+            close()
+        }
+    }
+    return CoroutineScope(owner.coroutineContext + work)
+}
 
 internal open class LazyDemoWallet<Wallet : DemoWallet>(
     private val createWallet: suspend () -> Wallet,
 ) : DemoWallet {
     private val mutex = Mutex()
     private var wallet: Wallet? = null
+    private var closed = false
 
-    protected suspend fun wallet(): Wallet = wallet ?: mutex.withLock { openIfNeeded() }
+    protected suspend fun wallet(): Wallet = mutex.withLock { openIfNeeded() }
 
-    private suspend fun openIfNeeded(): Wallet = wallet ?: createWallet().also { wallet = it }
+    private suspend fun openIfNeeded(): Wallet {
+        check(!closed) { "Wallet session has ended" }
+        return wallet ?: createWallet().also { wallet = it }
+    }
+
+    override suspend fun close() {
+        mutex.withLock {
+            closed = true
+            wallet?.close()
+            wallet = null
+        }
+    }
 
     override val supportsClaimReview: Boolean get() = wallet?.supportsClaimReview == true
     override suspend fun reviewPresentation(

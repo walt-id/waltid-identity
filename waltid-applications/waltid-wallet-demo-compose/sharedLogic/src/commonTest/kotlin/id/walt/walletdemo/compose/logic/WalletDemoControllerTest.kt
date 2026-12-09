@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -97,12 +98,13 @@ class WalletDemoControllerTest {
             scope = backgroundScope, dispatcher = StandardTestDispatcher(testScheduler), initialForeground = false)
         controller.updatePin("1234")
         runCurrent()
-        assertEquals("temporary", preferences.session(preset))
+        assertNotNull(secure)
+        assertFailsWith<IllegalStateException> { preferences.session(preset) }
         controller.cancelIdentity("key")
         runCurrent()
         assertNull(secure)
         assertEquals(choice, preferences.setup(preferences.load()).draft)
-        kotlin.test.assertFailsWith<IllegalStateException> { preferences.loadForIssuance(pin::hasPin) }
+        assertFailsWith<IllegalStateException> { preferences.providerForIssuance() }
     }
 
     @Test
@@ -130,7 +132,7 @@ class WalletDemoControllerTest {
         controller.chooseIdentity("create", WalletDemoProviderDraft(original))
         runCurrent()
         assertIs<WalletSessionState.IdentitySetup>(controller.state.value.session)
-        kotlin.test.assertFailsWith<IllegalStateException> { preferences.loadForIssuance { true } }
+        assertFailsWith<IllegalStateException> { preferences.providerForIssuance() }
         controller.chooseIdentity("create", WalletDemoProviderDraft(WalletDemoProviderChoice.None))
         runCurrent()
         assertIs<WalletSessionState.Ready>(controller.state.value.session)
@@ -154,7 +156,7 @@ class WalletDemoControllerTest {
         val chosen = WalletDemoProviderChoice.Preset(preset.id)
         val wallet = object : DemoWallet by base {
             override suspend fun chooseIdentity(choiceId: String) {
-                kotlin.test.assertFailsWith<IllegalStateException> { preferences.loadForIssuance(pin::hasPin) }
+                assertFailsWith<IllegalStateException> { preferences.providerForIssuance() }
                 assertEquals("restore", choiceId)
                 base.identitySetupValue = WalletDemoIdentitySetup.Pending("identity", "Retry setup", true)
             }
@@ -172,7 +174,7 @@ class WalletDemoControllerTest {
         runCurrent()
         assertIs<WalletSessionState.IdentitySetup>(first.state.value.session)
         assertEquals(WalletDemoProviderRecord.Pending, preferences.load())
-        kotlin.test.assertFailsWith<IllegalStateException> { preferences.loadForIssuance(pin::hasPin) }
+        assertFailsWith<IllegalStateException> { preferences.providerForIssuance() }
         assertTrue(first.editWalletProvider(chosen))
         first.handleApplicationBackgrounded()
 
@@ -189,7 +191,7 @@ class WalletDemoControllerTest {
         resumed.chooseIdentity("restore", WalletDemoProviderDraft(chosen, "test-session"))
         runCurrent()
         assertIs<WalletDemoIdentitySetup.Pending>(assertIs<WalletSessionState.IdentitySetup>(resumed.state.value.session).setup)
-        kotlin.test.assertFailsWith<IllegalStateException> { preferences.loadForIssuance(pin::hasPin) }
+        assertFailsWith<IllegalStateException> { preferences.providerForIssuance() }
         resumed.handleApplicationBackgrounded()
 
         val pending = controller()
@@ -220,7 +222,19 @@ class WalletDemoControllerTest {
         assertTrue(missing.repairWalletProvider(WalletDemoProviderDraft()))
         assertNull(missing.state.value.walletProviderSetup)
         assertNull(secure)
-        missing.resetWallet()
+        missing.handleApplicationBackgrounded()
+
+        stored = null
+        assertTrue(pin.hasPin())
+        assertFailsWith<IllegalStateException> { preferences.providerForIssuance() }
+        val absent = controller()
+        absent.updatePin("1234")
+        runCurrent()
+        assertIs<WalletSessionState.Ready>(absent.state.value.session)
+        assertNotNull(absent.state.value.walletProviderSetup)
+        assertTrue(absent.repairWalletProvider(WalletDemoProviderDraft()))
+        assertEquals(WalletDemoProviderChoice.None, preferences.load())
+        absent.resetWallet()
         runCurrent()
         assertNull(stored)
     }
@@ -2036,6 +2050,40 @@ class WalletDemoControllerTest {
     }
 
     @Test
+    fun endingTheSessionDrainsVisibleReadsBeforeReleasingItsWallet() = runTest {
+        val owner = SupervisorJob()
+        val finishRead = CompletableDeferred<Unit>()
+        var closes = 0
+        val wallet = LazyDemoWallet {
+            object : DemoWallet by FakeDemoWallet() {
+                override suspend fun credential(id: String): WalletDemoCredential? {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        withContext(NonCancellable) { finishRead.await() }
+                    }
+                }
+
+                override suspend fun close() { closes++ }
+            }
+        }
+        val controller = WalletDemoController(wallet, InMemoryDemoPinStore(),
+            scope = wallet.sessionScope(CoroutineScope(coroutineContext + owner)),
+            dispatcher = StandardTestDispatcher(testScheduler))
+        val screen = launch { controller.credentialDetails("visible") }
+        runCurrent()
+        owner.cancel()
+        runCurrent()
+        assertEquals(0, closes)
+        finishRead.complete(Unit)
+        owner.join()
+        screen.join()
+        assertTrue(screen.isCancelled)
+        assertEquals(1, closes)
+        assertFailsWith<IllegalStateException> { wallet.identityDetails() }
+    }
+
+    @Test
     fun interruptedResetBlocksColdIssuanceUntilSessionAndPinAreCleared() = runTest {
         val provider = WalletDemoProviderDescriptor("Demo", "https://provider.example", "org.demo.wallet")
         var record: String? = null
@@ -2070,34 +2118,52 @@ class WalletDemoControllerTest {
         assertNotNull(assertIs<WalletSessionState.Resetting>(first.state.value.session).failure)
         assertTrue(pin.hasPin())
         assertNotNull(token)
-        kotlin.test.assertFailsWith<IllegalStateException> { preferences().session(provider) }
-        kotlin.test.assertFailsWith<IllegalStateException> { preferences().loadForIssuance(pin::hasPin) }
+        assertFailsWith<IllegalStateException> { preferences().session(provider) }
+        assertFailsWith<IllegalStateException> { preferences().providerForIssuance() }
 
+        wallet.deleteWalletError = DemoWalletStorageInUse(IllegalStateException("Wallet is in use"))
+        val busy = reopen()
+        runCurrent()
+        assertNotNull(assertIs<WalletSessionState.Resetting>(busy.state.value.session).failure)
+        assertEquals(WalletDemoProviderRecord.Resetting, preferences().load())
+        assertFailsWith<IllegalStateException> { preferences().providerForIssuance() }
+
+        wallet.deleteWalletError = null
         failSession = false
         val second = reopen()
         runCurrent()
-        assertEquals(2, wallet.deleteWalletCalls)
+        assertEquals(3, wallet.deleteWalletCalls)
         assertNotNull(assertIs<WalletSessionState.Resetting>(second.state.value.session).failure)
         assertNull(token)
         assertTrue(pin.hasPin())
-        kotlin.test.assertFailsWith<IllegalStateException> { preferences().loadForIssuance(pin::hasPin) }
+        assertFailsWith<IllegalStateException> { preferences().providerForIssuance() }
 
         failPin = false
         val recovered = reopen()
         runCurrent()
-        assertEquals(3, wallet.deleteWalletCalls)
+        assertEquals(4, wallet.deleteWalletCalls)
         assertIs<WalletSessionState.NotBootstrapped>(recovered.state.value.session)
         assertFalse(pin.hasPin())
         assertNull(record)
         assertIs<WalletAuthState.Setup>(recovered.state.value.auth)
         assertNull(assertNotNull(recovered.state.value.walletProviderSetup).draft)
-        kotlin.test.assertFailsWith<IllegalStateException> { preferences().loadForIssuance(pin::hasPin) }
+        assertFailsWith<IllegalStateException> { preferences().providerForIssuance() }
     }
 
     @Test
     fun resetWhileStorageIsInUseKeepsTheWalletUsable() = runTest {
         val wallet = FakeDemoWallet(credentials = listOf(sampleCredential))
-        val controller = unlockedControllerWith(wallet, this)
+        val provider = WalletDemoProviderDescriptor("Demo", "https://provider.example", "org.demo.wallet")
+        var record: String? = null
+        var token: String? = null
+        val preferences = WalletDemoProviderPreferences(null, { record }, { record = it }, { token }, { token = it })
+        preferences.stage(WalletDemoProviderChoice.Custom(provider), "current-session")
+        preferences.finishSetup()
+        val pin = InMemoryDemoPinStore().apply { setPin("1234") }
+        val controller = WalletDemoController(wallet, pin, walletProviderPreferences = preferences,
+            scope = backgroundScope, dispatcher = StandardTestDispatcher(testScheduler))
+        controller.updatePin("1234")
+        runCurrent()
         val initialSession = assertIs<WalletSessionState.Ready>(controller.state.value.session)
         wallet.deleteWalletError = DemoWalletStorageInUse(IllegalStateException("Wallet is in use"))
 
@@ -2105,6 +2171,7 @@ class WalletDemoControllerTest {
         runCurrent()
 
         assertEquals(initialSession, controller.state.value.session)
+        assertEquals("current-session", preferences.session(provider))
         assertIs<WalletOperationState.Failed>(controller.state.value.operation)
         assertEquals(1, wallet.deleteWalletCalls)
     }
