@@ -23,6 +23,7 @@ final class WalletProviderJourneyTests: XCTestCase {
         let settings = [
             "WALLET_ID": id, "E2E_WALLET_ID": id,
             "WALLET_SIGNING_PROTECTION_MODE": "disabled",
+            "WALLET_TEST_HTTP_ORIGIN": provider.baseURL,
             "WALLET_PROVIDER_DISPLAY_NAME": "Demo Wallet Provider",
             "WALLET_PROVIDER_BASE_URL": provider.baseURL,
             "WALLET_PROVIDER_SERVICE_PATH": provider.servicePath,

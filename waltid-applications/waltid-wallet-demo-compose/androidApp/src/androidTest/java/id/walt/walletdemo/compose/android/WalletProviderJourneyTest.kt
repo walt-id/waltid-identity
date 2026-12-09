@@ -17,6 +17,7 @@ import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.latestStatus
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.setTextByTag
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.waitForResource
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,7 +39,13 @@ class WalletProviderJourneyTest {
     fun connect() {
         val address = InstrumentationRegistry.getArguments().getString("enterprise_fixture_base_url")
         assumeNotNull(address)
+        useEnterpriseTestIssuer()
         fixture = EnterpriseMobileFixtureClient(requireNotNull(address))
+    }
+
+    @After
+    fun clearTestIssuer() {
+        testIssuerOrigin = null
     }
 
     private fun offer(scenarioId: String = "enterprise-mdl-wallet-provider") = runBlocking {
