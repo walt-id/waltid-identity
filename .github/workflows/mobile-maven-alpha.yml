@@ -58,6 +58,8 @@ jobs:
           python3 "$tools/clean/stage.py" --revision "$REVISION" --version "$VERSION" --output "$out"
           python3 "$tools/maven.py" rehearse "$out/repository" --version "$VERSION" --destination "$bundle/repository"
           cp "$out/build.json" "$out/inventory.sha256" "$bundle/"
+          cp LICENSE NOTICE.md THIRD-PARTY-NOTICE.md "$bundle/"
+          cp -R build-logic/src/main/resources/license-texts "$bundle/LICENSES"
           digest=$(shasum -a 256 "$bundle/inventory.sha256" | cut -d ' ' -f1)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           printf 'Review %s from %s\n\nInventory SHA-256 %s\n' "$VERSION" "$REVISION" "$digest" >> "$GITHUB_STEP_SUMMARY"
