@@ -35,7 +35,7 @@ class WalletTokenRoutesTest {
                   "credential_issuer":"$issuerUrl","authorization_servers":["$authorizationServer"],"credential_endpoint":"$issuerUrl/credential","batch_credential_issuance":{"batch_size":2},
                   "credential_configurations_supported":{"identity":{"format":"dc+sd-jwt","vct":"identity","scope":"identity"}}}"""
                 "/.well-known/oauth-authorization-server/as" -> """{
-                  "issuer":"$authorizationServer","token_endpoint":"$issuerUrl/token","authorization_endpoint":"$issuerUrl/authorize",
+                  "issuer":"$authorizationServer","authorization_response_iss_parameter_supported":true,"token_endpoint":"$issuerUrl/token","authorization_endpoint":"$issuerUrl/authorize",
                   "response_types_supported":["code"]}"""
                 "/token" -> {
                     exchange.requestBody.use { it.readBytes() }
@@ -112,6 +112,8 @@ class WalletTokenRoutesTest {
                 val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
                 val details = if (batch) body.getValue("offer").jsonObject else body
                 assertEquals(includeIssuer, "authorizationServerIssuer" in details)
+                assertEquals(includeIssuer, "authorizationResponseIssParameterSupported" in details)
+                assertEquals(includeIssuer, offer.authorizationResponseIssParameterSupported)
                 assertEquals(authorizationServer.takeIf { includeIssuer }, offer.authorizationServerIssuer)
                 assertEquals(issuerUrl, offer.credentialIssuer)
                 assertEquals(listOf("identity"), offer.credentialConfigurationIds)

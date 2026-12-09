@@ -38,6 +38,7 @@ internal data class PersistedAuthorizationIssuance(
     val credentials: List<IssuanceCredentialSelectionDto>,
     val walletId: String? = null,
     val authorizationServerIssuer: String? = null,
+    val authorizationResponseIssParameterSupported: Boolean = false,
 )
 
 @Serializable
@@ -254,6 +255,7 @@ internal data class ResolveOfferDetailedResponseDto(
     val offeredCredentials: List<OfferedCredentialMetadataDto> = emptyList(),
     val transactionCode: OfferTransactionCodeRequirementDto? = null,
     val authorizationServerIssuer: String? = null,
+    val authorizationResponseIssParameterSupported: Boolean = false,
 )
 
 @Serializable
