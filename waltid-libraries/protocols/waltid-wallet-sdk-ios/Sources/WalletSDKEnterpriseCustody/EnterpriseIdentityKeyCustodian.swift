@@ -14,8 +14,10 @@ public actor EnterpriseIdentityKeyCustodian: IdentityKeyCustodian {
     ///   - kmsResourceURL: Resource URL such as `https://enterprise.example/v1/org.kms`.
     ///   - id: Stable custody ID. Use a different ID for each KMS resource and account.
     ///   - displayName: Destination label shown before selection.
-    ///   - configuration: Host TLS and timeout settings; redirects are always refused.
+    ///   - configuration: Host TLS and timeout settings. The client refuses redirects.
     ///   - authorize: Adds authentication without changing the destination URL or method.
+    /// - Throws: An input error if the ID or label is blank, or the URL lacks an HTTPS host and
+    ///   resource path. Omit credentials, query, fragment and the trailing slash.
     public init(kmsResourceURL: URL, id: String, displayName: String = "Enterprise KMS",
                 configuration: URLSessionConfiguration = .ephemeral,
                 authorize: @escaping @Sendable (URLRequest) async throws -> URLRequest) throws {
@@ -35,10 +37,16 @@ public actor EnterpriseIdentityKeyCustodian: IdentityKeyCustodian {
         self.configuration = configuration
         self.authorize = authorize
     }
-    /// Imports under the stable key ID and verifies the public key. Reconcile a conflict or lost reply there before retrying.
+    /// Sends a private key copy to the selected KMS. Obtain the holder’s approval first.
+    ///
+    /// The service may already have stored the key if the request is cancelled, the reply is lost
+    /// or verification fails. Check the key at that destination before retrying.
     /// - Parameters:
-    ///   - identity: Original identity and stable key ID.
-    ///   - privateJWK: Secret P-256 JWK; never logged or returned in the receipt.
+    ///   - identity: Original identity with a stable key ID of 1–256 ASCII letters, digits, hyphens or underscores.
+    ///   - privateJWK: The identity’s private P-256 JWK. Keep it out of logs.
+    /// - Returns: The KMS resource reference and public JWK after the returned coordinates match the supplied key.
+    /// - Throws: Authorization and cancellation errors propagate. Provider errors can indicate a
+    ///   conflict, required interaction, rejection or temporary unavailability.
     public func importKey(identity: SigningIdentity, privateJWK: Data) async throws -> IdentityCustodyReceipt {
         guard identity.keyID.range(of: "^[A-Za-z0-9_-]{1,256}$", options: .regularExpression) != nil,
               let resource = URL(string: "\(resourceURL.absoluteString).\(identity.keyID)") else {

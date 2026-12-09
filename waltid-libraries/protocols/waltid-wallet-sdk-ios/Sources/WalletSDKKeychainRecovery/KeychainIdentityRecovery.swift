@@ -44,7 +44,9 @@ public actor KeychainIdentityRecovery: IdentityRecoveryProvider {
         self.accessible = accessibility == .whenUnlocked ? kSecAttrAccessibleWhenUnlocked : kSecAttrAccessibleAfterFirstUnlock
     }
 
-    /// Check local Keychain access without prompting. Other devices may still be waiting for synchronization.
+    /// Check local Keychain access without prompting.
+    /// - Returns: Availability and the configured access policy, or the reason access failed.
+    ///   An empty namespace can be available. Check the destination device separately for delivery.
     public func availability() async throws -> WalletRecoveryAvailability {
         var request = query()
         request[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
@@ -55,7 +57,9 @@ public actor KeychainIdentityRecovery: IdentityRecoveryProvider {
         return .unavailable(reason: failure(status))
     }
 
-    /// List record IDs currently visible in this namespace. Refresh after synchronization.
+    /// List record IDs currently visible in this namespace and access group.
+    /// - Returns: An empty list if no records are visible locally. Refresh after synchronization.
+    /// - Throws: A provider error if Keychain access fails or a record identifier cannot be read.
     public func list() async throws -> [String] {
         var request = query()
         request[kSecMatchLimit as String] = kSecMatchLimitAll
