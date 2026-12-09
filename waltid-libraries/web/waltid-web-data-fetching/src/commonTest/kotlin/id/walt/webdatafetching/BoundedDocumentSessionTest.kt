@@ -12,7 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertNull
+import kotlin.test.assertFalse
 
 class BoundedDocumentSessionTest {
     @Test
@@ -25,7 +25,7 @@ class BoundedDocumentSessionTest {
                     }
                     if (status == HttpStatusCode.NotFound) {
                         assertIs<IllegalArgumentException>(failure.cause)
-                        assertNull(failure.cause?.cause)
+                        assertFalse(generateSequence<Throwable>(failure) { it.cause }.any { it is ResponseException })
                     } else {
                         val response = assertIs<ResponseException>(failure.cause)
                         assertEquals(status, response.response.status)
