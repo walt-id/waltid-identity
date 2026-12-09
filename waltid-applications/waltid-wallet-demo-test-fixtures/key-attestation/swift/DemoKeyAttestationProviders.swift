@@ -4,26 +4,24 @@ import WalletSDK
 
 /// Demo-only test attesters. Their claims do not establish hardware protection, authentication,
 /// certification or production Wallet Unit Attestation. Unknown issuers have no synthetic fallback.
-public struct DemoKeyAttestationProviders: KeyAttestationProviderResolver {
+public enum DemoKeyAttestationProviders {
     public static let itbIssuer = DemoAttestationProfiles.shared.itb.issuer
     public static let eudiIssuer = DemoAttestationProfiles.shared.eudi.issuer
 
-    public init() {}
-
-    public func resolve(credentialIssuer: String) async throws -> (any KeyAttestationProvider)? {
+    public static func resolve(credentialIssuer: String) async throws -> KeyAttestationDecision {
         try Task.checkCancellation()
         switch credentialIssuer {
         case Self.itbIssuer:
-            return ItbDemoKeyAttester()
+            return .custom(ItbDemoKeyAttester())
         case Self.eudiIssuer:
             let response = try await EudiDemoKeyAttester.request(path: DemoAttestationProfiles.shared.eudi.jwksPath)
             guard let keys = response["keys"] as? [[String: Any]], keys.count == 1 else {
                 throw DemoKeyAttestationError.invalidResponse
             }
             let data = try JSONSerialization.data(withJSONObject: keys[0], options: [.sortedKeys])
-            return EudiDemoKeyAttester(verificationPublicJWK: String(decoding: data, as: UTF8.self))
+            return .custom(EudiDemoKeyAttester(verificationPublicJWK: String(decoding: data, as: UTF8.self)))
         default:
-            return nil
+            return .walletProvider
         }
     }
 }

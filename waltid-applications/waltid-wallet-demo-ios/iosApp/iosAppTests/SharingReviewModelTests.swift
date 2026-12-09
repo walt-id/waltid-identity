@@ -73,19 +73,18 @@ final class SharingReviewModelTests: XCTestCase {
     }
 
     func testEffectiveConsentOrdersRootClaimsAfterOptionalInsertion() throws {
-        let option = PresentationCredentialOption(queryID: "employee", credentialID: "one", format: "dc+sd-jwt",
-            issuer: nil, subject: nil, label: "Identity",
-            credentialDataJSON: #"{"unranked_z":"Z","second":"B","unranked_a":"A","first":"A"}"#,
+        let metadata = """
+            {"credentialClaims":[
+                {"path":["first"],"display":[{"name":"First"}]},
+                {"path":["second"],"display":[{"name":"Second"}]}
+            ]}
+            """
+        let option = try PresentationCredentialOption(queryID: "employee",
+            credential: .init(id: "one", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "Identity", metadataJSON: metadata),
             disclosures: [
-                .init(path: "second", name: "Second", valueJSON: #""B""#, displayValue: nil, selectivelyDisclosable: true, required: true),
-                .init(path: "first", name: "First", valueJSON: #""A""#, displayValue: nil, selectivelyDisclosable: true),
-            ],
-            metadataJSON: """
-                {"credentialClaims":[
-                    {"path":["first"],"display":[{"name":"First"}]},
-                    {"path":["second"],"display":[{"name":"Second"}]}
-                ]}
-                """)
+                .init(path: "second", valueJSON: #""B""#, disposition: .requiredSelective, name: "Second"),
+                .init(path: "first", valueJSON: #""A""#, disposition: .selectable, name: "First"),
+            ])
         let optional = PresentationDisclosureSelection(queryID: "employee", credentialID: "one", path: "first")
         for selected in [false, true, false] {
             let claims = selected ? #"{"unranked_z":"Z","second":"B","unranked_a":"A","first":"A"}"#
@@ -99,7 +98,7 @@ final class SharingReviewModelTests: XCTestCase {
                 return .init(sourcePathJSON: path, receivedPathJSON: path,
                     sharedBy: always ? [] : [key], alwaysCarried: always)
             }
-            let prepared = PreparedPresentationReview(credentials: [
+            let prepared = ReviewedPresentationClaims(credentials: [
                 .init(queryID: "employee", credentialID: "one", format: "dc+sd-jwt",
                     claimsJSON: claims, wholeCredential: false, locations: locations),
             ])
@@ -121,13 +120,12 @@ final class SharingReviewModelTests: XCTestCase {
                 {"path":["second"],"display":[{"name":"Second"}]}
             ]}
             """
-        let optional = PresentationDisclosure(path: "second", name: "Second", valueJSON: #""B""#,
-            displayValue: nil, selectivelyDisclosable: true)
-        let required = PresentationDisclosure(path: "first", name: "First", valueJSON: #""A""#,
-            displayValue: nil, selectivelyDisclosable: true, required: true)
-        func option(_ query: String, _ disclosures: [PresentationDisclosure]) -> PresentationCredentialOption {
-            .init(queryID: query, credentialID: "one", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "Identity",
-                credentialDataJSON: #"{"first":"A","second":"B"}"#, disclosures: disclosures, metadataJSON: metadata)
+        let optional = PresentationDisclosure(path: "second", valueJSON: #""B""#, disposition: .selectable, name: "Second")
+        let required = PresentationDisclosure(path: "first", valueJSON: #""A""#, disposition: .requiredSelective, name: "First")
+        func option(_ query: String, _ disclosures: [PresentationDisclosure]) throws -> PresentationCredentialOption {
+            try .init(queryID: query,
+                credential: .init(id: "one", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "Identity", metadataJSON: metadata),
+                disclosures: disclosures)
         }
         func contribution(_ query: String, _ claims: String, _ key: String? = nil) -> PresentationCredentialClaims {
             var locations: [PresentationClaimLocation] = [
@@ -140,13 +138,13 @@ final class SharingReviewModelTests: XCTestCase {
             return .init(queryID: query, credentialID: "one", format: "dc+sd-jwt",
                 claimsJSON: claims, wholeCredential: false, locations: locations)
         }
-        let first = option("a", [required, optional])
-        let second = option("b", [optional])
+        let first = try option("a", [required, optional])
+        let second = try option("b", [optional])
         let firstChoice = PresentationDisclosureSelection(queryID: "a", credentialID: "one", path: "second")
         let secondChoice = PresentationDisclosureSelection(queryID: "b", credentialID: "one", path: "second")
         let model = SharingReviewModel(request: .init(requester: nil), credentialOptions: [first, second])
         for sharedBySecond in [false, true, false] {
-            let prepared = PreparedPresentationReview(credentials: [
+            let prepared = ReviewedPresentationClaims(credentials: [
                 contribution("a", #"{"first":"A"}"#, "first"),
                 sharedBySecond ? contribution("b", #"{"second":"B"}"#, "second") : contribution("b", "{}"),
             ])
@@ -174,18 +172,14 @@ final class SharingReviewModelTests: XCTestCase {
         let metadata = #"""
             {"credentialClaims":[{"path":["first"]},{"path":["second"]},{"path":["details","note"]}]}
             """#
-        let first = PresentationDisclosure(path: "first", name: "First", valueJSON: #""A""#,
-            displayValue: nil, selectivelyDisclosable: true, required: true)
-        let second = PresentationDisclosure(path: "second", name: "Second", valueJSON: #""B""#,
-            displayValue: nil, selectivelyDisclosable: true)
-        let note = PresentationDisclosure(path: #""details"."note""#, name: "Note", valueJSON: #""Withheld""#,
-            displayValue: nil, selectivelyDisclosable: true)
-        let requiredSecond = PresentationDisclosure(path: "second", name: "Second", valueJSON: #""B""#,
-            displayValue: nil, selectivelyDisclosable: true, required: true)
-        func option(_ query: String, _ disclosures: [PresentationDisclosure]) -> PresentationCredentialOption {
-            .init(queryID: query, credentialID: "one", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "Identity",
-                credentialDataJSON: #"{"first":"A","second":"B","details":{"note":"Withheld"}}"#,
-                disclosures: disclosures, metadataJSON: metadata)
+        let first = PresentationDisclosure(path: "first", valueJSON: #""A""#, disposition: .requiredSelective, name: "First")
+        let second = PresentationDisclosure(path: "second", valueJSON: #""B""#, disposition: .selectable, name: "Second")
+        let note = PresentationDisclosure(path: #""details"."note""#, valueJSON: #""Withheld""#, disposition: .selectable, name: "Note")
+        let requiredSecond = PresentationDisclosure(path: "second", valueJSON: #""B""#, disposition: .requiredSelective, name: "Second")
+        func option(_ query: String, _ disclosures: [PresentationDisclosure]) throws -> PresentationCredentialOption {
+            try .init(queryID: query,
+                credential: .init(id: "one", format: "dc+sd-jwt", issuer: nil, subject: nil, label: "Identity", metadataJSON: metadata),
+                disclosures: disclosures)
         }
         func contribution(_ query: String, key: String, claims: String) -> PresentationCredentialClaims {
             let path = "[\"\(key)\"]"
@@ -195,9 +189,9 @@ final class SharingReviewModelTests: XCTestCase {
                     .init(sourcePathJSON: path, receivedPathJSON: path, sharedBy: [key], alwaysCarried: false),
                 ])
         }
-        let a = option("a", [first, second, note])
-        let b = option("b", [first])
-        let c = option("c", [requiredSecond])
+        let a = try option("a", [first, second, note])
+        let b = try option("b", [first])
+        let c = try option("c", [requiredSecond])
         let aClaims = contribution("a", key: "first", claims: #"{"first":"A"}"#)
         let bClaims = contribution("b", key: "first", claims: #"{"first":"A"}"#)
         let cClaims = contribution("c", key: "second", claims: #"{"second":"B"}"#)
@@ -226,7 +220,7 @@ final class SharingReviewModelTests: XCTestCase {
             XCTAssertEqual(shared.value, .text("B"))
         }
 
-        let overlappingOptions = [a, option("b", [first, second]), c]
+        let overlappingOptions = [a, try option("b", [first, second]), c]
         let overlapping = try EffectivePresentationReview(prepared: .init(credentials: [aClaims, bClaims, cClaims]),
             model: .init(request: .init(requester: nil), credentialOptions: overlappingOptions),
             selection: .init(credentials: Set(overlappingOptions.map(\.selection))))

@@ -262,11 +262,11 @@ final class WalletVisualTests: XCTestCase {
     }
 
     private var providerStore: DemoProviderStore {
-        DemoProviderStore(walletID: "visual-provider") { key in
+        DemoProviderStore(walletID: "visual-provider", settings: { key in
             ["WALLET_PROVIDER_DISPLAY_NAME": "Demo Wallet Provider",
              "WALLET_PROVIDER_BASE_URL": "https://provider.example",
              "WALLET_PROVIDER_SERVICE_PATH": "org.demo.wallet-provider"][key] ?? ""
-        }
+        })
     }
 
     func testWalletProviderSetup() throws {
