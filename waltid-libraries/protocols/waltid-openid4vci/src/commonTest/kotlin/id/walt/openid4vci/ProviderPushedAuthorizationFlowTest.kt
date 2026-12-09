@@ -780,8 +780,24 @@ class ProviderPushedAuthorizationFlowTest {
         }
     }
 
+    @Test
+    fun `PAR response rejects a directly validated request without a callback before saving`() = runTest {
+        var saves = 0
+        val repository = object : PARRepository by InMemoryPARRepository() {
+            override suspend fun save(record: PARRecord) { saves++ }
+        }
+        val provider = buildParProvider(repository)
+        val request = assertIs<AuthorizationRequestResult.Success>(
+            provider.createAuthorizationRequest(validPushedParameters() - "redirect_uri"),
+        ).request
+
+        val failure = assertIs<PushedAuthorizationResponseResult.Failure>(provider.createPushedAuthorizationResponse(request))
+        assertEquals(OAuthErrorCodes.INVALID_REQUEST, failure.error.error)
+        assertEquals(0, saves)
+    }
+
     private fun buildParProvider(
-        repository: InMemoryPARRepository = InMemoryPARRepository(),
+        repository: PARRepository = InMemoryPARRepository(),
         enforcePushedAuthorizationRequests: Boolean = false,
         clientAuthenticationServiceConfig: ClientAuthenticationServiceConfig = ClientAuthenticationServiceConfig(),
     ) =
