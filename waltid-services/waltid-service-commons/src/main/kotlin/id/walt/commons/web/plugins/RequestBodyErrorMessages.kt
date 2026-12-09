@@ -31,7 +31,7 @@ data class RequestBodyErrorInfo(
 }
 
 private val FAILED_TO_CONVERT_REGEX =
-    Regex("""Failed to convert request body to (?:class\s+)?([^\s,]+)""")
+    Regex("""^Failed to convert request body to (?:class\s+)?([A-Za-z0-9_.$]+)""")
 private val EXPECTED_TYPE_REGEX =
     Regex("""expected type:\s*([A-Za-z0-9_.$]+)""", RegexOption.IGNORE_CASE)
 private val UNKNOWN_KEY_REGEX =
@@ -60,12 +60,13 @@ fun humanizeRequestBodyError(cause: Throwable): RequestBodyErrorInfo? {
         it is SerializationException || it is JsonConvertException
     }
 
+    val diagnostic = serializationCause?.diagnosticHeader()
     return when {
         missingFieldCause != null -> missingFieldsError(missingFieldCause, expectedType)
-        serializationCause != null && isUnknownKeyError(serializationCause.message) ->
-            unknownKeysError(serializationCause.message!!.lineSequence().first(), expectedType)
-        serializationCause != null && isMissingDiscriminatorError(serializationCause.message) ->
-            missingDiscriminatorError(serializationCause.message!!, expectedType, cause)
+        diagnostic != null && isUnknownKeyError(diagnostic) ->
+            unknownKeysError(diagnostic, expectedType)
+        diagnostic != null && isMissingDiscriminatorError(diagnostic) ->
+            missingDiscriminatorError(diagnostic, expectedType, cause)
         serializationCause != null -> {
             RequestBodyErrorInfo(
                 message = "Failed to parse request body${expectedType?.let { " as $it" } ?: ""}",
@@ -79,8 +80,11 @@ fun humanizeRequestBodyError(cause: Throwable): RequestBodyErrorInfo? {
     }
 }
 
+// Decoder diagnostics may append the submitted body on the same or a subsequent line.
+private fun Throwable.diagnosticHeader(): String? = message?.lineSequence()?.firstOrNull()?.substringBefore("JSON input:")
+
 fun isRequestBodyConversionFailure(cause: Throwable): Boolean {
-    val messages = causeChain(cause).mapNotNull { it.message }
+    val messages = causeChain(cause).mapNotNull { it.diagnosticHeader() }
     if (messages.any {
             it.contains("Failed to convert request body") ||
                 it.contains("Unable to convert the supplied request body")
@@ -164,7 +168,7 @@ private fun expectedTypeDetails(expectedType: String?): Map<String, JsonElement>
 
 private fun extractExpectedType(cause: Throwable): String? {
     for (throwable in causeChain(cause)) {
-        val message = throwable.message ?: continue
+        val message = throwable.diagnosticHeader() ?: continue
         FAILED_TO_CONVERT_REGEX.find(message)?.groupValues?.get(1)
             ?.substringAfterLast('.')
             ?.takeIf { it.isNotBlank() }
@@ -189,13 +193,13 @@ private fun extractExpectedType(cause: Throwable): String? {
 
 private fun resolveDiscriminatorField(cause: Throwable, typeSimpleName: String?): String? {
     val fqcn = causeChain(cause).firstNotNullOfOrNull { throwable ->
-        val message = throwable.message ?: return@firstNotNullOfOrNull null
+        val message = throwable.diagnosticHeader() ?: return@firstNotNullOfOrNull null
         FAILED_TO_CONVERT_REGEX.find(message)?.groupValues?.get(1)
             ?.takeIf { it.contains('.') }
     } ?: return defaultDiscriminatorForKnownType(typeSimpleName)
 
     return runCatching {
-        val kClass = Class.forName(fqcn).kotlin
+        val kClass = Class.forName(fqcn, false, RequestBodyErrorInfo::class.java.classLoader).kotlin
         val descriptor = serializer(kClass.createType()).descriptor
         discriminatorFromDescriptor(descriptor) ?: "type".takeIf {
             descriptor.kind is PolymorphicKind

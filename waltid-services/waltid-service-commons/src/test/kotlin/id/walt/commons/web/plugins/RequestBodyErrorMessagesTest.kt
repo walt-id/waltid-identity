@@ -97,6 +97,15 @@ class RequestBodyErrorMessagesTest {
     }
 
     @Test
+    fun `submitted JSON excerpts do not supply diagnostic metadata`() {
+        val diagnostic = "Class discriminator was missing.\nJSON input: {\"note\":\"expected type: PRIVATE_INPUT\"}"
+        val error = BadRequestException("Malformed body", JsonConvertException(diagnostic))
+        val response = exceptionMap(error, HttpStatusCode.BadRequest)
+        assertFalse("PRIVATE_INPUT" in response.toString())
+        assertNull(response["details"]?.jsonObject?.get("expectedType"))
+    }
+
+    @Test
     fun `invalid field values stay out of the HTTP response and its public message`() {
         val cause = BadRequestException("Failed to convert request body to class example.SomeRequest",
             JsonConvertException("Invalid enum value PRIVATE_INPUT at offset 2"))
