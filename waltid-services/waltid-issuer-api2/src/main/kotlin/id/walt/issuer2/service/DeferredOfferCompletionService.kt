@@ -14,6 +14,7 @@ import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.exportPublicJwk
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.issuer2.domain.CredentialStatusConfiguration
 import id.walt.issuer2.domain.IssuanceRequest
 import id.walt.issuer2.models.DeferredOfferCompletion
 import id.walt.issuer2.models.decodeCompletionOverrides
@@ -83,16 +84,23 @@ internal class DeferredOfferCompletionService(
                     explicitClaims = overrides?.credentialData,
                 )
                 validateConfiguration(request, configuration)
+                val accepted = session.deferredState?.transactions.orEmpty().values.map { it.accepted }
+                    .filter { it.credentialIdentifier == saved.credentialIdentifier }
+                val status = request.credentialStatus
+                if (CredentialStatusConfiguration.isPreallocated(status)) {
+                    val groups = requireNotNull(status).jsonArray
+                    require(accepted.all { it.bindings.size <= groups.size }) {
+                        "Preallocated credential status requires a group for each accepted binding"
+                    }
+                }
                 overrides?.expectedCredentialProofKeyJwk?.let { jwk ->
                     val key = JWKKey.importJWK(jwk.toString()).getOrThrow()
                     require(!key.hasPrivateKey) { "Expected credential proof key must be public" }
-                    session.deferredState?.transactions.orEmpty().values
-                        .filter { it.accepted.credentialIdentifier == saved.credentialIdentifier }
-                        .forEach { transaction ->
-                            require(validateExpectedCredentialProofKeys(transaction.accepted.bindings.map { it.publicJwk }, request) == null) {
-                                "Expected credential proof key conflicts with an accepted wallet binding"
-                            }
+                    accepted.forEach { credential ->
+                        require(validateExpectedCredentialProofKeys(credential.bindings.map { it.publicJwk }, request) == null) {
+                            "Expected credential proof key conflicts with an accepted wallet binding"
                         }
+                    }
                 }
                 val notifications = overrides?.notifications ?: session.notifications
                 notifications?.webhook?.let {

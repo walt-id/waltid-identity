@@ -1,5 +1,6 @@
 package id.walt.issuer2.service.openid4vci
 
+import id.walt.issuer2.domain.CredentialStatusConfiguration
 import id.walt.issuer2.service.validateApprovalClaimProperties
 import id.walt.issuer2.domain.IssuanceRequest
 import id.walt.sdjwt.metadata.type.validateIssuanceInput
@@ -168,8 +169,12 @@ class MetadataService @JvmOverloads constructor(
                 issuance.mapping.orEmpty().keys + setOf("iss", "cnf", "vct", "vct#integrity", "_sd_alg", "display", "status") +
                     if (issuance.idTokenClaimsMapping.isNullOrEmpty()) emptySet() else issuance.credentialData.keys,
             )
+            val status = issuance.credentialStatus
+            val preallocated = CredentialStatusConfiguration.isPreallocated(status)
+            val claims = if (status != null && !preallocated) JsonObject(issuance.credentialData + ("status" to status))
+                else issuance.credentialData
             context.validateApprovalClaimProperties(
-                issuance.credentialData, issuance.mapping.orEmpty().keys, pendingLoginDestinations, explicitClaims,
+                claims, issuance.mapping, preallocated, pendingLoginDestinations, explicitClaims,
             )
         }
     }

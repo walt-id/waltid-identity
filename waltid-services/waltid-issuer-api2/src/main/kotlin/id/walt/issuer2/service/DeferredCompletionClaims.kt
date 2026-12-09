@@ -74,8 +74,7 @@ private fun validateEmbeddedStatus(status: JsonElement, format: CredentialFormat
                 fields["id"]?.let { require(absoluteUri(it)) }
                 if (type.content in setOf("StatusList2021Entry", "BitstringStatusListEntry")) {
                     require(absoluteUri(fields["statusListCredential"]))
-                    require(fields["statusListIndex"]?.jsonPrimitive?.content?.toBigIntegerOrNull()?.signum() in setOf(0, 1))
-                    require(!fields["statusPurpose"]?.jsonPrimitive?.contentOrNull.isNullOrBlank())
+                    CredentialStatusConfiguration.validatedW3cStatusIndex(fields)
                 }
             }
         }

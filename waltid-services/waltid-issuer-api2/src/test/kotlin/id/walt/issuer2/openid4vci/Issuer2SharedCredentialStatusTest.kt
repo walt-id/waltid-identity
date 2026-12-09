@@ -437,12 +437,16 @@ class Issuer2SharedCredentialStatusTest {
         assertEquals(HttpStatusCode.Accepted, pending.status, pending.bodyAsText())
         val transaction = pending.body<JsonObject>().getValue("transaction_id")
         val finalStatuses = example.runtimeOverrides!!.credentialStatus!!.jsonArray.reversed()
-        val approved = fixture.client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete") {
+        suspend fun approve(groups: List<JsonElement>) = fixture.client.post("/issuer2/credential-offers/${offer.offerId}/deferred/complete") {
             contentType(ContentType.Application.Json)
             setBody(buildJsonObject {
-                putJsonObject("runtimeOverrides") { put("credentialStatus", JsonArray(finalStatuses)) }
+                putJsonObject("runtimeOverrides") { put("credentialStatus", JsonArray(groups)) }
             })
         }
+        val short = approve(finalStatuses.take(1))
+        assertEquals(HttpStatusCode.BadRequest, short.status, short.bodyAsText())
+        assertEquals("PENDING", fixture.repository.get(offer.offerId)!!.deferredStatus?.name)
+        val approved = approve(finalStatuses.take(2))
         assertEquals(HttpStatusCode.NoContent, approved.status, approved.bodyAsText())
         val issued = fixture.client.post(assertNotNull(resolved.issuerMetadata.deferredCredentialEndpoint)) {
             bearerAuth(token.access_token)

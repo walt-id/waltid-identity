@@ -46,7 +46,11 @@ class Issuer2DeferredIssuanceTest {
     @Test fun pendingApprovalRefreshedTokenBatchAndConsumption() = testApplication {
         val attestation = createIssuer2ClientAttestationTestMaterial()
         val scenario = Issuer2CredentialScenarios.identitySdJwt
-        val schema = Json.parseToJsonElement("""{"required":["iss","cnf","vct","vct#integrity"],"properties":{"department":{"type":"string"}}}""").jsonObject
+        val schema = Json.parseToJsonElement("""{
+            "required":["iss","cnf","vct","vct#integrity"],
+            "properties":{"department":{"type":"string"},"jti":{"type":"string"},
+                "employment":{"properties":{"title":{"type":"string"},"department":{"type":"string"}}}}
+        }""").jsonObject
         installIssuer2WithConfigFiles(
             configureServiceConfig = {
                 it.copy(clientAuthenticationConfig = attestation.clientAuthenticationConfig, batchCredentialIssuance = BatchCredentialIssuance(3), deferredIssuance = DeferredIssuanceConfig(17))
@@ -62,7 +66,14 @@ class Issuer2DeferredIssuanceTest {
         val inlineStatus = Json.parseToJsonElement("""{"status_list":{"idx":5,"uri":"https://example.com/status"}}""")
         val offer = client.createCredentialOffer(example.copy(
             deferred = true,
-            runtimeOverrides = CredentialOfferRuntimeOverrides(credentialData = buildJsonObject { put("status", inlineStatus) }),
+            runtimeOverrides = CredentialOfferRuntimeOverrides(
+                credentialData = buildJsonObject {
+                    put("status", inlineStatus)
+                    put("jti", "approved-id")
+                    putJsonObject("employment") { put("department", "Engineering"); put("title", 123) }
+                },
+                mapping = buildJsonObject { putJsonObject("employment") { put("title", "<uuid>") } },
+            ),
         ))
         val resolved = wallet.resolve(offer)
         val endpoint = assertNotNull(resolved.issuerMetadata.deferredCredentialEndpoint)
@@ -86,6 +97,17 @@ class Issuer2DeferredIssuanceTest {
         assertEquals(HttpStatusCode.Accepted, poll().status)
         val deadline = client.sessionJson(offer.offerId).getValue("expiresAt")
         val complete = "/issuer2/credential-offers/${offer.offerId}/deferred/complete"
+        for (invalidClaims in listOf(
+            buildJsonObject { putJsonObject("employment") { put("department", 123) } },
+            buildJsonObject { put("jti", 123) },
+        )) {
+            val decision = client.post(complete) {
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject { putJsonObject("runtimeOverrides") { put("credentialData", invalidClaims) } })
+            }
+            assertEquals(HttpStatusCode.BadRequest, decision.status, decision.bodyAsText())
+            assertEquals("PENDING", client.getSession(offer.offerId).deferredStatus?.name)
+        }
         repeat(2) {
             val decision = client.post(complete) {
                 contentType(ContentType.Application.Json)
@@ -113,6 +135,10 @@ class Issuer2DeferredIssuanceTest {
             val credential = id.walt.sdjwt.SDJwt.parse(it.jsonObject.getValue("credential").jsonPrimitive.content)
             assertEquals(JsonPrimitive("Finance"), credential.fullPayload["department"])
             assertEquals(inlineStatus, credential.fullPayload["status"])
+            val employment = credential.fullPayload.getValue("employment").jsonObject
+            assertEquals(JsonPrimitive("Engineering"), employment["department"])
+            assertTrue(employment.getValue("title").jsonPrimitive.isString)
+            assertEquals(JsonPrimitive("approved-id"), credential.fullPayload["jti"])
         }
         assertEquals("SUCCESSFUL", client.sessionJson(offer.offerId).getValue("status").jsonPrimitive.content)
         assertEquals("invalid_transaction_id", poll().body<JsonObject>().getValue("error").jsonPrimitive.content)
@@ -376,9 +402,23 @@ class Issuer2DeferredIssuanceTest {
                 contentType(ContentType.Application.Json)
                 setBody(DeferredOfferCompletion(credentials = listOf(sdEntry, w3cEntry)))
             }
+        val w3cConfig = "HotelReservation_jwt_vc_json"
+        val proof = wallet.buildJwtProofs(resolved.issuerMetadata, w3cConfig)
+        val accepted = client.post(resolved.issuerMetadata.credentialEndpoint) {
+            bearerAuth(token.access_token); contentType(ContentType.Application.Json)
+            setBody(credentialRequest(w3cConfig, proof))
+        }
+        assertEquals(HttpStatusCode.Accepted, accepted.status, accepted.bodyAsText())
+        val transaction = accepted.body<JsonObject>().getValue("transaction_id")
         val validSd = entry(sd.profileId, "status", sdStatus)
         val validW3c = entry("hotelReservation", "credentialStatus", w3cStatus)
         val invalidSd = Json.parseToJsonElement("""{"status_list":{"idx":-1,"uri":"https://example.com/status"}}""")
+        for (invalidField in listOf("statusListIndex" to JsonPrimitive(8), "statusPurpose" to JsonPrimitive(true))) {
+            val status = JsonObject(w3cStatus.jsonObject + invalidField)
+            val rejected = approve(validSd, entry("hotelReservation", "credentialStatus", status))
+            assertEquals(HttpStatusCode.BadRequest, rejected.status, rejected.bodyAsText())
+            assertEquals("PENDING", client.getSession(offer.offerId).deferredStatus?.name)
+        }
         val invalidW3c = entry("hotelReservation", "credentialStatus", JsonNull)
         assertEquals(HttpStatusCode.BadRequest, approve(validSd, invalidW3c).status)
         assertEquals(HttpStatusCode.BadRequest, approve(entry(sd.profileId, "status", invalidSd), validW3c).status)
@@ -391,7 +431,13 @@ class Issuer2DeferredIssuanceTest {
             wallet.requestCredential(resolved, token.access_token, configuration)
                 .getValue("credentials").jsonArray.single().jsonObject.getValue("credential").jsonPrimitive.content
         assertEquals(sdStatus, id.walt.sdjwt.SDJwt.parse(collect(sd.credentialConfigurationId)).fullPayload["status"])
-        val payload = collect("HotelReservation_jwt_vc_json").decodeJws().payload
+        val issued = client.post(assertNotNull(resolved.issuerMetadata.deferredCredentialEndpoint)) {
+            bearerAuth(token.access_token); contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("transaction_id", transaction) })
+        }
+        assertEquals(HttpStatusCode.OK, issued.status, issued.bodyAsText())
+        val payload = issued.body<JsonObject>().getValue("credentials").jsonArray.single().jsonObject
+            .getValue("credential").jsonPrimitive.content.decodeJws().payload
         assertEquals(w3cStatus, (payload["vc"]?.jsonObject ?: payload)["credentialStatus"])
     }
 
