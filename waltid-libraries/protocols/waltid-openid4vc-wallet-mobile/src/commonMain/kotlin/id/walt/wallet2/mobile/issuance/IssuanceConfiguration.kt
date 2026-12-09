@@ -14,7 +14,10 @@ import io.ktor.http.Url
  * configured. Service configurations validate their destinations when constructed.
  */
 public data class IssuanceConfiguration(
-    /** Optional client-attestation service for issuers that require it. */
+    /**
+     * Separate client attester for authorization servers that require it. A [walletProvider]
+     * configured for wallet instances takes precedence. A failed request never switches services.
+     */
     public val attestation: WalletAttestationConfig? = null,
     /**
      * Selects the Enterprise service on first issuance. Return a fixed [WalletProviderConfig] or read
