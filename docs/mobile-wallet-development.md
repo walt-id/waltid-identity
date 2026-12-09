@@ -119,48 +119,9 @@ Enable only the platform builds your machine can support. Android requires an An
 
 The Android and iOS Compose demos and native Swift demo offer **Wallet Provider** as the fourth setting after PIN confirmation. Leave **No Wallet Provider** selected for ordinary issuance, use a named deployment preset, or add a compatible provider. See [demo configuration](../waltid-applications/waltid-wallet-demo-compose/README.md#wallet-provider-setup) for the public fields on both platforms.
 
-A provider must implement the [Wallet Units API](https://docs.walt.id/enterprise-stack/services/wallet-provider-service/wallet-units). The demos request combined wallet-instance and key attestations (`wia_ka`). The SDK also supports `wia` and `ka` individually. The provider assigns the unit ID on activation. Its client keeps the binding in memory. Opening another wallet handle can activate another unit, including through Android Credential Manager.
+The demos request combined wallet-instance and key attestations (`wia_ka`). Choosing **No Wallet Provider** keeps the dedicated test key routes available. For fixed services, onboarding, proof-key routing and session replacement in both SDKs, see [Receive credentials with a Wallet Provider](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#wallet-provider).
 
-Existing wallets without a saved choice retain their previous configuration, including any direct attester override. On new or reset demo wallets, the explicit choice supersedes those legacy overrides. Choosing **No Wallet Provider** keeps the dedicated test key routes available.
-
-For the SDK configuration, composition options and authorization requirements, see [Receive credentials with a wallet provider](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#wallet-provider).
-
-### Choose during onboarding
-
-| App | Where to set it |
-|-----|-----------------|
-| Compose Android | `demoWalletConfig()` in `waltid-applications/waltid-wallet-demo-compose/androidApp/src/main/java/id/walt/walletdemo/compose/android/DemoWalletConfiguration.kt` |
-| Compose iOS | `DemoWalletConfig(...)` in `waltid-applications/waltid-wallet-demo-compose/sharedUI/src/iosMain/kotlin/id/walt/walletdemo/compose/ui/WalletDemoIos.kt` |
-| Native iOS | `WalletConfiguration.Issuance.walletProvider` in `waltid-applications/waltid-wallet-demo-ios/iosApp/iosApp/ViewModels/WalletViewModel.swift` |
-
-In these examples the host supplies verifier trust, the confirmed public route and protected session storage. Returning no route means explicit opt-out. Returning no bearer omits the header. Throw on storage failure. Each provider request reads the current session, so replacement needs no restart. The default provider transport does not follow redirects.
-
-```kotlin
-val wallet = MobileWalletFactory(context).create(
-    MobileWalletConfig(walletId = walletId),
-    clientIdTrustConfiguration = trust,
-    walletProviderSource = {
-        selectedProvider(walletId)?.let { route ->
-            WalletProviderConnection(WalletProviderConfig(route.origin, route.servicePath)) {
-                readSession(walletId, route)
-            }
-        }
-    },
-)
-```
-
-```swift
-var config = WalletConfiguration(walletID: walletID)
-config.walletProviderSource = {
-    guard let route = try selectedProvider(walletID) else { return nil }
-    return WalletProviderConnection(baseURL: route.origin, servicePath: route.servicePath) {
-        try readSession(walletID, route)
-    }
-}
-let wallet = try await Wallet(configuration: config)
-```
-
-Use thread-safe storage for Swift callbacks. For issuance against an Enterprise Wallet Provider and a separate issuer that requires both attestations, see the [mobile CI journeys](../waltid-applications/mobile-e2e-fixtures/README.md#wallet-provider).
+To exercise a separate issuer that requires both attestations, see the [mobile CI journeys](../waltid-applications/mobile-e2e-fixtures/README.md#wallet-provider).
 
 ## iOS physical-device and Digital Credentials setup
 
