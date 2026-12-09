@@ -172,6 +172,8 @@ internal fun SettingsScreen(
                                                 { open(SettingsDestination.WalletProvider) }, Modifier.testTag("wallet.settings.provider"),
                                                 summary = currentState.walletProvider?.displayName ?: stringResource(Res.string.wallet_provider_repair),
                                                 icon = { SettingsSymbol(Res.drawable.settings_connection) })
+                                            SettingsDivider()
+                                        }
                                         if (migration != null) {
                                             WalletNavigationRow(stringResource(Res.string.migration_title), { open(SettingsDestination.ImportExport) },
                                                 Modifier.testTag("wallet.settingsMigration"), summary = stringResource(Res.string.migration_summary),
