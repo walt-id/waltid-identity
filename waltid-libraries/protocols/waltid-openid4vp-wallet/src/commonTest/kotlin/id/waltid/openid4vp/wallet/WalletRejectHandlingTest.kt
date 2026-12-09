@@ -68,7 +68,7 @@ class WalletRejectHandlingTest {
     fun queryResponsesPreserveTheCallbackAndEncodeOnlyNewFields() = runTest {
         for ((target, separator) in listOf(
             "org.example.wallet:/return" to "?",
-            "https://EXAMPLE.org:443/return?next=%2fhome+now&x=1&x=2" to "&",
+            "https://%45XAMPLE.org:443/return?next=%2fhome+now&x=1&x=2" to "&",
             "http://[::1]:8080/return?" to "",
             "https://[::ffff:192.0.2.1]/return?x=%23&&" to "",
             "org.example.wallet:/return?x=1&" to "",
@@ -85,14 +85,16 @@ class WalletRejectHandlingTest {
     }
 
     @Test
-    fun directResponseConstructionRejectsConflictingCallbacksInEveryRedirectMode() = runTest {
+    fun directResponseConstructionRejectsUnsafeCallbacksInEveryRedirectMode() = runTest {
         for (mode in listOf(OpenID4VPResponseMode.QUERY, OpenID4VPResponseMode.FRAGMENT, OpenID4VPResponseMode.FORM_POST)) {
-            val request = AuthorizationRequest(redirectUri = "demo:/return?state=old", responseMode = mode)
-            assertFailsWith<IllegalArgumentException> {
-                WalletPresentFunctionality2.sendAuthorizationResponse(request, vpToken = "token").getOrThrow()
-            }
-            assertFailsWith<IllegalArgumentException> {
-                WalletPresentFunctionality2.walletRejectHandling(request).getOrThrow()
+            for (target in listOf("demo:/return?state=old", "https://%2F/return", "https://%00/return")) {
+                val request = AuthorizationRequest(redirectUri = target, responseMode = mode)
+                assertFailsWith<IllegalArgumentException>("$mode $target") {
+                    WalletPresentFunctionality2.sendAuthorizationResponse(request, vpToken = "token").getOrThrow()
+                }
+                assertFailsWith<IllegalArgumentException>("$mode $target") {
+                    WalletPresentFunctionality2.walletRejectHandling(request).getOrThrow()
+                }
             }
         }
     }
