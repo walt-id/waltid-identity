@@ -2629,7 +2629,7 @@ class WalletDemoControllerTest {
     fun rejectedTransactionCodeRetainsReviewAndCorrectedCodeIsSubmittedOnce() = runTest {
         val wallet = FakeDemoWallet(
             offerResolution = offerPreview(transactionCode = textTransactionCode()),
-            preAuthorizedOutcome = WalletDemoIssuanceOutcome.Failed("Incorrect transaction code", retry = WalletDemoIssuanceRetry.Offer),
+            preAuthorizedOutcome = WalletDemoIssuanceOutcome.Failed("Incorrect transaction code", retry = WalletDemoIssuanceRetry.Offer("issuance-session")),
         )
         val controller = unlockedControllerWith(wallet, this)
 
@@ -2810,6 +2810,28 @@ class WalletDemoControllerTest {
     }
 
     @Test
+    fun recreatedHostRequestsFreshBrowserApprovalAfterTokenDismissal() = runTest {
+        val wallet = FakeDemoWallet(
+            issuanceGrant = WalletDemoIssuanceGrant.AuthorizationCode,
+            authorizationOutcome = WalletDemoIssuanceOutcome.Failed(
+                "Token signing dismissed", retry = WalletDemoIssuanceRetry.Offer("issuance-session"),
+            ),
+        )
+        wallet.savedAuthorizationId = "previous-authorization"
+        val controller = unlockedControllerWith(wallet, this)
+        controller.handleDeepLink("openid://callback?code=old&state=state-1")
+        runCurrent()
+        assertTrue(controller.state.value.acceptOfferEnabled)
+        assertEquals(mapOf("ExampleCredential" to 1), controller.state.value.issuanceCopyCounts)
+        assertNull(controller.state.value.authorizationRequestUrl)
+        controller.acceptOffer()
+        runCurrent()
+        assertEquals("openid://authorization", controller.state.value.authorizationRequestUrl)
+        assertEquals(listOf("previous-authorization"), wallet.completedAuthorizationIds)
+        assertEquals(0, wallet.signingApprovals)
+    }
+
+    @Test
     fun recreatedHostRestoresSigningFromTheSessionReturnedByTheCallback() = runTest {
         val wallet = FakeDemoWallet(
             issuanceGrant = WalletDemoIssuanceGrant.AuthorizationCode,
@@ -2823,7 +2845,7 @@ class WalletDemoControllerTest {
         val controller = unlockedControllerWith(wallet, this)
         controller.handleDeepLink("openid://callback?code=code-1&state=state-1")
         runCurrent()
-        assertNotNull(controller.state.value.issuanceReceipt?.pendingSigning)
+        assertNotNull(controller.state.value.issuanceReceipt?.pendingReview)
         assertFalse(controller.state.value.acceptOfferEnabled)
         wallet.signingReadFails = false
         controller.refreshIssuanceStatus()
@@ -3024,7 +3046,7 @@ class WalletDemoControllerTest {
     fun singleCopyUsesCurrentKeyAndRetriesForwardTheSameBatchPlan() = runTest {
         for (limit in listOf(null, 3)) {
             val wallet = FakeDemoWallet(offerResolution = offerPreview().copy(batchSize = limit),
-                preAuthorizedOutcome = WalletDemoIssuanceOutcome.Failed("Try the transaction code again", retry = WalletDemoIssuanceRetry.Offer))
+                preAuthorizedOutcome = WalletDemoIssuanceOutcome.Failed("Try the transaction code again", retry = WalletDemoIssuanceRetry.Offer("issuance-session")))
             val controller = unlockedControllerWith(wallet, this)
             controller.updateOfferUrl("openid-credential-offer://retry")
             controller.previewOffer()
@@ -5124,10 +5146,11 @@ private class FakeDemoWallet(
     var savedAuthorizationId: String? = null
     override fun pendingAuthorizationId(): String? = savedAuthorizationId
     var signingReadFails = false
-    override suspend fun pendingSigning(sessionId: String): WalletDemoSigningReview? {
+    override suspend fun pendingReview(retry: WalletDemoIssuanceRetry): WalletDemoIssuanceReview? {
         check(!signingReadFails)
-        return if (sessionId == "issuance-session") WalletDemoSigningReview(
-            WalletDemoIssuanceSession(sessionId, issuanceGrant, offerResolution), mapOf("remaining" to 2),
+        return if (retry.sessionId == "issuance-session") WalletDemoIssuanceReview(
+            WalletDemoIssuanceSession(retry.sessionId, issuanceGrant, offerResolution),
+            if (retry is WalletDemoIssuanceRetry.Signing) mapOf("remaining" to 2) else mapOf("ExampleCredential" to 1),
         ) else null
     }
 

@@ -1646,8 +1646,8 @@ class WalletViewModel: ObservableObject {
                 else { result.append(credential) }
             }
             lastReceivedCredentialIDs = storedIDs
-            if error.retry == .signing && issuanceSession == nil {
-                guard try await restoreSigningReview(owner, outcome: outcome, pending: pending, request: request) else { return }
+            if let retry = error.retry, issuanceSession == nil {
+                guard try await restoreIssuanceReview(owner, retry: retry, outcome: outcome, pending: pending, request: request) else { return }
             }
             signingReview = error.retry == .signing ? outcome : nil
             if terminal {
@@ -1821,15 +1821,15 @@ class WalletViewModel: ObservableObject {
 
     /// Refresh local state only; this never polls the issuer or takes over another writer.
     // A browser callback can reach signing after the app lost the in-memory offer.
-    private func restoreSigningReview(
-        _ owner: IssuanceSessionID?, outcome: IssuanceOutcome, pending: [DeferredCredential], request: ReceiveRequest
+    private func restoreIssuanceReview(
+        _ owner: IssuanceSessionID?, retry: IssuanceRetry, outcome: IssuanceOutcome, pending: [DeferredCredential], request: ReceiveRequest
     ) async throws -> Bool {
         let pendingIDs = Set(pending.map(\.id))
         do {
             guard let id = owner,
-                  let review = try await walletClient.pendingIssuanceSigning(id) else {
+                  let review = try await walletClient.pendingReview(id, retry: retry) else {
                 guard isCurrent(request) else { return false }
-                let message = "Signing is no longer available for this request."
+                let message = "This review is no longer available."
                 issuanceReceipt = IssuanceResultSummary(pendingIDs: pendingIDs, problem: .init(code: .invalidSession, message: message))
                 setError(message, tab: .receive)
                 return false
@@ -1838,15 +1838,15 @@ class WalletViewModel: ObservableObject {
             guard isCurrent(request) else { return false }
             issuanceReceipt = nil
             issuanceSession = ReviewedIssuanceOffer(id: id, offer: review.offer)
-            issuanceSubmitted = true
+            issuanceSubmitted = retry == .signing
             offerPreview = review.offer
             issuanceCopyCounts = review.copyCounts
             return true
         } catch is CancellationError { throw CancellationError() }
         catch {
             guard isCurrent(request) else { return false }
-            let message = "Could not load signing details. Refresh status to try again."
-            issuanceReceipt = IssuanceResultSummary(pendingIDs: pendingIDs, detailsError: message, pendingSigning: outcome)
+            let message = "Could not load the review. Refresh status to try again."
+            issuanceReceipt = IssuanceResultSummary(pendingIDs: pendingIDs, detailsError: message, pendingReview: outcome)
             setError(message, tab: .receive)
             return false
         }
@@ -1858,7 +1858,7 @@ class WalletViewModel: ObservableObject {
         setLoading("Refreshing receiving status…", tab: .receive)
         receiveTask = Task {
             do {
-                if let pending = issuanceReceipt?.pendingSigning {
+                if let pending = issuanceReceipt?.pendingReview {
                     try await completeIssuanceOutcome(pending, previousCredentials: credentials, request: request)
                     return
                 }
