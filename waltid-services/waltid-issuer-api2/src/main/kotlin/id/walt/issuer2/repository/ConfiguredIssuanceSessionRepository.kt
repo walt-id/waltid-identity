@@ -37,6 +37,12 @@ class ConfiguredIssuanceSessionRepository(
         return sessions.compareAndSet(expected.sessionId, current, replacement, ttl)
     }
 
+    override suspend fun insertProfileSession(session: IssuanceSession): Boolean {
+        require(session.issuanceRequests.all { it.crypto2IssuerStoredKey == null })
+        // Profile requests retain the source key, so the existing read path can rebuild its sidecar.
+        return sessions.compareAndSet(session.sessionId, null, session, ttlUntil(session.expiresAt))
+    }
+
     override suspend fun save(session: IssuanceSession): IssuanceSession {
         val ttl = ttlUntil(session.expiresAt)
         val existingSidecar = crypto2Keys[session.sessionId]

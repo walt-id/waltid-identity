@@ -4,19 +4,15 @@ import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.keyresolver.Crypto2JwtKeyResolver
 import id.walt.credentials.keyresolver.JwtKeyResolutionSource
-import id.walt.credentials.keyresolver.resolvers.X5CKeyResolver
 import id.walt.credentials.signatures.CoseCredentialSignature
 import id.walt.credentials.signatures.JwtBasedSignature
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64
 import id.walt.crypto.utils.Base64Utils.encodeToBase64
-import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
-import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.keys.EncodedKey
 import id.walt.crypto2.keys.Key
 import id.walt.crypto2.keys.toPublicJwk
-import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.did.dids.document.models.verification.relationship.VerificationRelationshipType
 import id.walt.w3c.schemes.JwsSignatureScheme
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -345,7 +341,7 @@ data class ETSITrustListPolicy(
         val x5c = signature.jwtHeader?.get("x5c") as? JsonArray
         val certificateChain = when {
             resolved.source == JwtKeyResolutionSource.X5C -> resolved.certificateChain
-            x5c != null && x5cLeafHoldsKey(x5c, resolved.key) -> x5c.map { it.jsonPrimitive.content }
+            x5c != null && x5cLeafHoldsKeyOrFalse(x5c, resolved.key) -> x5c.map { it.jsonPrimitive.content }
             else -> null
         }
         if (certificateChain != null) {
@@ -359,11 +355,9 @@ data class ETSITrustListPolicy(
         return IssuerTrustMaterial.PublicKey(exportIssuerJwk(resolved.key).data.toByteArray().decodeToString())
     }
 
-    /** Whether the leaf certificate of [x5c] holds [key], compared by RFC 7638 JWK thumbprint. */
-    private suspend fun x5cLeafHoldsKey(x5c: JsonArray, key: Key): Boolean = runCatching {
-        val leafKey = X5CKeyResolver.restoreKeyFromX5c(x5c, runtime)
-        Jwk.sha256Thumbprint(exportIssuerJwk(leafKey)) == Jwk.sha256Thumbprint(exportIssuerJwk(key))
-    }.getOrDefault(false)
+    /** Whether the leaf certificate of [x5c] holds [key]; `false` when the leaf cannot be parsed. */
+    private suspend fun x5cLeafHoldsKeyOrFalse(x5c: JsonArray, key: Key): Boolean =
+        runCatching { x5cLeafHoldsKey(x5c, key) }.getOrDefault(false)
 
     private suspend fun exportIssuerJwk(key: Key): EncodedKey.Jwk {
         val exporter = key.capabilities.publicKeyExporter
@@ -661,9 +655,6 @@ data class ETSITrustListPolicy(
                 didVerificationRelationship = VerificationRelationshipType.AssertionMethod,
             )
         }
-
-        /** Restores the x5c leaf certificate's key, to compare it with the resolved issuer key. */
-        private val runtime: CryptoRuntime by lazy { CryptoRuntime(defaultSoftwareKeyProviders()) }
     }
 }
 

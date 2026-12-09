@@ -1,0 +1,43 @@
+name: Cloudflare Tunnel Cleanup
+
+# Conformance jobs delete their own tunnel and DNS record when they finish. A cancelled or crashed
+# run can leave them behind, and the free plan allows only 200 DNS records, so this removes CI
+# tunnels and records older than max_age_hours. Run: hourly, or manually via workflow_dispatch.
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      max_age_hours:
+        description: 'Delete CI tunnels and DNS records older than this many hours'
+        required: false
+        default: '8'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-tunnel-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Delete stale CI tunnels
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts/ci
+      - name: Delete stale tunnels and DNS records
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+          CLOUDFLARE_TUNNEL_DOMAIN: ${{ vars.CLOUDFLARE_TUNNEL_DOMAIN }}
+          MAX_AGE_HOURS: ${{ inputs.max_age_hours || '8' }}
+        run: |
+          [[ "$MAX_AGE_HOURS" =~ ^[1-9][0-9]*$ ]] || { echo '::error::max_age_hours must be a positive integer.'; exit 1; }
+          bash .github/scripts/ci/cloudflare-tunnel.sh cleanup "$MAX_AGE_HOURS"
