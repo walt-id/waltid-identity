@@ -91,7 +91,22 @@ class SameDeviceFailureViewTest {
             assertNull(view.presentationValidationResults)
         }
         val crossDevice = session().apply { setup = CrossDeviceFlowSetup(GeneralFlowConfig()) }.publicView()
-        assertEquals(secret, crossDevice.failure!!.reason)
-        assertEquals(secret, crossDevice.policyResults!!.vcPolicies.single().error)
+        assertEquals("1 credential policy violation(s)", crossDevice.failure!!.reason)
+        assertEquals(crossDevice.failure!!.reason, crossDevice.statusReason)
+        assertEquals("Credential did not pass the '${vc.policy.id}' policy", crossDevice.policyResults!!.vcPolicies.single().error)
+        assertFalse(secret in Json.encodeToString(crossDevice.policyResults))
+        assertFalse(secret in Json.encodeToString(crossDevice.failure))
+        val policyError = crossDevice.presentationValidationResults!!.getValue("credential").getValue(vpPolicy.id).errors.single()
+        assertEquals("Presentation policy validation failed", policyError.message)
+        assertNull(policyError.cause)
+        assertFalse(secret in Json.encodeToString(crossDevice.presentationValidationResults))
+        val legacy = session().apply {
+            setup = CrossDeviceFlowSetup(GeneralFlowConfig())
+            failure = SessionFailure.PresentationValidation(secret, mapOf("credential" to mapOf(vpPolicy.id to vp)))
+        }
+        val restored = Json.decodeFromString<Verification2Session>(Json.encodeToString(legacy)).publicView()
+        assertFalse(secret in Json.encodeToString(restored.failure))
+        assertEquals(restored.failure!!.reason, restored.statusReason)
+        assertNotNull(restored.presentedRawData)
     }
 }

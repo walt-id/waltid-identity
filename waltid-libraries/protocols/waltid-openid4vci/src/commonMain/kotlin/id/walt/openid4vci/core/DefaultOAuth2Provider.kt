@@ -1,5 +1,6 @@
 package id.walt.openid4vci.core
 
+import id.walt.errors.ClientRequestException
 import id.walt.openid4vci.errors.clientErrorDescription
 import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.jose.exportPublicJwk
@@ -506,7 +507,7 @@ class DefaultOAuth2Provider(
 
         return try {
             val proof = proofHeaders.singleOrNull()?.takeIf { it.isNotBlank() }
-                ?: throw IllegalArgumentException("Request must contain exactly one DPoP proof")
+                ?: throw ClientRequestException("Request must contain exactly one DPoP proof")
             val verifier = requireNotNull(config.dpopProofVerifier) { "DPoP proof verification is not configured" }
             val targetUri = requireNotNull(endpointUri?.takeIf { it.isNotBlank() }) {
                 "Endpoint URI is required for DPoP verification"

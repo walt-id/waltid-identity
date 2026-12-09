@@ -93,7 +93,7 @@ object Verifier2SessionCredentialPolicyValidation {
             is ExpirationDatePolicyException -> "Credential has expired"
             is NotBeforePolicyException -> "Credential is not yet valid"
             else -> {
-                log.warn(cause) { "Credential policy '${policy.id}' failed for '$queryId' credential #$credentialIndex" }
+                log.warn { "Credential policy '${policy.id}' failed for '$queryId' credential #$credentialIndex (${cause::class.simpleName})" }
                 "Credential did not pass the '${policy.id}' policy"
             }
         }

@@ -134,7 +134,12 @@ class CredentialHandlerErrorTest {
                 fixture.issue(CredentialFormat.SD_JWT_VC, crypto2, credentialData = malformed), "crypto2=$crypto2",
             )
             assertEquals(CredentialErrorCodes.CREDENTIAL_REQUEST_DENIED, failure.error.error)
-            assertContains(failure.error.description.orEmpty(), "_sd must be a JSON array")
+            assertEquals("_sd must be a JSON array", failure.error.description)
+            val invalidData = buildJsonObject { putJsonObject("value") { put("_sd_alg", "private-algorithm-value") } }
+            val rejected = assertIs<CredentialResponseResult.Failure>(
+                fixture.issue(CredentialFormat.SD_JWT_VC, crypto2, credentialData = invalidData),
+            )
+            assertEquals("Credential data is invalid for SD-JWT processing", rejected.error.description)
         }
     }
 

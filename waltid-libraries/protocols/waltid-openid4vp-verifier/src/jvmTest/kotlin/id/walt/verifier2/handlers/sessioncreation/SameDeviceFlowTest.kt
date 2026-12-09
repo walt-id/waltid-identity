@@ -155,7 +155,8 @@ class SameDeviceFlowTest {
             assertTrue(secret !in Json.encodeToString(view))
         }
         val publicFailure = assertIs<SessionFailure.VcPolicyViolations>(view.failure)
-        assertEquals("Denied", publicFailure.violations.single().error)
+        assertEquals("Credential did not pass the 'webhook' policy", publicFailure.violations.single().error)
+        assertEquals("Denied", violation.error)
         assertEquals(webhook, assertIs<SessionFailure.VcPolicyViolations>(restored.failure).violations.single().policy)
     }
 

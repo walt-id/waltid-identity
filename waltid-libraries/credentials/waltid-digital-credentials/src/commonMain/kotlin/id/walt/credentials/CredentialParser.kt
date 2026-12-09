@@ -161,7 +161,7 @@ object CredentialParser {
     }
 
     suspend fun handleMdocs(credential: String, base64: Boolean = false): Pair<CredentialDetectionResult, MdocsCredential> {
-        log.trace { "Handle mdocs, string: $credential" }
+
 
         // --- New mdocs handling ---
 
@@ -226,7 +226,7 @@ object CredentialParser {
                 putJsonObject(namespace) {
                     val issuerSignedItems = issuerSignedList.entries.map { it.value }
                     issuerSignedItems.forEach { item: IssuerSignedItem ->
-                        log.trace { "$namespace - ${item.elementIdentifier} -> ${item.elementValue} (${item.elementValue::class.simpleName})" }
+
 
                         val serialized = runCatching {
                             item.elementValue.toSerializedJsonElement()
@@ -245,7 +245,6 @@ object CredentialParser {
                             ?: item.elementValue.toJsonElement()
                         */
 
-                        log.trace { "-> as JsonElement: $serialized" }
                         put(item.elementIdentifier, serialized)
                     }
 

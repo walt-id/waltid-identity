@@ -23,15 +23,19 @@ fun Application.configureStatusPages() {
         exception<Throwable> { call, cause ->
             val errorId = UUID.randomUUID().toString()
             val status = statusCodeForException(cause)
+            val body = exceptionMap(cause, status, errorId)
             if (status.value >= 500) {
-                logger.error(cause) { "Unhandled exception, errorId=$errorId" }
+                // Keep the throwing frames available for support without logging provider messages or payloads.
+                val diagnostic = Throwable(cause::class.jvmName).apply { stackTrace = cause.stackTrace }
+                logger.error(diagnostic) { "Unhandled exception, errorId=$errorId" }
             } else {
                 // A deliberate rejection (unknown session, invalid input, conflict) is not a server fault: one line
                 // with what the client was told is enough to find it by errorId, without an ERROR and stack trace.
-                logger.info("Request rejected with ${status.value}, errorId=$errorId: ${cause::class.simpleName}: ${cause.message}")
+                val summary = if (cause is HttpStatusError) body["message"]?.jsonPrimitive?.contentOrNull else null
+                logger.info("Request rejected with ${status.value}, errorId=$errorId: ${cause::class.simpleName}: ${summary ?: status.description}")
             }
             call.response.header("X-Error-Id", errorId)
-            call.respond(status, exceptionMap(cause, status , errorId))
+            call.respond(status, body)
         }
     }
 }
@@ -40,7 +44,7 @@ internal fun statusCodeForException(cause: Throwable): HttpStatusCode = when (ca
     // Before the type rules below: a status error may also be, e.g., an IllegalArgumentException.
     is HttpStatusError -> HttpStatusCode.fromValue(cause.status)
     is KeyAlreadyExistsException -> HttpStatusCode.Conflict
-    is KeySerializationException -> HttpStatusCode.InternalServerError
+    is KeySerializationException, is kotlinx.serialization.SerializationException -> HttpStatusCode.InternalServerError
     is NotFoundException -> HttpStatusCode.NotFound
     is IllegalArgumentException -> HttpStatusCode.BadRequest
     is BadRequestException -> HttpStatusCode.BadRequest

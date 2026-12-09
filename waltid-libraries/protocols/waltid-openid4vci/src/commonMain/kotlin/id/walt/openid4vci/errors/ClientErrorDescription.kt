@@ -24,7 +24,7 @@ fun Throwable.clientVisibleDescription(): String? = when (this) {
 /**
  * The `error_description` for a failure a catch block answers itself: the exception's own message when it
  * describes the client's request (see [clientVisibleDescription]), otherwise [fallback] with an errorId. The
- * exception is then logged under that errorId, so support can find it from what the client was shown.
+ * exception type is then logged under that errorId, so support can find it from what the client was shown.
  *
  * A catch block that rethrows should use [clientVisibleDescription] instead: the application's error handling
  * already logs a rethrown exception and assigns it an errorId.
@@ -32,6 +32,6 @@ fun Throwable.clientVisibleDescription(): String? = when (this) {
 fun clientErrorDescription(cause: Throwable, fallback: String, logContext: String = fallback): String =
     cause.clientVisibleDescription() ?: run {
         val errorId = Uuid.random().toString()
-        log.error(cause) { "$logContext (errorId=$errorId)" }
+        log.error { "$logContext (errorId=$errorId, exception=${cause::class.simpleName})" }
         "$fallback (errorId=$errorId)"
     }

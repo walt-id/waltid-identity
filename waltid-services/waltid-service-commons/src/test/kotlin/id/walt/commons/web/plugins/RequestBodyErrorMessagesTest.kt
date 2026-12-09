@@ -97,6 +97,16 @@ class RequestBodyErrorMessagesTest {
     }
 
     @Test
+    fun `invalid field values stay out of the HTTP response and its public message`() {
+        val cause = BadRequestException("Failed to convert request body to class example.SomeRequest",
+            JsonConvertException("Invalid enum value PRIVATE_INPUT at offset 2"))
+        val body = exceptionMap(cause, HttpStatusCode.BadRequest, "fixture-id")
+        assertEquals("Failed to parse request body as SomeRequest", body["message"]!!.jsonPrimitive.content)
+        assertEquals(body["message"]!!.jsonPrimitive.content, clientVisibleMessage(cause))
+        assertFalse("PRIVATE_INPUT" in body.toString())
+    }
+
+    @Test
     fun `ignores unrelated IllegalArgumentException`() {
         assertNull(humanizeRequestBodyError(IllegalArgumentException("wallet id is required")))
     }
@@ -144,6 +154,10 @@ class RequestBodyErrorMessagesTest {
         assertEquals(HttpStatusCode.InternalServerError, statusCodeForException(RuntimeException("broken")))
         assertEquals(HttpStatusCode.NotFound, statusCodeForException(NotFoundException("absent")))
         assertEquals(HttpStatusCode.BadRequest, statusCodeForException(BadRequestException("bad")))
+        val stored = SerializationException("PRIVATE_STORED_VALUE")
+        val status = statusCodeForException(stored)
+        assertEquals(HttpStatusCode.InternalServerError, status)
+        assertFalse("PRIVATE_STORED_VALUE" in exceptionMap(stored, status).toString())
     }
 
 

@@ -2,6 +2,7 @@
 
 package id.walt.commons.web.plugins
 
+import id.walt.errors.ClientFacingError
 import io.ktor.serialization.JsonConvertException
 import io.ktor.server.plugins.BadRequestException
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -42,15 +43,16 @@ private val DISCRIMINATOR_FIELD_REGEX =
         """(?:class\s+)?discriminator(?:\s+field)?\s+['"]([^'"]+)['"]""",
         RegexOption.IGNORE_CASE,
     )
-private val JSON_INPUT_SUFFIX_REGEX =
-    Regex("""\s*JSON input:.*$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
 /**
  * Returns a cleaned client-facing error when [cause] (or its cause chain) is a
  * request-body conversion / JSON deserialization failure; otherwise `null`.
  */
 fun humanizeRequestBodyError(cause: Throwable): RequestBodyErrorInfo? {
-    if (!isRequestBodyConversionFailure(cause)) return null
+    if (cause is ClientFacingError || !isRequestBodyConversionFailure(cause)) return null
+
+    val authored = findInCauseChain(cause) { it is ClientFacingError }
+    authored?.message?.let { return RequestBodyErrorInfo(it) }
 
     val expectedType = extractExpectedType(cause)
     val missingFieldCause = findInCauseChain(cause) { it is MissingFieldException } as? MissingFieldException
@@ -61,13 +63,12 @@ fun humanizeRequestBodyError(cause: Throwable): RequestBodyErrorInfo? {
     return when {
         missingFieldCause != null -> missingFieldsError(missingFieldCause, expectedType)
         serializationCause != null && isUnknownKeyError(serializationCause.message) ->
-            unknownKeysError(serializationCause.message!!, expectedType)
+            unknownKeysError(serializationCause.message!!.lineSequence().first(), expectedType)
         serializationCause != null && isMissingDiscriminatorError(serializationCause.message) ->
             missingDiscriminatorError(serializationCause.message!!, expectedType, cause)
         serializationCause != null -> {
-            val cleaned = cleanSerializationMessage(serializationCause.message)
             RequestBodyErrorInfo(
-                message = cleaned ?: "Failed to parse request body${expectedType?.let { " as $it" } ?: ""}",
+                message = "Failed to parse request body${expectedType?.let { " as $it" } ?: ""}",
                 details = expectedTypeDetails(expectedType),
             )
         }
@@ -219,14 +220,6 @@ private fun isUnknownKeyError(message: String?): Boolean =
 private fun isMissingDiscriminatorError(message: String?): Boolean =
     message != null && message.contains("Class discriminator was missing", ignoreCase = true)
 
-private fun cleanSerializationMessage(message: String?): String? {
-    if (message.isNullOrBlank()) return null
-    return message
-        .removePrefix("Illegal input: ")
-        .replace(JSON_INPUT_SUFFIX_REGEX, "")
-        .trim()
-        .takeIf { it.isNotBlank() }
-}
 
 private fun causeChain(cause: Throwable): Sequence<Throwable> = sequence {
     var current: Throwable? = cause

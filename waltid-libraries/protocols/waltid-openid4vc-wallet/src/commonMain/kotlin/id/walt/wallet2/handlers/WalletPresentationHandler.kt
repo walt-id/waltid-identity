@@ -2027,7 +2027,7 @@ object WalletPresentationHandler {
             results.filter { result ->
                 val raw = result.credential as RawDcqlCredential
                 val stored = storedById[raw.id]
-                    ?: throw WalletStateConflictException("Credential '${raw.id}' disappeared while checking holder-key eligibility")
+                    ?: throw ClientStateConflictException("Credential '${raw.id}' disappeared while checking holder-key eligibility")
                 if (stored.credential !is id.walt.credentials.formats.MdocsCredential) {
                     true
                 } else {

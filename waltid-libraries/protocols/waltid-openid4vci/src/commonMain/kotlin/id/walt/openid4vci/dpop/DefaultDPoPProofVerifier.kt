@@ -95,33 +95,40 @@ class DefaultDPoPProofVerifier(
             privateMaterial = false,
         )
         val thumbprint = Jwk.sha256Thumbprint(encodedKey)
-        val verificationKey = runCatching {
+        val verificationKey = try {
             crypto2Runtime.restore(
                 encodedKey.toStoredSoftwareKey(KeyId(thumbprint), setOf(KeyUsage.VERIFY)),
             )
-        }.getOrElse { throw ClientRequestException("DPoP proof contains an invalid JWK", it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw ClientRequestException("DPoP proof contains an invalid JWK", e)
+        }
         ensureClientInput(verificationKey.spec == KeySpec.Ec(EcCurve.P256)) {
             "DPoP proof key does not match algorithm $algorithm"
         }
 
-        val verifiedPayload = runCatching {
+        val verifiedPayload = try {
             CompactJws.verify(request.proofJwt, verificationKey, setOf(JwsAlgorithm.ES256))
-        }.getOrElse {
-            throw ClientRequestException("Invalid DPoP proof signature", it)
-        }.payload.decodeToString().let { payload ->
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw ClientRequestException("Invalid DPoP proof signature", e)
+        }
+        val payloadObject = verifiedPayload.payload.decodeToString().let { payload ->
             runCatching { Json.parseToJsonElement(payload) }.getOrNull() as? JsonObject
                 ?: throw ClientRequestException("DPoP proof payload must be a JSON object")
         }
 
-        val jti = verifiedPayload.stringValue(JwtPayloadClaims.JWT_ID)
+        val jti = payloadObject.stringValue(JwtPayloadClaims.JWT_ID)
             ?: throw ClientRequestException("DPoP proof is missing ${JwtPayloadClaims.JWT_ID} claim")
         ensureClientInput(jti.length <= MAX_JTI_LENGTH) { "DPoP proof ${JwtPayloadClaims.JWT_ID} claim is too long" }
 
-        val proofMethod = verifiedPayload.stringValue(DPoPConstants.HTTP_METHOD_CLAIM)
+        val proofMethod = payloadObject.stringValue(DPoPConstants.HTTP_METHOD_CLAIM)
             ?: throw ClientRequestException("DPoP proof is missing ${DPoPConstants.HTTP_METHOD_CLAIM} claim")
         ensureClientInput(proofMethod == request.method) { "DPoP proof HTTP method does not match the request" }
 
-        val proofUri = verifiedPayload.stringValue(DPoPConstants.HTTP_URI_CLAIM)
+        val proofUri = payloadObject.stringValue(DPoPConstants.HTTP_URI_CLAIM)
             ?: throw ClientRequestException("DPoP proof is missing ${DPoPConstants.HTTP_URI_CLAIM} claim")
         val proofTarget = try {
             normalizeTargetUri(proofUri)
@@ -133,7 +140,7 @@ class DefaultDPoPProofVerifier(
             "DPoP proof target URI does not match the request"
         }
 
-        val issuedAt = verifiedPayload.longValue(JwtPayloadClaims.ISSUED_AT)
+        val issuedAt = payloadObject.longValue(JwtPayloadClaims.ISSUED_AT)
             ?: throw ClientRequestException("DPoP proof is missing ${JwtPayloadClaims.ISSUED_AT} claim")
         val currentTime = now()
         val earliest = currentTime.epochSeconds - proofMaxAgeSeconds - clockSkewSeconds
@@ -141,7 +148,7 @@ class DefaultDPoPProofVerifier(
         ensureClientInput(issuedAt in earliest..latest) { "DPoP proof is outside the accepted age window" }
 
         request.accessToken?.let { accessToken ->
-            val accessTokenHash = verifiedPayload.stringValue(DPoPConstants.ACCESS_TOKEN_HASH_CLAIM)
+            val accessTokenHash = payloadObject.stringValue(DPoPConstants.ACCESS_TOKEN_HASH_CLAIM)
                 ?: throw ClientRequestException(
                     "DPoP proof is missing ${DPoPConstants.ACCESS_TOKEN_HASH_CLAIM} claim",
                 )
@@ -173,7 +180,7 @@ class DefaultDPoPProofVerifier(
         } catch (e: Exception) {
             throw DPoPReplayUnavailableException(cause = e)
         }
-        require(recorded) { "DPoP proof has already been used" }
+        ensureClientInput(recorded) { "DPoP proof has already been used" }
         // A shared store can finish the write after the proof itself has expired.
         require(now() < proofExpiresAt) { "DPoP proof is outside the accepted age window" }
     }

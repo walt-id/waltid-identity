@@ -118,8 +118,8 @@ object SelfIssuedIdTokenValidator {
                     didKeyResolver.resolveToKeys(sub)
                 } catch (cause: CancellationException) {
                     throw cause
-                } catch (cause: Throwable) {
-                    log.warn(cause) { "Could not resolve the id_token subject DID $sub" }
+                } catch (cause: Exception) {
+                    log.warn { "Could not resolve the id_token subject DID (${cause::class.simpleName})" }
                     throw SelfIssuedIdTokenValidationException("id_token subject DID could not be resolved", cause)
                 }
                 val kid = decoded.protectedHeader["kid"]?.jsonPrimitive?.contentOrNull
@@ -137,10 +137,10 @@ object SelfIssuedIdTokenValidator {
                     CompactJws.verify(idToken, verificationKey, decoded.algorithm)
                 } catch (cause: CancellationException) {
                     throw cause
-                } catch (cause: Throwable) {
+                } catch (cause: Exception) {
                     throw SelfIssuedIdTokenValidationException("id_token DID signature verification failed", cause)
                 }
-                log.trace { "Self-Issued ID Token DID signature verified: sub=$sub, kid=$kid" }
+                log.trace { "Self-Issued ID Token DID signature verified" }
             }
 
             sub.startsWith(JWK_THUMBPRINT_PREFIX) -> {
@@ -157,7 +157,7 @@ object SelfIssuedIdTokenValidator {
                     ).toStoredSoftwareKey(KeyId("self-issued-sub-jwk"), setOf(KeyUsage.VERIFY))
                 } catch (cause: CancellationException) {
                     throw cause
-                } catch (cause: Throwable) {
+                } catch (cause: Exception) {
                     throw SelfIssuedIdTokenValidationException("id_token 'sub_jwk' is not a valid JWK", cause)
                 }
                 val encodedJwk = stored.material as EncodedKey.Jwk
@@ -175,11 +175,11 @@ object SelfIssuedIdTokenValidator {
                     CompactJws.verify(idToken, subJwkKey, decoded.algorithm)
                 } catch (cause: CancellationException) {
                     throw cause
-                } catch (cause: Throwable) {
+                } catch (cause: Exception) {
                     throw SelfIssuedIdTokenValidationException("id_token signature verification failed", cause)
                 }
 
-                log.trace { "Self-Issued ID Token JWK Thumbprint signature verified: sub=$sub" }
+                log.trace { "Self-Issued ID Token JWK Thumbprint signature verified" }
             }
 
             else -> {

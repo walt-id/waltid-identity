@@ -2,6 +2,7 @@
 
 package id.walt.verifier2.verification2
 
+import id.walt.sdjwt.SDJwtVerificationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.decodeFromHexString
 import id.walt.mdoc.objects.document.Document
@@ -9,7 +10,6 @@ import id.walt.credentials.CredentialParser
 import id.walt.cose.coseCompliantCbor
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.CancellationException
 import id.walt.cose.protectedAlgorithm
 import id.walt.cose.Cose
 import id.walt.cose.acceptsCoseAlgorithm
@@ -342,7 +342,9 @@ object PresentationVerificationEngine {
      */
     class UnparseablePresentationException(queryId: String, format: CredentialFormat, cause: Throwable) :
         IllegalArgumentException(
-            if (cause is UnsupportedOperationException) {
+            if (cause is SDJwtVerificationException && cause.publicReason != null) {
+                "Presentation could not be parsed: ${cause.publicReason!!.description}"
+            } else if (cause is UnsupportedOperationException) {
                 "Presentation for '$queryId': format ${format.id.first()} is not supported"
             } else {
                 "Presentation for '$queryId' could not be parsed as ${format.id.first()}"
@@ -609,7 +611,7 @@ object PresentationVerificationEngine {
                 parseAllPresentations(vpTokenContents, session)
             } catch (e: UnparseablePresentationException) {
                 val reason = e.message!!
-                log.warn(e) { "Rejecting vp_token for session ${session.id}: $reason" }
+                log.warn { "Rejecting vp_token for session ${session.id}: $reason" }
                 session.updateSession(SessionEvent.presentation_validation_available) {
                     failure = SessionFailure.PresentationValidation(reason = reason, failedPolicies = emptyMap())
                 }
@@ -664,17 +666,8 @@ object PresentationVerificationEngine {
             if (anyError) {
                 // Handle validation failure
                 log.warn { "One or more presentations in vp_token failed validation for session ${session.id}" }
-                log.info { "Validation results for session ${session.id}:" }
-                presentationValidationResult.forEach { (query, policyResults) ->
-                    log.info { "$query -> " }
-                    policyResults.forEach { (s, result) ->
-                        log.info { "  --- $s: $result" }
-                    }
-                }
-
                 val firstError =
                     presentationValidationResult.firstNotNullOfOrNull { it.value.firstNotNullOfOrNull { it.value.errors.firstOrNull() } }
-                log.warn { "First error: $firstError" }
 
                 val failedPoliciesMap = presentationValidationResult
                     .mapValues { (_, byPolicy) -> byPolicy.filterValues { it.errors.isNotEmpty() } }
@@ -793,7 +786,7 @@ object PresentationVerificationEngine {
             }
             val dcqlFailure = dcqlFulfilled?.exceptionOrNull() as? DcqlFulfillmentChecker.DcqlFulfillmentException
             if (dcqlFailure != null) {
-                log.error { "The set of validated presentations does not fulfill all DCQL requirements for session ${session.id}, reported error is: ${dcqlFailure.message}" }
+                log.error { "The set of validated presentations does not fulfill all DCQL requirements for session ${session.id}, DCQL validation failed" }
 
                 session.updateSession(SessionEvent.validated_credentials_available) {
                     failure = SessionFailure.DcqlFulfillment(
@@ -883,16 +876,12 @@ object PresentationVerificationEngine {
             // network error during status check, parse error, etc.
             // Mark the session FAILED so it doesn't stay stuck in PROCESSING_FLOW forever.
             //
-            // The exception's class and message stay in this log line only: they can carry store
+            // Exception messages can carry store
             // hosts, ports, connection strings or driver internals, and everything stored on the
             // session or thrown from here reaches the wallet, /info and webhooks. The errorId lets
             // support find this log line from what a client was shown.
             val errorId = Uuid.random().toString()
-            log.error(e) {
-                "Unexpected exception during verification of session ${session.id} (errorId=$errorId) — " +
-                        "marking session FAILED to prevent it from being stuck in PROCESSING_FLOW. " +
-                        "Exception: ${e::class.simpleName}: ${e.message}"
-            }
+            log.error { "Verification failed for session ${session.id} (errorId=$errorId, exception=${e::class.simpleName})" }
             // Recording the failure writes to the session store, which is often what just failed. A
             // second failure here must not escape: it would skip the classification below and reach
             // the client as an unclassified 500 instead of a 503.
@@ -908,10 +897,7 @@ object PresentationVerificationEngine {
             } catch (writeFailure: CancellationException) {
                 throw writeFailure
             } catch (writeFailure: Exception) {
-                log.error(writeFailure) {
-                    "Could not record the failure of session ${session.id} (errorId=$errorId): " +
-                            "${writeFailure::class.simpleName}: ${writeFailure.message}"
-                }
+                log.error { "Session failure write failed for ${session.id} (errorId=$errorId, exception=${writeFailure::class.simpleName})" }
                 writeFailure
             }
 

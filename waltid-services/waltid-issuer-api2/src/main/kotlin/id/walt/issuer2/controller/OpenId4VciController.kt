@@ -218,8 +218,7 @@ class OpenId4VciController(
                         val requestId = requireNotNull(call.callId) { MISSING_CALL_ID_MESSAGE }
                         try {
                             protocolService.processExternalLoginInterception(
-                                externalAuthorizationRequest = call.response.headers.allValues()
-                                    .toMap()["Location"]?.firstOrNull(),
+                                externalAuthorizationRequest = call.response.headers[HttpHeaders.Location],
                                 authorizationRequestEnvelope = authorizationRequestEnvelope,
                                 requestId = requestId,
                             )

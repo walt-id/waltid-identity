@@ -110,9 +110,9 @@ class SessionStoreFailureDisclosureTest {
             assertEquals("Credential request processing failed (errorId=$errorId)", description)
             val logged = assertNotNull(failures.poll(5, TimeUnit.SECONDS))
             assertContains(logged.message, "errorId=$errorId")
-            val trace = assertNotNull(logged.stackTrace)
-            assertContains(trace, storeFailure.message!!)
-            assertContains(trace, SessionStoreFailureDisclosureTest::class.simpleName!!)
+            assertContains(logged.message, storeFailure.javaClass.simpleName)
+            assertFalse(storeFailure.message!! in logged.message)
+            assertNull(logged.stackTrace)
         } finally {
             loggingConfiguration(append = false, LoggingManager.loggingSetup.config)
         }

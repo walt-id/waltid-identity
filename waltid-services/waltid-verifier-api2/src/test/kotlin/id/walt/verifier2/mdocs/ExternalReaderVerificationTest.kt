@@ -99,6 +99,7 @@ import kotlin.io.path.deleteIfExists
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import io.ktor.client.statement.bodyAsText
+import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -379,6 +380,14 @@ class ExternalReaderVerificationTest {
         val privateKeyRejection = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(privateKeyRequest) }
         assertEquals(HttpStatusCode.BadRequest, privateKeyRejection.status)
         assertTrue("eReaderKey must contain public key material only" in privateKeyRejection.bodyAsText(), privateKeyRejection.bodyAsText())
+        val malformed = http.post(ENDPOINT) {
+            contentType(ContentType.Application.Json)
+            setBody(request.copy(handover = JsonPrimitive("private-reader-input")))
+        }
+        assertEquals(HttpStatusCode.BadRequest, malformed.status)
+        val errorBody = malformed.bodyAsText()
+        assertTrue("Malformed reader submission" in errorBody, errorBody)
+        assertFalse("private-reader-input" in errorBody)
         assertNull(repository.get("must-not-exist"))
         assertEquals(0, repository.size)
     }
