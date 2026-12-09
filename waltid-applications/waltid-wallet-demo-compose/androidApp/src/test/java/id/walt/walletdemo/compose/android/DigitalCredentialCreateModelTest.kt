@@ -323,7 +323,8 @@ class DigitalCredentialCreateModelTest {
         val model = model(client)
         model.start(false)
         runCurrent()
-        assertIs<WalletDemoOfferCreateUiState.Failure>(model.state)
+        assertEquals("The wallet operation could not be completed.",
+            assertIs<WalletDemoOfferCreateUiState.Failure>(model.state).message)
         store.clear()
         runCurrent()
         assertEquals(1, client.closes)
