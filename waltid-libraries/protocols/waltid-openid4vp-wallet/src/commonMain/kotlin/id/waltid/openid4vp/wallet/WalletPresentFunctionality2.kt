@@ -358,7 +358,7 @@ object WalletPresentFunctionality2 {
 
         /**
          * HTTP status when visible. A browser can hide it on a redirect.
-         * Only a conforming direct post acknowledgement sets [transmissionSuccess] to true.
+         * Only a conforming direct post acknowledgement sets [transmissionSuccess][WalletPresentResult.transmissionSuccess] to true.
          */
         @IntroducedAt("2") @SerialName("http_status")
         val httpStatus: Int? = null,
