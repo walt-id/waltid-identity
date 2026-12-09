@@ -115,11 +115,14 @@ public sealed class IssuanceSession private constructor(
         snapshot: WalletIssuanceOfferReview, private val wallet: Wallet,
     ) : IssuanceSession(snapshot) {
         /**
-         * Whether the server or built-in Wallet Provider needs the app to supply its wallet OAuth
-         * client ID to [accept]. Pass the same [credentials] as for acceptance, or omit them for the
-         * default or already accepted choices. Reopen after a failure to account for a retained ID.
-         * A provider can need the ID even when the token request stays anonymous and the proof omits
-         * `iss`. If a custom resolver needs the ID, supply it independently of this check.
+         * Whether to supply a wallet OAuth client ID to [accept]. Pass the same [credentials] as for
+         * acceptance, or omit them for the default or already accepted choices. Reopen after a failure
+         * to account for a retained ID.
+         *
+         * A Wallet Provider can need the ID for its unit even when the token request stays anonymous
+         * and the proof omits `iss`. If your policy can delegate to a configured provider, this returns
+         * true for selected credentials requiring key attestation. The policy runs only on acceptance.
+         * Choosing a custom attester can make the ID unnecessary for that exchange.
          */
         public fun requiresClientId(credentials: List<IssuanceCredentialSelection>? = null): Boolean =
             credentials?.any { it.credentialConfigurationId in snapshot.clientIdRequiredFor }

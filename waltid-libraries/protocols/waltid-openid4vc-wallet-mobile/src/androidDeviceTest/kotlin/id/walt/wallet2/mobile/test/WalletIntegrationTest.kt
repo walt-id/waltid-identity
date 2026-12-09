@@ -50,6 +50,7 @@ import id.walt.wallet2.mobile.presentation.PresentationResponseEncryption
 import id.walt.wallet2.mobile.presentation.TransactionDataProfile
 import id.walt.wallet2.status.CredentialStatusRefreshMode
 import id.walt.wallet2.status.CredentialStatusRefreshOutcome
+import id.walt.wallet2.mobile.issuance.KeyAttestationDecision
 import id.walt.walletdemo.attestation.DemoKeyAttestationProviders
 import id.waltid.openid4vci.wallet.metadata.MetadataSignerTrustType
 import java.util.Base64
@@ -529,7 +530,9 @@ class WalletIntegrationTest {
 
     private suspend fun createEudiWallet(config: WalletConfiguration) =
         Wallet.open(context, config.copy(
-            issuance = config.issuance.copy(keyAttestationProviderResolver = DemoKeyAttestationProviders()),
+            issuance = config.issuance.copy(keyAttestation = { issuer ->
+                DemoKeyAttestationProviders().resolve(issuer)?.let { KeyAttestationDecision.Custom(it) } ?: KeyAttestationDecision.Reject
+            }),
             presentation = PresentationConfiguration(
                 verifierTrust = eudiVerifierTrust,
                 transactionDataProfiles = config.presentation.transactionDataProfiles,

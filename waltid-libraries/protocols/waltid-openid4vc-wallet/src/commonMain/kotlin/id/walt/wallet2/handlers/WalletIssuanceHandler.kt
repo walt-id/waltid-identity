@@ -1967,8 +1967,8 @@ internal fun supportedJwtProofAlgorithms(
     val jwt = requireNotNull(proofTypes["jwt"]) {
         "Issuer requires an unsupported proof type: ${proofTypes.keys}"
     }
-    require(jwt.keyAttestationsRequired == null || keyAttestationProviderAvailable) {
-        "Issuer requires a key-attestation JWT; the configured proof path cannot supply one"
+    if (jwt.keyAttestationsRequired != null && !keyAttestationProviderAvailable) {
+        throw WalletProviderRequiredException(WALLET_PROVIDER_REQUIRED_RECOVERY)
     }
     return jwt.proofSigningAlgValuesSupported
 }
