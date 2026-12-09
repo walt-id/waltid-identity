@@ -705,13 +705,22 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         ui.tapButton(identifier: "wallet.offerAcceptButton", fallbackLabel: "Accept")
 
         XCTAssertTrue(app.buttons["issuance-done"].waitForExistence(timeout: credentialOperationTimeout), app.debugDescription)
+        // A first-use registration prompt can otherwise interrupt the next launch.
+        allowIdentityDocumentRegistrationIfRequested()
+        waitForIdleResultDismissal(app)
+        let cards = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "wallet.credentialCard."))
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 20))
+        let savedID = cards.firstMatch.identifier
         XCTAssertFalse(app.staticTexts["No credentials"].exists)
 
         app.terminate()
-        try await Task.sleep(nanoseconds: 2_000_000_000)
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
 
         ui.launchExpectingLoginAndUnlock(environment: environment, walletReadyTimeout: walletReadyTimeout)
         XCTAssertFalse(app.staticTexts["No credentials"].exists, "Credentials did not persist across app restart")
+        XCTAssertTrue(cards.matching(identifier: savedID).firstMatch.waitForExistence(timeout: 20),
+            "The same credential must be available after restart")
     }
 
     private func publicDemoScenario() throws -> DemoCredentialScenario {
