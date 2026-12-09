@@ -41,7 +41,7 @@ interface AuthorizationRequest {
     fun withAuthenticatedClient(authenticatedClient: AuthenticatedClient?): AuthorizationRequest
     /** Carries validated DPoP state while retaining the original request for endpoint handlers. */
     fun withDpopBinding(dpopBinding: DPoPBinding): AuthorizationRequest =
-        AuthorizationRequestWithDpopBinding(this, dpopBinding)
+        AuthorizationRequestWithBindings(this, dpopBinding)
 
     fun didHandleAllResponseTypes(): Boolean =
         responseTypes.isNotEmpty() && responseTypes.all { handledResponseTypes.contains(it) }

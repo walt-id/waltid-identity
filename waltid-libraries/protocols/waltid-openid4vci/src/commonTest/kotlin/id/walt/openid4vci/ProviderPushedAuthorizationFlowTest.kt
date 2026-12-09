@@ -56,7 +56,14 @@ class ProviderPushedAuthorizationFlowTest {
     @Test
     fun `custom handlers preserve DPoP binding when delegating authorization and PAR`() = runTest {
         val validator = DefaultAuthorizationRequestValidator()
-        val parRecords = InMemoryPARRepository()
+        val store = InMemoryPARRepository()
+        val parRecords = object : PARRepository by store {
+            override suspend fun save(record: PARRecord) {
+                store.save(object : PARRecord by record {
+                    override val authorizationRequest = CustomAuthorizationRequest(record.authorizationRequest, "stored-extension-state")
+                })
+            }
+        }
         val thumbprint = "A".repeat(43)
         val config = createTestConfig(
             authorizationRequestValidator = AuthorizationRequestValidator { parameters ->
@@ -145,8 +152,11 @@ class ProviderPushedAuthorizationFlowTest {
                             "request_uri" to listOf(par.response.requestUri),
                         ),
                     ),
-                ).request
+                ).request.withIssuer("https://issuer.example").withDpopBinding(binding)
                 assertEquals(binding, resumed.dpopBinding)
+                assertEquals(par.response.requestUri.substringAfterLast(':'), resumed.pushedRequestId)
+                assertEquals(resumed.pushedRequestId, resumed.toDefaultAuthorizationRequest().pushedRequestId)
+                assertEquals("stored-extension-state", assertIs<CustomAuthorizationRequest>(resumed.originalRequest()).customState)
                 return resumed
             }
 
@@ -166,8 +176,9 @@ class ProviderPushedAuthorizationFlowTest {
             }
         }
 
-        assertEquals(List(3) { "extension-state" }, authorized.map { it.customState })
-        assertEquals(List(3) { "https://issuer.example" }, authorized.map { it.issClaim })
+        assertEquals(mapOf("extension-state" to 3, "stored-extension-state" to 3),
+            authorized.groupingBy { it.customState }.eachCount())
+        assertEquals(List(6) { "https://issuer.example" }, authorized.map { it.issClaim })
         assertEquals(List(3) { "extension-state" }, pushed.map { it.customState })
     }
 

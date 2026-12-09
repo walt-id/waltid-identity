@@ -42,9 +42,9 @@ import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.platform.urlEncode
 import id.walt.openid4vci.requests.authorization.AuthorizationRequest
-import id.walt.openid4vci.requests.authorization.toDefaultAuthorizationRequest
+import id.walt.openid4vci.requests.authorization.withPushedRequestId
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
-import id.walt.openid4vci.requests.authorization.AuthorizationRequestWithDpopBinding
+import id.walt.openid4vci.requests.authorization.AuthorizationRequestWithBindings
 import id.walt.openid4vci.requests.authorization.originalRequest
 import id.walt.openid4vci.requests.token.AccessTokenRequest
 import id.walt.openid4vci.requests.token.AccessTokenRequestResult
@@ -152,7 +152,7 @@ class DefaultOAuth2Provider(
                         validation
                     }
                     is AuthorizationRequestResult.Success -> AuthorizationRequestResult.Success(
-                        resolution.request.toDefaultAuthorizationRequest().copy(pushedRequestId = resolution.requestId)
+                        resolution.request.withPushedRequestId(resolution.requestId)
                     )
                 }
             }
@@ -336,7 +336,7 @@ class DefaultOAuth2Provider(
         val boundRequest = originalRequest.withDpopBinding(binding)
         val preservedRequest = boundRequest.takeIf {
             it.dpopBinding == binding && it.originalRequest()::class == originalRequest::class
-        } ?: AuthorizationRequestWithDpopBinding(originalRequest, binding)
+        } ?: AuthorizationRequestWithBindings(originalRequest, binding)
         return AuthorizationRequestResult.Success(preservedRequest)
     }
 
