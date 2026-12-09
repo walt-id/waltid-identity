@@ -1,0 +1,27 @@
+@file:OptIn(ExperimentalKotlinGradlePluginApi::class)
+
+import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
+
+plugins {
+    id("waltid.base.library")
+    kotlin("multiplatform")
+    kotlin("plugin.power-assert")
+    id("waltid.licensee")
+}
+
+extensions.create<WaltidMobileLibraryExtension>("waltidMobile")
+
+kotlin {
+    applyDefaultHierarchyTemplate()
+    jvmToolchain(project.javaLibraryVersion)
+
+    compilerOptions {
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+    }
+}
+
+if (project.file("src/commonTest").exists()) {
+    powerAssert {
+        functions = BuildConstants.POWER_ASSERT_FUNCTIONS
+    }
+}

@@ -35,3 +35,7 @@ tasks.withType<DependencyUpdatesTask>().configureEach {
     }
     rejectPreReleases = true
 }
+
+if (providers.gradleProperty("walletStagingRepository").isPresent) {
+    apply(from = "scripts/stage-mobile-wallet.gradle.kts")
+}
