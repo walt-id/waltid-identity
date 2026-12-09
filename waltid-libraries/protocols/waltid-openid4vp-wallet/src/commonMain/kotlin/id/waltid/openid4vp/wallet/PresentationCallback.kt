@@ -2,52 +2,76 @@ package id.waltid.openid4vp.wallet
 
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
+import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
 import io.ktor.http.decodeURLPart
 import io.ktor.http.decodeURLQueryComponent
 
+internal fun AuthorizationRequest.walletResponseMode(): OpenID4VPResponseMode? =
+    responseMode ?: when (responseType) {
+        OpenID4VPResponseType.VP_TOKEN,
+        OpenID4VPResponseType.VP_TOKEN_ID_TOKEN,
+        -> OpenID4VPResponseMode.FRAGMENT
+
+        OpenID4VPResponseType.CODE -> OpenID4VPResponseMode.QUERY
+        null -> null
+    }
+
+internal fun AuthorizationRequest.requireWalletResponseMode(): OpenID4VPResponseMode =
+    requireNotNull(walletResponseMode()) { "Authorization Request response mode cannot be determined" }
+
+internal fun AuthorizationRequest.hasForbiddenRedirect(): Boolean =
+    responseMode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES && redirectUri != null
+
+// OpenID4VP 1.0 §8.2 permits only an invalid_request reply to a bound direct post
+// destination when redirect_uri is also present. Redirect flows have no such fallback.
+internal fun AuthorizationRequest.httpDestination(mode: OpenID4VPResponseMode? = walletResponseMode()): String? {
+    if (mode in OpenID4VPResponseMode.DC_API_RESPONSES) return null
+    if (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) return responseUri
+    require(responseUri == null || redirectUri == null) {
+        "Authorization Request cannot contain both response_uri and redirect_uri"
+    }
+    return redirectUri
+}
+
+internal fun AuthorizationRequest.requireHttpDestination(mode: OpenID4VPResponseMode): String {
+    if (mode in OpenID4VPResponseMode.DC_API_RESPONSES) {
+        throw UnsupportedOperationException("Digital Credentials API response modes are not supported by this wallet flow")
+    }
+    val destination = httpDestination(mode)
+    require(!destination.isNullOrBlank()) {
+        val parameter = if (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) "response_uri" else "redirect_uri"
+        "Authorization Request $parameter is required; an error response cannot be sent safely"
+    }
+    if (mode !in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
+        // RFC 6749 §3.1.2 permits an existing query, but no fragment. Refuse ambiguous
+        // response fields before signing, including when reporting an error to a registered URI.
+        require(destination.isAbsoluteContinuation() && '#' !in destination) {
+            "redirect_uri must be an absolute callback without a fragment"
+        }
+        val query = destination.substringAfter('?', "")
+        require(query.splitToSequence('&').none { it.substringBefore('=').decodeURLQueryComponent() in responseNames }) {
+            "redirect_uri already contains an authorization response parameter"
+        }
+    }
+    return destination
+}
+
 private val responseNames = setOf("vp_token", "id_token", "state", "error", "error_description", "error_uri")
-private val callbackSyntax = Regex("""[A-Za-z][A-Za-z0-9+.-]*:[A-Za-z0-9._~:/?\[\]@!$&'()*+,;=%-]+""")
+
+private val continuationSyntax = Regex("""[A-Za-z][A-Za-z0-9+.-]*:[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+""")
 private val hostAndPort = Regex("""(\[[0-9A-Fa-f:.]+\]|[^\[\]:@]+)(?::([0-9]+))?""")
 private val ipv6Group = Regex("[0-9A-Fa-f]{1,4}")
 private val invalidEscape = Regex("%(?![0-9A-Fa-f]{2})")
 
-// Bind the same destination that the response mode will use. A second URI must never
-// stand in for the callback during client authentication.
-internal fun AuthorizationRequest.httpDestination(): String? {
-    val mode = walletResponseMode()
-    if (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES || mode in OpenID4VPResponseMode.DC_API_RESPONSES) {
-        return responseUri ?: redirectUri
-    }
-    return unambiguousRedirectUri()
-}
-
-private fun AuthorizationRequest.unambiguousRedirectUri(): String? {
-    require(responseUri == null || redirectUri == null) { "A redirect response cannot also specify response_uri" }
-    return redirectUri
-}
-
-// RFC 6749 §3.1.2 requires an absolute URI without a fragment. Inspect the query without
-// rebuilding it, so even repeated keys, empty fields and the spelling of escapes survive.
-internal fun AuthorizationRequest.requireCallback(): String {
-    val target = requireNotNull(unambiguousRedirectUri()) {
-        "Authorization Request redirect_uri is required; an error response cannot be sent safely"
-    }
-    require(target.isCallbackUri()) { "redirect_uri must be an absolute callback without a fragment" }
-    val query = target.substringAfter('?', "")
-    require(query.splitToSequence('&').none { it.substringBefore('=').decodeURLQueryComponent() in responseNames }) {
-        "redirect_uri already contains an authorization response parameter"
-    }
-    return target
-}
-
-private fun String.isCallbackUri(): Boolean {
-    if (!callbackSyntax.matches(this) || invalidEscape.containsMatchIn(this)) return false
+// Keep the original bytes. The host must also allow the scheme and destination before opening it.
+internal fun String.isAbsoluteContinuation(): Boolean {
+    if (!continuationSyntax.matches(this) || invalidEscape.containsMatchIn(this) || count { it == '#' } > 1) return false
     val scheme = substringBefore(':').lowercase()
     if (scheme in setOf("javascript", "data", "file", "intent", "content")) return false
 
     val rest = substringAfter(':')
     val hasAuthority = rest.startsWith("//")
-    val authority = if (hasAuthority) rest.drop(2).takeWhile { it != '/' && it != '?' } else ""
+    val authority = if (hasAuthority) rest.drop(2).takeWhile { it != '/' && it != '?' && it != '#' } else ""
     val pathAndQuery = if (hasAuthority) rest.drop(2 + authority.length) else rest
     if ('[' in pathAndQuery || ']' in pathAndQuery) return false
     val isHttpScheme = scheme == "http" || scheme == "https"
