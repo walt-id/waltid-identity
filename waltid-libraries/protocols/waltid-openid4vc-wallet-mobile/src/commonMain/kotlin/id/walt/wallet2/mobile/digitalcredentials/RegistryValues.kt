@@ -25,9 +25,6 @@ internal fun String.registryScalar(): JsonPrimitive? {
     return value
 }
 
-internal fun JsonPrimitive.registryDisplayValue(): String =
-    content.take(MAX_FIELD_DISPLAY_LENGTH)
-
-private const val MAX_FIELD_DISPLAY_LENGTH = 128
+internal const val MAX_FIELD_DISPLAY_LENGTH = 128
 
 private val EncodedImagePrefixes = listOf("iVBORw0KGgo", "/9j/", "_9j_", "R0lGOD", "UklGR")

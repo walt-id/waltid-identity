@@ -29,6 +29,7 @@ class WalletProviderHttpClientTest {
     fun `a rejected session can be replaced or removed on the same connection`() = runTest {
         val headers = mutableListOf<String?>()
         var session: String? = "expired"
+        var readable = false
         val client = HttpClient(MockEngine) {
             engine {
                 addHandler { request ->
@@ -41,11 +42,21 @@ class WalletProviderHttpClientTest {
         val provider = WalletProviderHttpClient(
             baseUrl = "https://provider.example",
             servicePath = "org.demo.wallet-provider",
-            bearerToken = { session },
+            bearerToken = {
+                check(readable) { "private storage detail" }
+                session
+            },
             httpClient = client,
             verificationKeyFromJwt = { softwareKey("provider") },
         )
         val holder = publicKey("holder")
+        val unavailable = assertFailsWith<WalletProviderAuthenticationException> {
+            provider.getAttestationJwt(holder, "wallet-client")
+        }
+        assertTrue("Refresh the provider session" in unavailable.message.orEmpty())
+        assertFalse("private storage detail" in unavailable.message.orEmpty())
+        assertTrue(headers.isEmpty())
+        readable = true
         val error = assertFailsWith<WalletProviderAuthenticationException> {
             provider.getAttestationJwt(holder, "wallet-client")
         }

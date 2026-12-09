@@ -56,6 +56,8 @@ suspend fun storedCards(context: Context): List<CredentialSummary> {
 
 For signing, [configure the wallet and its identity](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk). Follow the [issuance](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials) and [presentation](https://docs.walt.id/community-stack/mobile-wallet/present-credentials) guides alongside the [compiled Kotlin example](src/commonTest/kotlin/examples/WalletJourney.kt). It covers browser callbacks, consent and cleanup.
 
+If your issuer needs [Wallet Provider attestation](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#wallet-provider), use the [provider example](src/androidHostTest/kotlin/examples/WalletProviderExample.kt). The wallet remembers the first successful provider choice until close and reads the current session on each request. An issuer-specific proof-key policy can delegate to that provider, use another trusted attester or reject issuance.
+
 For in-person mdoc exchange, see the [paired examples](https://docs.walt.id/community-stack/mobile-wallet/proximity-sharing#integrate-the-session) and [transport notes](docs/proximity.md).
 
 ## Storage

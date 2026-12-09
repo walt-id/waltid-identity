@@ -14,7 +14,6 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.expectSuccess
-import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -51,13 +50,16 @@ object EnterpriseDemoWalletProvider {
 
 private val log = KotlinLogging.logger {}
 
+internal class WalletProviderAuthenticationException(reason: String) :
+    IllegalStateException("$reason Refresh the provider session and request a new offer.")
+
 /**
  * Calls one Enterprise Wallet Provider over HTTP for a wallet instance attestation and a key attestation.
  *
  * The unit binding is kept for this client instance. A later receipt of a new holder key refreshes that
  * unit instead of presenting another key's attestation.
  * Keep HTTP logging disabled on the supplied client. Unit paths and attestation responses
- * contain private wallet data. A rejected request reports only the numeric HTTP status.
+ * contain private wallet data. Authentication failures carry recovery guidance. Other rejected requests report only the HTTP status.
  *
  * @constructor Configure one provider base URL and service path per wallet. Supply credentials
  * only for that endpoint. The caller owns the HTTP client. Resolve verification keys against
@@ -73,6 +75,7 @@ class WalletProviderHttpClient(
     private val httpClient: HttpClient,
     private val verificationKeyFromJwt: suspend (String) -> Key,
 ) : WalletAttestationProvider, KeyAttestationProvider {
+    /** Uses one fixed session for the lifetime of this client. */
     constructor(
         baseUrl: String,
         servicePath: String,
@@ -205,17 +208,28 @@ class WalletProviderHttpClient(
     }
 
     private suspend fun post(path: String, body: JsonObject): ProviderTokens {
+        val token = try {
+            bearerToken()?.trim()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            throw WalletProviderAuthenticationException("Could not read the Wallet Provider session.")
+        }
         val response = try {
             httpClient.post(endpoint(path)) {
                 expectSuccess = false
                 contentType(ContentType.Application.Json)
                 setBody(body.toString())
-                authenticate()
+                token?.takeIf(String::isNotEmpty)?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+                hostHeader.trim().takeIf(String::isNotEmpty)?.let { header(HttpHeaders.Host, it) }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             error("Could not contact wallet provider")
+        }
+        if (response.status == HttpStatusCode.Unauthorized || response.status == HttpStatusCode.Forbidden) {
+            throw WalletProviderAuthenticationException("The Wallet Provider rejected authentication.")
         }
         if (!response.status.isSuccess()) {
             error("Wallet provider returned HTTP ${response.status.value}")

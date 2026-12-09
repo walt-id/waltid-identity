@@ -314,6 +314,30 @@ class WalletDigitalCredentialPresentationTest {
     }
 
     @Test
+    fun distinctMdocNamesWithTheSamePickerLabelNeedAppReview() = runTest {
+        val holder = signingKey("picker-labels")
+        val fixture = walletFixtureWithKeys(
+            listOf(holder), arrayOf(mdocCredential(holderKey = holder, additionalName = "given-name")),
+            registrationProjection = RegistryProjection.Android(true, false) { it.replace('-', '_') },
+        )
+        try {
+            val query = mdocQuery().replace(
+                """"given_name"]}""",
+                """"given_name"]},{"path":["$MDOC_NAMESPACE","given-name"]}""",
+            )
+            val preview = fixture.wallet.previewDigitalCredentialPresentation(
+                dcApiRequest(data = query, selectedRegistryEntryIds = listOf(fixture.registryEntryId("mdl-1"))),
+            )
+            val review = fixture.wallet.reviewDigitalCredentialPresentation(
+                preview.requestId, PresentationSelection(preview.credentialOptions.selections()),
+            )
+            assertTrue(review.requiresAppReview)
+        } finally {
+            fixture.wallet.close()
+        }
+    }
+
+    @Test
     fun changingTheSelectedCardRequiresAppReviewAndInvalidatesAnEarlierDecision() = runTest {
         val holder = signingKey("mdoc-holder")
         val fixture = walletFixtureWithKeys(listOf(holder), arrayOf(mdocCredential(holderKey = holder)))
@@ -1349,6 +1373,7 @@ class WalletDigitalCredentialPresentationTest {
         holderKey: Crypto2Key? = null,
         imageBytes: ByteArray? = null,
         givenName: String = "Inga",
+        additionalName: String? = null,
         keyAuthorizations: KeyAuthorization? = null,
         docType: String = MDOC_DOCTYPE,
     ): StoredCredential {
@@ -1379,6 +1404,7 @@ class WalletDigitalCredentialPresentationTest {
                 namespaces = mapOf(
                     MDOC_NAMESPACE to buildJsonObject {
                         put("given_name", givenName)
+                        additionalName?.let { put(it, "Other") }
                         if (imageBytes != null) put("arbitrary_attachment", JsonPrimitive("image"))
                     }
                 )

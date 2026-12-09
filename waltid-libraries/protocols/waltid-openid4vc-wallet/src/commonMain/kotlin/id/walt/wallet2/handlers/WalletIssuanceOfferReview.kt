@@ -9,7 +9,11 @@ class WalletIssuanceOfferReview internal constructor(
     val session: WalletIssuanceBatchSession,
     /** Discovered authorization server identifier. Match the full value to a trusted registration. */
     val authorizationServer: String,
-    /** Configuration IDs that still need a wallet client ID from the app before acceptance. */
+    /**
+     * Configurations for which the app should supply a wallet client ID before acceptance. This
+     * includes targets that could delegate to a Wallet Provider, even if a later custom decision
+     * ultimately needs no ID. Anonymous token requests still omit the ID.
+     */
     val clientIdRequiredFor: Set<String>,
     /** Locked targets and holder choices on a retry, or null before acceptance. */
     val acceptedCredentials: List<PreparedCredential>?,
