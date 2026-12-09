@@ -1480,12 +1480,14 @@ class WalletDemoController(
                 return
             }
             is WalletDemoIssuanceOutcome.Failed -> {
-                val restored = if (active.session == null && outcome.signing != null) {
-                    restoreSigningReview(request, active, outcome) ?: return
+                val restored = if (active.session == null && outcome.retry != null) {
+                    restoreIssuanceReview(request, active, outcome) ?: return
                 } else null
                 val signingReview = outcome.signingReviewAfter(previousReview, latest)
                 if (restored != null) {
-                    if (!issuanceSession.compareAndSet(active, ActiveIssuance.Submitted(restored.session))) return
+                    val next = if (outcome.signing == null) ActiveIssuance.Reviewing(restored.session)
+                        else ActiveIssuance.Submitted(restored.session)
+                    if (!issuanceSession.compareAndSet(active, next)) return
                 } else if (outcome.offerConsumed) issuanceSession.compareAndSet(active, null)
                 else if (signingReview == null && outcome.deferredCredentials.isEmpty()) {
                     active.session?.let { issuanceSession.compareAndSet(active, ActiveIssuance.Reviewing(it)) }
@@ -1704,34 +1706,33 @@ class WalletDemoController(
         } else null
     }
 
-    /** Observe another writer's progress without polling the issuer or repeating a local save. */
-    // A browser return can reach signing after the host lost its in-memory offer.
-    private suspend fun restoreSigningReview(
+    // A browser return can require a new authorization or signing after the app lost its in-memory offer.
+    private suspend fun restoreIssuanceReview(
         request: ReceiveRequest, active: ActiveIssuance, outcome: WalletDemoIssuanceOutcome.Failed,
-    ): WalletDemoSigningReview? {
-        val id = requireNotNull(outcome.signing).sessionId
+    ): WalletDemoIssuanceReview? {
+        val retry = requireNotNull(outcome.retry)
         val review = try {
-            wallet.pendingSigning(id)
+            wallet.pendingReview(retry)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            showMissingSigningReview(request, outcome, retry = true)
+            showMissingIssuanceReview(request, outcome, retry = true)
             return null
         }
         currentCoroutineContext().ensureActive()
         if (!isCurrent(request)) return null
         if (review == null) {
             issuanceSession.compareAndSet(active, null)
-            showMissingSigningReview(request, outcome, retry = false)
+            showMissingIssuanceReview(request, outcome, retry = false)
         }
         return review
     }
 
-    private fun showMissingSigningReview(
+    private fun showMissingIssuanceReview(
         request: ReceiveRequest, outcome: WalletDemoIssuanceOutcome.Failed, retry: Boolean,
     ) {
-        val message = if (retry) "Could not load signing details. Refresh status to try again."
-            else "Signing is no longer available for this request."
+        val message = if (retry) "Could not load the review. Refresh status to try again."
+            else "This review is no longer available."
         updateIfCurrent(request, WalletOperationState.Receiving) { state ->
             state.copy(
                 lastReceivedCredentialIds = outcome.storedCredentialIds,
@@ -1740,12 +1741,13 @@ class WalletDemoController(
                     pendingIds = outcome.deferredCredentials.map { it.id }.toSet(),
                     problem = WalletDemoIssuanceProblem(message).takeUnless { retry },
                     detailsError = message.takeIf { retry },
-                    pendingSigning = outcome.takeIf { retry },
+                    pendingReview = outcome.takeIf { retry },
                 ),
             ).withFailedOperation(message, WalletDemoTab.Receive)
         }
     }
 
+    /** Observe another writer's progress without polling the issuer or repeating a local save. */
     fun refreshIssuanceStatus() {
         val current = _state.value
         if (current.session !is WalletSessionState.Ready || current.isBusy) return
@@ -1753,7 +1755,7 @@ class WalletDemoController(
         if (!_state.compareAndSet(current, current.copy(operation = WalletOperationState.Receiving))) return
         receiveJob = scope.launch(dispatcher) {
             try {
-                current.issuanceReceipt?.pendingSigning?.let {
+                current.issuanceReceipt?.pendingReview?.let {
                     completeIssuanceOutcome(current.session, request, it)
                     return@launch
                 }

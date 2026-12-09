@@ -5,6 +5,7 @@ import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceEnrollment
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
 import id.walt.wallet2.mobile.issuance.DeferredIssuanceId
 import id.walt.wallet2.handlers.PresentationReviewChangedException
+import id.walt.wallet2.mobile.issuance.IssuanceHolders
 import id.walt.wallet2.mobile.issuance.IssuanceSession
 import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
 import id.walt.wallet2.mobile.issuance.IssuanceSessionId
@@ -299,14 +300,29 @@ internal class SdkDemoWallet(
             .beginAuthorization(IssuanceClientRegistration("eudiw-abca", redirectUri), credentials.toIssuanceSelections())
             .let { pending -> WalletDemoIssuanceAuthorization(pending.id.value, pending.request.url) }
 
-    override suspend fun pendingSigning(sessionId: String): WalletDemoSigningReview? =
-        wallet.pendingIssuanceSigning(IssuanceSessionId(sessionId))?.let { review ->
-            val session = review.session
-            WalletDemoSigningReview(
-                session.offer.toDemoIssuanceSession(session.id, session.batchSize, session.credentialDisplayMetadata),
-                review.remaining.associate { it.target.credentialConfigurationId to it.copies },
-            )
+    override suspend fun pendingReview(retry: WalletDemoIssuanceRetry): WalletDemoIssuanceReview? {
+        val id = IssuanceSessionId(retry.sessionId)
+        return when (retry) {
+            is WalletDemoIssuanceRetry.Offer -> wallet.resumeIssuance(id)?.let { offer ->
+                val accepted = requireNotNull(offer.acceptedCredentials).associateBy { it.credentialConfigurationId }
+                val copies = offer.offer.credentials.associate { credential ->
+                    credential.configurationId to when (val holders = accepted[credential.configurationId]?.holders) {
+                        is IssuanceHolders.Existing -> holders.bindings.size
+                        is IssuanceHolders.NewKeys -> holders.count
+                        null -> 0
+                    }
+                }
+                WalletDemoIssuanceReview(offer.toDemoIssuanceSession(), copies)
+            }
+            is WalletDemoIssuanceRetry.Signing -> wallet.pendingIssuanceSigning(id)?.let { review ->
+                val session = review.session
+                WalletDemoIssuanceReview(
+                    session.offer.toDemoIssuanceSession(session.id, session.batchSize, session.credentialDisplayMetadata),
+                    review.remaining.associate { it.target.credentialConfigurationId to it.copies },
+                )
+            }
         }
+    }
 
     override suspend fun approveSigning(sessionId: String): WalletDemoIssuanceOutcome =
         wallet.retryIssuanceSigning(IssuanceSessionId(sessionId)).toDemoIssuanceOutcome()
