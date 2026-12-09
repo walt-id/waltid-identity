@@ -254,8 +254,13 @@ class WalletTest {
         assertEquals(WalletFailure.storage, WalletFailure.classify(refresh))
         assertTrue(registry.replacements.isEmpty())
 
+        readFailure = null
+        assertEquals(1, wallet.refreshDigitalCredentialRegistration().entryCount)
         val cancelled = CancellationException("cancelled read")
         readFailure = cancelled
+        assertFailsWith<CancellationException> { wallet.refreshDigitalCredentialRegistration() }
+        assertEquals("pid", registry.replacements.single().second.single().credentialId)
+        assertEquals(1, wallet.digitalCredentialRegistration.value?.entryCount)
         val cancellation = assertFailsWith<CancellationException> { wallet.credentials() }
         assertTrue(generateSequence<Throwable>(cancellation) { it.cause }.any { it === cancelled })
         readFailure = null
