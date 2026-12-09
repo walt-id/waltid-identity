@@ -38,7 +38,7 @@ Decisions use text-first controls: a filled primary action, quiet secondary choi
 
 After PIN confirmation, open **Wallet Provider** on the signing-key summary. Leave it off, select a named preset or enter a compatible provider. The [public settings and service requirements](../waltid-wallet-demo-compose/README.md#wallet-provider-setup) are the same for both iOS demos. Use the three `WALLET_PROVIDER_*` settings in the launch environment or UserDefaults. A scheme-only preset can disappear on a normal launch.
 
-Obtain any required session from the deployment and enter it separately. The app keeps it in its own device-only Keychain service. Replace or remove it in **Settings → Wallet Provider**. If a preset changes destination, confirm the route again. Reset clears the selection and session. Existing wallets retain their previous configuration.
+Obtain any required session from the deployment and enter it separately. The app keeps it in its own device-only Keychain service. Replace or remove it in **Settings → Wallet Provider**. If a preset changes destination, confirm the route again. Reset clears the selection and session. Use a fresh installation with separate app and shared storage. Preview wallets cannot be upgraded.
 
 The [Swift SDK](../../docs/mobile-wallet-development.md#choose-during-onboarding) resolves the choice after local signing-key discovery. The iOS document presentation extension does not need the session. See the [controlled issuance test](../mobile-e2e-fixtures/README.md#wallet-provider).
 
@@ -185,7 +185,7 @@ Clean demo installs use the public walt.id demo profile endpoint for OpenID4VP t
 https://wallet2.demo.walt.id/transaction-data-profiles
 ```
 
-Override it with the `TRANSACTION_DATA_PROFILES_URL` launch environment variable or `UserDefaults` key. Only legacy wallets without a saved provider choice use direct attestation overrides from `ATTESTATION_*` environment variables or UserDefaults. There is no default bearer token.
+Override it with the `TRANSACTION_DATA_PROFILES_URL` launch environment variable or `UserDefaults` key.
 
 
 ## Common commands

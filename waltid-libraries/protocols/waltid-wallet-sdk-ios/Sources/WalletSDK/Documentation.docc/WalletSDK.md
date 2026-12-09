@@ -79,6 +79,10 @@ For optional providers, see [Keychain recovery](https://ios-sdk.docs.walt.id/doc
 - ``CredentialReceiptAuthority``
 - ``MetadataDisplay``
 - ``WalletAttestationConfiguration``
+- ``WalletProviderConfiguration``
+- ``KeyAttestationDecision``
+- ``KeyAttestationProvider``
+- ``KeyAttestationRequest``
 
 ### Present credentials
 

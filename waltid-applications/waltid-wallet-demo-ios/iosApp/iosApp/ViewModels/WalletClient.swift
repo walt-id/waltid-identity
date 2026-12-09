@@ -71,6 +71,25 @@ final class SDKWalletClient: WalletClient {
         self.configuration = configuration
     }
 
+    deinit {
+        guard let wallet = cachedWallet else { return }
+        // A scene can disappear while a borrowed signing manager finishes an operation.
+        // Keep this handle until close is admitted so a replacement scene can reset the wallet.
+        Task {
+            while true {
+                do {
+                    try await wallet.close()
+                    return
+                } catch WalletError.storageInUse {
+                    try await Task.sleep(nanoseconds: 250_000_000)
+                } catch {
+                    NSLog("Could not close the demo wallet after scene teardown.")
+                    return
+                }
+            }
+        }
+    }
+
     func reviewPresentation(_ handle: PresentationPreviewHandle, selection: PresentationSelection, did: String?) async throws -> DemoPresentationReview {
         let wallet = try await wallet()
         let review = try await wallet.reviewPresentation(previewHandle: handle, selection: selection, did: did)

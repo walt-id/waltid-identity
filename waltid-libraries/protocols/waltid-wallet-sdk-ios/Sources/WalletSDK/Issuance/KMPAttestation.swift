@@ -2,21 +2,41 @@ import Foundation
 #if canImport(WalletCore) && os(iOS)
 @preconcurrency import WalletCore
 
-extension WalletProviderConfiguration {
-    func toKMPWalletProvider() -> WalletProviderConfig {
+final class KMPProviderSource: WalletBridgeProviderSource {
+    private let select: @Sendable () throws -> WalletProviderConfiguration?
+
+    init(_ select: @escaping @Sendable () throws -> WalletProviderConfiguration?) { self.select = select }
+
+    func resolve() throws -> any WalletBridgeProvider {
+        try Task.checkCancellation()
+        return KMPProvider(try select())
+    }
+}
+
+private final class KMPProvider: WalletBridgeProvider {
+    private let selected: WalletProviderConfiguration?
+
+    init(_ selected: WalletProviderConfiguration?) { self.selected = selected }
+
+    var configuration: WalletBridgeProviderConfiguration? {
+        guard let selected else { return nil }
         let choice: WalletProviderConfig.Composition
-        switch composition {
+        switch selected.composition {
         case .walletInstance: choice = .walletInstance
         case .key: choice = .key
         case .walletInstanceAndKey: choice = .walletInstanceAndKey
         }
-        return WalletProviderConfig(
-            baseUrl: baseURL,
-            servicePath: servicePath,
-            bearerToken: bearerToken,
-            hostHeader: hostHeader,
+        return WalletBridgeProviderConfiguration(
+            baseUrl: selected.baseURL,
+            servicePath: selected.servicePath,
+            hostHeader: selected.hostHeader,
             composition: choice
         )
+    }
+
+    func bearerToken() throws -> String {
+        try Task.checkCancellation()
+        return try selected?.bearerToken() ?? ""
     }
 }
 

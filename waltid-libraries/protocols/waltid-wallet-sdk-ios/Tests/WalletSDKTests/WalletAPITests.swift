@@ -123,14 +123,14 @@ final class WalletAPITests: XCTestCase {
         XCTAssertTrue(derived.presentation.transactionDataProfiles.isEmpty)
         XCTAssertEqual(first.presentation.transactionDataProfiles, [.payment()])
         let provider = WalletProviderConfiguration(baseURL: "https://provider.example", servicePath: "org.service",
-            bearerToken: "sentinel", composition: .key)
+            composition: .key, bearerToken: { "sentinel" })
         let attester = WalletAttestationConfiguration(baseURL: "https://issuer.example", attesterPath: "attest", bearerToken: "sentinel")
         XCTAssertFalse(String(reflecting: provider).contains("sentinel"))
         XCTAssertFalse(String(describing: attester).contains("sentinel"))
         XCTAssertFalse(String(reflecting: WalletConfiguration(
             issuance: .init(
                 attestation: attester,
-                walletProvider: provider
+                walletProvider: { provider }
             )
         )).contains("sentinel"))
     }
@@ -159,7 +159,8 @@ final class WalletAPITests: XCTestCase {
         XCTAssertNil(configuration.persistence.credentialStore)
         XCTAssertNil(configuration.persistence.didStore)
         XCTAssertNil(configuration.issuance.attestation)
-        XCTAssertNil(configuration.issuance.keyAttestationProvider)
+        XCTAssertNil(configuration.issuance.walletProvider)
+        XCTAssertNil(configuration.issuance.keyAttestation)
         XCTAssertTrue(configuration.presentation.transactionDataProfiles.isEmpty)
         XCTAssertEqual(configuration.preferredLocales, Locale.preferredLanguages)
     }

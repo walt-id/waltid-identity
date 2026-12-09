@@ -54,9 +54,9 @@ struct DemoProviderStore: Sendable {
     let walletID: String
     let preset: DemoWalletProvider?
     let invalidPreset: Bool
-    private static let sessions = WalletProviderSessions(service: "id.walt.wallet.native.provider-session")
+    private static let sessions = WalletProviderSessions(service: "id.walt.wallet.native.provider-session.v1")
     private let saveSession: @Sendable (String, String?) -> Bool
-    private var key: String { "wallet-provider-choice:\(walletID)" }
+    private var key: String { "wallet-provider-choice.v1:\(walletID)" }
     private struct Session: Codable {
         let destination: String
         let token: String
@@ -66,7 +66,9 @@ struct DemoProviderStore: Sendable {
     }
     var hasRecord: Bool { UserDefaults.standard.object(forKey: key) != nil }
 
-    var isResetting: Bool { UserDefaults.standard.string(forKey: key) == "resetting" }
+    // Keep the exact choice until deletion starts. Busy storage can refuse the reset.
+    private var resetKey: String { "wallet-provider-reset.v1:\(walletID)" }
+    var isResetting: Bool { UserDefaults.standard.bool(forKey: resetKey) }
 
     init(walletID: String, saveSession: @escaping @Sendable (String, String?) -> Bool = { sessions.save($0, $1) },
          settings: (String) -> String = {
@@ -107,7 +109,7 @@ struct DemoProviderStore: Sendable {
 
     var selected: DemoWalletProvider? { choice.flatMap(provider) }
     var needsRepair: Bool {
-        guard hasRecord, !isResetting else { return false }
+        guard !isResetting else { return false }
         guard case .active(let choice) = record else { return true }
         return choice != .none && selected == nil
     }
@@ -118,7 +120,7 @@ struct DemoProviderStore: Sendable {
     }
 
     func beginSetup() {
-        // A marker distinguishes interrupted setup from a pre-existing wallet with no choice.
+        // Keep interrupted setup distinct from a missing or damaged selection.
         if !hasRecord { UserDefaults.standard.set("pending", forKey: key) }
     }
 
@@ -151,7 +153,7 @@ struct DemoProviderStore: Sendable {
         let value = token.trimmingCharacters(in: .whitespacesAndNewlines)
         let data = try JSONEncoder().encode(Session(destination: provider.id, token: value))
         guard DemoWalletProvider.validSession(value),
-              saveSession(walletID, value.isEmpty ? nil : String(decoding: data, as: UTF8.self)) else {
+              saveSession(walletID, String(decoding: data, as: UTF8.self)) else {
             throw WalletError.invalidInput("Could not save the Wallet Provider session. Check the token and try again.")
         }
     }
@@ -166,9 +168,10 @@ struct DemoProviderStore: Sendable {
         if isResetting { throw WalletError.invalidInput("Finish resetting the wallet before using it.") }
     }
 
-    func beginReset() throws {
-        // Persist intent before deleting the wallet. A missing choice with a PIN means a legacy wallet.
-        UserDefaults.standard.set("resetting", forKey: key)
+    func setResetting(_ resetting: Bool) throws {
+        // Persist intent before deleting the wallet so a restart finishes interrupted cleanup.
+        if resetting { UserDefaults.standard.set(true, forKey: resetKey) }
+        else { UserDefaults.standard.removeObject(forKey: resetKey) }
         guard UserDefaults.standard.synchronize() else {
             throw WalletError.invalidInput("Could not save wallet reset progress.")
         }
@@ -179,9 +182,11 @@ struct DemoProviderStore: Sendable {
         try removeSession()
         try clearPin()
         UserDefaults.standard.removeObject(forKey: key)
+        try setResetting(false)
     }
 
-    func connection() throws -> WalletProviderConnection? {
+    func connection() throws -> WalletProviderConfiguration? {
+        try requireResetComplete()
         guard case .active(let choice) = record else {
             throw WalletError.invalidInput("Complete Wallet Provider setup in the wallet app.")
         }
@@ -189,14 +194,16 @@ struct DemoProviderStore: Sendable {
         guard let provider = provider(for: choice) else {
             throw WalletError.invalidInput("Open Settings → Wallet Provider to confirm the destination.")
         }
-        return WalletProviderConnection(baseURL: provider.origin, servicePath: provider.service) {
+        return WalletProviderConfiguration(baseURL: provider.origin, servicePath: provider.service) {
             try requireResetComplete()
-            guard let value = Self.sessions.load(walletID) else {
-                throw WalletError.invalidInput("Could not read the Wallet Provider session.")
+            // Only a deliberately saved empty token authorizes an anonymous request.
+            guard case .active(let current) = record, current == choice,
+                  let value = Self.sessions.load(walletID),
+                  let session = try? JSONDecoder().decode(Session.self, from: Data(value.utf8)),
+                  session.destination == provider.id else {
+                throw WalletError.invalidInput("Check the Wallet Provider destination and session in Settings.")
             }
-            if value.isEmpty { return nil }
-            let session = try JSONDecoder().decode(Session.self, from: Data(value.utf8))
-            return session.destination == provider.id ? session.token : nil
+            return session.token.isEmpty ? nil : session.token
         }
     }
 }

@@ -4,16 +4,18 @@ import XCTest
 @preconcurrency import WalletCore
 
 final class KeyAttestationIssuanceTests: XCTestCase {
-    private struct Reject: WalletSDK.KeyAttestationProviderResolver {
-        func resolve(credentialIssuer: String) async throws -> (any WalletSDK.KeyAttestationProvider)? { nil }
-    }
-
-    private func open(_ peer: KeyAttestationTestSession, reject: Bool = false) async throws -> WalletSDK.Wallet {
+    private func open(
+        _ peer: KeyAttestationTestSession,
+        decide: (@Sendable (String) async throws -> WalletSDK.KeyAttestationDecision)? = nil
+    ) async throws -> WalletSDK.Wallet {
         WalletCoreRuntime.initializeIfNeeded()
         let config = WalletSDK.WalletConfiguration(issuance: .init(
-            walletProvider: .init(baseURL: "https://provider.example", servicePath: "org.demo.wallet-provider",
-                                  bearerToken: "provider-token", composition: .key),
-            keyAttestationProvider: reject ? Reject() : nil
+            walletProvider: {
+                .init(baseURL: "https://provider.example", servicePath: "org.demo.wallet-provider", composition: .key) {
+                    "provider-token"
+                }
+            },
+            keyAttestation: decide
         ))
         let core = try await peer.openWallet(configuration: config.toKMPConfiguration().issuance)
         return WalletSDK.Wallet(bridge: KMPWalletCoreBridge(bridge: WalletSdkBridge(wallet: core)))
@@ -26,23 +28,29 @@ final class KeyAttestationIssuanceTests: XCTestCase {
 
     func testRefusingAnIssuerAfterReopenStopsBeforeTokenAndEnterpriseRequests() async throws {
         let peer = KeyAttestationTestSession()
-        let wallet = try await open(peer, reject: true)
+        let reject: @Sendable (String) async throws -> WalletSDK.KeyAttestationDecision = { issuer in
+            XCTAssertEqual(issuer, "https://issuer.example")
+            return .reject
+        }
+        let wallet = try await open(peer, decide: reject)
         let session = try await wallet.startIssuance(request("offer"))
         try await wallet.close()
-        let reopened = try await open(peer, reject: true)
-        guard case .preAuthorized(let grant) = try await reopened.resumeIssuance(session.id)?.grant else {
-            return XCTFail("Expected a retained offer")
+        for decision in [reject, nil] {
+            let reopened = try await open(peer, decide: decision)
+            guard case .preAuthorized(let grant) = try await reopened.resumeIssuance(session.id)?.grant else {
+                return XCTFail("Expected a retained offer")
+            }
+            guard case .failed = try await grant.accept(clientID: "wallet-client") else {
+                return XCTFail("A refused issuer or missing resolver must stop issuance")
+            }
+            XCTAssertEqual([peer.exchanges, peer.providerCalls, peer.credentialCalls], [0, 0, 0])
+            try await reopened.close()
         }
-        guard case .failed = try await grant.accept(clientID: "wallet-client") else {
-            return XCTFail("The resolver refused this issuer")
-        }
-        XCTAssertEqual([peer.exchanges, peer.providerCalls, peer.credentialCalls], [0, 0, 0])
-        try await reopened.close()
     }
 
     func testAnonymousProviderAndAcceptedHoldersSurviveCorrectedCode() async throws {
         let peer = KeyAttestationTestSession()
-        let wallet = try await open(peer)
+        let wallet = try await open(peer) { _ in .walletProvider }
         let session = try await wallet.startIssuance(request("retry"))
         guard case .preAuthorized(let grant) = session.grant else { return XCTFail("Expected pre-authorized offer") }
         XCTAssertNotNil(grant.transactionCode)
@@ -54,7 +62,7 @@ final class KeyAttestationIssuanceTests: XCTestCase {
         XCTAssertEqual(failure.retry, .offer)
         try await wallet.close()
 
-        let reopened = try await open(peer)
+        let reopened = try await open(peer) { _ in .walletProvider }
         guard let review = try await reopened.resumeIssuance(session.id),
               case .preAuthorized(let retry) = review.grant else { return XCTFail("Expected retained choices") }
         XCTAssertFalse(retry.requiresClientID())

@@ -73,13 +73,17 @@ public struct AuthorizationCodeOffer: Sendable {
 public struct PreAuthorizedOffer: Sendable {
     /// Identifier matched against discovery. Use your own allowlist when choosing a registration.
     public let authorizationServer: String
-    /// Whether the app must supply its wallet OAuth client ID when accepting. Pass the same
+    /// Whether to supply the wallet OAuth client ID when accepting. Pass the same
     /// credentials as for acceptance, or omit them for the default or already accepted choices.
     /// Reopen after a failure to account for an ID the wallet has retained. A Wallet Provider can
     /// need the ID for an attested key even when the token request stays anonymous and the proof omits `iss`.
     ///
+    /// The wallet checks your proof-key policy only on acceptance. If it can delegate to a configured
+    /// Wallet Provider, supply the ID for selected credentials requiring key attestation. A custom
+    /// attester can make the ID unnecessary for that exchange.
+    ///
     /// - Parameter credentials: The selections you will pass when accepting. Use nil for the session defaults.
-    /// - Returns: Whether at least one selected operation still needs an app-supplied client ID.
+    /// - Returns: Whether a selected operation can still need an app-supplied client ID.
     public func requiresClientID(credentials: [IssuanceCredentialSelection]? = nil) -> Bool {
         credentials?.contains { clientIDRequiredFor.contains($0.configurationID) } ?? !clientIDRequiredFor.isEmpty
     }

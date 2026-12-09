@@ -200,6 +200,7 @@ final class WalletIdentityScreenModel: ObservableObject {
                     })
                 }
             case .pending(let id, let action):
+                forgetDraftSession()
                 identity = nil
                 switch action {
                 case .cleanUp:

@@ -19,12 +19,12 @@ extension WalletConfiguration {
             signingIdentity: signingIdentity.toKMPSigningIdentityConfiguration(),
             issuance: WalletBridgeIssuanceConfiguration(
                 attestation: issuance.attestation?.toKMPAttestationConfiguration(),
-                walletProvider: issuance.walletProvider?.toKMPWalletProvider(),
+                walletProvider: issuance.walletProvider.map(KMPProviderSource.init),
                 issuerMetadataTrustResolver: issuance.metadataTrustResolver.map { KMPIssuerMetadataTrustResolverAdapter(resolver: $0) },
                 receiptAuthoritiesJson: try issuance.receiptAuthorities.map {
                     String(decoding: try JSONEncoder().encode($0.map(\.fields)), as: UTF8.self)
                 },
-                keyAttestationProviderResolver: issuance.keyAttestationProvider.map { KMPKeyAttestationProviderResolverAdapter(resolver: $0) },
+                keyAttestationProviderResolver: issuance.keyAttestation.map(KMPKeyAttestationProviderResolverAdapter.init),
                 developmentHttpOrigins: issuance.developmentHttpOrigins.sorted()
             ),
             presentation: WalletBridgePresentationConfiguration(
@@ -48,19 +48,27 @@ extension WalletCrossProcessAccess {
     }
 }
 
-final class KMPKeyAttestationProviderResolverAdapter: WalletBridgeKeyAttestationProviderResolver, @unchecked Sendable {
-    init(resolver: any KeyAttestationProviderResolver) { self.resolver = resolver }
+final class KMPKeyAttestationProviderResolverAdapter: WalletBridgeKeyAttestationProviderResolver, Sendable {
+    private let select: @Sendable (String) async throws -> KeyAttestationDecision
 
-    func __resolve(credentialIssuer: String) async throws -> (any WalletBridgeKeyAttestationProvider)? {
-        guard let provider = try await resolver.resolve(credentialIssuer: credentialIssuer) else { return nil }
+    init(_ select: @escaping @Sendable (String) async throws -> KeyAttestationDecision) { self.select = select }
+
+    func __resolve(credentialIssuer: String) async throws -> WalletBridgeKeyAttestation {
         try Task.checkCancellation()
-        return KMPKeyAttestationProviderAdapter(provider: provider)
+        let decision = try await select(credentialIssuer)
+        try Task.checkCancellation()
+        switch decision {
+        case .custom(let provider):
+            return WalletBridgeKeyAttestation.Custom(provider: KMPKeyAttestationProviderAdapter(provider: provider))
+        case .walletProvider:
+            return WalletBridgeKeyAttestation.WalletProvider.shared
+        case .reject:
+            return WalletBridgeKeyAttestation.Reject.shared
+        }
     }
-
-    private let resolver: any KeyAttestationProviderResolver
 }
 
-final class KMPKeyAttestationProviderAdapter: WalletBridgeKeyAttestationProvider, @unchecked Sendable {
+final class KMPKeyAttestationProviderAdapter: WalletBridgeKeyAttestationProvider, Sendable {
     init(provider: any KeyAttestationProvider) {
         self.provider = provider
     }

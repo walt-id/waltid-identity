@@ -17,7 +17,7 @@ final class BatchIssuanceE2ETests: XCTestCase {
         let offer = try await fixture.createOffer(scenario: scenario, platform: .ios)
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
-        ui.launch(environment: ["WALLET_TEST_HTTP_ORIGIN": issuer, "ATTESTATION_BASE_URL": "", "TRANSACTION_DATA_PROFILES_URL": ""])
+        ui.launch(environment: ["WALLET_TEST_HTTP_ORIGIN": issuer, "TRANSACTION_DATA_PROFILES_URL": ""])
         XCTAssertEqual(ui.waitUntilWalletReady(timeout: 60), "Wallet ready")
 
         ui.openDeepLink(offer.offerUrl)
@@ -38,7 +38,7 @@ final class BatchIssuanceE2ETests: XCTestCase {
 
         app.terminate()
         ui.launch(
-            environment: ["WALLET_TEST_HTTP_ORIGIN": issuer, "ATTESTATION_BASE_URL": "", "TRANSACTION_DATA_PROFILES_URL": ""],
+            environment: ["WALLET_TEST_HTTP_ORIGIN": issuer, "TRANSACTION_DATA_PROFILES_URL": ""],
             initializeSigningIdentity: false
         )
         let walletReadyDeadline = Date().addingTimeInterval(60)
