@@ -7,6 +7,7 @@ import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeS
 import kotlinx.coroutines.test.runTest
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.errors.OAuthError
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
 import id.walt.openid4vci.responses.challenge.AttestationChallengeResponse
 import kotlinx.serialization.json.*
 import kotlin.test.*
@@ -60,17 +61,24 @@ class AttestationChallengeResponseTest {
         val method = Json.decodeFromString<ClientAuthenticationMethodConfig.ClientAttestation>(
             """{"config":{"verificationMethod":{"type":"static-jwk","jwk":{}}}}""",
         )
+        val proofReplayRepository = InMemoryProofReplayRepository()
         assertFailsWith<IllegalArgumentException> {
             ClientAuthenticationConfig(listOf(method.copy(challenge = AttestationChallengeConfig())))
-                .toClientAuthenticationServiceConfig()
+                .toClientAuthenticationServiceConfig(proofReplayRepository = proofReplayRepository)
         }
         assertFailsWith<IllegalArgumentException> {
-            ClientAuthenticationConfig(listOf(method)).toClientAuthenticationServiceConfig(challengeService = service)
+            ClientAuthenticationConfig(listOf(method))
+                .toClientAuthenticationServiceConfig(proofReplayRepository = proofReplayRepository, challengeService = service)
         }
         assertFailsWith<IllegalArgumentException> {
-            ClientAuthenticationConfig().toClientAuthenticationServiceConfig(challengeService = service)
+            ClientAuthenticationConfig()
+                .toClientAuthenticationServiceConfig(proofReplayRepository = null, challengeService = service)
         }
-        assertTrue(ClientAuthenticationConfig().toClientAuthenticationServiceConfig().methods.isEmpty())
+        val missingReplayStore = assertFailsWith<IllegalArgumentException> {
+            ClientAuthenticationConfig(listOf(method)).toClientAuthenticationServiceConfig(proofReplayRepository = null)
+        }
+        assertEquals("A client attestation proof replay store is required", missingReplayStore.message)
+        assertTrue(ClientAuthenticationConfig().toClientAuthenticationServiceConfig(proofReplayRepository = null).methods.isEmpty())
     }
 
     private val service = object : AttestationChallengeService {

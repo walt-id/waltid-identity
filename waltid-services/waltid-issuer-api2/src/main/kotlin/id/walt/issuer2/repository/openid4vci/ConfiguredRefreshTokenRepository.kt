@@ -1,6 +1,7 @@
 package id.walt.issuer2.repository.openid4vci
 
 import id.walt.commons.persistence.ConfiguredPersistence
+import id.walt.commons.persistence.PersistenceConfiguration
 import id.walt.openid4vci.Client
 import id.walt.openid4vci.DefaultClient
 import id.walt.openid4vci.DefaultSession
@@ -20,20 +21,23 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
-class ConfiguredRefreshTokenRepository : RefreshTokenRepository {
+class ConfiguredRefreshTokenRepository internal constructor(
+    config: PersistenceConfiguration,
+) : RefreshTokenRepository, AutoCloseable {
+    constructor() : this(ConfiguredPersistence.configuredBackend)
+
     private val records = ConfiguredPersistence(
         "issuer2_refresh_tokens", defaultExpiration = 1.days,
         encoding = { Json.encodeToString(StoredRefreshTokenRecord.serializer(), it) },
         decoding = { Json.decodeFromString(StoredRefreshTokenRecord.serializer(), it) },
+        config = config,
     )
-    private val rotationLock = Any()
+
+    override fun close() = records.close()
 
     override suspend fun save(record: RefreshTokenRecord) {
-        synchronized(rotationLock) {
-            if (records.contains(record.tokenSignature)) {
-                throw DuplicateCodeException()
-            }
-            records.set(record.tokenSignature, record.toStoredRecord(), refreshTokenTtlUntil(record.expiresAt))
+        if (!records.compareAndSet(record.tokenSignature, null, record.toStoredRecord(), refreshTokenTtlUntil(record.expiresAt))) {
+            throw DuplicateCodeException()
         }
     }
 
@@ -43,21 +47,20 @@ class ConfiguredRefreshTokenRepository : RefreshTokenRepository {
     override suspend fun rotate(
         tokenSignature: String,
         replacement: RefreshTokenRecord,
-    ): RefreshTokenRecord? = synchronized(rotationLock) {
-        val current = records[tokenSignature] ?: return@synchronized null
-        val currentExpiresAt = Instant.fromEpochMilliseconds(current.expiresAt)
-        if (!current.active || Clock.System.now() >= currentExpiresAt) {
-            records.set(tokenSignature, current.copy(active = false), refreshTokenTtlUntil(currentExpiresAt))
-            return@synchronized null
-        }
-        if (records.contains(replacement.tokenSignature)) {
-            throw DuplicateCodeException()
-        }
+    ): RefreshTokenRecord? {
+        val current = records[tokenSignature] ?: return null
+        if (!current.active) return null
+        val expiresAt = Instant.fromEpochMilliseconds(current.expiresAt)
+        val expired = Clock.System.now() >= expiresAt
+        if (!expired && records.contains(replacement.tokenSignature)) throw DuplicateCodeException()
 
-        records.set(tokenSignature, current.copy(active = false), refreshTokenTtlUntil(currentExpiresAt))
-        records.set(replacement.tokenSignature, replacement.toStoredRecord(), refreshTokenTtlUntil(replacement.expiresAt))
-
-        current.toLibraryRecord()
+        // Consume first so a failed successor write cannot allow a second rotation on another replica.
+        val consumed = records.compareAndSet(
+            tokenSignature, current, current.copy(active = false), refreshTokenTtlUntil(expiresAt),
+        )
+        if (!consumed || expired || Clock.System.now() >= expiresAt) return null
+        save(replacement)
+        return current.toLibraryRecord()
     }
 }
 
