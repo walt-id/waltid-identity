@@ -58,6 +58,8 @@ SNIPPETS = (
     Snippet("sql-wallet-card", KOTLIN_SDK / "src/androidHostTest/resources/wallet-card.sql", (), "keys-and-storage.md"),
     Snippet("kotlin-card-payload", KOTLIN_SDK / "src/androidHostTest/kotlin/examples/StoredCardTest.kt", (), "keys-and-storage.md"),
     Snippet("swift-card-payload", SWIFT_SDK / "Tests/WalletSDKTests/StoredCardTests.swift", (), "keys-and-storage.md"),
+    Snippet("kotlin-read-offer", KOTLIN_JOURNEY, (), "integrate-the-sdk.md"),
+    Snippet("swift-read-offer", SWIFT_JOURNEY, (), "integrate-the-sdk.md"),
     Snippet("kotlin-cards", KOTLIN_STATUS, (), "integrate-the-sdk.md"),
     Snippet("swift-cards", SWIFT_STATUS, (), "integrate-the-sdk.md"),
     Snippet("kotlin-status", KOTLIN_STATUS, (), "check-credential-status.md"),
