@@ -82,8 +82,8 @@ For proof key restrictions, see [credential key selection](https://docs.walt.id/
   EUDI-standard backup format. A focused cryptographic review is required before release.
 - [OpenID4VCI 1.0 §12.2.4 and Appendix D](https://openid.net/specs/openid-4-verifiable-credential-issuance-1_0.html)
   distinguish issuer-required key-attestation JWTs from native evidence. Required key attestation
-  needs an eligible provider. Configure the built-in provider or supply `keyAttestationProviderResolver`
-  in Kotlin or `keyAttestationProvider` in Swift. [Receive credentials](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials)
+  needs an eligible provider. Configure the built-in provider or set `issuance.keyAttestation`
+  to choose an attester for each issuer. [Receive credentials](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials)
   explains provider selection and verification.
 - EUDI/HAIP suitability cannot be inferred from hardware presence. Generated origin, migration/export
   restrictions, user authorization, attestation verification and ecosystem policy remain distinct.
