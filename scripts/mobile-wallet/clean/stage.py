@@ -2,6 +2,7 @@
 """Stage mobile Maven artifacts locally from an exact Git commit on macOS."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -31,11 +32,13 @@ def build(args):
                    cwd=ROOT, check=True)
     subprocess.run(["tar", "-xf", archive, "-C", src], check=True)
 
+    scripts = Path("scripts/mobile-wallet")
+    verifier = scripts / "maven.py"
+    scanner = scripts / "clean/check_paths.py"
     if not args.sample:
-        for name in ("stage.py", "check_paths.py"):
-            script = Path(__file__).resolve().with_name(name)
-            if (src / script.relative_to(ROOT)).read_bytes() != script.read_bytes():
-                raise ValueError(f"{name} must match the selected release revision")
+        for script in (scripts / "clean/stage.py", scanner, verifier):
+            if (src / script).read_bytes() != (ROOT / script).read_bytes():
+                raise ValueError(f"{script} must match the selected release revision")
 
     # Do not inherit Gradle init scripts, local properties, JVM flags or credentials.
     env = {key: os.environ[key] for key in ("PATH", "JAVA_HOME", "ANDROID_HOME", "DEVELOPER_DIR")
@@ -50,14 +53,22 @@ def build(args):
         "-PenableAndroidBuild=true", "-PenableIosBuild=true",
         f"-Pversion={args.version}", f"-PwalletStagingRepository={repo}", *tasks,
     ], cwd=src, env=env, check=True)
-    subprocess.run([sys.executable, Path(__file__).with_name("check_paths.py"), repo], check=True)
+    subprocess.run([sys.executable, (ROOT if args.sample else src) / scanner, repo], check=True)
     toolchain = {
         name: subprocess.check_output(command, cwd=src, env=env, text=True).strip()
         for name, command in (("gradle", ["./gradlew", "--version"]), ("xcode", ["xcodebuild", "-version"]))
     }
     receipt = dict(revision=args.revision, version=args.version,
                    scope="sample" if args.sample else "full", tasks=tasks, toolchain=toolchain)
-    shutil.copytree(repo, args.output / "repository")
+    staged = args.output / "repository"
+    shutil.copytree(repo, staged)
+    if not args.sample:
+        inventory = args.output / "inventory.sha256"
+        subprocess.run([
+            sys.executable, src / verifier, "verify", staged, "--version", args.version,
+            "--manifest", inventory,
+        ], cwd=src, check=True)
+        receipt["inventory_sha256"] = hashlib.sha256(inventory.read_bytes()).hexdigest()
     (args.output / "build.json").write_text(json.dumps(receipt, indent=2) + "\n")
 
 
@@ -74,6 +85,8 @@ def main():
         parser.error("--revision must identify an exact Git commit")
     if not re.fullmatch(r"[0-9][A-Za-z0-9._-]*", args.version):
         parser.error("invalid Maven version")
+    if not args.sample and not re.fullmatch(r"\d+\.\d+\.\d+-alpha\d+", args.version):
+        parser.error("full staging requires a mobile alpha version")
     if not all(os.environ.get(key) for key in ("JAVA_HOME", "ANDROID_HOME")):
         parser.error("set JAVA_HOME and ANDROID_HOME")
     args.output = args.output.resolve()

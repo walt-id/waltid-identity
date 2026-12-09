@@ -9,11 +9,11 @@ python3 scripts/mobile-wallet/clean/stage.py --revision "$(git rev-parse HEAD)" 
   --version 1.4.0-rehearsal --output /tmp/wallet-sample --sample
 ```
 
-The sample publishes only DCQL for JS and iOS arm64 to a local directory. Omit `--sample` to run `stageMobileWallet` with the intended version. Full runs require these scripts to match the selected commit. The build downloads dependencies again and uses two workers.
+The sample publishes only DCQL for JS and iOS arm64 to a local directory. Omit `--sample` to run `stageMobileWallet` with the intended version. Full runs require the wrapper, scanner and Maven verifier to match the selected commit. The build downloads dependencies again and uses two workers.
 
 The wrapper exports the commit under `/tmp/walt-wallet-stage`, ignores working-tree edits and uses fresh home, Gradle, Kotlin/Native, Maven and temporary directories. It disables the build and configuration caches. Only one run can own that path. After an interrupted run, check for active builds and inspect any leftover directory before moving it aside. Use a new output directory for each attempt.
 
-A successful run produces `repository/` and `build.json` with the source commit, version, scope, tasks and tool versions. Keep the receipt with the artifact hashes. A fixed source path does not pin external downloads or guarantee byte-identical archives. Repeat the [release checks](../README.md) on the exact bytes being considered.
+A successful run produces `repository/` and `build.json` with the source commit, version, scope, tasks and tool versions. Full runs also verify the exported repository and bind the SHA-256 of `inventory.sha256` to the receipt. Treat any run without a receipt as incomplete. Keep both files alongside the repository. A fixed source path does not pin external downloads or guarantee byte-identical archives. Repeat the [release checks](../README.md) on the exact bytes being considered.
 
 To repeat the scan independently, run `python3 scripts/mobile-wallet/clean/check_paths.py REPOSITORY`. It checks plain files and nested ZIP contents, including AARs, JARs and KLIBs, for common home paths, the current home, Codex worktrees and macOS user temporary paths. A hit or unreadable archive fails the check. These literal markers cannot detect every custom path or encoding. Inspect any additional workspace prefixes specific to the release host.
 
