@@ -63,6 +63,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.AfterClass
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1054,6 +1055,12 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
 
         private lateinit var provisionedWallet: Wallet
         private lateinit var provisionedCredentialIds: Set<String>
+        @JvmStatic
+        @AfterClass
+        fun closeProvisionedWallet(): Unit = runBlocking {
+            if (::provisionedWallet.isInitialized) provisionedWallet.close()
+        }
+
         @JvmStatic
         @BeforeClass
         fun provisionCredentials() = runBlocking {
