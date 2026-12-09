@@ -39,3 +39,10 @@ class IssuanceOutcomeUncertainException internal constructor() : IllegalStateExc
 /** The wallet could not read the stored session. Keep the current review and try reading again. */
 class IssuanceSessionStorageException internal constructor(cause: Exception) :
     Exception("Could not read the issuance session", cause)
+
+/** A retained grant can be in use even when there is no offer left to review. */
+sealed interface IssuanceOfferState {
+    data class AwaitingConsent(val review: WalletIssuanceOfferReview) : IssuanceOfferState
+    data object InProgress : IssuanceOfferState
+    data object Ended : IssuanceOfferState
+}

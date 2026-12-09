@@ -116,6 +116,8 @@ public struct WalletConfiguration: Sendable {
         /// A session or delivery requiring verification pauses if this profile is missing. Include both the
         /// old and new keys while rotating a document signer.
         public var receiptAuthorities: [CredentialReceiptAuthority]?
+        /// Issuer-provisioned credential types, service addresses and transfer permissions.
+        public var migrationProfiles: [MigrationCredentialProfile]
 
         /// Decides how to attest a proof key when a selected credential requires it.
         ///
@@ -137,6 +139,7 @@ public struct WalletConfiguration: Sendable {
         ///   - walletProvider: Thread-safe first-use selection. Omit for no Wallet Provider.
         ///   - metadataTrustResolver: Verifier for signed Credential Issuer Metadata. The wallet requests signed metadata only when configured.
         ///   - receiptAuthorities: Independently provisioned issuer verification keys. Nil uses ordinary receipt.
+        ///   - migrationProfiles: Trusted issuer identities, service locations and value-transfer permissions for migration.
         ///   - keyAttestation: Proof-key attestation decision for a credential issuer. Defaults to the Wallet Provider when available.
         ///   - developmentHttpOrigins: Explicit local HTTP exceptions. Empty requires HTTPS for issuer endpoints.
         public init(
@@ -144,6 +147,7 @@ public struct WalletConfiguration: Sendable {
             walletProvider: (@Sendable () throws -> WalletProviderConfiguration?)? = nil,
             metadataTrustResolver: (any IssuerMetadataTrustResolver)? = nil,
             receiptAuthorities: [CredentialReceiptAuthority]? = nil,
+            migrationProfiles: [MigrationCredentialProfile] = [],
             keyAttestation: (@Sendable (String) async throws -> KeyAttestationDecision)? = nil,
             developmentHttpOrigins: Set<String> = []
         ) {
@@ -151,6 +155,7 @@ public struct WalletConfiguration: Sendable {
             self.walletProvider = walletProvider
             self.metadataTrustResolver = metadataTrustResolver
             self.receiptAuthorities = receiptAuthorities
+            self.migrationProfiles = migrationProfiles
             self.keyAttestation = keyAttestation
             self.developmentHttpOrigins = developmentHttpOrigins
         }

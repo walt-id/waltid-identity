@@ -56,6 +56,8 @@ public data class IssuanceConfiguration(
      * loopback guard. See [local test setup](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials).
      */
     public val developmentHttpOrigins: Set<String> = emptySet(),
+    /** Issuer-provisioned legal identities, receipt keys and portability permissions. */
+    public val migrationProfiles: List<id.walt.wallet2.mobile.migration.MigrationCredentialProfile> = emptyList(),
 ) {
     init {
         attestation?.let { requireServiceEndpoint(it.baseUrl, it.attesterPath, it.hostHeader) }

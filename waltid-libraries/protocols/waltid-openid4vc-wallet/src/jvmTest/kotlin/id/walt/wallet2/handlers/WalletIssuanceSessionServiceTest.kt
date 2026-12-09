@@ -105,6 +105,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import id.walt.certificate.x509.X509Certificate
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
@@ -162,6 +164,10 @@ class WalletIssuanceSessionServiceTest {
         val credential = CredentialParser.detectAndParse(raw).second
         profile.verify(ISSUER, credential)
         assertFailsWith<CredentialReceiptTrustException> { profile.verify("https://other.example", credential) }
+        val historical = mdocCredential(holder, issuer, profiled = true, expired = true)
+        val expired = StoredCredential("held-mdoc", CredentialParser.detectAndParse(historical).second)
+        assertTrue(profile.authenticatesOrigin(ISSUER, expired))
+        assertFailsWith<CredentialReceiptTrustException> { profile.authenticateForStorage(ISSUER, expired) }
         val other = mdocCredential(holder, crypto2SigningKey("unconfigured-issuer"), profiled = true)
         assertFailsWith<CredentialReceiptTrustException> { profile.verify(ISSUER, CredentialParser.detectAndParse(other).second) }
     }
@@ -918,7 +924,9 @@ class WalletIssuanceSessionServiceTest {
         }
 
         val denied = service.start(authRequest())
+        assertIs<IssuanceOfferState.AwaitingConsent>(service.offerState(denied.id))
         val deniedAuthorization = service.beginAuthorization(denied.id)
+        assertEquals(IssuanceOfferState.InProgress, service.offerState(denied.id))
         assertIs<WalletIssuanceOutcome.Cancelled>(
             service.continueAuthorization(
                 WalletIssuanceAuthorizationCallback(
@@ -927,6 +935,7 @@ class WalletIssuanceSessionServiceTest {
                 )
             )
         )
+        assertEquals(IssuanceOfferState.Ended, service.offerState(denied.id))
         val cancelled = service.start(authRequest())
         assertIs<WalletIssuanceOutcome.Cancelled>(service.cancel(cancelled.id))
         assertEquals(
@@ -1520,6 +1529,7 @@ class WalletIssuanceSessionServiceTest {
 
         val restored = WalletIssuanceSessionService(wallet, sessionStore = records, httpClient = client)
         assertFailsWith<IssuanceOutcomeUncertainException> { restored.reviewOffer(session.id) }
+        assertEquals(IssuanceOfferState.InProgress, restored.offerState(session.id))
         val outcome = restored.continuePreAuthorized(session.id)
 
         assertEquals(
@@ -4094,13 +4104,16 @@ class WalletIssuanceSessionServiceTest {
         holderKey: Crypto2Key,
         signer: Crypto2Key? = null,
         profiled: Boolean = false,
+        expired: Boolean = false,
     ): String {
+        val historical = if (expired) Clock.System.now() - 2.days else null
         val issuerKey = signer ?: crypto2SigningKey("issuer-" + holderKey.id.value)
         val algorithm = SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER)
         val certificates = if (profiled) {
             val authority = crypto2SigningKey("test-iaca")
             val root = X509CertificateUtil.createSelfSignedCertificate(authority, algorithm) {
                 profileIaCaRootCertificate(issuerDnCountryCode = "AT", issuerDnCommonName = "Test IACA", issuerUri = ISSUER)
+                if (historical != null) validity = X509Certificate.Validity(historical - 1.days, historical + 1.days)
             }
             val signerCertificate = X509CertificateUtil.createCertificate(authority, root, algorithm) {
                 profileDocumentSignerCertificate(
@@ -4110,6 +4123,7 @@ class WalletIssuanceSessionServiceTest {
                     subjectDnCountryCode = "AT",
                     subjectDnCommonName = "Test signer",
                 )
+                if (historical != null) validity = X509Certificate.Validity(historical - 1.days, historical + 1.days)
             }
             listOf(signerCertificate, root)
         } else {
@@ -4124,6 +4138,9 @@ class WalletIssuanceSessionServiceTest {
             issuerCertificate = certificates.map { CoseCertificate(it.encodedDer.toByteArray()) },
             holderKey = holderPublicJwk.toCoseKey(),
             docType = MDOC_DOCTYPE,
+            signedAt = historical,
+            validFrom = historical,
+            validUntil = historical?.plus(60.seconds),
             data = MdocIssuer.MdocUniversalIssuanceData(
                 namespaces = mapOf(
                     MDOC_NAMESPACE to JsonObject(

@@ -31,6 +31,9 @@ internal var testIssuerOrigin: String? = null
  */
 internal fun demoWalletConfig(): DemoWalletConfig = DemoWalletConfig(
     developmentHttpOrigins = if (BuildConfig.DEBUG) setOfNotNull(testIssuerOrigin) else emptySet(),
+    migrationProfilesJson = BuildConfig.MIGRATION_PROFILES_BASE64.takeIf(String::isNotEmpty)?.let {
+        android.util.Base64.decode(it, android.util.Base64.DEFAULT).decodeToString()
+    },
     walletProviderDisplayName = BuildConfig.WALLET_PROVIDER_DISPLAY_NAME,
     walletProviderBaseUrl = BuildConfig.WALLET_PROVIDER_BASE_URL,
     walletProviderServicePath = BuildConfig.WALLET_PROVIDER_SERVICE_PATH,

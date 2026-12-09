@@ -39,6 +39,7 @@ internal fun IdentitySetupScreen(
     biometricKind: DemoBiometricKind = DemoBiometricKind.Generic,
     providerSetup: WalletDemoProviderSetup? = null,
     onEditProvider: suspend (WalletDemoProviderChoice) -> Boolean = { true },
+    onImport: (() -> Unit)? = null,
 ) {
     var providerChoice by rememberSaveable(stateSaver = providerChoiceSaver) {
         mutableStateOf(providerSetup?.draft ?: WalletDemoProviderChoice.None)
@@ -171,28 +172,36 @@ internal fun IdentitySetupScreen(
                                     Text(stringResource(if (providerSetup == null) Res.string.setup_intro else Res.string.wallet_provider_setup_intro), style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     setup.message?.let { Text(it) }
-                                    if (selected != null) WalletSection(if (providerSetup == null) stringResource(Res.string.setup_summary) else null, selected.recovery.detail) {
-                                        SigningKeySummary(
-                                            if (selected.recovery.id == "new") stringResource(Res.string.setup_no_backup) else selected.recovery.title,
-                                            selected.storage.title, intendedApproval?.title ?: selected.approval.title, enabled = !refreshing,
-                                            onEdit = { selectedStep -> pageName = IdentitySetupPage.entries.first { it.choiceStep == selectedStep }.name },
-                                        )
-                                        if (providerSetup != null) {
-                                            SettingsDivider()
-                                            WalletNavigationRow(
-                                                title = stringResource(Res.string.wallet_provider_settings),
-                                                summary = when (val choice = providerChoice) {
-                                                    is WalletDemoProviderChoice.Custom -> choice.provider.displayName
-                                                    is WalletDemoProviderChoice.Preset -> providerSetup.preset?.takeIf { it.id == choice.id }?.displayName ?: choice.id
-                                                    else -> stringResource(Res.string.wallet_provider_none)
-                                                },
-                                                onClick = { pageName = IdentitySetupPage.Provider.name },
-                                                enabled = !refreshing,
-                                                modifier = Modifier.testTag("wallet.keySetupEdit.Provider"),
+                                    if (selected != null) {
+                                        WalletSection(if (providerSetup == null) stringResource(Res.string.setup_summary) else null, selected.recovery.detail) {
+                                            SigningKeySummary(
+                                                if (selected.recovery.id == "new") stringResource(Res.string.setup_no_backup) else selected.recovery.title,
+                                                selected.storage.title, intendedApproval?.title ?: selected.approval.title, enabled = !refreshing,
+                                                onEdit = { selectedStep -> pageName = IdentitySetupPage.entries.first { it.choiceStep == selectedStep }.name },
                                             )
-                                            if (!refreshing && needsSession && providerToken.isEmpty()) {
-                                                SettingsNotice(stringResource(Res.string.wallet_provider_reenter), error = true)
+                                            if (providerSetup != null) {
+                                                SettingsDivider()
+                                                WalletNavigationRow(
+                                                    title = stringResource(Res.string.wallet_provider_settings),
+                                                    summary = when (val choice = providerChoice) {
+                                                        is WalletDemoProviderChoice.Custom -> choice.provider.displayName
+                                                        is WalletDemoProviderChoice.Preset -> providerSetup.preset?.takeIf { it.id == choice.id }?.displayName ?: choice.id
+                                                        else -> stringResource(Res.string.wallet_provider_none)
+                                                    },
+                                                    onClick = { pageName = IdentitySetupPage.Provider.name },
+                                                    enabled = !refreshing,
+                                                    modifier = Modifier.testTag("wallet.keySetupEdit.Provider"),
+                                                )
+                                                if (!refreshing && needsSession && providerToken.isEmpty()) {
+                                                    SettingsNotice(stringResource(Res.string.wallet_provider_reenter), error = true)
+                                                }
                                             }
+                                        }
+                                        if (onImport != null) WalletSection {
+                                            WalletNavigationRow(stringResource(Res.string.migration_import), onImport,
+                                                Modifier.testTag("wallet.onboardingImport"), enabled = !refreshing,
+                                                summary = stringResource(Res.string.migration_summary),
+                                                icon = { SettingsSymbol(Res.drawable.settings_import) })
                                         }
                                     } else if (!refreshing) {
                                         Text(intendedApproval?.title ?: stringResource(Res.string.setup_no_options))

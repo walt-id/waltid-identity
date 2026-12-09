@@ -1217,6 +1217,19 @@ class WalletDemoController(
         discardPresentationPreview(previous.activePresentationPreviewHandle())
     }
 
+    /** Installs a wallet-bound migration session in the usual receipt, browser and deferred UI. */
+    fun reviewMigrationIssuance(session: WalletDemoIssuanceSession) {
+        check(_state.value.auth == WalletAuthState.Unlocked && _state.value.session is WalletSessionState.Ready)
+        if (issuanceSession.value?.session?.id == session.id) {
+            _state.update { it.copy(selectedTab = WalletDemoTab.Receive) }
+            return
+        }
+        startNewReceiveFlow()
+        issuanceSession.value = ActiveIssuance.Reviewing(session)
+        _state.update { it.copy(selectedTab = WalletDemoTab.Receive, offerPreview = session.preview,
+            issuanceCopyCounts = initialIssuanceCopyCounts(session.preview), operation = WalletOperationState.OfferPreview) }
+    }
+
     fun previewOffer() {
         val current = _state.value
         val offerUrl = current.requestDrafts.offerUrl.trim()

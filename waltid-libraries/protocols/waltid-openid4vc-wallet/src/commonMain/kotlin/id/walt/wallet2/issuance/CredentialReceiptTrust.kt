@@ -85,13 +85,30 @@ class CredentialReceiptTrust(authorities: List<CredentialReceiptAuthority>) {
         false
     }
 
-    internal suspend fun verify(origin: String?, credential: DigitalCredential) {
+    /** Authenticates the signed credential for this protocol issuer and binds its durable origin. */
+    suspend fun authenticateForStorage(credentialIssuer: String, stored: StoredCredential): StoredCredential {
+        verify(credentialIssuer, stored.credential)
+        return stored.copy(metadata = receiptMetadata(stored.metadata, credentialIssuer))
+    }
+
+    /** Checks the signed origin of a held credential for a reissuance descriptor, including after expiry. */
+    suspend fun authenticatesOrigin(credentialIssuer: String, stored: StoredCredential): Boolean = try {
+        verify(credentialIssuer, stored.credential, allowExpired = true)
+        true
+    } catch (_: CredentialReceiptTrustException) {
+        false
+    }
+
+    internal suspend fun verify(origin: String?, credential: DigitalCredential) =
+        verify(origin, credential, allowExpired = false)
+
+    private suspend fun verify(origin: String?, credential: DigitalCredential, allowExpired: Boolean) {
         try {
             val candidates = pins.filter { it.authority.credentialIssuer == origin }
             require(candidates.isNotEmpty())
             when (credential) {
-                is SdJwtCredential -> verifySdJwt(credential, candidates)
-                is MdocsCredential -> verifyMdoc(credential, candidates)
+                is SdJwtCredential -> verifySdJwt(credential, candidates, allowExpired)
+                is MdocsCredential -> verifyMdoc(credential, candidates, allowExpired)
                 else -> throw CredentialReceiptTrustException()
             }
         } catch (cancelled: CancellationException) {
@@ -116,7 +133,7 @@ class CredentialReceiptTrust(authorities: List<CredentialReceiptAuthority>) {
         Pin(authority, EncodedKey.Jwk(BinaryData(authority.publicJwk.encodeToByteArray()), privateMaterial = false))
     }
 
-    private suspend fun verifySdJwt(credential: SdJwtCredential, candidates: List<Pin>) {
+    private suspend fun verifySdJwt(credential: SdJwtCredential, candidates: List<Pin>, allowExpired: Boolean) {
         val wire = requireNotNull(credential.signedWithDisclosures)
         val jwt = wire.substringBefore('~')
         val decoded = CompactJws.decodeUnverified(jwt)
@@ -134,7 +151,7 @@ class CredentialReceiptTrust(authorities: List<CredentialReceiptAuthority>) {
         for (name in listOf("nbf", "exp")) {
             val value = claims[name]?.jsonPrimitive ?: continue
             val time = requireNotNull(value.takeUnless { it.isString }?.doubleOrNull)
-            require(time.isFinite() && if (name == "exp") now < time else now >= time)
+            require(time.isFinite() && if (name == "exp") allowExpired || now < time else now >= time)
         }
         require(CredentialParser.detectAndParse(wire).second.credentialData == credential.credentialData)
     }
@@ -149,17 +166,19 @@ class CredentialReceiptTrust(authorities: List<CredentialReceiptAuthority>) {
         false
     }
 
-    private suspend fun verifyMdoc(credential: MdocsCredential, candidates: List<Pin>) {
+    private suspend fun verifyMdoc(credential: MdocsCredential, candidates: List<Pin>, allowExpired: Boolean) {
         val canonical = CredentialParser.detectAndParse(requireNotNull(credential.signed)).second as MdocsCredential
         require(canonical.credentialData == credential.credentialData)
         val now = Clock.System.now()
-        val result = verifyIssuerAuthentication(canonical.document, verificationTime = now)
+        val mso = requireNotNull(canonical.documentMso)
+        val validity = mso.validityInfo
+        require(validity.signed <= now && validity.validFrom <= now && validity.validFrom <= validity.validUntil)
+        require(allowExpired || now <= validity.validUntil)
+        val result = verifyIssuerAuthentication(canonical.document, verificationTime = if (allowExpired) validity.signed else now)
         require(result.coseAlgorithm == -7)
         val publicKey = requireNotNull(result.signerKey.capabilities.publicKeyExporter).exportPublicKey()
         val actual = Jwk.sha256Thumbprint(publicKey.toPublicJwk(result.signerKey.spec))
         require(candidates.any { it.authority is CredentialReceiptAuthority.Mdoc && Jwk.sha256Thumbprint(it.key) == actual })
-        val mso = requireNotNull(canonical.documentMso)
-        require(now >= mso.validityInfo.validFrom && now <= mso.validityInfo.validUntil && mso.validityInfo.signed <= now)
         verifyIssuerSignedItemDigests(canonical.document, mso)
     }
 }

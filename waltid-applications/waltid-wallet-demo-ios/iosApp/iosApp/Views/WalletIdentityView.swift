@@ -6,6 +6,7 @@ struct WalletIdentityView: View {
     var biometricAvailability: DemoBiometricAvailability = .available
     var biometricKind: DemoBiometricKind = .generic
     @ObservedObject var model: WalletIdentityScreenModel
+    var onImport: (() -> Void)? = nil
     @Environment(\.scenePhase) private var scenePhase
     @State private var choosingProvider = false
     @State private var deletion: WalletIdentityScreenModel.Choice?
@@ -95,7 +96,7 @@ struct WalletIdentityView: View {
             } else if let selected = model.selected {
                 SigningKeySetupContent(options: model.setupOptions, selected: selected, step: step, requestedApproval: model.requestedApproval,
                     onSelect: model.select, onEdit: model.edit,
-                    providerRow: model.providerStore.map { WalletProviderRow(store: $0, draft: model.providerDraft) { choosingProvider = true } })
+                    providerRow: model.providerStore.map { WalletProviderRow(store: $0, draft: model.providerDraft) { choosingProvider = true } }, onImport: onImport)
             }
             if model.identity == nil && step == .summary && model.loaded && !model.refreshing {
                 if model.approvalUnavailable && biometricAvailability != .available {

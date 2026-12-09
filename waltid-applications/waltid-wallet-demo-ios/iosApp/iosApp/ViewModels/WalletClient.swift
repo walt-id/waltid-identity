@@ -21,6 +21,7 @@ struct BrowserIssuanceRequest: Sendable {
 
 
 protocol WalletClient {
+    func migrationWallet() async throws -> Wallet
     func reviewPresentation(_ handle: PresentationPreviewHandle, selection: PresentationSelection, did: String?) async throws -> DemoPresentationReview
     func credentialStatusUpdates() async throws -> AsyncThrowingStream<CredentialStatusSnapshot, Error>
     func credentialStatusSnapshot() async throws -> CredentialStatusSnapshot?
@@ -57,6 +58,8 @@ extension WalletClient {
     func pendingReview(_ id: IssuanceSessionID, retry: IssuanceRetry) async throws -> RestoredIssuanceReview? { nil }
     func approveSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing approval unavailable") }
     func declineSigning(sessionID: IssuanceSessionID) async throws -> IssuanceOutcome { throw WalletError.invalidInput("Signing decline unavailable") }
+    func migrationWallet() async throws -> Wallet { throw WalletError.internalFailure("Wallet migration is unavailable") }
+
     func reconcileBackgroundStatus(automaticChecks: Bool, resumePaused: Bool) async throws -> CredentialStatusMaintenanceEnrollment? { nil }
     func setBackgroundStatusPreference(_ preference: CredentialStatusMaintenancePreference) async throws -> CredentialStatusMaintenanceEnrollment? { nil }
     func invalidateCredentialStatusSnapshot() async throws {}
@@ -233,6 +236,8 @@ final class SDKWalletClient: WalletClient {
     private let configuration: Result<WalletConfiguration, Error>
     private var cachedWallet: Wallet?
     private var opening: Task<Wallet, Error>?
+
+    func migrationWallet() async throws -> Wallet { try await wallet() }
 
     private func wallet() async throws -> Wallet {
         if let cachedWallet {

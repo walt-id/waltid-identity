@@ -7,7 +7,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmReset = false
     @State private var destination: Destination?
-    private enum Destination { case walletAccess, signingKey, walletProvider, credentialStatus, technicalDetails, nearby, digitalCredentials }
+    private enum Destination { case walletAccess, signingKey, walletProvider, migration, credentialStatus, technicalDetails, nearby, digitalCredentials }
 
     var body: some View {
         List {
@@ -26,6 +26,8 @@ struct SettingsView: View {
                         destination = .walletProvider
                     }
                 }
+                SettingsDestinationRow("Import and export", systemImage: "arrow.left.arrow.right", summary: String(localized: "Move credentials and transaction history"),
+                    identifier: "wallet.settingsMigration") { destination = .migration }
                 SettingsDestinationRow("Credential status", systemImage: "checkmark.circle", summary: String(localized: "Checks and last-known results"),
                     identifier: "settings-credential-status") {
                     destination = .credentialStatus
@@ -79,6 +81,7 @@ struct SettingsView: View {
                         viewModel.objectWillChange.send()
                     }
                 }
+            case .migration: WalletMigrationView(viewModel: viewModel, onboarding: false)
             case .credentialStatus: CredentialStatusSettingsView(viewModel: viewModel)
             case .technicalDetails: TechnicalDetailsView(viewModel: viewModel)
             case .nearby: NearbySettingsView(viewModel: viewModel)
