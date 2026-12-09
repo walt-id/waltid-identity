@@ -3,9 +3,10 @@ package id.walt.wallet2.handlers
 import kotlinx.serialization.Serializable
 
 /**
- * What the wallet keeps under a record key. Stores that switch on this enum must handle [RESULT]
- * when upgrading. It is a read-only outcome for the app and cannot resume an exchange.
- * [WalletIssuanceSessionState] writes results only when the caller enables retention.
+ * What the wallet keeps under a record key. Before enabling receipt retention or sharing a
+ * store with a wallet that writes receipts, update and recompile exhaustive `when` expressions
+ * to handle [RESULT]. Older readers can fail on this value. A receipt cannot resume an exchange.
+ * [WalletIssuanceSessionState] defaults to retention off. Mobile wallets enable it.
  */
 @Serializable
 enum class WalletIssuanceSessionRecordKind {

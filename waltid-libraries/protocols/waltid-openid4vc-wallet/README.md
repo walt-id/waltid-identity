@@ -422,4 +422,16 @@ Freshness headers from validated authorization-server metadata responses are ret
 
 The built-in in-memory, server SQL, mobile SQLDelight and ES stores atomically create shared freshness records. Concurrent updates merge only the received fields; storage conflicts retry the local update without resending the OAuth request. Custom stores can implement `AtomicWalletIssuanceSessionCreationStore` for the same coordination across runtimes. Older store interfaces remain supported with their existing coordination within one wallet runtime.
 
-Compatibility: `CLIENT_ATTESTATION_FRESHNESS` is a new public record kind. Exhaustive enum consumers must handle it. Older library/service versions cannot read stores containing this kind; downgrade or mixed-version access is unsupported while these records remain, even though no schema migration is needed.
+## Upgrading an issuance session store
+
+Before enabling receipt retention or sharing a store with a wallet that writes receipts,
+update and recompile every exhaustive `when` over `WalletIssuanceSessionRecordKind` to handle
+`RESULT`. A reader compiled against 1.3.1 can fail when it encounters this value. Keep older
+readers away from stores containing receipts.
+
+Protect the opaque payload like other wallet records. A receipt records progress for up to
+24 hours. Read it with `recentResults(sessionId)` and never use it to resume an exchange. Mobile wallets
+enable retention. Direct users of `WalletIssuanceSessionState` opt in with `retainResults = true`.
+
+If upgrading from before `CLIENT_ATTESTATION_FRESHNESS`, handle that kind too. Versions that
+predate it cannot share or reopen a store while freshness records remain, even without a schema change.
