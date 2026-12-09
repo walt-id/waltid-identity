@@ -151,5 +151,27 @@ class DPoPRefreshFlowTest {
         val expired = assertIs<AccessTokenRequestResult.Success>(request(finalToken, if (expectedBinding != null) proof() else null)).request.withIssuer(issuer).authenticate()
         assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(provider.createAccessTokenResponse(expired, options)).error.error)
         assertTrue(assertNotNull(repository.get(refreshIssuer.signature(finalToken))).active)
+        if (grant == GrantType.AuthorizationCode) {
+            deadline = Clock.System.now() + 1.days
+            val repeat = assertIs<AccessTokenRequestResult.Success>(provider.createAccessTokenRequest(initialForm,
+                headers = if (bound) mapOf("DPoP" to listOf(proof())) else emptyMap(), tokenEndpointUri = endpoint,
+            )).request.withIssuer(issuer).authenticate()
+            assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(provider.createAccessTokenResponse(repeat, options)).error.error)
+            assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(provider.createAccessTokenResponse(expired, options)).error.error)
+            val uri = "$issuer/deferred_credential"
+            val scheme = if (response.tokenType == "DPoP") AccessTokenAuthorizationScheme.DPOP else AccessTokenAuthorizationScheme.BEARER
+            suspend fun context(target: String) = ProtectedResourceAccessTokenContext(
+                authorization = AccessTokenAuthorization(scheme, response.accessToken), expectedIssuer = issuer, targetUri = target,
+                dpopProofHeaderValues = if (scheme == AccessTokenAuthorizationScheme.DPOP) listOf(proof(target = target, accessToken = response.accessToken)) else emptyList(),
+            )
+            val deferred = assertIs<DeferredCredentialRequestResult.OAuthFailure>(provider.createDeferredCredentialRequest(emptyMap(), context(uri))).error
+            assertEquals("invalid_token", deferred.error)
+            assertEquals(401, provider.writeDeferredCredentialError(deferred).status)
+            val notification = assertIs<id.walt.openid4vci.requests.notification.NotificationRequestResult.OAuthFailure>(
+                provider.createNotificationRequest(emptyMap(), context("$issuer/notification")),
+            ).error
+            assertEquals("invalid_token", notification.error)
+            assertEquals(401, provider.writeNotificationError(notification, scheme).status)
+        }
     }
 }

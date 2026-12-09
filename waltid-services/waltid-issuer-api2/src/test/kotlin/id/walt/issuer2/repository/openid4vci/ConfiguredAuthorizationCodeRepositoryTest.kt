@@ -1,5 +1,6 @@
 package id.walt.issuer2.repository.openid4vci
 
+import id.walt.commons.testing.checkAuthorizationGrantStorage
 import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.pkce.PkceBinding
@@ -20,6 +21,11 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 
 class ConfiguredAuthorizationCodeRepositoryTest {
+
+    @Test
+    fun concurrentGrantTransitions() = runTest {
+        ConfiguredAuthorizationCodeRepository().use { store -> checkAuthorizationGrantStorage(store, store) }
+    }
 
     @Test
     fun pkceBindingSurvivesStorageRoundTrip() = runTest {
@@ -85,7 +91,7 @@ class ConfiguredAuthorizationCodeRepositoryTest {
         pkceBinding = PkceBinding.NotUsed,
         dpopBinding = DPoPBinding.Unbound,
         issuedAt = kotlin.time.Clock.System.now(),
-        code = "auth-code-${Clock.System.now().toEpochMilliseconds()}",
+        code = java.util.UUID.randomUUID().toString(),
         clientId = "wallet-client",
         redirectUri = "https://wallet.example/callback",
         grantedScopes = setOf("openid"),

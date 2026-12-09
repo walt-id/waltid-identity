@@ -12,6 +12,8 @@ import id.walt.openid4vci.tokens.access.refreshTokenDpopBinding
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.handlers.endpoints.token.TokenEndpointHandler
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
+import kotlin.coroutines.cancellation.CancellationException
 import id.walt.openid4vci.repository.authorization.DuplicateCodeException
 import id.walt.openid4vci.repository.refresh.DefaultRefreshTokenRecord
 import id.walt.openid4vci.repository.refresh.RefreshTokenRepository
@@ -37,6 +39,7 @@ class RefreshTokenTokenEndpoint(
     private val accessTokenIssuer: AccessTokenIssuer,
     private val refreshTokenIssuer: RefreshTokenIssuer,
     private val refreshTokenVerifier: RefreshTokenVerifier,
+    private val grants: AuthorizationGrantRepository? = null,
 ) : TokenEndpointHandler {
 
     override fun canHandleTokenEndpointRequest(request: AccessTokenRequest): Boolean =
@@ -80,16 +83,11 @@ class RefreshTokenTokenEndpoint(
         }
         val record = try {
             refreshTokenRepository.get(refreshTokenSignature)
-        } catch (e: DuplicateCodeException) {
-            return AccessTokenResponseResult.Failure(
-                unresolvedRequest,
-                OAuthError(OAuthErrorCodes.SERVER_ERROR, e.message),
-            )
-        } catch (_: IllegalArgumentException) {
-            return AccessTokenResponseResult.Failure(
-                unresolvedRequest,
-                OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh token is invalid"),
-            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return AccessTokenResponseResult.Failure(unresolvedRequest,
+                OAuthError(OAuthErrorCodes.SERVER_ERROR, "Refresh token lookup failed"))
         } ?: return AccessTokenResponseResult.Failure(
             unresolvedRequest,
             OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh token is invalid"),
@@ -99,7 +97,8 @@ class RefreshTokenTokenEndpoint(
 
         return try {
             val session = requireNotNull(resolvedRequest.session)
-            if (!record.active || Clock.System.now() >= record.expiresAt) {
+            val grantId = record.authorizationGrantId
+            if (!record.active || Clock.System.now() >= record.expiresAt || (grantId != null && grants?.isActive(grantId) != true)) {
                 return AccessTokenResponseResult.Failure(
                     resolvedRequest,
                     OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh token is invalid"),
@@ -217,6 +216,11 @@ class RefreshTokenTokenEndpoint(
             val sessionExpiresAt = session.expiresAt[TokenType.ACCESS_TOKEN]?.takeIf { it > now }
             val accessTokenExpiresAt = credentialAuthorization?.issuanceDeadline?.let { minOf(it, now + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds) }
                 ?: (sessionExpiresAt ?: (now + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds))
+            val activeAtMint = grantId == null || grants?.isActive(grantId, accessTokenExpiresAt) == true
+            if (!activeAtMint || Clock.System.now() >= minOf(record.expiresAt, verifiedRefreshToken.expiresAt)) {
+                return AccessTokenResponseResult.Failure(resolvedRequest,
+                    OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh grant is inactive"))
+            }
             val issuer = updatedRequest.issClaim ?: verifiedRefreshToken.issuer
             val accessToken = accessTokenIssuer.issue(
                 defaultAccessTokenClaims(
@@ -230,6 +234,7 @@ class RefreshTokenTokenEndpoint(
                         putAll(session.clientAuthenticationClaims())
                         putAll(updatedRequest.dpopAccessTokenClaims())
                         credentialAuthorization?.let { putAll(it.tokenClaims()) }
+                        grantId?.let { put(AuthorizationGrantRepository.ACCESS_TOKEN_CLAIM, it) }
                         effectiveClientId?.let { put("client_id", it) }
                         session.customAttributes["issuance_session_id"]?.let {
                             put("issuance_session_id", it)
@@ -267,6 +272,7 @@ class RefreshTokenTokenEndpoint(
                     expiresAt = record.expiresAt,
                     grantedAuthorizationDetails = record.grantedAuthorizationDetails,
                     dpopJwkThumbprint = updatedRequest.refreshTokenDpopBinding(),
+                    authorizationGrantId = grantId,
                 )
                 if (refreshTokenRepository.rotate(refreshTokenSignature, newRecord) == null) {
                     return AccessTokenResponseResult.Failure(
@@ -300,10 +306,12 @@ class RefreshTokenTokenEndpoint(
             // The provider maps selection errors to invalid_request. The refresh
             // token is still valid and has not been rotated at this point.
             throw e
-        } catch (_: IllegalArgumentException) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             AccessTokenResponseResult.Failure(
                 resolvedRequest,
-                OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh token is invalid"),
+                OAuthError(OAuthErrorCodes.SERVER_ERROR, "Refresh token processing failed"),
             )
         }
     }

@@ -1023,6 +1023,19 @@ OAuth errors, and explicitly configured anonymous pre-authorized requests remain
 Attestation challenges are separate from credential proof `c_nonce` values from `/nonce`;
 neither can substitute for the other.
 
+## Authorization code recovery and rollout
+
+When a wallet repeats a redeemed authorization code with its original client and proof
+bindings, Issuer2 returns `400 invalid_grant` and revokes the grant for that code.
+Credential requests, deferred polling and notifications using its access tokens then
+return `401 invalid_token`. Refreshing the grant returns `400 invalid_grant`. If a
+wallet loses the original token response, start a fresh authorization to obtain a new code.
+
+Coordinate the upgrade across all issuer replicas. Before switching versions, pause
+new authorizations and allow pending codes to drain for the configured code lifetime.
+Resume traffic once all replicas can enforce grant revocation. Tokens issued before
+the upgrade keep their existing expiry and sender bindings.
+
 ## Retrying a refresh after a lost response
 
 If the wallet loses the response to an ordinary sender-constrained refresh, retry the

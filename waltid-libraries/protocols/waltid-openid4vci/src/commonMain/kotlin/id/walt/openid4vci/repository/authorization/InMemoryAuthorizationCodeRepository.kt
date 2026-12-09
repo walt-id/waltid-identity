@@ -3,28 +3,35 @@ package id.walt.openid4vci.repository.authorization
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
-/**
- * In-memory authorization code repository.
- *
- * Suitable for single-instance deployments, development, and testing.
- */
-class InMemoryAuthorizationCodeRepository : AuthorizationCodeRepository {
-    private val records = mutableMapOf<String, AuthorizationCodeRecord>()
+open class InMemoryAuthorizationCodeRepository(
+    private val issuerScope: suspend () -> String = { "" },
+) : AuthorizationGrantRepository() {
+    private val records = mutableMapOf<Pair<String, String>, AuthorizationGrant>()
+    private var nextCleanup = Instant.DISTANT_PAST
     private val lock = SynchronizedObject()
 
-    override suspend fun save(record: AuthorizationCodeRecord) {
-        synchronized(lock) {
-            if (records.containsKey(record.code)) {
-                throw DuplicateCodeException()
-            }
-            records[record.code] = record
-        }
+    override suspend fun read(id: String): AuthorizationGrant? {
+        val key = issuerScope() to id
+        return synchronized(lock) { records[key] }
     }
 
-    override suspend fun consume(code: String): AuthorizationCodeRecord? =
-        synchronized(lock) {
-            val record = records.remove(code) ?: return@synchronized null
-            record.takeIf { Clock.System.now() < it.expiresAt }
+    override suspend fun replace(id: String, expected: AuthorizationGrant?, replacement: AuthorizationGrant): Boolean {
+        val key = issuerScope() to id
+        return synchronized(lock) {
+            if (expected == null) {
+                val now = Clock.System.now()
+                if (now >= nextCleanup) {
+                    records.entries.removeAll { it.value.retainUntil <= now }
+                    nextCleanup = now + 1.minutes
+                }
+                records[key]?.takeIf { it.retainUntil <= now }?.let { records.remove(key) }
+            }
+            if (records[key] != expected) return@synchronized false
+            records[key] = replacement
+            true
         }
+    }
 }

@@ -9,7 +9,7 @@ interface AuthorizationCodeRepository {
     @Throws(DuplicateCodeException::class, CancellationException::class)
     suspend fun save(record: AuthorizationCodeRecord)
 
-    /** Atomically removes and returns the code at most once. An expired or unknown code may return null. */
+    /** Atomically consumes and returns the pending code at most once. An expired or unknown code may return null. */
     suspend fun consume(code: String): AuthorizationCodeRecord?
 }
 
