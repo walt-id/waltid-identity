@@ -16,7 +16,7 @@ final class BatchIssuanceE2ETests: XCTestCase {
         let offer = try await fixture.createOffer(scenario: scenario, platform: .ios)
         let app = XCUIApplication()
         let ui = WalletE2EUI(app: app)
-        let environment = ["WALLET_ID": "batch-\(UUID().uuidString)", "WALLET_TEST_HTTP_ORIGIN": issuer, "ATTESTATION_BASE_URL": "", "TRANSACTION_DATA_PROFILES_URL": ""]
+        let environment = ["WALLET_ID": "batch-\(UUID().uuidString)", "WALLET_TEST_HTTP_ORIGIN": issuer, "TRANSACTION_DATA_PROFILES_URL": ""]
         ui.launch(environment: environment)
         XCTAssertEqual(ui.waitUntilWalletReady(timeout: 60), "Wallet ready")
 

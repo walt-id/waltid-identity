@@ -32,7 +32,6 @@ import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.mobile.Wallet
 import id.walt.wallet2.mobile.issuance.CredentialOfferInput
 import id.walt.wallet2.mobile.issuance.IssuanceRequest
-import id.walt.wallet2.mobile.identity.SigningIdentityOperationResult
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.CREDENTIAL_OPERATION_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.UI_ELEMENT_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.assertClaimValueVisibleAfterScrolling
@@ -973,7 +972,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
         }
 
         private suspend fun issueScenario(
-            wallet: MobileWallet,
+            wallet: Wallet,
             scenario: DemoTestBackend.CredentialScenario,
             runtimeOverrides: JsonObject?,
         ): List<String> {
@@ -1065,6 +1064,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 hasGooglePlayServices(context),
             )
 
+            WalletComposeE2EHelper.launchAndUnlock(context, UiDevice.getInstance(instrumentation))
             val created = openAndroidDemoWallet(
                 context = context,
                 // This Play Store emulator cannot enforce protected signing keys; production

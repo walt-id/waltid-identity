@@ -27,6 +27,7 @@ import id.walt.walletdemo.compose.logic.createIosDemoBiometricAuthenticator
 import id.walt.walletdemo.compose.logic.createIosDemoSigningProtectionStore
 import id.walt.walletdemo.compose.logic.createIosDemoWalletProviderPreferences
 import id.walt.walletdemo.compose.logic.WalletDemoSigningProtectionMode
+import id.walt.walletdemo.compose.logic.sessionScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import platform.UIKit.UIViewController
@@ -91,10 +92,6 @@ fun walletDemoViewController(
     requestNfcPresentment: () -> Unit,
     onDigitalCredentialRegistryChanged: () -> Unit,
     walletId: String = "default",
-    attestationBaseUrl: String = "",
-    attestationAttesterPath: String = "",
-    attestationBearerToken: String = "",
-    attestationHostHeader: String = "",
     transactionDataProfilesUrl: String = "",
     developmentHttpOrigin: String? = null,
     signingProtectionMode: String = "optional",
@@ -111,10 +108,6 @@ fun walletDemoViewController(
     val parsedSigningProtectionMode = WalletDemoSigningProtectionMode.parse(signingProtectionMode)
     val config = DemoWalletConfig(
         walletId = walletId,
-        attestationBaseUrl = attestationBaseUrl,
-        attestationAttesterPath = attestationAttesterPath,
-        attestationBearerToken = attestationBearerToken,
-        attestationHostHeader = attestationHostHeader,
         walletProviderDisplayName = walletProviderDisplayName,
         walletProviderBaseUrl = walletProviderBaseUrl,
         walletProviderServicePath = walletProviderServicePath,
@@ -141,12 +134,14 @@ fun walletDemoViewController(
         providerPreferences = providerPreferences,
     )
     val sharingSettings = createIosDemoSharingSettingsStore(appGroupIdentifier)
+    iosProximityController?.dismiss()
     iosControllerScope?.cancel()
-    val controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val controllerScope = wallet.sessionScope(CoroutineScope(SupervisorJob() + Dispatchers.Main))
     iosControllerScope = controllerScope
 
     val readerTrustSettingsController = DemoReaderTrustSettingsController(
-        createIosDemoReaderTrustSettingsStore(appGroupIdentifier)
+        createIosDemoReaderTrustSettingsStore(appGroupIdentifier),
+        scope = controllerScope,
     )
     val proximityController = WalletDemoProximityController(
         wallet = wallet,
@@ -155,6 +150,7 @@ fun walletDemoViewController(
         readerTrustSettingsProvider = readerTrustSettingsController::sessionSnapshot,
         systemPresentationActive = systemPresentationActive,
         requestNfcPresentment = requestNfcPresentment,
+        scope = controllerScope,
     )
     val controller = WalletDemoController(
         wallet = wallet,
@@ -176,7 +172,6 @@ fun walletDemoViewController(
     )
     controller.setBackgroundStatusSchedulingAvailable(backgroundStatusSchedulingAvailable())
     iosController = controller
-    iosProximityController?.dismiss()
     iosProximityController = proximityController
     pendingDeepLink?.let(controller::handleDeepLink)
     pendingDeepLink = null
@@ -188,8 +183,10 @@ fun walletDemoViewController(
     return ComposeUIViewController {
         DisposableEffect(controller) {
             onDispose {
-                controllerScope.cancel()
                 if (iosController === controller) {
+                    proximityController.dismiss()
+                    controllerScope.cancel()
+                    iosProximityController = null
                     iosController = null
                     iosControllerScope = null
                 }

@@ -59,7 +59,7 @@ internal object AndroidWalletProviderSessions {
     private fun keyStore() = KeyStore.getInstance(KEYSTORE).apply { load(null) }
 
     private fun alias(account: String): String =
-        "wallet-provider-session-" + MessageDigest.getInstance("SHA-256").digest(account.encodeToByteArray()).toHexString()
+        "wallet-provider-session-v1-" + MessageDigest.getInstance("SHA-256").digest(account.encodeToByteArray()).toHexString()
 }
 
 internal fun AtomicFile.commitWalletProviderSession(payload: ByteArray) {

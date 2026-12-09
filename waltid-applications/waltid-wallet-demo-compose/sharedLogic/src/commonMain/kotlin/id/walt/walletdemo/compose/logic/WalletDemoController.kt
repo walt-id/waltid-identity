@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -117,7 +118,7 @@ class WalletDemoController(
             session = if (providerChoice == WalletDemoProviderRecord.Resetting) WalletSessionState.Resetting()
                 else WalletSessionState.NotBootstrapped,
             walletProviderSetup = walletProviderPreferences
-                ?.takeIf { access.auth is WalletAuthState.Setup || providerChoice?.isSetup == true }
+                ?.takeIf { providerChoice == null || providerChoice.isSetup }
                 ?.let { it.setup(providerChoice) },
             walletProvider = walletProviderPreferences?.providerFor(providerChoice),
             signingProtectionMode = signingProtectionMode,
@@ -485,7 +486,7 @@ class WalletDemoController(
     }
 
     /** The visible Details screen owns this check, including the wait for enrollment recovery. */
-    suspend fun checkCredentialStatusWhileViewingDetails(credentialId: String) = withContext(dispatcher) {
+    suspend fun checkCredentialStatusWhileViewingDetails(credentialId: String) = whileViewing {
         combine(state, foregroundSession, externalStatusReview, reconciledStatusOwner, ::automaticStatusCheckOwner)
             .distinctUntilChanged()
             .collectLatest { owner ->
@@ -879,7 +880,17 @@ class WalletDemoController(
         }
     }
 
-    suspend fun credentialDetails(id: String): WalletDemoCredential? = wallet.credential(id)
+    suspend fun credentialDetails(id: String): WalletDemoCredential? = whileViewing { wallet.credential(id) }
+
+    // A detail read belongs to both the visible screen and the wallet that must drain it before close.
+    private suspend fun <T> whileViewing(read: suspend () -> T): T {
+        val operation = scope.async(dispatcher) { read() }
+        return try {
+            operation.await()
+        } finally {
+            operation.cancel()
+        }
+    }
 
     fun deleteCredential(credentialId: String) {
         if (_state.value.session !is WalletSessionState.Ready) return
@@ -922,25 +933,39 @@ class WalletDemoController(
         val loadingStopped = cancelLoading()
         walletResetJob = scope.launch(dispatcher) {
             loadingStopped.join()
-            runCatching { beforeDelete() }.exceptionOrNull()?.let { error ->
+            try {
+                beforeDelete()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
                 setOperationError(WalletDisplayText.ResetWalletFailed, error, _state.value.selectedTab)
                 return@launch
             }
-            val deleted = runCatching { deleteWalletAndReconcileBackground() }
-            deleted.exceptionOrNull()?.let { error ->
-                if (error is DemoWalletStorageInUse) {
-                    setOperationError(WalletDisplayText.ResetWalletFailed, error, _state.value.selectedTab)
+            val previous = getAndUpdateState {
+                WalletDemoUiState(
+                    access = it.access, session = WalletSessionState.Resetting(),
+                    backgroundStatusSchedulingAvailable = it.backgroundStatusSchedulingAvailable,
+                )
+            }
+            try {
+                val restore = walletProviderMutex.withLock { walletProviderPreferences?.beginReset() }
+                try {
+                    deleteWalletAndReconcileBackground()
+                } catch (busy: DemoWalletStorageInUse) {
+                    if (previous.session is WalletSessionState.Resetting) throw busy
+                    walletProviderMutex.withLock { restore?.invoke() }
+                    // Keep the wallet, but never reopen a review cancelled before deletion.
+                    val usable = previous.walletReplacementState(previous.session, previous.selectedSigningProtection)
+                    _state.update { usable.copy(access = it.access, deferredCredentials = previous.deferredCredentials) }
+                    setOperationError(WalletDisplayText.ResetWalletFailed, busy, previous.selectedTab)
                     return@launch
                 }
-                val message = WalletDisplayText.failure(WalletDisplayText.ResetWalletFailed, error)
-                _state.update { state ->
-                    state.copy(
-                        session = WalletSessionState.Failed(message),
-                        offerPreview = null, authorizationRequestUrl = null, deferredCredentials = emptyList(),
-                        presentationReview = null, selectedPresentationCredentialOptions = emptySet(),
-                        selectedPresentationDisclosureOptions = emptySet(),
-                        receiveCompleted = false, presentationCompleted = false,
-                    )
+                walletProviderMutex.withLock {
+                    if (walletProviderPreferences == null) pinStore.clear()
+                    else walletProviderPreferences.finishReset {
+                        pinStore.clear()
+                        check(!pinStore.hasPin()) { "Could not remove the wallet PIN." }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
