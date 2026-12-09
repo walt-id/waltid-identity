@@ -321,3 +321,20 @@ private func mayReply(
         destination.absoluteString == "https://bank.example/wallet/response"
 }
 // doc-snippet:end swift-verifier-policy
+
+// doc-snippet:start swift-read-offer
+@MainActor private func readOffer(
+    wallet: Wallet,
+    request: IssuanceRequest,
+    showRetry: (String) -> Void,
+    log: (String) -> Void
+) async throws -> IssuanceSession? {
+    do {
+        return try await wallet.startIssuance(request)
+    } catch let error as WalletError where error == .network || error == .timeout {
+        log(error == .network ? "offer discovery network" : "offer discovery timeout")
+        showRetry("\(error.localizedDescription) Check your connection and try opening the offer again.")
+        return nil
+    }
+}
+// doc-snippet:end swift-read-offer

@@ -55,6 +55,7 @@ import id.walt.wallet2.mobile.presentation.PresentationResult
 import id.walt.wallet2.mobile.presentation.PresentationReview
 import id.walt.wallet2.mobile.presentation.PresentationSelection
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
+import id.walt.wallet2.mobile.WalletFailure
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
@@ -360,3 +361,20 @@ private fun mayReply(
         clientId == "x509_san_dns:bank.example" &&
         destination == "https://bank.example/wallet/response"
 // doc-snippet:end kotlin-verifier-policy
+
+// doc-snippet:start kotlin-read-offer
+private suspend fun readOffer(
+    wallet: Wallet,
+    request: IssuanceRequest,
+    showRetry: (String) -> Unit,
+    log: (String) -> Unit,
+): IssuanceSession? = try {
+    wallet.startIssuance(request)
+} catch (error: Exception) {
+    val failure = WalletFailure.classify(error)
+    if (failure != WalletFailure.network && failure != WalletFailure.timeout) throw error
+    log("offer discovery ${failure.name}")
+    showRetry("${failure.userMessage} Check your connection and try opening the offer again.")
+    null
+}
+// doc-snippet:end kotlin-read-offer
