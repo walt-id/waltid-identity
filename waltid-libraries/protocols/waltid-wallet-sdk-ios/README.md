@@ -22,7 +22,7 @@ Start with the [mobile wallet guides](https://docs.walt.id/community-stack/mobil
 
 ## Add the SDK
 
-Use macOS, Xcode and an iOS app targeting 15.4 or later. From the Identity root, assemble the local binary for the same checkout as the Swift package.
+Use macOS, Xcode and an iOS app targeting 18.5 or later. From the Identity root, assemble the local binary for the same checkout as the Swift package.
 
 ```sh
 ./gradlew :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:assembleWalletCoreReleaseXCFramework -PenableIosBuild=true

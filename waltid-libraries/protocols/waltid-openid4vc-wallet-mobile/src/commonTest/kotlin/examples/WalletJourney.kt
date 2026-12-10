@@ -1,6 +1,7 @@
 package examples
 
 // doc-snippet:start kotlin-receive-imports
+import id.walt.wallet2.handlers.WalletIssuanceErrorCode
 import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.handlers.WalletIssuanceMetadataProvenance
 import id.waltid.openid4vci.wallet.metadata.CredentialIssuerMetadataTrustResolver
@@ -273,7 +274,7 @@ private suspend fun Screen.received(outcome: WalletIssuanceOutcome) {
         is WalletIssuanceOutcome.Cancelled -> Unit
     }
     show(outcome)
-    if (outcome is WalletIssuanceOutcome.Failed && outcome.error.issuerTrustFailed) showIssuerWarning()
+    if (outcome is WalletIssuanceOutcome.Failed && outcome.error.code == WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED) showIssuerWarning()
 }
 // doc-snippet:end kotlin-record-delivery
 

@@ -108,7 +108,7 @@ extension Waltid_openid4vc_walletWalletIssuanceOutcome {
             return .failed(
                 sessionID: owner,
                 error: IssuanceFailure(
-                    code: value.error.issuerTrustFailed ? .issuerTrust : value.error.code.toSwiftIssuanceErrorCode(),
+                    code: value.error.code.toSwiftIssuanceErrorCode(),
                     message: value.error.message,
                     targetFailure: try value.failure?.toSwiftTargetFailure(),
                     retry: retry

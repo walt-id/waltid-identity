@@ -22,7 +22,6 @@ import id.walt.wallet2.data.*
 import id.walt.wallet2.trust.IssuerNotTrustedException
 import id.walt.wallet2.handlers.WalletIssuanceOfferReview.PreparedCredential
 import id.walt.wallet2.walletprovider.WalletProviderHttpClient
-import id.walt.wallet2.issuance.CredentialReceiptTrustException
 import id.walt.wallet2.issuance.receiptOrigin
 import id.walt.wallet2.walletprovider.WalletUnitRevokedException
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationAssembler
@@ -893,6 +892,16 @@ class WalletIssuanceSessionService(
         }
         val storedIds = mutableListOf<String>()
         var stage = WalletIssuanceErrorCode.NETWORK
+        suspend fun rejectIssuer(error: IssuerNotTrustedException, notification: IssuerNotificationTarget? = null): WalletIssuanceOutcome.Failed {
+            // Only the owner of the consumed delivery may record a refusal or notify the issuer.
+            stage = WalletIssuanceErrorCode.STORAGE
+            removeDeferred(record)
+            progress?.answered()
+            val reason = error.errorCode()
+            val code = progress?.failure(reason) ?: reason
+            if (notification != null) deliverCredentialNotification(httpClient, notification, NotificationEvent.CREDENTIAL_FAILURE)
+            return failed(record.sessionId, code, storedIds, storedTargets = targets(storedIds))
+        }
         return try {
             val remote = record.content as? DeferredContent.Remote
             if (remote != null) {
@@ -990,14 +999,10 @@ class WalletIssuanceSessionService(
                         val value = it.credential
                         if (value is JsonPrimitive) value.content else value.toString()
                     }, bindings, request.label, request.metadata, configured?.proofRequired ?: false,
-                        expectedConfiguration = configured?.configuration, typeMetadataHttpClient = httpClient, credentialIssuer = request.credentialIssuer)
+                        expectedConfiguration = configured?.configuration, typeMetadataHttpClient = httpClient,
+                        credentialIssuer = request.credentialIssuer)
                 } catch (error: IssuerNotTrustedException) {
-                    // The issuer has answered its transaction and the wallet refused it, so nothing is left to poll.
-                    // Remove the continuation first: only its owner may tell the issuer that the credential failed.
-                    removeDeferred(record)
-                    deliverCredentialNotification(httpClient, record.copy(notificationId = issued.notificationId).notificationTarget(),
-                        NotificationEvent.CREDENTIAL_FAILURE)
-                    return failed(record.sessionId, error.errorCode())
+                    return rejectIssuer(error, record.copy(notificationId = issued.notificationId).notificationTarget())
                 }
                 record = record.copy(
                     content = DeferredContent.Received(prepared),
@@ -1025,7 +1030,13 @@ class WalletIssuanceSessionService(
             }
             if (grant == null && remote == null) record.persistedSnapshot?.let { finishLocalWrite(id, it) }
             progress?.saving(id, storedIds)
-            if (policy != null) received.credentials.forEach { policy.verify(it.receiptOrigin(), it.credential) }
+            if (policy != null) {
+                try {
+                    received.credentials.forEach { policy.verify(it.receiptOrigin(), it.credential) }
+                } catch (error: IssuerNotTrustedException) {
+                    return rejectIssuer(error)
+                }
+            }
             val notificationTarget = record.notificationTarget()
             var runningStorageObserver = false
             try {
@@ -1072,11 +1083,6 @@ class WalletIssuanceSessionService(
             progress?.savedDelivery(id)
             removeDeferred(record)
             WalletIssuanceOutcome.Stored(record.sessionId, storedIds, targets(storedIds))
-        } catch (error: CredentialReceiptTrustException) {
-            progress?.finish(IssuanceReceiptStatus.FAILED)
-            removeDeferred(record)
-            failed(record.sessionId, WalletIssuanceErrorCode.ISSUER_RESPONSE, storedIds, receiptFailure = error,
-                storedTargets = targets(storedIds))
         } catch (error: CancellationException) {
             retainInterruptedDeferred(record)
             throw error
@@ -1248,7 +1254,7 @@ class WalletIssuanceSessionService(
                 is WalletProviderAuthenticationException -> cause.message
                 else -> null
             }
-            failAndRemove(active, failure(error.code), storedIds, deferredResults, error.failure, error.receiptFailure,
+            failAndRemove(active, failure(error.code), storedIds, deferredResults, error.failure,
                 storedTargets, message = recovery)
         } catch (_: IllegalArgumentException) {
             failAndRemove(active, failure(WalletIssuanceErrorCode.PROTOCOL), storedIds, deferredResults, storedTargets = storedTargets)
@@ -1371,7 +1377,7 @@ class WalletIssuanceSessionService(
                 }
                 cause is IssuerNotTrustedException -> cause.errorCode()
                 error.failure.stage == CredentialIssuanceStage.PROOF -> WalletIssuanceErrorCode.CRYPTO
-                cause is CredentialReceiptTrustException || cause is CredentialEndpointException -> WalletIssuanceErrorCode.ISSUER_RESPONSE
+                cause is CredentialEndpointException -> WalletIssuanceErrorCode.ISSUER_RESPONSE
                 cause is IllegalArgumentException || error.failure.stage == CredentialIssuanceStage.RESPONSE -> WalletIssuanceErrorCode.PROTOCOL
                 error.failure.stage == CredentialIssuanceStage.STORAGE -> WalletIssuanceErrorCode.STORAGE
                 else -> WalletIssuanceErrorCode.NETWORK
@@ -1380,7 +1386,7 @@ class WalletIssuanceSessionService(
             if (code == WalletIssuanceErrorCode.STORAGE && error.storageOutcome == null) {
                 log.error { "Could not store issuance progress" }
             }
-            throw IssuanceStageException(code, error, error.failure, cause as? CredentialReceiptTrustException)
+            throw IssuanceStageException(code, error, error.failure)
         } finally {
             // A delivery can settle while the holder is approving the next proof.
             active.pendingProof?.let { deferredResults.addAll(0, remainingDeliveries(it.deferredIds)) }
@@ -2344,7 +2350,7 @@ class WalletIssuanceSessionService(
     private suspend fun removeDeferred(record: DeferredRecord) {
         mutex.withLock {
             record.persistedSnapshot?.let {
-                check(removeUnchangedRecord(it)) { "Issuance continuation changed before completion" }
+                if (!removeUnchangedRecord(it)) throw IssuanceStageException(WalletIssuanceErrorCode.INVALID_SESSION)
             }
             deferred.remove(record.public.id)
         }
@@ -2442,12 +2448,11 @@ class WalletIssuanceSessionService(
         storedIds: List<String> = emptyList(),
         deferredCredentials: List<WalletIssuanceContinuation> = emptyList(),
         failure: CredentialIssuanceFailure? = null,
-        receiptFailure: CredentialReceiptTrustException? = null,
         storedTargets: Map<String, CredentialIssuanceTarget> = emptyMap(),
         message: String? = null,
     ): WalletIssuanceOutcome.Failed {
         invalidateActiveSessionBestEffort(active.public.id, expected = active)
-        return failed(active.public.id, code, storedIds, deferredCredentials, failure, receiptFailure = receiptFailure,
+        return failed(active.public.id, code, storedIds, deferredCredentials, failure,
             storedTargets = storedTargets, message = message)
     }
 
@@ -2459,7 +2464,6 @@ class WalletIssuanceSessionService(
         failure: CredentialIssuanceFailure? = null,
         retry: IssuanceRetry? = null,
         message: String? = null,
-        receiptFailure: CredentialReceiptTrustException? = null,
         storedTargets: Map<String, CredentialIssuanceTarget> = emptyMap(),
     ): WalletIssuanceOutcome.Failed {
         emitEvent(WalletSessionEvent.issuance_failed)
@@ -2467,9 +2471,8 @@ class WalletIssuanceSessionService(
             sessionId = sessionId,
             error = WalletIssuanceError(
                 code = code,
-                message = receiptFailure?.message ?: message ?: code.publicDescription(),
+                message = message ?: code.publicDescription(),
                 canRetryOffer = retry == IssuanceRetry.OFFER,
-                issuerTrustFailed = receiptFailure != null,
             ),
             storedCredentialIds = storedIds.toList(),
             deferredCredentials = deferredCredentials.toList(),
@@ -2518,14 +2521,13 @@ class WalletIssuanceSessionService(
         WalletIssuanceErrorCode.CRYPTO -> "The selected holder key could not create the required proof."
         WalletIssuanceErrorCode.STORAGE -> "The issued credential could not be stored."
         WalletIssuanceErrorCode.PROTOCOL -> "The issuance response did not satisfy OpenID4VCI 1.0 requirements."
-        WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED -> "The credential issuer is not trusted. No credentials from this issuer response were stored."
-        WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE -> "The trust of the credential issuer could not be established. No credentials from this issuer response were stored."
+        WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED -> "The credential issuer is not trusted."
+        WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE -> "The configured trust source could not verify the issuer."
         WalletIssuanceErrorCode.WALLET_UNIT_REVOKED -> "Your wallet provider has deactivated this wallet on this device. Contact your wallet provider for help setting it up again."
     }
 
     private fun IssuerNotTrustedException.errorCode(): WalletIssuanceErrorCode =
         if (trustSourceUnavailable) WalletIssuanceErrorCode.ISSUER_TRUST_UNAVAILABLE else WalletIssuanceErrorCode.ISSUER_NOT_TRUSTED
-
 
     private fun nowEpochMilliseconds(): Long = now().toEpochMilliseconds()
 
