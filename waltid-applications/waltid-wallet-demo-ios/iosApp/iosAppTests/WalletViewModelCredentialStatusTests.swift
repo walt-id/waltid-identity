@@ -380,10 +380,17 @@ final class WalletViewModelCredentialStatusTests: XCTestCase {
         try await waitUntil { await client.statusRefreshCalls == 4 && !model.checkingCredentialStatuses }
     }
 
-    private func waitUntil(_ condition: @MainActor () async -> Bool) async throws {
+    private func waitUntil(
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ condition: @MainActor () async -> Bool
+    ) async throws {
         let deadline = Date().addingTimeInterval(5)
         while !(await condition()) {
-            guard Date() < deadline else { XCTFail("Status work did not reach its expected state"); return }
+            guard Date() < deadline else {
+                XCTFail("Status work did not reach its expected state", file: file, line: line)
+                return
+            }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
     }
