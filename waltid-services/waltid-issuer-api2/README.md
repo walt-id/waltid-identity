@@ -668,7 +668,8 @@ DPoP requests and requests authenticated with client attestation (including atte
 refreshes) before the promoted replica serves them. Take the former primary out of service.
 From its last possible proof acceptance, allow for the longer of the configured DPoP and
 attestation proof lifetimes, including allowed future issuance times and clock skew. Reopen
-traffic after the last second in which any issuer replica could still accept either proof.
+proof-protected traffic after the last second in which any issuer replica could still accept either proof,
+once the [grant recovery requirements](#authorization-code-recovery-and-rollout) are also met.
 See [Redis Cluster write safety](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/#write-safety).
 In-memory mode keeps a bounded replay cache for the lifetime of the issuer process.
 Use a fresh DPoP proof for each credential request, deferred poll, and notification
@@ -1030,6 +1031,18 @@ bindings, Issuer2 returns `400 invalid_grant` and revokes the grant for that cod
 Credential requests, deferred polling and notifications using its access tokens then
 return `401 invalid_token`. Refreshing the grant returns `400 invalid_grant`. If a
 wallet loses the original token response, start a fresh authorization to obtain a new code.
+
+A Redis or Redis Cluster promotion can restore an earlier pending or active grant. A wallet
+can still hold a valid access or refresh token after the proof replay window closes.
+Before serving traffic from a promoted node, fence the former primary and confirm that
+the promoted store retained every acknowledged grant transition. If that cannot be
+confirmed, keep authorization, token, credential, deferred and notification endpoints
+closed for the affected issuers. On the new authoritative store, invalidate every
+potentially affected grant, including pending codes. If the affected set is unknown,
+clear the affected issuer’s entire `issuer2_authorization_grants:<issuer-hash>` namespace
+across all primary shards. Verify the invalidation is durable on eligible promotion
+targets before reopening traffic. Configure automatic promotion to enforce this check before
+it routes issuer traffic to the new primary. Wallets with invalidated grants must authorize again.
 
 The upgrade changes how Issuer2 looks up authorization codes. Choose a rollout based
 on whether wallets holding an unredeemed code can restart authorization.

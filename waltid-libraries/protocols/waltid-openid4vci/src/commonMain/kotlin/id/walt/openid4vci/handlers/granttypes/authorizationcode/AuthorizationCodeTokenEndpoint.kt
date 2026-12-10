@@ -251,18 +251,21 @@ class AuthorizationCodeTokenEndpoint(
     }
 
     private suspend fun consumeCode(id: String, binding: AuthorizationGrantBinding?): AuthorizationCodeRecord? {
-        while (true) {
-            val current = codeRepository.get(id) ?: return null
-            if (current.retainUntil <= codeConfig.clock.now()) return null
+        var current = codeRepository.get(id) ?: return null
+        while (current.retainUntil > codeConfig.clock.now()) {
             when (current.state) {
                 AuthorizationGrantState.PENDING -> {
-                    val claim = binding?.takeIf { codeConfig.isWithinLifetime(current.record) }
-                    val now = codeConfig.clock.now()
-                    if (current.retainUntil <= now) return null
-                    val deadline = if (claim == null) current.retainUntil else now + 5.minutes
-                    if (codeRepository.consume(current, claim, deadline)) {
-                        // A malformed first request still needs the spent record to report its session.
-                        return current.record.takeIf { binding == null || claim != null }
+                    val codeDeadline = binding?.let { codeConfig.claimDeadline(current.record) }
+                    if (codeDeadline != null && codeDeadline < current.retainUntil) {
+                        // A shorter issuer policy must be visible to the store before a claim can win.
+                        val shortened = current.copy(retainUntil = codeDeadline, revision = current.revision + 1)
+                        codeRepository.save(shortened, current)
+                    } else {
+                        val claim = binding.takeIf { codeDeadline != null }
+                        val deadline = if (claim == null) current.retainUntil else codeConfig.clock.now() + 5.minutes
+                        if (codeRepository.consume(current, claim, deadline)) {
+                            return current.record.takeIf { binding == null || claim != null }
+                        }
                     }
                 }
                 AuthorizationGrantState.CLAIMED, AuthorizationGrantState.ACTIVE -> {
@@ -272,7 +275,12 @@ class AuthorizationCodeTokenEndpoint(
                 }
                 AuthorizationGrantState.REVOKED -> return null
             }
+            // Retry a competing transition. A store can also reject an expired row before cleanup removes it.
+            val latest = codeRepository.get(id) ?: return null
+            if (latest.revision == current.revision) return null
+            current = latest
         }
+        return null
     }
 
     private suspend fun activate(id: String, retainUntil: Instant): Boolean {

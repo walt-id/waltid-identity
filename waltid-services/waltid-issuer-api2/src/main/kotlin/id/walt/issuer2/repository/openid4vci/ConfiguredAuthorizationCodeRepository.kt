@@ -25,7 +25,7 @@ class ConfiguredAuthorizationCodeRepository internal constructor(
 
     override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
         require(grant.isNextRevisionOf(expected))
-        val saved = records.compareAndSet(grant.id, expected, grant, ttlUntil(grant.retainUntil))
+        val saved = records.compareAndSetUntil(grant.id, expected, grant, expected?.retainUntil, grant.retainUntil)
         if (!saved && expected == null) throw DuplicateCodeException()
         return saved
     }

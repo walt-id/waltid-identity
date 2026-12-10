@@ -4,6 +4,7 @@ import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 /** Resolves the lifetime in the current issuer's request context. */
 class AuthorizationCodeConfig(
@@ -16,11 +17,11 @@ class AuthorizationCodeConfig(
         return seconds.seconds
     }
 
-    internal suspend fun isWithinLifetime(record: AuthorizationCodeRecord): Boolean {
-        val issuedAt = record.issuedAt ?: return false
+    internal suspend fun claimDeadline(record: AuthorizationCodeRecord): Instant? {
+        val issuedAt = record.issuedAt ?: return null
         val deadline = minOf(record.expiresAt, issuedAt + lifetime())
         val now = clock.now()
-        return issuedAt <= now && now < deadline
+        return deadline.takeIf { issuedAt <= now && now < it }
     }
 
     companion object {

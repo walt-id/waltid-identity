@@ -9,6 +9,8 @@ import id.walt.commons.testing.checkReplicaCodeExchange
 import id.walt.commons.testing.withIssuerReplica
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
+import id.walt.issuer2.repository.openid4vci.ConfiguredAuthorizationCodeRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationGrant
 import id.walt.issuer2.config.AuthenticationServiceConfig
 import id.walt.issuer2.config.Issuer2ServiceConfig
 import id.walt.issuer2.issuer2Module
@@ -115,7 +117,12 @@ internal suspend fun checkRedisIssuerReplicas(redisHost: String, redisPort: Int)
                             append("redirect_uri", redirect)
                         },
                     )
-                    checkReplicaCodeExchange(::authorize, { exchange(portA, it) }, { exchange(portB, it) })
+                    val redis = PersistenceConfiguration(type = "redis", nodes = listOf(PersistenceNode(host = redisHost, port = redisPort)))
+                    ConfiguredAuthorizationCodeRepository("$issuer/openid4vci", redis).use { grants ->
+                        checkReplicaCodeExchange(::authorize, { exchange(portA, it) }, { exchange(portB, it) }) { code ->
+                            grants.get(AuthorizationGrant.idFor(code))?.state
+                        }
+                    }
                 }
             }
         }

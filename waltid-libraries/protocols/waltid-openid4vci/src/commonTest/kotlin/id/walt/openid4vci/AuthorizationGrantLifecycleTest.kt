@@ -37,6 +37,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 class AuthorizationGrantLifecycleTest {
     private val client = mapOf("client_id" to listOf("wallet"), "redirect_uri" to listOf("https://wallet.example/cb"))
@@ -124,6 +125,59 @@ class AuthorizationGrantLifecycleTest {
                 assertEquals(400, provider.writeAccessTokenError(failure.request, failure.error).status)
             }
         }
+    }
+
+    @Test
+    fun queuedClaimCannotCrossAShortenedIssuerDeadline() = runTest {
+        val issuedAt = Clock.System.now()
+        var now = issuedAt
+        val clock = object : Clock { override fun now() = now }
+        var lifetime = 300L
+        var attemptedClaim = false
+        val repository = object : InMemoryAuthorizationCodeRepository(storeClock = clock) {
+            override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
+                if (grant.state == AuthorizationGrantState.CLAIMED) {
+                    attemptedClaim = true
+                    now = issuedAt + 60.seconds
+                }
+                return super.save(grant, expected)
+            }
+        }
+        val provider = buildOAuth2Provider(createTestConfig().copy(authorizationCodeRepository = repository,
+            authorizationCodeConfig = AuthorizationCodeConfig(clock) { lifetime }))
+        val code = provider.authorize()
+        lifetime = 60
+        now = issuedAt + 59.seconds
+        val result = assertIs<AccessTokenResponseResult.Failure>(provider.exchange(code))
+        assertTrue(attemptedClaim)
+        assertEquals("invalid_grant", result.error.error)
+        val stored = assertNotNull(repository.get(AuthorizationGrant.idFor(code)))
+        assertEquals(AuthorizationGrantState.PENDING, stored.state)
+        assertEquals(now, stored.retainUntil)
+    }
+
+    @Test
+    fun activationQueuedAtTheEndOfSigningCannotExtendTheClaim() = runTest {
+        val start = Clock.System.now()
+        var now = start
+        val clock = object : Clock { override fun now() = now }
+        var activationAttempted = false
+        val repository = object : InMemoryAuthorizationCodeRepository(storeClock = clock) {
+            override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
+                if (grant.state == AuthorizationGrantState.ACTIVE) {
+                    activationAttempted = true
+                    now = assertNotNull(expected).retainUntil
+                }
+                return super.save(grant, expected)
+            }
+        }
+        val provider = buildOAuth2Provider(createTestConfig().copy(authorizationCodeRepository = repository,
+            authorizationCodeConfig = AuthorizationCodeConfig(clock)))
+        val code = provider.authorize()
+        val failure = assertIs<AccessTokenResponseResult.Failure>(provider.exchange(code))
+        assertTrue(activationAttempted)
+        assertEquals("invalid_grant", failure.error.error)
+        assertEquals(AuthorizationGrantState.CLAIMED, repository.get(AuthorizationGrant.idFor(code))?.state)
     }
 
     @Test
@@ -217,7 +271,8 @@ class AuthorizationGrantLifecycleTest {
             if (matching) assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(winner.await()).error.error)
             else assertIs<AccessTokenResponseResult.Success>(winner.await())
             val grants = config.authorizationCodeRepository
-            assertEquals(!matching, grants.get(AuthorizationGrant.idFor(code))?.isActiveAt(Clock.System.now()) == true)
+            val expectedState = if (matching) AuthorizationGrantState.REVOKED else AuthorizationGrantState.ACTIVE
+            assertEquals(expectedState, grants.get(AuthorizationGrant.idFor(code))?.state)
         }
     }
 

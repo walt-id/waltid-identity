@@ -8,6 +8,7 @@ import redis.clients.jedis.JedisCluster
 import redis.clients.jedis.JedisPooled
 import redis.clients.jedis.UnifiedJedis
 import kotlin.time.Duration
+import kotlin.time.Instant
 
 class ConfiguredPersistence<V : Any> @JvmOverloads constructor(
     discriminator: String,
@@ -57,6 +58,9 @@ class ConfiguredPersistence<V : Any> @JvmOverloads constructor(
     override fun getAndRemove(id: String): V? = underlyingPersistence.getAndRemove(id)
     override fun compareAndSet(id: String, expected: V?, replacement: V, ttl: Duration?): Boolean =
         underlyingPersistence.compareAndSet(id, expected, replacement, ttl)
+
+    override fun compareAndSetUntil(id: String, expected: V?, replacement: V, expectedUntil: Instant?, expiresAt: Instant): Boolean =
+        underlyingPersistence.compareAndSetUntil(id, expected, replacement, expectedUntil, expiresAt)
 
     override fun retainForAtLeast(id: String, ttl: Duration): Boolean = underlyingPersistence.retainForAtLeast(id, ttl)
 

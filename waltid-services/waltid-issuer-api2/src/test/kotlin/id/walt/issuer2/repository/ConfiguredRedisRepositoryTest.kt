@@ -20,6 +20,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
@@ -390,6 +391,41 @@ class ConfiguredRedisRepositoryTest {
             }
             assertEquals(emptyMap(), complete.credentialStatusIssuance!!.operations)
         } finally { repository.remove(original.sessionId) }
+    }
+
+    @Test
+    fun grantDeadlineIsCheckedInTheRedisWrite() = runBlocking {
+        JedisPooled(redisContainer.host, redisContainer.firstMappedPort).use { redis ->
+            val namespace = "grant-deadline-" + java.util.UUID.randomUUID()
+            fun serverTime(): Instant {
+                val time = redis.eval("return redis.call('TIME')") as List<*>
+                return Instant.fromEpochSeconds(time[0].toString().toLong(), time[1].toString().toLong() * 1_000L)
+            }
+            val encoding = CompletableDeferred<Unit>()
+            val resume = java.util.concurrent.CountDownLatch(1)
+            val store = id.walt.commons.persistence.RedisPersistence<String>(namespace, 60.minutes, { value ->
+                if (value == "active") {
+                    encoding.complete(Unit)
+                    check(resume.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                }
+                value
+            }, { it }, redis)
+            val deadline = serverTime() + 2.seconds
+            // A legacy relative TTL can physically retain the claim beyond its recorded deadline.
+            store["code"] = "claimed"
+            val expiration = deadline + 5.minutes
+            val activation = async(Dispatchers.IO) { store.compareAndSetUntil("code", "claimed", "active", deadline, expiration) }
+            try {
+                withTimeout(10_000) { encoding.await() }
+                assertTrue(serverTime() < deadline)
+                while (serverTime() < deadline) delay(10)
+            } finally { resume.countDown() }
+            assertFalse(activation.await())
+            assertEquals("claimed", store["code"])
+            assertTrue(store.compareAndSetUntil("other", null, "claimed", null, expiration))
+            assertEquals(expiration.toEpochMilliseconds() + (if (expiration.nanosecondsOfSecond % 1_000_000 == 0) 0 else 1),
+                redis.pexpireTime("$namespace:other"))
+        }
     }
 
     @Test

@@ -1,6 +1,7 @@
 package id.walt.commons.persistence
 
 import kotlin.time.Duration
+import kotlin.time.Instant
 
 
 abstract class Persistence<V>(
@@ -32,6 +33,11 @@ abstract class Persistence<V>(
     /** Atomic compare-and-replace; a null expected value means insert only if absent. */
     open fun compareAndSet(id: String, expected: V?, replacement: V, ttl: Duration? = null): Boolean =
         throw UnsupportedOperationException("Atomic compareAndSet is not implemented")
+
+    /** Apply the replacement before the expected deadline and expire it at the absolute replacement deadline. */
+    open fun compareAndSetUntil(id: String, expected: V?, replacement: V, expectedUntil: Instant?, expiresAt: Instant): Boolean =
+        throw UnsupportedOperationException("Absolute-deadline compareAndSet is not implemented")
+
     /** Extend an existing record's retention atomically, without shortening a longer TTL. */
     open fun retainForAtLeast(id: String, ttl: Duration): Boolean =
         throw UnsupportedOperationException("Atomic retention is not implemented")
