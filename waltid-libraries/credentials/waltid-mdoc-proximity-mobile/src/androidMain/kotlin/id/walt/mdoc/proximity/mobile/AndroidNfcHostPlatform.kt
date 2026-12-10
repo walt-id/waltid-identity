@@ -124,7 +124,7 @@ internal object AndroidNfcForegroundRouteRegistry {
     // A temporary preference can look like a permanent default. Inspect it under the
     // same lock as release so an immediate restart obtains its own preference.
     suspend fun inspect(environment: AndroidNfcHostEnvironment): AndroidNfcHostSystemState = mutex.withLock {
-        val state = environment.inspect()
+        val state = withContext(Dispatchers.IO) { environment.inspect() }
         if (lease != null && state is AndroidNfcHostSystemState.Ready) {
             state.copy(allApplicationsRouted = false)
         } else state

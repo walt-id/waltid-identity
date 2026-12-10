@@ -154,6 +154,7 @@ class HolderWireErrorTest {
         assertEquals(error, assertIs<MdocHolderSessionResult.Failed>(result.result).error)
         assertEquals(0, result.previewCalls)
         assertEquals(0, result.resolveCalls)
+        assertEquals(ProximityCloseReason.COMPLETED, result.closeReason)
         assertEquals(0u, fixture.response(result, "rejected preparation").status)
         fixture.readerCipher.close()
     }
@@ -186,7 +187,7 @@ class HolderWireErrorTest {
             MdocSessionCipher.establishForReader(readerKey, engagement.engagement.value.security.eDeviceKey.value, MdocCryptoHelper.buildSessionTranscriptBytes(transcript)))
     }
 
-    private data class Exchange(val result: MdocHolderSessionResult, val messages: List<SessionData>, val previewCalls: Int, val resolveCalls: Int)
+    private data class Exchange(val result: MdocHolderSessionResult, val messages: List<SessionData>, val closeReason: ProximityCloseReason, val previewCalls: Int, val resolveCalls: Int)
 
     private class Session(
         val deviceKey: Key,
@@ -232,7 +233,7 @@ class HolderWireErrorTest {
                 val message = loopback.reader.receive() ?: break
                 messages += coseCompliantCbor.decodeFromByteArray<SessionData>(message.toByteArray())
             }
-            return Exchange(result, messages, previewCalls, resolveCalls)
+            return Exchange(result, messages, loopback.holder.awaitClosed(), previewCalls, resolveCalls)
         }
 
         suspend fun response(exchange: Exchange, id: String): DeviceResponse {

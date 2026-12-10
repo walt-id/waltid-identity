@@ -132,22 +132,33 @@ final class IOSNfcHostPlatformAdapterTests: XCTestCase {
         XCTAssertEqual(responses, [Data([0x90, 0x00])])
     }
 
-    func testIdleProbeCanReconnectButCommittedFieldLossEndsTheSameSession() async throws {
+    func testNdefSelectionCanRestartUntilHandoverStarts() async throws {
         let card = FakeNfcCardSession()
         let callbacks = BridgeNfcCallbacks(response: Data([0x90, 0x00]))
+        let selectNdef = Data([0, 0xa4, 4, 0, 7, 0xd2, 0x76, 0, 0, 0x85, 1, 1, 0])
+        let selectFile = Data([0, 0xa4, 0, 0x0c, 2, 0xe1, 4])
+        let readHandover = Data([0, 0xb0, 0, 0, 0])
         let bridge = IOSNfcHostBridge(environment: FakeNfcEnvironment(session: card))
         guard case let .ready(prepared) = await bridge.prepare(
             process: { await callbacks.process($0) },
             deactivate: { await callbacks.deactivate($0) },
-            tryResetAfterFieldLoss: { await callbacks.commands.isEmpty }
+            tryResetAfterFieldLoss: { await callbacks.commands.last == selectNdef }
         ) else { return XCTFail("Preparation failed") }
 
+        func send(_ command: Data) async {
+            let apdu = FakeNfcAPDU(payload: command)
+            card.emit(.received(apdu))
+            await assertEventually { await apdu.responseCount == 1 }
+        }
         card.emit(.readerDetected)
+        await send(selectNdef)
         card.emit(.readerDeselected)
         card.emit(.readerDetected)
-        let select = FakeNfcAPDU(payload: Data([0x00, 0xa4, 0x04, 0x00]))
-        card.emit(.received(select))
-        await assertEventually { await select.responseCount == 1 }
+        await send(selectNdef)
+        await send(selectFile)
+        await send(readHandover)
+        let commands = await callbacks.commands
+        XCTAssertEqual(commands, [selectNdef, selectNdef, selectFile, readHandover])
         XCTAssertEqual(card.startCount, 1)
         XCTAssertEqual(card.invalidateCount, 0)
         XCTAssertTrue(bridge.isPresenting)

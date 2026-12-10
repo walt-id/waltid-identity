@@ -104,8 +104,10 @@ NFC host deactivation ends a direct APDU connection even while the wallet awaits
 consent. Conventional handover does not close the selected BLE connection; NFCv2
 hybrid retrieval remains viable while its alternate bearer is active or connecting.
 
-A completed GATT holder keeps the service alive until peer disconnect or a
-one-second deadline so the last queued notifications can leave the device.
+When the holder queues a terminal response, the GATT End write has a 30-second
+inactivity timeout. After that write returns, the holder keeps the service
+alive until peer disconnect or a further one second for queued notifications.
+This includes an empty response sent when reader trust policy rejects a request.
 The shared transport owns this wait for both Android and CoreBluetooth.
 
 Android hosts can override `AndroidMdocHostApduService.onIdleNdefSelected`
