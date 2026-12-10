@@ -1,6 +1,6 @@
 package id.walt.verifier.openid.transactiondata
 
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
 import id.walt.verifier.openid.models.authorization.TransactionDataItem
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json

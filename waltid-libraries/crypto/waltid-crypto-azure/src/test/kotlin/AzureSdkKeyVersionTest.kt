@@ -23,7 +23,7 @@ import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.KeyManager
 import id.walt.crypto.keys.KeySerialization
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
 import id.walt.crypto2.algorithms.EcdsaSignatureCodec
 import io.mockk.every
 import io.mockk.mockk

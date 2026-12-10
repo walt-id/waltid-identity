@@ -1,6 +1,6 @@
 package id.walt.policies2.vp.policies
 
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import korlibs.io.lang.portableSimpleName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch

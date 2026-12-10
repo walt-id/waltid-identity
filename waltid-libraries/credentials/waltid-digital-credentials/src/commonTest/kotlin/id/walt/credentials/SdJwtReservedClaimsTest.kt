@@ -3,7 +3,7 @@ package id.walt.credentials
 import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.signatures.sdjwt.SelectivelyDisclosableVerifiableCredential
 import id.walt.credentials.signatures.sdjwt.SdJwtSelectiveDisclosure
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import kotlin.test.Test

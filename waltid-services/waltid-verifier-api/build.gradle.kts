@@ -21,6 +21,7 @@ tasks.processResources {
 }
 
 dependencies {
+    implementation(project(":waltid-libraries:waltid-library-commons"))
     add(exampleIaca.name, project(path = ":waltid-services:waltid-issuer-api", configuration = "exampleIaca"))
 
     api(project(":waltid-services:waltid-service-commons"))

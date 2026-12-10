@@ -3,7 +3,7 @@
 package id.waltid.openid4vp.wallet.request
 
 import id.walt.credentials.utils.JwtUtils.isJwt
-import id.walt.crypto.utils.UuidUtils
+import id.walt.commons.util.UuidUtils
 import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.errors.HttpStatusError

@@ -1,7 +1,7 @@
 import TestUtils.loadSerializedLocal
 import com.nimbusds.jose.JWSObject
 import id.walt.crypto.keys.KeyManager
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import org.junit.jupiter.params.ParameterizedTest

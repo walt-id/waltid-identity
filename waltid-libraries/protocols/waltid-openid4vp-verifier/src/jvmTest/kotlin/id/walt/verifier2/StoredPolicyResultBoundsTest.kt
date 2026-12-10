@@ -2,9 +2,9 @@ package id.walt.verifier2
 
 import id.walt.policies2.vc.CredentialPolicyResult
 import id.walt.policies2.vc.policies.RevocationPolicy
-import id.walt.crypto.utils.MAX_STORED_JSON_ARRAY
-import id.walt.crypto.utils.MAX_STORED_JSON_TEXT
-import id.walt.crypto.utils.withoutBulkValues
+import id.walt.commons.util.MAX_STORED_JSON_ARRAY
+import id.walt.commons.util.MAX_STORED_JSON_TEXT
+import id.walt.commons.util.withoutBulkValues
 import id.walt.verifier2.verification2.boundedForStorage
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject

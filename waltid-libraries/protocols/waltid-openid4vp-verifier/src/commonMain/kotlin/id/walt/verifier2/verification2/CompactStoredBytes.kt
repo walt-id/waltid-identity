@@ -4,7 +4,7 @@ import id.walt.credentials.formats.DigitalCredential
 import id.walt.credentials.formats.MdocsCredential
 import id.walt.credentials.presentations.formats.MsoMdocPresentation
 import id.walt.credentials.presentations.formats.VerifiablePresentation
-import id.walt.crypto.utils.withByteArraysAsBase64
+import id.walt.commons.util.withByteArraysAsBase64
 import kotlinx.serialization.json.JsonObject
 
 /**

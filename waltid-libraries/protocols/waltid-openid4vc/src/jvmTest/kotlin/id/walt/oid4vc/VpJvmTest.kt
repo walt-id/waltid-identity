@@ -1,7 +1,7 @@
 package id.walt.oid4vc
 
 import id.walt.crypto.utils.JwsUtils.decodeJws
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.did.dids.DidService
 import id.walt.oid4vc.data.*
 import id.walt.oid4vc.data.dif.*

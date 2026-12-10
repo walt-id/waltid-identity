@@ -1,6 +1,6 @@
 package id.walt.ktorauthnz.sessions
 
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.ktorauthnz.KtorAuthnzManager
 import id.walt.ktorauthnz.events.AuthnzEvent
 import id.walt.ktorauthnz.events.AuthnzEvents

@@ -1,5 +1,5 @@
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.commons.util.Base64Utils.encodeToBase64
 import io.ktor.utils.io.core.*
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test

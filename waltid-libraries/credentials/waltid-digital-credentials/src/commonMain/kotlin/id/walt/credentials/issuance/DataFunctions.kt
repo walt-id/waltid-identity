@@ -3,7 +3,7 @@ package id.walt.credentials.issuance
 import id.walt.credentials.mapping.FunctionCall
 import id.walt.credentials.mapping.MappingExpressionEvaluator
 import id.walt.credentials.mapping.mappingDataFunctions
-import id.walt.crypto.utils.UuidUtils.randomUUID
+import id.walt.commons.util.UuidUtils.randomUUID
 import id.walt.crypto2.keys.Key
 import id.walt.did.dids.Crypto2DidService
 import id.walt.webdatafetching.WebDataFetcher

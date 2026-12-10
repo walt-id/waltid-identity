@@ -2,7 +2,7 @@ package id.walt.wallet2.handlers
 
 import id.waltid.openid4vci.wallet.attestation.ClientAttestationChallengeContext
 import id.waltid.openid4vci.wallet.attestation.WalletAttestationChallengeResult
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import org.kotlincrypto.hash.sha2.SHA256
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json

@@ -1,4 +1,4 @@
-package id.walt.crypto.utils
+package id.walt.commons.util
 
 import kotlin.uuid.Uuid
 

@@ -10,8 +10,8 @@ import id.walt.credentials.keyresolver.JwtKeyResolutionSource
 import id.walt.credentials.keyresolver.resolvers.X5CKeyResolver
 import id.walt.credentials.signatures.CoseCredentialSignature
 import id.walt.credentials.signatures.JwtBasedSignature
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
-import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.commons.util.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.encodeToBase64
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm

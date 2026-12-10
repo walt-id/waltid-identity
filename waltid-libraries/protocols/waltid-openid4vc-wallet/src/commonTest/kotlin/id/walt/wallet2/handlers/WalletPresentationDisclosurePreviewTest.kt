@@ -2,7 +2,7 @@ package id.walt.wallet2.handlers
 
 import id.walt.credentials.CredentialDetectorTypes
 import id.walt.credentials.formats.SdJwtCredential
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.dcql.*
 import id.walt.dcql.models.*
 import id.walt.dcql.models.meta.MsoMdocMeta

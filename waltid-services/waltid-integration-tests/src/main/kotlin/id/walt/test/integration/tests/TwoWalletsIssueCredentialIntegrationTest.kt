@@ -2,7 +2,7 @@
 package id.walt.test.integration.tests
 
 import id.walt.commons.testing.utils.ServiceTestUtils.loadResource
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.issuer.issuance.IssuanceRequest
 import id.walt.test.integration.assertContainsPresentationDefinitionUri
 import id.walt.test.integration.environment.api.wallet.WalletApi

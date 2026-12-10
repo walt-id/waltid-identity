@@ -6,11 +6,11 @@ import id.walt.crypto.exceptions.SigningException
 import id.walt.crypto.exceptions.VerificationException
 import id.walt.crypto.keys.*
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
-import id.walt.crypto.utils.Base64Utils.encodeToBase64
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.crypto.utils.JwsUtils.decodeJws
 import id.walt.crypto.utils.sha256WithRsa
 import io.github.oshai.kotlinlogging.KotlinLogging

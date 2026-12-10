@@ -1,6 +1,6 @@
 package id.walt.webwallet.web.controllers.exchange
 
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.oid4vc.data.CredentialFormat
 import id.walt.sdjwt.KeyBindingJwt
 import id.walt.sdjwt.KeyBindingJwt.Companion.getSdHash

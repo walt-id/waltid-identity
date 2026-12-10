@@ -2,9 +2,9 @@
 
 package id.walt.credentials.signatures.sdjwt
 
-import id.walt.crypto.utils.Base64Utils.encodeToBase64
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
-import id.walt.crypto.utils.ShaUtils.calculateSha256Base64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.ShaUtils.calculateSha256Base64Url
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer

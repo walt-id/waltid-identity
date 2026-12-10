@@ -5,8 +5,8 @@ package id.walt.verifier2.annexc
 import id.walt.cose.Cose
 import id.walt.cose.CoseKey
 import id.walt.cose.coseCompliantCbor
-import id.walt.crypto.utils.Base64Utils.base64UrlDecode
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.base64UrlDecode
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.iso18013.annexc.AnnexCEncryptedResponse
 import id.walt.iso18013.annexc.AnnexCEncryptedResponseData
 import id.walt.iso18013.annexc.AnnexCTranscriptBuilder

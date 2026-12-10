@@ -12,7 +12,7 @@ import id.walt.commons.config.ConfigManager
 import id.walt.commons.fetchBinaryFile
 import id.walt.commons.web.WebException
 import id.walt.commons.web.plugins.httpJson
-import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.commons.util.Base64Utils.encodeToBase64
 import id.walt.ktornotifications.WebhookNotifier
 import id.walt.ktornotifications.KtorNotifications.notifySessionUpdate
 import id.walt.ktornotifications.SseNotifier

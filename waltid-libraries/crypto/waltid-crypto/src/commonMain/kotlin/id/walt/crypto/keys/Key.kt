@@ -1,6 +1,5 @@
 package id.walt.crypto.keys
 
-import id.walt.crypto.utils.JsonUtils.prettyJson
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -72,7 +71,7 @@ abstract class Key {
     @JsPromise
     @JsExport.Ignore
     @Throws(Exception::class)
-    open suspend fun exportJWKPretty(): String = prettyJson.encodeToString(Json.parseToJsonElement(exportJWK()))
+    open suspend fun exportJWKPretty(): String = Json { prettyPrint = true }.encodeToString(Json.parseToJsonElement(exportJWK()))
 
 
     @JvmBlocking

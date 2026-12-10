@@ -68,6 +68,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             implementation(identityLibs.whyoleg.cryptography.random)
             implementation(identityLibs.signum.indispensable)
             api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet"))

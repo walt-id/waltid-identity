@@ -1,4 +1,4 @@
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
+import id.walt.commons.util.Base64Utils.decodeFromBase64
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.KeyManager
 import id.walt.crypto.keys.KeySerialization
@@ -8,7 +8,7 @@ import id.walt.crypto.keys.tse.TSEKey
 import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.http.*
-import id.walt.crypto.utils.Base64Utils.encodeToBase64
+import id.walt.commons.util.Base64Utils.encodeToBase64
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json

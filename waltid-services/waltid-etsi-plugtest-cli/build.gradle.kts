@@ -6,6 +6,7 @@ plugins {
 group = "id.walt.etsi"
 
 dependencies {
+    implementation(project(":waltid-libraries:waltid-library-commons"))
     // walt.id libraries
     implementation(project(":waltid-libraries:crypto:waltid-crypto"))
     implementation(project(":waltid-libraries:crypto:waltid-cose"))

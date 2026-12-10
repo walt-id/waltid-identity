@@ -1,6 +1,6 @@
 package id.walt.policies.policies.vp
 
-import id.walt.crypto.utils.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonElement
 import id.walt.definitionparser.PresentationDefinition
 import id.walt.definitionparser.PresentationDefinition.InputDescriptor.Directive
 import id.walt.definitionparser.PresentationDefinitionParser

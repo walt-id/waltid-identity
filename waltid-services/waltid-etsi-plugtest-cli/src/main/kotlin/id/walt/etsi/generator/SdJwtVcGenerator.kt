@@ -1,9 +1,9 @@
 package id.walt.etsi.generator
 
 import id.walt.crypto.keys.Key
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64
-import id.walt.crypto.utils.ShaUtils
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.Base64Utils.decodeFromBase64
+import id.walt.commons.util.ShaUtils
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.etsi.TestCase
 import id.walt.sdjwt.*
 import io.github.oshai.kotlinlogging.KotlinLogging

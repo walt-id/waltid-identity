@@ -2,10 +2,10 @@
 
 package id.walt.mdoc.schema
 
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
 import io.github.oshai.kotlinlogging.KotlinLogging
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
-import id.walt.crypto.utils.JsonUtils.toSerializedJsonElement
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.JsonUtils.toSerializedJsonElement
 import id.walt.mdoc.encoding.toMdocTDateString
 import id.walt.mdoc.schema.MdocsSchema.MdocsDatatype.*
 import id.walt.mdoc.schema.MdocsSchema.MdocsSchemaType

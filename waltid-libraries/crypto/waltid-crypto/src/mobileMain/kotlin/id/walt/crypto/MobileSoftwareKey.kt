@@ -14,11 +14,11 @@ import id.walt.crypto.keys.KeyMeta
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.KeyUtils
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.decodeFromBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.crypto.utils.JsonCanonicalizationUtils
 import id.walt.crypto.utils.JwsUtils.decodeJwsStrings
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject

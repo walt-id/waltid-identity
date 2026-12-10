@@ -1,7 +1,7 @@
 package id.walt.certificate.x509
 
 import id.walt.certificate.x509.PemUtil.byteStringToBase64Pem
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.keys.Key
 import kotlinx.io.bytestring.ByteString

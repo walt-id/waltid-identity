@@ -1,4 +1,4 @@
-import id.walt.crypto.utils.JsonUtils.toJsonObject
+import id.walt.commons.util.JsonUtils.toJsonObject
 import id.walt.w3c.CredentialBuilder
 import id.walt.w3c.CredentialBuilderType.W3CV2CredentialBuilder
 import kotlin.test.Test

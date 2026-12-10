@@ -6,7 +6,7 @@ import id.walt.credentials.presentations.DcSdJwtPresentationValidationError
 import id.walt.credentials.presentations.PresentationValidationExceptionFunctions.presentationRequire
 import id.walt.credentials.presentations.PresentationValidationExceptionFunctions.presentationRequireNotNull
 import id.walt.credentials.presentations.formats.DcSdJwtPresentation
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

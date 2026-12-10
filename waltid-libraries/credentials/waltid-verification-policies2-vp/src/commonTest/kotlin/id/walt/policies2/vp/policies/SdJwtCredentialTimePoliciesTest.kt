@@ -3,7 +3,7 @@ package id.walt.policies2.vp.policies
 import id.walt.credentials.CredentialDetectorTypes.SDJWTVCSubType
 import id.walt.credentials.formats.SdJwtCredential
 import id.walt.credentials.presentations.formats.DcSdJwtPresentation
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

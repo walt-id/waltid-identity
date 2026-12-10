@@ -9,13 +9,13 @@ group = "id.walt.credentials"
 kotlin {
     sourceSets {
         commonMain.dependencies {
+            implementation(project(":waltid-libraries:waltid-library-commons"))
             api(project(":waltid-libraries:credentials:waltid-digital-credentials"))
             implementation(project(":waltid-libraries:credentials:waltid-credential-key-resolver"))
             implementation(project(":waltid-libraries:credentials:waltid-status-list"))
             implementation(project(":waltid-libraries:crypto:waltid-cose"))
             implementation(project(":waltid-libraries:crypto:waltid-x509"))
             implementation(project(":waltid-libraries:crypto:waltid-crypto2"))
-            implementation(project(":waltid-libraries:crypto:waltid-crypto"))
             implementation(project(":waltid-libraries:waltid-did"))
             implementation(project(":waltid-libraries:web:waltid-web-data-fetching"))
             implementation(identityLibs.bundles.waltid.ktor.client)

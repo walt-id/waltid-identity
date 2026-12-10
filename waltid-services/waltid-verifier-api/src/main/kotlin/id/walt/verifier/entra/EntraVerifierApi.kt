@@ -1,7 +1,7 @@
 package id.walt.verifier.entra
 
 import id.walt.commons.config.ConfigManager
-import id.walt.crypto.utils.UuidUtils.randomUUID
+import id.walt.commons.util.UuidUtils.randomUUID
 import id.walt.policies.Verifier.runPolicyRequest
 import id.walt.policies.models.PolicyRequest
 import id.walt.policies.models.PolicyRequest.Companion.parsePolicyRequests

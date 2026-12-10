@@ -5,7 +5,7 @@ import id.walt.cose.CoseSigner
 import id.walt.credentials.formats.W3C11
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import id.walt.did.dids.DidService
 import id.walt.policies.policies.status.status.IetfStatusListTokens
 import id.walt.policies2.vc.policies.status.model.StatusVerificationError

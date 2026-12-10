@@ -5,7 +5,7 @@ package id.walt.iso18013.annexc
 import id.walt.cose.Cose
 import id.walt.cose.CoseKey
 import id.walt.cose.coseCompliantCbor
-import id.walt.crypto.utils.Base64Utils.base64UrlDecode
+import id.walt.commons.util.Base64Utils.base64UrlDecode
 import id.walt.mdoc.objects.dcapi.DCAPIEncryptionInfo
 import id.walt.mdoc.objects.deviceretrieval.DeviceRequest
 import kotlin.test.Test

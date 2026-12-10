@@ -1,6 +1,6 @@
 package id.walt.verifier2.verification2
 
-import id.walt.crypto.utils.withoutBulkValues
+import id.walt.commons.util.withoutBulkValues
 import id.walt.policies2.vc.CredentialPolicyResult
 
 /**

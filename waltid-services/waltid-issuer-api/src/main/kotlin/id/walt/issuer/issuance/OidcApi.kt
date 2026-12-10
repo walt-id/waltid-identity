@@ -1,6 +1,6 @@
 package id.walt.issuer.issuance
 
-import id.walt.crypto.utils.UuidUtils.randomUUIDString
+import id.walt.commons.util.UuidUtils.randomUUIDString
 import id.walt.issuer.issuance.openapi.oidcapi.getCredentialOfferUriDocs
 import id.walt.issuer.issuance.openapi.oidcapi.getStandardVersionDocs
 import id.walt.issuer.issuance.openapi.oidcapi.standardVersionPathParameter

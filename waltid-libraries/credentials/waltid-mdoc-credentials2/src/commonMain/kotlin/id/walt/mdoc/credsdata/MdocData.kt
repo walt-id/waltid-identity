@@ -2,7 +2,7 @@
 
 package id.walt.mdoc.credsdata
 
-import id.walt.crypto.utils.JsonUtils.toSerializedJsonElement
+import id.walt.commons.util.JsonUtils.toSerializedJsonElement
 import id.walt.mdoc.objects.elements.IssuerSignedItem
 import id.walt.mdoc.schema.MdocsSchemaMappingFunction.toCborElement
 import kotlinx.serialization.ExperimentalSerializationApi

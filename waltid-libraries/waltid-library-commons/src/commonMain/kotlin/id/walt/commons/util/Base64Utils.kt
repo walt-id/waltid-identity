@@ -1,4 +1,4 @@
-package id.walt.crypto.utils
+package id.walt.commons.util
 
 import kotlin.io.encoding.Base64
 import kotlin.js.ExperimentalJsExport
@@ -8,6 +8,7 @@ import kotlin.js.JsExport
 @JsExport
 object Base64Utils {
 
+    @JsExport.Ignore
     val base64Url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
     private val base64 = Base64
 

@@ -1,6 +1,6 @@
 package id.walt.crypto.utils
 
-import id.walt.crypto.utils.Base64Utils.base64Decode
+import id.walt.commons.util.Base64Utils.base64Decode
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi

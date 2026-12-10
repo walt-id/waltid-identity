@@ -2,7 +2,7 @@ package id.walt.etsi.generator
 
 import id.walt.crypto.keys.KeyManager
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.Base64Utils.base64UrlDecode
+import id.walt.commons.util.Base64Utils.base64UrlDecode
 import id.walt.etsi.TestCase
 import id.walt.etsi.TestCaseSection
 import kotlinx.coroutines.runBlocking
