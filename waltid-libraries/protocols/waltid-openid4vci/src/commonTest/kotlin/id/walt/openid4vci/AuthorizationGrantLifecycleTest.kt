@@ -359,6 +359,43 @@ class AuthorizationGrantLifecycleTest {
     }
 
     @Test
+    fun refreshRetriesRetentionOnlyAfterAConcurrentRevisionChange() = runTest {
+        for (concurrentUpdate in listOf(false, true)) {
+            var attempts = 0
+            val repository = object : InMemoryAuthorizationCodeRepository() {
+                override suspend fun save(grant: AuthorizationGrant, expected: AuthorizationGrant?): Boolean {
+                    if (expected?.state == AuthorizationGrantState.ACTIVE && grant.state == AuthorizationGrantState.ACTIVE) {
+                        attempts++
+                        if (attempts == 1) {
+                            if (concurrentUpdate) assertTrue(super.save(expected.copy(revision = grant.revision), expected))
+                            return false
+                        }
+                    }
+                    return super.save(grant, expected)
+                }
+            }
+            val provider = buildOAuth2Provider(createTestConfig().copy(authorizationCodeRepository = repository))
+            val now = Clock.System.now()
+            val code = provider.authorize(DefaultSession(subject = "offer", expiresAt = mapOf(
+                TokenType.REFRESH_TOKEN to now + 2.minutes, TokenType.ACCESS_TOKEN to now - 1.minutes,
+            )))
+            val issued = assertIs<AccessTokenResponseResult.Success>(provider.exchange(code)).response
+            val request = assertIs<AccessTokenRequestResult.Success>(provider.createAccessTokenRequest(mapOf(
+                "client_id" to listOf("wallet"), "grant_type" to listOf("refresh_token"),
+                "refresh_token" to listOf(assertNotNull(issued.refreshToken)),
+            ))).request.withDpopJwkThumbprint("wallet-key")
+            val result = provider.createAccessTokenResponse(request)
+            if (concurrentUpdate) {
+                assertIs<AccessTokenResponseResult.Success>(result)
+                assertEquals(2, attempts)
+            } else {
+                assertEquals("invalid_grant", assertIs<AccessTokenResponseResult.Failure>(result).error.error)
+                assertEquals(1, attempts)
+            }
+        }
+    }
+
+    @Test
     fun failedRevocationIsRetryableAndRetentionFollowsMintedTokens() = runTest {
         var fail = true
         val repository = object : InMemoryAuthorizationCodeRepository() {

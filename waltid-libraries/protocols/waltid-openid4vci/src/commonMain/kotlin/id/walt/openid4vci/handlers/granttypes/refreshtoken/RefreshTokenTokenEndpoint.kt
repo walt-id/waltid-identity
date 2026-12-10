@@ -323,12 +323,15 @@ class RefreshTokenTokenEndpoint(
     }
 
     private suspend fun retainActiveGrant(id: String, expiresAt: Instant): Boolean {
+        var grant = codeRepository.get(id) ?: return false
         while (true) {
-            val grant = codeRepository.get(id) ?: return false
             if (!grant.isActiveAt(clock.now())) return false
             if (expiresAt <= grant.retainUntil) return true
             val extended = grant.copy(retainUntil = expiresAt, revision = grant.revision + 1)
             if (codeRepository.save(extended, grant)) return true
+            val latest = codeRepository.get(id) ?: return false
+            if (latest.revision == grant.revision) return false
+            grant = latest
         }
     }
 
