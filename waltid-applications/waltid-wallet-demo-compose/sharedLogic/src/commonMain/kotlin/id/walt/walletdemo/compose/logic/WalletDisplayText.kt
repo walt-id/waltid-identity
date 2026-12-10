@@ -94,9 +94,7 @@ internal object WalletDisplayText {
     fun receivedCredentials(count: Int): String = "Received $count credential(s)"
 
     fun walletUnitRevoked(credentialName: String?): String =
-        "This wallet can’t receive ${credentialName ?: "the credential"}. " +
-            "Your wallet provider has deactivated this wallet on this device. " +
-            "Contact your wallet provider for help setting it up again."
+        "Cannot receive ${credentialName ?: "the credential"}. Your provider deactivated this wallet on this device. Contact them to set it up again."
 
     fun failure(prefix: String, reason: String): String = "$prefix: $reason"
 

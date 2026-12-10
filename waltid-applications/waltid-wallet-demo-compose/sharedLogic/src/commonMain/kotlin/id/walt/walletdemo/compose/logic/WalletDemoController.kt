@@ -1546,9 +1546,9 @@ class WalletDemoController(
                 val credentials = if (outcome.storedCredentialIds.isNotEmpty()) wallet.listCredentialSummaries() else ready.credentials
                 currentCoroutineContext().ensureActive()
                 updateIfCurrent(request, WalletOperationState.Receiving) {
-                    it.copy(session = it.sessionWithCredentials(credentials)).withFailedOperation(
+                    it.copy(session = it.sessionWithCredentials(credentials)).withReceiveFailure(
                         WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, progress.messageWithProgress()),
-                        WalletDemoTab.Receive,
+                        shownInReceipt = outcome.offerConsumed,
                     )
                 }
                 return
@@ -1708,9 +1708,9 @@ class WalletDemoController(
                         val credentials = if (outcome.storedCredentialIds.isNotEmpty()) wallet.listCredentialSummaries() else ready.credentials
                         currentCoroutineContext().ensureActive()
                         updateIfCurrent(request, WalletOperationState.Receiving) {
-                            it.copy(session = it.sessionWithCredentials(credentials)).withFailedOperation(
+                            it.copy(session = it.sessionWithCredentials(credentials)).withReceiveFailure(
                                 WalletDisplayText.failure(WalletDisplayText.ReceiveFailed, outcome.messageWithProgress()),
-                                WalletDemoTab.Receive,
+                                shownInReceipt = priorReceipt?.problem == null,
                             )
                         }
                     }
@@ -1777,7 +1777,7 @@ class WalletDemoController(
                     detailsError = message.takeIf { retry },
                     pendingReview = outcome.takeIf { retry },
                 ),
-            ).withFailedOperation(message, WalletDemoTab.Receive)
+            ).withReceiveFailure(message, shownInReceipt = true)
         }
     }
 
@@ -2346,6 +2346,12 @@ internal fun WalletDemoPresentationPreviewResult.previewHandle(): WalletDemoPres
         is WalletDemoPresentationPreviewResult.Invalid -> error.previewHandle
     }
 
+
+private fun WalletDemoUiState.withReceiveFailure(message: String, shownInReceipt: Boolean): WalletDemoUiState {
+    val failed = withFailedOperation(message, WalletDemoTab.Receive)
+    // Suppress only this occurrence. A later delivery or refresh can fail with the same message.
+    return if (shownInReceipt) failed.copy(statusDismissedKey = failed.statusBanner(WalletDemoTab.Receive)?.key) else failed
+}
 
 internal fun WalletDemoUiState.withFailedOperation(message: String, tab: WalletDemoTab): WalletDemoUiState =
     withPublishedStatus().copy(operation = WalletOperationState.Failed(message = message, tab = tab))

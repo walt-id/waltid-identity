@@ -168,8 +168,6 @@ internal fun IdentitySetupScreen(
                             }
                             is WalletDemoIdentitySetup.Choose -> {
                                 if (summary) {
-                                    Text(stringResource(if (providerSetup == null) Res.string.setup_intro else Res.string.wallet_provider_setup_intro), style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     setup.message?.let { Text(it) }
                                     if (selected != null) WalletSection(if (providerSetup == null) stringResource(Res.string.setup_summary) else null, selected.recovery.detail) {
                                         SigningKeySummary(
@@ -205,11 +203,9 @@ internal fun IdentitySetupScreen(
                                     }
                                     if (setup.existingKeyUnavailable) SettingsNotice(stringResource(Res.string.setup_key_retained))
                                 } else if (selected != null && displayedStep != null) {
-                                    Text(stringResource(when (displayedStep) {
-                                        WalletDemoKeySetupStep.Recovery -> Res.string.setup_recovery_description
-                                        WalletDemoKeySetupStep.Storage -> Res.string.setup_storage_description
-                                        WalletDemoKeySetupStep.Approval -> Res.string.setup_approval_description
-                                    }), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (displayedStep == WalletDemoKeySetupStep.Approval) {
+                                        Text(stringResource(Res.string.setup_approval_description), style = MaterialTheme.typography.bodyMedium)
+                                    }
                                     if (displayedStep == WalletDemoKeySetupStep.Storage && selected.recovery.id != "new") {
                                         setup.recoveryStorageNotice?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                                     }
@@ -226,8 +222,7 @@ internal fun IdentitySetupScreen(
                                         groups.forEach { group ->
                                             WalletSection(title = if (displayedStep == WalletDemoKeySetupStep.Recovery)
                                                 stringResource(if (group.first().id.startsWith("restore:")) Res.string.setup_restore_group else Res.string.setup_create_group)
-                                                else null,
-                                                footer = if (choices.size == 1) stringResource(Res.string.setup_single_option) else null) {
+                                                else null) {
                                                 group.forEachIndexed { index, choice ->
                                                     if (index > 0) SettingsDivider()
                                                     SettingsChoiceRow(choice.title, choice.detail,

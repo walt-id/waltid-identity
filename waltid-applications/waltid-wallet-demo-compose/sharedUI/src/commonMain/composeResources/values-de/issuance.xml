@@ -1,4 +1,5 @@
 <resources>
     <string name="issuance_saving">Nachweise werden gespeichert…</string>
     <string name="issuance_browser_sign_in">Anmeldung im Browser abschließen</string>
+    <string name="issuance_sign_in">Melden Sie sich im Browser beim Aussteller an.</string>
 </resources>

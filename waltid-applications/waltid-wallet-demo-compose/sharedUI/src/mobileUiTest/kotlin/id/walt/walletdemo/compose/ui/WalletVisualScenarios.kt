@@ -77,7 +77,6 @@ import id.walt.walletdemo.compose.logic.WalletDemoUiState
 import id.walt.walletdemo.compose.logic.WalletDemoContinuationStatus
 import id.walt.walletdemo.compose.logic.WalletDemoIssuanceProblem
 import id.walt.walletdemo.compose.ui.components.ReviewScaffold
-import id.walt.walletdemo.compose.ui.components.StatusCard
 import id.walt.walletdemo.compose.ui.components.WalletFooter
 import id.walt.walletdemo.compose.ui.components.WalletIcon
 import id.walt.walletdemo.compose.ui.components.WalletSymbol
@@ -112,6 +111,7 @@ import id.walt.walletdemo.compose.logic.WalletDemoProviderDescriptor
 internal class WalletVisualScenarios(
     private val test: ComposeUiTest,
     private val captureImage: (String, String) -> Unit,
+    private val unavailableBiometric: DemoBiometricKind = DemoBiometricKind.Generic,
     private val platformTheme: @Composable (@Composable () -> Unit) -> Unit = { it() },
 ) {
     private var layoutDirection = "ltr"
@@ -544,7 +544,7 @@ internal class WalletVisualScenarios(
                 "biometric_fallback" -> DemoBiometricAvailability.Available
                 "biometric_lockout" -> DemoBiometricAvailability.LockedOut
                 else -> DemoBiometricAvailability.Unavailable
-            }, biometricKind = if (state == "biometric_unavailable") id.walt.walletdemo.compose.logic.DemoBiometricKind.FaceId else id.walt.walletdemo.compose.logic.DemoBiometricKind.Generic,
+            }, biometricKind = if (state == "biometric_unavailable") unavailableBiometric else DemoBiometricKind.Generic,
             biometricEnabled = state.startsWith("biometric"),
             pinChange = when (state) {
                 "current_pin" -> id.walt.walletdemo.compose.logic.WalletPinChange.Current()
@@ -584,7 +584,7 @@ internal class WalletVisualScenarios(
             id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen(if (unavailable) setup.copy(options = setup.options.filter { it.approval.id != approval.id }, preferredApproval = approval) else setup, null,
                 onChoose = { _, _ -> }, onResume = {}, onCancel = {}, onRefresh = {},
                 biometricAvailability = if (unavailable) DemoBiometricAvailability.Unavailable else DemoBiometricAvailability.Available,
-                biometricKind = id.walt.walletdemo.compose.logic.DemoBiometricKind.FaceId,
+                biometricKind = unavailableBiometric,
                 providerSetup = WalletDemoProviderSetup(null))
         }
         if (page != "summary" && !unavailable) {
@@ -920,21 +920,21 @@ internal class WalletVisualScenarios(
     fun partialBatchResult(status: WalletDemoContinuationStatus = WalletDemoContinuationStatus.AwaitingIssuer,
                            failure: Boolean = false, missingDetails: Boolean = false) = with(test) {
         val base = WalletVisualFixtures.partialResult
+        val problem = WalletDemoIssuanceProblem("The issuer could not finish this request.", failedTargetCount = 1, notAttemptedTargetCount = 2)
         val state = base.copy(
             lastReceivedCredentialIds = base.lastReceivedCredentialIds + if (missingDetails) listOf("missing-credential") else emptyList(),
             deferredCredentials = if (failure || missingDetails) emptyList() else base.deferredCredentials.map { it.copy(status = status) },
             issuanceReceipt = base.issuanceReceipt?.let { if (missingDetails) it.copy(pendingIds = emptySet()) else if (failure) it.copy(pendingIds = emptySet(),
-                problem = WalletDemoIssuanceProblem("The issuer could not finish this request.", failedTargetCount = 1, notAttemptedTargetCount = 2)) else it },
+                problem = problem) else it },
             operation = if (missingDetails) WalletOperationState.Succeeded("Received 2 credential(s)", WalletDemoTab.Receive)
-                else if (failure) WalletOperationState.Failed("The issuer could not finish this request.", WalletDemoTab.Receive) else base.operation,
+                else if (failure) WalletOperationState.Failed(problem.message, WalletDemoTab.Receive) else base.operation,
         )
         content {
             Column(Modifier.fillMaxSize()) {
                 WalletHeader(state, onSettings = null, onClose = {}, title = "Receiving result")
                 ReceiveTab(state, state.requestDrafts, onTxCodeChange = {},
                     onCopiesChange = { _, _ -> }, onPreviewOffer = {}, onAcceptOffer = {}, onDeclineOffer = {},
-                    onResumeDeferred = {}, onDone = {}, onRefresh = {}, modifier = Modifier.weight(1f),
-                    feedback = { StatusCard(state, {}, {}) })
+                    onResumeDeferred = {}, onDone = {}, onRefresh = {}, modifier = Modifier.weight(1f))
             }
         }
         if (missingDetails) {
@@ -942,8 +942,9 @@ internal class WalletVisualScenarios(
             onNodeWithText("Saved · 2").assertIsDisplayed()
             onNodeWithTag("issuance-refresh").assertIsDisplayed().assertIsEnabled()
         } else if (failure) {
-            onNodeWithText("Failed targets: 1").performScrollTo().assertIsDisplayed()
-            onNodeWithText("Not attempted: 2").assertIsDisplayed()
+            onNodeWithText(problem.message).assertIsDisplayed()
+            onNodeWithText("Failed · 1").performScrollTo().assertIsDisplayed()
+            onNodeWithText("Not attempted · 2").assertIsDisplayed()
         } else if (status.canResume) {
             onNodeWithText(if (status == WalletDemoContinuationStatus.AwaitingLocalSave) "Finish saving" else "Check with issuer")
                 .performScrollTo().assertIsDisplayed()
@@ -1115,8 +1116,9 @@ internal class WalletVisualScenarios(
             is WalletDemoOfferCreateUiState.Receipt -> {
                 onNodeWithTag("wallet.provider.done").assertIsDisplayed().assertIsEnabled()
                 onNodeWithTag("issuance-saved-${WalletVisualFixtures.credentialSummary.id}").assertIsDisplayed()
-                onNodeWithText("Check with issuer").assertIsDisplayed()
-                onNodeWithText("Not attempted: 2").performScrollTo().assertIsDisplayed()
+                onNodeWithText("Check with issuer").performScrollToContent(this).assertIsDisplayed()
+                onNodeWithText("Not attempted · 2").performScrollTo().assertIsDisplayed()
+                onNodeWithTag(WalletUiTestTags.OfferIssuerSection).performScrollTo().assertIsDisplayed()
                 onNodeWithTag("wallet.provider.done").assertIsDisplayed()
             }
             else -> onNodeWithContentDescription("Close request").assertIsDisplayed()

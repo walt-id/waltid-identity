@@ -126,12 +126,6 @@ struct WalletIdentityView: View {
                     Text("No signing key options are available for this device and app configuration.")
                 }
             }
-            if model.identity != nil {
-                Section {
-                    Text("A local save does not confirm cloud delivery. Deleting a key backup does not erase keys already restored elsewhere.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            }
         }
         .frame(maxWidth: 640)
         .frame(maxWidth: .infinity)
@@ -161,12 +155,12 @@ struct WalletIdentityView: View {
 
     private func recoveryDescription(_ state: SigningIdentityRecoveryState) -> String {
         switch state {
-        case .disabled: "No key backup recorded here."
+        case .disabled: "No key backup recorded."
         case .submissionUncertain(let reference): "A copy may have reached \(reference.providerID). Check before retrying."
         case .submitted(let reference, let receipt): receipt == .acceptedLocally
             ? "\(reference.providerID) accepted a local copy. Delivery to another device is unconfirmed."
             : "\(reference.providerID) confirmed a backup."
-        case .recovered(let reference): "Restored the original signing key from \(reference.providerID)."
+        case .recovered(let reference): "Signing key restored from \(reference.providerID)."
         case .removalRequested(let reference, let receipt): receipt == nil
             ? "Deletion at \(reference.providerID) is uncertain. Check the provider."
             : "Requested deletion at \(reference.providerID). Other devices may still hold copies."

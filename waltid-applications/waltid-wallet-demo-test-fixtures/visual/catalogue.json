@@ -1249,7 +1249,7 @@
       ],
       "composeTest": "accessBiometricUnavailable",
       "swiftTest": "testAccessBiometricUnavailable",
-      "note": "Configured Face ID is unavailable: PIN fallback and a supported Open Settings action. Synthetic wallet UI; no OS permission dialog is imitated."
+      "note": "The wallet offers PIN fallback when biometrics are unavailable. The iOS examples show Face ID. The system permission dialog is outside the wallet."
     },
     {
       "id": "wallet.opening.loading",

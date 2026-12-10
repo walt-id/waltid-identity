@@ -260,7 +260,6 @@ private struct WalletSetupView: View {
                 biometricKind: viewModel.access.biometricKind, model: model)
         } else {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Your signing key is ready").font(.title2)
                 if viewModel.isLoading {
                     WalletProgressRow(String(localized: "Opening wallet…"))
                 } else {

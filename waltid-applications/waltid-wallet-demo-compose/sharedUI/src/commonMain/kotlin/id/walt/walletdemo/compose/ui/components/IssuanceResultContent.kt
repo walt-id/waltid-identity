@@ -10,7 +10,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import id.walt.walletdemo.compose.logic.*
 import id.walt.walletdemo.compose.ui.resources.*
@@ -27,7 +30,29 @@ internal fun IssuanceResultContent(
     missingSavedCount: Int = 0,
 ) {
     receipt?.issuer?.let { IssuanceIssuerSection(it) }
-    if (missingSavedCount > 0 || receipt?.detailsError != null) Text(stringResource(Res.string.issuance_missing_details),
+    receipt?.problem?.let { problem ->
+        WalletSection(stringResource(Res.string.issuance_original_result)) {
+            Column(Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val message = when (problem.kind) {
+                    WalletDemoIssuanceFailureKind.RemoteOutcomeUncertain -> stringResource(Res.string.issuance_remote_unconfirmed)
+                    WalletDemoIssuanceFailureKind.StorageOutcomeUncertain -> stringResource(Res.string.issuance_save_unconfirmed)
+                    else -> problem.message
+                }
+                Text(message, color = MaterialTheme.colorScheme.error)
+                if (problem.failedTargetCount > 0) Text(stringResource(Res.string.issuance_failed_targets, problem.failedTargetCount))
+                if (problem.notAttemptedTargetCount > 0) Text(stringResource(Res.string.issuance_unattempted_targets, problem.notAttemptedTargetCount))
+                if (problem.kind == WalletDemoIssuanceFailureKind.General &&
+                    (problem.failedTargetCount > 0 || problem.notAttemptedTargetCount > 0)
+                ) {
+                    Text(stringResource(Res.string.issuance_failed_offer), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+    if (receipt?.pendingReview != null) receipt.detailsError?.let {
+        Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+    }
+    if (missingSavedCount > 0 || (receipt?.detailsError != null && receipt.pendingReview == null)) Text(stringResource(Res.string.issuance_missing_details),
         Modifier.testTag("issuance-missing-details"), color = MaterialTheme.colorScheme.error)
     if (saved.isNotEmpty() || missingSavedCount > 0) WalletSection(stringResource(Res.string.issuance_saved_count, saved.size + missingSavedCount)) {
         saved.forEachIndexed { index, credential ->
@@ -39,19 +64,6 @@ internal fun IssuanceResultContent(
         pending.forEachIndexed { index, credential ->
             if (index > 0) HorizontalDivider()
             PendingCredentialRow(credential, busy, onResume)
-        }
-    }
-    receipt?.problem?.let { problem ->
-        WalletSection(stringResource(Res.string.issuance_original_result)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (problem.failedTargetCount > 0) Text(stringResource(Res.string.issuance_failed_targets, problem.failedTargetCount))
-                if (problem.notAttemptedTargetCount > 0) Text(stringResource(Res.string.issuance_unattempted_targets, problem.notAttemptedTargetCount))
-                Text(problem.message, style = MaterialTheme.typography.bodyMedium)
-                if (problem.kind != WalletDemoIssuanceFailureKind.WalletUnitRevoked) {
-                    Text(stringResource(Res.string.issuance_consumed_hint), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
         }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("issuance-progress"))

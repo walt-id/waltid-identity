@@ -239,6 +239,12 @@ internal fun SettingsScreen(
                                             WalletSection(stringResource(Res.string.setup_summary),
                                                 footer = stringResource(Res.string.settings_change_key_notice)) {
                                                 SigningKeySummary(identity.recovery, identity.storage, identity.authorization)
+                                                if (identity.earlierRecovery.isNotEmpty()) {
+                                                    MetadataDisclosure(stringResource(Res.string.settings_earlier_recovery), initiallyExpanded = false,
+                                                        modifier = Modifier.padding(horizontal = 16.dp)) {
+                                                        identity.earlierRecovery.forEach { Text(it, Modifier.padding(horizontal = 16.dp)) }
+                                                    }
+                                                }
                                                 SettingsDivider()
                                                 SettingsDetailRow(stringResource(Res.string.settings_key_protection), identity.protection)
                                                 SettingsDivider()

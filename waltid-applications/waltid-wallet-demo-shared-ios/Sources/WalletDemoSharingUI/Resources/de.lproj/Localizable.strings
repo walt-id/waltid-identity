@@ -168,3 +168,8 @@
 "Request not authenticated" = "Anfrage nicht authentifiziert";
 "Verifier details come from the wallet’s registration." = "Die Angaben zur anfragenden Stelle stammen aus der Registrierung in der Wallet.";
 "The requester supplied the verifier details." = "Die anfragende Stelle hat diese Angaben selbst übermittelt.";
+
+/* Receiving receipt */
+"Receiving incomplete" = "Empfang nicht abgeschlossen";
+"Contact the issuer about a new offer for failed or unattempted items." = "Wenden Sie sich wegen eines neuen Angebots für fehlgeschlagene oder nicht versuchte Einträge an den Aussteller.";
+"Saved credential details are unavailable. Refresh status to check your wallet." = "Die Details gespeicherter Nachweise sind nicht verfügbar. Aktualisieren Sie den Status, um die Wallet zu prüfen.";
