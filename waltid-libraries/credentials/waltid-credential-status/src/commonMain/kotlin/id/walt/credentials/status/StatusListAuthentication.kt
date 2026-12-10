@@ -16,7 +16,7 @@ import id.walt.credentials.formats.MdocsCredential
 import id.walt.policies2.vc.policies.status.StatusListContent
 import id.walt.policies2.vc.policies.status.model.IETFEntry
 import id.walt.policies2.vc.policies.status.model.W3CEntry
-import id.walt.policies2.vc.policies.status.model.StatusEntry
+import id.walt.policies2.vc.policies.status.model.StatusReference
 import id.walt.policies2.vc.policies.status.model.StatusVerificationError
 import id.walt.policies2.vc.policies.status.signature.IetfStatusListTokenClaims
 import id.walt.policies2.vc.policies.status.signature.StatusListSignatureVerifier
@@ -37,10 +37,15 @@ import kotlinx.serialization.SerialName
 // The published mdoc2 projection omits this optional DIS field. Read it from the authenticated
 // MSO bytes, preserving that model's constructors/copy ABI and never trusting a caller projection.
 @Serializable private data class MsoTrustProjection(val status: MsoStatusProjection? = null)
-@Serializable private data class MsoStatusProjection(@SerialName("status_list") val list: MsoStatusListProjection? = null)
+@Serializable private data class MsoStatusProjection(
+    @SerialName("status_list") val list: MsoStatusListProjection? = null,
+    @SerialName("identifier_list") val identifiers: MsoStatusListProjection? = null,
+)
 @Serializable private data class MsoStatusListProjection(val certificate: ByteArray? = null)
-internal fun MdocsCredential.msoStatusTrustPoint(): ByteArray? =
-    document.issuerSigned.issuerAuth.decodeIsoPayload<MsoTrustProjection>().status?.list?.certificate
+internal fun MdocsCredential.msoStatusTrustPoint(profile: StatusProtocol = StatusProtocol.ISO_MSO_STATUS_LIST): ByteArray? {
+    val status = document.issuerSigned.issuerAuth.decodeIsoPayload<MsoTrustProjection>().status
+    return if (profile == StatusProtocol.ISO_MSO_IDENTIFIER_LIST) status?.identifiers?.certificate else status?.list?.certificate
+}
 
 /** Signed certificate bounds must also constrain a restored wallet observation. */
 data class EvaluatedCredentialStatus(val value: UInt, val authorizationValidUntil: Instant? = null)
@@ -60,7 +65,7 @@ internal suspend fun authenticateStatusList(
     verifier: StatusListSignatureVerifier,
     content: StatusListContent,
     credential: DigitalCredential,
-    entry: StatusEntry,
+    entry: StatusReference,
     authorizer: StatusListSignerAuthorizer?,
     now: Instant,
     profile: StatusProtocol? = null,
@@ -85,7 +90,8 @@ internal suspend fun authenticateStatusList(
         val authorization = StatusListSignerAuthorizationRequest(
             credential, entry.uri, verified.signer, verified.embeddedKeyReference,
         )
-        if (profile == StatusProtocol.ISO_MSO_STATUS_LIST) authorizeMsoStatusListSigner(authorization, authorizer)
+        if (profile == StatusProtocol.ISO_MSO_STATUS_LIST || profile == StatusProtocol.ISO_MSO_IDENTIFIER_LIST)
+            authorizeMsoStatusListSigner(authorization, authorizer, profile)
         else authorizeStatusListSigner(authorization, authorizer)
     } catch (cause: CancellationException) {
         throw cause

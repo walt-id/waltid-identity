@@ -11,6 +11,7 @@ policy acceptance remains in the policy module. Wallet apps consume the composed
 | --- | --- | --- |
 | Token Status List | Signed JWT or CWT, draft-ietf-oauth-status-list-21 | 0 clear, 1 invalid, 2 suspended; 3 and 12–15 application-specific; other unassigned values reserved |
 | ISO MSO `status_list` | Signed CWT, protected certificate chain, one-bit profile | Clear or revoked; authenticated MSO trust point or issuing CA authorizes the signer |
+| ISO MSO `identifier_list` | Signed identifier-list CWT, protected certificate chain | Listed identifier means revoked; the referenced mechanism's MSO trust point or issuing CA authorizes the signer |
 | W3C Bitstring Status List | Signed JWT status-list credential | Purpose-aware revocation, suspension, refresh or application-specific value |
 | Legacy StatusList2021 | Signed JWT status-list credential, single-bit profile | Revocation/suspension; other purpose strings remain extensions |
 
@@ -18,7 +19,12 @@ The W3C wallet profile requires at least 131,072 entries, so its minimum expande
 `statusSize`. A supplied list credential ID must match the referenced URL; the ID may be omitted.
 Signed one-or-more purposes are matched exactly, and declared list/entry sizes must agree.
 Other methods and unsupported proof forms are explicit results. They are never treated as clear.
-SD-JWT VC requests only JWT status-list tokens; the ISO MSO profile requests only CWT.
+SD-JWT VC requests only JWT status-list tokens; the ISO MSO profiles request only CWT.
+Identifier lists use `application/identifierlist+cwt`, a tagged COSE_Sign1 envelope, and CWT claim
+65530 containing an `identifiers` map keyed by byte strings. They must not contain the StatusList
+claim. A current, authorized list must be retrieved before an unlisted identifier is treated as
+clear. Optional aggregation URIs do not cause additional fetches. If an MSO carries both mechanisms,
+each is evaluated independently. Persisted observations retain which mechanism produced them.
 Generic Token Status List references accept JWT or CWT, while W3C profiles request VC JWT.
 Negotiation does not replace signature, authority or profile validation of the returned list.
 Standards references: [Token Status List draft 21](https://www.ietf.org/archive/id/draft-ietf-oauth-status-list-21.html)
@@ -40,8 +46,9 @@ conflicting original and alias fields are rejected. It accepts the profile's
 ZLIB/Base64 encoding and the GZIP/URL-alphabet encoding in the published example. This does not
 add RevocationList2020 to wallet discovery or automatic verifier profile selection.
 
-The ISO mdoc policy requires a protected CWT certificate chain, an expiry and a one-bit list.
-Its signer is authorized using the MSO trust point or issuing CA. Hosts can supply the existing
+The ISO mdoc policies require a protected CWT certificate chain and an expiry. The `status_list`
+mechanism additionally requires one-bit entries.
+Each mechanism uses its own MSO trust point, or the issuing CA. Hosts can supply the existing
 signer authorization hook when the IACA must be resolved out of band.
 Verifier2 supplies IACAs from the credential's configured `vical` and `x509-trust` policies to
 status verification. Both document-signer and list-signer chains must reach the same issuing CA;

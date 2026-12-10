@@ -84,8 +84,11 @@ class CredentialFetcher(
     suspend fun fetch(url: String, profile: StatusProtocol?): Result<StatusListContent> = runStatusCheck {
         requireStatusEndpoint(url, allowLocalHttp =
             PrivateNetworkGuardSettings.allowLoopbackExplicit && PrivateNetworkGuardSettings.allowLoopback)
-        val request = StatusListRequest(url, if (profile == StatusProtocol.ISO_MSO_STATUS_LIST)
-            StatusListRepresentation.TOKEN_CWT else StatusListRepresentation.ANY_STATUS_LIST)
+        val request = StatusListRequest(url, when (profile) {
+            StatusProtocol.ISO_MSO_STATUS_LIST -> StatusListRepresentation.TOKEN_CWT
+            StatusProtocol.ISO_MSO_IDENTIFIER_LIST -> StatusListRepresentation.IDENTIFIER_LIST_CWT
+            else -> StatusListRepresentation.ANY_STATUS_LIST
+        })
         cached(request)?.let { cached ->
             logger.debug { "Using cached status list" }
             return@runStatusCheck cached
@@ -99,7 +102,9 @@ class CredentialFetcher(
             check(response.status.isSuccess()) { "Status-list endpoint returned unexpected status: ${response.status}" }
             val receivedAt = now()
             val bytes = response.readBoundedStatusBytes(limits.maxResponseBytes)
-            val content = if (response.contentType()?.match(ContentType("application", "statuslist+cwt")) == true) {
+            val content = if (response.contentType()?.let {
+                it.match(ContentType("application", "statuslist+cwt")) || it.match(ContentType("application", "identifierlist+cwt"))
+            } == true) {
                 logger.debug { "Received binary CWT content" }
                 StatusListContent.Binary(bytes)
             } else {

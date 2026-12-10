@@ -21,6 +21,9 @@ import id.walt.policies2.vc.policies.status.entry.MDocEntryExtractor
 import id.walt.policies2.vc.policies.status.expansion.StatusListExpansionAlgorithm
 import id.walt.policies2.vc.policies.status.expansion.StatusListExpansionAlgorithmFactory
 import id.walt.policies2.vc.policies.status.model.IETFEntry
+import id.walt.policies2.vc.policies.status.model.IdentifierListEntry
+import id.walt.policies2.vc.policies.status.model.StatusReference
+import id.walt.policies2.vc.policies.status.validator.MsoIdentifierListValidator
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.model.StatusEntry
 import id.walt.policies2.vc.policies.status.model.W3CEntry
@@ -95,7 +98,7 @@ class CredentialStatusResolver(
     private val signerAuthorizer: StatusListSignerAuthorizer? = null,
     private val referenceAuthorizer: CredentialStatusReferenceAuthorizer? = null,
 ) : AutoCloseable {
-    private data class Reference(val status: CredentialStatusEntry, val entry: StatusEntry) {
+    private data class Reference(val status: CredentialStatusEntry, val entry: StatusReference) {
         val id get() = status.referenceId
         val protocol get() = requireNotNull(status.protocol)
         val purpose get() = requireNotNull(status.purposeName)
@@ -186,6 +189,7 @@ class CredentialStatusResolver(
                 StatusProtocol.TOKEN_STATUS_LIST -> if (authenticated is SdJwtCredential) StatusListRepresentation.TOKEN_JWT
                     else StatusListRepresentation.TOKEN_JWT_OR_CWT
                 StatusProtocol.ISO_MSO_STATUS_LIST -> StatusListRepresentation.TOKEN_CWT
+                StatusProtocol.ISO_MSO_IDENTIFIER_LIST -> StatusListRepresentation.IDENTIFIER_LIST_CWT
                 StatusProtocol.BITSTRING_STATUS_LIST, StatusProtocol.STATUS_LIST_2021 -> StatusListRepresentation.VC_JWT
             }
             val request = StatusListRequest(reference.entry.uri, representation)
@@ -257,7 +261,9 @@ class CredentialStatusResolver(
                         val entry = json.decodeFromJsonElement<IETFEntry>(requireNotNull(MDocEntryExtractor().extract(credential)))
                         add(reference(credential, entry, StatusProtocol.ISO_MSO_STATUS_LIST))
                     }
-                    if (msoStatus.identifierList != null) unsupported("identifier_list")
+                    if (msoStatus.identifierList != null) identified("mso-identifier-list") {
+                        add(reference(credential, requireNotNull(MDocEntryExtractor().extractIdentifierList(credential)), StatusProtocol.ISO_MSO_IDENTIFIER_LIST))
+                    }
                     if (msoStatus.type != null || msoStatus.purpose != null || msoStatus.index != null || msoStatus.uri != null) unsupported("ETSI mdoc status")
                     if (msoStatus.statusList == null && msoStatus.identifierList == null) unsupported("mdoc status method")
                 }
@@ -318,18 +324,22 @@ class CredentialStatusResolver(
         return Discovery(CredentialStatus.references(entries.values.toList()), references.values.toList())
     }
 
-    private fun reference(credential: DigitalCredential, entry: StatusEntry, protocol: StatusProtocol): Reference {
+    private fun reference(credential: DigitalCredential, entry: StatusReference, protocol: StatusProtocol): Reference {
         requireStatusEndpoint(entry.uri)
-        if (entry.index > Int.MAX_VALUE.toULong()) fail(CheckFailure.Reason.RESOURCE_LIMIT)
+        if (entry is StatusEntry && entry.index > Int.MAX_VALUE.toULong()) fail(CheckFailure.Reason.RESOURCE_LIMIT)
         val purpose = when (protocol) {
             StatusProtocol.TOKEN_STATUS_LIST -> "token"
-            StatusProtocol.ISO_MSO_STATUS_LIST -> "revocation"
+            StatusProtocol.ISO_MSO_STATUS_LIST, StatusProtocol.ISO_MSO_IDENTIFIER_LIST -> "revocation"
             else -> (entry as W3CEntry).purpose.also { require(it.isNotBlank()) }
         }
-        val id = referenceId(credential, "$protocol|$purpose|${entry.uri}|${entry.index}")
+        val selector = when (entry) {
+            is StatusEntry -> entry.index.toString()
+            is IdentifierListEntry -> entry.identifier.toByteArray().toHexString()
+        }
+        val id = referenceId(credential, "$protocol|$purpose|${entry.uri}|$selector")
         val status = when (protocol) {
             StatusProtocol.TOKEN_STATUS_LIST -> CredentialStatusEntry.Token(id, Check.NotChecked)
-            StatusProtocol.ISO_MSO_STATUS_LIST -> CredentialStatusEntry.Mso(id, Check.NotChecked)
+            StatusProtocol.ISO_MSO_STATUS_LIST, StatusProtocol.ISO_MSO_IDENTIFIER_LIST -> CredentialStatusEntry.Mso(id, Check.NotChecked, protocol)
             StatusProtocol.BITSTRING_STATUS_LIST -> CredentialStatusEntry.Bitstring(id, BitstringPurpose.fromValue(purpose), Check.NotChecked)
             StatusProtocol.STATUS_LIST_2021 -> CredentialStatusEntry.Legacy(id, LegacyPurpose.fromValue(purpose), Check.NotChecked)
         }
@@ -366,6 +376,8 @@ class CredentialStatusResolver(
         val at = now()
         val content = resource.content
         val evaluated = when (val entry = reference.entry) {
+            is IdentifierListEntry -> MsoIdentifierListValidator(legacyFetcher, signatureVerifier)
+                .evaluate(entry, credential as MdocsCredential, signerAuthorizer, content, at).getOrThrow()
             is IETFEntry -> {
                 if (credential is SdJwtCredential && content !is StatusListContent.Text) fail(CheckFailure.Reason.UNSUPPORTED_PROOF)
                 val statusList = when (content) {
@@ -391,7 +403,7 @@ class CredentialStatusResolver(
             listOfNotNull(jwt.instantClaim("exp"), data.dateClaim("validUntil"), data.dateClaim("expirationDate")).minOrNull()
         }
         val credentialCertificateDeadline = certificateDeadline(referencedCredentialCertificateChain(credential), at)
-        val explicitStatusAnchorDeadline = (credential as? MdocsCredential)?.msoStatusTrustPoint()?.let {
+        val explicitStatusAnchorDeadline = (credential as? MdocsCredential)?.msoStatusTrustPoint(reference.protocol)?.let {
             certificateDeadline(listOf(Base64.encode(it)), at)
         }
         val validUntil = listOfNotNull(listValidUntil, credentialExpiry, evaluated.authorizationValidUntil,
@@ -406,7 +418,7 @@ class CredentialStatusResolver(
             is CredentialStatusEntry.Mso -> {
                 require(evaluated.value <= 1u)
                 CredentialStatusEntry.Mso(owner.referenceId, Check.Observed(Observation(
-                    if (evaluated.value == 0u) MsoStatus.CLEAR else MsoStatus.REVOKED, resource.retrievedAt, freshUntil, validUntil)))
+                    if (evaluated.value == 0u) MsoStatus.CLEAR else MsoStatus.REVOKED, resource.retrievedAt, freshUntil, validUntil)), owner.protocol)
             }
             is CredentialStatusEntry.Bitstring -> CredentialStatusEntry.Bitstring(owner.referenceId, owner.purpose,
                 Check.Observed(Observation(code, resource.retrievedAt, freshUntil, validUntil)))

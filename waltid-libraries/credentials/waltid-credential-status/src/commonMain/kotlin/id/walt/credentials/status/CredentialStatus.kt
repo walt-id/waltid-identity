@@ -11,7 +11,7 @@ import kotlin.time.Instant
 enum class StatusMeaning { CLEAR, REVOKED, INVALID, SUSPENDED, REFRESH, APPLICATION_SPECIFIC, RESERVED }
 
 @Serializable
-enum class StatusProtocol { TOKEN_STATUS_LIST, ISO_MSO_STATUS_LIST, BITSTRING_STATUS_LIST, STATUS_LIST_2021 }
+enum class StatusProtocol { TOKEN_STATUS_LIST, ISO_MSO_STATUS_LIST, ISO_MSO_IDENTIFIER_LIST, BITSTRING_STATUS_LIST, STATUS_LIST_2021 }
 
 @Serializable(with = TokenStatusSerializer::class)
 sealed interface TokenStatus {
@@ -155,8 +155,16 @@ sealed class CredentialStatusEntry {
         init { require(referenceId.isNotBlank()); require(check !is Check.Conflict || irreversible) }
     }
     @Serializable
-    class Mso internal constructor(override val referenceId: String, val check: Check<MsoStatus>) : CredentialStatusEntry() {
-        init { require(referenceId.isNotBlank()); require(check !is Check.Conflict || irreversible) }
+    class Mso internal constructor(
+        override val referenceId: String,
+        val check: Check<MsoStatus>,
+        val protocol: StatusProtocol = StatusProtocol.ISO_MSO_STATUS_LIST,
+    ) : CredentialStatusEntry() {
+        internal constructor(referenceId: String, check: Check<MsoStatus>) : this(referenceId, check, StatusProtocol.ISO_MSO_STATUS_LIST)
+        init {
+            require(protocol == StatusProtocol.ISO_MSO_STATUS_LIST || protocol == StatusProtocol.ISO_MSO_IDENTIFIER_LIST)
+            require(referenceId.isNotBlank()); require(check !is Check.Conflict || irreversible)
+        }
     }
     @Serializable
     class Bitstring internal constructor(override val referenceId: String, val purpose: BitstringPurpose, val check: Check<UByte>) : CredentialStatusEntry() {
@@ -177,7 +185,7 @@ sealed class CredentialStatusEntry {
 
     final override fun equals(other: Any?): Boolean = other is CredentialStatusEntry && referenceId == other.referenceId && when (this) {
         is Token -> other is Token && check == other.check
-        is Mso -> other is Mso && check == other.check
+        is Mso -> other is Mso && protocol == other.protocol && check == other.check
         is Bitstring -> other is Bitstring && purpose == other.purpose && check == other.check
         is Legacy -> other is Legacy && purpose == other.purpose && check == other.check
         is Unsupported -> other is Unsupported && method == other.method
@@ -185,7 +193,7 @@ sealed class CredentialStatusEntry {
     }
     final override fun hashCode(): Int = 31 * referenceId.hashCode() + when (this) {
         is Token -> check.hashCode()
-        is Mso -> check.hashCode()
+        is Mso -> 31 * protocol.hashCode() + check.hashCode()
         is Bitstring -> 31 * purpose.hashCode() + check.hashCode()
         is Legacy -> 31 * purpose.hashCode() + check.hashCode()
         is Unsupported -> method.hashCode()
