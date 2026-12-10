@@ -20,6 +20,8 @@ import id.walt.mdoc.objects.mso.MobileSecurityObject
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.io.bytestring.ByteString
 import kotlinx.serialization.*
+import kotlinx.serialization.cbor.CborElement
+import kotlinx.serialization.cbor.CborMap
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
@@ -63,12 +65,20 @@ data class IssuerSigned private constructor(
      * @throws Exception if the payload cannot be decoded.
      */
     fun decodeMobileSecurityObject() = runCatching {
-        val encoded = decodeTaggedCbor(requireNotNull(issuerAuth.payload) { "MSO payload is missing" })
-        require(encoded.isNotEmpty() && (encoded[0].toInt() and 0xff) shr 5 == 5) { "MSO must be a CBOR map" }
-        coseCompliantCbor.decodeFromByteArray<MobileSecurityObject>(encoded)
+        coseCompliantCbor.decodeFromByteArray<MobileSecurityObject>(mobileSecurityObjectBytes())
     }.getOrElse { ex ->
         log.trace(ex) { "Unable to parse MSO with decodeMobileSecurityObject(), MSO is: ${issuerAuth.payload?.toHexString()}" }
         throw IllegalArgumentException("Unable to parse MSO (mobile security object) of IssuerSigned: ${ex.message}", ex)
+    }
+
+    /** Reads signed MSO fields without dropping extensions unknown to the typed model. */
+    fun decodeMobileSecurityObjectCbor(): CborMap =
+        coseCompliantCbor.decodeFromByteArray<CborElement>(mobileSecurityObjectBytes()) as CborMap
+
+    private fun mobileSecurityObjectBytes(): ByteArray {
+        val encoded = decodeTaggedCbor(requireNotNull(issuerAuth.payload) { "MSO payload is missing" })
+        require(encoded.isNotEmpty() && (encoded[0].toInt() and 0xff) shr 5 == 5) { "MSO must be a CBOR map" }
+        return encoded
     }
 
     /**

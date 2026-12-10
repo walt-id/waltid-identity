@@ -28,7 +28,9 @@ import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
 import id.walt.mdoc.issuance.MdocIssuer
+import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.document.Document
+import kotlinx.serialization.builtins.ByteArraySerializer
 import id.walt.mdoc.objects.mso.Status
 import id.walt.policies2.vc.policies.status.model.IETFStatusContent
 import id.walt.statuslist.codec.TokenStatusListCodec
@@ -80,7 +82,11 @@ class MsoStatusTestIssuer private constructor(
         }
     }
 
-    suspend fun credential(status: Status, includeCa: Boolean = true): MdocsCredential {
+    suspend fun credential(
+        status: Status,
+        includeCa: Boolean = true,
+        extraStatusMembers: Map<String, CborElement> = emptyMap(),
+    ): MdocsCredential {
         val holderKey = (issuerKey.capabilities.publicKeyExporter!!.exportPublicKey() as EncodedKey.Jwk).toCoseKey()
         val docType = "org.iso.18013.5.1.mDL"
         val issuerSigned = MdocIssuer.issueUniversal(
@@ -90,9 +96,23 @@ class MsoStatusTestIssuer private constructor(
             data = MdocIssuer.MdocUniversalIssuanceData(mapOf("org.iso.18013.5.1" to buildJsonObject { put("family_name", "Example") })),
             validFrom = at, validUntil = at + 1.hours, signedAt = at, status = status,
         )
+        val signed = if (extraStatusMembers.isEmpty()) issuerSigned else {
+            val mso = issuerSigned.decodeMobileSecurityObjectCbor()
+            val statusFields = mso.getValue(CborString("status")) as CborMap
+            val extended = CborMap(mso + (CborString("status") to CborMap(
+                statusFields + extraStatusMembers.mapKeys { CborString(it.key) },
+            )))
+            val msoBytes = coseCompliantCbor.encodeToByteArray(CborElement.serializer(), extended)
+            val payload = byteArrayOf(0xd8.toByte(), 24) + coseCompliantCbor.encodeToByteArray(ByteArraySerializer(), msoBytes)
+            IssuerSigned.fromIssuerSignedLists(requireNotNull(issuerSigned.namespaces), CoseSign1.createAndSign(
+                protectedHeaders = CoseHeaders(algorithm = Cose.Algorithm.ES256),
+                unprotectedHeaders = issuerSigned.issuerAuth.unprotected,
+                payload = payload, signer = issuerKey.toCoseSigner(Cose.Algorithm.ES256),
+            ))
+        }
         return MdocsCredential(credentialData = buildJsonObject {}, docType = docType,
             signed = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(
-                coseCompliantCbor.encodeToByteArray(Document(docType = docType, issuerSigned = issuerSigned))))
+                coseCompliantCbor.encodeToByteArray(Document(docType = docType, issuerSigned = signed))))
     }
 
     suspend fun sign(
