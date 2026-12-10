@@ -89,6 +89,7 @@ internal class TestRefreshTokenIssuer : RefreshTokenIssuer, RefreshTokenVerifier
             request.expiresAt.epochSeconds.toString(),
             request.sessionId.orEmpty(),
             request.scopes.joinToString(" "),
+            request.authorizationGrantId.orEmpty(),
         ).joinToString("|")
         val encodedPayload = payload.encodeToByteArray().encodeToBase64Url()
         val signature = Random.nextBytes(32).encodeToBase64Url()
@@ -125,12 +126,13 @@ internal class TestRefreshTokenIssuer : RefreshTokenIssuer, RefreshTokenVerifier
         val parts = token.split('.')
         require(parts.size == 3) { "Invalid refresh token" }
         val values = parts[1].decodeFromBase64Url().decodeToString().split('|')
-        require(values.size == 7) { "Invalid refresh token payload" }
+        require(values.size == 8) { "Invalid refresh token payload" }
         val scopes = values[6].splitToSequence(' ')
             .filter { it.isNotBlank() }
             .toSet()
         return RefreshTokenClaims(
             id = parts[2],
+            authorizationGrantId = values[7].ifEmpty { null },
             issuer = values[0],
             subject = values[1],
             type = KEYCLOAK_REFRESH_TOKEN_TYPE,

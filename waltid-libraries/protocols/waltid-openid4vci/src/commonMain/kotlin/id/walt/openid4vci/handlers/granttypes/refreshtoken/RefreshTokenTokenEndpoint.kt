@@ -1,5 +1,6 @@
 package id.walt.openid4vci.handlers.granttypes.refreshtoken
 
+import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.clientauth.attestation.clientAuthenticationClaims
 import id.walt.openid4vci.clientauth.attestation.readSessionClientAttestation
 import id.walt.openid4vci.DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS
@@ -39,7 +40,7 @@ class RefreshTokenTokenEndpoint(
     private val accessTokenIssuer: AccessTokenIssuer,
     private val refreshTokenIssuer: RefreshTokenIssuer,
     private val refreshTokenVerifier: RefreshTokenVerifier,
-    private val grants: AuthorizationGrantRepository? = null,
+    private val grants: AuthorizationCodeRepository,
 ) : TokenEndpointHandler {
 
     override fun canHandleTokenEndpointRequest(request: AccessTokenRequest): Boolean =
@@ -98,7 +99,10 @@ class RefreshTokenTokenEndpoint(
         return try {
             val session = requireNotNull(resolvedRequest.session)
             val grantId = record.authorizationGrantId
-            if (!record.active || Clock.System.now() >= record.expiresAt || (grantId != null && grants?.isActive(grantId) != true)) {
+            if (!record.active || Clock.System.now() >= record.expiresAt ||
+                grantId != verifiedRefreshToken.authorizationGrantId ||
+                (grantId != null && !grants.isActive(grantId))
+            ) {
                 return AccessTokenResponseResult.Failure(
                     resolvedRequest,
                     OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh token is invalid"),
@@ -216,7 +220,7 @@ class RefreshTokenTokenEndpoint(
             val sessionExpiresAt = session.expiresAt[TokenType.ACCESS_TOKEN]?.takeIf { it > now }
             val accessTokenExpiresAt = credentialAuthorization?.issuanceDeadline?.let { minOf(it, now + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds) }
                 ?: (sessionExpiresAt ?: (now + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds))
-            val activeAtMint = grantId == null || grants?.isActive(grantId, accessTokenExpiresAt) == true
+            val activeAtMint = grantId == null || grants.isActive(grantId, accessTokenExpiresAt)
             if (!activeAtMint || Clock.System.now() >= minOf(record.expiresAt, verifiedRefreshToken.expiresAt)) {
                 return AccessTokenResponseResult.Failure(resolvedRequest,
                     OAuthError(OAuthErrorCodes.INVALID_GRANT, "Refresh grant is inactive"))
@@ -248,6 +252,7 @@ class RefreshTokenTokenEndpoint(
             } else {
                 val newRefreshToken = refreshTokenIssuer.issue(
                     RefreshTokenGenerationRequest(
+                        authorizationGrantId = grantId,
                         issuer = issuer,
                         subject = subject,
                         clientId = record.clientId,

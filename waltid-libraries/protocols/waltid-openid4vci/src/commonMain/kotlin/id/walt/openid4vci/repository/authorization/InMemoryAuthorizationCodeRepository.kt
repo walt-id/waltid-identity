@@ -8,7 +8,8 @@ import kotlin.time.Instant
 
 open class InMemoryAuthorizationCodeRepository(
     private val issuerScope: suspend () -> String = { "" },
-) : AuthorizationGrantRepository() {
+    private val storeClock: Clock = Clock.System,
+) : AuthorizationGrantRepository(storeClock) {
     private val records = mutableMapOf<Pair<String, String>, AuthorizationGrant>()
     private var nextCleanup = Instant.DISTANT_PAST
     private val lock = SynchronizedObject()
@@ -22,7 +23,7 @@ open class InMemoryAuthorizationCodeRepository(
         val key = issuerScope() to id
         return synchronized(lock) {
             if (expected == null) {
-                val now = Clock.System.now()
+                val now = storeClock.now()
                 if (now >= nextCleanup) {
                     records.entries.removeAll { it.value.retainUntil <= now }
                     nextCleanup = now + 1.minutes

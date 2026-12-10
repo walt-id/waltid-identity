@@ -1,11 +1,13 @@
 package id.walt.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
+import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
-import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
 import id.walt.openid4vci.repository.authorization.DefaultAuthorizationCodeRecord
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.requests.token.AccessTokenRequestResult
@@ -51,11 +53,19 @@ class ProviderAuthorizationCodeLifetimeTest {
             },
         ).copy(
             authorizationCodeConfig = policy,
-            authorizationCodeRepository = object : AuthorizationCodeRepository {
+            authorizationCodeRepository = object : InMemoryAuthorizationCodeRepository(storeClock = clock) {
                 override suspend fun save(record: AuthorizationCodeRecord) {
                     records[record.code] = assertIs<DefaultAuthorizationCodeRecord>(record)
                 }
-                override suspend fun consume(code: String) = records.remove(code)
+                override suspend fun redeem(
+                    id: String,
+                    binding: AuthorizationGrantBinding?,
+                    isWithinLifetime: suspend (AuthorizationCodeRecord) -> Boolean,
+                ): AuthorizationCodeRecord? {
+                    val code = records.keys.firstOrNull { AuthorizationGrantRepository.grantId(it) == id }
+                    if (code != null) records.remove(code)?.let { super.save(it) }
+                    return super.redeem(id, binding, isWithinLifetime)
+                }
             },
         ),
     )

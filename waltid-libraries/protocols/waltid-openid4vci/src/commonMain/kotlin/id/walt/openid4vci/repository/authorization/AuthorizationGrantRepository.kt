@@ -7,10 +7,11 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import org.kotlincrypto.hash.sha2.SHA256
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 /** A storage namespace must belong to a single authorization server. */
-abstract class AuthorizationGrantRepository : AuthorizationCodeRepository {
+abstract class AuthorizationGrantRepository(private val clock: Clock = Clock.System) : AuthorizationCodeRepository {
     companion object {
         const val ACCESS_TOKEN_CLAIM = "walt_authorization_grant_id"
 
@@ -27,30 +28,35 @@ abstract class AuthorizationGrantRepository : AuthorizationCodeRepository {
         if (!replace(grantId(record.code), null, grant)) throw DuplicateCodeException()
     }
 
-    override suspend fun consume(code: String): AuthorizationCodeRecord? = redeem(grantId(code), null)
-
     /**
      * A pending code can be claimed once. Only the same client and proof bindings can
      * revoke its tokens, including while its first exchange is still signing them.
-     * Legacy consume callers receive the pending code without establishing a grant.
+     * A null binding invalidates only a pending code.
      */
-    suspend fun redeem(id: String, binding: AuthorizationGrantBinding?): AuthorizationCodeRecord? {
+    override suspend fun redeem(
+        id: String,
+        binding: AuthorizationGrantBinding?,
+        isWithinLifetime: suspend (AuthorizationCodeRecord) -> Boolean,
+    ): AuthorizationCodeRecord? {
         while (true) {
             val current = read(id) ?: return null
-            if (current.retainUntil <= Clock.System.now()) return null
+            val now = clock.now()
+            if (current.retainUntil <= now) return null
             when (current.state) {
                 AuthorizationGrantState.PENDING -> {
-                    val next = if (binding == null) AuthorizationGrantState.REVOKED else AuthorizationGrantState.CLAIMED
+                    val valid = binding != null && isWithinLifetime(current.record)
+                    val next = if (valid) AuthorizationGrantState.CLAIMED else AuthorizationGrantState.REVOKED
                     val claimed = current.copy(
                         record = current.record.toDefaultRecord().copy(code = id, pkceBinding = null),
                         state = next,
+                        retainUntil = if (valid) now + 5.minutes else current.retainUntil,
                         binding = binding,
                         revision = current.revision + 1,
                     )
-                    if (replace(id, current, claimed)) return current.record
+                    if (replace(id, current, claimed)) return current.record.takeIf { binding == null || valid }
                 }
                 AuthorizationGrantState.CLAIMED, AuthorizationGrantState.ACTIVE -> {
-                    if (binding == null || binding != current.binding) return null
+                    if (binding == null || current.binding?.matches(binding) != true) return null
                     if (replace(id, current, current.copy(state = AuthorizationGrantState.REVOKED, revision = current.revision + 1))) return null
                 }
                 AuthorizationGrantState.REVOKED -> return null
@@ -58,17 +64,17 @@ abstract class AuthorizationGrantRepository : AuthorizationCodeRepository {
         }
     }
 
-    suspend fun activate(id: String, retainUntil: Instant): Boolean {
+    override suspend fun activate(id: String, retainUntil: Instant): Boolean {
         val current = read(id) ?: return false
-        if (current.state != AuthorizationGrantState.CLAIMED || current.retainUntil <= Clock.System.now()) return false
+        if (current.state != AuthorizationGrantState.CLAIMED || current.retainUntil <= clock.now()) return false
         return replace(id, current, current.copy(state = AuthorizationGrantState.ACTIVE, retainUntil = retainUntil, revision = current.revision + 1))
     }
 
     /** At refresh, extend retention only if the new access token would outlive the grant. */
-    suspend fun isActive(id: String, retainThrough: Instant? = null): Boolean {
+    override suspend fun isActive(id: String, retainThrough: Instant?): Boolean {
         while (true) {
             val current = read(id) ?: return false
-            if (current.state != AuthorizationGrantState.ACTIVE || current.retainUntil <= Clock.System.now()) return false
+            if (current.state != AuthorizationGrantState.ACTIVE || current.retainUntil <= clock.now()) return false
             if (retainThrough == null || retainThrough <= current.retainUntil) return true
             if (replace(id, current, current.copy(retainUntil = retainThrough, revision = current.revision + 1))) return true
         }
@@ -82,7 +88,12 @@ data class AuthorizationGrantBinding(
     val verifierDigest: String?,
     val dpopThumbprint: String?,
     val attestationThumbprint: String?,
-)
+) {
+    fun matches(other: AuthorizationGrantBinding): Boolean =
+        clientId == other.clientId && redirectUri == other.redirectUri && verifierDigest == other.verifierDigest &&
+            (dpopThumbprint == null || dpopThumbprint == other.dpopThumbprint) &&
+            (attestationThumbprint == null || attestationThumbprint == other.attestationThumbprint)
+}
 
 @Serializable
 enum class AuthorizationGrantState { PENDING, CLAIMED, ACTIVE, REVOKED }

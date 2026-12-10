@@ -75,30 +75,27 @@ class AuthorizationCodeTokenEndpoint(
                 OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Missing authorization code"),
             )
 
-        val grants = codeRepository as? AuthorizationGrantRepository
-        val grantId = grants?.let { AuthorizationGrantRepository.grantId(code) }
+        val grantId = AuthorizationGrantRepository.grantId(code)
         val record = try {
-            if (grants != null && grantId != null) {
-                val form = request.requestForm
-                if (listOf("code", "redirect_uri", "code_verifier").any { it in form && form.getValue(it).size != 1 }) {
-                    return AccessTokenResponseResult.Failure(unresolvedRequest,
-                        OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Repeated or missing authorization code parameter"))
-                }
-                grants.redeem(grantId, AuthorizationGrantBinding(
-                    clientId = request.client.id,
-                    redirectUri = form["redirect_uri"]?.single(),
-                    verifierDigest = form["code_verifier"]?.single()?.takeIf(String::isNotEmpty)?.let(Pkce::generateS256CodeChallenge),
-                    dpopThumbprint = request.dpopJwkThumbprint,
-                    attestationThumbprint = request.authenticatedClient?.attestation?.confirmationKeyThumbprint(),
-                ))
-            } else {
-                codeRepository.consume(code)
+            val form = request.requestForm
+            if (listOf("code", "redirect_uri", "code_verifier").any { it in form && form.getValue(it).size != 1 }) {
+                val pending = if (form["code"]?.size == 1 && form["code_verifier"]?.size?.let { it != 1 } == true) {
+                    codeRepository.redeem(grantId, null)
+                } else null
+                return AccessTokenResponseResult.Failure(unresolvedRequest.withSession(pending?.session?.copy()),
+                    OAuthError(OAuthErrorCodes.INVALID_REQUEST, "Repeated or missing authorization code parameter"))
             }
+            codeRepository.redeem(grantId, AuthorizationGrantBinding(
+                clientId = request.client.id,
+                redirectUri = form["redirect_uri"]?.single(),
+                verifierDigest = form["code_verifier"]?.single()?.takeIf(String::isNotEmpty)?.let(Pkce::generateS256CodeChallenge),
+                dpopThumbprint = request.dpopJwkThumbprint,
+                attestationThumbprint = request.authenticatedClient?.attestation?.confirmationKeyThumbprint(),
+            ), codeConfig::isWithinLifetime)
         } catch (e: CancellationException) {
             throw e
         } catch (e: SerializationException) {
-            val error = if (grants == null) OAuthError(OAuthErrorCodes.INVALID_GRANT, "Authorization code record is invalid")
-                else OAuthError(OAuthErrorCodes.SERVER_ERROR, "Authorization grant lookup failed")
+            val error = OAuthError(OAuthErrorCodes.INVALID_GRANT, "Authorization code record is invalid")
             return AccessTokenResponseResult.Failure(unresolvedRequest, error)
         } catch (e: Exception) {
             return AccessTokenResponseResult.Failure(
@@ -109,13 +106,6 @@ class AuthorizationCodeTokenEndpoint(
             unresolvedRequest,
             OAuthError(OAuthErrorCodes.INVALID_GRANT, "Authorization code is invalid or has already been used"),
         )
-
-        if (!codeConfig.isWithinLifetime(record)) {
-            return AccessTokenResponseResult.Failure(
-                unresolvedRequest,
-                OAuthError(OAuthErrorCodes.INVALID_GRANT, "Authorization code has expired or its issuance time cannot be verified"),
-            )
-        }
 
         val resolvedRequest = unresolvedRequest.withSession(record.session.copy())
 
@@ -189,7 +179,7 @@ class AuthorizationCodeTokenEndpoint(
                 expiresAt = expiresAt,
                 additional = buildMap {
                     credentialAuthorization?.let { putAll(it.tokenClaims()) }
-                    grantId?.let { put(AuthorizationGrantRepository.ACCESS_TOKEN_CLAIM, it) }
+                    put(AuthorizationGrantRepository.ACCESS_TOKEN_CLAIM, grantId)
                     put("client_id", client.id)
                     session.customAttributes["issuance_session_id"]?.let {
                         put("issuance_session_id", it)
@@ -217,7 +207,7 @@ class AuthorizationCodeTokenEndpoint(
                 grantedAudience = record.grantedAudience,
             )
 
-            if (grants != null && grantId != null && !grants.activate(grantId, maxOf(expiresAt, refreshExpiresAt))) {
+            if (!codeRepository.activate(grantId, maxOf(expiresAt, refreshExpiresAt))) {
                 return AccessTokenResponseResult.Failure(unresolvedRequest,
                     OAuthError(OAuthErrorCodes.INVALID_GRANT, "Authorization grant is inactive"))
             }
@@ -250,7 +240,7 @@ class AuthorizationCodeTokenEndpoint(
     }
 
     private suspend fun issueRefreshToken(
-        grantId: String?,
+        grantId: String,
         refreshTokenExpiresAt: Instant,
         credentialAuthorization: TokenCredentialAuthorization?,
         request: AccessTokenRequest,
@@ -265,6 +255,7 @@ class AuthorizationCodeTokenEndpoint(
         val refreshSession = session.copy().withExpiresAt(TokenType.REFRESH_TOKEN, refreshTokenExpiresAt)
         val refreshToken = refreshTokenIssuer.issue(
             RefreshTokenGenerationRequest(
+                authorizationGrantId = grantId,
                 issuer = issuer,
                 subject = subject,
                 clientId = clientId,

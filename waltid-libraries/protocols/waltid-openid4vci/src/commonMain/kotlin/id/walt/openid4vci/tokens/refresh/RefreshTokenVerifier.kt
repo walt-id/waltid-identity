@@ -13,6 +13,7 @@ data class RefreshTokenClaims(
     val sessionId: String?,
     val issuedAt: Instant,
     val expiresAt: Instant,
+    val authorizationGrantId: String?,
 )
 
 interface RefreshTokenVerifier {

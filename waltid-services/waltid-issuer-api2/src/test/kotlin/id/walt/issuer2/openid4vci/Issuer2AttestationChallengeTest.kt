@@ -2,6 +2,8 @@
 
 package id.walt.issuer2.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantBinding
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.config.list.WebConfig
 import id.walt.commons.persistence.InMemoryPersistence
@@ -115,11 +117,12 @@ class Issuer2AttestationChallengeTest {
 
         for (age in listOf(16.seconds, null)) {
             val code = fixture.authorizationCode()
-            val record = assertIs<DefaultAuthorizationCodeRecord>(fixture.codes.consume(code))
+            val record = assertIs<DefaultAuthorizationCodeRecord>(fixture.codes.redeem(AuthorizationGrantRepository.grantId(code), null))
             val issuedAt = assertNotNull(record.issuedAt)
             assertEquals(15.seconds, record.expiresAt - issuedAt)
-            fixture.codes.save(record.copy(issuedAt = age?.let { issuedAt - it }))
-            val response = exchange(code)
+            val freshCode = "$code-aged"
+            fixture.codes.save(record.copy(code = freshCode, issuedAt = age?.let { issuedAt - it }))
+            val response = exchange(freshCode)
             assertEquals(HttpStatusCode.BadRequest, response.status)
             assertEquals("invalid_grant", response.body<JsonObject>().string("error"))
         }
@@ -585,9 +588,13 @@ class Issuer2AttestationChallengeTest {
         var codeConsumptions = 0
         private val codeStore = InMemoryAuthorizationCodeRepository()
         val codes = object : AuthorizationCodeRepository by codeStore {
-            override suspend fun consume(code: String): AuthorizationCodeRecord? {
+            override suspend fun redeem(
+                id: String,
+                binding: AuthorizationGrantBinding?,
+                isWithinLifetime: suspend (AuthorizationCodeRecord) -> Boolean,
+            ): AuthorizationCodeRecord? {
                 codeConsumptions++
-                return codeStore.consume(code)
+                return codeStore.redeem(id, binding, isWithinLifetime)
             }
         }
         val preAuthorizedCodes = InMemoryPreAuthorizedCodeRepository()

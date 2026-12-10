@@ -6,7 +6,7 @@ import id.walt.openid4vci.requests.authorization.AuthorizationDetail
 import kotlin.time.Instant
 
 interface RefreshTokenRecord {
-    val authorizationGrantId: String? get() = null
+    val authorizationGrantId: String?
     val tokenSignature: String
     val active: Boolean
     val accessTokenRequest: AccessTokenRequest

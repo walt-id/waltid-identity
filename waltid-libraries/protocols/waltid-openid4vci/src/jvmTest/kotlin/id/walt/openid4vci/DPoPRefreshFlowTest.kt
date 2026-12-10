@@ -4,6 +4,7 @@ import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.ShaUtils
 import id.walt.openid4vci.clientauth.AuthenticatedClient
+import id.walt.openid4vci.requests.credential.CredentialRequestResult
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.deferred.DeferredCredentialRequestResult
 import id.walt.openid4vci.dpop.DefaultDPoPProofVerifier
@@ -164,6 +165,11 @@ class DPoPRefreshFlowTest {
                 authorization = AccessTokenAuthorization(scheme, response.accessToken), expectedIssuer = issuer, targetUri = target,
                 dpopProofHeaderValues = if (scheme == AccessTokenAuthorizationScheme.DPOP) listOf(proof(target = target, accessToken = response.accessToken)) else emptyList(),
             )
+            val credential = assertIs<CredentialRequestResult.OAuthFailure>(provider.createCredentialRequest(
+                mapOf("credential_identifier" to listOf("credential")), accessTokenContext = context("$issuer/credential"),
+            )).error
+            assertEquals("invalid_token", credential.error)
+            assertEquals(401, provider.writeCredentialError(credential).status)
             val deferred = assertIs<DeferredCredentialRequestResult.OAuthFailure>(provider.createDeferredCredentialRequest(emptyMap(), context(uri))).error
             assertEquals("invalid_token", deferred.error)
             assertEquals(401, provider.writeDeferredCredentialError(deferred).status)

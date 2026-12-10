@@ -344,8 +344,9 @@ when (val result = tokenRequestResult) {
 ### Custom Repositories
 
 Persist the entire authorization-code record, including `issuedAt`, `expiresAt`, and the
-PKCE binding. Implement `AuthorizationCodeRepository.consume(code)` as an atomic removal that
-returns the record once. The token handler checks expiry even if the store still has the record.
+PKCE binding. Implement `AuthorizationCodeRepository` with atomic claim, activation, and
+revocation operations. The shared `AuthorizationGrantRepository` implements these transitions
+for stores that provide atomic compare-and-set and retain records through their deadline.
 
 Authorization codes default to 300 seconds. To configure a custom lifetime per issuer,
 supply the lifetime in seconds when building the provider.

@@ -1,5 +1,6 @@
 package id.walt.issuer2.repository.openid4vci
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
 import id.walt.commons.testing.checkAuthorizationGrantStorage
 import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.dpop.DPoPBinding
@@ -34,7 +35,7 @@ class ConfiguredAuthorizationCodeRepositoryTest {
             PkceBinding.Challenge("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "S256"))) {
             val record = testRecord().copy(pkceBinding = binding)
             repository.save(record)
-            assertEquals(binding, repository.consume(record.code)?.pkceBinding)
+            assertEquals(binding, repository.redeem(AuthorizationGrantRepository.grantId(record.code), null)?.pkceBinding)
         }
     }
 
@@ -47,7 +48,7 @@ class ConfiguredAuthorizationCodeRepositoryTest {
         )) {
             val record = testRecord().copy(dpopBinding = binding)
             repository.save(record)
-            assertEquals(binding, repository.consume(record.code)?.dpopBinding)
+            assertEquals(binding, repository.redeem(AuthorizationGrantRepository.grantId(record.code), null)?.dpopBinding)
 
             val encoded = Json.encodeToJsonElement(DefaultAuthorizationCodeRecord.serializer(), record).jsonObject
             assertEquals(record, Json.decodeFromJsonElement(DefaultAuthorizationCodeRecord.serializer(), encoded))
@@ -68,8 +69,8 @@ class ConfiguredAuthorizationCodeRepositoryTest {
             repository.save(record)
         }
 
-        assertEquals(record, repository.consume(record.code))
-        assertNull(repository.consume(record.code))
+        assertEquals(record, repository.redeem(AuthorizationGrantRepository.grantId(record.code), null))
+        assertNull(repository.redeem(AuthorizationGrantRepository.grantId(record.code), null))
     }
 
     @Test
@@ -80,7 +81,7 @@ class ConfiguredAuthorizationCodeRepositoryTest {
         repository.save(record)
 
         val results = (1..20)
-            .map { async(Dispatchers.Default) { repository.consume(record.code) } }
+            .map { async(Dispatchers.Default) { repository.redeem(AuthorizationGrantRepository.grantId(record.code), null) } }
             .awaitAll()
 
         assertEquals(1, results.count { it != null })

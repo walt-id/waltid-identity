@@ -1,5 +1,6 @@
 package id.walt.issuer2.repository
 
+import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
 import id.walt.openid4vci.deferred.*
 import id.walt.openid4vci.repository.replay.ProofReplayNamespace
 import id.walt.openid4vci.requests.credential.AcceptedCredentialRequest
@@ -469,8 +470,8 @@ class ConfiguredRedisRepositoryTest {
 
             authorizationCodeRepository.save(authorizationCode)
             val restartedAuthorizationCodeRepository = ConfiguredAuthorizationCodeRepository()
-            assertEquals(authorizationCode, restartedAuthorizationCodeRepository.consume(authorizationCode.code))
-            assertNull(authorizationCodeRepository.consume(authorizationCode.code))
+            assertEquals(authorizationCode, restartedAuthorizationCodeRepository.redeem(AuthorizationGrantRepository.grantId(authorizationCode.code), null))
+            assertNull(authorizationCodeRepository.redeem(AuthorizationGrantRepository.grantId(authorizationCode.code), null))
 
             preAuthorizedCodeRepository.save(preAuthorizedCode)
             val restartedPreAuthorizedCodeRepository = ConfiguredPreAuthorizedCodeRepository()
@@ -495,7 +496,7 @@ class ConfiguredRedisRepositoryTest {
             assertEquals(rotatedRefreshToken, refreshTokenRepository.get(rotatedRefreshToken.tokenSignature))
         } finally {
             sessionRepository.remove(session.sessionId)
-            authorizationCodeRepository.consume(authorizationCode.code)
+            authorizationCodeRepository.redeem(AuthorizationGrantRepository.grantId(authorizationCode.code), null)
             preAuthorizedCodeRepository.consume(preAuthorizedCode.code)
             parRepository.consume(pushedAuthorizationRequest.requestId, Clock.System.now())
         }

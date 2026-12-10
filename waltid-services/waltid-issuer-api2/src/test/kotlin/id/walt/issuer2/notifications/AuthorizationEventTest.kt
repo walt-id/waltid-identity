@@ -1021,12 +1021,11 @@ class AuthorizationEventTest {
         }
     }
 
-    private object FailingAuthorizationCodeRepository : AuthorizationCodeRepository {
+    private object FailingAuthorizationCodeRepository : InMemoryAuthorizationCodeRepository() {
         override suspend fun save(record: AuthorizationCodeRecord) {
             error("Authorization code storage failed")
         }
 
-        override suspend fun consume(code: String): AuthorizationCodeRecord? = null
     }
 
     private companion object {

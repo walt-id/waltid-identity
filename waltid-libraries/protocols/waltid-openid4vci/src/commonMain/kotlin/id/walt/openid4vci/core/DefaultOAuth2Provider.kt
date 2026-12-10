@@ -1121,7 +1121,7 @@ class DefaultOAuth2Provider(
             claims[AuthorizationGrantRepository.ACCESS_TOKEN_CLAIM]?.let { claim ->
                 val grantId = (claim as? JsonPrimitive)?.takeIf { it.isString }?.content
                 val active = try {
-                    grantId != null && (config.authorizationCodeRepository as? AuthorizationGrantRepository)?.isActive(grantId) == true
+                    grantId != null && config.authorizationCodeRepository.isActive(grantId)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

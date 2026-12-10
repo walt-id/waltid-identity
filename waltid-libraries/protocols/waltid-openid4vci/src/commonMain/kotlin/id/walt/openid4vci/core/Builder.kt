@@ -13,7 +13,6 @@ import id.walt.openid4vci.CredentialFormat
 import id.walt.openid4vci.clientauth.ClientAuthenticationEndpoint
 import id.walt.openid4vci.clientauth.ClientAuthenticationMethods
 import id.walt.openid4vci.validation.DefaultAuthorizationRequestValidator
-import id.walt.openid4vci.repository.authorization.AuthorizationGrantRepository
 import id.walt.openid4vci.pkce.PkceService
 
 /**
@@ -145,7 +144,7 @@ private fun registerDefaultGrantTypeHandlers(
             accessTokenIssuer = config.accessTokenIssuer,
             refreshTokenIssuer = config.refreshTokenIssuer,
             refreshTokenVerifier = config.refreshTokenVerifier,
-            grants = config.authorizationCodeRepository as? AuthorizationGrantRepository,
+            grants = config.authorizationCodeRepository,
         )
         config.tokenEndpointHandlers.appendForGrant(
             grantType = GrantType.RefreshToken,
