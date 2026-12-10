@@ -322,20 +322,23 @@ if (enableAndroidBuild) extensions.configure<KotlinMultiplatformAndroidComponent
             physical.sources.res?.addStaticSourceDirectory("src/physicalDeviceTest/res")
         }
         val aar = variant.artifacts.get(SingleArtifact.AAR)
+        val matcherPath = "assets/id/walt/wallet2/mobile"
+        val assets = layout.projectDirectory.dir("src/androidMain/$matcherPath")
         val verifyMatcherPackaging = tasks.register("verifyMatcherPackaging") {
-            description = "Fails if the AAR does not carry the vendored matcher assets and notices."
+            description = "Checks that the AAR carries each vendored matcher and notice unchanged."
             inputs.file(aar).withPropertyName("aar")
+            inputs.dir(assets).withPropertyName("matchers")
             doLast {
-                val entries = ZipFile(aar.get().asFile).use { zip ->
-                    zip.entries().asSequence().map { it.name }.toSet()
+                ZipFile(aar.get().asFile).use { zip ->
+                    val files = listOf("identitycredentialmatcher", "issuance", "openid4vpmatcher")
+                        .flatMap { listOf("$it.wasm", "NOTICE-$it.txt") }
+                    for (file in files) {
+                        val path = "$matcherPath/$file"
+                        val entry = requireNotNull(zip.getEntry(path)) { "AAR is missing $path" }
+                        val packaged = zip.getInputStream(entry).use { it.readBytes() }
+                        require(packaged.contentEquals(assets.file(file).asFile.readBytes())) { "AAR changed $path" }
+                    }
                 }
-                val missing = setOf(
-                    "assets/id/walt/wallet2/mobile/identitycredentialmatcher.wasm",
-                    "assets/id/walt/wallet2/mobile/NOTICE-identitycredentialmatcher.txt",
-                    "assets/id/walt/wallet2/mobile/issuance.wasm",
-                    "assets/id/walt/wallet2/mobile/NOTICE-issuance.txt",
-                ) - entries
-                require(missing.isEmpty()) { "AAR is missing vendored matcher assets: $missing" }
             }
         }
         tasks.named("check") { dependsOn(verifyMatcherPackaging) }
