@@ -14,8 +14,8 @@ class X509CertificateSigningKeyUsageValidator : X509CertificateValidator {
 
     override suspend fun validate(context: ValidationContext, x509Certificate: X509Certificate) {
         val usage = x509Certificate.data.extensionKeyUsage ?: return // Absent keyUsage does not restrict the key.
-        if (KeyUsage.digitalSignature !in usage.keyPurposeIdList) {
-            context.addLogEntry(ValidationResult.Severity.ERROR, "Signing certificate keyUsage does not permit digitalSignature")
+        if (usage.keyPurposeIdList.none { it == KeyUsage.digitalSignature || it == KeyUsage.nonRepudiation }) {
+            context.addLogEntry(ValidationResult.Severity.ERROR, "Signing certificate keyUsage does not permit digitalSignature or contentCommitment")
         }
     }
 }
