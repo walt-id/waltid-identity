@@ -39,6 +39,8 @@ internal fun SharingReviewSection(
     modifier: Modifier = Modifier,
 ) {
     val options = information.orEmpty()
+    val ready = claimReview as? WalletDemoClaimReview.Ready
+    val singleRequired = review.credentialOptions.singleOrNull()?.let { !review.allowsCredentialSelection(it) } == true
     val groups = remember(options, selectedCredentialOptions, selectedDisclosureOptions) {
         options.informationToShare(selectedCredentialOptions, selectedDisclosureOptions)
     }
@@ -50,14 +52,17 @@ internal fun SharingReviewSection(
     ) {
         SharingRequestSections(
             review.request, paymentReview = paymentReview,
-            transactions = (claimReview as? WalletDemoClaimReview.Ready)?.review?.transactions,
+            reviewed = ready,
             options = review.credentialOptions,
         )
-        (claimReview as? WalletDemoClaimReview.Ready)?.review?.signInIdentity?.let { SignInIdentitySection(it) }
+        ready?.review?.signInIdentity?.let { SignInIdentitySection(it) }
 
         if (information == null) Text("Loading credentials…", style = MaterialTheme.typography.bodyMedium)
-        WalletSection(title = if (compact || review.credentialOptions.none(review::allowsCredentialSelection))
-            "Requested credentials" else "Select credentials to share") {
+        WalletSection(title = when {
+            singleRequired -> null
+            compact || review.credentialOptions.none(review::allowsCredentialSelection) -> "Requested credentials"
+            else -> "Select credentials to share"
+        }) {
             if (review.credentialOptions.isEmpty()) {
                 Text("No credentials available", color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
@@ -95,6 +100,7 @@ internal fun SharingReviewSection(
                 }
                 SharingCredentialRow(
                     information = information,
+                    isHeading = singleRequired,
                     showAdditionalInformationHint = claimReview is WalletDemoClaimReview.Legacy,
                     selectedCredentialOptions = selectedCredentialOptions,
                     enabled = enabled,
@@ -104,14 +110,14 @@ internal fun SharingReviewSection(
                         review.credentialOptions.count { it.queryId == information.option.queryId } > 1,
                 )
                 val option = information.option
-                if (option.groupedChoices && option.selection in selectedCredentialOptions) {
+                if (option.groupedChoices && option.disclosureChoices.size > 1 && option.selection in selectedCredentialOptions) {
                     val current = selectedDisclosureOptions.forSelectedCredentials(setOf(option.selection))
                     option.disclosureChoices.forEachIndexed { choiceIndex, paths ->
                         val choice = option.disclosuresFor(paths)
                         if (!readOnly || choice == current) {
                             ReviewCredentialChoice(
                                 selected = choice == current, multiple = false, enabled = enabled,
-                                readOnly = readOnly || option.disclosureChoices.size == 1,
+                                readOnly = readOnly,
                                 onSelect = { if (choice != current) onToggleDisclosures((choice - current) + (current - choice)) },
                             ) {
                                 val names = paths.joinToString(", ") { path -> option.disclosures.first { it.path == path }.label }
@@ -125,9 +131,9 @@ internal fun SharingReviewSection(
         if (claimReview is WalletDemoClaimReview.Loading && !review.hasCompleteCredentialSelection(selectedCredentialOptions)) {
             Text("Select the required credentials to review what you will share.")
         } else if (claimReview !is WalletDemoClaimReview.Legacy) EffectiveSharingInformationSection(
-            claimReview, enabled, readOnly, { onToggleDisclosures(setOf(it)) }, onRetryClaimReview)
+            claimReview, enabled, readOnly, { onToggleDisclosures(setOf(it)) }, onRetryClaimReview, showCredentialTitle = !singleRequired)
         else if (information != null) SharingInformationSection(groups, selectedDisclosureOptions,
-            enabled, readOnly) { onToggleDisclosures(setOf(it)) }
+            enabled, readOnly, showCredentialTitle = !singleRequired) { onToggleDisclosures(setOf(it)) }
 
     }
 }

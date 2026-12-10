@@ -30,7 +30,7 @@ data class WalletDemoSharingReview(
  *
  * @property requester Available requester details. Their source and authentication are shown separately.
  * @property readerTrust Reader-authentication state, or null when the protocol has no reader auth.
- * @property responseUri Where a remote approval or refusal will go, including redirects.
+ * @property reply Remote approval or refusal destination, absent for platform handoffs.
  * @property responseProtection Protection applied to the response the wallet is about to produce.
  * @property transactionData Transactions this presentation will authorize, already display-grouped.
  * @property requestEvidence Request signature and source of verifier details, when the transport reports them.
@@ -39,23 +39,41 @@ data class WalletDemoSharingReview(
 data class WalletDemoSharingRequest(
     val requester: WalletDemoSharingRequester?,
     val readerTrust: WalletDemoReaderTrust? = null,
-    val responseUri: String? = null,
+    val reply: WalletDemoReply? = null,
     val responseProtection: WalletDemoSharingResponseProtection = WalletDemoSharingResponseProtection.None,
     val transactionData: List<ClaimGroup> = emptyList(),
     val technicalDetails: List<WalletDemoSharingDetail> = emptyList(),
     val requestEvidence: WalletDemoRequestEvidence? = null,
-) {
-    val requestEvidenceText: String?
-        get() = requestEvidence?.let { evidence ->
-            val signature = if (evidence.signatureVerified) "The wallet verified the request signature."
-                else "The wallet could not authenticate this request."
-            when {
-                requester?.hasContent != true -> signature
-                evidence.detailsFromRegistration -> "$signature Verifier details come from the wallet’s registration."
-                else -> "$signature The requester supplied the verifier details."
-            }
-        }
+)
+
+/** A server can omit the address even though approval or refusal will send a reply. */
+data class WalletDemoReply(val address: String?, val verifierWebsite: String? = null) {
+    val origin = address?.displayOrigin()
+    val usesHttps = address?.startsWith("https://", ignoreCase = true) == true
+
+    // A mismatch is worth pointing out. Agreement with a claimed website conveys no assurance.
+    fun differsFrom(verifiedOrigin: String?): Boolean {
+        val expected = (verifiedOrigin ?: verifierWebsite)?.displayOrigin() ?: return false
+        return origin != null && origin.comparisonKey() != expected.comparisonKey()
+    }
 }
+
+// Shorten only conventional web addresses. Preserve the supplied spelling and the exact address
+// for inspection. Never reconstruct a destination from a display name, client ID or parsed URL.
+private val webAddress = Regex("""(https?://([a-zA-Z0-9.-]+)(?::([0-9]{1,5}))?)(?:[/?#][!-~]*)?""", RegexOption.IGNORE_CASE)
+private val dnsLabel = Regex("""[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?""")
+
+private fun String.displayOrigin(): String? {
+    if (any { it.code !in 33..126 || it == '\\' }) return null
+    val (origin, host, port) = webAddress.matchEntire(this)?.destructured ?: return null
+    if (host.length > 253 || host.substringAfterLast('.').firstOrNull()?.isLetter() != true ||
+        host.split('.').any { !dnsLabel.matches(it) || it.startsWith("xn--", ignoreCase = true) }) return null
+    if (port.isNotEmpty() && (port.startsWith('0') || port.toInt() !in 1..65535)) return null
+    return origin
+}
+
+private fun String.comparisonKey(): String =
+    lowercase().removeSuffix(if (startsWith("https://", ignoreCase = true)) ":443" else ":80")
 
 data class WalletDemoRequestEvidence(
     val signatureVerified: Boolean,
@@ -289,7 +307,7 @@ fun WalletDemoPresentationRequestInfo.toSharingRequest(): WalletDemoSharingReque
     // Plain OpenID4VP has no reader authentication concept, so no reader-trust section is offered.
     readerTrust = null,
     requestEvidence = requestEvidence,
-    responseUri = responseUri,
+    reply = WalletDemoReply(responseUri, verifierMetadata?.clientUri),
     responseProtection = when (val encryption = responseEncryption) {
         WalletDemoResponseEncryption.Unreported -> WalletDemoSharingResponseProtection.Unreported
         WalletDemoResponseEncryption.NotRequired -> WalletDemoSharingResponseProtection.None

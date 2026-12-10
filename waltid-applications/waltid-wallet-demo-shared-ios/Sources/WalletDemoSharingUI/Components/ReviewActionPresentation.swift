@@ -10,7 +10,7 @@ public enum ReviewActionPresentation {
     }
 
     var rejectTitle: String {
-        self == .sharing ? String(localized: "Reject", bundle: .module) : String(localized: "Decline", bundle: .module)
+        self == .sharing ? String(localized: "Send refusal", bundle: .module) : String(localized: "Decline", bundle: .module)
     }
 
     var cancelTitle: String? {

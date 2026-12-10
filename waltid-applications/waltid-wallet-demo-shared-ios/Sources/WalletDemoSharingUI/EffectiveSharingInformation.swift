@@ -29,10 +29,26 @@ struct EffectiveClaimNode: Equatable, Identifiable {
     var technical: Bool
     var initiallyExpanded: Bool
     var choice: EffectiveClaimChoice? = nil
-    var retentionNotice: Bool?
+    var retentionIntent: ClaimRetentionIntent?
+    var hasDisplayLabel = false
     var id: ClaimItemPath { displayPath.itemPath }
     var displayPath: DisplayClaimPath { effectiveDisplayPath(path) }
     var usesCards: Bool { children.contains { $0.kind != .scalar } }
+    var retentionIntents: Set<ClaimRetentionIntent> {
+        children.reduce(into: Set(retentionIntent.map { [$0] } ?? [])) { $0.formUnion($1.retentionIntents) }
+    }
+}
+
+enum ClaimRetentionIntent: Hashable {
+    case keep, doNotKeep, unspecified
+
+    init(_ value: Bool?) {
+        switch value {
+        case true?: self = .keep
+        case false?: self = .doNotKeep
+        case nil: self = .unspecified
+        }
+    }
 }
 
 struct EffectiveClaimChoice: Equatable, Identifiable {
@@ -55,6 +71,9 @@ struct EffectiveClaimContribution: Equatable, Identifiable {
     let separatesAlwaysShared: Bool
     var nodes: [EffectiveClaimNode]
     var detachedChoices: [EffectiveClaimChoice]
+    var retentionIntents: Set<ClaimRetentionIntent> {
+        nodes.reduce(into: []) { $0.formUnion($1.retentionIntents) }
+    }
 }
 
 /// Layout is applied only to SDK-effective values. Off choices are explicitly holder-known candidates.
@@ -184,9 +203,9 @@ public struct EffectivePresentationReview: Equatable {
                                           format: option.credential.format, isBinary: location.isBinary, preserveArrays: option.credential.format == "mso_mdoc")
                 node.contextOnly = false
                 node.alwaysShared = location.alwaysCarried
-                // Nested values inherit the element's intent. Show it once at the element boundary.
-                if let intent = location.intentToRetain, locations[Array(received.dropLast())]?.intentToRetain != intent {
-                    node.retentionNotice = intent
+                // The mobile projection attaches the element's intent to its nested values as well.
+                if option.credential.format == "mso_mdoc", source.count == 2 {
+                    node.retentionIntent = ClaimRetentionIntent(location.intentToRetain)
                 }
                 node.reason = node.kind != .scalar && exact.isEmpty ? nil : reason
                 node.initiallyExpanded = !location.sharedBy.isEmpty || requested.contains {
@@ -201,7 +220,7 @@ public struct EffectivePresentationReview: Equatable {
                     node.children = try values.enumerated().map { try makeNode($0.element, received: received + [.index($0.offset)], fallback: "") }
                 default: node.children = []
                 }
-                if node.retentionNotice != nil || node.children.contains(where: { $0.retentionNotice != nil }) {
+                if !node.retentionIntents.isDisjoint(with: [.keep, .doNotKeep]) {
                     node.technical = false
                     node.initiallyExpanded = true
                 }
@@ -370,10 +389,11 @@ private func reviewNode(_ value: CredentialDisplayJSONValue, path: [ClaimPathExp
             }
         }
     }
-    return EffectiveClaimNode(path: path,
-        label: bestClaimMetadata(metadata, expression: .init(segments: path), format: format)?.element.name ?? fallback,
+    let displayLabel = bestClaimMetadata(metadata, expression: .init(segments: path), format: format)?.element.name
+    return EffectiveClaimNode(path: path, label: displayLabel ?? fallback,
         kind: kind, value: decoded, children: [], reason: nil, alwaysShared: false,
-        contextOnly: true, technical: CredentialDisplayVocabulary.groupKind(for: displayPath.components, format: format) == .technical, initiallyExpanded: true)
+        contextOnly: true, technical: CredentialDisplayVocabulary.groupKind(for: displayPath.components, format: format) == .technical,
+        initiallyExpanded: true, hasDisplayLabel: displayLabel != nil)
 }
 
 private func offeredReviewNode(_ value: CredentialDisplayJSONValue, path: [ClaimPathExpression.Segment], fallback: String,

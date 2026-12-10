@@ -13,15 +13,11 @@ struct PresentationErrorView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("This request cannot be completed")
                 .font(.headline)
-            SharingRequestSections(request: error.request.sharingRequest())
+            SharingRequestSections(request: error.request.sharingRequest(), notifyingVerifier: true)
             Text(error.message)
             Text("OpenID4VP error: \(error.code.rawValue)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text("You can notify the verifier or dismiss the request without sending a response.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
             WalletActions(
                 primary: WalletAction("Notify verifier", enabled: isEnabled,
                     identifier: WalletAccessibilityID.presentationErrorNotifyButton, perform: onNotifyVerifier),

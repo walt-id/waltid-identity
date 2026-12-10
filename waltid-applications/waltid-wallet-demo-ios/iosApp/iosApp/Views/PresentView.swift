@@ -56,7 +56,9 @@ struct PresentView: View {
             .walletFlowToolbar(onBack: nearbySheet || proximityPresentation.active ? proximityPresentation.requestClose : onBack,
                 backEnabled: nearbySheet || proximityPresentation.active ? proximityPresentation.canClose : viewModel.externalFlow != nil ? viewModel.canDismissExternalFlow : !viewModel.isLoading,
                 external: viewModel.externalFlow != nil,
-                closing: proximityPresentation.closing || nearbySheet && !proximityPresentation.active)
+                closing: proximityPresentation.closing || nearbySheet && !proximityPresentation.active,
+                closeLabel: viewModel.presentationSharingReview?.request.responseDestination != nil || viewModel.presentationError != nil
+                    ? "Close without replying" : "Close request")
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(WalletAccessibilityID.presentTabContent)
         }

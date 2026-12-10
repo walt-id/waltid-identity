@@ -418,16 +418,12 @@ class SharingInformationTest {
             ))
         })
         val views = review.toEffectiveSharingInformation(options, emptySet()).single().contributions
-        assertEquals(listOf(
-            "The verifier intends to keep this information.",
-            "The verifier says it does not intend to keep this information.",
-            "The verifier did not say whether it will keep this information.",
-        ), views.map {
+        assertEquals(listOf(RetentionIntent.Keep, RetentionIntent.DoNotKeep, RetentionIntent.Unspecified), views.map {
             val namespace = it.nodes.single()
             val address = namespace.children.single()
-            assertNull(namespace.retentionNotice)
-            assertNull(address.children.single().retentionNotice)
-            address.retentionNotice
+            assertNull(namespace.retention)
+            assertNull(address.children.single().retention)
+            address.retention
         })
     }
 

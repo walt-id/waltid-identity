@@ -13,6 +13,7 @@ import id.walt.walletdemo.compose.ui.resources.payment_decline
 import id.walt.walletdemo.compose.ui.resources.proximity_approve
 import id.walt.walletdemo.compose.ui.resources.proximity_decline
 import id.walt.walletdemo.compose.ui.resources.proximity_cancel
+import id.walt.walletdemo.compose.ui.resources.share_refusal
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -52,7 +53,7 @@ internal fun SharingActionsRow(
 ) {
     val submitLabel = sharingSubmitLabel(presentation, paymentReview, isPayment, submitLabelOverride)
     val rejectLabel = paymentReview.consent?.denialAction ?: if (isPayment) stringResource(Res.string.payment_decline) else when (presentation) {
-        ReviewActionPresentation.Sharing -> "Reject"
+        ReviewActionPresentation.Sharing -> stringResource(Res.string.share_refusal)
         ReviewActionPresentation.Proximity -> stringResource(Res.string.proximity_decline)
     }
     val cancelLabel = (if (onReject == null) paymentReview.consent?.denialAction else null) ?: when (presentation) {

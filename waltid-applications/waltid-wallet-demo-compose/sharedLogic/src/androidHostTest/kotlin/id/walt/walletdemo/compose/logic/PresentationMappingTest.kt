@@ -34,16 +34,15 @@ class PresentationMappingTest {
 
     @Test
     fun verifiedSignatureDoesNotImplyRegisteredDetails() {
-        assertEquals(
-            "The wallet verified the request signature. The requester supplied the verifier details.",
-            signedReview(metadata).requestEvidenceText,
-        )
+        assertEquals(WalletDemoRequestEvidence(true, false), signedReview(metadata).requestEvidence)
     }
 
     @Test
     fun signedRequestWithBlankDetailsOnlyReportsTheSignature() {
         val blank = VerifierMetadata(MetadataDisplay(name = " "), "", " ", null)
-        assertEquals("The wallet verified the request signature.", signedReview(blank).requestEvidenceText)
+        val review = signedReview(blank)
+        assertEquals(null, review.requester)
+        assertEquals(true, review.requestEvidence?.signatureVerified)
     }
 
     @Test
@@ -59,16 +58,13 @@ class PresentationMappingTest {
             responseEncryption = PresentationResponseEncryption.NotRequired,
             responseUri = destination,
         )
-        assertEquals("The wallet could not authenticate this request.", review(unsigned).requestEvidenceText)
+        assertEquals(false, review(unsigned).requestEvidence?.signatureVerified)
 
         val registered = unsigned.copy(
             clientId = "verifier",
             requestAuthentication = signed(ClientIdentificationMethod.PRE_REGISTERED),
             verifierMetadata = metadata.copy(display = null, policyUri = "https://verifier.example/privacy", fromRegistration = true),
         )
-        assertEquals(
-            "The wallet verified the request signature. Verifier details come from the wallet’s registration.",
-            review(registered).requestEvidenceText,
-        )
+        assertEquals(WalletDemoRequestEvidence(true, true), review(registered).requestEvidence)
     }
 }

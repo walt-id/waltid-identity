@@ -14,24 +14,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import id.walt.walletdemo.compose.logic.ClaimGroup
+import id.walt.walletdemo.compose.logic.WalletDemoClaimReview
+import id.walt.walletdemo.compose.logic.namespaceInDetails
+import id.walt.walletdemo.compose.logic.retentionUnspecified
 import id.walt.walletdemo.compose.logic.WalletDemoPresentationCredentialOption
 import id.walt.walletdemo.compose.logic.WalletDemoReaderTrust
 import id.walt.walletdemo.compose.logic.WalletDemoSharingDetail
 import id.walt.walletdemo.compose.logic.WalletDemoSharingEncryptionMechanism
 import id.walt.walletdemo.compose.logic.WalletDemoSharingRequest
-import id.walt.walletdemo.compose.logic.WalletDemoSharingRequester
 import id.walt.walletdemo.compose.logic.WalletDemoSharingResponseProtection
 import id.walt.walletdemo.compose.logic.WalletDemoSignInIdentity
 import id.walt.walletdemo.compose.logic.isPaymentTransaction
 import id.walt.walletdemo.compose.logic.WalletDemoPaymentReview
 import id.walt.walletdemo.compose.ui.WalletUiTestTags
-import id.walt.walletdemo.compose.ui.resources.annex_pending
-import id.walt.walletdemo.compose.ui.resources.annex_allow_untrusted
-import id.walt.walletdemo.compose.ui.resources.Res
-import id.walt.walletdemo.compose.ui.resources.payment_sd_jwt_notice
-import id.walt.walletdemo.compose.ui.resources.transaction_authorizer
-import id.walt.walletdemo.compose.ui.resources.transaction_authorizer_ids
+import id.walt.walletdemo.compose.ui.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -46,35 +42,18 @@ internal fun SharingRequestSections(
     request: WalletDemoSharingRequest,
     modifier: Modifier = Modifier,
     paymentReview: WalletDemoPaymentReview = WalletDemoPaymentReview.NotRequired,
+    reviewed: WalletDemoClaimReview.Ready? = null,
     reportingError: Boolean = false,
-    transactions: List<ClaimGroup>? = null,
     options: List<WalletDemoPresentationCredentialOption> = emptyList(),
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        request.requestEvidenceText?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        VerifierMetadataCard(request)
+        VerifierMetadataCard(request, reviewed, reportingError)
         request.readerTrust?.let { ReaderTrustDetails(it) }
-        request.responseUri?.let { destination ->
-            ReviewMetadataSection("Reply destination") {
-                Text(destination, style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    when (request.responseProtection) {
-                        is WalletDemoSharingResponseProtection.Encrypted -> "The wallet encrypts the reply for the verifier."
-                        WalletDemoSharingResponseProtection.None -> "The reply has no message-level encryption."
-                        WalletDemoSharingResponseProtection.Unreported -> "The server did not say whether it encrypts the reply."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                if (!reportingError) Text(
-                    "Declining sends a refusal the verifier can link to this request. Close to leave without replying.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
 
+        val transactions = reviewed?.review?.transactions
         if (transactions != null) transactions.forEach { group ->
             group.authorizer?.let { selected ->
                 val label = options.firstOrNull { it.selection == selected }?.label
@@ -118,18 +97,27 @@ internal fun SignInIdentitySection(identity: WalletDemoSignInIdentity) {
 }
 
 @Composable
-private fun VerifierMetadataCard(request: WalletDemoSharingRequest) {
+private fun VerifierMetadataCard(request: WalletDemoSharingRequest, reviewed: WalletDemoClaimReview.Ready?, reportingError: Boolean) {
     val requester = request.requester
     val displayName = requester?.display?.name?.trim()?.takeIf { it.isNotEmpty() }
     val fallbackName = requester?.fallbackName?.trim()?.takeIf { it.isNotEmpty() }
     val identityName = displayName ?: fallbackName
     val verifiedOrigin = requester?.verifiedOrigin?.trim()?.takeIf { it.isNotEmpty() }
-    val originIsIdentity = verifiedOrigin != null && verifiedOrigin == identityName
+    val reply = request.reply
+    val different = reply?.differsFrom(verifiedOrigin) == true
+    val recipient = reply?.let {
+        if (it.usesHttps && !different && it.origin != null) it.origin else it.address
+    }?.takeIf { it.isNotBlank() }
+    val name = identityName ?: verifiedOrigin ?: recipient ?: "Verifier"
+    val originIsIdentity = verifiedOrigin != null && verifiedOrigin == name
     val originLabel = if (verifiedOrigin?.startsWith("https://", ignoreCase = true) == true)
         "Verified website" else "Verified origin"
     val requesterDetails = requester?.details.orEmpty().filter { !it.value.isNullOrBlank() }
-    val technicalDetails = request.technicalDetails.filter { !it.value.isNullOrBlank() }
-    val hasDetails = requesterDetails.isNotEmpty() ||
+    val retentionUnspecified = reviewed?.groups?.retentionUnspecified == true
+    val namespace = reviewed?.groups?.namespaceInDetails?.unnamedNamespace
+    val technicalDetails = request.technicalDetails.filter { !it.value.isNullOrBlank() } +
+        listOfNotNull(namespace?.let { WalletDemoSharingDetail(stringResource(Res.string.share_namespace), it) })
+    val hasDetails = reply != null || retentionUnspecified || requesterDetails.isNotEmpty() ||
         request.readerTrust != null ||
         request.responseProtection != WalletDemoSharingResponseProtection.None ||
         technicalDetails.isNotEmpty()
@@ -146,11 +134,31 @@ private fun VerifierMetadataCard(request: WalletDemoSharingRequest) {
         summary = {
             MetadataIdentityRow(
                 display = requester?.display,
-                fallbackName = identityName ?: verifiedOrigin ?: "Verifier",
+                fallbackName = name,
                 supportingText = originLabel.takeIf { originIsIdentity },
             )
             if (verifiedOrigin != null && !originIsIdentity) {
                 MetadataDetailList(listOf(MetadataDetailItem(originLabel, verifiedOrigin)))
+            }
+            if (reply != null) {
+                if (different) ReplyWarning(stringResource(Res.string.share_reply_different))
+                if (recipient == null) {
+                    ReplyWarning(stringResource(Res.string.share_reply_unknown))
+                } else {
+                    val label = if (recipient == name || recipient == verifiedOrigin) stringResource(Res.string.share_reply_here)
+                        else stringResource(Res.string.share_reply_to, recipient)
+                    Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    if (!reply.usesHttps) ReplyWarning(stringResource(Res.string.share_reply_http))
+                    else if (reply.origin == null) ReplyWarning(stringResource(Res.string.share_reply_check))
+                }
+                if (request.requestEvidence?.signatureVerified == false) {
+                    ReplyWarning(stringResource(Res.string.share_unsigned))
+                }
+                when (request.responseProtection) {
+                    WalletDemoSharingResponseProtection.None -> ReplyWarning(stringResource(Res.string.share_encryption_none))
+                    WalletDemoSharingResponseProtection.Unreported -> ReplyWarning(stringResource(Res.string.share_encryption_unknown))
+                    is WalletDemoSharingResponseProtection.Encrypted -> Unit
+                }
             }
         },
         details = {
@@ -158,11 +166,29 @@ private fun VerifierMetadataCard(request: WalletDemoSharingRequest) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.testTag(WalletUiTestTags.PresentationRequesterDetails),
             ) {
-                val identityItems = requesterDetails.map { MetadataDetailItem(it.label, it.value, it.linkUri) }
+                if (retentionUnspecified) Text(stringResource(Res.string.share_retention_unknown))
+                if (request.requestEvidence?.signatureVerified == true) {
+                    Text(stringResource(Res.string.share_signature_verified), style = MaterialTheme.typography.bodySmall)
+                }
+                val identityItems = buildList {
+                    reply?.address?.takeUnless { it == recipient }?.let {
+                        add(MetadataDetailItem(stringResource(Res.string.share_reply_address), it))
+                    }
+                    if (reply != null && request.requestEvidence == null) {
+                        add(MetadataDetailItem(stringResource(Res.string.share_authentication), stringResource(Res.string.share_unknown)))
+                    }
+                    if (requester != null) request.requestEvidence?.let {
+                        val source = if (it.detailsFromRegistration) Res.string.share_registered else Res.string.share_supplied
+                        add(MetadataDetailItem(stringResource(Res.string.share_details_source), stringResource(source)))
+                    }
+                    addAll(requesterDetails.map { MetadataDetailItem(it.label, it.value, it.linkUri) })
+                }
                 if (identityItems.isNotEmpty()) {
                     MetadataDetailList(identityItems)
+                    MetadataRowDivider()
                 }
-                if (identityItems.isNotEmpty()) MetadataRowDivider()
+                if (reply != null && !reportingError) Text(stringResource(Res.string.share_refusal_notice),
+                    style = MaterialTheme.typography.bodySmall)
                 ResponseProtectionDetails(request.responseProtection)
                 if (technicalDetails.isNotEmpty()) {
                     MetadataRowDivider()
@@ -180,6 +206,11 @@ private fun VerifierMetadataCard(request: WalletDemoSharingRequest) {
             }
         },
     )
+}
+
+@Composable
+private fun ReplyWarning(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
 }
 
 @Composable

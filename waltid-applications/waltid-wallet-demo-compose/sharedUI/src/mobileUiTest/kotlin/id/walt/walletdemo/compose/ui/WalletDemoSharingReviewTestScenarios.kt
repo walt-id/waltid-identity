@@ -82,6 +82,51 @@ import kotlinx.coroutines.cancel
 @OptIn(ExperimentalTestApi::class)
 class WalletDemoSharingReviewTestScenarios {
 
+    fun retentionFollowsTheReviewedSelectionAndSurvivesCollapse() = runComposeUiTest {
+        val option = credentialOption(disclosures = listOf(
+            requiredDisclosure().copy(path = "identity/given_name"),
+            optionalDisclosure().copy(path = "extra/portrait"),
+        ))
+        val review = digitalCredentialReview(listOf(option))
+        val portrait = disclosureSelection(option, "extra/portrait")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val owner = WalletDemoSharingReviewController(review, scope, project = { selection ->
+            val selected = portrait in selection.disclosures
+            fun location(path: String, cause: String? = null, keep: Boolean? = null) =
+                WalletDemoClaimLocation(path, path, listOfNotNull(cause), false, intentToRetain = keep)
+            val claims = WalletDemoCredentialClaims(option.queryId, option.credentialId, option.format,
+                if (selected) """{"identity":{"given_name":"Ada"},"extra":{"portrait":"Photo"}}"""
+                else """{"identity":{"given_name":"Ada"}}""", false, buildList {
+                    add(location("[]"))
+                    add(location("""["identity"]"""))
+                    add(location("""["identity","given_name"]""", "identity/given_name"))
+                    if (selected) {
+                        add(location("""["extra"]"""))
+                        add(location("""["extra","portrait"]""", portrait.path, true))
+                    }
+                })
+            WalletDemoProviderReview(WalletDemoPreparedClaimReview(listOf(claims)), WalletDemoCredentialStatuses(), true) {}
+        })
+        try {
+            setContent {
+                WalletDemoSharingReviewScreen(review, "Share", {}, {}, controller = owner)
+            }
+            val toggle = WalletUiTestTags.presentationDisclosureToggle(portrait.id)
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(toggle).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Not specified").assertDoesNotExist()
+            onNodeWithText("Retention not specified").assertDoesNotExist()
+            onNodeWithTag(WalletUiTestTags.PresentationRequesterDetailsToggle).performScrollToContent(this).performClick()
+            onNodeWithText("Retention not specified").performScrollToContent(this).assertIsDisplayed()
+            onNodeWithTag(toggle).performScrollToContent(this).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Intends to keep").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Retention not specified").assertDoesNotExist()
+            onNodeWithText("Not specified").performScrollToContent(this).assertIsDisplayed()
+            onNodeWithText("Extra").performScrollToContent(this).performClick()
+            onNodeWithText("Intends to keep").assertDoesNotExist()
+            onNodeWithText("Intends to keep some fields").performScrollToContent(this).assertIsDisplayed()
+        } finally { owner.close(); scope.cancel() }
+    }
+
     fun additionalIdentityAndStatusBelongToTheConfirmedReview() = runComposeUiTest {
         val option = credentialOption()
         val review = WalletDemoSharingReview(WalletDemoSharingRequest(null), listOf(option))
@@ -121,7 +166,11 @@ class WalletDemoSharingReviewTestScenarios {
             }
             assertFullValue(did)
             assertFullValue("$did#key-1")
-            onNodeWithText("The verifier intends to keep this information.").performScrollToContent(this).assertIsDisplayed()
+            onNodeWithText("Intends to keep").performScrollToContent(this).assertIsDisplayed()
+            onNodeWithText("Ada").performScrollToContent(this).assertIsDisplayed()
+            onNodeWithText("org.iso.18013.5.1").assertDoesNotExist()
+            onNodeWithTag(WalletUiTestTags.PresentationRequesterDetailsToggle).performScrollToContent(this).performClick()
+            onNodeWithText("org.iso.18013.5.1").performScrollToContent(this).assertIsDisplayed()
             onNodeWithText("Private").assertDoesNotExist()
             onNodeWithTag(WalletDemoSharingReviewTestTags.ShareButton).assertIsNotEnabled()
             runOnIdle { live.value = WalletDemoCredentialStatuses(mapOf(option.credentialId to WalletVisualFixtures.credentialStatus("clear"))) }
@@ -825,7 +874,6 @@ class WalletDemoSharingReviewTestScenarios {
 
         onNodeWithTag(WalletDemoSharingReviewTestTags.CancelButton).assertIsDisplayed()
         onAllNodesWithTag(WalletUiTestTags.PresentationRejectButton).assertCountEquals(0)
-        onAllNodesWithText("Reject").assertCountEquals(0)
 
         onNodeWithTag(WalletDemoSharingReviewTestTags.ShareButton).performClick()
         assertEquals(

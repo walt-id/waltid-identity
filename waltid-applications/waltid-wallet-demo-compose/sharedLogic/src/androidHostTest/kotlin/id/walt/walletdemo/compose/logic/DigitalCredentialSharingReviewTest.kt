@@ -123,7 +123,7 @@ class DigitalCredentialSharingReviewTest {
         assertNull(requester.display)
         assertEquals("openid4vp-v1-unsigned", review.request.technicalDetails.textValue("Protocol"))
         assertNull(review.request.technicalDetails.textValue("Client ID"))
-        assertNull(review.request.responseUri)
+        assertNull(review.request.reply)
         assertNull(review.request.technicalDetails.textValue("State"))
         // No transaction data was requested, so no authorization section may be offered.
         assertTrue(review.request.transactionData.isEmpty())

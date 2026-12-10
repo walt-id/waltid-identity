@@ -1,0 +1,30 @@
+<resources>
+    <string name="share_reply_to">Antwort an %1$s</string>
+    <string name="share_reply_here">Ziel der Antwort</string>
+    <string name="share_reply_different">Abweichendes Ziel der Antwort</string>
+    <string name="share_reply_check">Ziel der Antwort prüfen</string>
+    <string name="share_reply_unknown">Ziel der Antwort unbekannt</string>
+    <string name="share_reply_address">Vollständige Antwortadresse</string>
+    <string name="share_reply_http">Die Antwort wird ohne HTTPS gesendet</string>
+    <string name="share_signature_verified">Signatur der Anfrage geprüft</string>
+    <string name="share_unsigned">Anfrage nicht authentifiziert</string>
+    <string name="share_authentication">Authentifizierung der Anfrage</string>
+    <string name="share_unknown">Unbekannt</string>
+    <string name="share_close">Ohne Antwort schließen</string>
+    <string name="share_encryption_none">Keine Verschlüsselung auf Nachrichtenebene</string>
+    <string name="share_encryption_unknown">Nachrichtenverschlüsselung unbekannt</string>
+    <string name="share_details_source">Quelle der Angaben zur prüfenden Stelle</string>
+    <string name="share_registered">Registrierung in der Wallet</string>
+    <string name="share_supplied">Von der anfragenden Stelle angegeben</string>
+    <string name="share_refusal">Ablehnung senden</string>
+    <string name="share_refusal_notice">Die prüfende Stelle kann die Ablehnung dieser Anfrage zuordnen. Beim Schließen wird keine Antwort gesendet.</string>
+    <string name="share_notify">Prüfende Stelle benachrichtigen</string>
+    <string name="share_dismiss">Schließen</string>
+    <string name="share_notify_notice">Die prüfende Stelle kann den Fehler dieser Anfrage zuordnen. Beim Schließen wird keine Antwort gesendet.</string>
+    <string name="share_retention_unknown">Keine Angabe zur Speicherung</string>
+    <string name="share_keep">Beabsichtigt, die Daten zu speichern</string>
+    <string name="share_no_keep">Beabsichtigt keine Speicherung</string>
+    <string name="share_unspecified">Keine Angabe</string>
+    <string name="share_keep_some">Beabsichtigt, einige Angaben zu speichern</string>
+    <string name="share_namespace">Namensraum des Dokuments</string>
+</resources>

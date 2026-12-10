@@ -1,0 +1,30 @@
+<resources>
+    <string name="share_reply_to">Reply to %1$s</string>
+    <string name="share_reply_here">Reply destination</string>
+    <string name="share_reply_different">Different reply destination</string>
+    <string name="share_reply_check">Check reply destination</string>
+    <string name="share_reply_unknown">Reply destination unknown</string>
+    <string name="share_reply_address">Full reply address</string>
+    <string name="share_reply_http">Reply does not use HTTPS</string>
+    <string name="share_signature_verified">Request signature verified</string>
+    <string name="share_unsigned">Request not authenticated</string>
+    <string name="share_authentication">Request authentication</string>
+    <string name="share_unknown">Unknown</string>
+    <string name="share_close">Close without replying</string>
+    <string name="share_encryption_none">No message-level encryption</string>
+    <string name="share_encryption_unknown">Message encryption unknown</string>
+    <string name="share_details_source">Source of verifier details</string>
+    <string name="share_registered">Wallet registration</string>
+    <string name="share_supplied">Supplied by requester</string>
+    <string name="share_refusal">Send refusal</string>
+    <string name="share_refusal_notice">The verifier may link a refusal to this request. Closing sends no reply.</string>
+    <string name="share_notify">Notify verifier</string>
+    <string name="share_dismiss">Dismiss</string>
+    <string name="share_notify_notice">The verifier may link the error to this request. Dismissing sends no reply.</string>
+    <string name="share_retention_unknown">Retention not specified</string>
+    <string name="share_keep">Intends to keep</string>
+    <string name="share_no_keep">Does not intend to keep</string>
+    <string name="share_unspecified">Not specified</string>
+    <string name="share_keep_some">Intends to keep some fields</string>
+    <string name="share_namespace">Document namespace</string>
+</resources>
