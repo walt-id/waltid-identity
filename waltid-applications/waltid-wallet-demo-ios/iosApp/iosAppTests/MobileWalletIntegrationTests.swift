@@ -102,7 +102,8 @@ final class MobileWalletIntegrationTests: XCTestCase {
             configuration: WalletConfiguration(
                 walletID: walletId ?? testWalletId,
                 clientIDTrustConfiguration: WalletClientIDTrustConfiguration(
-                    x509TrustAnchorsPEM: [EudiTestBackend.verifierTrustAnchorPEM]
+                    x509TrustAnchorsPEM: [EudiTestBackend.verifierTrustAnchorPEM],
+                    registrationTrustAnchorsPEM: [EudiTestBackend.registrationTrustAnchorPEM]
                 ),
                 transactionDataProfiles: Self.demoTransactionDataProfiles,
                 defaultKeyUseAuthorizationPolicy: .none,
@@ -197,7 +198,8 @@ final class MobileWalletIntegrationTests: XCTestCase {
             configuration: WalletConfiguration(
                 walletID: testWalletId,
                 clientIDTrustConfiguration: WalletClientIDTrustConfiguration(
-                    x509TrustAnchorsPEM: [EudiTestBackend.verifierTrustAnchorPEM]
+                    x509TrustAnchorsPEM: [EudiTestBackend.verifierTrustAnchorPEM],
+                    registrationTrustAnchorsPEM: [EudiTestBackend.registrationTrustAnchorPEM]
                 ),
                 defaultKeyUseAuthorizationPolicy: .none
             )
