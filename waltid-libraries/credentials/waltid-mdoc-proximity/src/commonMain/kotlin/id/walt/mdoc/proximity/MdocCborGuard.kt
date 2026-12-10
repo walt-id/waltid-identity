@@ -51,7 +51,9 @@ internal object MdocCborGuard {
                     if (includeEmbeddedCbor && tag == 24uL && value is KeyIdentity.Bytes && value.major == 2) {
                         Parser(value.value.copy(), maximumDepth, budget, true).validate(depth + 2)
                     }
-                    KeyIdentity.Raw(bytes.copyOfRange(start, offset).asContentKey())
+                    // Typed map decoders strip outer tags on labels. A tagged copy of an
+                    // existing key would otherwise overwrite it after passing this guard.
+                    value
                 }
                 7 -> {
                     simple(additional)
@@ -63,6 +65,14 @@ internal object MdocCborGuard {
 
         private fun byteOrText(major: Int, additional: Int): KeyIdentity {
             val content = readBytes(argument(additional))
+            // Replacement decoding could collapse distinct malformed labels into the same key.
+            if (major == 3) {
+                try {
+                    content.decodeToString(throwOnInvalidSequence = true)
+                } catch (_: CharacterCodingException) {
+                    invalid("Invalid UTF-8 in CBOR text")
+                }
+            }
             return KeyIdentity.Bytes(major, content.asContentKey())
         }
 

@@ -1,12 +1,12 @@
 <div align="center">
   <h1>Kotlin Multiplatform mdoc proximity library</h1>
   <p>by <a href="https://walt.id">walt.id</a></p>
-  <p>Shared holder protocol for local presentation of ISO mdoc credentials.</p>
+  <p>Shared holder and reader protocols for local presentation of ISO mdoc credentials.</p>
 </div>
 
 ## Overview
 
-`waltid-mdoc-proximity` implements the radio-independent holder session: device
+`waltid-mdoc-proximity` implements the radio-independent holder session, including device
 engagement, session encryption, request matching, reader authentication, consent
 binding and response construction. It uses the existing mdoc, COSE and crypto
 libraries and has no wallet database, UI, Android or Apple radio dependency.
@@ -17,6 +17,49 @@ recorded in the [architecture source registry](https://github.com/walt-id/waltid
 Conventional exchange retains the published 2021 protocol lineage; that is not a
 separate blanket compatibility or conformance claim. Implemented paths and
 deterministic tests do not establish certification or interoperability with every reader.
+
+## Reading a presentation
+
+Mobile integrators can start with the [Verifier mobile SDK](../../protocols/waltid-verifier-mobile/README.md)
+or [Swift VerifierSDK](../../protocols/waltid-verifier-sdk-ios/README.md).
+For a custom transport, pass one connected bearer and the original engagement
+bytes to a fresh reader engine. Use the exact NFC handover messages for NFC.
+
+```kotlin
+val engine = MdocReaderProtocolEngine(
+    request = listOf(ReaderDocumentRequest(
+        "org.iso.18013.5.1.mDL",
+        listOf(ReaderElementRequest("org.iso.18013.5.1", "age_over_18")),
+    )),
+    issuerRoots = listOf(trustedIacaDer),
+)
+val result = engine.run(engagementBytes, MdocSessionHandover.Qr, connection)
+```
+
+The reader owns the connection through termination and cleanup. Conventional
+cipher suite 1 uses a fresh P-256 key for each exchange. A supplied ReaderIdentity
+signs each document request with ES256 and a leaf-first certificate chain.
+An absent identity sends an unsigned request. The signing callback must cooperate
+with coroutine cancellation. A bad signature stops the exchange.
+
+Provision trusted IACA certificates independently as DER. The constructor rejects
+anchors without the CA flag or the certificate signing key usage. A chain that
+can only reach an expired or future anchor fails issuer authentication, even
+when the holder omits the root. Unrelated inactive anchors can remain configured
+during rotation. These checks cover the reader's local trust policy. Applications
+remain responsible for selecting appropriate IACAs.
+
+Only VERIFIED satisfies issuer trust, authentication and mandatory disclosure.
+Evaluate the value of each requested claim separately. A verified age claim can
+be false. Results distinguish issuer and authorized device data, missing fields
+and explicit document or field errors. UNTRUSTED disclosures must never grant
+access. INVALID suppresses claims and identifies the failed check. Revocation
+is unchecked. A terminal message without data or an empty successful response
+indicates no disclosure and is represented by DECLINED.
+
+The separate MdocProximityVerifier entry point checks already decrypted
+external-reader submissions. Only the live reader engine holds the private
+agreement key needed to validate DeviceMac.
 
 ## Getting started
 

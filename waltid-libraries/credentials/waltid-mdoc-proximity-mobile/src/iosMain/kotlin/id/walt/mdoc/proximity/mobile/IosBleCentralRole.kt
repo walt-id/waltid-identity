@@ -34,7 +34,7 @@ import kotlin.math.min
 
 internal class IosBleCentralRole(
     override val serviceUuid: BleServiceUuid,
-    private val expectedIdent: ByteArray,
+    private val expectedIdent: ByteArray?,
     private val preferL2cap: Boolean,
     private val sessionScope: CoroutineScope,
 ) : BlePreparedPlatformRole {
@@ -42,7 +42,7 @@ internal class IosBleCentralRole(
     override val l2capPsm: UInt? = null
     private val started = atomic(false)
     private val closed = atomic(false)
-    private val session = IosCentralGattSession(serviceUuid)
+    private val session = IosCentralGattSession(serviceUuid, if (expectedIdent == null) BleGattService.MDOC else BleGattService.READER)
     private var connection: BleRawConnection? = null
     private val completion: DisposableHandle? = sessionScope.coroutineContext[Job]?.invokeOnCompletion {
         close(ProximityCloseReason.CANCELLED)
@@ -102,6 +102,7 @@ private sealed interface IosCentralEvent {
 
 internal class IosCentralGattSession(
     private val serviceUuid: BleServiceUuid,
+    private val profile: BleGattService = BleGattService.READER,
     centralFactory: (CBCentralManagerDelegateProtocol) -> CBCentralManager = {
         CBCentralManager(delegate = it, queue = null, options = null)
     },
@@ -152,11 +153,11 @@ internal class IosCentralGattSession(
             if (closed.value || peripheral != this@IosCentralGattSession.peripheral) return
             val uuid = didUpdateValueForCharacteristic.UUID.UUIDString.lowercase()
             when (uuid) {
-                BleGattUuid.READER_SERVER_TO_CLIENT -> {
+                profile.serverToClient -> {
                     if (error != null) incoming.close(error.asFailure("BLE notification failed"))
                     else incoming.offerBlePacket(didUpdateValueForCharacteristic.value?.toByteArray() ?: ByteArray(0), ::close)
                 }
-                BleGattUuid.READER_STATE -> {
+                profile.state -> {
                     when {
                         error != null -> incoming.close(error.asFailure("BLE state notification failed"))
                         didUpdateValueForCharacteristic.value?.toByteArray()
@@ -298,10 +299,10 @@ internal class IosCentralGattSession(
             discovered.maximumWriteValueLengthForType(CBCharacteristicWriteWithoutResponse).toInt(),
         ).coerceAtLeast(2)
         return BleReaderCharacteristics(
-            state = required(BleGattUuid.READER_STATE),
-            clientToServer = required(BleGattUuid.READER_CLIENT_TO_SERVER),
-            serverToClient = required(BleGattUuid.READER_SERVER_TO_CLIENT),
-            ident = required(BleGattUuid.READER_IDENT),
+            state = required(profile.state),
+            clientToServer = required(profile.clientToServer),
+            serverToClient = required(profile.serverToClient),
+            ident = if (profile == BleGattService.READER) required(BleGattUuid.READER_IDENT) else null,
             psm = available.singleOrNull { it.UUID.UUIDString.equals(BleGattUuid.READER_L2CAP_PSM, ignoreCase = true) },
         )
     }

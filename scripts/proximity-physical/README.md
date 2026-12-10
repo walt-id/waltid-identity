@@ -100,3 +100,62 @@ UDIDs, QR payloads, certificates, process IDs and the controller token. Timing i
 controller observation time, not a comparison of device clocks or a measurement of
 operator action latency. Unsupported/missing peers, failed builds, absent test IDs,
 skips, timeouts and cleanup failures cannot produce a passing report.
+
+## Native VerifierSDK against a disposable Android holder
+
+The separate `mobile_reader.py` driver runs a single local exchange against the
+SwiftUI demo. By default it injects the exact holder QR payload and synthetic
+public anchor through the launch environment. With an NFC-enabled reader build,
+select `--engagement nfc-static` or `--engagement nfc-negotiated` and bring the
+phones together when prompted. These modes acquire engagement over the actual
+NFC channel. All modes exercise BLE discovery, transport, holder authentication
+and verification. Camera scanning, third-party wallets and manual consent
+require separate checks. The disposable holder approves
+only the two synthetic name fields after the controller observes its review.
+
+Build the isolated holder from the Identity root.
+
+```sh
+./gradlew :waltid-libraries:protocols:waltid-openid4vc-wallet-mobile:assembleAndroidDeviceTest \
+  -PenableProximityPhysicalTests=true -PenableAndroidBuild=true -PenableIosBuild=false
+```
+
+Build the VerifierCore release XCFramework and install the native verifier demo
+on the selected iPhone in Debug with `VERIFIER_DEVICE_TEST` added to the active
+Swift compilation conditions. Allow Bluetooth access and keep both phones
+unlocked. The driver installs or updates the disposable Android test APK and
+relaunches the test reader. Select the intended devices explicitly.
+
+```sh
+python3 scripts/proximity-physical/mobile_reader.py --opt-in physical-local \
+  --android SELECTED_ANDROID_SERIAL --iphone SELECTED_IPHONE_ID --holder-role peripheral
+```
+
+Repeat with `--holder-role central` and with `--wrong-root`. A pass requires
+the matching run's exact synthetic disclosures, expected trust and verdict,
+device authentication and a completed holder test. The report under
+`build/reports/physical-reader` is local. Keep instrumentation output private.
+Record the installed reader build and device versions separately before using
+the result as qualification evidence. The independent Multipaz driver retains
+its own three-round checks.
+
+For an actual tap, add `--engagement nfc-static` or
+`--engagement nfc-negotiated`. Enable NFC on Android and use a signed iPhone
+build with NFC Tag Reading. Keep the phones apart until the Core NFC sheet
+appears. Hold the top of the iPhone against the Android NFC antenna until
+handover finishes. Bluetooth must remain available. The QR path injects the
+holder payload and does not exercise camera permissions or decoding images.
+
+The controller reuses an identical installed test APK and checks that Android
+can resolve its activity and, for taps, its HCE service. If the holder never
+reaches review, inspect the last holder event and matching reader phase in the
+private report. A transport failure or missing observation cannot establish a
+verification verdict. Retry with a new run and keep the failed record.
+
+For ReaderAuth, install Python's `cryptography` package and add `--signed`.
+The debug fixture exports its public P-256 key. The controller creates a
+temporary test CA in memory and issues a one-hour reader certificate for
+that key. The iPhone signs using the demo's Secure Enclave key. The Android
+fixture verifies the signature and must report `ValidButUntrusted` because
+it has no independently configured reader CA. This is independent of the
+reader's issuer trust verdict. Unsigned runs must report `Absent`.

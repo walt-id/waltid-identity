@@ -3,6 +3,11 @@ name: Distribute Android Firebase
 on:
   workflow_dispatch:
     inputs:
+      app:
+        description: Android demo to distribute
+        type: choice
+        options: [wallet, verifier, all]
+        default: wallet
       variant:
         description: "Android flavor to build and upload"
         required: true
@@ -17,7 +22,7 @@ on:
         type: string
         default: ""
       version_code:
-        description: "versionCode override. Defaults to GITHUB_RUN_NUMBER."
+        description: "versionCode override. Defaults to the run number for wallet or Unix time for verifier."
         required: false
         type: string
         default: ""
@@ -33,6 +38,10 @@ on:
         default: ""
   workflow_call:
     inputs:
+      app:
+        description: Android demo to distribute
+        type: string
+        default: wallet
       variant:
         description: "Android flavor to build and upload"
         required: true
@@ -43,7 +52,7 @@ on:
         type: string
         default: ""
       version_code:
-        description: "versionCode override. Defaults to the caller GITHUB_RUN_NUMBER."
+        description: "versionCode override. Defaults to the run number for wallet or Unix time for verifier."
         required: false
         type: string
         default: ""
@@ -64,37 +73,47 @@ permissions:
 
 jobs:
   distribute:
-    name: distribute-android-${{ inputs.variant }}
+    name: distribute-android-${{ matrix.app }}-${{ inputs.variant }}
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(inputs.app == 'all' && '["wallet","verifier"]' || inputs.app == 'verifier' && '["verifier"]' || '["wallet"]') }}
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout all repos with ref fallback
         uses: walt-id/waltid-identity/.github/actions/checkout-repos@d689d1e773d6918cc42299b3cf9563a9ebce3ca0
         with:
+          identity-sha: ${{ github.sha }}
           token: ${{ secrets.GH_ACCESS_TOKEN }}
 
       - name: Resolve distribution settings
         id: settings
         env:
+          APP: ${{ inputs.app }}
           VARIANT: ${{ inputs.variant }}
           VERSION_NAME: ${{ inputs.version_name }}
           VERSION_CODE: ${{ inputs.version_code }}
-          GROUPS: ${{ inputs.groups }}
+          DEST_GROUPS: ${{ inputs.groups }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
+          [[ "$APP" =~ ^(wallet|verifier|all)$ ]]
+          [[ "$VERSION_NAME" =~ ^[a-zA-Z0-9.+_-]*$ ]]
+          [[ "$VERSION_CODE" =~ ^([1-9][0-9]*)?$ ]]
+          [[ "$DEST_GROUPS" =~ ^[a-zA-Z0-9,_-]*$ ]]
           case "$VARIANT" in
             preview)
               echo "assemble_task=:waltid-applications:waltid-wallet-demo-compose:androidApp:assemblePreviewDebug" >> "$GITHUB_OUTPUT"
               echo "apk_dir=waltid-identity/waltid-applications/waltid-wallet-demo-compose/androidApp/build/outputs/apk/preview/debug" >> "$GITHUB_OUTPUT"
               echo "app_id=1:548517295104:android:2c76aeb56f61c26de154e5" >> "$GITHUB_OUTPUT"
-              echo "groups=${GROUPS:-Testing}" >> "$GITHUB_OUTPUT"
+              echo "groups=${DEST_GROUPS:-testing}" >> "$GITHUB_OUTPUT"
               echo "version_name=${VERSION_NAME:-1.0.0-dev}" >> "$GITHUB_OUTPUT"
               ;;
             production)
               echo "assemble_task=:waltid-applications:waltid-wallet-demo-compose:androidApp:assembleProductionDebug" >> "$GITHUB_OUTPUT"
               echo "apk_dir=waltid-identity/waltid-applications/waltid-wallet-demo-compose/androidApp/build/outputs/apk/production/debug" >> "$GITHUB_OUTPUT"
               echo "app_id=1:548517295104:android:cb044a978d7d49e7e154e5" >> "$GITHUB_OUTPUT"
-              echo "groups=${GROUPS:-General}" >> "$GITHUB_OUTPUT"
+              echo "groups=${DEST_GROUPS:-general}" >> "$GITHUB_OUTPUT"
               echo "version_name=${VERSION_NAME:-0.1.0}" >> "$GITHUB_OUTPUT"
               ;;
             *)
@@ -128,31 +147,39 @@ jobs:
         uses: ./waltid-identity/.github/actions/gradle-setup-action
 
       - name: Enable Android build in identity repo
+        if: matrix.app == 'wallet'
         uses: ./waltid-identity/.github/actions/set-properties
         with:
           file: 'waltid-identity/gradle.properties'
           properties: 'enableAndroidBuild=true'
 
       - name: Enable Android build in unified-build root
+        if: matrix.app == 'wallet'
         uses: ./waltid-identity/.github/actions/set-properties
         with:
           file: 'gradle.properties'
           properties: 'enableAndroidBuild=true'
 
       - name: Write Google services config
+        if: matrix.app == 'wallet'
         env:
           GOOGLE_SERVICES_PREVIEW_JSON: ${{ secrets.GOOGLE_SERVICES_PREVIEW_JSON }}
           GOOGLE_SERVICES_PRODUCTION_JSON: ${{ secrets.GOOGLE_SERVICES_PRODUCTION_JSON }}
         run: bash waltid-identity/.github/scripts/mobile-ci/write-google-services.sh
 
       - name: Build Android APK
-        run: ./gradlew ${{ steps.settings.outputs.assemble_task }} -PappVersionName=${{ steps.settings.outputs.version_name }} -PappVersionCode=${{ steps.settings.outputs.version_code }} --no-daemon --console=plain --warning-mode=summary
+        if: matrix.app == 'wallet'
+        run: ./gradlew "$TASK" "-PappVersionName=$VERSION" "-PappVersionCode=$CODE" --no-daemon --console=plain --warning-mode=summary
         env:
+          TASK: ${{ steps.settings.outputs.assemble_task }}
+          VERSION: ${{ steps.settings.outputs.version_name }}
+          CODE: ${{ steps.settings.outputs.version_code }}
           CI: "true"
           MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
           MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
 
       - name: Locate APK
+        if: matrix.app == 'wallet'
         id: apk
         env:
           APK_DIR: ${{ steps.settings.outputs.apk_dir }}
@@ -165,10 +192,21 @@ jobs:
           fi
           echo "path=$apk" >> "$GITHUB_OUTPUT"
 
+      - name: Build signed verifier
+        if: matrix.app == 'verifier'
+        id: verifier
+        uses: ./waltid-identity/.github/actions/build-verifier-apk
+        with:
+          variant: ${{ inputs.variant }}
+          version: ${{ steps.settings.outputs.version_name }}
+          code: ${{ inputs.version_code }}
+          keystore: ${{ secrets.VERIFIER_ANDROID_KEYSTORE }}
+          password: ${{ secrets.VERIFIER_ANDROID_STORE_PASSWORD }}
+
       - name: Upload to Firebase App Distribution
         env:
-          APK_PATH: ${{ steps.apk.outputs.path }}
-          FIREBASE_APP_ID: ${{ steps.settings.outputs.app_id }}
+          APK_PATH: ${{ matrix.app == 'wallet' && steps.apk.outputs.path || steps.verifier.outputs.path }}
+          FIREBASE_APP_ID: ${{ matrix.app == 'wallet' && steps.settings.outputs.app_id || steps.verifier.outputs.app-id }}
           FIREBASE_GROUPS: ${{ steps.settings.outputs.groups }}
           FIREBASE_PROJECT: waltid-compose-app
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

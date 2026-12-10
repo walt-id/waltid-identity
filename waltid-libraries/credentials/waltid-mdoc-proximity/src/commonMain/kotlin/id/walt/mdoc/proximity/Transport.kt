@@ -3,6 +3,10 @@ package id.walt.mdoc.proximity
 import kotlinx.io.bytestring.ByteString
 import id.walt.mdoc.objects.engagement.DeviceRetrievalMethod
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.supervisorScope
 
 enum class ProximityTransportKind { BLE, NFC, WIFI_AWARE }
 
@@ -166,3 +170,28 @@ sealed interface ProximityError {
 }
 
 class ProximityException(val error: ProximityError, cause: Throwable? = null) : Exception(error.message, cause)
+
+/** A lost selected connection invalidates application work, including pending consent or signing. */
+internal suspend fun <T> whileConnected(
+    connection: ProximityConnection,
+    peer: String,
+    block: suspend () -> T,
+): T = supervisorScope {
+    val disconnected = async(start = CoroutineStart.UNDISPATCHED) {
+        connection.awaitClosed()
+        throw ProximityException(
+            ProximityError.Transport("peer_disconnected", "The connection to the $peer was lost"),
+        )
+    }
+    // Register closure first so an already closed connection cannot start a new review or signing operation.
+    val operation = async(start = CoroutineStart.LAZY) { block() }
+    try {
+        select {
+            disconnected.onAwait { it }
+            operation.onAwait { it }
+        }
+    } finally {
+        disconnected.cancel()
+        operation.cancel()
+    }
+}

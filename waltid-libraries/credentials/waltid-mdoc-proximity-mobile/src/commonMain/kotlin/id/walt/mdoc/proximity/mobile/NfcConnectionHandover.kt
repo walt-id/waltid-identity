@@ -313,7 +313,7 @@ internal object NfcTnepCodec {
             "TNEP Service Parameter length is invalid"
         }
         val service = payload.copyOfRange(2, 2 + serviceLength).decodeToString(throwOnInvalidSequence = true)
-        require(service == CONNECTION_HANDOVER_SERVICE) { "Unexpected TNEP service name" }
+        if (service != CONNECTION_HANDOVER_SERVICE) return null
         val tail = 2 + serviceLength
         require(payload[tail] == 0.toByte()) { "Only TNEP single-response communication mode is supported" }
         return ServiceParameters(

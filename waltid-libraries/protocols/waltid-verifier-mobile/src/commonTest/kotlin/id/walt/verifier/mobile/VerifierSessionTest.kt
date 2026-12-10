@@ -1,0 +1,210 @@
+@file:OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+
+package id.walt.verifier.mobile
+
+import id.walt.cose.coseCompliantCbor
+import id.walt.crypto2.CryptoRuntime
+import id.walt.crypto2.keys.*
+import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
+import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.mdoc.crypto.MdocCryptoHelper
+import id.walt.mdoc.objects.edition2.deviceretrieval.DeviceResponse
+import id.walt.mdoc.objects.engagement.BlePeripheralMode
+import id.walt.mdoc.objects.engagement.DeviceRetrievalMethod
+import id.walt.mdoc.objects.session.SessionData
+import id.walt.mdoc.objects.session.SessionEstablishment
+import id.walt.mdoc.proximity.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.io.bytestring.ByteString
+import kotlinx.serialization.decodeFromByteArray
+import kotlinx.serialization.encodeToByteArray
+import kotlin.io.encoding.Base64
+import id.walt.mdoc.proximity.mobile.ReaderEngagement
+import id.walt.mdoc.proximity.mobile.ReaderTransport
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.*
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class VerifierSessionTest {
+    private val request = ProximityVerificationConfiguration(
+        listOf(RequestedDocument("org.iso.18013.5.1.mDL", listOf(RequestedElement("org.iso.18013.5.1", "age_over_18")))),
+        emptyList(), Engagement.QR,
+    )
+
+    @Test
+    fun encryptedHolderErrorReachesSdkWithAndWithoutSessionTermination() = runTest {
+        withContext(Dispatchers.Default) {
+            val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
+            try {
+                val key = runtime.generateSoftwareKey(GenerateSoftwareKeyRequest(
+                    KeyId("holder"), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.KEY_AGREEMENT),
+                ))
+                val profile = MdocProximityProfile.ISO_18013_5_ED2_DIS_2026
+                val exact = MdocDeviceEngagementFactory().create(
+                    key, listOf(DeviceRetrievalMethod.Ble(peripheralMode = BlePeripheralMode(kotlin.uuid.Uuid.random().toByteArray()))),
+                    EngagementContext(profile, 1_048_576, MdocEngagementMode.Qr),
+                    MdocSessionCapabilities.forSession(profile, key, emptySet()),
+                ).engagement.encodedCopy()
+                for (terminated in listOf(false, true)) {
+                    val loop = FakeProximityLoopback.create()
+                    val verifier = MobileVerifier(TestRadio(loop.reader))
+                    try {
+                        val session = verifier.startProximityVerification(request)
+                        session.state.first { it.phase == VerificationPhase.AWAITING_ENGAGEMENT }
+                        assertTrue(session.submitQr("mdoc:" + Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(exact)))
+                        val first = coseCompliantCbor.decodeFromByteArray<SessionEstablishment>(assertNotNull(loop.holder.receive()).toByteArray())
+                        val transcript = MdocSessionHandover.Qr.createTranscript(ByteString(exact), ByteString(first.eReaderKey.serialized))
+                        val cipher = MdocSessionCipher.establishForHolder(key, first.eReaderKey.value, MdocCryptoHelper.buildSessionTranscriptBytes(transcript))
+                        try {
+                            val response = coseCompliantCbor.encodeToByteArray(DeviceResponse(version = "1.0", status = 10u))
+                            loop.holder.send(ByteString(coseCompliantCbor.encodeToByteArray(SessionData(cipher.encrypt(response), if (terminated) 20u else null))))
+                            val state = session.state.first { it.phase == VerificationPhase.FAILED }
+                            assertEquals(VerificationFailure.PEER_RESPONSE, state.failure)
+                            assertEquals("Wallet returned DeviceResponse status 10", state.message)
+                            assertNull(state.result)
+                        } finally { cipher.close() }
+                    } finally { verifier.close() }
+                }
+            } finally { runtime.close() }
+        }
+    }
+
+    @Test
+    fun permissionRetryAndSingleUseQr() = runTest {
+        val radio = TestRadio().apply { blocked = true }
+        val verifier = MobileVerifier(radio, StandardTestDispatcher(testScheduler))
+        val session = verifier.startProximityVerification(request)
+        runCurrent()
+        assertEquals(VerificationPhase.PREREQUISITES_REQUIRED, session.state.value.phase)
+        assertFalse(session.submitQr("premature"))
+        radio.blocked = false
+        assertTrue(session.retryPrerequisites())
+        runCurrent()
+        assertEquals(VerificationPhase.AWAITING_ENGAGEMENT, session.state.value.phase)
+        assertFalse(session.retryPrerequisites())
+        assertTrue(session.submitQr("invalid"))
+        assertFalse(session.submitQr("duplicate"))
+        runCurrent()
+        assertEquals(VerificationFailure.INVALID_ENGAGEMENT, session.state.value.failure)
+        session.close()
+        assertEquals(VerificationPhase.FAILED, session.state.value.phase)
+        verifier.close()
+    }
+
+    @Test
+    fun preservesFailureCategoryWithoutExposingPeerDiagnostics() = runTest {
+        for ((problem, expected) in listOf(
+            ProximityError.Protocol("malformed", "private payload") to VerificationFailure.PROTOCOL,
+            ProximityError.Transport("peer_disconnected", "private payload") to VerificationFailure.TRANSPORT,
+            ProximityError.Transport("nfc_busy", "private payload") to VerificationFailure.TRANSPORT,
+            ProximityError.Transport("nfc_timeout", "private payload") to VerificationFailure.TIMEOUT,
+            ProximityError.Transport("ble_service_changed", "private payload") to VerificationFailure.TRANSPORT,
+        )) {
+            val radio = object : ReaderTransport by TestRadio() {
+                override suspend fun readNfc(central: Boolean, peripheral: Boolean): ReaderEngagement =
+                    throw ProximityException(problem)
+            }
+            val verifier = MobileVerifier(radio, StandardTestDispatcher(testScheduler))
+            val session = verifier.startProximityVerification(request.copy(engagement = Engagement.NFC))
+            advanceUntilIdle()
+            val result = session.state.value
+            assertEquals(VerificationPhase.FAILED, result.phase)
+            assertEquals(expected, result.failure)
+            assertFalse(result.message.orEmpty().contains(problem.message))
+            when (problem.code) {
+                "nfc_busy" -> assertContains(result.message.orEmpty(), "NFC is busy")
+                "ble_service_changed" -> assertContains(result.message.orEmpty(), "Bluetooth")
+            }
+            verifier.close()
+        }
+    }
+
+    @Test
+    fun closeWaitsForRadioCleanupAndOldSessionCannotAffectRestart() = runTest {
+        val radio = TestRadio()
+        val verifier = MobileVerifier(radio, StandardTestDispatcher(testScheduler))
+        val first = verifier.startProximityVerification(request.copy(engagement = Engagement.NFC))
+        runCurrent()
+        assertTrue(radio.reading)
+        assertFailsWith<IllegalStateException> { verifier.startProximityVerification(request) }
+        first.close()
+        assertFalse(radio.reading)
+        assertEquals(VerificationPhase.CANCELLED, first.state.value.phase)
+        val next = verifier.startProximityVerification(request)
+        runCurrent()
+        first.close()
+        assertFalse(first.submitQr("stale"))
+        assertEquals(VerificationPhase.AWAITING_ENGAGEMENT, next.state.value.phase)
+        verifier.close()
+        assertEquals(VerificationPhase.CANCELLED, next.state.value.phase)
+        assertFailsWith<IllegalStateException> { verifier.startProximityVerification(request) }
+    }
+
+    @Test
+    fun immediateCancellationAndTimeoutReleaseOwnership() = runTest {
+        val radio = TestRadio()
+        val verifier = MobileVerifier(radio, StandardTestDispatcher(testScheduler))
+        val cancelled = verifier.startProximityVerification(request)
+        cancelled.close()
+        assertEquals(VerificationPhase.CANCELLED, cancelled.state.value.phase)
+        val timed = verifier.startProximityVerification(request.copy(engagement = Engagement.NFC, timeoutSeconds = 1))
+        advanceUntilIdle()
+        assertFalse(radio.reading)
+        assertEquals(VerificationFailure.TIMEOUT, timed.state.value.failure)
+        verifier.startProximityVerification(request).close()
+        verifier.close()
+    }
+
+    @Test
+    fun cancelledHostStillClosesVerifierDuringConcurrentStart() = runTest {
+        val verifier = MobileVerifier(TestRadio(), StandardTestDispatcher(testScheduler))
+        // Trigger lifecycle teardown while start is snapshotting the request under its lock.
+        var closing = false
+        val documents = object : AbstractList<RequestedDocument>() {
+            override val size = 1
+            override fun get(index: Int): RequestedDocument {
+                if (!closing) {
+                    closing = true
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        cancel()
+                        verifier.close()
+                    }
+                }
+                return request.documents[index]
+            }
+        }
+        val session = verifier.startProximityVerification(request.copy(documents = documents))
+        runCurrent()
+        assertEquals(VerificationPhase.CANCELLED, session.state.value.phase)
+        assertFailsWith<IllegalStateException> { verifier.startProximityVerification(request) }
+    }
+
+    private class TestRadio(private val connection: ProximityConnection? = null) : ReaderTransport {
+        var blocked = false
+        var reading = false
+        override suspend fun unavailableReason(nfc: Boolean, central: Boolean, peripheral: Boolean): ProximityError? =
+            if (blocked) ProximityError.Capability("permission", "Grant Bluetooth") else null
+
+        override suspend fun readNfc(central: Boolean, peripheral: Boolean): ReaderEngagement {
+            reading = true
+            try {
+                awaitCancellation()
+            } finally {
+                reading = false
+            }
+        }
+
+        override suspend fun connect(engagement: ReaderEngagement, central: Boolean, peripheral: Boolean): ProximityConnection =
+            connection ?: error("Unexpected radio connection")
+    }
+}

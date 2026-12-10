@@ -75,7 +75,14 @@ class WalletCoreFrameworkWorkflowTest(unittest.TestCase):
         self.assertIn("checkout-refs: ${{ inputs.checkout-refs }}", producer)
         archive = job_block(workflow, "testflight")
         self.assertIn(CHECKOUT, archive)
-        self.assertIn("resolved-refs: ${{ needs.wallet-core.outputs.checkout-refs }}", archive)
+        self.assertIn("resolved-refs: ${{ needs.wallet-core.outputs.checkout-refs || inputs.checkout-refs }}", archive)
+        self.assertIn("identity-sha: ${{ github.sha }}", archive)
+        self.assertIn("!startsWith(inputs.app, 'verifier')", producer)
+        self.assertIn("needs.wallet-core.result == 'success'", archive)
+        self.assertIn("startsWith(inputs.app, 'verifier') && needs.wallet-core.result == 'skipped'", archive)
+        for step in ("Download WalletCore XCFramework", "Verify and restore WalletCore"):
+            block = archive.split("- name: " + step, 1)[1].split("- name:", 1)[0]
+            self.assertIn("!startsWith(matrix.app, 'verifier-')", block)
         self.assertIn("name: ${{ needs.wallet-core.outputs.artifact-name }}", archive)
         self.assertIn(f"DEVELOPER_DIR: {XCODE}", archive)
         self.assertLess(archive.index("wallet-core-artifact.py restore"), archive.index("archive-ios-app.sh"))

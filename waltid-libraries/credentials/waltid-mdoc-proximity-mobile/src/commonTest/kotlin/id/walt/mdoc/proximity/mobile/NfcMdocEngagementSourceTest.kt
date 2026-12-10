@@ -848,6 +848,42 @@ class NfcMdocEngagementSourceTest {
     }
 
     @Test
+    fun productionReaderAndHolderAgreeOnNegotiatedHandoverForBothGattRoles() = runTest {
+        withKey { key ->
+            for (readerCentral in listOf(true, false)) {
+                val uuid = BleServiceUuid.parse("00112233-4455-6677-8899-aabbccddeeff")
+                val radio = FakePlatform()
+                val roles = if (readerCentral) BleMdocRoles.PeripheralServer(uuid) else BleMdocRoles.CentralClient(uuid)
+                val provider = DefaultBleProximityTransportProvider(
+                    BleProximityTransportConfiguration(roles = roles, eDeviceKeyBytes = ByteString(ByteArray(32))),
+                    radio,
+                )
+                val platform = FakeNfcPlatform()
+                val source = NfcMdocEngagementSource(
+                    NfcMdocEngagementConfiguration(
+                        NfcMdocEngagementScope.NfcOnly(NfcMdocEngagementProfile.Negotiated),
+                        conventionalRetrieval = null,
+                    ),
+                    platform,
+                    listOf(provider),
+                )
+                val prepared = source.prepare(context(key), this)
+                try {
+                    val holder = async { prepared.awaitConnection() }
+                    val reader = ReaderNfcHandover { platform.router.process(it).toByteArray() }
+                        .read(central = readerCentral, peripheral = !readerCentral)
+                    val role = if (readerCentral) radio.peripheral else radio.central
+                    role.connection.complete(FakeRawConnection(BleRawBearer.GATT, 23))
+                    assertEquals(reader.handover, holder.await().sessionHandover)
+                    assertEquals(readerCentral, reader.methods.single().peripheralMode != null)
+                } finally {
+                    prepared.close(ProximityCloseReason.COMPLETED)
+                }
+            }
+        }
+    }
+
+    @Test
     fun `negotiated handover prepares only the reader-selected bearer and retains exact Hs and Hr`() = runTest {
         withKey { key ->
             val readerMethod = DeviceRetrievalMethod.Ble(

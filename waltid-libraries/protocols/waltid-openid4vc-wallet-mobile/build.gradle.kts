@@ -9,6 +9,10 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 import org.jetbrains.kotlin.gradle.dsl.abi.BinariesSource
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 import java.util.zip.ZipFile
+import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.TransformerFactory
+import javax.xml.transform.dom.DOMSource
+import javax.xml.transform.stream.StreamResult
 
 plugins {
     id("waltid.mobile.library")
@@ -237,6 +241,31 @@ tasks.withType<Test>().configureEach {
     }
 }
 
+// Android KMP device tests package the primary test manifest without static overlays.
+// Attach the two disposable components only to the opted-in instrumentation APK.
+abstract class AddPhysicalTestComponents : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE)
+    abstract val merged: RegularFileProperty
+
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE)
+    abstract val physical: RegularFileProperty
+
+    @get:OutputFile
+    abstract val output: RegularFileProperty
+
+    @TaskAction
+    fun appendComponents() {
+        val parser = DocumentBuilderFactory.newNSInstance().newDocumentBuilder()
+        val target = parser.parse(merged.get().asFile)
+        val application = target.getElementsByTagName("application").item(0)
+        val additions = parser.parse(physical.get().asFile).getElementsByTagName("application").item(0).childNodes
+        for (index in 0 until additions.length) {
+            application.appendChild(target.importNode(additions.item(index), true))
+        }
+        TransformerFactory.newInstance().newTransformer().transform(DOMSource(target), StreamResult(output.get().asFile))
+    }
+}
+
 // Configured through the typed extension rather than the `android`/`androidComponents` script
 // accessors, because those are generated only when the Android plugin is applied, and this module is
 // also built with `enableAndroidBuild=false` for iOS.
@@ -252,7 +281,12 @@ if (enableAndroidBuild) extensions.configure<KotlinMultiplatformAndroidComponent
     onVariants { variant ->
         if (enableProximityPhysicalTests) variant.deviceTests.values.forEach { physical ->
             physical.applicationId.set("id.walt.proximity.physical")
-            physical.sources.manifests.addStaticManifestFile("src/physicalDeviceTest/AndroidManifest.xml")
+            val components = tasks.register<AddPhysicalTestComponents>("addPhysicalTestComponents") {
+                this.physical.set(layout.projectDirectory.file("src/physicalDeviceTest/AndroidManifest.xml"))
+            }
+            physical.artifacts.use(components)
+                .wiredWithFiles(AddPhysicalTestComponents::merged, AddPhysicalTestComponents::output)
+                .toTransform(SingleArtifact.MERGED_MANIFEST)
             physical.sources.res?.addStaticSourceDirectory("src/physicalDeviceTest/res")
         }
         val aar = variant.artifacts.get(SingleArtifact.AAR)

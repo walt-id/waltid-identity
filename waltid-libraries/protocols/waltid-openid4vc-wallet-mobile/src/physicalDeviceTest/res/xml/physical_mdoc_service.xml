@@ -1,5 +1,5 @@
-<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android" android:requireDeviceUnlock="true">
-    <aid-group android:category="other">
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android" android:requireDeviceUnlock="true" android:description="@string/physical_mdoc_description">
+    <aid-group android:category="other" android:description="@string/physical_mdoc_description">
         <aid-filter android:name="D2760000850101" />
         <aid-filter android:name="A0000002480400" />
         <aid-filter android:name="A0000002480401" />

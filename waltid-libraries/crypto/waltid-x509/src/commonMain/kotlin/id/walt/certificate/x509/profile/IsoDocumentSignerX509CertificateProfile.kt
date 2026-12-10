@@ -473,7 +473,7 @@ object IsoDocumentSignerX509CertificateProfile : X509CertificateProfile, X509Cer
     /**
      * Extension: Extended key usage 4.2.1.12
      * Mandatory Critical
-     * Key usage must be: OID 1.0.18013.5.1.2 (mdlDS)
+     * Require mdlDS and permit the additional mdocDS purpose (Annex B, Table B.3).
      */
     fun validateExtensionExtendedKeyUsage(
         context: ValidationContext,
@@ -494,17 +494,13 @@ object IsoDocumentSignerX509CertificateProfile : X509CertificateProfile, X509Cer
                     "Certificate extension '${ExtendedKeyUsageExtension.OID}' ('${ExtendedKeyUsageExtension.NAME}') must have critical flag set"
                 )
             }
-            if (extension.keyPurposeIdList.size > 1) {
+            val required = ExtendedKeyUsageExtension.KeyUsage.mdlDS.id
+            val allowed = setOf(required, ExtendedKeyUsageExtension.KeyUsage.mdocDS.id)
+            if (required !in extension.keyPurposeIdList || !allowed.containsAll(extension.keyPurposeIdList)) {
                 context.addLogEntry(
                     ValidationResult.Severity.ERROR,
                     "extendedKeyUsage",
-                    "Extended Key Usage expected to have one entry but it has ${extension.keyPurposeIdList.size} entries"
-                )
-            } else if (!extension.keyPurposeList.contains(ExtendedKeyUsageExtension.KeyUsage.mdlDS)) {
-                context.addLogEntry(
-                    ValidationResult.Severity.ERROR,
-                    "extendedKeyUsage",
-                    "Extended Key Usage expected to have one entry of type 'mdlDS' (oid: '${ExtendedKeyUsageExtension.KeyUsage.mdlDS.id}') but it has ${extension.keyPurposeList} entries"
+                    "Document signer EKU requires mdlDS and permits the additional mdocDS purpose",
                 )
             }
         }

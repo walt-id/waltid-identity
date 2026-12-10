@@ -13,6 +13,19 @@ class BleCentralHandshakeTest {
     private val gatt = Raw(BleRawBearer.GATT)
     private val l2cap = Raw(BleRawBearer.L2CAP)
 
+    @Test fun readerCentralSubscribesAndStartsWithoutReadingAHolderIdent() = runTest {
+        val events = mutableListOf<String>()
+        establishBleCentralBearer(
+            characteristics.copy(ident = null, psm = null), null, false,
+            read = { error("Holder GATT has no Ident") },
+            subscribe = { events += it },
+            write = { name, bytes -> events += "$name:${bytes.single()}" },
+            openL2cap = { error("GATT only") },
+            gatt = { gatt },
+        )
+        assertEquals(listOf("state", "receive", "state:1"), events)
+    }
+
     @Test fun gattFallbackPreservesSubscriptionAndStartOrder() = runTest {
         for (hasPsm in listOf(false, true)) {
             val events = mutableListOf<String>()
