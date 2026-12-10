@@ -17,16 +17,19 @@ import id.walt.walletdemo.compose.ui.components.WalletAction
 import id.walt.walletdemo.compose.ui.components.WalletActions
 
 @Composable
-internal fun WalletOpeningScreen(failure: String?, onRetry: () -> Unit) {
+internal fun WalletOpeningScreen(failure: String?, onRetry: () -> Unit, resetting: Boolean = false) {
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally) {
         if (failure == null) {
             CircularProgressIndicator(Modifier.testTag(WalletUiTestTags.CredentialsLoading))
-            Text("Opening wallet…", style = MaterialTheme.typography.bodyLarge)
+            Text(if (resetting) "Resetting wallet…" else "Opening wallet…", style = MaterialTheme.typography.bodyLarge)
         } else {
-            Text("Could not open your wallet", style = MaterialTheme.typography.titleLarge)
+            Text(if (resetting) "Could not reset your wallet" else "Could not open your wallet", style = MaterialTheme.typography.titleLarge)
             Text(failure, Modifier.testTag(WalletUiTestTags.Status), style = MaterialTheme.typography.bodyMedium)
-            WalletActions(primary = WalletAction("Retry opening wallet", onRetry, testTag = "wallet.openingRetry"))
+            WalletActions(primary = WalletAction(
+                if (resetting) "Retry reset" else "Retry opening wallet", onRetry,
+                testTag = if (resetting) "wallet.resetRetry" else "wallet.openingRetry",
+            ))
         }
     }
 }

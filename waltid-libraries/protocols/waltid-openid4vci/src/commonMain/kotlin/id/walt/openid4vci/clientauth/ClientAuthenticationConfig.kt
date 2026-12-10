@@ -1,5 +1,3 @@
-@file:Suppress("DEPRECATION")
-
 package id.walt.openid4vci.clientauth
 
 import id.walt.openid4vci.attestation.AttestationStatusResolver
@@ -11,6 +9,7 @@ import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationKeyRe
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifierConfig
 import id.walt.openid4vci.clientauth.attestation.verifier.Crypto2ClientAttestationKeyReferenceResolver
 import id.walt.openid4vci.clientauth.attestation.verifier.toClientAttestationConfig
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
 import id.walt.trust.decision.TrustDecisionEvaluator
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -48,6 +47,7 @@ data class ClientAuthenticationConfig(
         statusResolver: AttestationStatusResolver? = null,
         /** Required by the `x509-trust-registry` client attestation method; checked when an attestation is verified. */
         trustEvaluator: TrustDecisionEvaluator? = null,
+        proofReplayRepository: ProofReplayRepository?,
     ): ClientAuthenticationServiceConfig {
         val methodConfig = clientAttestationMethod()
         require((methodConfig?.challenge != null) == (challengeService != null)) {
@@ -55,10 +55,16 @@ data class ClientAuthenticationConfig(
         }
         if (methodConfig == null) return ClientAuthenticationServiceConfig()
         val attestationMethod = methodConfig.config
-            .toClientAttestationConfig(keyReferenceResolver, crypto2KeyReferenceResolver, statusResolver, trustEvaluator)
-            .toAuthenticationMethod(
-                challengeService = challengeService,
+            .toClientAttestationConfig(
+                proofReplayRepository = requireNotNull(proofReplayRepository) {
+                    "A client attestation proof replay store is required"
+                },
+                keyReferenceResolver = keyReferenceResolver,
+                crypto2KeyReferenceResolver = crypto2KeyReferenceResolver,
+                statusResolver = statusResolver,
+                trustEvaluator = trustEvaluator,
             )
+            .toAuthenticationMethod(challengeService)
 
         return ClientAuthenticationServiceConfig(
             methods = listOf(attestationMethod),
@@ -69,14 +75,6 @@ data class ClientAuthenticationConfig(
             )
         )
     }
-
-    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
-    suspend fun toClientAuthenticationServiceConfig(
-        keyReferenceResolver: ClientAttestationKeyReferenceResolver? = null,
-    ): ClientAuthenticationServiceConfig = toClientAuthenticationServiceConfig(
-        keyReferenceResolver = keyReferenceResolver,
-        crypto2KeyReferenceResolver = null,
-    )
 }
 
 @Serializable

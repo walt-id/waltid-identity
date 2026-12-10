@@ -86,6 +86,8 @@ import id.walt.walletdemo.compose.logic.WalletDemoIdentitySetup
 import id.walt.walletdemo.compose.logic.WalletDemoIdentityDetails
 import id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen
 import id.walt.walletdemo.compose.logic.DemoWallet
+import id.walt.walletdemo.compose.logic.DemoWalletInventory
+import id.walt.walletdemo.compose.logic.CredentialContent
 import id.walt.walletdemo.compose.logic.InMemoryDemoPinStore
 import id.walt.walletdemo.compose.logic.InMemoryDemoReaderTrustSettingsStore
 import id.walt.walletdemo.compose.logic.WalletDemoBootstrapResult
@@ -392,7 +394,7 @@ class WalletDemoAppTestScenarios(
         var submitted: String? = null
         setWalletContent {
             IdentitySetupScreen(WalletDemoIdentitySetup.Choose(listOf(recommended)), null,
-                onChoose = { submitted = it }, onResume = {}, onCancel = {}, onRefresh = {})
+                onChoose = { id, _ -> submitted = id }, onResume = {}, onCancel = {}, onRefresh = {})
         }
         onNodeWithTag("wallet.keySetupEdit.Recovery").performScrollToContent(this).assertIsDisplayed()
         onNodeWithTag("wallet.keySetupEdit.Storage").performScrollToContent(this).assertIsDisplayed()
@@ -412,7 +414,7 @@ class WalletDemoAppTestScenarios(
         var submitted: String? = null
         setWalletContent {
             IdentitySetupScreen(WalletDemoIdentitySetup.Choose(options), null,
-                onChoose = { submitted = it }, onResume = {}, onCancel = {}, onRefresh = {})
+                onChoose = { id, _ -> submitted = id }, onResume = {}, onCancel = {}, onRefresh = {})
         }
         onNodeWithTag("wallet.keySetupEdit.Recovery").performScrollToContent(this).performClick()
         onAllNodesWithText("new").assertCountEquals(1)
@@ -1928,7 +1930,12 @@ class WalletDemoAppTestScenarios(
 
     fun credentialDetailsCanCopyAndDelete() = runComposeUiTest {
         val wallet = WalletUiTestWallet(credentials = listOf(sampleCredential))
-        val controller = WalletDemoController(wallet, InMemoryDemoPinStore())
+        val summary = sampleCredential.copy(content = CredentialContent.Inventory("{}"))
+        val inventory = object : DemoWallet by wallet, DemoWalletInventory {
+            override suspend fun listCredentialSummaries() = wallet.credentials.map { summary }
+            override suspend fun credential(id: String) = wallet.credentials.singleOrNull { it.id == id }
+        }
+        val controller = WalletDemoController(inventory, InMemoryDemoPinStore())
         val clipboard = RecordingClipboard()
 
         setWalletContent {
@@ -1939,12 +1946,18 @@ class WalletDemoAppTestScenarios(
 
         awaitTaggedNode(WalletUiTestTags.credentialCard("cred-1"))
         onNodeWithTag("wallet.credentialCard.cred-1").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Ada").fetchSemanticsNodes().isNotEmpty() }
+        val replacement = requireNotNull(sampleCredential.credentialDataJson).replace("Ada", "Grace")
+        wallet.credentials = listOf(sampleCredential.copy(content = CredentialContent.Full(replacement)))
+        controller.refreshCredentialsFromStore()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Grace").fetchSemanticsNodes().isNotEmpty() }
+        onAllNodesWithText("Ada").assertCountEquals(0)
         onNodeWithTag(WalletUiTestTags.DetailsMenu).assertIsDisplayed().performClick()
         waitUntil(timeoutMillis = 5_000) {
             onAllNodesWithTag(WalletUiTestTags.CopyRawCredential).fetchSemanticsNodes().isNotEmpty()
         }
         onNodeWithTag(WalletUiTestTags.CopyRawCredential).assertIsDisplayed().performClick()
-        runOnIdle { assertEquals(sampleCredential.credentialDataJson, clipboard.entry?.plainText()) }
+        runOnIdle { assertEquals(replacement, clipboard.entry?.plainText()) }
         onNodeWithTag(WalletUiTestTags.DetailsMenu).performClick()
         onNodeWithTag(WalletUiTestTags.DeleteCredential).performClick()
         onNodeWithTag(WalletUiTestTags.DeleteCredentialConfirm).performClick()

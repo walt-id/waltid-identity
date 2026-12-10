@@ -123,15 +123,24 @@ export function sdJwtPidClaimPath(path: string[]): string[] {
   return path;
 }
 
+// Issuer metadata advertises these claims, but the bundled isoMdl profile omits them.
+const MDL_MANUAL_CLAIM_IDS = new Set([
+  "org.iso.18013.5.1.age_in_years",
+  "org.iso.18013.5.1.signature_usual_mark",
+  "org.iso.18013.5.1.biometric_template_face",
+  "org.iso.18013.5.1.biometric_template_finger",
+  "org.iso.18013.5.1.biometric_template_signature_sign",
+  "org.iso.18013.5.1.biometric_template_iris",
+]);
+
 export function defaultSelectedClaimIds(
   configuration?: IssuerMetadataForDcql,
   configurationId?: string,
 ): string[] {
   const claims = claimsFromIssuerMetadata(configuration);
   if (configuration?.doctype === "org.iso.18013.5.1.mDL") {
-    // The bundled mDL leaves exact age optional. Keep it available for manual selection.
     return claims
-      .filter((claim) => claim.id !== "org.iso.18013.5.1.age_in_years")
+      .filter((claim) => !MDL_MANUAL_CLAIM_IDS.has(claim.id))
       .map((claim) => claim.id);
   }
   if (!isPidConfiguration(configuration, configurationId)) {

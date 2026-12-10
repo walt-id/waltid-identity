@@ -23,6 +23,11 @@ object Wallet2RequestExamples {
     ))
     val RECEIVE_MULTIPLE = RECEIVE_BATCH.copy(credentials = RECEIVE_BATCH.credentials!! +
         WalletCredentialSelection("org.iso.23220.photoid.1", holderBindings = listOf(CredentialHolderBinding("holder-3"))))
+    val AUTHORIZE_DPOP = GenerateAuthorizationUrlRequest(
+        offerUrl = Url("openid-credential-offer://?credential_offer_uri=https%3A%2F%2Fissuer.example%2Foffer"),
+        redirectUri = Url("openid://callback"),
+        useDpop = true,
+    )
     val AUTHORIZE_WITHOUT_OFFER = GenerateBatchAuthorizationUrlRequest(
         credentialIssuer = "https://issuer.example",
         credentialConfigurationIds = listOf("identity_credential", "org.iso.23220.photoid.1"),
@@ -33,6 +38,22 @@ object Wallet2RequestExamples {
         preAuthorizedCode = "code-from-resolved-offer",
         credentialIssuer = "https://issuer.example",
         credentialConfigurationIds = listOf("identity_credential", "org.iso.23220.photoid.1"),
+    )
+    val EXCHANGE_CODE_DPOP = ExchangeCodeRequest(
+        code = "code-from-browser-callback",
+        codeVerifier = "verifier-from-authorization-url",
+        credentialIssuerBaseUrl = "https://issuer.example",
+        redirectUri = Url("openid://callback"),
+        tokenRequestHeaders = mapOf("DPoP" to "fresh-dpop-proof-jwt"),
+    )
+    val RECEIVE_AUTHORIZED_DPOP = ReceiveAuthorizedCredentialRequest(
+        code = EXCHANGE_CODE_DPOP.code,
+        codeVerifier = EXCHANGE_CODE_DPOP.codeVerifier,
+        credentialIssuer = EXCHANGE_CODE_DPOP.credentialIssuerBaseUrl,
+        credentialEndpoint = Url("https://issuer.example/credential"),
+        credentialConfigurationId = "identity_credential",
+        redirectUri = EXCHANGE_CODE_DPOP.redirectUri,
+        useDpop = true,
     )
     val RECEIVE_AUTHORIZED_BATCH = ReceiveAuthorizedCredentialsRequest(
         credentials = RECEIVE_BATCH.credentials!!,

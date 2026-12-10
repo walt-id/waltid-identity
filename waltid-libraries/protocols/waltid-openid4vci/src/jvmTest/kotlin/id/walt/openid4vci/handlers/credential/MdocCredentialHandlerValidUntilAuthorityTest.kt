@@ -56,6 +56,7 @@ class MdocCredentialHandlerValidUntilAuthorityTest {
             SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER),
         ) {
             subjectDn = "CN=msoData validUntil authority"
+            validity = id.walt.certificate.x509.X509Certificate.Validity(now - 1.days, configuredValidUntil)
         }
 
         val result = MdocCredentialHandler().sign(

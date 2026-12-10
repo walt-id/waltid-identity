@@ -7,7 +7,10 @@ data class WalletDemoOfferPreview(
     val requiresIssuerAuthentication: Boolean = false,
     val batchSize: Int? = null,
     val holderKeyBudget: Int? = null,
-)
+    val signingReview: WalletDemoIssuanceOutcome.Failed? = null,
+) {
+    val awaitingSigning: Boolean get() = signingReview != null
+}
 
 fun initialIssuanceCopyCounts(preview: WalletDemoOfferPreview, suggestedCopies: Int = 1): Map<String, Int> {
     val defaultCount = if (preview.holderKeyBudget == 0) 0 else 1

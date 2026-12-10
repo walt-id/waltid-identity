@@ -1,6 +1,18 @@
 package id.walt.openid4vci
 
+import id.walt.openid4vci.core.DefaultOAuth2Provider
 import id.walt.openid4vci.core.OAuth2Provider
+import id.walt.openid4vci.core.TOKEN_TYPE_BEARER
+import id.walt.openid4vci.core.TOKEN_TYPE_DPOP
+import id.walt.openid4vci.dpop.DPoPBinding
+import id.walt.openid4vci.dpop.DPoPConstants
+import id.walt.openid4vci.dpop.VerifiedDPoPProof
+import id.walt.openid4vci.handlers.endpoints.authorization.AuthorizationEndpointHandler
+import id.walt.openid4vci.handlers.endpoints.par.PushedAuthorizationEndpointHandler
+import id.walt.openid4vci.handlers.granttypes.authorizationcode.AuthorizationCodeAuthorizationEndpoint
+import id.walt.openid4vci.handlers.granttypes.authorizationcode.AuthorizationCodeTokenEndpoint
+import id.walt.openid4vci.handlers.par.PushedAuthorizationRequestEndpointHandler
+import id.walt.openid4vci.responses.par.PushedAuthorizationResponse
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.clientauth.AuthenticatedClient
 import id.walt.openid4vci.clientauth.ClientAuthenticationServiceConfig
@@ -22,6 +34,9 @@ import id.walt.openid4vci.requests.token.AccessTokenRequestResult
 import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponseResult
 import id.walt.openid4vci.responses.token.AccessTokenResponseResult
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -29,6 +44,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
 import id.walt.openid4vci.core.PushedAuthorizationConfig
@@ -38,8 +54,150 @@ import kotlinx.serialization.json.*
 class ProviderPushedAuthorizationFlowTest {
 
     @Test
+    fun `custom handlers preserve DPoP binding when delegating authorization and PAR`() = runTest {
+        val validator = DefaultAuthorizationRequestValidator()
+        val store = InMemoryPARRepository()
+        val parRecords = object : PARRepository by store {
+            override suspend fun save(record: PARRecord) {
+                store.save(object : PARRecord by record {
+                    override val authorizationRequest = CustomAuthorizationRequest(record.authorizationRequest, "stored-extension-state")
+                })
+            }
+        }
+        val thumbprint = "A".repeat(43)
+        val config = createTestConfig(
+            authorizationRequestValidator = AuthorizationRequestValidator { parameters ->
+                val request = assertIs<AuthorizationRequestResult.Success>(validator.validate(parameters)).request
+                AuthorizationRequestResult.Success(CustomAuthorizationRequest(request, "extension-state"))
+            },
+            dpopProofVerifier = { VerifiedDPoPProof(thumbprint) },
+        ).copy(pushedAuthorizationConfig = PushedAuthorizationConfig(parRecords))
+
+        val authorizationHandler = AuthorizationCodeAuthorizationEndpoint(config.authorizationCodeRepository)
+        val authorized = mutableListOf<CustomAuthorizationRequest>()
+        config.authorizationEndpointHandlers.append(object : AuthorizationEndpointHandler {
+            override suspend fun handleAuthorizationEndpointRequest(
+                authorizationRequest: AuthorizationRequest,
+                session: Session,
+            ): AuthorizationResponseResult {
+                val model = authorizationRequest.originalRequest()
+                if (model is CustomAuthorizationRequest) authorized += model
+                return authorizationHandler.handleAuthorizationEndpointRequest(authorizationRequest, session)
+            }
+        })
+
+        val parHandler = PushedAuthorizationRequestEndpointHandler(parRecords)
+        val pushed = mutableListOf<CustomAuthorizationRequest>()
+        config.pushedAuthorizationEndpointHandlers.append(object : PushedAuthorizationEndpointHandler {
+            override suspend fun handlePushedAuthorizationEndpointRequest(
+                authorizationRequest: AuthorizationRequest,
+            ): PushedAuthorizationResponseResult {
+                pushed += assertIs<CustomAuthorizationRequest>(authorizationRequest.originalRequest())
+                return parHandler.handlePushedAuthorizationEndpointRequest(authorizationRequest)
+            }
+        })
+        config.tokenEndpointHandlers.appendForGrant(
+            grantType = GrantType.AuthorizationCode,
+            handler = AuthorizationCodeTokenEndpoint(
+                codeRepository = config.authorizationCodeRepository,
+                accessTokenIssuer = config.accessTokenIssuer,
+                refreshTokenRepository = config.refreshTokenRepository,
+                refreshTokenIssuer = config.refreshTokenIssuer,
+            ),
+        )
+        val provider = DefaultOAuth2Provider(config)
+
+        suspend fun exchangeCode(
+            request: AuthorizationRequest,
+            headers: Map<String, List<String>>,
+        ): AccessTokenResponseResult {
+            val authorization = assertIs<AuthorizationResponseResult.Success>(
+                provider.createAuthorizationResponse(request, DefaultSession(subject = "wallet-user")),
+            ).response
+            val tokenRequest = assertIs<AccessTokenRequestResult.Success>(
+                provider.createAccessTokenRequest(
+                    parameters = mapOf(
+                        "grant_type" to listOf(GrantType.AuthorizationCode.value),
+                        "code" to listOf(authorization.code),
+                        "client_id" to listOf(request.client.id),
+                        "redirect_uri" to listOf(authorization.redirectUri),
+                    ),
+                    headers = headers,
+                    tokenEndpointUri = "https://issuer.example/token",
+                ),
+            ).request
+            return provider.createAccessTokenResponse(tokenRequest)
+        }
+
+        for (binding in listOf(DPoPBinding.Unbound, DPoPBinding.Bound(thumbprint))) {
+            val parameters = validPushedParameters() + if (binding is DPoPBinding.Bound) {
+                mapOf("dpop_jkt" to listOf(binding.jwkThumbprint))
+            } else {
+                emptyMap()
+            }
+            val direct = assertIs<AuthorizationRequestResult.Success>(
+                provider.createAuthorizationRequest(parameters)
+            ).request.withIssuer("https://issuer.example")
+
+            suspend fun resumePar(): AuthorizationRequest {
+                val parRequest = assertIs<AuthorizationRequestResult.Success>(
+                    provider.createPushedAuthorizationRequest(parameters)
+                ).request
+                val par = assertIs<PushedAuthorizationResponseResult.Success>(provider.createPushedAuthorizationResponse(parRequest))
+                assertEquals(binding, par.request.dpopBinding)
+                val resumed = assertIs<AuthorizationRequestResult.Success>(
+                    provider.createAuthorizationRequest(
+                        mapOf(
+                            "client_id" to parameters.getValue("client_id"),
+                            "request_uri" to listOf(par.response.requestUri),
+                        ),
+                    ),
+                ).request.withIssuer("https://issuer.example").withDpopBinding(binding)
+                assertEquals(binding, resumed.dpopBinding)
+                assertEquals(par.response.requestUri.substringAfterLast(':'), resumed.pushedRequestId)
+                assertEquals(resumed.pushedRequestId, resumed.toDefaultAuthorizationRequest().pushedRequestId)
+                assertEquals("stored-extension-state", assertIs<CustomAuthorizationRequest>(resumed.originalRequest()).customState)
+                return resumed
+            }
+
+            val tokenHeaders = if (binding is DPoPBinding.Bound) {
+                mapOf(DPoPConstants.HEADER_NAME to listOf("wallet-proof"))
+            } else {
+                emptyMap()
+            }
+            val expectedTokenType = if (binding is DPoPBinding.Bound) TOKEN_TYPE_DPOP else TOKEN_TYPE_BEARER
+            for (authorize in listOf<suspend () -> AuthorizationRequest>({ direct }, { resumePar() })) {
+                if (binding is DPoPBinding.Bound) {
+                    val missingProof = assertIs<AccessTokenResponseResult.Failure>(exchangeCode(authorize(), emptyMap()))
+                    assertEquals(OAuthErrorCodes.INVALID_DPOP_PROOF, missingProof.error.error)
+                }
+                val token = assertIs<AccessTokenResponseResult.Success>(exchangeCode(authorize(), tokenHeaders))
+                assertEquals(expectedTokenType, token.response.tokenType)
+            }
+        }
+
+        assertEquals(mapOf("extension-state" to 3, "stored-extension-state" to 3),
+            authorized.groupingBy { it.customState }.eachCount())
+        assertEquals(List(6) { "https://issuer.example" }, authorized.map { it.issClaim })
+        assertEquals(List(3) { "extension-state" }, pushed.map { it.customState })
+    }
+
+    private data class CustomAuthorizationRequest(
+        val request: AuthorizationRequest,
+        val customState: String,
+    ) : AuthorizationRequest by request {
+        override fun withIssuer(issClaim: String?): AuthorizationRequest =
+            copy(request = request.withIssuer(issClaim))
+
+        override fun withAuthenticatedClient(authenticatedClient: AuthenticatedClient?): AuthorizationRequest =
+            copy(request = request.withAuthenticatedClient(authenticatedClient))
+    }
+
+    @Test
     fun `direct authorization completes without PAR configuration or PAR storage access`() = runTest {
         val unavailableRepository = object : PARRepository {
+            override suspend fun get(requestId: String, now: Instant): PARRecord? = error("Unexpected PAR lookup")
+
             override suspend fun save(record: PARRecord) = error("Direct authorization must not save PAR")
 
             override suspend fun consume(requestId: String, now: kotlin.time.Instant): PARRecord? =
@@ -103,14 +261,16 @@ class ProviderPushedAuthorizationFlowTest {
         val validatedParameters = mutableListOf<Map<String, List<String>>>()
         val delegate = DefaultAuthorizationRequestValidator()
         val storage = InMemoryPARRepository()
-        val repository = object : PARRepository {
+        val repository = object : PARRepository by storage {
             override suspend fun save(record: PARRecord) {
+                assertEquals(mapOf(
+                    "client_id" to "auth-param-client",
+                    "client_authentication_method" to ClientAuthenticationMethods.CLIENT_SECRET_POST,
+                ), record.clientMetadata)
                 val encoded = Json.encodeToString(record as DefaultPARRecord)
                 storage.save(Json.decodeFromString<DefaultPARRecord>(encoded))
             }
 
-            override suspend fun consume(requestId: String, now: kotlin.time.Instant): PARRecord? =
-                storage.consume(requestId, now)
         }
         val provider = buildOAuth2Provider(createTestConfig(
             authorizationRequestValidator = AuthorizationRequestValidator { parameters ->
@@ -147,8 +307,9 @@ class ProviderPushedAuthorizationFlowTest {
             "state" to listOf("tampered"), "code_challenge" to listOf("tampered"),
         ))).request
 
-        assertEquals(pushed.toDefaultAuthorizationRequest().copy(requestForm = parameters - "client_secret"), restored)
+        assertEquals(pushed.toDefaultAuthorizationRequest().copy(requestForm = parameters - "client_secret", pushedRequestId = PushedAuthorizationResponse.extractRequestId(response.requestUri)), restored)
         assertEquals(listOf(parameters, parameters - "client_secret"), validatedParameters)
+        assertIs<AuthorizationResponseResult.Success>(provider.createAuthorizationResponse(restored, DefaultSession(subject = "wallet")))
         assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI, assertIs<AuthorizationRequestResult.Failure>(
             provider.createAuthorizationRequest(mapOf(
                 "client_id" to listOf("auth-param-client"), "request_uri" to listOf(response.requestUri),
@@ -246,6 +407,15 @@ class ProviderPushedAuthorizationFlowTest {
 
         assertEquals(pushedParameters, authorizeRequest.requestForm)
 
+        val secondVisit = assertIs<AuthorizationRequestResult.Success>(provider.createAuthorizationRequest(mapOf(
+            "client_id" to listOf("demo-client"), "request_uri" to listOf(pushedResponse.requestUri),
+        ))).request
+        val completions = listOf(authorizeRequest, secondVisit).map { request ->
+            async(Dispatchers.Default) { provider.createAuthorizationResponse(request, DefaultSession(subject = "subject")) }
+        }.awaitAll()
+        assertEquals(1, completions.filterIsInstance<AuthorizationResponseResult.Success>().size)
+        assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI, completions.filterIsInstance<AuthorizationResponseResult.Failure>().single().error.error)
+
         val replay = assertIs<AuthorizationRequestResult.Failure>(
             provider.createAuthorizationRequest(
                 mapOf(
@@ -292,6 +462,9 @@ class ProviderPushedAuthorizationFlowTest {
         )
 
         assertEquals(OAuthErrorCodes.INVALID_REQUEST, result.error.error)
+        assertIs<AuthorizationRequestResult.Success>(provider.createAuthorizationRequest(mapOf(
+            "client_id" to listOf("original-client"), "request_uri" to listOf(pushedResponse.requestUri),
+        )))
     }
 
     @Test
@@ -445,7 +618,8 @@ class ProviderPushedAuthorizationFlowTest {
 
     @Test
     fun `provider ignores client authentication parameters when PAR client authentication is disabled`() = runTest {
-        val provider = buildParProvider()
+        val repository = InMemoryPARRepository()
+        val provider = buildParProvider(repository)
 
         val result = assertIs<AuthorizationRequestResult.Success>(
             provider.createPushedAuthorizationRequest(
@@ -457,6 +631,9 @@ class ProviderPushedAuthorizationFlowTest {
         )
 
         assertEquals(null, result.request.authenticatedClient)
+        val pushed = assertIs<PushedAuthorizationResponseResult.Success>(provider.createPushedAuthorizationResponse(result.request))
+        val id = assertNotNull(PushedAuthorizationResponse.extractRequestId(pushed.response.requestUri))
+        assertTrue(assertNotNull(repository.consume(id, Clock.System.now())).clientMetadata.isEmpty())
     }
 
     @Test
@@ -600,6 +777,7 @@ class ProviderPushedAuthorizationFlowTest {
         )
         val parsed = assertIs<AuthorizationRequestResult.Success>(buildParProvider().createAuthorizationRequest(parameters)).request
         val complete = parsed.toDefaultAuthorizationRequest().copy(
+            pushedRequestId = "accepted-par",
             requestedAt = Instant.parse("2026-01-01T00:00:00Z"),
             handledResponseTypes = setOf("code"), grantedScopes = setOf("openid"),
             requestedAudience = setOf("requested"), grantedAudience = setOf("granted"),

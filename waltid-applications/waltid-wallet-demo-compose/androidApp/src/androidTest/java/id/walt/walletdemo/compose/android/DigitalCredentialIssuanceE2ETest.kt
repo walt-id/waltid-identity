@@ -82,12 +82,7 @@ class DigitalCredentialIssuanceE2ETest {
         val backend = EnterpriseMobileFixtureClient(requireNotNull(fixtureUrl))
         val scenario = backend.scenarios().first { it.id == "enterprise-mdl-authorized" }
         val offer = backend.createOffer(scenario, EnterpriseMobilePlatform.ANDROID)
-        val uri = Uri.parse(offer.offerUrl)
-        val offerJson = uri.getQueryParameter("credential_offer") ?: withTimeout(30_000) {
-            HttpClient { expectSuccess = true }.use { client ->
-                client.get(requireNotNull(uri.getQueryParameter("credential_offer_uri"))).bodyAsText()
-            }
-        }
+        val offerJson = resolveEnterpriseOffer(offer.offerUrl)
         assertTrue(
             "Fixture must exercise the authorization-code grant",
             Json.parseToJsonElement(offerJson).jsonObject.getValue("grants").jsonObject.containsKey("authorization_code"),
@@ -95,7 +90,6 @@ class DigitalCredentialIssuanceE2ETest {
         val fixture = start()
         launchOffer(fixture, offerJson)
         fixture.device.selectWalletCreateCandidate()
-        fixture.device.confirmSelectorIfAsked()
         assertNotNull(
             "Authorization offer review missing",
             waitForResource(fixture.device, "wallet.offerReview", UI_ELEMENT_TIMEOUT),
@@ -149,7 +143,6 @@ class DigitalCredentialIssuanceE2ETest {
         launchOffer(fixture, portalOffer.enrichedOfferJson)
 
         fixture.device.selectWalletCreateCandidate()
-        fixture.device.confirmSelectorIfAsked()
 
         assertNotNull(
             "Wallet create offer review did not open for the portal-shaped offer",
@@ -185,7 +178,6 @@ class DigitalCredentialIssuanceE2ETest {
         )
 
         fixture.device.selectWalletCreateCandidate()
-        fixture.device.confirmSelectorIfAsked()
 
         assertNotNull(
             "Wallet create offer review did not open",
@@ -228,7 +220,6 @@ class DigitalCredentialIssuanceE2ETest {
         )
 
         fixture.device.selectWalletCreateCandidate()
-        fixture.device.confirmSelectorIfAsked()
 
         assertNotNull(
             "Wallet create offer review did not open",
@@ -250,27 +241,6 @@ class DigitalCredentialIssuanceE2ETest {
         fixture.assertStoredCredentialIs(scenario)
     }
 
-    /**
-     * Picks the wallet entry in the Credential Manager create picker.
-     *
-     * Scoped to [CREDENTIAL_SELECTOR_PACKAGE] because the wallet Activity is itself in the
-     * foreground when the picker is requested, and its own header reads "walt.id Wallet": an
-     * unscoped text match resolves that non-clickable TextView before the picker window is even
-     * added, so the click lands nowhere and the flow never starts.
-     */
-    private fun UiDevice.selectWalletCreateCandidate() {
-        val picker = By.pkg(CREDENTIAL_SELECTOR_PACKAGE)
-        val candidate = wait(Until.findObject(By.copy(picker).textContains("walt.id")), UI_ELEMENT_TIMEOUT)
-            ?: wait(Until.findObject(By.copy(picker).textContains("Wallet")), UI_ELEMENT_TIMEOUT)
-        assertNotNull("Credential Manager did not surface the wallet create option", candidate)
-        // The row's clickable node is an ancestor of the label when the picker lists candidates. On
-        // builds that pre-select the only candidate the label has no clickable ancestor at all, and
-        // the flow advances through the confirmation step instead, so this must not be fatal.
-        val target = requireNotNull(candidate)
-        (target.clickableAncestorOrSelf() ?: target).click()
-        waitForIdle()
-    }
-
     private fun launchOffer(fixture: Fixture, offerJson: String) {
         DigitalCredentialTestIssuer.reset(
             requestJson = """
@@ -282,24 +252,6 @@ class DigitalCredentialIssuanceE2ETest {
             Intent(fixture.context, DigitalCredentialTestIssuerActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
-    }
-
-    /** Some builds add a confirmation step between candidate selection and the provider. */
-    private fun UiDevice.confirmSelectorIfAsked() {
-        val picker = By.pkg(CREDENTIAL_SELECTOR_PACKAGE)
-        val confirm = wait(Until.findObject(By.copy(picker).res("continue_button")), CONFIRM_STEP_TIMEOUT)
-            ?: wait(Until.findObject(By.copy(picker).text("Continue")), CONFIRM_STEP_TIMEOUT)
-        confirm?.clickableAncestorOrSelf()?.click()
-        waitForIdle()
-    }
-
-    private fun UiObject2.clickableAncestorOrSelf(): UiObject2? {
-        var node: UiObject2? = this
-        while (node != null) {
-            if (node.isClickable) return node
-            node = node.parent
-        }
-        return null
     }
 
     /**
@@ -467,16 +419,65 @@ class DigitalCredentialIssuanceE2ETest {
     )
 
     private companion object {
-        /** Owns `CredentialSelectorActivity`, i.e. the picker window these tests drive. */
-        private const val CREDENTIAL_SELECTOR_PACKAGE = "com.google.android.gms"
-
-        /** Short: the confirmation step is optional, so its absence must not cost a full timeout. */
-        private const val CONFIRM_STEP_TIMEOUT = 5_000L
-
         /** Card tags carry a wallet-local credential id, so they can only be matched by pattern. */
         private val CREDENTIAL_CARD_TAG: Pattern = Pattern.compile("wallet\\.credentialCard\\..*")
 
         /** Enough to walk a Credentials list holding every credential the DC API lane issues. */
         private const val CREDENTIAL_LIST_SCROLL_ATTEMPTS = 6
+    }
+}
+
+/**
+ * Picks the wallet entry in the Credential Manager create picker.
+ *
+ * Scoped to [CREDENTIAL_SELECTOR_PACKAGE] because the wallet Activity is itself in the
+ * foreground when the picker is requested, and its own header reads "walt.id Wallet": an
+ * unscoped text match resolves that non-clickable TextView before the picker window is even
+ * added, so the click lands nowhere and the flow never starts.
+ */
+internal fun UiDevice.selectWalletCreateCandidate() {
+    val picker = By.pkg(CREDENTIAL_SELECTOR_PACKAGE)
+    val candidate = wait(Until.findObject(By.copy(picker).textContains("walt.id")), UI_ELEMENT_TIMEOUT)
+        ?: wait(Until.findObject(By.copy(picker).textContains("Wallet")), UI_ELEMENT_TIMEOUT)
+    assertNotNull("Credential Manager did not surface the wallet create option", candidate)
+    // The row's clickable node is an ancestor of the label when the picker lists candidates. On
+    // builds that pre-select the only candidate the label has no clickable ancestor at all, and
+    // the flow advances through the confirmation step instead, so this must not be fatal.
+    val target = requireNotNull(candidate)
+    (target.clickableAncestorOrSelf() ?: target).click()
+    waitForIdle()
+    confirmSelectorIfAsked()
+}
+
+/** Some builds add a confirmation step between candidate selection and the provider. */
+private fun UiDevice.confirmSelectorIfAsked() {
+    val picker = By.pkg(CREDENTIAL_SELECTOR_PACKAGE)
+    val confirm = wait(Until.findObject(By.copy(picker).res("continue_button")), CONFIRM_STEP_TIMEOUT)
+        ?: wait(Until.findObject(By.copy(picker).text("Continue")), CONFIRM_STEP_TIMEOUT)
+    confirm?.clickableAncestorOrSelf()?.click()
+    waitForIdle()
+}
+
+private fun UiObject2.clickableAncestorOrSelf(): UiObject2? {
+    var node: UiObject2? = this
+    while (node != null) {
+        if (node.isClickable) return node
+        node = node.parent
+    }
+    return null
+}
+
+/** Owns `CredentialSelectorActivity`, i.e. the picker window these tests drive. */
+private const val CREDENTIAL_SELECTOR_PACKAGE = "com.google.android.gms"
+
+/** Short: the confirmation step is optional, so its absence must not cost a full timeout. */
+private const val CONFIRM_STEP_TIMEOUT = 5_000L
+
+internal suspend fun resolveEnterpriseOffer(offerUrl: String): String {
+    val uri = Uri.parse(offerUrl)
+    return uri.getQueryParameter("credential_offer") ?: withTimeout(30_000) {
+        HttpClient { expectSuccess = true }.use { client ->
+            client.get(requireNotNull(uri.getQueryParameter("credential_offer_uri"))).bodyAsText()
+        }
     }
 }

@@ -54,7 +54,7 @@ internal fun createAndroidDemoPinStore(preferences: SharedPreferences, walletId:
 
 // SharedPreferences updates memory before commit reports a disk failure. Restore the old
 // value synchronously so a failed replacement cannot become the active in-memory verifier.
-private fun SharedPreferences.commitAccessChange(
+internal fun SharedPreferences.commitAccessChange(
     message: String,
     change: SharedPreferences.Editor.() -> Unit,
     restore: SharedPreferences.Editor.() -> Unit,

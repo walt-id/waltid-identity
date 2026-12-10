@@ -34,6 +34,11 @@ function eventLabel(ev: SseEvent): string {
   if (obj.type) parts.push(String(obj.type));
   if (obj.status) parts.push(String(obj.status));
   if (obj.event) parts.push(String(obj.event));
+  if (obj.event === "ISSUER_SESSION_CHECK") {
+    for (const detail of [obj.statusReason, obj.error, obj.error_description]) {
+      if (typeof detail === "string" && detail) parts.push(detail);
+    }
+  }
   return parts.length > 0 ? parts.join(" · ") : ev.raw;
 }
 
@@ -43,7 +48,7 @@ function eventColor(ev: SseEvent): string {
   if (typeof s !== "string") return "";
   const upper = s.toUpperCase();
   if (upper === "SUCCESSFUL") return "text-green-400";
-  if (["FAILED", "UNSUCCESSFUL", "REJECTED", "EXPIRED"].includes(upper))
+  if (["FAILED", "UNSUCCESSFUL", "REJECTED", "REJECTED_BY_USER", "EXPIRED"].includes(upper))
     return "text-red-400";
   return "text-blue-400";
 }

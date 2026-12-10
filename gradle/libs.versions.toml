@@ -41,6 +41,7 @@ ktor = "3.6.1"
 # Ktor external plugins
 cohort = "2.9.12"
 smiley-openapi = "5.7.0"
+swagger-models = "2.2.56"
 
 # Kotlinx
 kotlinx-serialization = "1.11.1-waltid-20260811"
@@ -121,6 +122,7 @@ tink = "1.24.0"
 
 # Persistence
 sqldelight = "2.4.1"
+leakcanary = "2.14"
 sqlcipher-android = "4.20.0"
 skie = "0.10.16"
 
@@ -179,6 +181,7 @@ canonicalize-npm = "2.1.0"
 # renovate: datasource=npm depName=uuid
 uuid-npm = "9.0.1"
 hoplite = "2.9.0"
+typesafe-config = "1.4.9"
 playwright = "1.65.1"
 jedis = "5.2.0"
 json-java = "20260719"
@@ -202,6 +205,7 @@ ktor-web3login = "3.3.3"
 nftkit-web3login = "1.2311291144.0"
 
 [libraries]
+swagger-ui = { module = "org.webjars:swagger-ui", version = "5.36.0" }
 google-blockstore = { module = "com.google.android.gms:play-services-auth-blockstore", version = "16.4.0" }
 google-play-services-base = { module = "com.google.android.gms:play-services-base", version = "18.11.1" }
 
@@ -282,6 +286,7 @@ ktor-http = { module = "io.ktor:ktor-http", version.ref = "ktor" }
 ## Ktor external plugins
 sksamuel-cohort = { module = "com.sksamuel.cohort:cohort-ktor", version.ref = "cohort" }
 
+swagger-models = { module = "io.swagger.core.v3:swagger-models", version.ref = "swagger-models" }
 smiley-ktor-openapi = { module = "io.github.smiley4:ktor-openapi", version.ref = "smiley-openapi" }
 smiley-ktor-swaggerui = { module = "io.github.smiley4:ktor-swagger-ui", version.ref = "smiley-openapi" }
 smiley-ktor-redoc = { module = "io.github.smiley4:ktor-redoc", version.ref = "smiley-openapi" }
@@ -391,6 +396,7 @@ jaywayjsonpath = { module = "com.jayway.jsonpath:json-path", version = "2.10.0" 
 
 ## Persistence
 sqldelight-runtime = { module = "app.cash.sqldelight:runtime", version.ref = "sqldelight" }
+leakcanary-android = { module = "com.squareup.leakcanary:leakcanary-android", version.ref = "leakcanary" }
 sqldelight-coroutines = { module = "app.cash.sqldelight:coroutines-extensions", version.ref = "sqldelight" }
 sqldelight-android-driver = { module = "app.cash.sqldelight:android-driver", version.ref = "sqldelight" }
 sqldelight-native-driver = { module = "app.cash.sqldelight:native-driver", version.ref = "sqldelight" }
@@ -503,6 +509,7 @@ mockk-wallet = { module = "io.mockk:mockk", version.ref = "mockk-wallet" }
 sqlite-migration = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-migration" }
 postgres-migration = { module = "org.postgresql:postgresql", version.ref = "postgres-migration" }
 nftkit-web3login = { module = "id.walt:waltid-nftkit", version.ref = "nftkit-web3login" }
+typesafe-config = { module = "com.typesafe:config", version.ref = "typesafe-config" }
 hoplite-core = { module = "com.sksamuel.hoplite:hoplite-core", version.ref = "hoplite" }
 hoplite-hocon = { module = "com.sksamuel.hoplite:hoplite-hocon", version.ref = "hoplite" }
 hoplite-yaml = { module = "com.sksamuel.hoplite:hoplite-yaml", version.ref = "hoplite" }

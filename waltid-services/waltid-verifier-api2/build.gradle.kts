@@ -8,6 +8,11 @@ plugins {
 
 group = "id.walt"
 
+tasks.test {
+    // Let Klogging load the test resource and its DEBUG capture sink.
+    setEnvironment(environment - setOf("KLOGGING_CONFIG_PATH", "KLOGGING_CONFIG_JSON_PATH"))
+}
+
 dependencies {
     api(project(":waltid-services:waltid-service-commons"))
 

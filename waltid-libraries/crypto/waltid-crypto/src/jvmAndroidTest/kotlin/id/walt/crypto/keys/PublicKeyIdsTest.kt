@@ -6,14 +6,45 @@ import id.walt.crypto.keys.azure.AzureKeyRestApi
 import id.walt.crypto.keys.jwk.JWKKey
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
 
 class PublicKeyIdsTest {
+
+    @Test
+    fun azureHsmNormalizationRejectsUnsupportedTypesAndIncompletePublicKeys() = runTest {
+        val publicKey = JWKKey.generate(KeyType.secp256r1).getPublicKey().exportJWKObject()
+        for (invalid in listOf(
+            JsonObject(publicKey + mapOf("kty" to JsonPrimitive("oct-HSM"), "kid" to JsonPrimitive("vault-id"))),
+            JsonObject((publicKey - "x") + mapOf("kty" to JsonPrimitive("EC-HSM"), "kid" to JsonPrimitive("vault-id"))),
+        )) assertFailsWith<IllegalArgumentException> { AzureKeyRestApi.AzureKeyFunctions.parseAzurePublicKey(invalid) }
+    }
+
+    @Test
+    fun azureHsmPublicKeysHaveStandardTypesAndKeepTheSoftwareThumbprint() = runTest {
+        for (type in listOf(KeyType.secp256r1, KeyType.secp256k1, KeyType.RSA)) {
+            val material = JWKKey.generate(type).getPublicKey()
+            val azureType = "${type.jwkKty}-HSM"
+            val vaultId = "https://example.vault.azure.net/keys/hsm/version-1"
+            val response = JsonObject(material.exportJWKObject() + mapOf(
+                "kid" to JsonPrimitive(vaultId), "kty" to JsonPrimitive(azureType),
+                "key_ops" to JsonArray(listOf(JsonPrimitive("sign"), JsonPrimitive("verify"))),
+            ) + if (type == KeyType.secp256k1) mapOf("crv" to JsonPrimitive("P-256K")) else emptyMap())
+            val parsed = AzureKeyRestApi.AzureKeyFunctions.parseAzurePublicKey(response)
+            assertEquals(azureType, parsed.azureKeyType)
+            assertEquals(type, parsed.keyType)
+            assertEquals(vaultId, parsed.kid)
+            assertEquals(material.getThumbprint(), parsed.publicKey.getThumbprint())
+            assertEquals(type.jwkKty, parsed.publicKey.exportJWKObject().getValue("kty").jsonPrimitive.content)
+            assertFalse(parsed.publicKey.exportJWKObject().containsKey("key_ops"))
+        }
+    }
 
     @Test
     fun publicKeyIdUsesThumbprintWhenJwkKidIsHttpUrl() = runTest {
