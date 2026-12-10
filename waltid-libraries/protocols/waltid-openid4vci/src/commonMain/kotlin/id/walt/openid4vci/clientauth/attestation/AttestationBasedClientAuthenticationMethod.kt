@@ -5,7 +5,7 @@ import id.walt.openid4vci.attestation.*
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeService
 import id.walt.crypto.keys.Key
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import id.walt.credentials.keyresolver.Crypto2JwtKeyResolver
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.Jwk

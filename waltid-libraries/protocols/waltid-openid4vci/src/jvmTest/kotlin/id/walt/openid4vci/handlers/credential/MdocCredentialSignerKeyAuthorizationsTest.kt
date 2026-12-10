@@ -1,7 +1,7 @@
 package id.walt.openid4vci.handlers.credential
 
 import id.walt.cose.coseCompliantCbor
-import id.walt.crypto.utils.Base64Utils.base64UrlDecode
+import id.walt.commons.util.Base64Utils.base64UrlDecode
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.keys.EcCurve
 import id.walt.crypto2.keys.KeyId

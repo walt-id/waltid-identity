@@ -2,7 +2,7 @@ package id.walt.openid4vci
 
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
-import id.walt.crypto.utils.ShaUtils
+import id.walt.commons.util.ShaUtils
 import id.walt.openid4vci.clientauth.AuthenticatedClient
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.deferred.DeferredCredentialRequestResult

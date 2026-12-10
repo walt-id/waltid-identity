@@ -7,7 +7,7 @@ import id.walt.openid4vci.errors.CredentialError
 import id.walt.openid4vci.errors.NotificationError
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
-import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig as LegacyMdocJsonObjectToCborMappingConfig
+import id.walt.mdoc.schema.JsonObjectToCborMappingConfig
 import id.walt.openid4vci.requests.authorization.AuthorizationRequest
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
 import id.walt.openid4vci.requests.token.AccessTokenRequest
@@ -188,7 +188,7 @@ interface OAuth2Provider {
         x5Chain: List<X509Certificate>? = null,
         display: List<CredentialDisplay>? = null,
         w3cVersion: String? = null,
-        mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>? = null,
+        mDocNameSpacesDataMappingConfig: Map<String, JsonObjectToCborMappingConfig>? = null,
         authorizedTransactionDataTypes: List<String>? = null,
         validFrom: Instant? = null,
         validUntil: Instant? = null,
@@ -208,7 +208,7 @@ interface OAuth2Provider {
         x5Chain: List<X509Certificate>? = null,
         display: List<CredentialDisplay>? = null,
         w3cVersion: String? = null,
-        mDocNameSpacesDataMappingConfig: Map<String, LegacyMdocJsonObjectToCborMappingConfig>? = null,
+        mDocNameSpacesDataMappingConfig: Map<String, JsonObjectToCborMappingConfig>? = null,
         authorizedTransactionDataTypes: List<String>? = null,
         validFrom: Instant? = null,
         validUntil: Instant? = null,

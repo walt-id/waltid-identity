@@ -5,7 +5,7 @@ import id.walt.issuer2.config.CredentialProfileConfig
 import id.walt.issuer2.config.Issuer2MetadataConfig
 import id.walt.issuer2.config.Issuer2ProfilesConfig
 import id.walt.issuer2.notifications.IssuanceNotifications
-import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig
+import id.walt.mdoc.schema.JsonObjectToCborMappingConfig
 import id.walt.mdoc.issuance.MdlAge
 import id.walt.mdoc.issuance.MsoData
 import id.walt.sdjwt.SDField

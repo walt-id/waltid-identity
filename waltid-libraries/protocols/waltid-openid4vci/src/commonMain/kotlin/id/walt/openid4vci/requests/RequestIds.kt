@@ -1,6 +1,6 @@
 package id.walt.openid4vci.requests
 
-import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.commons.util.Base64Utils.encodeToBase64Url
 import org.kotlincrypto.random.CryptoRand
 
 internal fun generateRequestId(): String {

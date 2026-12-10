@@ -4,9 +4,9 @@ import id.walt.credentials.issuance.issuanceDataFunctions
 import id.walt.credentials.issuance.issuanceTemplateContext
 import id.walt.certificate.x509.X509Certificate
 import id.walt.crypto.keys.Key
-import id.walt.crypto.utils.Base64Utils.encodeToBase64
-import id.walt.crypto.utils.JsonUtils.toJsonElement
-import id.walt.crypto.utils.JsonUtils.toJsonObject
+import id.walt.commons.util.Base64Utils.encodeToBase64
+import id.walt.commons.util.JsonUtils.toJsonElement
+import id.walt.commons.util.JsonUtils.toJsonObject
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.jose.exportPublicJwkObject
