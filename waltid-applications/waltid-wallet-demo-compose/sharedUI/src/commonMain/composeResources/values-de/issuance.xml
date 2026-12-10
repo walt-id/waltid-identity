@@ -1,0 +1,4 @@
+<resources>
+    <string name="issuance_saving">Nachweise werden gespeichert…</string>
+    <string name="issuance_browser_sign_in">Anmeldung im Browser abschließen</string>
+</resources>

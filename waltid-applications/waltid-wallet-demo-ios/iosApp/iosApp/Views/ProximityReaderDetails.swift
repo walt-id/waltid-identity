@@ -42,11 +42,8 @@ struct ProximityReaderMetadataCard: View {
                 title: "Verifier",
                 titleAccessibilityIdentifier: WalletAccessibilityID.proximityReaderSection
             ) {
-                Text("Reader identity not provided")
+                Text("Reader not authenticated")
                     .font(.headline)
-                Text("This request was not signed by the reader.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         } else {
             ExpandableMetadataCard(
@@ -71,7 +68,8 @@ struct ProximityReaderMetadataCard: View {
                         if let authority = authentication.authorityName {
                             Text("Reader authority: \(authority)")
                         }
-                        if let signer = authentication.readerIndex {
+                        if let signer = authentication.readerIndex,
+                           Set(suppliedAuthentications.compactMap(\.readerIndex)).count > 1 {
                             Text("Signing certificate \(signer + 1) in this request")
                         }
                         MetadataDetailList(
@@ -104,11 +102,6 @@ struct ProximityReaderMetadataCard: View {
                         )
                         if let reason = authentication.reason {
                             Text(reason).font(.caption)
-                        }
-                        if authentication.validity == .valid && authentication.trust != .trusted {
-                            Text("A valid signature does not by itself make this reader trusted.")
-                                .font(.caption)
-                                .foregroundStyle(.red)
                         }
                     }
                 }

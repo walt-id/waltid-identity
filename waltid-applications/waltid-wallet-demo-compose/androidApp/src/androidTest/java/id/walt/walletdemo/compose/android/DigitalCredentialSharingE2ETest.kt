@@ -744,7 +744,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
             beforeShare = { device ->
                 assertTextContainingVisibleAfterScrolling(device, "Reader not authenticated", "Missing anonymous reader warning")
                 assertTextContainingVisibleAfterScrolling(device, "Required document", "Missing document requirement")
-                assertTextContainingVisibleAfterScrolling(device, "does not intend to keep", "Missing retention statement")
+                assertTextContainingVisibleAfterScrolling(device, "Does not intend to keep", "Missing retention statement")
             },
         )
         val responseJson = Json.parseToJsonElement(credential.credentialJson).jsonObject

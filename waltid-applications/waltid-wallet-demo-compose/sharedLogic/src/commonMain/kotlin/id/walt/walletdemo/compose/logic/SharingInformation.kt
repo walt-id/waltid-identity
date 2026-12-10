@@ -1,21 +1,19 @@
 package id.walt.walletdemo.compose.logic
 
-/** Keep a namespace distinct from an element even when either name contains periods. */
-val WalletDemoPresentationDisclosure.annexCElement: String?
-    get() = if (intentToRetain == null) null else
-        disclosurePathComponents(path, "mso_mdoc").takeIf { it.size == 2 }?.joinToString(" / ") ?: label
-
 /** A display projection of the SDK preview; it never decides which claims are valid to submit. */
 @ConsistentCopyVisibility
 data class SharingInformationField internal constructor(
     val item: ClaimItem,
-    val annexCElement: String?,
+    val retention: RetentionIntent?,
     internal val path: List<ClaimPathExpression.Segment>,
     val included: Boolean,
     val alwaysIncluded: Boolean,
     val optionalSelections: Set<WalletDemoPresentationDisclosureSelection>,
     val selections: Set<WalletDemoPresentationDisclosureSelection>,
-)
+) {
+    /** Keep the namespace and element distinct even when either name contains periods. */
+    val annexCElement: String? = retention?.let { item.pathComponents.joinToString(" / ") }
+}
 
 /** Parsed once per option, independently of the user's changing selection. */
 data class SharingCredentialInformation(
@@ -39,7 +37,7 @@ fun List<SharingCredentialInformation>.informationToShare(
 ): List<SharingInformationGroup> = filter { it.option.selection in credentials }
     .groupBy { it.option.credentialId }.values.map { information ->
         SharingInformationGroup(information.map { it.option }, information.first().summary,
-            information.flatMap { it.fields }.groupBy { it.path }.values.map { fields ->
+            information.flatMap { it.fields }.groupBy { it.path to it.retention }.values.map { fields ->
                 val included = fields.any { it.included || it.optionalSelections.any(disclosures::contains) }
                 val fixed = fields.any { it.alwaysIncluded || (it.included && it.optionalSelections.isEmpty()) }
                 fields.first().copy(
@@ -64,7 +62,7 @@ fun WalletDemoPresentationCredentialOption.toSharingInformation(
         if (!disclosure.requested && isCredentialSummaryClaim(path, format)) return@mapIndexedNotNull null
         val item = disclosure.toClaimItem(index, format, metadata)
         val selection = WalletDemoPresentationDisclosureSelection(queryId, credentialId, disclosure.path)
-        SharingInformationField(item, disclosure.annexCElement, path,
+        SharingInformationField(item, disclosure.intentToRetain?.retentionIntent(), path,
             included = !disclosure.selectivelyDisclosable || disclosure.required,
             alwaysIncluded = !disclosure.requested,
             optionalSelections = if (disclosure.selectable) setOf(selection) else emptySet(),

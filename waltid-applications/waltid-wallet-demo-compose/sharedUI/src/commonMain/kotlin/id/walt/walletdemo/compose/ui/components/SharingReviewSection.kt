@@ -16,8 +16,6 @@ import id.walt.walletdemo.compose.logic.*
 import id.walt.walletdemo.compose.ui.WalletUiTestTags
 import id.walt.walletdemo.compose.ui.resources.annex_required
 import id.walt.walletdemo.compose.ui.resources.annex_optional
-import id.walt.walletdemo.compose.ui.resources.annex_keep
-import id.walt.walletdemo.compose.ui.resources.annex_discard
 import id.walt.walletdemo.compose.ui.resources.Res
 import org.jetbrains.compose.resources.stringResource
 
@@ -38,8 +36,20 @@ internal fun SharingReviewSection(
     onRetryClaimReview: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val options = information.orEmpty()
     val ready = claimReview as? WalletDemoClaimReview.Ready
+    val hasAuthorizer = ready?.review?.transactions.orEmpty().any { it.authorizer != null }
+    val options = remember(information, hasAuthorizer) {
+        val cards = information.orEmpty()
+        if (!hasAuthorizer) cards else {
+            val ids = cards.groupBy({ it.summary.title }, { it.option.credentialId })
+            cards.map { card ->
+                val sameName = ids.getValue(card.summary.title).distinct()
+                if (sameName.size < 2) return@map card
+                val number = sameName.indexOf(card.option.credentialId) + 1
+                card.copy(summary = card.summary.copy(title = "$number · ${card.summary.title}"))
+            }
+        }
+    }
     val singleRequired = review.credentialOptions.singleOrNull()?.let { !review.allowsCredentialSelection(it) } == true
     val groups = remember(options, selectedCredentialOptions, selectedDisclosureOptions) {
         options.informationToShare(selectedCredentialOptions, selectedDisclosureOptions)
@@ -53,7 +63,7 @@ internal fun SharingReviewSection(
         SharingRequestSections(
             review.request, paymentReview = paymentReview,
             reviewed = ready,
-            options = review.credentialOptions,
+            options = options,
         )
         ready?.review?.signInIdentity?.let { SignInIdentitySection(it) }
 
@@ -86,18 +96,11 @@ internal fun SharingReviewSection(
                     Text(it, style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 }
-                if (annexC) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        Text(stringResource(if (required) Res.string.annex_required else Res.string.annex_optional),
-                            style = MaterialTheme.typography.titleSmall)
-                        information.option.disclosures.forEach { field ->
-                            field.intentToRetain?.let { retain ->
-                                val intent = stringResource(if (retain) Res.string.annex_keep else Res.string.annex_discard)
-                                Text("${field.annexCElement} · $intent", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                }
+                if (annexC) Text(
+                    stringResource(if (required) Res.string.annex_required else Res.string.annex_optional),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
                 SharingCredentialRow(
                     information = information,
                     isHeading = singleRequired,

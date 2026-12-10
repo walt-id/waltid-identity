@@ -142,11 +142,13 @@ public struct SharingReviewView: View {
 
     public var body: some View {
         let labels = queryLabels
+        let transactions = claimReview.canConfirm ? claimReview.previous?.transactions : nil
+        let authorizingCards = transactions?.contains(where: { $0.authorizer != nil }) == true
+            ? SharingAuthorizerCard.forOptions(review.credentialOptions, details: credentialDetails) : [:]
         VStack(alignment: .leading, spacing: 14) {
             if showActions { ReviewChangedNotice(submission) }
             SharingRequestSections(request: review.request, paymentReview: paymentReview,
-                                   transactions: claimReview.canConfirm ? claimReview.previous?.transactions : nil,
-                                   options: review.credentialOptions)
+                                   transactions: transactions, authorizingCards: authorizingCards.mapValues(\.label))
 
             if !review.credentialOptions.isEmpty && credentialDetails.isEmpty {
                 WalletProgressRow("Loading credentials…")
@@ -173,12 +175,15 @@ public struct SharingReviewView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(required ? "Required document" : "Optional document", bundle: .module)
                                         .font(.subheadline.weight(.semibold))
-                                    ForEach(option.disclosures) { field in
-                                        if let retain = field.intentToRetain, let element = field.annexCElement {
-                                            let intent = retain
-                                                ? String(localized: "The reader intends to keep this value.", bundle: .module)
-                                                : String(localized: "The reader says it does not intend to keep this value.", bundle: .module)
-                                            Text(verbatim: "\(element) · \(intent)").font(.caption)
+                                    let fields = option.disclosures.filter { $0.annexCElement != nil }
+                                    let intents = Set(fields.map { ClaimRetentionIntent($0.intentToRetain) })
+                                    if intents.count == 1, let intent = intents.first {
+                                        Text("Reader retention: \(intent.label)", bundle: .module).font(.caption)
+                                    } else {
+                                        ForEach(fields) { field in
+                                            if let element = field.annexCElement {
+                                                Text(verbatim: "\(element) · \(ClaimRetentionIntent(field.intentToRetain).label)").font(.caption)
+                                            }
                                         }
                                     }
                                 }
@@ -191,7 +196,8 @@ public struct SharingReviewView: View {
                                 hasAlternatives: required &&
                                     review.credentialOptions.filter { $0.queryID == option.queryID }.count > 1,
                                 showsCredentialStatus: showsCredentialStatus,
-                                showAdditionalInformationHint: usesLegacyClaimReview)
+                                showAdditionalInformationHint: usesLegacyClaimReview,
+                                cardNumber: authorizingCards[option.selection]?.number)
                             if option.groupedChoices && option.disclosureChoices.count > 1 && selection.credentials.contains(option.selection) {
                                 disclosureChoices(option)
                             }
@@ -269,6 +275,29 @@ public struct SharingReviewView: View {
             if field.alwaysIncluded || !field.optionalSelections.isEmpty {
                 Text(!field.included ? "Not shared" : field.alwaysIncluded ? "Always included by this credential" : "Optional")
                     .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// A card number is shared by the chooser and the payment authorization disclosure.
+struct SharingAuthorizerCard {
+    let label: String
+    let number: Int?
+
+    static func forOptions(_ options: [PresentationCredentialOption], details: [CredentialDetails]) -> [PresentationCredentialSelection: Self] {
+        let titles = Dictionary(details.map { ($0.id, $0.cardTitle) }, uniquingKeysWith: { first, _ in first })
+        let cards = options.compactMap { option in
+            titles[option.selection.id].map { (selection: option.selection, title: $0) }
+        }
+        return Dictionary(grouping: cards, by: { $0.title }).values.reduce(into: [:]) { result, sameTitle in
+            let ids = sameTitle.map { $0.selection.credentialID }.reduce(into: [String]()) { ids, id in
+                if !ids.contains(id) { ids.append(id) }
+            }
+            for card in sameTitle {
+                let number = ids.count > 1 ? ids.firstIndex(of: card.selection.credentialID).map { $0 + 1 } : nil
+                let label = number.map { String(localized: "\(card.title), card \($0)", bundle: .module) } ?? card.title
+                result[card.selection] = Self(label: label, number: number)
             }
         }
     }

@@ -20,7 +20,7 @@
     <string name="proximity_cancel">Cancel</string>
     <string name="proximity_previous_sends">Earlier responses sent from this device (%1$d). Check the reader before sharing again.</string>
     <string name="proximity_delivery_uncertain">A response may have been shared. Check the reader before trying again.</string>
-    <string name="proximity_proof">The reader also gets the issuer’s signature and signed security data, including the device public key, and proof that this wallet holds the matching key.</string>
+    <string name="proximity_proof">The reader also gets the issuer’s signed data, your device public key and proof that this wallet holds the matching key.</string>
     <string name="proximity_cancelled_message">The nearby presentation was closed.</string>
     <string name="proximity_cancelled_title">Presentation cancelled</string>
     <string name="proximity_check_again">Check again</string>
@@ -31,7 +31,7 @@
     <string name="proximity_connecting_guidance">Keep this screen open while the secure connection is established.</string>
     <string name="proximity_continue_after_response">Stay connected for another request</string>
     <string name="proximity_continue_after_response_description">You will review and approve each new request separately.</string>
-    <string name="proximity_data_to_share">Data to share</string>
+    <string name="proximity_data_to_share">Included data</string>
     <string name="proximity_decline">Decline</string>
     <string name="proximity_no_data_title">No data shared</string>
     <string name="proximity_declined_message">No credential data was shared for this request.</string>
@@ -64,8 +64,7 @@
     <string name="proximity_not_evaluated">Not evaluated</string>
     <string name="proximity_unknown_authority">Unknown authority</string>
     <string name="proximity_preparing">Preparing a secure presentation…</string>
-    <string name="proximity_presentation_complete">Presentation complete</string>
-    <string name="proximity_presentation_complete_message">The approved credential data was sent to the reader.</string>
+    <string name="proximity_presentation_complete">Sent to reader</string>
     <string name="proximity_qr_accessibility">Device engagement QR code</string>
     <string name="proximity_reader_mixed_trust">Trusted signatures cover the request. Some additional signatures are untrusted.</string>
     <string name="proximity_reader_authentication_partial">Authentication missing for part of the request</string>
@@ -104,7 +103,8 @@
     <string name="proximity_use_case">Use case %1$d%2$s</string>
     <string name="proximity_use_supported_device">Use a supported device</string>
     <string name="proximity_valid_until">Valid until</string>
-    <string name="proximity_required_device_field">Required device field (CBOR, Base64URL)</string>
+    <string name="proximity_required_device_field">Required device field</string>
+    <string name="proximity_encoded_value">Encoded value (CBOR, Base64URL)</string>
     <string name="proximity_validated_application_request">Validated application request</string>
     <string name="proximity_value_preview_unavailable">Value preview unavailable</string>
     <string name="proximity_whole_request">Whole request</string>
@@ -147,7 +147,7 @@
     <string name="proximity_prepared_countdown">Approval expires in %1$d seconds</string>
     <string name="proximity_prepared_one_use">Only the approved reader and data can be used. Cancel to withdraw this approval.</string>
     <string name="proximity_shared_data">What was shared</string>
-    <string name="proximity_used_prepared_approval">Shared using your one-use prepared approval.</string>
+    <string name="proximity_used_prepared_approval">Used one-time approval.</string>
     <string name="proximity_prepared_connection_instructions">Start a new request on the reader, then reconnect.</string>
     <string name="proximity_required_data_unavailable">This credential cannot provide all the required data. Choose another credential or decline sharing.</string>
     <string name="proximity_required_identity_check">Required for this identity check</string>

@@ -217,17 +217,24 @@
 "This result is out of date." = "This result is out of date.";
 "This wallet cannot check this status proof." = "This wallet cannot check this status proof.";
 "Loading status…" = "Loading status…";
-"Authorizing credential" = "Authorizing credential";
-"The wallet labels these terms. Approve with biometrics to sign with this credential. The recipient can verify the device signature and the payment details it covers. The proof does not report the biometric check." = "The wallet labels these terms. Approve with biometrics to sign with this credential. The recipient can verify the device signature and the payment details it covers. The proof does not report the biometric check.";
-"The issuer supplies the payment labels. Approve with biometrics to sign with this credential. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method." = "The issuer supplies the payment labels. Approve with biometrics to sign with this credential. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method.";
+"Authorizing credential · %@" = "Authorizing credential · %@";
+"Selected credential" = "Selected credential";
+"%@, card %lld" = "%@, card %lld";
+"Card %lld" = "Card %lld";
+"Query ID" = "Query ID";
+"Wallet credential ID" = "Wallet credential ID";
+"Sign with a fresh biometric check." = "Sign with a fresh biometric check.";
+"Approve with a fresh biometric check. The signature does not report the biometric check." = "Approve with a fresh biometric check. The signature does not report the biometric check.";
+"Signature details" = "Signature details";
+"The wallet labels these terms. The recipient can verify the device signature and the payment details it covers." = "The wallet labels these terms. The recipient can verify the device signature and the payment details it covers.";
+"The issuer supplies the payment labels. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method." = "The issuer supplies the payment labels. The recipient can verify the signed terms. The wallet reports that you used something you have and a personal characteristic. It does not name the biometric method.";
 
 /* Annex C consent */
 "Required document" = "Required document";
 "Optional document" = "Optional document";
-"The reader intends to keep this value." = "The reader intends to keep this value.";
-"The reader says it does not intend to keep this value." = "The reader says it does not intend to keep this value.";
-"Reader identity is unknown" = "Reader identity is unknown";
-"This demo allows anonymous and untrusted readers. After Share, the wallet checks any supplied signature and stops if it is invalid." = "This demo allows anonymous and untrusted readers. After Share, the wallet checks any supplied signature and stops if it is invalid.";
+"Reader retention: %@" = "Reader retention: %@";
+"Reader not verified yet" = "Reader not verified yet";
+"The wallet checks any reader signature before sharing." = "The wallet checks any reader signature before sharing.";
 "Request signature verified" = "Request signature verified";
 "Request not authenticated" = "Request not authenticated";
 "Verifier details come from the wallet’s registration." = "Verifier details come from the wallet’s registration.";

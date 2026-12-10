@@ -220,7 +220,7 @@ private struct EffectiveClaimNodeView: View {
     }
 }
 
-private extension ClaimRetentionIntent {
+extension ClaimRetentionIntent {
     var label: String {
         switch self {
         case .keep: String(localized: "Intends to keep", bundle: .module)

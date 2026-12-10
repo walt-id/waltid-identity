@@ -161,7 +161,12 @@ internal fun ProximityProofDetails(review: ProximityReview, selectedIds: List<St
                     document.credentialOptions.find { it.credentialId == field.credentialId }?.label
                 }?.let { Text(it) }
                 Text("${field.namespace} / ${field.elementIdentifier}")
-                Text(field.valueCborBase64Url, style = MaterialTheme.typography.bodySmall)
+                MetadataDisclosure(
+                    title = stringResource(Res.string.proximity_encoded_value),
+                    initiallyExpanded = false,
+                ) {
+                    Text(field.valueCborBase64Url, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }
