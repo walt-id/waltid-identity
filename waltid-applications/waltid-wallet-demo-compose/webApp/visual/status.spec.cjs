@@ -122,9 +122,9 @@ for (const scenario of catalogue.states.filter(state => state.id.includes('.stat
       } else {
         await openSharing(page, fixture);
         if (scenario.state === 'sharing') {
-          await expect(page.getByText('https://verifier.example/response', { exact: true })).toBeVisible();
-          await expect(page.getByText('The server did not say whether it encrypts the reply.', { exact: true })).toBeVisible();
-          await expect(page.getByText(/verified the request signature|could not authenticate this request/)).toHaveCount(0);
+          const verifier = page.getByRole('button', { name: 'Show Verifier details' });
+          await expect(verifier).toContainText('Reply to https://verifier.example');
+          await expect(verifier).toContainText('Message encryption unknown');
         } else if (scenario.state === 'sharing-transaction') {
           await expect(page.getByText('Example Bookshop', { exact: true })).toBeVisible();
           await expect(page.getByText('11.56', { exact: true })).toBeVisible();
@@ -155,6 +155,12 @@ for (const scenario of catalogue.states.filter(state => state.id.includes('.stat
       expectTransport(fixture);
       await expect(page).toHaveScreenshot(`${scenario.id}.png`, { animations: 'disabled', caret: 'hide' });
       await testInfo.attach(scenario.id, { body: await page.screenshot(), contentType: 'image/png' });
+      if (scenario.state === 'sharing') {
+        await clickControl(page, page.getByRole('button', { name: 'Show Verifier details' }));
+        await expect(page.getByText('https://verifier.example/response', { exact: true })).toBeVisible();
+        await expect(page.getByText('Request authentication', { exact: true })).toBeVisible();
+        await expect(page.getByText(/Request signature verified|Request not authenticated/)).toHaveCount(0);
+      }
       if (scenario.state === 'status-supported') {
         const disclosure = page.getByRole('button', { name: 'Last known: revoked', exact: true });
         await reveal(page, disclosure);

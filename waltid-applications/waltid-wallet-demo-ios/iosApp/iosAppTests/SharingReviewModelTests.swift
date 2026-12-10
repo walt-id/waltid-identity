@@ -321,8 +321,9 @@ final class SharingReviewModelTests: XCTestCase {
             model: .init(request: .init(requester: nil), credentialOptions: options),
             selection: .init(credentials: Set(options.map(\.selection))))
         let elements = try review.contributions.map { try XCTUnwrap($0.nodes.first?.children.first) }
-        XCTAssertEqual(elements.map(\.retentionNotice), intents)
-        XCTAssertEqual(elements.flatMap(\.children).map(\.retentionNotice), [nil, nil, nil])
+        XCTAssertEqual(elements.map(\.retentionIntent), [.keep, .doNotKeep, .unspecified])
+        XCTAssertEqual(elements.flatMap(\.children).map(\.retentionIntent), [nil, nil, nil])
+        XCTAssertEqual(review.contributions.map(\.retentionIntents), [[.keep], [.doNotKeep], [.unspecified]])
     }
 
     func testEqualContributionsMergeOnlyWhenOriginalArrayIdentitiesAlsoMatch() throws {
@@ -476,8 +477,7 @@ final class SharingReviewModelTests: XCTestCase {
             )
         ).sharingReview()
 
-        XCTAssertEqual(review.request.requestEvidence,
-            "The wallet could not authenticate this request. The requester supplied the verifier details.")
+        XCTAssertEqual(review.request.requestEvidence, .init(authentication: .unauthenticated, metadataSource: .requester))
         let requester = try? XCTUnwrap(review.request.requester)
         XCTAssertEqual(requester?.display?.name, "Example Verifier")
         XCTAssertEqual(
@@ -492,10 +492,11 @@ final class SharingReviewModelTests: XCTestCase {
         XCTAssertEqual(requester?.details.first { $0.label == "Privacy policy" }?.linkURI, "https://verifier.example/privacy")
     }
 
-    func testARequestWithoutVerifierMetadataGetsNoRequesterSection() throws {
+    func testARequestWithoutVerifierMetadataStillNamesActualReplyRecipient() throws {
         let review = try openIDPreview(verifierMetadata: nil).sharingReview()
 
-        XCTAssertEqual(review.request.requestEvidence, "The wallet could not authenticate this request.")
+        XCTAssertEqual(review.request.requestEvidence, .init(authentication: .unauthenticated))
+        XCTAssertEqual(review.request.replyDestination?.summary, "https://verifier.example")
         XCTAssertNil(
             review.request.requester,
             "An empty requester section would read as a named requester whose name happens to be missing"
@@ -513,7 +514,7 @@ final class SharingReviewModelTests: XCTestCase {
         ).sharingReview()
 
         XCTAssertNil(review.request.requester)
-        XCTAssertEqual(review.request.requestEvidence, "The wallet could not authenticate this request.")
+        XCTAssertEqual(review.request.requestEvidence, .init(authentication: .unauthenticated))
     }
 
     func testAnnexCReviewIsHeadedByTheVerifiedOriginTheWalletWillBindTheResponseTo() throws {
@@ -838,6 +839,29 @@ final class SharingReviewModelTests: XCTestCase {
         XCTAssertEqual(review.request.technicalDetails.first { $0.label == "Nonce" }?.value, "nonce-456")
     }
 
+    func testReplyDestinationKeepsSignificantPortsAndShowsAmbiguousOrDifferentAddressesInFull() throws {
+        let website = try XCTUnwrap(URL(string: "https://VERIFIER.example:443/about"))
+        let cases: [(address: String, summary: String, different: Bool)] = [
+            ("https://verifier.example/report?session=a%2Fb", "https://verifier.example", false),
+            ("https://verifier.example:7443/report?session=a%2Fb", "https://verifier.example:7443/report?session=a%2Fb", true),
+            ("https://example.net:8443/path", "https://example.net:8443/path", true),
+            ("http://verifier.example/path", "http://verifier.example/path", true),
+            ("https://verifier.example@other.example/path", "https://verifier.example@other.example/path", false),
+            ("https://127.1/send", "https://127.1/send", false),
+            ("https://xn--bcher-kva.example/send", "https://xn--bcher-kva.example/send", false),
+            ("https://verifier.example:0443/send", "https://verifier.example:0443/send", false),
+        ]
+        for item in cases {
+            let address = try XCTUnwrap(URL(string: item.address))
+            let destination = SharingReplyDestination(address: address, verifierWebsite: website)
+            XCTAssertEqual(destination.address.absoluteString, item.address)
+            XCTAssertEqual(destination.summary, item.summary)
+            XCTAssertEqual(destination.differsFromVerifierWebsite, item.different)
+        }
+        let explicitPort = try XCTUnwrap(URL(string: "https://verifier.example:8443/response"))
+        XCTAssertEqual(SharingReplyDestination(address: explicitPort, verifierWebsite: nil).summary, "https://verifier.example:8443")
+    }
+
     func testARejectedRequestStillDescribesWhoAskedSoTheUserCanDecideWhetherToNotifyThem() throws {
         let request = try PartialPresentationRequest(
             clientID: "https://verifier.example",
@@ -853,8 +877,7 @@ final class SharingReviewModelTests: XCTestCase {
             )
         ).sharingRequest()
 
-        XCTAssertEqual(request.requestEvidence,
-            "The wallet verified the request signature. Verifier details come from the wallet’s registration.")
+        XCTAssertEqual(request.requestEvidence, .init(authentication: .signatureVerified, metadataSource: .registration))
         XCTAssertEqual(request.requester?.display?.name, "Example Verifier")
         XCTAssertEqual(request.responseDestination?.absoluteString, "https://verifier.example/report?session=a%2Fb")
         XCTAssertEqual(request.technicalDetails.first { $0.label == "Client ID" }?.value, "https://verifier.example")

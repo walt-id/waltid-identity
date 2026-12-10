@@ -12,6 +12,10 @@ class WalletDemoSharingReviewAndroidTest {
     private val scenarios = WalletDemoSharingReviewTestScenarios()
 
     @Test
+    fun retentionFollowsTheReviewedSelectionAndSurvivesCollapse() =
+        scenarios.retentionFollowsTheReviewedSelectionAndSurvivesCollapse()
+
+    @Test
     // The full-value assertions depend on real Android line breaking for long identifiers.
     @Config(qualifiers = "en-rUS-w320dp-h568dp-notnight-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

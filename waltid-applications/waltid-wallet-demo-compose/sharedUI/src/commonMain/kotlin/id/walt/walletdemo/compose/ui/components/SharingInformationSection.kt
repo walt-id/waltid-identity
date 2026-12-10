@@ -16,6 +16,7 @@ internal fun SharingInformationSection(
     disclosures: Set<WalletDemoPresentationDisclosureSelection>,
     enabled: Boolean,
     readOnly: Boolean,
+    showCredentialTitle: Boolean,
     onToggleDisclosure: (WalletDemoPresentationDisclosureSelection) -> Unit,
 ) {
     WalletSection(title = "Information to share", modifier = Modifier.testTag("review-information-to-share")) {
@@ -23,7 +24,7 @@ internal fun SharingInformationSection(
             modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
         groups.forEachIndexed { index, group ->
             if (index > 0) MetadataRowDivider()
-            SharingInformationContent(group, disclosures, enabled, readOnly, onToggleDisclosure)
+            SharingInformationContent(group, disclosures, enabled, readOnly, showCredentialTitle, onToggleDisclosure)
         }
     }
 }
@@ -34,9 +35,10 @@ private fun SharingInformationContent(
     disclosures: Set<WalletDemoPresentationDisclosureSelection>,
     enabled: Boolean,
     readOnly: Boolean,
+    showCredentialTitle: Boolean,
     onToggleDisclosure: (WalletDemoPresentationDisclosureSelection) -> Unit,
 ) {
-    ReviewInformationGroup(group.summary.title) {
+    ReviewInformationGroup(group.summary.title.takeIf { showCredentialTitle }) {
         if (group.fields.isEmpty()) Text("No additional information to share.", style = MaterialTheme.typography.bodySmall)
         group.fields.forEachIndexed { index, field ->
             if (index > 0) MetadataRowDivider()

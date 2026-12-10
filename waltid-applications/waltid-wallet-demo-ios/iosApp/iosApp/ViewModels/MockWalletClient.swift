@@ -294,7 +294,7 @@ actor MockWalletClient: WalletClient {
         return .ready(
             PresentationPreview(
                 previewHandle: try PresentationPreviewHandle(value: "mock-presentation-preview"),
-                request: try previewRequest(signed: request.host == "mock-signed"),
+                request: try previewRequest(signed: request.host == "mock-signed", differentDestination: request.host == "mock-different-destination"),
                 credentialOptions: emptyPresentationOptions ? [] : (duplicatePresentationOptions ? try makeDuplicateOptions() : [try makeDefaultOption()]),
                 credentialRequirements: [
                     try PresentationCredentialRequirement(options: [duplicatePresentationOptions ? ["identity", "age"] : ["pid"]])
@@ -439,7 +439,7 @@ actor MockWalletClient: WalletClient {
         try await Task.sleep(nanoseconds: operationDelayNanoseconds)
     }
 
-    private func previewRequest(signed: Bool) throws -> PresentationRequest {
+    private func previewRequest(signed: Bool, differentDestination: Bool) throws -> PresentationRequest {
         try PresentationRequest(
             clientID: signed ? "x509_san_dns:verifier.example" : verifierClientID,
             requestAuthentication: signed
@@ -447,7 +447,9 @@ actor MockWalletClient: WalletClient {
                 : .unauthenticated,
             nonce: "nonce-456",
             responseEncryption: responseEncryption,
-            responseURI: URL(string: "https://verifier.example/response")!,
+            responseURI: URL(string: differentDestination
+                ? "https://response.processor.example:8443/wallet/presentation/receive?transaction=partner%2Fsession"
+                : "https://verifier.example/response")!,
             verifierMetadata: verifierName.map {
                 VerifierMetadata(
                     display: MetadataDisplay(

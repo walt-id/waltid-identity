@@ -1035,7 +1035,7 @@ internal class WalletVisualScenarios(
     fun remoteSharingReview() = with(test) {
         with(WalletDemoAppTestScenarios(platformTheme)) { test.openSignedPresentation() }
         onNodeWithText("Example Verifier").assertIsDisplayed()
-        onNodeWithText("https://verifier.example/response").assertIsDisplayed()
+        onNodeWithText("Reply to https://verifier.example").assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.PresentationSubmitButton).assertIsDisplayed().assertIsEnabled()
         onNodeWithTag(WalletUiTestTags.PresentationRejectButton).assertIsDisplayed().assertIsEnabled()
         capture("sharing.remote.review")

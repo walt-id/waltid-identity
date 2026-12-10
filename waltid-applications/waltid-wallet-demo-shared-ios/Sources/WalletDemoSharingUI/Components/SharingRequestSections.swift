@@ -1,52 +1,27 @@
 import SwiftUI
 import WalletSDK
 
-/// Shows the requester, any remote reply destination and expandable protocol details.
-///
-/// OpenID reviews show the signature result even when there are no verifier details to display.
-/// Reader authentication is shown separately for transports that provide it.
+/// Shows who is asking, where the wallet will reply and what the user needs to check.
 public struct SharingRequestSections: View {
     private let request: SharingRequest
     private let paymentReview: PaymentReviewState
     private let transactions: [ClaimGroup]?
     private let options: [PresentationCredentialOption]
+    private let notifyingVerifier: Bool
 
-    public init(request: SharingRequest, compact: Bool = false, paymentReview: PaymentReviewState = .notRequired,
-                transactions: [ClaimGroup]? = nil, options: [PresentationCredentialOption] = []) {
+    public init(request: SharingRequest, paymentReview: PaymentReviewState = .notRequired,
+                transactions: [ClaimGroup]? = nil, options: [PresentationCredentialOption] = [], notifyingVerifier: Bool = false) {
         self.transactions = transactions
         self.options = options
         self.request = request
         self.paymentReview = paymentReview
+        self.notifyingVerifier = notifyingVerifier
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let evidence = request.requestEvidence {
-                Text(verbatim: evidence)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 16)
-            }
-            VerifierMetadataCard(request: request)
+            VerifierMetadataCard(request: request, notifyingVerifier: notifyingVerifier)
             if let readerTrust = request.readerTrust { ReaderTrustDetails(readerTrust: readerTrust) }
-
-            if let destination = request.responseDestination {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Reply destination", bundle: .module).font(.subheadline.weight(.semibold))
-                    Text(verbatim: destination.absoluteString)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("review-response-destination")
-                    if request.responseProtection == .none {
-                        Text("The reply has no message-level encryption.", bundle: .module)
-                            .font(.footnote)
-                    } else {
-                        Text("The wallet encrypts the reply for the verifier.", bundle: .module)
-                            .font(.footnote)
-                    }
-                    Text("A refusal sends an error the verifier may link to this request. Closing sends no reply.", bundle: .module)
-                        .font(.footnote)
-                }
-                .padding(.horizontal, 16)
-            }
 
             if let transactions {
                 ForEach(transactions) { group in
@@ -83,15 +58,11 @@ public struct SharingRequestSections: View {
 
 private struct VerifierMetadataCard: View {
     let request: SharingRequest
+    let notifyingVerifier: Bool
     @State private var isExpanded = false
 
     private var requester: SharingRequester? { request.requester }
-
-    private var verifiedOriginDetail: MetadataDetailItem? {
-        guard let requester, !requester.verifiedOriginIsIdentityName,
-              let origin = requester.verifiedOrigin?.presentableValue else { return nil }
-        return MetadataDetailItem(label: SharingRequester.verifiedOriginLabel, value: origin)
-    }
+    private var destination: SharingReplyDestination? { request.replyDestination }
 
     private var requesterDetails: [MetadataDetailItem] {
         requester?.details.map { MetadataDetailItem(label: $0.label, value: $0.value, linkURI: $0.linkURI) }
@@ -109,7 +80,9 @@ private struct VerifierMetadataCard: View {
             requester?.verifiedOrigin?.presentableValue != nil ||
             !requesterDetails.isEmpty ||
             request.readerTrust != nil ||
-            request.responseProtection != .none ||
+            request.requestEvidence != nil ||
+            destination != nil ||
+            request.responseProtection != .unknown ||
             !technicalDetails.isEmpty
     }
 
@@ -121,22 +94,79 @@ private struct VerifierMetadataCard: View {
                 toggleAccessibilityIdentifier: WalletAccessibilityID.presentationRequesterDetailsToggle,
                 isExpanded: $isExpanded
             ) {
-                MetadataIdentityView(
-                    display: requester?.display,
-                    fallbackName: requester?.identityName
-                        ?? requester?.verifiedOrigin?.presentableValue
-                        ?? "Verifier",
-                    supportingText: requester?.identityNameCaption
-                )
+                VStack(alignment: .leading, spacing: 4) {
+                    MetadataIdentityView(
+                        display: requester?.display,
+                        fallbackName: requester?.identityName
+                            ?? requester?.verifiedOrigin?.presentableValue
+                            ?? String(localized: "Verifier", bundle: .module),
+                        supportingText: requester?.identityNameCaption
+                    )
+                    if let requester, !requester.verifiedOriginIsIdentityName,
+                       let origin = requester.verifiedOrigin?.presentableValue {
+                        Text("Verified website: \(origin)", bundle: .module).foregroundStyle(.secondary)
+                    }
+                    if let destination {
+                        if destination.differsFromVerifierWebsite {
+                            Text("Different reply destination", bundle: .module).fontWeight(.semibold)
+                        } else if destination.usesHTTPS && destination.httpsOrigin == nil {
+                            Text("Check reply destination", bundle: .module).fontWeight(.semibold)
+                        }
+                        Text("Reply to \(destination.summary)", bundle: .module)
+                            .accessibilityIdentifier("review-response-recipient")
+                        if !destination.usesHTTPS {
+                            Text("Reply does not use HTTPS", bundle: .module).fontWeight(.semibold)
+                        }
+                        if request.responseProtection == .none {
+                            Text("No message-level encryption", bundle: .module).fontWeight(.semibold)
+                        } else if request.responseProtection == .unknown {
+                            Text("Message encryption unknown", bundle: .module).fontWeight(.semibold)
+                        }
+                    }
+                    if request.requestEvidence?.authentication == .unauthenticated {
+                        Text("Request not authenticated", bundle: .module).fontWeight(.semibold)
+                    }
+                }
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
             } details: {
                 VStack(alignment: .leading, spacing: 12) {
-                    let identityItems = [verifiedOriginDetail].compactMap { $0 } + requesterDetails
-                    if !identityItems.isEmpty {
-                        MetadataDetailList(items: identityItems)
+                    if let destination, destination.summary != destination.address.absoluteString {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Reply destination", bundle: .module).font(.caption).foregroundStyle(.secondary)
+                            Text(verbatim: destination.address.absoluteString)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("review-response-destination")
+                        }
+                    }
+                    if request.requestEvidence?.authentication == .signatureVerified {
+                        Text("Request signature verified", bundle: .module).font(.caption)
+                    }
+                    switch request.requestEvidence?.metadataSource {
+                    case .registration:
+                        Text("Verifier details come from the wallet’s registration.", bundle: .module).font(.caption)
+                    case .requester:
+                        Text("The requester supplied the verifier details.", bundle: .module).font(.caption)
+                    case nil: EmptyView()
+                    }
+                    if !requesterDetails.isEmpty {
+                        MetadataDetailList(items: requesterDetails)
                             .accessibilityIdentifier(WalletAccessibilityID.presentationRequesterDetails)
                     }
-                    if !identityItems.isEmpty { Divider() }
-                    ResponseProtectionDetails(protection: request.responseProtection)
+                    if destination != nil || request.responseProtection != .unknown {
+                        if !requesterDetails.isEmpty { Divider() }
+                        ResponseProtectionDetails(protection: request.responseProtection)
+                    }
+                    if destination != nil {
+                        Group {
+                            if notifyingVerifier {
+                                Text("The verifier may link the error to this request. Dismissing sends no reply.", bundle: .module)
+                            } else {
+                                Text("The verifier may link a refusal to this request. Closing sends no reply.", bundle: .module)
+                            }
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
+                    }
                     if !technicalDetails.isEmpty {
                         Divider()
                         Text("Technical request details")
@@ -192,10 +222,15 @@ private struct ResponseProtectionDetails: View {
     let protection: SharingResponseProtection
 
     private var items: [MetadataDetailItem] {
+        let value = switch protection {
+        case .none: String(localized: "Not requested", bundle: .module)
+        case .unknown: String(localized: "Unknown", bundle: .module)
+        case .encrypted: String(localized: "Required", bundle: .module)
+        }
         var items = [
             MetadataDetailItem(
                 label: "Message-level encryption",
-                value: protection == .none ? "Not requested" : "Required"
+                value: value
             ),
         ]
         if case let .encrypted(mechanism, keyManagement, contentEncryption, keyID, thumbprint) = protection {

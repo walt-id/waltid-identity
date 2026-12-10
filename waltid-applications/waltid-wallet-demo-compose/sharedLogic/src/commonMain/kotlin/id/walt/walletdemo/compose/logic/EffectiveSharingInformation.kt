@@ -2,6 +2,9 @@ package id.walt.walletdemo.compose.logic
 
 import kotlinx.serialization.json.*
 
+/** Null on a node means retention does not apply there. Unspecified is a reviewed mdoc element. */
+enum class RetentionIntent { Keep, DoNotKeep, Unspecified }
+
 /** A tree of effective data, never a reconstruction from all stored credential values. */
 data class SharingClaimNode(
     val path: ClaimItemPath,
@@ -17,7 +20,8 @@ data class SharingClaimNode(
     val contextOnly: Boolean = false,
     val alwaysShared: Boolean = false,
     val arrayUsesCards: Boolean = children.any { it.kind != Kind.Scalar },
-    val retentionNotice: String? = null,
+    val retention: RetentionIntent? = null,
+    val unnamedNamespace: String? = null,
 ) {
     val sourceArrayIndex: Int?
         get() = (ClaimPathExpression.parse(path.id).segments.lastOrNull() as? ClaimPathExpression.Segment.Index)?.value
@@ -30,7 +34,20 @@ data class SharingClaimContribution(
     val wholeCredential: Boolean,
     val queries: Set<String> = setOf(id),
     val separatesAlwaysShared: Boolean = false,
-)
+) {
+    // Only reviewed namespace elements carry intent. Unselected choices and nested values do not.
+    val retention = nodes.flatMap { namespace -> namespace.children.mapNotNull { it.retention } }.toSet()
+}
+
+/** A lone namespace without its own display metadata or decision belongs in details. */
+val List<EffectiveSharingGroup>.namespaceInDetails: SharingClaimNode?
+    get() = singleOrNull()?.contributions?.singleOrNull()?.nodes?.singleOrNull()?.takeIf {
+        it.unnamedNamespace != null && it.kind == SharingClaimNode.Kind.Object && it.children.isNotEmpty() &&
+            !it.technical && it.reason == null && it.choice == null
+    }
+
+val List<EffectiveSharingGroup>.retentionUnspecified: Boolean
+    get() = flatMap { it.contributions }.flatMap { it.retention }.toSet() == setOf(RetentionIntent.Unspecified)
 
 /** Partition actual values, retaining every ancestor and its original typed identity in each section. */
 fun List<SharingClaimNode>.sharingSection(alwaysShared: Boolean): List<SharingClaimNode> = mapNotNull { node ->
@@ -156,9 +173,9 @@ fun WalletDemoPreparedClaimReview.toEffectiveSharingInformation(
                 // The verifier's statement covers an entire namespace element, including its children.
                 val retention = if (option.format == "mso_mdoc" && source.segments.size == 2) {
                     when (location.intentToRetain) {
-                        true -> "The verifier intends to keep this information."
-                        false -> "The verifier says it does not intend to keep this information."
-                        null -> "The verifier did not say whether it will keep this information."
+                        true -> RetentionIntent.Keep
+                        false -> RetentionIntent.DoNotKeep
+                        null -> RetentionIntent.Unspecified
                     }
                 } else null
                 val children = when (kind) {
@@ -172,7 +189,9 @@ fun WalletDemoPreparedClaimReview.toEffectiveSharingInformation(
                     reason = if (kind != SharingClaimNode.Kind.Scalar && exact.isEmpty()) null else reason,
                     additional = additional, technical = CredentialDisplayVocabulary.groupKind(path, option.format) == ClaimGroupKind.Technical,
                     initiallyExpanded = requested.any { source.isAncestorOf(it) } || causes.isNotEmpty(),
-                    alwaysShared = location.alwaysCarried, retentionNotice = retention)
+                    alwaysShared = location.alwaysCarried, retention = retention,
+                    unnamedNamespace = if (option.format == "mso_mdoc" && match?.value?.displayName == null)
+                        (source.segments.singleOrNull() as? ClaimPathExpression.Segment.Key)?.value else null)
             }
             val root = Json.parseToJsonElement(contribution.claimsJson).jsonObject
             val nodes = root.entries.mapNotNull { (key, value) ->

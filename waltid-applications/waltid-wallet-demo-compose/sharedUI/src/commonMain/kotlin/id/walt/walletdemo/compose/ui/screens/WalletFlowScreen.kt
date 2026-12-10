@@ -12,6 +12,9 @@ import androidx.compose.ui.unit.dp
 import id.walt.walletdemo.compose.logic.*
 import id.walt.walletdemo.compose.ui.components.WalletScreenHeader
 import id.walt.walletdemo.compose.ui.components.WalletReviewNavigationHost
+import id.walt.walletdemo.compose.ui.resources.Res
+import id.walt.walletdemo.compose.ui.resources.share_close
+import org.jetbrains.compose.resources.stringResource
 
 /** Shared request page for scanned links, external links and pending issuance recovery. */
 @Composable
@@ -32,7 +35,10 @@ internal fun WalletFlowScreen(
             WalletScreenHeader(if (state.selectedTab == WalletDemoTab.Receive) "Receive credentials" else "Share credentials",
                 titleTag = "wallet.external.title") {
                 WalletHeaderButton(onClick = onClose, enabled = state.canDismissExternalFlow,
-                    modifier = Modifier.testTag("wallet.external.close")) { Icon(Icons.Default.Close, "Close request") }
+                    modifier = Modifier.testTag("wallet.external.close")) {
+                    val replying = state.presentationPreview != null || state.presentationError != null
+                    Icon(Icons.Default.Close, if (replying) stringResource(Res.string.share_close) else "Close request")
+                }
             }
         },
     ) {

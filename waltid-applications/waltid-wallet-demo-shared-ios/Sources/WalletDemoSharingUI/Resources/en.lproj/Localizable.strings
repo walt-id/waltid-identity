@@ -1,10 +1,23 @@
 /* Remote presentation consent */
-"The verifier says it intends to keep this information." = "The verifier says it intends to keep this information.";
-"The verifier says it does not intend to keep this information." = "The verifier says it does not intend to keep this information.";
+"Intends to keep" = "Intends to keep";
+"Does not intend to keep" = "Does not intend to keep";
+"Not specified" = "Not specified";
+"Retention details" = "Retention details";
+"Retention not specified" = "Retention not specified";
+"Verifier retention: %@" = "Verifier retention: %@";
+"Includes fields the verifier intends to keep" = "Includes fields the verifier intends to keep";
 "Reply destination" = "Reply destination";
-"The reply has no message-level encryption." = "The reply has no message-level encryption.";
-"The wallet encrypts the reply for the verifier." = "The wallet encrypts the reply for the verifier.";
-"A refusal sends an error the verifier may link to this request. Closing sends no reply." = "A refusal sends an error the verifier may link to this request. Closing sends no reply.";
+"Reply to %@" = "Reply to %@";
+"Verified website: %@" = "Verified website: %@";
+"Different reply destination" = "Different reply destination";
+"Check reply destination" = "Check reply destination";
+"Reply does not use HTTPS" = "Reply does not use HTTPS";
+"No message-level encryption" = "No message-level encryption";
+"Message encryption unknown" = "Message encryption unknown";
+"Unknown" = "Unknown";
+"Send refusal" = "Send refusal";
+"The verifier may link a refusal to this request. Closing sends no reply." = "The verifier may link a refusal to this request. Closing sends no reply.";
+"The verifier may link the error to this request. Dismissing sends no reply." = "The verifier may link the error to this request. Dismissing sends no reply.";
 "Self-Issued ID Token" = "Self-Issued ID Token";
 "Sharing also sends this identifier and signing key information. The verifier can use them to recognize you across presentations." = "Sharing also sends this identifier and signing key information. The verifier can use them to recognize you across presentations.";
 "Holder DID" = "Holder DID";
@@ -13,12 +26,12 @@
 "Public signing key (JWK)" = "Public signing key (JWK)";
 
 "Share" = "Share";
-"Reject" = "Reject";
 "Decline" = "Decline";
 "Cancel" = "Cancel";
 "Cancel review" = "Cancel review";
 
 "Technical details" = "Technical details";
+"Namespace" = "Namespace";
 
 "Empty text" = "Empty text";
 
@@ -215,7 +228,7 @@
 "The reader says it does not intend to keep this value." = "The reader says it does not intend to keep this value.";
 "Reader identity is unknown" = "Reader identity is unknown";
 "This demo allows anonymous and untrusted readers. After Share, the wallet checks any supplied signature and stops if it is invalid." = "This demo allows anonymous and untrusted readers. After Share, the wallet checks any supplied signature and stops if it is invalid.";
-"The wallet verified the request signature." = "The wallet verified the request signature.";
-"The wallet could not authenticate this request." = "The wallet could not authenticate this request.";
+"Request signature verified" = "Request signature verified";
+"Request not authenticated" = "Request not authenticated";
 "Verifier details come from the wallet’s registration." = "Verifier details come from the wallet’s registration.";
 "The requester supplied the verifier details." = "The requester supplied the verifier details.";
