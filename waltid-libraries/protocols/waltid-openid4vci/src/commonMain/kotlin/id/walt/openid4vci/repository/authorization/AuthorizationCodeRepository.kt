@@ -7,7 +7,9 @@ import kotlin.time.Instant
 interface AuthorizationCodeRepository {
     /**
      * Insert a new grant, throwing [DuplicateCodeException] on collision. With [expected], atomically
-     * replace that snapshot and its expiry, returning false if it expired or another writer changed it.
+     * replace that snapshot and its expiry. Reject a changed snapshot. Once its storage deadline
+     * passes, a retained snapshot may still transition to REVOKED so clock skew cannot undo a replay.
+     * Reject every other transition after that deadline.
      * Each replacement carries the next revision of the same grant. A spent code stays inactive,
      * and a revoked grant stays revoked even when the caller holds its latest revision.
      */
