@@ -1,7 +1,11 @@
 package id.walt.issuer2.openid4vci
 
 import id.walt.commons.persistence.InMemoryPersistence
+import id.walt.commons.persistence.PersistenceConfiguration
+import id.walt.commons.persistence.PersistenceNode
 import id.walt.crypto.keys.KeyManager
+import id.walt.crypto2.jose.Jwk
+import id.walt.crypto2.keys.toPublicJwk
 import id.walt.issuer2.application.openid4vci.OpenId4VciModule
 import id.walt.issuer2.config.Issuer2MetadataConfig
 import id.walt.issuer2.config.Issuer2ProfilesConfig
@@ -13,6 +17,8 @@ import id.walt.issuer2.domain.IssuanceSessionStatus
 import id.walt.issuer2.notifications.IssuanceNotificationService
 import id.walt.issuer2.notifications.IssuanceSessionEvent
 import id.walt.issuer2.repository.IssuanceSessionRepository
+import id.walt.issuer2.repository.openid4vci.createReplayRedisClient
+import id.walt.issuer2.repository.openid4vci.redisProofReplayRepository
 import id.walt.issuer2.service.CredentialOfferService
 import id.walt.issuer2.service.CredentialProfileService
 import id.walt.issuer2.service.IssuanceSessionService
@@ -24,6 +30,8 @@ import id.walt.issuer2.testsupport.generateIssuer2WalletInstanceKey
 import id.walt.issuer2.web.plugins.configureMonitoring
 import id.walt.ktornotifications.core.KtorSessionUpdate
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders
+import id.walt.openid4vci.dpop.DPoPBinding
+import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRecord
 import id.walt.openid4vci.repository.authorization.AuthorizationCodeRepository
@@ -34,6 +42,10 @@ import id.walt.openid4vci.repository.par.PARRepository
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRecord
 import id.walt.openid4vci.repository.preauthorized.PreAuthorizedCodeRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
+import id.walt.openid4vci.repository.replay.ProofReplayRepository
+import id.walt.openid4vci.responses.par.PushedAuthorizationResponse
+import id.waltid.openid4vci.wallet.dpop.DPoPProofBuilder
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
@@ -56,6 +68,9 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation as ServerCon
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -63,8 +78,13 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
+import org.testcontainers.containers.GenericContainer
+import redis.clients.jedis.JedisPooled
+import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -109,6 +129,83 @@ class Issuer2PARRouteTest {
         assertEquals(true, event.session.isEmpty())
         assertNull(event.error)
         assertNull(event.errorDescription)
+    }
+
+    @Test
+    fun `par verifies all proof headers against the configured issuer URL`() {
+        val repository = InMemoryPARRepository()
+        testParApplication(
+            serviceConfig = Issuer2ServiceConfig(baseUrl = "https://issuer.example", requireDpop = true),
+            parRepository = repository,
+        ) { client ->
+            val key = generateIssuer2WalletInstanceKey()
+            val publicKey = assertNotNull(key.capabilities.publicKeyExporter).exportPublicKey().toPublicJwk(key.spec)
+            val proof = DPoPProofBuilder().buildProof(key, "POST", "https://issuer.example/openid4vci/par")
+
+            val duplicate = client.post("/openid4vci/par") {
+                header(DPoPConstants.HEADER_NAME, proof)
+                header(DPoPConstants.HEADER_NAME, proof)
+                setBody(validParForm())
+            }
+            assertEquals(HttpStatusCode.BadRequest, duplicate.status)
+            assertEquals("invalid_request", duplicate.body<JsonObject>()["error"]?.jsonPrimitive?.content)
+
+            val accepted = client.post("/openid4vci/par") {
+                header(DPoPConstants.HEADER_NAME, proof)
+                setBody(validParForm())
+            }
+            assertEquals(HttpStatusCode.Created, accepted.status)
+            val requestUri = assertNotNull(accepted.body<JsonObject>()["request_uri"]).jsonPrimitive.content
+            val requestId = assertNotNull(PushedAuthorizationResponse.extractRequestId(requestUri))
+            val restored = assertNotNull(repository.consume(requestId, Clock.System.now()))
+            assertEquals(DPoPBinding.Bound(Jwk.sha256Thumbprint(publicKey)), restored.authorizationRequest.dpopBinding)
+
+            val tokenWithoutProof = client.post("/openid4vci/token") {
+                setBody(FormDataContent(Parameters.build {
+                    append("grant_type", "authorization_code")
+                    append("client_id", "test-client")
+                    append("code", "test-code")
+                    append("redirect_uri", "https://wallet.example/callback")
+                }))
+            }
+            assertEquals(HttpStatusCode.BadRequest, tokenWithoutProof.status)
+            val failure = tokenWithoutProof.body<JsonObject>()
+            assertEquals("invalid_dpop_proof", failure["error"]?.jsonPrimitive?.content)
+            assertNull(failure["access_token"])
+            assertNull(failure["refresh_token"])
+        }
+    }
+
+    @Tag("redis")
+    @Test
+    fun `par returns 503 when the replay pool is exhausted and recovers when a connection is released`() = testApplication {
+        GenericContainer("redis:7-alpine").withExposedPorts(6379).use { redis ->
+            redis.start()
+            val config = PersistenceConfiguration(type = "redis", nodes = listOf(PersistenceNode(redis.host, redis.firstMappedPort)))
+            (createReplayRedisClient(config) as JedisPooled).use { jedis ->
+                val baseUrl = "https://issuer.example"
+                val issuer = "$baseUrl/openid4vci"
+                val client = createParTestClient(
+                    serviceConfig = Issuer2ServiceConfig(baseUrl = baseUrl, requireDpop = true),
+                    proofReplayRepository = redisProofReplayRepository(jedis, issuer),
+                )
+                val key = generateIssuer2WalletInstanceKey()
+                suspend fun submit() = client.post("/openid4vci/par") {
+                    header(DPoPConstants.HEADER_NAME, DPoPProofBuilder().buildProof(key, "POST", "$issuer/par"))
+                    setBody(validParForm())
+                }
+
+                assertEquals(HttpStatusCode.Created, submit().status)
+                val pool = jedis.pool
+                pool.maxTotal = 1
+                pool.resource.use {
+                    val response = withContext(Dispatchers.IO) { withTimeout(10.seconds) { submit() } }
+                    assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
+                    assertEquals("temporarily_unavailable", response.body<JsonObject>()["error"]?.jsonPrimitive?.content)
+                }
+                assertEquals(HttpStatusCode.Created, submit().status)
+            }
+        }
     }
 
     @Test
@@ -456,6 +553,7 @@ class Issuer2PARRouteTest {
         serviceConfig: Issuer2ServiceConfig = Issuer2ServiceConfig(baseUrl = "http://localhost"),
         issuanceSessionRepository: IssuanceSessionRepository = NoopIssuanceSessionRepository,
         parRepository: PARRepository = InMemoryPARRepository(),
+        proofReplayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
     ): HttpClient {
         application {
             configureMonitoring()
@@ -466,6 +564,7 @@ class Issuer2PARRouteTest {
                     serviceConfig = serviceConfig,
                     issuanceSessionRepository = issuanceSessionRepository,
                     parRepository = parRepository,
+                    proofReplayRepository = proofReplayRepository,
                 ).register(this)
             }
         }
@@ -479,6 +578,7 @@ class Issuer2PARRouteTest {
         serviceConfig: Issuer2ServiceConfig = Issuer2ServiceConfig(baseUrl = "http://localhost"),
         issuanceSessionRepository: IssuanceSessionRepository = NoopIssuanceSessionRepository,
         parRepository: PARRepository = InMemoryPARRepository(),
+        proofReplayRepository: ProofReplayRepository = InMemoryProofReplayRepository(),
     ): OpenId4VciController {
         val metadataConfig = Issuer2MetadataConfig()
         val profileService = CredentialProfileService(
@@ -497,6 +597,7 @@ class Issuer2PARRouteTest {
             parRepository = parRepository,
             refreshTokenRepository = InMemoryRefreshTokenRepository(),
             metadataResolver = typeMetadata,
+            proofReplayRepository = proofReplayRepository,
         )
         val metadataService = MetadataService(
             serviceConfig = serviceConfig,
@@ -511,6 +612,7 @@ class Issuer2PARRouteTest {
         return OpenId4VciController(
             metadataService = metadataService,
             protocolService = OpenId4VciProtocolService(
+                parRepository = parRepository,
                 oauth2Provider = openId4VciModule.oauth2Provider,
                 sessionService = sessionService,
                 profileService = profileService,
@@ -593,7 +695,7 @@ class Issuer2PARRouteTest {
         }
     }
 
-    private object FailingPARRepository : PARRepository {
+    private object FailingPARRepository : PARRepository by InMemoryPARRepository() {
         override suspend fun save(record: PARRecord) {
             error("PAR storage failed")
         }
@@ -601,7 +703,7 @@ class Issuer2PARRouteTest {
         override suspend fun consume(requestId: String, now: Instant): PARRecord? = null
     }
 
-    private object DuplicatePARRepository : PARRepository {
+    private object DuplicatePARRepository : PARRepository by InMemoryPARRepository() {
         override suspend fun save(record: PARRecord): Unit = throw DuplicatePARRecordException()
         override suspend fun consume(requestId: String, now: Instant): PARRecord? = null
     }

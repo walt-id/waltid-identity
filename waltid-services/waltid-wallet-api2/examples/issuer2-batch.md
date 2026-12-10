@@ -196,9 +196,10 @@ The redirect URI must be registered with the authorization server where registra
 ```bash
 CLIENT_ID='wallet-client'
 REDIRECT_URI='https://your-wallet.example/callback'
+WALLET_USE_DPOP="${WALLET_USE_DPOP:-false}"
 jq --slurpfile request "$EXAMPLE_DIR/receive-request.json" \
-  --arg client "$CLIENT_ID" --arg redirect "$REDIRECT_URI" \
-  '{offerUrl:$request[0].offerUrl,clientId:$client,redirectUri:$redirect,
+  --arg client "$CLIENT_ID" --arg redirect "$REDIRECT_URI" --argjson useDpop "$WALLET_USE_DPOP" \
+  '{offerUrl:$request[0].offerUrl,clientId:$client,redirectUri:$redirect,useDpop:$useDpop,
     credentialConfigurationIds:($request[0].credentials //
       [.offer.credentialConfigurationIds[]|{credentialConfigurationId:.}] | map(.credentialConfigurationId))}' \
   "$EXAMPLE_DIR/preview.json" > "$EXAMPLE_DIR/authorization-request.json"
@@ -218,7 +219,8 @@ an arbitrary query parameter or reuse the code for an isolated token request fir
 jq --slurpfile request "$EXAMPLE_DIR/receive-request.json" \
   --slurpfile authorization "$EXAMPLE_DIR/authorization.json" \
   --arg code "$AUTHORIZATION_CODE" --arg client "$CLIENT_ID" --arg redirect "$REDIRECT_URI" \
-  '{code:$code,codeVerifier:$authorization[0].codeVerifier,clientId:$client,redirectUri:$redirect,
+  --argjson useDpop "$WALLET_USE_DPOP" \
+  '{code:$code,codeVerifier:$authorization[0].codeVerifier,clientId:$client,redirectUri:$redirect,useDpop:$useDpop,
     credentialIssuer:.offer.credentialIssuer,credentialEndpoint:.offer.credentialEndpoint,nonceEndpoint:.offer.nonceEndpoint,
     credentials:($request[0].credentials // [.offer.credentialConfigurationIds[]|{credentialConfigurationId:.}])}' \
   "$EXAMPLE_DIR/preview.json" > "$EXAMPLE_DIR/authorized-receive-request.json"
@@ -231,9 +233,12 @@ jq '{credentialIds,deferredCredentials,failure,storageOutcome}' "$EXAMPLE_DIR/re
 Authorization-code requests require advertised `authorization_details` support or configuration scopes.
 Pre-authorized codes already authorize the offered credentials and work without either selector;
 available selectors narrow the token request. Each copy must use a distinct stored holder key.
-The batch authorization endpoint negotiates automatically; the single-configuration endpoint retains `useScope`. For deployments requiring DPoP end to end, use the
-same wallet sender key throughout authorization and set `useDpop:true` on authorized receive;
-copy-holder selections do not replace that sender key.
+The batch authorization endpoint negotiates automatically. The single-configuration
+endpoint retains `useScope`. For end-to-end DPoP, set `WALLET_USE_DPOP=true` before
+requesting authorization and keep it through authorized receive. For required PAR,
+the wallet uses its default signing key for the code binding. Keep that key for
+redemption. Each credential copy can use its own holder key. Use DPoP on receive
+whenever the issuer requires it, including for an unbound code.
 
 ## 4. Keep partial results and resume pending targets
 

@@ -11,7 +11,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -76,6 +78,18 @@ class DigitalCredentialActivityModelTest {
         assertNull(model.takeResult())
     }
 
+    @Test fun releaseWaitsForCancelledReviewWorkOutsideTheMainOperation() = runTest(dispatcher) {
+        val model = model()
+        model.startReview()
+        runCurrent()
+        store.clear()
+        runCurrent()
+        assertEquals(0, model.releases)
+        model.gate.complete(Unit)
+        runCurrent()
+        assertEquals(1, model.releases)
+    }
+
     private class Request : DigitalCredentialActivityModel() {
         var preparations = 0
         var releases = 0
@@ -87,6 +101,12 @@ class DigitalCredentialActivityModelTest {
             withContext(NonCancellable) { gate.await() }
             currentCoroutineContext().ensureActive()
             prepared = true
+        }
+        fun startReview() {
+            scope.launch {
+                try { awaitCancellation() }
+                finally { withContext(NonCancellable) { gate.await() } }
+            }
         }
         fun respond() { finish(Intent()) }
         fun back() { finish() }

@@ -17,10 +17,11 @@ import androidx.compose.ui.unit.dp
 import id.walt.wallet2.mobile.ProximityCredentialOption
 import id.walt.wallet2.mobile.ProximityElementReference
 import id.walt.wallet2.mobile.ProximityReview
+import id.walt.walletdemo.compose.logic.WalletDemoCredential
+import id.walt.walletdemo.compose.logic.toCardDisplayData
 import id.walt.walletdemo.compose.logic.ClaimItem
 import id.walt.walletdemo.compose.logic.CredentialDetails
 import id.walt.walletdemo.compose.logic.WalletDemoProximityDocumentSelection
-import id.walt.walletdemo.compose.logic.toCardDisplayData
 import id.walt.walletdemo.compose.ui.components.*
 import id.walt.walletdemo.compose.ui.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -30,6 +31,7 @@ import id.walt.walletdemo.compose.ui.components.CredentialStatusSection
 internal fun ProximityReviewContent(
     review: ProximityReview,
     selections: List<WalletDemoProximityDocumentSelection>,
+    credentialSummaries: List<WalletDemoCredential>,
     credentialDetailsById: Map<String, CredentialDetails>,
     continueAfterResponse: Boolean,
     onSelectCredential: (Int, String) -> Unit,
@@ -78,7 +80,7 @@ internal fun ProximityReviewContent(
             review.documents.forEach { document ->
                 document.credentialOptions.forEachIndexed { index, credential ->
                     if (index > 0) MetadataRowDivider()
-                    CredentialOption(document.requestIndex, credential, credentialDetailsById[credential.credentialId],
+                    CredentialOption(document.requestIndex, credential, credentialSummaries.firstOrNull { it.id == credential.credentialId },
                         selections.singleOrNull { it.requestIndex == document.requestIndex }?.credentialId == credential.credentialId,
                         onSelectCredential, enabled, document.credentialOptions.size > 1)
                 }
@@ -118,7 +120,7 @@ internal fun ProximityReviewContent(
 private fun CredentialOption(
     requestIndex: Int,
     credential: ProximityCredentialOption,
-    details: CredentialDetails?,
+    summary: WalletDemoCredential?,
     selected: Boolean,
     onSelect: (Int, String) -> Unit,
     enabled: Boolean,
@@ -127,8 +129,8 @@ private fun CredentialOption(
     ReviewCredentialChoice(selected, multiple = false, enabled = enabled, readOnly = !allowsSelection,
         modifier = Modifier.testTag(WalletUiTestTags.proximityCredential(requestIndex, credential.credentialId)),
         onSelect = { if (!selected) onSelect(requestIndex, credential.credentialId) }) {
-        if (details != null) {
-            val display = remember(details) { details.toCardDisplayData() }
+        if (summary != null) {
+            val display = remember(summary) { summary.toCardDisplayData() }
             CredentialSummaryRow(display.toCardArt(), display.issuer)
         } else {
             Text(credential.label ?: stringResource(Res.string.proximity_generic_credential))

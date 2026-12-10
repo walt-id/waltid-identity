@@ -1,6 +1,9 @@
 import SwiftUI
+import WalletDemoIdentityDocumentSupport
 import UIKit
 import sharedUI
+
+private let providerSessions = WalletProviderSessions(service: "id.walt.wallet.compose.provider-session")
 
 struct ContentView: UIViewControllerRepresentable {
     let walletId: String
@@ -17,6 +20,9 @@ struct ContentView: UIViewControllerRepresentable {
     /// Apple's registration store. Only the app may call `IdentityDocumentServices`.
     let onDigitalCredentialRegistryChanged: () -> Void
     let signingProtectionMode: String
+    let walletProviderDisplayName: String
+    let walletProviderBaseUrl: String
+    let walletProviderServicePath: String
     let onBackgroundStatusEnrollmentChanged: (String?) -> Void
     let onCredentialStatusNoticesCleared: () -> Void
     let backgroundStatusSchedulingAvailable: () -> Bool
@@ -39,7 +45,12 @@ struct ContentView: UIViewControllerRepresentable {
             signingProtectionMode: signingProtectionMode,
             onBackgroundStatusEnrollmentChanged: onBackgroundStatusEnrollmentChanged,
             onCredentialStatusNoticesCleared: onCredentialStatusNoticesCleared,
-            backgroundStatusSchedulingAvailable: { KotlinBoolean(bool: backgroundStatusSchedulingAvailable()) }
+            backgroundStatusSchedulingAvailable: { KotlinBoolean(bool: backgroundStatusSchedulingAvailable()) },
+            walletProviderDisplayName: walletProviderDisplayName,
+            walletProviderBaseUrl: walletProviderBaseUrl,
+            walletProviderServicePath: walletProviderServicePath,
+            loadWalletProviderSession: providerSessions.load,
+            saveWalletProviderSession: { account, token in KotlinBoolean(bool: providerSessions.save(account, token)) }
         )
     }
 

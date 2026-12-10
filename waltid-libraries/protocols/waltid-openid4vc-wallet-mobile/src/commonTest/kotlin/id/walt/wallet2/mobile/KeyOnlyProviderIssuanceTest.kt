@@ -42,25 +42,68 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class KeyOnlyProviderIssuanceTest {
+    @Test
+    fun localReadsAndShutdownNeverResolveAnUnavailableProvider() = runTest {
+        var resolutions = 0
+        val wallet = wallet(key("holder"), Trace(), anonymous = true, keyAttestation = false, bearer = null) {
+            resolutions++
+            error("The selected Wallet Provider is no longer available.")
+        }
+        assertTrue(wallet.credentials().isEmpty())
+        assertTrue(wallet.listDeferredIssuance().isEmpty())
+        wallet.close()
+        wallet.deleteWallet()
+        assertEquals(0, resolutions)
+    }
+
+    @Test
+    fun combinedProviderRejectsAnExpiredSessionBeforeTokenExchange() = runTest {
+        val holder = key("holder")
+        val trace = Trace()
+        val wallet = wallet(holder, trace, anonymous = true, keyAttestation = false, bearer = null) {
+            WalletProviderConnection(WalletProviderConfig(PROVIDER, "org.demo.wallet-provider")) { "expired-test-session" }
+        }
+        val session = wallet.startIssuance(MobileWalletIssuanceRequest(
+            offer = MobileWalletCredentialOffer.InlineJson(OFFER), clientId = "wallet-client", keyId = holder.id.value,
+        ))
+        val failure = assertIs<WalletIssuanceOutcome.Failed>(wallet.continuePreAuthorizedIssuance(session.id))
+        assertTrue(failure.error.message.contains("Refresh the provider session"), failure.error.message)
+        assertEquals(1, trace.providerBodies.size)
+        assertEquals(0, trace.tokenCalls)
+        assertTrue(wallet.credentials().isEmpty())
+    }
+
     private val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
 
     @Test
     fun `a key-only provider completes anonymous issuance without requesting a wallet instance attestation`() = runTest {
         val holder = key("holder")
         val trace = Trace()
-        val wallet = wallet(holder, trace, anonymous = true, keyAttestation = true)
-        val session = wallet.startIssuance(MobileWalletIssuanceRequest(
-            offer = MobileWalletCredentialOffer.InlineJson(OFFER),
-            clientId = "wallet-client",
-            keyId = holder.id.value,
-        ))
+        var selected: WalletProviderConnection? = null
+        var token = "expired-session"
+        var selections = 0
+        val wallet = wallet(holder, trace, anonymous = true, keyAttestation = true, bearer = null) {
+            selections++
+            checkNotNull(selected)
+        }
+        val request = MobileWalletIssuanceRequest(
+            offer = MobileWalletCredentialOffer.InlineJson(OFFER), clientId = "wallet-client", keyId = holder.id.value,
+        )
+        assertEquals(0, selections)
+        assertFailsWith<IllegalStateException> { wallet.startIssuance(request) }
+        assertTrue(trace.providerBodies.isEmpty())
+        selected = WalletProviderConnection(WalletProviderConfig(PROVIDER, "org.demo.wallet-provider", composition = "ka")) { token }
+        val session = wallet.startIssuance(request)
+        token = "provider-token"
         val outcome = wallet.continuePreAuthorizedIssuance(session.id)
+        assertEquals(2, selections)
         assertIs<WalletIssuanceOutcome.Stored>(outcome, outcome.toString())
         assertEquals(1, wallet.credentials().size)
         assertTrue(trace.providerBodies.none { "\"wia\"" in it || "\"need\":\"wia\"" in it || "\"mint\":\"wia\"" in it }, trace.providerBodies.toString())
@@ -71,7 +114,7 @@ class KeyOnlyProviderIssuanceTest {
     }
 
     @Test
-    fun `a key-only provider fails a required wallet instance attestation before the token request`() = runTest {
+    fun `a key-only provider reports the missing instance attestation after token rejection`() = runTest {
         val holder = key("holder")
         val trace = Trace()
         val wallet = wallet(holder, trace, anonymous = false, keyAttestation = false)
@@ -85,8 +128,45 @@ class KeyOnlyProviderIssuanceTest {
         assertTrue(outcome.storedCredentialIds.isEmpty())
         assertTrue(wallet.credentials().isEmpty())
         assertEquals(1, trace.tokenCalls)
+        assertTrue(outcome.error.message.contains("requires Wallet Provider attestation"))
         assertNull(trace.tokenAttestation)
         assertTrue(trace.providerBodies.isEmpty(), trace.providerBodies.toString())
+    }
+
+    @Test
+    fun `missing or rejected provider never sends an unattested credential proof`() = runTest {
+        val holder = key("holder")
+        for (bearer in listOf(null, "expired-test-session")) {
+            val trace = Trace()
+            val wallet = wallet(holder, trace, anonymous = true, keyAttestation = true, bearer = bearer)
+            val session = wallet.startIssuance(MobileWalletIssuanceRequest(
+                offer = MobileWalletCredentialOffer.InlineJson(OFFER),
+                clientId = "wallet-client",
+                keyId = holder.id.value,
+            ))
+            val outcome = assertIs<WalletIssuanceOutcome.Failed>(wallet.continuePreAuthorizedIssuance(session.id))
+            val recovery = if (bearer == null) "requires Wallet Provider attestation" else "Refresh the provider session"
+            assertTrue(outcome.error.message.contains(recovery), outcome.toString())
+            assertTrue(trace.proofs.isEmpty())
+            assertTrue(wallet.credentials().isEmpty())
+            assertEquals(if (bearer == null) 0 else 1, trace.providerBodies.size)
+        }
+    }
+
+    @Test
+    fun `a wallet without a provider still stores an ordinary credential`() = runTest {
+        val holder = key("holder")
+        val trace = Trace()
+        val wallet = wallet(holder, trace, anonymous = true, keyAttestation = false, bearer = null)
+        val session = wallet.startIssuance(MobileWalletIssuanceRequest(
+            offer = MobileWalletCredentialOffer.InlineJson(OFFER),
+            clientId = "wallet-client",
+            keyId = holder.id.value,
+        ))
+        assertIs<WalletIssuanceOutcome.Stored>(wallet.continuePreAuthorizedIssuance(session.id))
+        assertEquals(1, wallet.credentials().size)
+        assertTrue(trace.providerBodies.isEmpty())
+        assertTrue("key_attestation" !in CompactJws.decodeUnverified(trace.proofs.single()).protectedHeader)
     }
 
     private suspend fun wallet(
@@ -94,6 +174,8 @@ class KeyOnlyProviderIssuanceTest {
         trace: Trace,
         anonymous: Boolean,
         keyAttestation: Boolean,
+        bearer: String? = "provider-token",
+        providerSource: (() -> WalletProviderConnection?)? = null,
     ): MobileWallet {
         val keys = InMemoryMobileWalletKeyStore().apply { addCrypto2Key(holder) }
         val attester = key("attester")
@@ -110,14 +192,15 @@ class KeyOnlyProviderIssuanceTest {
             keyStore = keys,
             didStore = InMemoryDidStore(),
             credentialStore = InMemoryCredentialStore(),
-            walletProviderConfig = WalletProviderConfig(
+            walletProviderSource = providerSource,
+            walletProviderConfig = bearer?.let { WalletProviderConfig(
                 baseUrl = PROVIDER,
                 servicePath = "org.demo.wallet-provider",
-                bearerToken = "provider-token",
+                bearerToken = it,
                 composition = "ka",
-            ),
+            ) },
             issuanceHttpClient = client(trace, anonymous, keyAttestation, attester, attesterJwk, x5c, holder),
-        )
+        ).attachKeyAttestationProviderResolver { null } // The demo's issuer routes do not match this issuer.
     }
 
     private fun client(
@@ -154,7 +237,11 @@ class KeyOnlyProviderIssuanceTest {
                 }
                 url.startsWith("$PROVIDER/v2/org.demo.wallet-provider/wallet-provider-api/") -> {
                     trace.providerBodies += body
-                    HttpStatusCode.OK to providerResponse(url, body, attester, attesterJwk, x5c)
+                    if (request.headers[HttpHeaders.Authorization] != "Bearer provider-token") {
+                        HttpStatusCode.Unauthorized to """{"error":"unauthorized"}"""
+                    } else {
+                        HttpStatusCode.OK to providerResponse(url, body, attester, attesterJwk, x5c)
+                    }
                 }
                 else -> error("Unexpected request $url")
             }
@@ -208,9 +295,9 @@ class KeyOnlyProviderIssuanceTest {
     )
 
     private fun issuerMetadata(keyAttestation: Boolean): String {
-        val proof = if (!keyAttestation) "" else """,
+        val proof = """,
           "cryptographic_binding_methods_supported":["jwk"],
-          "proof_types_supported":{"jwt":{"proof_signing_alg_values_supported":["ES256"],"key_attestations_required":{}}}"""
+          "proof_types_supported":{"jwt":{"proof_signing_alg_values_supported":["ES256"]${if (keyAttestation) ""","key_attestations_required":{}""" else ""}}}"""
         return """
             {"credential_issuer":"$ISSUER","credential_endpoint":"$ISSUER/credential","nonce_endpoint":"$ISSUER/nonce",
              "credential_configurations_supported":{"test-credential":{"format":"jwt_vc_json",

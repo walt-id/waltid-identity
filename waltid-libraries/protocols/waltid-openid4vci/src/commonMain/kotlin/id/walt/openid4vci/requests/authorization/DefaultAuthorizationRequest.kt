@@ -3,6 +3,7 @@ package id.walt.openid4vci.requests.authorization
 import id.walt.openid4vci.Client
 import id.walt.openid4vci.ResponseMode
 import id.walt.openid4vci.clientauth.AuthenticatedClient
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.requests.generateRequestId
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -32,6 +33,8 @@ data class DefaultAuthorizationRequest(
     override val issClaim: String? = null,
     override val authorizationDetails: List<AuthorizationDetail> = emptyList(),
     override val authenticatedClient: AuthenticatedClient? = null,
+    override val dpopBinding: DPoPBinding? = null,
+    override val pushedRequestId: String? = null,
 ) : AuthorizationRequest {
     override fun markResponseTypeHandled(responseType: String): AuthorizationRequest =
         copy(handledResponseTypes = handledResponseTypes + responseType)
@@ -50,6 +53,9 @@ data class DefaultAuthorizationRequest(
 
     override fun withAuthenticatedClient(authenticatedClient: AuthenticatedClient?): AuthorizationRequest =
         copy(authenticatedClient = authenticatedClient)
+
+    override fun withDpopBinding(dpopBinding: DPoPBinding): AuthorizationRequest =
+        copy(dpopBinding = dpopBinding)
 }
 
 /** Snapshot the declared request fields for persistence across authentication. */
@@ -57,6 +63,7 @@ fun AuthorizationRequest.toDefaultAuthorizationRequest(): DefaultAuthorizationRe
     this as? DefaultAuthorizationRequest
         ?: DefaultAuthorizationRequest(
             id = id,
+            pushedRequestId = pushedRequestId,
             requestedAt = requestedAt,
             client = client,
             responseTypes = responseTypes,
@@ -74,4 +81,5 @@ fun AuthorizationRequest.toDefaultAuthorizationRequest(): DefaultAuthorizationRe
             issClaim = issClaim,
             authorizationDetails = authorizationDetails,
             authenticatedClient = authenticatedClient,
+            dpopBinding = dpopBinding,
         )

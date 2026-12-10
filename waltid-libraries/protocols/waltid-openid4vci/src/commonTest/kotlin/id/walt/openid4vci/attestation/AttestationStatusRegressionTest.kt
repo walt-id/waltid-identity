@@ -9,6 +9,7 @@ import id.walt.openid4vci.clientauth.*
 import id.walt.openid4vci.clientauth.attestation.*
 import id.walt.openid4vci.clientauth.attestation.challenge.AttestationChallengeService
 import id.walt.openid4vci.clientauth.attestation.verifier.Crypto2KeyBasedClientAttestationVerifier
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
 import id.walt.statuslist.codec.TokenStatusListCodec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
@@ -181,7 +182,9 @@ class AttestationStatusRegressionTest {
         }.toString().encodeToByteArray(), holder, JwsAlgorithm.ES256, buildJsonObject { put("typ", "oauth-client-attestation-pop+jwt") })
         var fetches = 0
         val configured = AttestationBasedClientAuthenticationMethod(
-            Crypto2KeyBasedClientAttestationVerifier { _, _ -> listOf(trustedKey) }, clock = { start },
+            Crypto2KeyBasedClientAttestationVerifier { _, _ -> listOf(trustedKey) },
+            proofReplayRepository = InMemoryProofReplayRepository(),
+            clock = { start },
             statusPolicy = AttestationStatusPolicy(requiredStatus),
             statusResolver = AttestationStatusResolver { fetches++; statusJwt ?: error("Signer context is unavailable; no fetch should be attempted") },
             challengeService = challengeService,

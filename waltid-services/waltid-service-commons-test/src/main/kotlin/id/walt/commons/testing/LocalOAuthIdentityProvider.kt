@@ -22,7 +22,8 @@ class LocalOAuthIdentityProvider : AutoCloseable {
             }
             post("/token") {
                 fun encoded(value: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray())
-                val idToken = "${encoded("""{"alg":"none"}""")}.${encoded("""{"sub":"challenge-holder"}""")}."
+                val claims = """{"sub":"challenge-holder","given_name":"Jane","family_name":"Doe"}"""
+                val idToken = "${encoded("""{"alg":"none"}""")}.${encoded(claims)}."
                 call.respondText("""{"access_token":"local-idp-token","token_type":"Bearer","id_token":"$idToken"}""",
                     ContentType.Application.Json)
             }

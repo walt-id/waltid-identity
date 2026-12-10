@@ -1,5 +1,6 @@
 package id.walt.issuer2.repository.openid4vci
 
+import id.walt.issuer2.models.DEFAULT_ISSUANCE_SESSION_LIFETIME
 import id.walt.commons.persistence.ConfiguredPersistence
 import id.walt.commons.persistence.Persistence
 import id.walt.openid4vci.repository.par.DefaultPARRecord
@@ -19,18 +20,23 @@ class ConfiguredPARRepository(
     ),
 ) : PARRepository {
     override suspend fun save(record: PARRecord) {
-        if (records.contains(record.requestId)) {
+        val encoded = Json.encodeToString(record.toDefaultRecord())
+        if (!records.compareAndSet(record.requestId, null, encoded, ttlUntil(record.expiresAt + DEFAULT_ISSUANCE_SESSION_LIFETIME))) {
             throw DuplicatePARRecordException()
         }
-        records.set(record.requestId, Json.encodeToString(record.toDefaultRecord()), ttlUntil(record.expiresAt))
     }
 
-    override suspend fun consume(requestId: String, now: Instant): PARRecord? {
-        val stored = records.getAndRemove(requestId) ?: return null
+    override suspend fun get(requestId: String, now: Instant): PARRecord? =
+        records[requestId]?.let(::decode)?.takeIf { now < it.expiresAt }
+
+    override suspend fun consume(requestId: String, now: Instant): PARRecord? =
+        records.getAndRemove(requestId)?.let(::decode)?.takeIf { now < it.expiresAt + DEFAULT_ISSUANCE_SESSION_LIFETIME }
+
+    private fun decode(stored: String): DefaultPARRecord? {
         val document = Json.parseToJsonElement(stored).jsonObject
         if ((document["authorizationRequest"] as? JsonObject)?.get("client") !is JsonObject) return null
-        val record = Json.decodeFromJsonElement<DefaultPARRecord>(document)
-        return record.takeIf { now < it.expiresAt }
+        if ("retainUntil" in document) return null
+        return Json.decodeFromJsonElement<DefaultPARRecord>(document)
     }
 }
 

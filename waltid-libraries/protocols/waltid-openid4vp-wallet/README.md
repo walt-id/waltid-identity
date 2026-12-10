@@ -74,6 +74,12 @@ The library supports multiple ways to return presentations:
 - **`form_post`** - Self-submitting HTML form
 - **`direct_post`** - Direct HTTP POST to Verifier
 
+For `fragment`, `query` and `form_post`, supply an absolute `redirect_uri` without a fragment,
+a competing `response_uri` or existing authorization response fields. The wallet preserves the
+callback, including native forms such as `org.example.wallet:/return` and any unrelated query
+fields, for both presentations and errors. The host app must still authorize the destination
+before opening the URL or submitting the form.
+
 ## Assumptions and Dependencies
 
 ### Multiplatform Support

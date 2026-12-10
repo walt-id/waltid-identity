@@ -19,6 +19,8 @@ import id.walt.credentials.signatures.CoseCredentialSignature
 import id.walt.credentials.signatures.DataIntegrityProofCredentialSignature
 import id.walt.credentials.signatures.JwtCredentialSignature
 import id.walt.credentials.signatures.SdJwtCredentialSignature
+import id.walt.credentials.signatures.sdjwt.SdJwtSelectiveDisclosure
+import id.walt.sdjwt.ObjectPropertyDisclosure
 import id.walt.credentials.signatures.sdjwt.SdJwtDisclosureLocator
 import id.walt.credentials.utils.JwtUtils
 import id.walt.credentials.utils.JwtUtils.isJwt
@@ -36,13 +38,19 @@ import id.walt.mdoc.objects.document.Document
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.elements.IssuerSignedItem
 import id.walt.sdjwt.SDJwt
+import id.walt.sdjwt.SdJwtDisclosureReader
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.json.*
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.coroutineContext
 
 /** Thrown when an SD-JWT contains disclosures that cannot be reached from any payload digest hash (RFC 9901 §7.1 step 5) */
 class UnreachableDisclosuresException(message: String) : IllegalArgumentException(message)
+
+/** Thrown when the issuer certificate chain a credential carries has no readable signer certificate, as an mdoc's IssuerAuth x5chain must. */
+class IssuerCertificateChainException(message: String, cause: Throwable? = null) : IllegalArgumentException(message, cause)
 
 object CredentialParser {
 
@@ -267,7 +275,13 @@ object CredentialParser {
 //
         // --- Return ---
 
-        val parsedIssuerAuth = document.issuerSigned.getParsedIssuerAuth()
+        val parsedIssuerAuth = try {
+            document.issuerSigned.getParsedIssuerAuth()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw IssuerCertificateChainException("mDoc IssuerAuth x5chain has no readable signer certificate: ${e.message}", e)
+        }
         val x5CList = X5CList(parsedIssuerAuth.x5c.map { X5CCertificateString(it) })
 
         return CredentialDetectionResult(
@@ -292,8 +306,9 @@ object CredentialParser {
         )
     }
 
-    private fun parseSdJwt(
+    private suspend fun parseSdJwt(
         credential: String,
+        issuerJwt: String,
         header: JsonObject,
         payload: JsonObject,
         signature: String,
@@ -313,17 +328,27 @@ object CredentialParser {
             providesDisclosures = true
         )
 
-        val signedCredentialWithoutDisclosures = credential.substringBefore("~")
-        val plainSignature = signedCredentialWithoutDisclosures.substringAfterLast(".")
-
-        // Disclosures follow the first "~" in the full credential string.
-        // `signature` is the bare JWT signature bytes (no tilde); disclosures must be
-        // extracted from `credential` itself per RFC 9901 §4 compact serialisation format.
-        val disclosuresPart = credential.substringAfter("~", "")
-        log.trace { "Parsing disclosures: $disclosuresPart" }
-        val parsedDisclosures = parseDisclosureString(disclosuresPart)
-        val locatedDisclosures = SdJwtDisclosureLocator.locate(payload, parsedDisclosures.orEmpty())
-        val availableDisclosures = parsedDisclosures?.let { locatedDisclosures }
+        val type = header["typ"]?.jsonPrimitive?.content
+        val compact = if (type == "dc+sd-jwt" || type == "vc+sd-jwt") {
+            coroutineContext[SdJwtDisclosureReader]?.parse(credential) ?: SDJwt.parse(credential)
+        } else null
+        val availableDisclosures = if (compact == null) {
+            parseDisclosureString(credential.substringAfter("~", ""))?.let { SdJwtDisclosureLocator.locate(payload, it) }
+        } else if (credential.indexOf('~') == credential.lastIndex) {
+            null
+        } else {
+            val byDigest = compact.digestedDisclosures.mapValues { (_, disclosure) ->
+                SdJwtSelectiveDisclosure(
+                    salt = disclosure.salt,
+                    name = (disclosure as? ObjectPropertyDisclosure)?.key,
+                    value = disclosure.value,
+                    encoded = disclosure.disclosure,
+                )
+            }
+            SdJwtDisclosureLocator.locate(payload, byDigest.values, byDigest)
+        }
+        // Even without disclosures the locator checks for repeated digests in the signed payload.
+        if (availableDisclosures == null) SdJwtDisclosureLocator.locate(payload, emptyList())
 
         if (header["typ"]?.jsonPrimitive?.content == "dc+sd-jwt" || "vct" in payload) {
             // SD-JWT VC §2.2.2.3: these claims, including their descendants, must not be disclosed.
@@ -341,7 +366,7 @@ object CredentialParser {
             if (availableDisclosures?.isNotEmpty() == true ||
                 header.getValue("typ").jsonPrimitive.content.let { it == "vc+sd-jwt" || it == "dc+sd-jwt" }
             ) {
-                SDJwt.parse(credential).fullPayload
+                (compact ?: SDJwt.parse(credential)).fullPayload
             } else payload
 
         return when {
@@ -353,8 +378,8 @@ object CredentialParser {
                             dmtype = SDJWTVCSubType.sdjwtvcdm,
                             disclosables = containedDisclosablesSaveable,
                             disclosures = availableDisclosures,
-                            signature = SdJwtCredentialSignature(plainSignature, header, availableDisclosures),
-                            signed = signedCredentialWithoutDisclosures,
+                            signature = SdJwtCredentialSignature(signature, header, availableDisclosures),
+                            signed = issuerJwt,
                             signedWithDisclosures = credential,
                             credentialData = fullCredentialData,
                             originalCredentialData = payload,
@@ -378,8 +403,8 @@ object CredentialParser {
                     W3CSubType.W3C_1_1 -> W3C11(
                         disclosables = containedDisclosablesSaveable,
                         disclosures = availableDisclosures,
-                        signature = SdJwtCredentialSignature(plainSignature, header, availableDisclosures),
-                        signed = signedCredentialWithoutDisclosures,
+                        signature = SdJwtCredentialSignature(signature, header, availableDisclosures),
+                        signed = issuerJwt,
                         signedWithDisclosures = credential,
                         credentialData = fullCredentialData,
                         originalCredentialData = payload,
@@ -391,8 +416,8 @@ object CredentialParser {
                     W3CSubType.W3C_2 -> W3C2(
                         disclosables = containedDisclosablesSaveable,
                         disclosures = availableDisclosures,
-                        signature = SdJwtCredentialSignature(plainSignature, header, availableDisclosures),
-                        signed = signedCredentialWithoutDisclosures,
+                        signature = SdJwtCredentialSignature(signature, header, availableDisclosures),
+                        signed = issuerJwt,
                         signedWithDisclosures = credential,
                         credentialData = fullCredentialData,
                         originalCredentialData = payload,
@@ -411,8 +436,8 @@ object CredentialParser {
                             dmtype = SDJWTVCSubType.sdjwtvcdm,
                             disclosables = containedDisclosablesSaveable,
                             disclosures = availableDisclosures,
-                            signature = SdJwtCredentialSignature(plainSignature, header, availableDisclosures),
-                            signed = signedCredentialWithoutDisclosures,
+                            signature = SdJwtCredentialSignature(signature, header, availableDisclosures),
+                            signed = issuerJwt,
                             signedWithDisclosures = credential,
                             credentialData = fullCredentialData,
                             originalCredentialData = payload,
@@ -608,7 +633,7 @@ object CredentialParser {
 
                 when {
                     // SD-JWT disclosures
-                    credential.contains("~") -> parseSdJwt(credential, header, payload, signature)
+                    credential.contains("~") -> parseSdJwt(credential, issuerJwt, header, payload, signature)
 
                     // JOSE signature
                     else -> {

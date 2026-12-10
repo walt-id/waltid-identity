@@ -44,8 +44,19 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
     private var walletContent: some View {
-        Group {
+        switch viewModel.resetState {
+        case .resetting:
+            ProgressView("Resetting wallet…")
+        case .failed(let message):
+            VStack(spacing: 16) {
+                Text("Could not reset your wallet").font(.title2)
+                Text(message)
+                WalletActions(primary: WalletAction("Retry reset", perform: viewModel.resetWallet))
+            }
+            .padding(24)
+        case nil:
             switch viewModel.auth {
             case .setup, .login:
                 PinView(viewModel: viewModel)

@@ -2,7 +2,6 @@
 
 package id.walt.cose
 
-import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.cbor.ByteString
@@ -52,8 +51,6 @@ internal data class Signature1ToBeSigned(
     }
 }
 
-private val log = KotlinLogging.logger { }
-
 /**
  * Helper to build the canonical CBOR byte array to be signed or verified.
  */
@@ -69,8 +66,6 @@ internal fun buildSignatureStructure(
         externalAad = externalAad,
         payload = payload ?: byteArrayOf()
     )
-    log.trace { "Signature1ToBeSigned: $tbs" }
-
     return cborForSigStructure.encodeToByteArray(tbs)
 }
 

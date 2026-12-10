@@ -18,6 +18,9 @@ struct ComposeWalletDemoApp: App {
     private let attestationHostHeader: String
     private let transactionDataProfilesUrl: String
     private let signingProtectionMode: String
+    private let walletProviderDisplayName: String
+    private let walletProviderBaseUrl: String
+    private let walletProviderServicePath: String
 
     init() {
         let env = ProcessInfo.processInfo.environment
@@ -29,6 +32,9 @@ struct ComposeWalletDemoApp: App {
         attestationHostHeader = env["ATTESTATION_HOST_HEADER"] ?? defaults.string(forKey: "ATTESTATION_HOST_HEADER") ?? DemoBackendDefaults.attestationHostHeader
         transactionDataProfilesUrl = env["TRANSACTION_DATA_PROFILES_URL"] ?? defaults.string(forKey: "TRANSACTION_DATA_PROFILES_URL") ?? DemoBackendDefaults.transactionDataProfilesURL
         signingProtectionMode = walletSigningProtectionMode(environment: env, defaults: defaults)
+        walletProviderDisplayName = env["WALLET_PROVIDER_DISPLAY_NAME"] ?? defaults.string(forKey: "WALLET_PROVIDER_DISPLAY_NAME") ?? ""
+        walletProviderBaseUrl = env["WALLET_PROVIDER_BASE_URL"] ?? defaults.string(forKey: "WALLET_PROVIDER_BASE_URL") ?? ""
+        walletProviderServicePath = env["WALLET_PROVIDER_SERVICE_PATH"] ?? defaults.string(forKey: "WALLET_PROVIDER_SERVICE_PATH") ?? ""
     }
 
     var body: some Scene {
@@ -64,6 +70,9 @@ struct ComposeWalletDemoApp: App {
                 Task { await Self.reconcileRegistrations() }
             },
             signingProtectionMode: signingProtectionMode,
+            walletProviderDisplayName: walletProviderDisplayName,
+            walletProviderBaseUrl: walletProviderBaseUrl,
+            walletProviderServicePath: walletProviderServicePath,
             onBackgroundStatusEnrollmentChanged: { WalletDemoBackgroundStatusScheduler.shared.reconcile(binding: $0) },
             onCredentialStatusNoticesCleared: { WalletDemoCredentialStatusNotifications.shared.clear() },
             backgroundStatusSchedulingAvailable: { WalletDemoBackgroundStatusScheduler.shared.canSchedule }
