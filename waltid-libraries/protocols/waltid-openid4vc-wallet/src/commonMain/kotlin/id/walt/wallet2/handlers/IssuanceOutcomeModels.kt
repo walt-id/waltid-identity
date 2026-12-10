@@ -156,7 +156,7 @@ enum class WalletIssuanceErrorCode {
     AUTHORIZATION_FAILED,
     /** The wallet could not resolve or accept the issuer configuration. */
     ISSUER_METADATA,
-    /** The issuer response failed validation. Inspect the receipt trust flag on the error. */
+    /** The issuer returned an invalid response or rejected the request. */
     ISSUER_RESPONSE,
     /** A transport step failed. Only repeat a grant when the outcome permits it. */
     NETWORK,
