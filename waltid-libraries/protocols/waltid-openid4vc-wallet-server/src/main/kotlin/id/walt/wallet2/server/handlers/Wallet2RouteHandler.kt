@@ -981,8 +981,8 @@ object Wallet2RouteHandler {
                                 "issuer display metadata and offered-credential display/claims for a " +
                                 "consent-first UI. Does not retain a preview handle; complete issuance by " +
                                 "re-sending the offer to the pre-authorized or authorization-code endpoints. " +
-                                "Set includeAuthorizationServerIssuer to true to obtain the expected callback iss. " +
-                                "When authorizationResponseIssParameterSupported is true, every callback must include it."
+                                "Set includeAuthorizationServerIssuer to true to inspect the authorization server discovered for this preview. " +
+                                "For callback validation, request the issuer and support flag again when generating the authorization URL."
                     request { pathParameter<String>("walletId"); body<ResolveOfferRequest>() }
                     response { HttpStatusCode.OK to { if (batch) body<ResolveBatchOfferResponse>() else body<ResolveOfferDetailedResponse>() } }
                 }) {
@@ -1129,7 +1129,7 @@ object Wallet2RouteHandler {
                     "Resolves the offer and builds the OAuth authorization URL. " +
                             "Authorizes the first offered configuration; useScope selects scope-based authorization. " +
                             "The caller must redirect to this URL and capture the returned code. " +
-                            "The response includes continuation data for later token and credential requests."
+                            "Set includeAuthorizationServerIssuer to true to receive the expected callback issuer and its presence requirement with the state."
                 request {
                     pathParameter<String>("walletId")
                     body<GenerateAuthorizationUrlRequest> {
@@ -1157,7 +1157,7 @@ object Wallet2RouteHandler {
                     "Resolves the offer and builds the OAuth authorization URL. " +
                             "Selects authorization_details or scopes automatically from issuer metadata. " +
                             "The caller must redirect to this URL and capture the returned code. " +
-                            "The response includes continuation data for later token and credential requests."
+                            "Set includeAuthorizationServerIssuer to true to receive the expected callback issuer and its presence requirement with the state."
                 request { pathParameter<String>("walletId"); body<GenerateBatchAuthorizationUrlRequest> {
                     description = "Set useDpop=true to bind required PAR to the default wallet signing key when it supports an advertised DPoP algorithm."
                     example("Multiple configurations without an offer") { value = Wallet2RequestExamples.AUTHORIZE_WITHOUT_OFFER }
