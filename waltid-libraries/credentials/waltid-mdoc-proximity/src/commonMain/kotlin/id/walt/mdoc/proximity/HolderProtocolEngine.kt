@@ -696,9 +696,9 @@ class MdocHolderProtocolEngine(
             }
         } catch (failure: ProximityException) {
             closeReason = when {
+                terminalReplyQueued -> ProximityCloseReason.COMPLETED
                 failure.error.code.endsWith("timeout") -> ProximityCloseReason.TIMEOUT
                 failure.error.code == "peer_disconnected" -> ProximityCloseReason.PEER_DISCONNECTED
-                terminalReplyQueued -> ProximityCloseReason.COMPLETED
                 else -> closeReason
             }
             throw failure

@@ -148,14 +148,31 @@ class HolderWireErrorTest {
 
     @Test
     fun rejectedPreparationReturnsNoDataAndRetainsTheLocalFailure() = realDispatcherTest {
+        for (code in listOf("trusted_reader_required", "reader_policy_timeout")) {
+            val fixture = session()
+            val error = ProximityError.Policy(code, "Reader trust is required")
+            val result = fixture.exchange(establishment(encode(fixture.readerKey), fixture.readerCipher.encrypt(validRequest())), rejected = error)
+            assertEquals(error, assertIs<MdocHolderSessionResult.Failed>(result.result).error)
+            assertEquals(0, result.previewCalls)
+            assertEquals(0, result.resolveCalls)
+            assertEquals(ProximityCloseReason.COMPLETED, result.closeReason)
+            assertEquals(0u, fixture.response(result, "rejected preparation").status)
+            fixture.readerCipher.close()
+        }
+    }
+
+    @Test
+    fun rejectionThatCannotQueueItsReplyClosesWithTheTransportError() = realDispatcherTest {
         val fixture = session()
-        val error = ProximityError.Policy("trusted_reader_required", "Reader trust is required")
-        val result = fixture.exchange(establishment(encode(fixture.readerKey), fixture.readerCipher.encrypt(validRequest())), rejected = error)
-        assertEquals(error, assertIs<MdocHolderSessionResult.Failed>(result.result).error)
-        assertEquals(0, result.previewCalls)
-        assertEquals(0, result.resolveCalls)
-        assertEquals(ProximityCloseReason.COMPLETED, result.closeReason)
-        assertEquals(0u, fixture.response(result, "rejected preparation").status)
+        val failure = ProximityError.Transport("ble_inactivity_timeout", "Write timed out")
+        val result = fixture.exchange(
+            establishment(encode(fixture.readerKey), fixture.readerCipher.encrypt(validRequest())),
+            rejected = ProximityError.Policy("trusted_reader_required", "Reader trust is required"),
+            sendFailure = failure,
+        )
+        assertEquals(failure, assertIs<MdocHolderSessionResult.Failed>(result.result).error)
+        assertTrue(result.messages.isEmpty())
+        assertEquals(ProximityCloseReason.TIMEOUT, result.closeReason)
         fixture.readerCipher.close()
     }
 
@@ -202,11 +219,15 @@ class HolderWireErrorTest {
             noData: Boolean = false,
             rejected: ProximityError? = null,
             terminateWithoutResponse: Boolean = false,
+            sendFailure: ProximityError.Transport? = null,
         ): Exchange {
             val loopback = FakeProximityLoopback.create()
+            val connection = if (sendFailure == null) loopback.holder else object : ProximityConnection by loopback.holder {
+                override suspend fun send(message: ByteString) { throw ProximityException(sendFailure) }
+            }
             var previewCalls = 0
             var resolveCalls = 0
-            val engine = MdocHolderProtocolEngine(deviceKey, listOf(QrMdocEngagementSource(listOf(FakeTransportProvider(method, loopback.holder)))),
+            val engine = MdocHolderProtocolEngine(deviceKey, listOf(QrMdocEngagementSource(listOf(FakeTransportProvider(method, connection)))),
                 object : MdocHolderRequestProcessor {
                     override suspend fun prepare(context: MdocHolderRequestContext): MdocRequestPreparation =
                         if (rejected != null) MdocRequestPreparation.Rejected(rejected)
