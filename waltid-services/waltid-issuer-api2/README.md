@@ -1031,10 +1031,21 @@ Credential requests, deferred polling and notifications using its access tokens 
 return `401 invalid_token`. Refreshing the grant returns `400 invalid_grant`. If a
 wallet loses the original token response, start a fresh authorization to obtain a new code.
 
-Coordinate the upgrade across all issuer replicas. Before switching versions, pause
-new authorizations and allow pending codes to drain for the configured code lifetime.
-Resume traffic once all replicas can enforce grant revocation. Tokens issued before
-the upgrade keep their existing expiry and sender bindings.
+The upgrade changes how Issuer2 looks up authorization codes. Choose a rollout based
+on whether wallets holding an unredeemed code can restart authorization.
+
+1. **Wallets can restart authorization.** Take all old replicas out of traffic and
+   switch directly to the new version. Wallets holding an old code must start a
+   fresh authorization to obtain a new code.
+2. **Wallets should be able to finish their current authorization.** Pause issuance
+   of new authorization codes on all old replicas. Keep their token endpoint available
+   for the full configured code lifetime after the last code was issued, so wallets
+   can redeem their codes before they expire. Then take the old replicas out of
+   traffic and switch to the new version.
+
+For either option, resume issuer traffic only on upgraded replicas. Neither option
+requires a database migration. Tokens issued before the upgrade keep their existing
+expiry and sender bindings.
 
 ## Retrying a refresh after a lost response
 
