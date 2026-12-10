@@ -30,8 +30,16 @@ import id.walt.issuer2.repository.CredentialStatusConsumption
 import id.walt.issuer2.repository.CredentialStatusConsumptionRepository
 import id.walt.issuer2.service.openid4vci.decodeExternalLoginAuthorizationParameters
 import id.walt.issuer2.testsupport.*
+import id.walt.commons.logging.setups.DefaultLoggingSetup
+import io.klogging.Level
+import io.klogging.config.loggingConfiguration
+import io.klogging.rendering.RENDER_ANSI
+import io.klogging.sending.SendString
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import id.walt.ktornotifications.SseNotifier
 import id.walt.mdoc.objects.document.IssuerSigned
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.metadata.issuer.BatchCredentialIssuance
@@ -368,6 +376,7 @@ class Issuer2SharedCredentialStatusTest {
             issuerMetadata, authorizationMetadata,
         )
         for ((index, stateMode) in listOf(null, IssuerStateMode.OMIT, IssuerStateMode.INCLUDE).withIndex()) {
+            val earliestDeadline = kotlin.time.Clock.System.now() + 10.minutes
             val created = if (stateMode != null) {
                 fixture.client.createCredentialOffer(example.copy(
                     authMethod = AuthenticationMethod.AUTHORIZED, issuerStateMode = stateMode, runtimeOverrides = null,
@@ -383,11 +392,14 @@ class Issuer2SharedCredentialStatusTest {
             val parameters = redirect.substringAfter("/external_login/").decodeExternalLoginAuthorizationParameters()
             val sessionId = parameters.getValue("_issuer2_session_id").single()
             val saved = assertNotNull(fixture.repository.get(sessionId))
+            assertTrue(saved.expiresAt in earliestDeadline..(kotlin.time.Clock.System.now() + 10.minutes))
             if (stateMode == IssuerStateMode.INCLUDE) assertEquals(created!!.offerId, sessionId)
             else assertNull(saved.credentialOffer, "Session was derived from the profile")
             val code = UUID.randomUUID().toString()
             fixture.authorizationCodes.save(DefaultAuthorizationCodeRecord(
+                issuedAt = kotlin.time.Clock.System.now(),
                 pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+                dpopBinding = DPoPBinding.Unbound,
                 code = code, clientId = "issuer2-wallet-test", redirectUri = "https://wallet.example/callback",
                 grantedScopes = setOf(scenario.credentialConfigurationId), grantedAudience = emptySet(),
                 session = DefaultSession(subject = sessionId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to saved.expiresAt)),
@@ -492,7 +504,9 @@ class Issuer2SharedCredentialStatusTest {
                 groups: List<CredentialStatusConfiguration.Group>,
                 expiresAt: Instant,
             ): List<JsonArray> {
-                if (failReservation) error("Private status backend diagnostics")
+                if (failReservation) throw IllegalStateException(
+                    "Sanitized provider failure", IllegalArgumentException("PRIVATE-RESPONSE-MARKER"),
+                )
                 return ledger.reserve(profileId, operationId, holderKeys, groups, expiresAt)
             }
         }
@@ -504,7 +518,26 @@ class Issuer2SharedCredentialStatusTest {
         val request = credentialRequest(configurationId, fixture.twoProofs(resolved, configurationId))
         val events = SseNotifier.getSseFlow(IssuanceNotificationService.ISSUER_EVENT_STREAM_TARGET)
 
-        val failed = fixture.issue(resolved, token.access_token, request)
+        val renderedLogs = LinkedBlockingQueue<String>()
+        loggingConfiguration {
+            sink("issuance-redaction-test", RENDER_ANSI, SendString { renderedLogs.add(it) })
+            logging {
+                exactLogger("id.walt.issuer2.service.openid4vci.OpenId4VciProtocolService")
+                fromMinLevel(Level.ERROR) { toSink("issuance-redaction-test") }
+            }
+        }
+        val failed = try {
+            fixture.issue(resolved, token.access_token, request).also { response ->
+                val rendered = requireNotNull(renderedLogs.poll(5, TimeUnit.SECONDS))
+                assertTrue(rendered.contains("Credential issuance failed (requestId="), rendered)
+                assertTrue(rendered.contains("exception=IllegalStateException"), rendered)
+                assertFalse(rendered.contains("PRIVATE-RESPONSE-MARKER"), rendered)
+                assertFalse(rendered.contains("Sanitized provider failure"), rendered)
+                assertFalse(response.bodyAsText().contains("PRIVATE-RESPONSE-MARKER"))
+            }
+        } finally {
+            loggingConfiguration { DefaultLoggingSetup.config(this) }
+        }
         assertEquals(HttpStatusCode.InternalServerError, failed.status)
         val publicError = failed.body<JsonObject>()
         assertEquals("server_error", publicError.getValue("error").jsonPrimitive.content)
@@ -691,7 +724,9 @@ class Issuer2SharedCredentialStatusTest {
             // Start at the authorization-code storage boundary; no external login is required.
             val code = UUID.randomUUID().toString()
             fixture.authorizationCodes.save(DefaultAuthorizationCodeRecord(
+                issuedAt = kotlin.time.Clock.System.now(),
                 pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+                dpopBinding = DPoPBinding.Unbound,
                 code = code, clientId = "issuer2-wallet-test", redirectUri = "https://wallet.example/callback",
                 grantedScopes = setOf(configurationId), grantedAudience = emptySet(),
                 session = DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to saved.expiresAt)),

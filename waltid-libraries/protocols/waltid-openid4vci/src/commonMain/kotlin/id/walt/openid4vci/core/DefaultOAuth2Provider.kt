@@ -22,8 +22,14 @@ import id.walt.openid4vci.clientauth.ClientAuthenticationResult
 import id.walt.openid4vci.clientauth.ClientAuthenticationService
 import id.walt.openid4vci.clientauth.ClientAuthenticationServiceResolution
 import id.walt.openid4vci.clientauth.isAnonymousPreAuthorizedCodeTokenRequest
+import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
+import id.walt.openid4vci.dpop.DPoPKeyBindingException
+import id.walt.openid4vci.dpop.DPoPReplayUnavailableException
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.dpop.DPoPProofVerificationRequest
+import id.walt.openid4vci.dpop.VerifiedDPoPProof
 import id.walt.openid4vci.deferred.*
 import id.walt.openid4vci.requests.credential.*
 import id.walt.openid4vci.requests.credential.encryption.CredentialResponseEncryptionParameters
@@ -36,7 +42,10 @@ import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.platform.urlEncode
 import id.walt.openid4vci.requests.authorization.AuthorizationRequest
+import id.walt.openid4vci.requests.authorization.withPushedRequestId
 import id.walt.openid4vci.requests.authorization.AuthorizationRequestResult
+import id.walt.openid4vci.requests.authorization.AuthorizationRequestWithBindings
+import id.walt.openid4vci.requests.authorization.originalRequest
 import id.walt.openid4vci.requests.token.AccessTokenRequest
 import id.walt.openid4vci.requests.token.AccessTokenRequestResult
 import id.walt.openid4vci.requests.credential.CredentialRequest
@@ -129,13 +138,22 @@ class DefaultOAuth2Provider(
     override suspend fun createAuthorizationRequest(parameters: Map<String, List<String>>): AuthorizationRequestResult =
         when (val resolution = resolveAuthorizationParameters(parameters)) {
             is AuthorizationParameterResolution.Direct ->
-                validateAuthorizationParameters(resolution.parameters)
+                when (val validation = validateAuthorizationParameters(resolution.parameters)) {
+                    is AuthorizationRequestResult.Failure -> validation
+                    is AuthorizationRequestResult.Success ->
+                        bindAuthorizationRequestToDPoP(validation.request, resolution.parameters)
+                }
 
             is AuthorizationParameterResolution.Pushed -> {
                 // RFC 9126 section 4: policy may have changed since the request was pushed.
                 when (val validation = validateAuthorizationParameters(resolution.request.requestForm)) {
-                    is AuthorizationRequestResult.Failure -> validation
-                    is AuthorizationRequestResult.Success -> AuthorizationRequestResult.Success(resolution.request)
+                    is AuthorizationRequestResult.Failure -> {
+                        config.pushedAuthorizationConfig!!.repository.consume(resolution.requestId, Clock.System.now())
+                        validation
+                    }
+                    is AuthorizationRequestResult.Success -> AuthorizationRequestResult.Success(
+                        resolution.request.withPushedRequestId(resolution.requestId)
+                    )
                 }
             }
 
@@ -163,6 +181,9 @@ class DefaultOAuth2Provider(
         session: Session
     ): AuthorizationResponseResult {
         validatePkce(authorizationRequest)?.let { return AuthorizationResponseResult.Failure(it) }
+        consumePushedAuthorization(authorizationRequest, config.pushedAuthorizationConfig?.repository)?.let {
+            return AuthorizationResponseResult.Failure(it)
+        }
         val responses = mutableListOf<AuthorizationResponseResult>()
         for (handler in config.authorizationEndpointHandlers) {
             responses += handler.handleAuthorizationEndpointRequest(authorizationRequest, session)
@@ -247,6 +268,7 @@ class DefaultOAuth2Provider(
     override suspend fun createPushedAuthorizationRequest(
         parameters: Map<String, List<String>>,
         headers: Map<String, List<String>>,
+        parEndpointUri: String?,
     ): AuthorizationRequestResult {
         val authenticatedClient = when (
             val authResult = authenticateClient(
@@ -277,18 +299,69 @@ class DefaultOAuth2Provider(
         }
 
         return when (val result = validateAuthorizationParameters(effectiveParameters)) {
-            is AuthorizationRequestResult.Success ->
-                AuthorizationRequestResult.Success(result.request.withAuthenticatedClient(authenticatedClient))
+            is AuthorizationRequestResult.Success -> bindAuthorizationRequestToDPoP(
+                request = result.request.withAuthenticatedClient(authenticatedClient),
+                parameters = effectiveParameters,
+                headers = headers,
+                parEndpointUri = parEndpointUri,
+            )
 
             is AuthorizationRequestResult.Failure -> result
         }
     }
 
+    private suspend fun bindAuthorizationRequestToDPoP(
+        request: AuthorizationRequest,
+        parameters: Map<String, List<String>>,
+        headers: Map<String, List<String>> = emptyMap(),
+        parEndpointUri: String? = null,
+    ): AuthorizationRequestResult {
+        val values = parameters[DPoPConstants.JWK_THUMBPRINT_PARAMETER].orEmpty()
+        if (values.size > 1) return invalidDPoPAuthorizationRequest("Multiple values for dpop_jkt are not allowed")
+
+        val thumbprint = values.singleOrNull()?.takeUnless(String::isEmpty)
+        if (thumbprint != null && !isSha256JwkThumbprint(thumbprint)) {
+            return invalidDPoPAuthorizationRequest("dpop_jkt must be a base64url-encoded SHA-256 JWK thumbprint")
+        }
+
+        val proof = verifyOptionalDPoPProof(headers, parEndpointUri).getOrElse {
+            return AuthorizationRequestResult.Failure(dpopVerificationError(it, OAuthErrorCodes.INVALID_REQUEST))
+        }
+        if (proof != null && thumbprint != null && proof.jwkThumbprint != thumbprint) {
+            return invalidDPoPAuthorizationRequest("dpop_jkt does not match the DPoP proof key")
+        }
+
+        val binding = (proof?.jwkThumbprint ?: thumbprint)?.let { DPoPBinding.Bound(it) } ?: DPoPBinding.Unbound
+        val originalRequest = request.originalRequest()
+        val boundRequest = originalRequest.withDpopBinding(binding)
+        val preservedRequest = boundRequest.takeIf {
+            it.dpopBinding == binding && it.originalRequest()::class == originalRequest::class
+        } ?: AuthorizationRequestWithBindings(originalRequest, binding)
+        return AuthorizationRequestResult.Success(preservedRequest)
+    }
+
+    private fun isSha256JwkThumbprint(value: String): Boolean {
+        // An unpadded base64url encoding of a 32-byte SHA-256 digest has 43 characters.
+        if (value.length != 43) return false
+        return try {
+            value.decodeFromBase64Url().encodeToBase64Url() == value
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+    }
+
+    private fun invalidDPoPAuthorizationRequest(description: String): AuthorizationRequestResult.Failure =
+        AuthorizationRequestResult.Failure(OAuthError(OAuthErrorCodes.INVALID_REQUEST, description))
+
     override suspend fun createPushedAuthorizationResponse(
         authorizationRequest: AuthorizationRequest,
-        clientAuthentication: Map<String, String>,
     ): PushedAuthorizationResponseResult {
         validatePkce(authorizationRequest)?.let { return PushedAuthorizationResponseResult.Failure(it) }
+        if (authorizationRequest.dpopBinding == null) {
+            return PushedAuthorizationResponseResult.Failure(
+                OAuthError(OAuthErrorCodes.INVALID_REQUEST, "PAR requires a validated authorization request"),
+            )
+        }
         if (config.pushedAuthorizationConfig == null && config.pushedAuthorizationEndpointHandlers.count() == 0) {
             return PushedAuthorizationResponseResult.Failure(
                 OAuthError(
@@ -301,14 +374,7 @@ class DefaultOAuth2Provider(
         val failures = mutableListOf<PushedAuthorizationResponseResult.Failure>()
 
         for (handler in config.pushedAuthorizationEndpointHandlers) {
-            when (
-                val result = handler.handlePushedAuthorizationEndpointRequest(
-                    authorizationRequest = authorizationRequest,
-                    clientAuthentication = clientAuthentication.ifEmpty {
-                        authorizationRequest.authenticatedClient?.toMetadataMap().orEmpty()
-                    },
-                )
-            ) {
+            when (val result = handler.handlePushedAuthorizationEndpointRequest(authorizationRequest)) {
                 is PushedAuthorizationResponseResult.Success -> return result
                 is PushedAuthorizationResponseResult.Failure -> failures += result
             }
@@ -324,7 +390,7 @@ class DefaultOAuth2Provider(
 
     override fun writePushedAuthorizationError(error: OAuthError): PushedAuthorizationResponseHttp =
         PushedAuthorizationResponseHttp(
-            status = oauthJsonErrorStatus(error),
+            status = error.httpStatus ?: oauthJsonErrorStatus(error),
             payload = oauthErrorPayload(error),
             headers = error.responseHeaders + OpenId4VciResponseHeaders.NO_STORE_WITH_PRAGMA,
         )
@@ -410,36 +476,45 @@ class DefaultOAuth2Provider(
         headers: Map<String, List<String>>,
         tokenEndpointUri: String?,
     ): AccessTokenRequestResult {
+        val proof = verifyOptionalDPoPProof(headers, tokenEndpointUri).getOrElse {
+            return AccessTokenRequestResult.Failure(dpopVerificationError(it, OAuthErrorCodes.INVALID_DPOP_PROOF))
+        }
+        if (proof != null) {
+            return AccessTokenRequestResult.Success(result.request.withDpopJwkThumbprint(proof.jwkThumbprint))
+        }
+        return if (config.requireDpop()) invalidDPoPTokenRequest("DPoP proof is required") else result
+    }
+
+    private fun dpopVerificationError(cause: Throwable, invalidProofCode: String): OAuthError =
+        if (cause is DPoPReplayUnavailableException) {
+            OAuthError(OAuthErrorCodes.TEMPORARILY_UNAVAILABLE, cause.message, httpStatus = 503)
+        } else {
+            OAuthError(invalidProofCode, cause.message ?: "Invalid DPoP proof")
+        }
+
+    private suspend fun verifyOptionalDPoPProof(
+        headers: Map<String, List<String>>,
+        endpointUri: String?,
+    ): Result<VerifiedDPoPProof?> {
         val proofHeaders = headers.entries
             .asSequence()
             .filter { (name, _) -> name.equals(DPoPConstants.HEADER_NAME, ignoreCase = true) }
             .flatMap { (_, values) -> values.asSequence() }
             .toList()
-        if (proofHeaders.isEmpty()) return result
-        if (proofHeaders.size != 1 || proofHeaders.single().isBlank()) {
-            return invalidDPoPTokenRequest("Token request must contain exactly one DPoP proof")
-        }
-
-        val verifier = config.dpopProofVerifier
-            ?: return invalidDPoPTokenRequest("DPoP proof verification is not configured")
-        val targetUri = tokenEndpointUri?.takeIf { it.isNotBlank() }
-            ?: return invalidDPoPTokenRequest("Token endpoint URI is required for DPoP verification")
+        if (proofHeaders.isEmpty()) return Result.success(null)
 
         return try {
-            val verified = verifier.verify(
-                DPoPProofVerificationRequest(
-                    proofJwt = proofHeaders.single(),
-                    method = HTTP_POST,
-                    targetUri = targetUri,
-                ),
-            )
-            AccessTokenRequestResult.Success(
-                result.request.withDpopJwkThumbprint(verified.jwkThumbprint),
-            )
+            val proof = proofHeaders.singleOrNull()?.takeIf { it.isNotBlank() }
+                ?: throw IllegalArgumentException("Request must contain exactly one DPoP proof")
+            val verifier = requireNotNull(config.dpopProofVerifier) { "DPoP proof verification is not configured" }
+            val targetUri = requireNotNull(endpointUri?.takeIf { it.isNotBlank() }) {
+                "Endpoint URI is required for DPoP verification"
+            }
+            Result.success(verifier.verify(DPoPProofVerificationRequest(proof, HTTP_POST, targetUri)))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            invalidDPoPTokenRequest(e.message ?: "Invalid DPoP proof")
+            Result.failure(e)
         }
     }
 
@@ -521,11 +596,8 @@ class DefaultOAuth2Provider(
 
             val result = try {
                 handler.handleTokenEndpointRequest(request, options)
-            } catch (error: InvalidTokenCredentialAuthorization) {
-                return AccessTokenResponseResult.Failure(
-                    error.request,
-                    OAuthError(OAuthErrorCodes.INVALID_REQUEST, error.message)
-                )
+            } catch (failure: InvalidTokenCredentialAuthorization) {
+                return AccessTokenResponseResult.Failure(failure.request, failure.error)
             }
             return when (result) {
                 is AccessTokenResponseResult.Success -> result.copy(
@@ -548,7 +620,7 @@ class DefaultOAuth2Provider(
 
     override fun writeAccessTokenError(error: OAuthError): AccessTokenResponseHttp =
         AccessTokenResponseHttp(
-            status = if (error.error == OAuthErrorCodes.TEMPORARILY_UNAVAILABLE) 400 else oauthJsonErrorStatus(error),
+            status = error.httpStatus ?: if (error.error == OAuthErrorCodes.TEMPORARILY_UNAVAILABLE) 400 else oauthJsonErrorStatus(error),
             headers = error.responseHeaders + OpenId4VciResponseHeaders.NO_STORE_WITH_PRAGMA,
             payload = buildMap {
                 put("error", JsonPrimitive(error.error))
@@ -1240,12 +1312,15 @@ class DefaultOAuth2Provider(
                     method = HTTP_POST,
                     targetUri = targetUri,
                     accessToken = context.authorization.token,
+                    expectedJwkThumbprint = boundJwkThumbprint,
                 ),
             )
         } catch (e: CancellationException) {
             throw e
+        } catch (e: DPoPKeyBindingException) {
+            return OAuthError(OAuthErrorCodes.INVALID_TOKEN, e.message)
         } catch (e: Exception) {
-            return invalidDPoPProof(e.message ?: "Invalid DPoP proof")
+            return dpopVerificationError(e, OAuthErrorCodes.INVALID_DPOP_PROOF)
         }
 
         return if (verified.jwkThumbprint == boundJwkThumbprint) {
@@ -1367,7 +1442,7 @@ class DefaultOAuth2Provider(
             )
         )
 
-        val entry = pushedAuthorizationConfig.repository.consume(requestId, Clock.System.now())
+        val entry = pushedAuthorizationConfig.repository.get(requestId, Clock.System.now())
             ?: return AuthorizationParameterResolution.Failure(
                 OAuthError(
                     error = OAuthErrorCodes.INVALID_REQUEST_URI,
@@ -1384,7 +1459,13 @@ class DefaultOAuth2Provider(
             )
         }
 
-        return AuthorizationParameterResolution.Pushed(entry.authorizationRequest)
+        if (entry.authorizationRequest.dpopBinding == null) {
+            return AuthorizationParameterResolution.Failure(
+                OAuthError(OAuthErrorCodes.INVALID_REQUEST_URI, "Push a new authorization request"),
+            )
+        }
+
+        return AuthorizationParameterResolution.Pushed(requestId, entry.authorizationRequest)
     }
 
     private fun oauthErrorPayload(error: OAuthError): Map<String, JsonElement> =
@@ -1436,15 +1517,9 @@ class DefaultOAuth2Provider(
         }
     }
 
-    private fun AuthenticatedClient.toMetadataMap(): Map<String, String> =
-        mapOf(
-            "client_id" to id,
-            "client_authentication_method" to authenticationMethod,
-        )
-
     private sealed class AuthorizationParameterResolution {
         data class Direct(val parameters: Map<String, List<String>>) : AuthorizationParameterResolution()
-        data class Pushed(val request: AuthorizationRequest) : AuthorizationParameterResolution()
+        data class Pushed(val requestId: String, val request: AuthorizationRequest) : AuthorizationParameterResolution()
         data class Failure(val error: OAuthError) : AuthorizationParameterResolution()
     }
 

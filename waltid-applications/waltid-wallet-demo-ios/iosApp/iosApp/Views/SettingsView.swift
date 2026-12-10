@@ -7,7 +7,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmReset = false
     @State private var destination: Destination?
-    private enum Destination { case walletAccess, signingKey, credentialStatus, technicalDetails, nearby, digitalCredentials }
+    private enum Destination { case walletAccess, signingKey, walletProvider, credentialStatus, technicalDetails, nearby, digitalCredentials }
 
     var body: some View {
         List {
@@ -19,6 +19,12 @@ struct SettingsView: View {
                 SettingsDestinationRow("Signing key", systemImage: "key", summary: String(localized: "Protection and key backup"),
                     identifier: "wallet.settingsSigningKey") {
                     destination = .signingKey
+                }
+                if let store = viewModel.providerStore, store.selected != nil || store.needsRepair {
+                    SettingsDestinationRow("Wallet Provider", systemImage: "network",
+                        summary: store.selected?.name ?? String(localized: "Choose a Wallet Provider"), identifier: "wallet.settings.provider") {
+                        destination = .walletProvider
+                    }
                 }
                 SettingsDestinationRow("Credential status", systemImage: "checkmark.circle", summary: String(localized: "Checks and last-known results"),
                     identifier: "settings-credential-status") {
@@ -65,6 +71,13 @@ struct SettingsView: View {
                         biometricKind: viewModel.access.biometricKind, model: model)
                 } else {
                     List { signingProtectionSection }.navigationTitle("Signing key").navigationBarTitleDisplayMode(.inline)
+                }
+            case .walletProvider:
+                if let store = viewModel.providerStore {
+                    WalletProviderSettings(store: store) {
+                        destination = nil
+                        viewModel.objectWillChange.send()
+                    }
                 }
             case .credentialStatus: CredentialStatusSettingsView(viewModel: viewModel)
             case .technicalDetails: TechnicalDetailsView(viewModel: viewModel)

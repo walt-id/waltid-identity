@@ -1,5 +1,6 @@
 package id.walt.openid4vci.handlers.granttypes.authorizationcode
 
+import id.walt.openid4vci.core.AuthorizationCodeConfig
 import id.walt.openid4vci.clientauth.attestation.withClientAuthentication
 import id.walt.openid4vci.clientauth.attestation.clientAuthenticationClaims
 import id.walt.openid4vci.DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS
@@ -7,6 +8,7 @@ import id.walt.openid4vci.DEFAULT_REFRESH_TOKEN_LIFETIME_SECONDS
 import id.walt.openid4vci.GrantType
 import id.walt.openid4vci.Session
 import id.walt.openid4vci.TokenType
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.pkce.PkceService
@@ -44,6 +46,7 @@ class AuthorizationCodeTokenEndpoint(
     private val refreshTokenIssuer: RefreshTokenIssuer,
     private val refreshTokenLifetimeSeconds: Long = DEFAULT_REFRESH_TOKEN_LIFETIME_SECONDS,
     private val pkceService: PkceService = PkceService(),
+    private val codeConfig: AuthorizationCodeConfig = AuthorizationCodeConfig(),
 ) : TokenEndpointHandler {
 
     override fun canHandleTokenEndpointRequest(request: AccessTokenRequest): Boolean =
@@ -84,6 +87,13 @@ class AuthorizationCodeTokenEndpoint(
             unresolvedRequest,
             OAuthError(OAuthErrorCodes.INVALID_GRANT, "Authorization code is invalid or has already been used"),
         )
+
+        if (!codeConfig.isWithinLifetime(record)) {
+            return AccessTokenResponseResult.Failure(
+                unresolvedRequest,
+                OAuthError(OAuthErrorCodes.INVALID_GRANT, "Authorization code has expired or its issuance time cannot be verified"),
+            )
+        }
 
         val resolvedRequest = unresolvedRequest.withSession(record.session.copy())
 
@@ -127,17 +137,27 @@ class AuthorizationCodeTokenEndpoint(
             }
             val scopedRequest = updatedRequest.withGrantedScopes(requestedScope.toSet())
 
-            val credentialAuthorization = options.credentialAuthorizationResolver?.invoke(scopedRequest, null)
-            val deadline = credentialAuthorization?.issuanceDeadline
-            val sessionExpiresAt = deadline?.let { minOf(it, Clock.System.now() + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds) } ?: session.expiresAt[TokenType.ACCESS_TOKEN]
-            val expiresAt = sessionExpiresAt ?: (Clock.System.now() + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds)
-
             val subject = session.subject?.takeIf { it.isNotBlank() }
                 ?: return AccessTokenResponseResult.Failure(
                     resolvedRequest,
                     OAuthError(OAuthErrorCodes.INVALID_REQUEST, "subject is required in session"),
                 )
 
+            val dpopError = when (val binding = record.dpopBinding) {
+                DPoPBinding.Unbound -> null
+                is DPoPBinding.Bound -> when (request.dpopJwkThumbprint) {
+                    binding.jwkThumbprint -> null
+                    null -> OAuthError(OAuthErrorCodes.INVALID_DPOP_PROOF, "DPoP proof is required for this authorization code")
+                    else -> OAuthError(OAuthErrorCodes.INVALID_GRANT, "DPoP proof key does not match the authorization code")
+                }
+                null -> OAuthError(OAuthErrorCodes.INVALID_GRANT, "Restart authorization for this code")
+            }
+            if (dpopError != null) return AccessTokenResponseResult.Failure(resolvedRequest, dpopError)
+
+            val credentialAuthorization = options.credentialAuthorizationResolver?.invoke(scopedRequest, null)
+            val deadline = credentialAuthorization?.issuanceDeadline
+            val sessionExpiresAt = deadline?.let { minOf(it, Clock.System.now() + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds) } ?: session.expiresAt[TokenType.ACCESS_TOKEN]
+            val expiresAt = sessionExpiresAt ?: (Clock.System.now() + DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS.seconds)
 
             val claims = defaultAccessTokenClaims(
                 subject = subject,

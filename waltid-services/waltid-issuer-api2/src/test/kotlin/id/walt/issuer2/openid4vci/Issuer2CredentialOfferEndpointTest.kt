@@ -36,7 +36,7 @@ import id.walt.openid4vci.offers.CredentialOffer
 import id.walt.openid4vci.offers.CredentialOfferValueMode
 import id.walt.openid4vci.offers.IssuerStateMode
 import id.walt.openid4vci.offers.TxCode
-import id.walt.openid4vci.mdoc.MsoData
+import id.walt.mdoc.issuance.MsoData
 import id.walt.sdjwt.SDMap
 import id.waltid.openid4vci.wallet.offer.CredentialOfferParser
 import io.ktor.client.HttpClient
@@ -677,6 +677,28 @@ class Issuer2CredentialOfferEndpointTest {
         val response = apiClient().get("/openid4vci/credential-offer?id=unknown-offer")
 
         assertEquals(HttpStatusCode.NotFound, response.status)
+    }
+
+    @Test
+    fun shouldTreatReportedLookupInputsAsExactIdentifiers() = testApplication {
+        installIssuer2WithConfigFiles {
+            configureStatusPages()
+            issuer2Module(withPlugins = true)
+        }
+        val client = apiClient()
+        for (path in listOf(
+            "/issuer2/profiles/%3Cexample%3E",
+            "/issuer2/sessions/%3Cexample%3E",
+            "/openid4vci/credential-offer?id=%3Cexample%3E",
+        )) {
+            val response = client.get(path)
+            assertEquals(HttpStatusCode.NotFound, response.status, "$path: ${response.bodyAsText()}")
+            assertEquals(ContentType.Application.Json, response.contentType()?.withoutParameters())
+            assertTrue(Json.parseToJsonElement(response.bodyAsText()) is JsonObject)
+        }
+        assertEquals(HttpStatusCode.BadRequest, client.get("/openid4vci/credential-offer").status)
+        assertEquals(HttpStatusCode.OK, client.get("/issuer2/profiles/$OPEN_BADGE_PROFILE_ID").status)
+        assertEquals(emptyList(), client.listSessions())
     }
 
     private suspend fun assertAuthorizedByReferenceOffer(client: HttpClient) {

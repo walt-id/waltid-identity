@@ -13,6 +13,8 @@ import id.walt.openid4vci.clientauth.ClientAuthenticationMethodConfig
 import id.walt.openid4vci.core.OAuth2Provider
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerificationMethod
 import id.walt.openid4vci.clientauth.attestation.verifier.ClientAttestationVerifierConfig
+import id.walt.openid4vci.DefaultSession
+import id.walt.openid4vci.responses.authorization.AuthorizationResponseResult
 import id.walt.openid4vci.errors.OAuthErrorCodes
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.repository.refresh.InMemoryRefreshTokenRepository
@@ -89,6 +91,10 @@ class Issuer2PAREndpointTest {
 
         assertTrue(provider.createAuthorizationRequest(authorizeParameters) is AuthorizationRequestResult.Success)
 
+        val second = provider.createAuthorizationRequest(authorizeParameters) as AuthorizationRequestResult.Success
+        kotlin.test.assertIs<AuthorizationResponseResult.Success>(
+            provider.createAuthorizationResponse(second.request, DefaultSession(subject = "wallet"))
+        )
         val replay = provider.createAuthorizationRequest(authorizeParameters)
         assertTrue(replay is AuthorizationRequestResult.Failure)
         assertEquals(OAuthErrorCodes.INVALID_REQUEST_URI, (replay as AuthorizationRequestResult.Failure).error.error)

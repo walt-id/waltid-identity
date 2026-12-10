@@ -18,6 +18,7 @@ import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import id.walt.cose.coseCompliantCbor
 import id.walt.cose.toCoseKey
@@ -40,7 +41,6 @@ import id.walt.wallet2.handlers.WalletIssuanceOutcome
 import id.walt.wallet2.mobile.MobileWallet
 import id.walt.wallet2.mobile.MobileWalletCredentialOffer
 import id.walt.wallet2.mobile.MobileWalletIssuanceRequest
-import id.walt.wallet2.mobile.identity.SigningIdentityOperationResult
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.CREDENTIAL_OPERATION_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.UI_ELEMENT_TIMEOUT
 import id.walt.walletdemo.compose.android.WalletComposeE2EHelper.assertClaimValueVisibleAfterScrolling
@@ -134,6 +134,79 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
             request.abandon()
             withTimeout(10_000L) { request.awaitSettled() }
             registry.replace(registryId, emptyList())
+        }
+    }
+
+    @Test
+    fun systemPickerDistinguishesNestedClaimsBeforeWalletReview(): Unit = runBlocking {
+        val fixture = fixture()
+        val scenario = DemoTestBackend.presentationScenarios.first { it.id == "eudi-pid-sdjwt" }
+        val claims = Json.parseToJsonElement(
+            """{
+                "home_address":{"city":"Vienna"},
+                "work_address":{"city":"Berlin"},
+                "qualifications":[{"name":"First aid"},{"name":"Water safety"}]
+            }""",
+        ).jsonObject
+        val birthdate = "1990-01-01"
+        val ids = issueScenario(wallet, scenario, buildJsonObject {
+            put("credentialData", JsonObject(claims + ("birthdate" to JsonPrimitive(birthdate))))
+        })
+        try {
+            val stored = wallet.credentials().single { it.id in ids }
+            assertEquals(birthdate, Json.parseToJsonElement(stored.credentialDataJson).jsonObject
+                .getValue("birthdate").jsonPrimitive.content)
+            val paths = listOf(listOf("home_address", "city"), listOf("work_address", "city"), listOf("qualifications"))
+            val query = buildJsonObject {
+                scenario.verifierCredentialQuery.forEach { (key, value) -> put(key, value) }
+                put("claims", buildJsonArray {
+                    paths.forEach { path ->
+                        add(buildJsonObject { put("path", buildJsonArray { path.forEach { add(it) } }) })
+                    }
+                })
+            }
+            val queryId = query.getValue("id").jsonPrimitive.content
+            val session = DemoTestBackend.createDcApiVerifierSession(
+                credentialQueries = listOf(query),
+                expectedOrigins = listOf(nativeAppOrigin(fixture.context)),
+            )
+            val request = fixture.startCredentialRequest(session.requestJson)
+            try {
+                val pickerDetails = By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text("View details")
+                val details = requireNotNull(fixture.device.wait(Until.findObject(pickerDetails), UI_ELEMENT_TIMEOUT)) {
+                    "Credential Manager did not show View details"
+                }
+                listOf("Home address › City", "Work address › City", "Qualifications").forEach { expected ->
+                    assertTextContainingVisibleInForegroundWindow(
+                        fixture.device, expected, "Credential Manager did not show '$expected'",
+                    )
+                }
+                details.click()
+                assertTextContainingVisibleInForegroundWindow(
+                    fixture.device, "2 stored entries", "Credential Manager details did not show the compound summary",
+                )
+                assertEquals(null, fixture.device.findCredentialManagerText("First aid"))
+                val goBack = By.pkg(CREDENTIAL_SELECTOR_PACKAGE).text("Go back")
+                requireNotNull(fixture.device.wait(Until.findObject(goBack), UI_ELEMENT_TIMEOUT)) {
+                    "Credential Manager details did not show Go back"
+                }.click()
+                assertTrue("Credential Manager did not return to the picker", fixture.device.wait(
+                    Until.hasObject(pickerDetails), UI_ELEMENT_TIMEOUT,
+                ))
+
+                val credential = fixture.share(request, candidateText = scenario.credentialConfigurationId)
+                val info = assertVerifierAccepted(
+                    session.sessionId, credential.credentialJson, queryId, SD_JWT_REQUIRED_POLICIES,
+                )
+                val received = info.getValue("presented_credentials").jsonObject.getValue(queryId)
+                    .jsonArray.single().jsonObject.getValue("credentialData").jsonObject
+                claims.forEach { (key, value) -> assertEquals(value, received.getValue(key)) }
+                assertFalse("Verifier received the unrequested birthdate", "birthdate" in received)
+            } finally {
+                request.abandon()
+            }
+        } finally {
+            ids.forEach { check(wallet.deleteCredential(it)) }
         }
     }
 
@@ -273,7 +346,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
 
         val portraitDisclosure = presentation.substringBeforeLast('~').split('~').drop(1)
             .map { Json.parseToJsonElement(Base64.decode(it, Base64.URL_SAFE).decodeToString()).jsonArray }
-            .single { it[1].jsonPrimitive.content == "portrait" }
+            .single { it[1].jsonPrimitive.content == "picture" }
         assertArrayEquals(
             "SD-JWT must return the image as a selective disclosure",
             IMAGE_BYTES,
@@ -337,7 +410,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                         assertTextContainingVisibleAfterScrolling(fixture.device, value, "Payment review is missing '$value'")
                     }
                     listOf("Confirm this payment", "Payee", "Payee ID", "Amount",
-                        "Check the payee and amount before confirming.", "Confirm payment", "Cancel payment").forEach { label ->
+                        "Check the payee, amounts, timing and recurring terms before confirming.", "Confirm payment", "Cancel payment").forEach { label ->
                         WalletComposeE2EHelper.assertTextVisibleAfterScrolling(fixture.device, listOf(label),
                             "Payment review is missing issuer instruction '$label'")
                     }
@@ -591,7 +664,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                     UI_ELEMENT_TIMEOUT,
                 ),
             )
-            for (claim in listOf("given_name", "family_name")) {
+            for (claim in listOf("Given name", "Family name")) {
                 assertNotNull("Credential Manager did not display requested claim '$claim'",
                     fixture.device.findCredentialManagerText(claim))
             }
@@ -917,7 +990,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
             assertEquals(IMAGE_BYTES.size, portrait.getValue("length").jsonPrimitive.int)
             Base64.decode(portrait.getValue("base64url").jsonPrimitive.content, Base64.URL_SAFE)
         } else {
-            Base64.decode(presented.getValue("portrait").jsonPrimitive.content, Base64.DEFAULT)
+            Base64.decode(presented.getValue("picture").jsonPrimitive.content, Base64.DEFAULT)
         }
         assertArrayEquals("Verifier received different image bytes for $presentedCredentialId", IMAGE_BYTES, returnedImage)
         assertTrue("Image fixture must exercise the large-response path", responseJson.length > 200_000)
@@ -938,23 +1011,30 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                     if (scenario.format == "mso_mdoc") {
                         put(MDL_NAMESPACE, buildJsonObject { put("portrait", portrait) })
                     } else {
-                        put("portrait", portrait)
+                        put("picture", portrait)
                     }
                 })
                 if (scenario.format == "dc+sd-jwt") {
                     put("selectiveDisclosure", buildJsonObject {
                         put("fields", buildJsonObject {
-                            listOf("birth_date", "portrait").forEach { name ->
+                            listOf("birthdate", "picture").forEach { name ->
                                 put(name, buildJsonObject { put("sd", JsonPrimitive(true)) })
                             }
                         })
                     })
                 }
             }
-            val offer = DemoTestBackend.createOffer(
-                scenario,
-                runtimeOverrides = imageOverrides.takeIf { scenario.id in setOf("iso-mdl", "eudi-pid-sdjwt") },
+            return issueScenario(
+                wallet, scenario, imageOverrides.takeIf { scenario.id in setOf("iso-mdl", "eudi-pid-sdjwt") },
             )
+        }
+
+        private suspend fun issueScenario(
+            wallet: MobileWallet,
+            scenario: DemoTestBackend.CredentialScenario,
+            runtimeOverrides: JsonObject?,
+        ): List<String> {
+            val offer = DemoTestBackend.createOffer(scenario, runtimeOverrides = runtimeOverrides)
             val session = wallet.startIssuance(
                 MobileWalletIssuanceRequest(offer = MobileWalletCredentialOffer.Uri(offer.offerUrl))
             )
@@ -1011,7 +1091,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 add(buildJsonObject {
                     put("path", buildJsonArray {
                         if (scenario.format == "mso_mdoc") add(JsonPrimitive(MDL_NAMESPACE))
-                        add(JsonPrimitive("portrait"))
+                        add(JsonPrimitive(if (scenario.format == "mso_mdoc") "portrait" else "picture"))
                     })
                 })
             }))
@@ -1040,6 +1120,8 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 hasGooglePlayServices(context),
             )
 
+            WalletComposeE2EHelper.launch(context, signingProtectionMode = "disabled")
+            WalletComposeE2EHelper.unlock(UiDevice.getInstance(instrumentation))
             val created = createAndroidDemoMobileWallet(
                 context = context,
                 // This Play Store emulator cannot enforce protected signing keys; production
@@ -1049,10 +1131,7 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
                 ),
             )
             provisionedWallet = created.wallet
-            val identity = provisionedWallet.signingIdentity.initialize()
-            assertTrue("Could not initialize the fixture signing identity: $identity", identity is SigningIdentityOperationResult.Active)
             created.bootstrap(WalletDemoSigningProtection.None)
-            demoWalletConfig().signingProtectionStore(context).save(WalletDemoSigningProtection.None)
 
             provisionedWallet.credentials().forEach { credential ->
                 check(provisionedWallet.deleteCredential(credential.id)) {

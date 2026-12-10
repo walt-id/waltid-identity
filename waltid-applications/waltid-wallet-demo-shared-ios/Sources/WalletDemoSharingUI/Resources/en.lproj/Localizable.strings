@@ -24,6 +24,7 @@
 "Credential information" = "Credential information";
 "Receive %@" = "Receive %@";
 "Copies: %d" = "Copies: %d";
+"Records: %d · Copies per record: %d" = "Records: %d · Copies per record: %d";
 "Fewer copies of %@" = "Fewer copies of %@";
 "More copies of %@" = "More copies of %@";
 "Values have not been received yet." = "Values have not been received yet.";

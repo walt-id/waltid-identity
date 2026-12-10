@@ -1,12 +1,16 @@
 package id.walt.issuer2.models
 
+import id.walt.issuer2.domain.IssuanceRequest
 import id.walt.issuer2.domain.IssuanceResult
+import id.walt.openid4vci.requests.authorization.DefaultAuthorizationRequest
 import id.walt.openid4vci.requests.notification.NotificationEvent
 import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.domain.CredentialStatusConfiguration
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.nullable
+import kotlinx.serialization.descriptors.listSerialDescriptor
 import kotlinx.serialization.descriptors.mapSerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.builtins.serializer
@@ -31,14 +35,42 @@ private val publicIssuanceResultDescriptor: SerialDescriptor =
         element("walletNotificationEventDescription", String.serializer().nullable.descriptor, isOptional = true)
     }
 
+private val publicIssuanceRequestDescriptor: SerialDescriptor =
+    buildClassSerialDescriptor("id.walt.issuer2.models.PublicIssuanceRequest") {
+        val request = IssuanceRequest.serializer().descriptor
+        for (index in 0 until request.elementsCount) {
+            val name = request.getElementName(index)
+            if (name != "mdlBirthYear") element(
+                name, request.getElementDescriptor(index), isOptional = request.isElementOptional(index),
+            )
+        }
+    }
+
+private val publicAuthorizationRequestDescriptor = buildClassSerialDescriptor("id.walt.issuer2.models.PublicAuthorizationRequest") {
+    val request = DefaultAuthorizationRequest.serializer().descriptor
+    for (index in 0 until request.elementsCount) {
+        val name = request.getElementName(index)
+        if (name != "pushedRequestId") element(name, request.getElementDescriptor(index), isOptional = request.isElementOptional(index))
+    }
+}.nullable
+
+private val privateSessionFields = setOf(
+    "deferredState", "issuanceClaimId", "credentialStatusIssuance", "externalLoginStarted", "externalLoginVisits",
+)
+
 val multiIssuanceSessionDescriptor: SerialDescriptor =
     buildClassSerialDescriptor("id.walt.issuer2.models.MultiIssuanceSession") {
         val session = IssuanceSession.serializer().descriptor
         for (index in 0 until session.elementsCount) {
             val name = session.getElementName(index)
-            if (name !in setOf("deferredState", "issuanceClaimId", "credentialStatusIssuance")) element(
+            if (name !in privateSessionFields) element(
                 name,
-                if (name == "issuanceResults") mapSerialDescriptor(String.serializer().descriptor, publicIssuanceResultDescriptor) else session.getElementDescriptor(index),
+                when (name) {
+                    "authorizationRequest" -> publicAuthorizationRequestDescriptor
+                    "issuanceRequests" -> listSerialDescriptor(publicIssuanceRequestDescriptor)
+                    "issuanceResults" -> mapSerialDescriptor(String.serializer().descriptor, publicIssuanceResultDescriptor)
+                    else -> session.getElementDescriptor(index)
+                },
                 isOptional = session.isElementOptional(index),
             )
         }
@@ -50,10 +82,13 @@ val singleIssuanceSessionDescriptor: SerialDescriptor =
         val session = IssuanceSession.serializer().descriptor
         for (index in 0 until session.elementsCount) {
             val name = session.getElementName(index)
-            if (name !in setOf("issuanceRequests", "issuanceResults", "authorizedCredentialIdentifiers", "deferredState", "issuanceClaimId", "credentialStatusIssuance"))
-                element(name, session.getElementDescriptor(index), isOptional = session.isElementOptional(index))
+            if (name !in privateSessionFields && name !in setOf("issuanceRequests", "issuanceResults", "authorizedCredentialIdentifiers"))
+                element(
+                    name, if (name == "authorizationRequest") publicAuthorizationRequestDescriptor else session.getElementDescriptor(index),
+                    isOptional = session.isElementOptional(index),
+                )
         }
-        val request = id.walt.issuer2.domain.IssuanceRequest.serializer().descriptor
+        val request = publicIssuanceRequestDescriptor
         for (index in 0 until request.elementsCount) {
             val name = request.getElementName(index)
             if (name != "credentialIdentifier") element(
@@ -86,16 +121,15 @@ fun IssuanceSession.toPublicJson(json: Json = Json): JsonObject {
         it.copy(webhook = it.webhook?.copy(signingSecret = null))
     }
     val publicSnapshot = copy(issuanceRequests = publicRequests, notifications = publicNotifications)
-    val encoded = JsonObject(json.encodeToJsonElement(publicSnapshot).jsonObject - buildSet {
-        add("deferredState")
-        add("issuanceClaimId")
-        add("credentialStatusIssuance")
-        if (deferredStatus == null) add("deferredStatus")
-    })
-    fun publicRequest(request: id.walt.issuer2.domain.IssuanceRequest): JsonObject {
-        val value = json.encodeToJsonElement(request).jsonObject
-        return if (CredentialStatusConfiguration.isPreallocated(request.credentialStatus))
-            JsonObject(value - "credentialStatus") else value
+    val encoded = json.encodeToJsonElement(publicSnapshot).jsonObject.toMutableMap().apply {
+        keys.removeAll(privateSessionFields)
+        if (deferredStatus == null) remove("deferredStatus")
+        (get("authorizationRequest") as? JsonObject)?.let { put("authorizationRequest", JsonObject(it - "pushedRequestId")) }
+    }
+    fun publicRequest(request: IssuanceRequest): JsonObject {
+        val fields = json.encodeToJsonElement(request).jsonObject - "mdlBirthYear"
+        return JsonObject(if (CredentialStatusConfiguration.isPreallocated(request.credentialStatus))
+            fields - "credentialStatus" else fields)
     }
     if (publicRequests.size != 1) {
         val publicSession = JsonObject(encoded + ("issuanceRequests" to JsonArray(publicRequests.map(::publicRequest))))
@@ -114,7 +148,7 @@ fun IssuanceSession.toPublicJson(json: Json = Json): JsonObject {
         })))
     }
     val request = publicRequests.single()
-    val fields = encoded.toMutableMap()
+    val fields = encoded
     fields.keys.removeAll(setOf("issuanceRequests", "issuanceResults", "authorizedCredentialIdentifiers", "deferredState"))
     fields.putAll(
         publicRequest(request) - setOf(

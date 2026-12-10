@@ -7,6 +7,12 @@ This module contains runners for several protocol roles. Each role has different
 service dependencies, credentials, callback URLs, and test plans. Start with the
 role-specific guide rather than assuming that one setup applies to every runner.
 
+## Hosted plan retention
+
+Identity CI appends a source marker to each OpenID plan description when it creates the plan. It includes the GitHub run ID, attempt and SHA. Pull requests use `branch`, pushes to main use `main`, and release candidates include their version and source branch class. A candidate can originate on either main or a patch branch. Local runs keep their original descriptions.
+
+The hosted cleanup job uses this information to apply seven days to branch results and fourteen days to main results after the last activity. It protects candidates pending promotion and keeps promoted release evidence indefinitely. GitHub Actions artifact expiry is configured separately.
+
 ## Start Here
 
 | Role | Use this guide |

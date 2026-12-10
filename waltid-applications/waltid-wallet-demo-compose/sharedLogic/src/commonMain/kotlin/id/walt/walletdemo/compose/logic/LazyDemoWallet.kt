@@ -7,14 +7,13 @@ import kotlinx.coroutines.flow.flow
 
 internal open class LazyDemoWallet<Wallet : DemoWallet>(
     private val createWallet: suspend () -> Wallet,
-) : DemoWallet {
+) : DemoWallet, DemoWalletInventory {
     private val mutex = Mutex()
     private var wallet: Wallet? = null
 
-    protected suspend fun wallet(): Wallet =
-        wallet ?: mutex.withLock {
-            wallet ?: createWallet().also { wallet = it }
-        }
+    protected suspend fun wallet(): Wallet = wallet ?: mutex.withLock { openIfNeeded() }
+
+    private suspend fun openIfNeeded(): Wallet = wallet ?: createWallet().also { wallet = it }
 
     override val supportsClaimReview: Boolean get() = wallet?.supportsClaimReview == true
     override suspend fun reviewPresentation(
@@ -62,6 +61,8 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
         statusReviewEpoch: Long?,
     ): WalletDemoOperationResult = wallet().submitStatusReviewedPresentation(previewHandle, selectedCredentialOptions, selectedDisclosureOptions, reviewedStatus, did, paymentConsentRevision, statusReviewEpoch)
 
+    override suspend fun listCredentialSummaries() = wallet().listCredentialSummaries()
+    override suspend fun credential(id: String) = wallet().credential(id)
     override suspend fun listCredentials(): List<WalletDemoCredential> =
         wallet().listCredentials()
 
@@ -71,7 +72,8 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
     override suspend fun beginAuthorizationIssuance(sessionId: String, credentials: List<WalletDemoCredentialSelection>) =
         wallet().beginAuthorizationIssuance(sessionId, credentials)
 
-
+    override suspend fun approveSigning(sessionId: String) = wallet().approveSigning(sessionId)
+    override suspend fun declineSigning(sessionId: String) = wallet().declineSigning(sessionId)
     override suspend fun listDeferredIssuance() = wallet().listDeferredIssuance()
 
     override suspend fun continuePreAuthorizedIssuance(sessionId: String, transactionCode: String?, credentials: List<WalletDemoCredentialSelection>) =
@@ -129,7 +131,8 @@ internal open class LazyDemoWallet<Wallet : DemoWallet>(
 
     override suspend fun deleteWallet() {
         mutex.withLock {
-            wallet?.deleteWallet()
+            // A reset resumed after process death has no cached handle.
+            openIfNeeded().deleteWallet()
             wallet = null
         }
     }

@@ -145,10 +145,11 @@ class ConformanceInterface(
         val server = if (fullPlan) conformanceHttp.get("/api/server").body<JsonObject>().also {
             FullPlanEvidence.requirePinnedSuite(it)
         } else null
-        if (!fullPlan) println("POST body: $testPlanCreationConfiguration")
+        val configuration = testPlanCreationConfiguration.withCiOrigin(System.getenv())
+        if (!fullPlan) println("POST body: $configuration")
         val response = conformanceHttp.post(createTestPlanUrl) {
             contentType(ContentType.Application.Json)
-            setBody(testPlanCreationConfiguration)
+            setBody(configuration)
         }.bodyAsText().also { println(it) }
 
         // Check if response is an error
@@ -157,7 +158,7 @@ class ConformanceInterface(
         }
 
         return response.fromJson<CreateTestPlanResponse>().also { plan ->
-            if (server != null) FullPlanEvidence.write(server, plan, createTestPlanUrl.parameters["variant"], testPlanCreationConfiguration)
+            if (server != null) FullPlanEvidence.write(server, plan, createTestPlanUrl.parameters["variant"], configuration)
         }
     }
 

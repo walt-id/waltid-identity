@@ -57,16 +57,31 @@ public struct CredentialCardSummary {
 
     /// The list card uses issuer artwork and a title; personal claim groups stay unopened.
     public static func stored(from credential: Credential) -> CredentialCardSummary {
+        stored(format: credential.format, label: credential.label, typeMetadataJSON: credential.credentialDataJSON, metadataJSON: credential.metadataJSON)
+    }
+
+    public static func stored(from summary: CredentialSummary, includeIssuer: Bool = false) -> CredentialCardSummary {
+        let issuer = includeIssuer ? issuerName(
+            StoredCredentialMetadataParser.issuerDisplay(from: summary.metadataJSON, preferredLocales: Locale.preferredLanguages)?.name,
+            fallback: summary.issuer
+        ) : ""
+        return stored(format: summary.format, label: summary.label, typeMetadataJSON: summary.typeMetadataJSON,
+                      metadataJSON: summary.metadataJSON, issuer: issuer)
+    }
+
+    private static func stored(format: String, label: String?, typeMetadataJSON: String, metadataJSON: String?,
+                               issuer: String = "") -> CredentialCardSummary {
         let display = StoredCredentialMetadataParser.credentialDisplay(
-            from: credential.metadataJSON, preferredLocales: Locale.preferredLanguages
+            from: metadataJSON, preferredLocales: Locale.preferredLanguages
         )
         return CredentialCardSummary(
             title: CredentialTitles.displayName(
-                format: credential.format,
-                credentialDataJSON: credential.credentialDataJSON,
+                format: format,
+                credentialDataJSON: typeMetadataJSON,
                 displayName: display?.name,
-                fallback: credential.label ?? credential.format
+                fallback: label ?? format
             ),
+            issuer: issuer,
             backgroundColor: display?.backgroundColor,
             backgroundImageURI: display?.backgroundImageURI,
             textColor: display?.textColor,
@@ -80,9 +95,7 @@ extension CredentialDetails {
     public var cardSummary: CredentialCardSummary {
         CredentialCardSummary(
             title: cardTitle,
-            issuer: issuerDisplay?.name?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
-                ?? issuer?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
-                ?? CredentialDisplayText.unknown,
+            issuer: issuerName(issuerDisplay?.name, fallback: issuer),
             backgroundColor: credentialDisplay?.backgroundColor,
             backgroundImageURI: credentialDisplay?.backgroundImageURI,
             textColor: credentialDisplay?.textColor,
@@ -90,6 +103,12 @@ extension CredentialDetails {
             logoAltText: credentialDisplay?.logoAltText
         )
     }
+}
+
+private func issuerName(_ name: String?, fallback: String?) -> String {
+    name?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+        ?? fallback?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+        ?? CredentialDisplayText.unknown
 }
 
 private extension String {

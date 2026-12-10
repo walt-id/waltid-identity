@@ -89,6 +89,15 @@ class WalletDateTimeTest {
     }
 
     @Test
+    fun farFutureExpiryPreservesYearAndFractionalSeconds() {
+        val instant = Instant.parse("9999-12-31T12:34:56.123456789Z")
+        val formatted = WalletDateTime.format(instant, "UTC", "en-GB")
+        assertTrue("9999" in formatted.date, formatted.date)
+        assertEquals("12:34:56.123456789", formatted.time)
+        assertEquals("UTC", formatted.timeZone)
+    }
+
+    @Test
     fun localConversionKeepsTheCalendarEraUnambiguous() {
         val formatted = WalletDateTime.format(Instant.parse("0001-01-01T00:00:00Z"), "Etc/GMT+1", "en-GB")
         assertTrue(formatted.date.contains("31 Dec"), formatted.fullText)

@@ -32,6 +32,7 @@ internal class CertificateMetadataSigner private constructor(
     private val certificates: List<X509Certificate>,
     private val now: () -> Instant,
 ) : MetadataJwtSigner {
+    internal val leafCertificate get() = certificates.first()
     private val certificateChain = certificates.map { Base64.encode(it.encodedDer.toByteArray()) }
 
     override suspend fun sign(metadata: CredentialIssuerMetadata): String {
@@ -133,8 +134,12 @@ internal class CertificateMetadataSigner private constructor(
                     )
                 }
             }
-            checked("leaf certificate must permit digital signatures") {
-                require(certificates.first().data.extensionKeyUsage?.keyPurposeIdList?.contains(CertificateKeyUsage.digitalSignature) != false)
+            checked("leaf certificate Key Usage must include digitalSignature or contentCommitment (nonRepudiation)") {
+                val leafKeyUsage = certificates.first().data.extensionKeyUsage?.keyPurposeIdList
+                require(
+                    leafKeyUsage == null || CertificateKeyUsage.digitalSignature in leafKeyUsage ||
+                        CertificateKeyUsage.nonRepudiation in leafKeyUsage
+                )
             }
             return certificates
         }

@@ -1,6 +1,7 @@
 package id.walt.issuer2.repository
 
 import id.walt.openid4vci.deferred.*
+import id.walt.openid4vci.repository.replay.ProofReplayNamespace
 import id.walt.openid4vci.requests.credential.AcceptedCredentialRequest
 import id.walt.openid4vci.requests.credential.DefaultCredentialRequest
 import id.walt.openid4vci.metadata.issuer.CredentialConfiguration
@@ -41,6 +42,7 @@ import id.walt.issuer2.domain.CredentialStatusConfigurationTest.Companion.w3cSta
 import id.walt.issuer2.domain.IssuanceResult
 import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.repository.openid4vci.ConfiguredAuthorizationCodeRepository
+import id.walt.issuer2.repository.openid4vci.ConfiguredProofReplayRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredPARRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredPreAuthorizedCodeRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredRefreshTokenRepository
@@ -58,8 +60,10 @@ import id.walt.openid4vci.requests.token.DefaultAccessTokenRequest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Instant
 import kotlin.time.Duration
 import kotlinx.serialization.json.Json
@@ -90,6 +94,26 @@ class ConfiguredRedisRepositoryTest {
 
     @AfterEach
     fun clear() = clearIssuer2TestEnvironment()
+
+    @Test
+    fun authorizationCodesRedeemAcrossRedisBackedIssuerProcessesOnce() = runBlocking {
+        checkRedisIssuerReplicas(redisContainer.host, redisContainer.firstMappedPort)
+    }
+
+    @Test
+    fun reopenedReplayRepositoryRecognizesPreviouslyRecordedKeys() = runTest {
+        configureRedisPersistence()
+        val issuer = "https://issuer.example/openid4vci"
+        val replayKey = java.util.UUID.randomUUID().toString()
+        val now = Clock.System.now()
+        val retainUntil = now + 1.minutes
+        ConfiguredProofReplayRepository(issuer).use { first ->
+            assertTrue(first.recordIfUnused(ProofReplayNamespace.DPOP, replayKey, now, retainUntil))
+        }
+        ConfiguredProofReplayRepository(issuer).use { reopened ->
+            assertFalse(reopened.recordIfUnused(ProofReplayNamespace.DPOP, replayKey, now, retainUntil))
+        }
+    }
 
     @Test
     fun statusReservationsAreAtomicPermanentAndRecoverAcrossRepositoryInstances() = runTest {
@@ -368,6 +392,23 @@ class ConfiguredRedisRepositoryTest {
     }
 
     @Test
+    fun redisWritesRetainTheFullFractionalLifetime() {
+        JedisPooled(redisContainer.host, redisContainer.firstMappedPort).use { redis ->
+            val namespace = "fractional-ttl-${java.util.UUID.randomUUID()}"
+            val ttl = 60_990_500.microseconds
+            val persistence = id.walt.commons.persistence.RedisPersistence<String>(namespace, ttl, { it }, { it }, redis)
+            // A key written later with the same rounded-up TTL must expire at least this late.
+            redis.psetex("$namespace:reference", 60_991L, "reference")
+            val earliestExpiry = redis.pexpireTime("$namespace:reference")
+            persistence["default"] = "value"
+            persistence.set("explicit", "value", ttl)
+            for (id in listOf("default", "explicit")) {
+                kotlin.test.assertTrue(redis.pexpireTime("$namespace:$id") >= earliestExpiry)
+            }
+        }
+    }
+
+    @Test
     fun redisRetentionDoesNotShortenExistingDeadline() = runTest {
         JedisPooled(redisContainer.host, redisContainer.firstMappedPort).use { redis ->
             val namespace = "deferred-retention-${java.util.UUID.randomUUID()}"
@@ -410,6 +451,21 @@ class ConfiguredRedisRepositoryTest {
             assertEquals(savedSession, restartedSessionRepository.get(session.sessionId))
             assertEquals(savedSession, restartedSessionRepository.take(session.sessionId))
             assertNull(sessionRepository.take(session.sessionId))
+
+            val profileSession = session.copy(authenticationMethod = AuthenticationMethod.AUTHORIZED)
+            val competingSession = profileSession.copy(issuanceRequests = profileSession.issuanceRequests.map {
+                it.copy(credentialIdentifier = "competing-credential")
+            })
+            val (inserted, competingInserted) = awaitAll(
+                async(Dispatchers.IO) { sessionRepository.insertProfileSession(profileSession) },
+                async(Dispatchers.IO) { restartedSessionRepository.insertProfileSession(competingSession) },
+            )
+            assertEquals(!inserted, competingInserted)
+            val winner = if (inserted) profileSession else competingSession
+            val persisted = assertNotNull(restartedSessionRepository.take(session.sessionId))
+            assertEquals(winner.issuanceRequests.single().credentialIdentifier, persisted.issuanceRequests.single().credentialIdentifier)
+            assertNotNull(persisted.issuanceRequests.single().crypto2IssuerStoredKey)
+            assertNull(sessionRepository.get(session.sessionId))
 
             authorizationCodeRepository.save(authorizationCode)
             val restartedAuthorizationCodeRepository = ConfiguredAuthorizationCodeRepository()
@@ -527,6 +583,7 @@ class ConfiguredRedisRepositoryTest {
     )
 
     private fun testAuthorizationCode(suffix: String) = DefaultAuthorizationCodeRecord(
+        issuedAt = kotlin.time.Clock.System.now(),
         pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
         code = "redis-auth-code-$suffix",
         clientId = "wallet-client",

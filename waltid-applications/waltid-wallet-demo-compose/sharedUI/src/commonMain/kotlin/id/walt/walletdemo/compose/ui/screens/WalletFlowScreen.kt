@@ -24,6 +24,8 @@ internal fun WalletFlowScreen(
         requestKey = "${state.selectedTab}:${state.receiveNavigationResetKey}:${state.presentationNavigationResetKey}",
         offer = state.offerPreview,
         savedCredentials = state.receivedCredentials(),
+        credentialRevision = (state.session as? WalletSessionState.Ready)?.credentialRevision ?: 0,
+        loadCredential = controller::credentialDetails,
         enabled = !state.isBusy,
         onClose = onClose.takeIf { state.canDismissExternalFlow },
         header = {

@@ -41,6 +41,7 @@ import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.*
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -98,11 +99,49 @@ class CredentialSignaturePolicyTest {
     }
 
     @Test
-    fun didIssuerKeyTakesPrecedenceOverX5c() = runTest {
+    fun verifiesDidIssuerCredentialWhoseX5cLeafHoldsTheDidKey() = runTest {
         val (didKey, did) = generateDidJwkKey()
+
+        assertTrue(CredentialSignaturePolicy().verify(createDidIssuerCredentialWithX5c(did, signer = didKey, x5cKey = didKey)).isSuccess)
+    }
+
+    @Test
+    fun rejectsDidIssuerCredentialCarryingAnotherSignersX5c() = runTest {
+        val (didKey, did) = generateDidJwkKey()
+        val certifiedKey = generateSigningKey()
+
+        // A self-signed credential must not present someone else's (e.g. a trusted issuer's) chain.
+        val result = CredentialSignaturePolicy().verify(createDidIssuerCredentialWithX5c(did, signer = didKey, x5cKey = certifiedKey))
+
+        assertContains(result.exceptionOrNull()?.message.orEmpty(), "x5c leaf certificate does not hold the key")
+    }
+
+    @Test
+    fun rejectsDidIssuerSdJwtCarryingAnotherSignersX5c() = runTest {
+        val (didKey, did) = generateDidJwkKey()
+        val credential = createDidIssuerCredentialWithX5c(did, signer = didKey, x5cKey = generateSigningKey(), sdJwt = true)
+
+        val result = CredentialSignaturePolicy().verify(credential)
+
+        assertContains(result.exceptionOrNull()?.message.orEmpty(), "x5c leaf certificate does not hold the key")
+    }
+
+    @Test
+    fun rejectsDidIssuerSdJwtWhoseX5cHeaderIsNotAnArray() = runTest {
+        val (didKey, did) = generateDidJwkKey()
+        // The leaf would match the DID key; only the header type is wrong.
+        val credential = createDidIssuerCredentialWithX5c(did, signer = didKey, x5cKey = didKey, sdJwt = true, x5cAsString = true)
+
+        val result = CredentialSignaturePolicy().verify(credential)
+
+        assertContains(result.exceptionOrNull()?.message.orEmpty(), "x5c header must be an array")
+    }
+
+    @Test
+    fun didIssuerKeyTakesPrecedenceOverX5c() = runTest {
+        val (_, did) = generateDidJwkKey()
         val attackerKey = generateSigningKey()
 
-        assertTrue(CredentialSignaturePolicy().verify(createDidIssuerCredentialWithX5c(did, signer = didKey, x5cKey = attackerKey)).isSuccess)
         assertTrue(CredentialSignaturePolicy().verify(createDidIssuerCredentialWithX5c(did, signer = attackerKey, x5cKey = attackerKey)).isFailure)
     }
 
@@ -211,27 +250,48 @@ class CredentialSignaturePolicyTest {
         return key to "did:jwk:" + base64.encode(publicJwkJson.encodeToByteArray())
     }
 
-    /** A JWT VC whose `iss` is [did], signed by [signer], that also carries an `x5c` header for [x5cKey]. */
-    private suspend fun createDidIssuerCredentialWithX5c(did: String, signer: Key, x5cKey: Key): DigitalCredential {
+    /**
+     * A credential whose `iss` is [did], signed by [signer], that also carries an `x5c` header for [x5cKey]:
+     * an SD-JWT VC when [sdJwt] is set, otherwise a W3C JWT VC. [x5cAsString] puts the certificate in the
+     * header as a bare string instead of an array.
+     */
+    private suspend fun createDidIssuerCredentialWithX5c(
+        did: String,
+        signer: Key,
+        x5cKey: Key,
+        sdJwt: Boolean = false,
+        x5cAsString: Boolean = false,
+    ): DigitalCredential {
         val certificate = X509CertificateUtil.createSelfSignedCertificate(
             x5cKey,
             SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER),
         ) { subjectDn = "CN=Credential issuer" }
-        val payload = buildJsonObject { put("iss", did) }
+        val leaf = JsonPrimitive(Base64.encode(certificate.encodedDer.toByteArray()))
+        val payload = buildJsonObject {
+            put("iss", did)
+            if (sdJwt) put("vct", "https://issuer.example/identity-credential")
+        }
         val signed = CompactJws.sign(
             payload = Json.encodeToString(payload).encodeToByteArray(),
             key = signer,
             algorithm = JwsAlgorithm.ES256,
             protectedHeader = buildJsonObject {
+                if (sdJwt) put("typ", "dc+sd-jwt")
                 put("kid", "$did#0")
-                put("x5c", JsonArray(listOf(JsonPrimitive(Base64.encode(certificate.encodedDer.toByteArray())))))
+                put("x5c", if (x5cAsString) leaf else JsonArray(listOf(leaf)))
             },
         )
-        return W3C11(
-            credentialData = payload,
-            signature = JwtCredentialSignature(signed, CompactJws.decodeUnverified(signed).protectedHeader),
-            signed = signed,
-        )
+        val header = CompactJws.decodeUnverified(signed).protectedHeader
+        return if (sdJwt) {
+            SdJwtCredential(
+                dmtype = CredentialDetectorTypes.SDJWTVCSubType.sdjwtvc,
+                credentialData = payload,
+                signature = SdJwtCredentialSignature(signed, header),
+                signed = signed,
+            )
+        } else {
+            W3C11(credentialData = payload, signature = JwtCredentialSignature(signed, header), signed = signed)
+        }
     }
 
     private suspend fun createCoseW3cCredential(): DigitalCredential {

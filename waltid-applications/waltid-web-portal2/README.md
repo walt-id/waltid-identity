@@ -54,24 +54,25 @@ This portal enables users to:
 2. **Create Offer**: Portal calls the Issuer API to generate a credential offer
 3. **Deliver to wallet** using one of:
    - **QR / deep link**: A QR code is displayed for the wallet to scan (enter PIN if required)
-   - **Digital Credentials API**: The portal enriches the offer with issuer/AS metadata and calls `navigator.credentials.create` with protocol `openid4vci-v1` to engage a wallet (Chrome may show a proximity QR). Browser create() handoff success/failure is ignored; the result log follows issuer OpenID4VCI SSE only. The issuer stays standard OpenID4VCI — there is no issuer-side DC API protocol mode.
+   - **Digital Credentials API**: The portal enriches the offer with issuer/AS metadata and calls `navigator.credentials.create` with protocol `openid4vci-v1` to engage a wallet (Chrome may show a proximity QR).
 4. **Monitor Events**: Real-time SSE events show each issuer step (`requested_token`, `generated_mdoc`, `issuance_status`, etc.)
 5. **Wallet Receives**: User accepts the credential in their wallet
 
 #### Digital Credentials API issuance requirements
 
-DC API issuance is experimental (Chrome origin trial). Official setup guide:
-[Digital Credentials API for credential issuance](https://developer.chrome.com/blog/digital-credentials-api-143-issuance-ot).
+Chrome 155 and later support issuance from a secure context (HTTPS or localhost). Use a compatible Android wallet on the same device or scan Chrome’s cross-device QR code with an Android device. The browser hands the offer to the wallet, which completes issuance with the issuer. [Chrome issuance guide](https://developer.chrome.com/blog/digital-credentials-api-issuance)
 
-To try it:
+In Simple view, selecting Digital Credentials API fixes **Quantity** at **Single** and **Collection** at **Instant**. Returning to QR / deep link restores the previous issuance choices. The EUDI Reference Wallet receives issuance offers by QR / deep link and uses DC API for presentation. [EUDI wallet DC API protocols](https://github.com/eu-digital-identity-wallet/eudi-lib-android-wallet-core/blob/main/DIGITAL_CREDENTIAL_API.md#supported-protocols)
 
-- Chrome 143+ on desktop and/or Android
-- Enable `chrome://flags/#web-identity-digital-credentials-creation`
-- Google Play services 24.0+ on Android, plus a compatible wallet (for example CMWallet)
-- Prefer HTTPS (or localhost) so the page is a secure context
-- Hosted demos may also need a Chrome origin-trial token for the site origin
+#### When the browser rejects a handoff
 
-If DC API is unavailable, the portal disables that delivery option and links to the docs above — use QR / deep link instead. The issuer API is unchanged.
+[Google confirmed a Play services issue](https://issues.chromium.org/issues/581467761#comment4) that can cause Chrome to reject a cross-device handoff after issuance succeeds. Portal2 logs the browser callback separately and keeps listening for issuer events. Check the wallet separately to confirm storage.
+
+For Community issuers, Portal2 also checks the same session every two seconds for up to 30 seconds.
+
+- A final issuer status takes precedence. If polling finishes first, the result log includes the available status reason and protocol error.
+- If the outcome is still unknown, **Check issuance again** repeats the lookup without creating another offer.
+- If the browser clock is past the offer deadline, Portal2 stops automatic polling and keeps listening for issuer events. Each click on **Check issuance again** fetches the session once, even if the event stream is unavailable.
 
 ### Credential Verification Flow
 
@@ -89,6 +90,9 @@ Create a `.env` file to connect to dependency services:
 
 ```text
 NUXT_PUBLIC_ISSUER_BASE=http://localhost:7005
+# Optional server-only issuer address. When set, Portal2 returns /issuer-api
+# URLs for browser metadata, session checks and event streams.
+# NUXT_ISSUER_PROXY_TARGET=http://caddy:7005
 NUXT_PUBLIC_VERIFIER_BASE=http://localhost:7004
 NUXT_PUBLIC_WALLET_URL=http://localhost:7101
 NUXT_VERIFIER_PROXY_TARGET=
@@ -128,6 +132,14 @@ NUXT_ES_DYOU_ISSUER_TARGET=
 `NUXT_ES_EMAIL` and `NUXT_ES_PASSWORD` stay on the portal2 server. It signs in at `{NUXT_ES_BASE_URL}/auth/account/emailpass` and sends the returned session token as `Authorization: Bearer`. Leave the Enterprise values empty until `scripts/provision-enterprise-demo.sh` has created the issuer services. That script reads `ES_ADMIN_TOKEN` and does not print it. On the public demo, organization creation is disabled, so the script creates a dedicated tenant in `ES_ORGANIZATION` (default `waltid`).
 
 Hosted portal2 reads the same six names from the `portal2-enterprise-secret` Kubernetes secret. Manual branch deploys create that secret from `PORTAL2_ENTERPRISE_ENV_TEST`, a dotenv document that is not committed. Test and demo deployments use the secret already present in the cluster, alongside `portal2-pid-secret`.
+
+### Batch and deferred issuance in Simple view
+
+Select a credential card and choose **Issue**. **Quantity** defaults to **Single**. For QR / deep link delivery, choose **Batch** when the issuer advertises a batch size greater than one and the credential and wallet support holder-bound copies. The offer contains one credential configuration. The wallet requests a copy for each distinct holder key in a single Credential Request.
+
+For the walt.id Wallet, choose a suggested count, open the web wallet and confirm or adjust it during review. When scanning a QR code, choose the count in the wallet if it offers that choice. EUDI Reference Wallet and d-you apply their own key policies. The portal offers d-you batches for the mdoc PID and German SD-JWT PID when advertised. The Enterprise demo provisioning script configures batch support on both issuers.
+
+For QR / deep link delivery, **Collection** defaults to **Deferred** for a supported wallet when the issuer advertises a deferred endpoint. Otherwise it defaults to **Instant**. Choose **Instant** to issue immediately. For **Deferred**, keep the portal result open, claim the offer in the wallet, then select **Approve issuance**. The wallet can collect after its polling interval. Either timing works with a single credential or a batch.
 
 ### Development
 

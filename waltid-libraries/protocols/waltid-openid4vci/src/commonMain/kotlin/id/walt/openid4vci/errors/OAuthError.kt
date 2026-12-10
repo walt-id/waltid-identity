@@ -10,6 +10,8 @@ data class OAuthError(
     val description: String? = null,
     @kotlinx.serialization.Transient
     val responseHeaders: Map<String, String> = emptyMap(),
+    @kotlinx.serialization.Transient
+    val httpStatus: Int? = null,
 )
 
 /**

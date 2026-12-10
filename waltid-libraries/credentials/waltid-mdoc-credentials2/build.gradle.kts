@@ -39,6 +39,7 @@ kotlin {
             /*
              * walt.id:
              */
+            implementation(project(":waltid-libraries:credentials:waltid-credential-mapping"))
             api(project(":waltid-libraries:crypto:waltid-cose"))
             api(project(":waltid-libraries:crypto:waltid-crypto"))
             api(project(":waltid-libraries:crypto:waltid-crypto2"))
@@ -51,9 +52,6 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(identityLibs.slf4j.simple)
-            implementation(project(":waltid-libraries:credentials:waltid-verification-policies2-vp"))
-            implementation(project(":waltid-libraries:credentials:waltid-digital-credentials"))
-            implementation(project(":waltid-libraries:protocols:waltid-openid4vp"))
         }
     }
 }

@@ -49,15 +49,12 @@ struct ReceiveView: View {
             WalletTabStatusBanner(viewModel: viewModel, tab: .receive)
             OfferReviewView(
                 preview: preview,
-                isAcceptEnabled: viewModel.acceptOfferEnabled,
                 isReviewEnabled: viewModel.offerReviewEnabled,
                 copies: viewModel.issuanceCopyCounts,
                 onCopiesChange: viewModel.updateIssuanceCopies,
                 txCode: viewModel.txCode,
                 onTxCodeChange: viewModel.updateTxCode,
-                onAccept: viewModel.acceptOffer,
-                onDecline: viewModel.declineOffer,
-                showActions: false
+                signingTargets: viewModel.signingTargets
             )
 
             if let warning = viewModel.transactionDataProfilesWarning {
@@ -70,7 +67,8 @@ struct ReceiveView: View {
                 isAcceptEnabled: viewModel.acceptOfferEnabled,
                 isReviewEnabled: viewModel.offerReviewEnabled,
                 onAccept: viewModel.acceptOffer,
-                onDecline: viewModel.declineOffer
+                onDecline: viewModel.declineOffer,
+                awaitingSigning: viewModel.awaitingSigning
             )
         }
     }
@@ -82,10 +80,10 @@ struct ReceiveView: View {
     private var resultContent: some View {
         WalletReviewScaffold {
             WalletTabStatusBanner(viewModel: viewModel, tab: .receive)
-            IssuanceResultContent(receipt: viewModel.issuanceReceipt, saved: viewModel.receivedCredentials,
-                pending: pendingCredentials,
+            IssuanceResultContent(receipt: viewModel.issuanceReceipt, summaries: viewModel.receivedCredentials,
+                credentialRevision: viewModel.credentialRevision, pending: pendingCredentials,
                 busy: viewModel.isLoading, missingSavedCount: viewModel.missingReceivedCredentialIDs.count,
-                onResume: viewModel.resumeDeferredCredential)
+                loadCredential: viewModel.credential(id:), onResume: viewModel.resumeDeferredCredential)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(sheetLayoutReady && !viewModel.isLoading
                     ? "issuance-receipt-ready" : "issuance-receipt")

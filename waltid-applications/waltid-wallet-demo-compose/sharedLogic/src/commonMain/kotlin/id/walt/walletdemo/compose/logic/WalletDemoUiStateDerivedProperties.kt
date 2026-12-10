@@ -45,6 +45,7 @@ val WalletDemoUiState.offerReviewEnabled: Boolean
 val WalletDemoUiState.acceptOfferEnabled: Boolean
     get() {
         val preview = offerPreview ?: return false
+        if (preview.awaitingSigning) return offerReviewEnabled
         return offerReviewEnabled && (preview.transactionCode?.accepts(requestDrafts.txCode) ?: true) &&
             preview.offeredCredentials.any { (issuanceCopyCounts[it.configurationId] ?: 1) > 0 } &&
             issuanceSelectionFitsHolderBudget(preview, issuanceCopyCounts)
@@ -116,6 +117,7 @@ private fun WalletSessionState.statusText(auth: WalletAuthState): String? =
             is WalletAuthState.StorageUnavailable -> auth.message
             WalletAuthState.Unlocked -> WalletDisplayText.WalletNotReady
         }
+        is WalletSessionState.Resetting -> failure
         is WalletSessionState.IdentitySetup -> "Set up your wallet"
         WalletSessionState.Bootstrapping -> WalletDisplayText.BootstrappingWallet
         is WalletSessionState.Ready -> WalletDisplayText.WalletReady

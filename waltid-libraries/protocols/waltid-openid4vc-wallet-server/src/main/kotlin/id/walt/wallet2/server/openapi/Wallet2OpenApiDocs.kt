@@ -13,6 +13,10 @@ import kotlinx.serialization.json.put
 
 object Wallet2OpenApiDocs {
 
+    /** For every route that resolves an OpenID4VP request URL. */
+    const val REQUEST_TRUST_SOURCE_UNAVAILABLE =
+        "The trust registry that authenticates the signed Request Object could not answer (X509TrustSourceUnavailable). Retry later."
+
     fun createWallet(): RouteConfig.() -> Unit = {
         tags = listOf("Wallet Management")
         summary = "Create a new wallet"
@@ -45,6 +49,9 @@ object Wallet2OpenApiDocs {
                         value = WalletCreatedResponse(walletId = "9bbbc42d-8f3a-4b1c-9e2d-1a2b3c4d5e6f")
                     }
                 }
+            }
+            HttpStatusCode.BadRequest to {
+                description = "Invalid wallet request or store selection. Omit the body or send {} to use default stores."
             }
         }
     }

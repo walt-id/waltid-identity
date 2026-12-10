@@ -1,5 +1,7 @@
 package id.walt.issuer2.openid4vci
 
+import id.walt.commons.config.ConfigManager
+import id.walt.commons.web.plugins.configureStatusPages
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.keys.KeyId
 import id.walt.crypto2.keys.KeySpec
@@ -7,6 +9,8 @@ import id.walt.crypto2.keys.KeyUsage
 import id.walt.crypto2.keys.EcCurve
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.issuer2.application.Issuer2Module
+import id.walt.issuer2.configurePlugins
 import id.walt.issuer2.controller.openapi.Issuer2RequestExamples
 import id.walt.issuer2.domain.IssuanceSession
 import id.walt.issuer2.domain.IssuanceSessionStatus
@@ -16,6 +20,8 @@ import id.walt.issuer2.models.MultiCredentialOfferCreateRequest
 import id.walt.issuer2.service.openid4vci.CredentialProofKeyAcceptance
 import id.walt.issuer2.notifications.IssuanceNotifications
 import id.walt.issuer2.notifications.IssuanceSessionEvent
+import id.walt.issuer2.repository.ConfiguredIssuanceSessionRepository
+import id.walt.issuer2.repository.IssuanceSessionRepository
 import id.walt.issuer2.testsupport.Issuer2TestNotificationServer
 import id.walt.issuer2.testsupport.Issuer2CredentialScenario
 import id.walt.issuer2.testsupport.Issuer2CredentialScenarios
@@ -28,7 +34,10 @@ import id.walt.issuer2.testsupport.createCredentialOffer
 import id.walt.issuer2.testsupport.createWalletFlowCredentialOffer
 import id.walt.issuer2.testsupport.credentialRequest
 import id.walt.issuer2.testsupport.getSession
+import id.walt.issuer2.testsupport.installIssuer2AuthenticationForTests
 import id.walt.issuer2.testsupport.installIssuer2WithConfigFiles
+import id.walt.issuer2.testsupport.issuer2TestJson
+import id.walt.issuer2.testsupport.loadIssuer2ConfigFiles
 import id.walt.openid4vci.dpop.DPoPConstants
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.requests.notification.NotificationEvent
@@ -48,6 +57,11 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.ApplicationStopped
+import io.ktor.server.application.install
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -60,6 +74,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.contentOrNull
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -188,6 +203,64 @@ class Issuer2NotificationEndpointTest {
         assertEquals(IssuanceSessionStatus.SUCCESSFUL, session.status)
         assertEquals(NotificationEvent.CREDENTIAL_FAILURE, session.walletNotificationEvent)
         assertEquals("Storage failed", session.walletNotificationEventDescription)
+    }
+
+    @Test
+    fun notificationEndpointReturnsGenericErrorsForSessionStorageFailures() = testApplication {
+        loadIssuer2ConfigFiles()
+        val sessions = ConfiguredIssuanceSessionRepository()
+        val failRead = AtomicBoolean()
+        val failWrite = AtomicBoolean()
+        val repository = object : IssuanceSessionRepository by sessions {
+            override suspend fun get(sessionId: String): IssuanceSession? {
+                check(!failRead.get()) { "Internal session read failure" }
+                return sessions.get(sessionId)
+            }
+
+            override suspend fun compareAndSet(expected: IssuanceSession, replacement: IssuanceSession): Boolean {
+                check(!failWrite.get()) { "Internal session write failure" }
+                return sessions.compareAndSet(expected, replacement)
+            }
+        }
+        application {
+            install(ContentNegotiation) { json(issuer2TestJson) }
+            configureStatusPages()
+            installIssuer2AuthenticationForTests()
+            configurePlugins()
+            val module = Issuer2Module(
+                ConfigManager.getConfig(),
+                ConfigManager.getConfig(),
+                ConfigManager.getConfig(),
+                issuanceSessionRepository = repository,
+            )
+            monitor.subscribe(ApplicationStopped) { module.close() }
+            routing {
+                module.managementController.register(this)
+                module.openId4VciController.register(this)
+            }
+        }
+        val client = apiClient()
+        val issuance = client.issueCredential()
+        suspend fun notifyWalletEvent() = client.post(issuance.notificationEndpoint) {
+            bearerAuth(issuance.accessToken)
+            contentType(ContentType.Application.Json)
+            setBody(notificationBody(issuance.notificationId, "credential_accepted"))
+        }
+
+        for (fault in listOf(failRead, failWrite)) {
+            fault.set(true)
+            val response = notifyWalletEvent()
+            fault.set(false)
+            assertEquals(HttpStatusCode.InternalServerError, response.status)
+            assertEquals(buildJsonObject {
+                put("error", "server_error")
+                put("error_description", "Notification request processing failed")
+            }, response.body<JsonObject>())
+            assertNull(client.getSession(issuance.sessionId).walletNotificationEvent)
+        }
+
+        assertEquals(HttpStatusCode.NoContent, notifyWalletEvent().status)
+        assertEquals(NotificationEvent.CREDENTIAL_ACCEPTED, client.getSession(issuance.sessionId).walletNotificationEvent)
     }
 
     @Test

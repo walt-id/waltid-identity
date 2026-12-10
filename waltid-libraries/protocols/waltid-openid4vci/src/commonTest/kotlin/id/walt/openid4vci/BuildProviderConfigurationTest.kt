@@ -19,6 +19,7 @@ import id.walt.openid4vci.errors.OAuthError
 import id.walt.openid4vci.core.OAuth2ProviderConfig
 import id.walt.openid4vci.core.PushedAuthorizationConfig
 import id.walt.openid4vci.preauthorized.DefaultPreAuthorizedCodeIssuer
+import id.walt.openid4vci.repository.replay.InMemoryProofReplayRepository
 import id.walt.openid4vci.repository.authorization.InMemoryAuthorizationCodeRepository
 import id.walt.openid4vci.repository.par.InMemoryPARRepository
 import id.walt.openid4vci.repository.preauthorized.InMemoryPreAuthorizedCodeRepository
@@ -270,7 +271,10 @@ class BuildProviderConfigurationTest {
                     pushedAuthorizationConfig = PushedAuthorizationConfig(
                         repository = InMemoryPARRepository(),
                     ),
-                    clientAttestationConfig = ClientAttestationConfig(NoopClientAttestationVerifier),
+                    clientAttestationConfig = ClientAttestationConfig(
+                        NoopClientAttestationVerifier,
+                        InMemoryProofReplayRepository(),
+                    ),
                 ),
             )
         )
@@ -310,7 +314,10 @@ class BuildProviderConfigurationTest {
                 pushedAuthorizationConfig = PushedAuthorizationConfig(
                     repository = InMemoryPARRepository(),
                 ),
-                clientAttestationConfig = ClientAttestationConfig(NoopClientAttestationVerifier),
+                clientAttestationConfig = ClientAttestationConfig(
+                    NoopClientAttestationVerifier,
+                    InMemoryProofReplayRepository(),
+                ),
             ),
         )
 
@@ -336,7 +343,10 @@ class BuildProviderConfigurationTest {
                     clientAuthenticationServiceResolver = { _, _, _ ->
                         ClientAuthenticationServiceResolution(ClientAuthenticationServiceConfig())
                     },
-                    clientAttestationConfig = ClientAttestationConfig(NoopClientAttestationVerifier),
+                    clientAttestationConfig = ClientAttestationConfig(
+                        NoopClientAttestationVerifier,
+                        InMemoryProofReplayRepository(),
+                    ),
                 ),
             )
         )
@@ -356,7 +366,10 @@ class BuildProviderConfigurationTest {
                     clientAuthenticationServiceConfig = ClientAuthenticationServiceConfig(
                         methodsByEndpoint = configuredMethods,
                     ),
-                    clientAttestationConfig = ClientAttestationConfig(NoopClientAttestationVerifier),
+                    clientAttestationConfig = ClientAttestationConfig(
+                        NoopClientAttestationVerifier,
+                        InMemoryProofReplayRepository(),
+                    ),
                 ),
             )
         )
@@ -541,7 +554,6 @@ class BuildProviderConfigurationTest {
     private object NoopPushedAuthorizationHandler : PushedAuthorizationEndpointHandler {
         override suspend fun handlePushedAuthorizationEndpointRequest(
             authorizationRequest: AuthorizationRequest,
-            clientAuthentication: Map<String, String>,
         ): PushedAuthorizationResponseResult =
             PushedAuthorizationResponseResult.Failure(OAuthError("server_error"))
     }

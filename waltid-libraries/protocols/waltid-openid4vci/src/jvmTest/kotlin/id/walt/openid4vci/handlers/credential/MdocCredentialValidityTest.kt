@@ -16,6 +16,7 @@ import id.walt.mdoc.dataelement.json.JsonObjectToCborMappingConfig
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.mso.ValidityInfo
 import id.walt.openid4vci.CredentialFormat
+import id.walt.openid4vci.errors.CredentialErrorCodes
 import id.walt.openid4vci.DefaultClient
 import id.walt.openid4vci.handlers.endpoints.credential.CredentialIssuanceBatch
 import id.walt.openid4vci.handlers.endpoints.credential.CredentialIssuanceInput
@@ -26,8 +27,9 @@ import id.walt.openid4vci.metadata.issuer.CredentialDisplay
 import id.walt.openid4vci.metadata.issuer.CredentialDisplayLogo
 import id.walt.openid4vci.requests.credential.DefaultCredentialRequest
 import id.walt.openid4vci.responses.credential.CredentialResponseResult
-import id.walt.openid4vci.mdoc.MsoData
-import id.walt.openid4vci.mdoc.MsoValidityResolver
+import id.walt.credentials.issuance.MsoDataMapping
+import id.walt.mdoc.issuance.MsoData
+import id.walt.mdoc.issuance.MsoValidUntilSource
 import id.walt.credentials.issuance.InstantClock
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -85,13 +87,63 @@ class MdocCredentialValidityTest {
     }
 
     @Test
-    fun `default validUntil uses the injected clock when rounding is disabled`() = runTest {
+    fun `only issues during the leaf certificate window while an MSO can still be valid`() = runTest {
+        val notBefore = "2026-09-08T12:00:00Z"
+        val notAfter = "2026-09-09T05:00:00Z"
+        val fixture = fixture(notBefore, notAfter)
+        assertEquals(Instant.parse(notBefore), fixture.issue(notBefore).signed)
+
+        for (roundValidity in listOf(true, false)) {
+            val nearExpiry = fixture.issueCredential(now = "2026-09-09T04:59:59Z", roundValidityToTwelveHours = roundValidity)
+            assertEquals(Instant.parse(notAfter), nearExpiry.decodeMobileSecurityObject().validityInfo.validUntil)
+            for (redemption in listOf("2026-09-08T11:59:59Z", notAfter, "2026-09-09T05:00:01Z")) {
+                val denial = fixture.issueResult(now = redemption, roundValidityToTwelveHours = roundValidity)
+                assertEquals(CredentialErrorCodes.CREDENTIAL_REQUEST_DENIED, assertIs<CredentialResponseResult.Failure>(denial).error.error)
+            }
+        }
+    }
+
+    @Test
+    fun `denies an explicit MSO expiry beyond the signer before rounding`() = runTest {
+        val fixture = fixture(notAfter = "2026-09-09T05:00:00Z")
+        val expiry = Instant.parse("2026-09-09T05:00:00.000000001Z")
+        for (roundValidity in listOf(true, false)) {
+            val result = fixture.issueResult(validUntil = expiry, roundValidityToTwelveHours = roundValidity)
+            val failure = assertIs<CredentialResponseResult.Failure>(result)
+            assertEquals(CredentialErrorCodes.CREDENTIAL_REQUEST_DENIED, failure.error.error)
+        }
+    }
+
+    @Test
+    fun `rounded batches cap default expiry at the signer expiry`() = runTest {
+        val fixture = fixture(notAfter = "2027-11-25T18:32:16Z")
+        val validity = fixture.issue("2026-12-02T03:14:15Z", credentialCount = 2)
+
+        assertEquals(fixture.certificate.data.validity.notAfter, validity.validUntil)
+    }
+
+    @Test
+    fun `unrounded default validUntil uses the injected clock and respects signer expiry`() = runTest {
+        val fixture = fixture(notAfter = "2028-01-01T10:32:16Z")
         val frozen = Instant.parse("2026-09-08T19:18:10Z")
-        val validity = fixture().issueCredential(
+        val validity = fixture.issueCredential(
             now = frozen.toString(),
             roundValidityToTwelveHours = false,
         ).decodeMobileSecurityObject().validityInfo
         assertEquals(frozen.plus(365.days), validity.validUntil)
+
+        val nearExpiry = fixture.issueCredential(
+            now = "2027-12-01T10:15:00Z",
+            roundValidityToTwelveHours = false,
+        ).decodeMobileSecurityObject().validityInfo
+        assertEquals(fixture.certificate.data.validity.notAfter, nearExpiry.validUntil)
+    }
+
+    @Test
+    fun `rounded issuance remains valid during the final half-day window`() = runTest {
+        val fixture = fixture(notAfter = "2027-12-01T05:30:00Z")
+        val validity = fixture.issue("2027-12-01T00:00:00Z")
+        assertEquals(fixture.certificate.data.validity.notAfter, validity.validUntil)
     }
 
     @Test
@@ -226,7 +278,7 @@ class MdocCredentialValidityTest {
     fun `namespace date functions use unrounded issuedAt when MSO rounding is enabled`() = runTest {
         val now = Instant.parse("2026-09-08T19:18:10Z")
         val namespace = "org.iso.18013.5.1"
-        val resolved = MsoValidityResolver.resolve(
+        val resolved = MsoDataMapping.resolve(
             MsoData(validFrom = "<timestamp-in:6h>"),
             signed = now,
             clock = InstantClock(now),
@@ -306,8 +358,8 @@ class MdocCredentialValidityTest {
     @Test
     fun `omitted msoData validUntil is rounded through the resolver provenance`() = runTest {
         val now = Instant.parse("2026-09-08T19:18:10Z")
-        val resolved = id.walt.openid4vci.mdoc.MsoValidityResolver.resolve(null, signed = now)
-        assertEquals(id.walt.openid4vci.mdoc.MsoValidUntilSource.DEFAULT, resolved.validUntilSource)
+        val resolved = MsoDataMapping.resolve(null, signed = now)
+        assertEquals(MsoValidUntilSource.DEFAULT, resolved.validUntilSource)
         assertNull(resolved.validUntil)
         val validity = fixture().issue(
             time = now.toString(),
@@ -346,7 +398,10 @@ class MdocCredentialValidityTest {
         )
     }
 
-    private suspend fun fixture(notBefore: String = "2026-01-01T00:00:00Z"): Fixture {
+    private suspend fun fixture(
+        notBefore: String = "2026-01-01T00:00:00Z",
+        notAfter: String = "2028-01-01T00:00:00Z",
+    ): Fixture {
         val runtime = CryptoRuntime(defaultSoftwareKeyProviders())
         suspend fun key(id: String) = runtime.generateSoftwareKey(
             GenerateSoftwareKeyRequest(KeyId(id), KeySpec.Ec(EcCurve.P256), setOf(KeyUsage.SIGN, KeyUsage.VERIFY))
@@ -356,7 +411,7 @@ class MdocCredentialValidityTest {
             issuer, SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER),
         ) {
             subjectDn = "CN=mdoc validity test"
-            validity = X509Certificate.Validity(Instant.parse(notBefore), Instant.parse("2028-01-01T00:00:00Z"))
+            validity = X509Certificate.Validity(Instant.parse(notBefore), Instant.parse(notAfter))
         }
         return Fixture(issuer, listOf(key("holder-1"), key("holder-2")), certificate)
     }

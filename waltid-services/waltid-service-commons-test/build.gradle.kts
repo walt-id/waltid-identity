@@ -19,10 +19,13 @@ dependencies {
     }
 
     api(project(":waltid-services:waltid-service-commons"))
+    api(project(":waltid-libraries:protocols:waltid-openid4vci"))
+    implementation(project(":waltid-libraries:crypto:waltid-crypto"))
     api(identityLibs.ktor.server.test.host)
 
     // Testing
     implementation(kotlin("test"))
+    testImplementation(kotlin("test"))
     implementation(identityLibs.kotlinx.coroutines.service.test)
     implementation(identityLibs.ktor.client.java)
     implementation(identityLibs.ktor.client.content.negotiation)

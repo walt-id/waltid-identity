@@ -1,10 +1,9 @@
 package id.walt.sdjwt
 
 import dev.whyoleg.cryptography.random.CryptographyRandom
-import id.walt.sdjwt.utils.Base64Utils.encodeToBase64Url
+import id.walt.crypto.utils.ShaUtils.calculateSha256Base64Url
 import id.walt.sdjwt.utils.SdjwtStringUtils.decodeFromBase64Url
 import kotlinx.serialization.json.*
-import org.kotlincrypto.hash.sha2.SHA256
 import org.kotlincrypto.random.CryptoRand
 import kotlin.io.encoding.Base64
 import kotlin.js.ExperimentalJsExport
@@ -62,6 +61,7 @@ data class SDPayload internal constructor(
      * `select == null` reveals everything; otherwise reveals only claims marked `sd = true`.
      */
     private fun walk(select: Map<String, SDField>?): WalkResult {
+        requireSupportedHashAlgorithm(undisclosedPayload)
         val state = WalkState(unconsumed = digestedDisclosures.toMutableMap())
         val resolved = walkObject(undisclosedPayload, select, state, topLevel = true)
         if (state.unconsumed.isNotEmpty()) {
@@ -222,12 +222,10 @@ data class SDPayload internal constructor(
         internal const val HASH_ALGORITHM_KEY = "_sd_alg"
         internal const val HASH_ALGORITHM_SHA_256 = "sha-256"
 
-        private fun digest(value: String): String {
-            val messageDigest = SHA256().digest(value.encodeToByteArray())
-            return messageDigest.encodeToBase64Url()
-        }
-
-        /** Disclosures are always digested with [HASH_ALGORITHM_SHA_256], so a payload may not declare another algorithm. */
+        /**
+         * Disclosures are always digested with [HASH_ALGORITHM_SHA_256], so a payload may not declare another algorithm
+         * (RFC 9901 §7.1 step 2.d: reject an `_sd_alg` the verifier does not support).
+         */
         private fun requireSupportedHashAlgorithm(fullPayload: JsonObject) {
             fullPayload[HASH_ALGORITHM_KEY]?.let { algorithm ->
                 if ((algorithm as? JsonPrimitive)?.takeIf { it.isString }?.content != HASH_ALGORITHM_SHA_256) {
@@ -300,7 +298,7 @@ data class SDPayload internal constructor(
             digests2disclosures: MutableMap<String, SDisclosure>
         ): String {
             val disclosure = generateDisclosure(key, value)
-            return digest(disclosure.disclosure).also {
+            return calculateSha256Base64Url(disclosure.disclosure).also {
                 digests2disclosures[it] = disclosure
             }
         }
@@ -310,7 +308,7 @@ data class SDPayload internal constructor(
             digests2disclosures: MutableMap<String, SDisclosure>
         ): String {
             val disclosure = generateArrayElementDisclosure(value)
-            return digest(disclosure.disclosure).also {
+            return calculateSha256Base64Url(disclosure.disclosure).also {
                 digests2disclosures[it] = disclosure
             }
         }
@@ -389,7 +387,7 @@ data class SDPayload internal constructor(
 
             if (digests.isNotEmpty()) {
                 val mixed = digests.toMutableList()
-                repeat(numDecoys(sdMap.decoyMode, sdMap.decoys)) { mixed += digest(generateSalt()) }
+                repeat(numDecoys(sdMap.decoyMode, sdMap.decoys)) { mixed += calculateSha256Base64Url(generateSalt()) }
                 // Shuffle so source claim order doesn't leak through _sd.
                 sdPayload[SDJwt.DIGESTS_KEY] = JsonArray(mixed.shuffled(secureRandom).map { JsonPrimitive(it) })
             }
@@ -422,7 +420,7 @@ data class SDPayload internal constructor(
             }
             val result = transformed.toMutableList()
             repeat(numDecoys(sdArray.decoyMode, sdArray.decoys)) {
-                val decoy = buildJsonObject { put(ARRAY_ELEMENT_WRAPPER_KEY, digest(generateSalt())) }
+                val decoy = buildJsonObject { put(ARRAY_ELEMENT_WRAPPER_KEY, calculateSha256Base64Url(generateSalt())) }
                 result.add(secureRandom.nextInt(result.size + 1), decoy)
             }
             return JsonArray(result)
@@ -527,11 +525,14 @@ data class SDPayload internal constructor(
          * @param jwtBody  Undisclosed JWT body payload
          * @param disclosures Encoded disclosure string, as appended to JWT token
          */
-        fun parse(jwtBody: String, disclosures: Set<String>): SDPayload {
+        fun parse(jwtBody: String, disclosures: Set<String>): SDPayload =
+            parse(jwtBody, disclosures, SDisclosure::parse)
+
+        internal fun parse(jwtBody: String, disclosures: Set<String>, readDisclosure: (String) -> SDisclosure): SDPayload {
             val digestMap = mutableMapOf<String, SDisclosure>()
             disclosures.forEach { d ->
-                val parsed = SDisclosure.parse(d)
-                val digestStr = digest(d)
+                val parsed = readDisclosure(d)
+                val digestStr = calculateSha256Base64Url(d)
                 if (digestMap.put(digestStr, parsed) != null) {
                     throw SDJwtVerificationException(
                         "Distinct disclosures hash to the same digest: $digestStr"

@@ -17,15 +17,25 @@ struct CredentialsTabView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmDelete = false
 
-    @State private var expanded: CredentialDetails?
+    @State private var loaded: (request: DetailRequest, details: CredentialDetails)?
 
-    private var selectedCredential: Credential? {
+    @State private var detailUnavailable = false
+
+    private struct DetailRequest: Equatable {
+        let id: String
+        let revision: UInt
+    }
+
+    private var selectedCredential: CredentialSummary? {
         viewModel.credentials.first { $0.id == selectedDetailsID }
     }
 
-    private var expandedRawCredential: String {
-        viewModel.credentials.first(where: { $0.id == selectedDetailsID })?.credentialDataJSON
-            ?? "No raw credential available"
+    private var detailRequest: DetailRequest? {
+        selectedCredential.map { DetailRequest(id: $0.id, revision: viewModel.credentialRevision) }
+    }
+
+    private var expanded: CredentialDetails? {
+        loaded?.request == detailRequest ? loaded?.details : nil
     }
 
     var body: some View {
@@ -74,6 +84,8 @@ struct CredentialsTabView: View {
                         if selectedDetailsID != nil, let expanded, expanded.id == selectedDetailsID {
                             CredentialDetailsView(details: expanded)
                             .transition(.opacity)
+                        } else if selectedCredential != nil && detailUnavailable {
+                            Text(String(localized: "Credential details unavailable"))
                         } else if selectedCredential != nil {
                             WalletProgressRow(String(localized: "Loading details…"))
                         }
@@ -101,8 +113,9 @@ struct CredentialsTabView: View {
                         if selectedDetailsID != nil {
                             Menu {
                                 Button("Copy") {
-                                    UIPasteboard.general.string = expandedRawCredential
+                                    UIPasteboard.general.string = expanded?.credentialDataJSON
                                 }
+                                .disabled(expanded?.credentialDataJSON == nil)
                                 .accessibilityIdentifier(WalletAccessibilityID.copyRawCredential)
                                 Button("Delete", role: .destructive) {
                                     confirmDelete = true
@@ -160,12 +173,21 @@ struct CredentialsTabView: View {
                 Text("This removes the credential from the wallet. This cannot be undone.")
             }
         }
-        .task(id: selectedCredential) {
-            expanded = nil
-            guard let selectedCredential else { return }
-            let snapshot = await CredentialDisplayNormalizer.details(for: [selectedCredential])
-            guard !Task.isCancelled else { return }
-            expanded = snapshot.first
+        .task(id: detailRequest) {
+            loaded = nil
+            guard let detailRequest else { return }
+            detailUnavailable = false
+            do {
+                guard let credential = try await viewModel.credential(id: detailRequest.id) else {
+                    if !Task.isCancelled { detailUnavailable = true }
+                    return
+                }
+                let snapshot = await CredentialDisplayNormalizer.loadDetails(for: credential)
+                guard !Task.isCancelled else { return }
+                loaded = (detailRequest, snapshot)
+            } catch {
+                if !Task.isCancelled { detailUnavailable = true }
+            }
         }
     }
 
@@ -199,7 +221,7 @@ struct CredentialsTabView: View {
     }
 
     private func openDetails(_ id: String) {
-        expanded = nil
+        loaded = nil
         withAnimation(WalletMotion.navigation(reduceMotion: reduceMotion)) { selectedDetailsID = id }
     }
 

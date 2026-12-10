@@ -69,19 +69,29 @@ class TokenEventTest {
                 "code_challenge_method" to listOf("S256"),
             ))
         ).request
-        val code = assertIs<id.walt.openid4vci.responses.authorization.AuthorizationResponseResult.Success>(
-            provider.createAuthorizationResponse(request, DefaultSession(subject = session.sessionId))
-        ).response.code
-        val (response, events) = service.processTokenAndCaptureEvents(mapOf(
-            "grant_type" to listOf("authorization_code"), "client_id" to listOf("wallet-client"),
-            "redirect_uri" to listOf("https://wallet.example/callback"), "code" to listOf(code),
-            "code_verifier" to listOf("x".repeat(43)),
-        ), "pkce-correlated-failure")
-        assertEquals(400, response.status)
-        val event = events.single()
-        assertEquals(IssuanceSessionEvent.TOKEN_REQUEST_AUTHORIZATION_CODE_FAILED.value, event.event)
-        assertEquals(session.sessionId, event.target)
-        assertEquals(OAuthErrorCodes.INVALID_GRANT, event.error)
+        val verifierCases = mapOf(
+            "pkce-omitted-verifier" to emptyMap(),
+            "pkce-incorrect-verifier" to mapOf("code_verifier" to listOf("x".repeat(43))),
+        )
+        for ((requestId, verifierParameters) in verifierCases) {
+            val code = assertIs<id.walt.openid4vci.responses.authorization.AuthorizationResponseResult.Success>(
+                provider.createAuthorizationResponse(request, DefaultSession(subject = session.sessionId))
+            ).response.code
+            val parameters = mapOf(
+                "grant_type" to listOf("authorization_code"),
+                "client_id" to listOf("wallet-client"),
+                "redirect_uri" to listOf("https://wallet.example/callback"),
+                "code" to listOf(code),
+            ) + verifierParameters
+            val (response, events) = service.processTokenAndCaptureEvents(parameters, requestId)
+            assertEquals(400, response.status, requestId)
+            val responseError = response.payload["error"]?.jsonPrimitive?.content
+            assertEquals(OAuthErrorCodes.INVALID_GRANT, responseError, requestId)
+            val event = events.single()
+            assertEquals(IssuanceSessionEvent.TOKEN_REQUEST_AUTHORIZATION_CODE_FAILED.value, event.event, requestId)
+            assertEquals(session.sessionId, event.target, requestId)
+            assertEquals(responseError, event.error, requestId)
+        }
     }
 
     @Test
@@ -258,6 +268,54 @@ class TokenEventTest {
     }
 
     @Test
+    fun `issuance session write failure returns a generic pre-authorized token error`() = runTest {
+        val session = issuanceSession("token-session-write-failure")
+        val repository = object : IssuanceSessionRepository by InMemorySessionRepository(listOf(session)) {
+            override suspend fun compareAndSet(expected: IssuanceSession, replacement: IssuanceSession): Boolean =
+                error("Internal issuance store failure")
+        }
+        val grantType = GrantType.PreAuthorizedCode
+        val unresolvedRequest = tokenRequest(grantType)
+        val service = protocolService(repository = repository) { delegate ->
+            object : OAuth2Provider by delegate {
+                override suspend fun createAccessTokenRequest(
+                    parameters: Map<String, List<String>>,
+                    headers: Map<String, List<String>>,
+                    session: Session?,
+                    tokenEndpointUri: String?,
+                ) = AccessTokenRequestResult.Success(unresolvedRequest)
+
+                override suspend fun createAccessTokenResponse(
+                    request: AccessTokenRequest,
+                    options: TokenResponseOptions,
+                ): AccessTokenResponseResult {
+                    val validatedRequest = request.withSession(DefaultSession(subject = session.sessionId))
+                    return AccessTokenResponseResult.Success(
+                        request = validatedRequest,
+                        response = AccessTokenResponse(accessToken = "access-token"),
+                        credentialAuthorization = options.credentialAuthorizationResolver?.invoke(validatedRequest, null),
+                    )
+                }
+            }
+        }
+
+        val (response, events) = service.processTokenAndCaptureEvents(
+            parameters = tokenParameters(grantType),
+            requestId = "token-session-write-failed-request",
+        )
+
+        assertEquals(500, response.status)
+        assertEquals(OAuthErrorCodes.SERVER_ERROR, response.payload["error"]?.jsonPrimitive?.content)
+        assertEquals("Token request processing failed", response.payload["error_description"]?.jsonPrimitive?.content)
+        assertNull(response.payload["access_token"])
+        val event = events.single()
+        assertEquals(IssuanceSessionEvent.TOKEN_REQUEST_PRE_AUTHORIZED_CODE_FAILED.value, event.event)
+        assertEquals(session.sessionId, event.target)
+        assertEquals(OAuthErrorCodes.SERVER_ERROR, event.error)
+        assertEquals("Token request processing failed", event.errorDescription)
+    }
+
+    @Test
     fun `provider exception publishes one sanitized token failure`() = runTest {
         val requestId = "token-provider-exception"
         val request = tokenRequest(GrantType.RefreshToken)
@@ -356,6 +414,7 @@ class TokenEventTest {
 
     private fun protocolService(
         vararg sessions: IssuanceSession,
+        repository: IssuanceSessionRepository = InMemorySessionRepository(sessions.toList()),
         oauth2ProviderDecorator: (OAuth2Provider) -> OAuth2Provider,
     ): OpenId4VciProtocolService {
         val serviceConfig = Issuer2ServiceConfig(baseUrl = "http://localhost")
@@ -364,7 +423,7 @@ class TokenEventTest {
             profilesConfig = Issuer2ProfilesConfig(),
             metadataConfig = metadataConfig,
         )
-        val sessionService = IssuanceSessionService(InMemorySessionRepository(sessions.toList()))
+        val sessionService = IssuanceSessionService(repository)
         val typeMetadata = IssuerTypeMetadataCatalogue(
             serviceConfig, metadataConfig, InMemoryPersistence("types", Duration.INFINITE),
         ).also(catalogues::add)

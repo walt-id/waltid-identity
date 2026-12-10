@@ -6,12 +6,20 @@ import {
   parseCredentialOfferFromUrl,
 } from "~/utils/dcApiIssuance";
 
+import type { WalletId } from "~/utils/walletCatalog";
+
 export interface IssuerSessionResult {
   offerId: string;
   sessionId: string;
   credentialOffer: string;
   txCodeValue?: string;
   flowType: "qr" | "dc_api";
+  suggestedCopies?: number;
+  approval?: {
+    token: string;
+    walletId: WalletId;
+    status: "pending" | "sending" | "approved" | "failed";
+  };
 }
 
 type CredentialOfferCreateResponse = {
@@ -19,6 +27,7 @@ type CredentialOfferCreateResponse = {
   sessionId?: string;
   credentialOffer?: string;
   txCodeValue?: string;
+  approvalToken?: string;
   eventsUrl?: string;
   credentialIssuerMetadataUrl?: string;
   authorizationServerMetadataUrl?: string;
@@ -28,79 +37,62 @@ export function useIssuerSession(issuerBase: string) {
   const result = ref<IssuerSessionResult | null>(null);
   const loading = ref(false);
   const error = ref<string | null>(null);
-  const browserHandoffNotice = ref<string | null>(null);
 
   const sse = useSSE();
+  const handoff = useIssuanceHandoff(sse);
+  const { walletId } = useSelectedWallet();
 
-  async function createOffer(payload: unknown) {
-    loading.value = true;
-    error.value = null;
-    result.value = null;
-    browserHandoffNotice.value = null;
-    sse.close();
+  let requestNumber = 0;
+  onScopeDispose(() => { requestNumber++; });
+  watch(walletId, clear, { flush: "sync" });
 
-    try {
-      const data = await postCredentialOffer(payload);
-      const { offerId, sessionId, credentialOffer, txCodeValue } =
-        normalizeCreateResponse(data);
-
-      result.value = {
-        offerId,
-        sessionId,
-        credentialOffer,
-        txCodeValue,
-        flowType: "qr",
-      };
-
-      sse.open(
-        data.eventsUrl || `${issuerBase}/issuer2/sessions/${sessionId}/events`,
-      );
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : "Unknown error";
-    } finally {
-      loading.value = false;
-    }
+  function createOffer(payload: unknown, suggestedCopies?: number) {
+    return startOffer(payload, "qr", false, suggestedCopies);
   }
 
-  async function createDcApiOffer(
+  function createDcApiOffer(payload: unknown, mediationRequired = false) {
+    return startOffer(payload, "dc_api", mediationRequired);
+  }
+
+  async function startOffer(
     payload: unknown,
-    mediationRequired = false,
+    flowType: IssuerSessionResult["flowType"],
+    mediationRequired: boolean,
+    suggestedCopies?: number,
   ) {
+    const request = ++requestNumber;
+    const requestWallet = walletId.value;
     loading.value = true;
     error.value = null;
     result.value = null;
-    browserHandoffNotice.value = null;
+    handoff.reset();
     sse.reset();
 
     try {
-      const support = getDcApiIssuanceSupport();
-      if (!support.supported) {
-        throw new Error(formatDcApiIssuanceUnsupportedMessage(support));
+      let createPayload = payload;
+      if (flowType === "dc_api") {
+        const support = getDcApiIssuanceSupport();
+        if (!support.supported) throw new Error(formatDcApiIssuanceUnsupportedMessage(support));
+        const fields = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+        createPayload = { ...fields, valueMode: "BY_VALUE" };
       }
 
-      const createPayload =
-        payload != null && typeof payload === "object" && !Array.isArray(payload)
-          ? { ...(payload as Record<string, unknown>), valueMode: "BY_VALUE" }
-          : { valueMode: "BY_VALUE" };
-
-      const data = await postCredentialOffer(createPayload);
-      const { offerId, sessionId, credentialOffer, txCodeValue } =
-        normalizeCreateResponse(data);
-
+      const data = await postCredentialOffer(createPayload, requestWallet);
+      if (request !== requestNumber) return;
+      const receipt = normalizeCreateResponse(data);
       result.value = {
-        offerId,
-        sessionId,
-        credentialOffer,
-        txCodeValue,
-        flowType: "dc_api",
+        ...receipt,
+        flowType,
+        suggestedCopies,
+        approval: data.approvalToken
+          ? { token: data.approvalToken, walletId: requestWallet, status: "pending" }
+          : undefined,
       };
+      const eventsUrl = data.eventsUrl || `${issuerBase}/issuer2/sessions/${encodeURIComponent(receipt.sessionId)}/events`;
+      sse.open(eventsUrl);
+      if (flowType === "qr") return;
 
-      // Issuer OpenID4VCI events only — no synthetic DC_API_* log lines.
-      sse.open(
-        data.eventsUrl || `${issuerBase}/issuer2/sessions/${sessionId}/events`,
-      );
-
-      const offer = parseCredentialOfferFromUrl(credentialOffer);
+      const offer = parseCredentialOfferFromUrl(receipt.credentialOffer);
       const [credentialIssuerMetadata, authorizationServerMetadata] =
         await Promise.all([
           fetchJson<unknown>(
@@ -113,47 +105,37 @@ export function useIssuerSession(issuerBase: string) {
           ),
         ]);
 
+      if (request !== requestNumber) return;
       const enrichedOffer = enrichCredentialOfferForDcApi(
         offer,
         credentialIssuerMetadata,
         authorizationServerMetadata,
       );
 
-      // Issuer SSE is the authoritative issuance result. Surface browser
-      // create() cancellation/failure as non-fatal feedback.
       void invokeDigitalCredentialsCreate(enrichedOffer, mediationRequired).then(
         () => {
-          sse.addEvent({
-            event: "DC_API_BROWSER_HANDOFF",
-            status: "COMPLETED",
-          });
+          if (request === requestNumber) handoff.completed();
         },
         (e) => {
-          const message = e instanceof Error ? e.message : String(e);
-          browserHandoffNotice.value = message;
-          sse.addEvent({
-            event: "DC_API_BROWSER_HANDOFF",
-            status: "FAILED",
-            message,
-            note: "Issuer SSE remains the authoritative issuance result.",
-          });
+          if (request !== requestNumber) return;
+          handoff.rejected(receipt.sessionId, eventsUrl, e instanceof Error ? e.message : String(e));
         },
       );
     } catch (e) {
-      error.value = e instanceof Error ? e.message : "Unknown error";
+      if (request === requestNumber) error.value = e instanceof Error ? e.message : "Unknown error";
     } finally {
-      loading.value = false;
+      if (request === requestNumber) loading.value = false;
     }
   }
 
   async function postCredentialOffer(
     payload: unknown,
+    requestWallet: WalletId,
   ): Promise<CredentialOfferCreateResponse> {
-    const { walletId } = useSelectedWallet();
     const body =
       payload && typeof payload === "object" && !Array.isArray(payload)
-        ? { ...(payload as Record<string, unknown>), walletId: walletId.value }
-        : { walletId: walletId.value };
+        ? { ...(payload as Record<string, unknown>), walletId: requestWallet }
+        : { walletId: requestWallet };
     const res = await fetch("/api/credential-offers", {
       method: "POST",
       headers: {
@@ -169,11 +151,27 @@ export function useIssuerSession(issuerBase: string) {
     return (await res.json()) as CredentialOfferCreateResponse;
   }
 
+  async function approve() {
+    const approval = result.value?.approval;
+    if (!approval || approval.status === "sending" || approval.status === "approved") return;
+    approval.status = "sending";
+    try {
+      await $fetch("/api/approve-deferred-offer", {
+        method: "POST",
+        body: { token: approval.token, walletId: approval.walletId },
+      });
+      approval.status = "approved";
+    } catch {
+      approval.status = "failed";
+    }
+  }
+
   function clear() {
+    requestNumber++;
     result.value = null;
     error.value = null;
     loading.value = false;
-    browserHandoffNotice.value = null;
+    handoff.reset();
     sse.reset();
   }
 
@@ -181,9 +179,10 @@ export function useIssuerSession(issuerBase: string) {
     result,
     loading,
     error,
-    browserHandoffNotice,
+    handoff,
     createOffer,
     createDcApiOffer,
+    approve,
     clear,
     sse,
   };

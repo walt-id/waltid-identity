@@ -35,3 +35,9 @@ the current Swift facade remains correct.
   which requests fresh authentication and bounds the signing lifetime. Ordinary
   ten-second signing and persisted key policy are unchanged. The isolated physical
   test host exercises the iOS provider through the production payment pipeline.
+- 2026-12-03: Swift `WalletConfiguration.walletProviderSource` and
+  `WalletProviderConnection` mirror deferred Kotlin provider selection and
+  per-request session lookup. Both retain fixed configuration. Swift throwing
+  callbacks cross the bridge with a non-null decision so opt-out and failure
+  remain distinct. Both iOS hosts use the same Keychain adapter with separate
+  app namespaces. Android Credential Manager issuance remains Android-specific.

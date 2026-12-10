@@ -214,6 +214,7 @@ runs:
         xcodebuild "${test_build[@]}" -collect-test-diagnostics "$XCODE_TEST_DIAGNOSTICS" \
           -destination "platform=iOS Simulator,id=$simulator" \
           -skip-testing:iosAppEnterpriseTests \
+          -skip-testing:iosAppUITests/WalletProviderJourneyTests \
           -skip-testing:iosAppUITests/BatchIssuanceE2ETests \
           -skip-testing:iosAppUITests/PublicDemoBackendE2ETests/testScaPaymentWithNativeAuthorization \
           -skip-testing:iosAppUITests/PublicDemoBackendE2ETests/testCredentialStatusLifecycleWithPublicAndControlledIssuers \
@@ -267,6 +268,7 @@ runs:
             -derivedDataPath /tmp/xcode-derived-compose "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.daemon=false")
         fi
         xcodebuild "${test_build[@]}" -collect-test-diagnostics "$XCODE_TEST_DIAGNOSTICS" \
+          -skip-testing:iosAppUITests/WalletProviderJourneyTests \
           -skip-testing:iosAppUITests/BatchIssuanceE2ETests \
           -skip-testing:iosAppUITests/PublicDemoBackendE2ETests/testScaPaymentWithNativeAuthorization \
           -skip-testing:iosAppUITests/PublicDemoBackendE2ETests/testCredentialStatusLifecycleWithPublicAndControlledIssuers \

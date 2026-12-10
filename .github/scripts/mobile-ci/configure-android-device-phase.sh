@@ -30,7 +30,8 @@ case "$phase" in
     ;;
   compose-demo)
     # Provider, Enterprise and controlled issuer journeys require their dedicated environments.
-    script="ANDROID_TEST_NOT_CLASS=id.walt.walletdemo.compose.android.CredentialStatusBackendE2ETest ANDROID_TEST_NOT_ANNOTATION=id.walt.mobile.test.DigitalCredentialProviderTest,id.walt.mobile.test.EnterpriseMobileTest ./waltid-identity/.github/scripts/mobile-ci/run-android-compose-demo-tests.sh"
+    fixture_tests="id.walt.walletdemo.compose.android.CredentialStatusBackendE2ETest,id.walt.walletdemo.compose.android.WalletProviderJourneyTest"
+    script="ANDROID_TEST_NOT_CLASS=$fixture_tests ANDROID_TEST_NOT_ANNOTATION=id.walt.mobile.test.DigitalCredentialProviderTest,id.walt.mobile.test.EnterpriseMobileTest ./waltid-identity/.github/scripts/mobile-ci/run-android-compose-demo-tests.sh"
     emulator_options="-no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim"
     report_paths="waltid-identity/waltid-applications/waltid-wallet-demo-compose/*/build/outputs/androidTest-results/**/*.xml"
     artifact_paths=$'waltid-identity/waltid-applications/waltid-wallet-demo-compose/*/build/reports/androidTests/**\nwaltid-identity/waltid-applications/waltid-wallet-demo-compose/*/build/outputs/androidTest-results/**'
@@ -55,7 +56,8 @@ case "$phase" in
     script="./waltid-identity/.github/scripts/mobile-ci/run-enterprise-android-mobile-tests.sh"
     emulator_options="-no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -memory 2048"
     report_paths="waltid-identity/**/build/outputs/androidTest-results/**/*.xml"
-    artifact_paths=$'waltid-identity/waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/build/reports/androidTests/**\nwaltid-identity/waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/build/outputs/androidTest-results/**\nwaltid-identity/waltid-applications/waltid-wallet-demo-compose/androidApp/build/reports/androidTests/**\nwaltid-identity/waltid-applications/waltid-wallet-demo-compose/androidApp/build/outputs/androidTest-results/**\nwaltid-identity-enterprise/waltid-enterprise-integration-tests/build/**'
+    artifact_paths=$'waltid-identity/waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/build/reports/androidTests/**\nwaltid-identity/waltid-libraries/protocols/waltid-openid4vc-wallet-mobile/build/outputs/androidTest-results/**\nwaltid-identity/waltid-applications/waltid-wallet-demo-compose/androidApp/build/reports/androidTests/**\nwaltid-identity/waltid-applications/waltid-wallet-demo-compose/androidApp/build/outputs/androidTest-results/**'
+    # Keep raw fixture logs and generated service material out of uploaded artifacts.
     # Provider authorization needs current IdentityCredentials APIs and the bundled browser.
     emulator_api_level="37.0"
     emulator_target="google_apis_playstore"

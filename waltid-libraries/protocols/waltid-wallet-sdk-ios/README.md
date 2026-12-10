@@ -32,6 +32,12 @@ generated bridge symbols behind the package implementation.
 - Local binary dependency: `WalletCore.xcframework`
 - Current delivery mode: local package plus locally assembled XCFramework
 
+## Lists and detail
+
+Use `try await wallet.credentialSummaries()` for list rows. On selection, `try await wallet.credential(id: row.id)` loads the full credential with its local status and returns `nil` if it was removed. Managed storage reads indexed fields. A custom Swift `WalletCredentialStore` provides full rows from which the SDK derives summaries.
+
+For OpenID4VP consent, use `previewPresentationForClaimReview(request:)` and render the effective claims from `reviewPresentation`. Pass the same selections to submission after approval. See the [presentation guide](Sources/WalletSDK/Documentation.docc/PresentingCredentials.md).
+
 ## Credential status
 
 Read `credentialStatusSnapshot()` or observe `credentialStatuses` without issuer networking.
@@ -40,6 +46,31 @@ foreground/manual triggers and preferences. Cancel stream tasks with their UI ow
 `close()` to release the instance without deleting wallet data. See the
 [credential-status guide](Sources/WalletSDK/Documentation.docc/CheckingCredentialStatus.md) for semantics,
 reviewed sharing, persistence and lifecycle examples.
+
+## Choosing Swift package products
+
+| App configuration | Products and Xcode settings |
+| --- | --- |
+| One executable | Link `WalletSDK`. For optional signing-key recovery, add `WalletSDKKeychainRecoveryStatic`. For Enterprise KMS import, add `WalletSDKEnterpriseCustodyStatic`. |
+| App and credential-provider extension | Link `WalletSDKShared` in both targets and select it in their supporting packages. Choose **Embed & Sign** in the containing app and **Do Not Embed** in the extension. Add `@executable_path/../../Frameworks` to the extension’s **Runpath Search Paths**. Both targets can use `import WalletSDK`. |
+
+The existing dynamic adapter products are `WalletSDKKeychainRecovery` and `WalletSDKEnterpriseCustody`.
+Choose one linkage per adapter. Both linkages use the same unsuffixed module name and registration calls.
+
+From the Swift package directory, run the checker on the built app and its embedded extension.
+It follows their dependencies inside the app bundle and verifies that both reach the same framework
+in the app’s `Frameworks` directory. Only one inspected image may define the Swift package’s
+`WalletCore`. Xcode can name that framework `WalletSDK.framework` when another package product
+depends on it.
+
+```sh
+python3 scripts/check-shared-runtime.py App.app App.app/Extensions/Provider.appex
+```
+
+For an app-hosted XCTest target that imports `WalletCore` directly, add
+`-Xfrontend -disable-autolink-framework -Xfrontend WalletCore` to **Other Swift Flags**.
+This makes the test use the host’s Kotlin runtime. The checker also inspects hosted test bundles in
+a build for testing.
 
 ## Local Build
 
@@ -92,7 +123,13 @@ python3 waltid-libraries/protocols/waltid-wallet-sdk-ios/scripts/check-mobile-wa
 
 ## Usage Sketch
 
-Issuers that advertise `key_attestations_required` need an application-supplied
+A [Wallet Provider](../../../docs/mobile-wallet-development.md#wallet-provider) can supply
+wallet-instance and proof-key attestations. Use `WalletConfiguration.walletProvider` for a
+fixed destination or `walletProviderSource` for onboarding. Return a `WalletProviderConnection`
+that reads the current session on each request. Return `nil` for explicit opt-out or throw
+while setup is incomplete.
+
+For an issuer-specific proof key route, supply a
 `KeyAttestationProvider` in `WalletConfiguration.keyAttestationProvider`. It supplies
 a signed attestation for the actual proof key and issuer nonce, verified against its
 independently configured public JWK. Supply the provider again when recreating the
@@ -101,8 +138,9 @@ hardware, certification or user-authentication claims.
 
 The same configuration property also accepts a `KeyAttestationProviderResolver`
 for issuer-specific selection. Its `resolve(credentialIssuer:)` returns a fixed
-provider or `nil` to reject an unsupported issuer. Resolution is skipped when the
-credential does not require attestation; the selected provider and verification key
+provider or `nil` to delegate to the configured Wallet Provider if it supports key
+attestation. Throw to reject an issuer. Resolution is skipped when the credential
+does not require attestation. The selected provider and verification key
 remain together throughout a proof collection. Existing fixed providers implement
 the resolver through a default method.
 
@@ -130,7 +168,7 @@ let outcome = try await wallet.continuePreAuthorizedIssuance(
     sessionID: session.id,
     transactionCode: transactionCode
 )
-let credentials = try await wallet.credentials()
+let rows = try await wallet.credentialSummaries()
 let presentation = try await wallet.present(
     request: authorizationRequestURL,
     did: identity.did
@@ -498,10 +536,10 @@ The native iOS consumer proof lives in the existing demo app:
 waltid-applications/waltid-wallet-demo-ios
 ```
 
-That app imports `WalletSDK` directly from SwiftUI and exercises the same
-Swift package boundary a native iOS integrator would use. The separate Compose
-Multiplatform demo remains the KMP/Compose consumer proof and uses its generated
-Kotlin `sharedUI` framework instead of routing through this Swift facade.
+The native demo imports `WalletSDK` directly from SwiftUI. The Compose Multiplatform demo
+renders its main UI through the generated Kotlin `sharedUI` framework. Its iOS credential-provider
+integration uses the Swift facade, with `WalletSDKShared` linked by both the app and its
+Identity Document Provider extension.
 
 ## Interop Boundary
 
@@ -521,12 +559,6 @@ public SDK module small for DocC, symbol graph checks, and host-side SwiftPM
 tests. SKIE Swift code bundling remains a viable future packaging option if the
 release shape should become a single binary framework that includes both the
 KMP core and the Swift facade.
-
-The Compose Multiplatform demo intentionally does not apply this Swift facade.
-Its iOS app hosts Kotlin Compose UI through the generated `sharedUI` framework,
-which is the right proof path for KMP/Compose integrators. SKIE would become
-useful there only if the demo adds a native SwiftUI path that directly consumes
-shared Kotlin state, flows, sealed UI state, or suspend APIs.
 
 ## Publishing Follow-up
 
@@ -554,8 +586,9 @@ Licensed under the [Apache License, Version 2.0](https://github.com/walt-id/walt
 Use `initialize()` for the default identity without recovery, or request complete SDK-issued
 options for explicit protection and recovery choices. The unreleased `bootstrap` API is removed. This version requires a fresh database; no compatibility migration is provided.
 
-The base `WalletSDK` product has no backup provider. Add `WalletSDKKeychainRecovery` and
-register `KeychainIdentityRecovery(namespace:)` to opt in, or implement the replaceable
+The base `WalletSDK` product has no backup provider. Choose the
+[recovery product for your app](#choosing-swift-package-products) and register
+`KeychainIdentityRecovery(namespace:)` to opt in, or implement the replaceable
 `IdentityRecoveryProvider` contract. Same-key Secure Enclave recovery is unavailable;
 iOS recovery uses ordinary Keychain or encrypted database signing.
 

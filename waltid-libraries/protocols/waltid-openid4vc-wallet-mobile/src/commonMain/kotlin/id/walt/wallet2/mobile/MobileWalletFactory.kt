@@ -164,6 +164,23 @@ public expect class MobileWalletFactory {
         clientIdTrustConfiguration: ClientIdTrustConfiguration,
     ): MobileWallet
 
+    /**
+     * Opens the local wallet before its provider is chosen. Leave [MobileWalletConfig.walletProvider]
+     * unset when using this overload. Local discovery, listing deferred receipts and deletion do not
+     * resolve the source. Complete setup before starting or continuing issuance.
+     *
+     * [walletProviderSource] runs synchronously. Return a connection or null for explicit opt-out.
+     * The wallet retains that decision, including opt-out, for its lifetime. Throw if setup is
+     * incomplete or unavailable so the next attempt can retry. Reopen to change destinations.
+     * Supply a request-time credential through [WalletProviderConnection.bearerToken] for rotation.
+     * Activation happens only when an attestation is requested.
+     */
+    public suspend fun create(
+        config: MobileWalletConfig,
+        clientIdTrustConfiguration: ClientIdTrustConfiguration,
+        walletProviderSource: () -> WalletProviderConnection?,
+    ): MobileWallet
+
 }
 
 internal suspend fun createEncryptedSqlDelightMobileWallet(
@@ -183,7 +200,9 @@ internal suspend fun createEncryptedSqlDelightMobileWallet(
     deleteDatabase: (databaseName: String) -> Unit,
     maintenanceLocation: (databaseName: String) -> String? = { null },
     registrationProjection: MobileWalletRegistryProjection = MobileWalletRegistryProjection.Full,
+    walletProviderSource: (() -> WalletProviderConnection?)? = null,
 ): MobileWallet {
+    require(walletProviderSource == null || config.walletProvider == null) { "Supply one wallet provider configuration source" }
     // Resolver state belongs to this process, including when all wallet keys already exist.
     MobileDidSupport.ensureInitialized()
     val databaseName = "wallet_${config.walletId}"
@@ -191,30 +210,38 @@ internal suspend fun createEncryptedSqlDelightMobileWallet(
         is MobileWalletDatabaseKey.Managed -> managedDatabaseKeyProvider
         is MobileWalletDatabaseKey.Provided -> databaseKey.provider
     }
-    val driver = openEncryptedDriver(
+    suspend fun openDriver() = openEncryptedDriver(
         databaseName,
         databaseKeyProvider.getOrCreateKey(config.walletId, databaseName),
         config.persistence.databaseKey is MobileWalletDatabaseKey.Managed,
         config.walletId,
     )
-    val db = WalletPersistenceDatabase(driver)
+    val driver = OwnedWalletDriver(openDriver(), ::openDriver)
+    return try {
+        val db = WalletPersistenceDatabase(driver)
 
-    return createSqlDelightMobileWallet(
-        config = config,
-        clientIdTrustConfiguration = clientIdTrustConfiguration,
-        db = db,
-        maintenanceLocation = { maintenanceLocation(databaseName) },
-        keyProvider = platformKeyProvider,
-        registrationProjection = registrationProjection,
-        proximityTransportFactory = proximityTransportFactory,
-        proximityNfcHostPlatformAdapter = proximityNfcHostPlatformAdapter,
-        proximityWifiAwareTransportFactory = proximityWifiAwareTransportFactory,
-        deleteLocalPersistence = {
-            runCatching { driver.close() }
-            deleteDatabase(databaseName)
-            databaseKeyProvider.deleteKey(config.walletId, databaseName)
-        },
-    )
+        createSqlDelightMobileWallet(
+            config = config,
+            clientIdTrustConfiguration = clientIdTrustConfiguration,
+            db = db,
+            walletProviderSource = walletProviderSource,
+            maintenanceLocation = { maintenanceLocation(databaseName) },
+            keyProvider = platformKeyProvider,
+            registrationProjection = registrationProjection,
+            proximityTransportFactory = proximityTransportFactory,
+            proximityNfcHostPlatformAdapter = proximityNfcHostPlatformAdapter,
+            proximityWifiAwareTransportFactory = proximityWifiAwareTransportFactory,
+            closePersistence = driver::close,
+            preparePersistenceForDeletion = driver::openForDeletion,
+            deleteLocalPersistence = {
+                deleteDatabase(databaseName)
+                databaseKeyProvider.deleteKey(config.walletId, databaseName)
+            },
+        )
+    } catch (cause: Throwable) {
+        driver.close()
+        throw cause
+    }
 }
 
 internal fun createSqlDelightMobileWallet(
@@ -227,8 +254,11 @@ internal fun createSqlDelightMobileWallet(
     proximityWifiAwareTransportFactory: WifiAwareProximityTransportFactory? = null,
     didService: Crypto2DidService = Crypto2DidService,
     deleteLocalPersistence: suspend () -> Unit,
+    closePersistence: () -> Unit = {},
+    preparePersistenceForDeletion: suspend () -> Unit = {},
     registrationProjection: MobileWalletRegistryProjection = MobileWalletRegistryProjection.Full,
     maintenanceLocation: () -> String? = { null },
+    walletProviderSource: (() -> WalletProviderConnection?)? = null,
 ): MobileWallet {
     val queries = db.walletPersistenceQueries
     val keyStore = SqlDelightKeyStore(keyProvider, queries, config.walletId)
@@ -277,6 +307,7 @@ internal fun createSqlDelightMobileWallet(
         },
         attestationConfig = config.attestationConfig,
         walletProviderConfig = config.walletProvider,
+        walletProviderSource = walletProviderSource,
         preferredLocales = config.preferredLocales,
         transactionDataProfiles = config.transactionDataProfiles,
         paymentCredentialIssuers = config.paymentCredentialIssuers,
@@ -291,5 +322,7 @@ internal fun createSqlDelightMobileWallet(
         proximityNfcHostPlatformAdapter = proximityNfcHostPlatformAdapter,
         proximityWifiAwareTransportFactory = proximityWifiAwareTransportFactory,
         deleteLocalPersistence = deleteLocalPersistence,
+        closePersistence = closePersistence,
+        preparePersistenceForDeletion = preparePersistenceForDeletion,
     )
 }

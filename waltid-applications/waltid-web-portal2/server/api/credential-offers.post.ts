@@ -1,19 +1,18 @@
-import { createError, defineEventHandler, readBody } from "h3";
+import { createError, defineEventHandler, readBody, setResponseHeader } from "h3";
 import {
-  communityIssuerBase,
   enterpriseAuthorizationServerMetadataUrl,
   enterpriseMetadataUrl,
   joinUrl,
   portalEventsUrl,
   resolveOfferForward,
 } from "../../utils/offerRouting";
+import { newDeferredApproval } from "../utils/deferredApproval";
 import { enterpriseAuthorization } from "../utils/enterpriseSession";
 import { forwardJson, httpError, readJsonObject } from "../utils/forwardJson";
 import { redactVerifierSecrets } from "../utils/pidMaterials";
 
-function metadataUrls(forward: ReturnType<typeof resolveOfferForward>) {
+function metadataUrls(forward: ReturnType<typeof resolveOfferForward>, base: string) {
   if (forward.wallet.issuer === "community") {
-    const base = communityIssuerBase();
     return {
       credentialIssuerMetadataUrl: joinUrl(
         base,
@@ -50,6 +49,10 @@ export default defineEventHandler(async (event) => {
       httpError(error);
     }
   }
+  const approval = forward.body.deferred === true && forward.body.sessionId === undefined
+    ? newDeferredApproval(forward.wallet)
+    : undefined;
+  if (approval) forward.body.sessionId = approval.offerId;
   const result = await forwardJson(forward.url, forward.body, authorization);
   if (result.status < 200 || result.status >= 300) {
     throw createError({
@@ -65,19 +68,25 @@ export default defineEventHandler(async (event) => {
   }
   const record = response as Record<string, unknown>;
   const sessionId = record.sessionId ?? record.offerId;
+  // The upstream proxy target may only resolve inside the container network.
+  const browserBase = process.env.NUXT_ISSUER_PROXY_TARGET
+    ? "/issuer-api"
+    : useRuntimeConfig(event).public.issuerBase;
   const eventsUrl =
     typeof sessionId === "string"
       ? forward.wallet.issuer === "enterprise"
         ? portalEventsUrl(forward.wallet.id, sessionId)
         : joinUrl(
-            communityIssuerBase(),
+            browserBase,
             `/issuer2/sessions/${encodeURIComponent(sessionId)}/events`,
           )
       : undefined;
 
+  if (approval) setResponseHeader(event, "Cache-Control", "no-store");
   return {
     ...record,
+    ...(approval && record.offerId === approval.offerId && { approvalToken: approval.token }),
     eventsUrl,
-    ...metadataUrls(forward),
+    ...metadataUrls(forward, browserBase),
   };
 });

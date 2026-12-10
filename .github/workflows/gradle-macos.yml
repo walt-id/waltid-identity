@@ -213,6 +213,10 @@ jobs:
         uses: ./waltid-identity/.github/actions/ios-build-setup
         with:
           gradle-properties-path: waltid-identity/gradle.properties
+      - name: Test shared WalletCore archive checker
+        if: ${{ matrix.demo == 'native' }}
+        working-directory: waltid-identity
+        run: python3 -m unittest discover -s .github/scripts/mobile-ci -p test_shared_runtime.py
       - name: Build all app test targets and verify the document provider
         env:
           DEMO: ${{ matrix.demo }}
@@ -557,7 +561,7 @@ jobs:
             fi
             python3 waltid-identity/.github/scripts/mobile-ci/verify_test_results.py \
               --require-suite "${targets[@]}" \
-              --require-class BatchIssuanceE2ETests \
+              --require-class BatchIssuanceE2ETests WalletProviderJourneyTests \
               --reports "waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-reports/xcresult/$report"
           done
 
@@ -581,7 +585,7 @@ jobs:
           name: enterprise-ios-mobile-test-results
           path: |
             waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-reports/**
-            waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-results/**
+            waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-results/**/*.xcresult/**
           retention-days: 7
 
       - name: Retain Enterprise iOS phase logs

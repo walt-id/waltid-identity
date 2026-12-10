@@ -9,6 +9,7 @@ import id.walt.openid4vci.metadata.oauth.AuthorizationServerMetadata
 import id.walt.openid4vci.requests.credential.encryption.CredentialEncryptionProfile
 import id.walt.openid4vci.responses.challenge.AttestationChallengeResponse
 import id.walt.openid4vci.responses.par.PushedAuthorizationResponse
+import io.github.smiley4.ktoropenapi.config.ResponseConfig
 import io.github.smiley4.ktoropenapi.config.RouteConfig
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -16,6 +17,23 @@ import io.ktor.http.HttpHeaders
 import kotlinx.serialization.json.JsonObject
 
 object OpenId4VciRoutesDocs {
+    internal val replayUnavailable: ResponseConfig.() -> Unit = {
+        description = "Issuer2 could not record the DPoP proof. Retry with a fresh proof."
+        body<OAuthError> {
+            example("Replay protection unavailable") {
+                value = OAuthError("temporarily_unavailable", "DPoP proof replay store is unavailable")
+            }
+        }
+    }
+
+    internal val protectedResourceUnauthorized: ResponseConfig.() -> Unit = {
+        description = "Access token or DPoP proof is missing or invalid."
+        header<String>(HttpHeaders.WWWAuthenticate) {
+            description = """Bearer or DPoP authentication challenge. A reused proof returns DPoP error="invalid_dpop_proof"."""
+        }
+        body<OAuthError>()
+    }
+
     // RFC 7636 Appendix B; examples only. Wallets generate a fresh verifier for each authorization.
     const val PKCE_VERIFIER_EXAMPLE = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
     val pkceAuthorizationExample: Map<String, List<String>> = mapOf(
@@ -35,6 +53,8 @@ object OpenId4VciRoutesDocs {
     fun credentialIssuerMetadata(): RouteConfig.() -> Unit = {
         tags = listOf(OPENID4VCI_TAG)
         summary = "Get Credential Issuer metadata"
+        description = "Set issuerRegistrationCertificate in credential-issuer-metadata.conf to publish the registrar-issued " +
+                "JWT in a top-level issuer_info entry with format registration_cert in both JSON and signed metadata."
         request {
             headerParameter<String>("Accept") {
                 required = false
@@ -164,13 +184,21 @@ object OpenId4VciRoutesDocs {
 
     fun pushedAuthorizationRequest(): RouteConfig.() -> Unit = {
         summary = "Pushed Authorization Request (PAR)"
-        description = "RFC 9126 PAR endpoint: submit authorization parameters and receive a request_uri." +
+        description = "Submit authorization parameters and receive a request_uri (RFC 9126). " +
+                "To bind the code to a key, send dpop_jkt, a DPoP header proof for this endpoint, or both with the same key." +
                 ATTESTATION_CHALLENGE_RETRY
         request {
             body<Map<String, List<String>>> {
-                description = "Authorization request parameters (form-encoded)"
+                description = "Form-encoded authorization parameters. Optional dpop_jkt is an unpadded base64url-encoded SHA-256 JWK thumbprint."
                 example("S256 PKCE authorization") { value = pkceAuthorizationExample }
+                example("Authorization with DPoP key binding") {
+                    value = pkceAuthorizationExample + ("dpop_jkt" to listOf("NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"))
+                }
                 mediaTypes(ContentType.Application.FormUrlEncoded)
+            }
+            headerParameter<String>("DPoP") {
+                required = false
+                description = "RFC 9449 DPoP proof JWT for the PAR endpoint. When dpop_jkt is also sent, it must match the proof key."
             }
         }
         response {
@@ -189,6 +217,7 @@ object OpenId4VciRoutesDocs {
                     }
                 }
             }
+            HttpStatusCode.ServiceUnavailable to replayUnavailable
             HttpStatusCode.InternalServerError to {
                 description = "PAR processing failed"
                 body<OAuthError>()
@@ -201,7 +230,8 @@ object OpenId4VciRoutesDocs {
         description =
             "When requirePkce is true in issuer-service.conf, authorization-code requests require S256 PKCE. " +
                 "When enforcePushedAuthorizationRequests is true, use /par first, then /authorize?client_id=wallet&request_uri=urn:ietf:params:oauth:request_uri:example. " +
-                "For PKCE, include code_challenge and code_challenge_method=S256 as shown in the PAR example; retain the verifier for /token."
+                "For PKCE, include code_challenge and code_challenge_method=S256 as shown in the PAR example and retain the verifier for /token. " +
+                "For direct authorization, dpop_jkt can bind the code to a DPoP key. With request_uri, the binding comes from PAR."
         response {
             HttpStatusCode.Found to {
                 description = "Redirect containing authorization response parameters"
@@ -229,7 +259,9 @@ object OpenId4VciRoutesDocs {
             }
             headerParameter<String>("DPoP") {
                 required = false
-                description = "RFC 9449 DPoP proof JWT for this token request"
+                description = "Fresh RFC 9449 proof JWT for /token. Required for every grant when requireDpop is true " +
+                        "(default false), or when redeeming a DPoP-bound authorization code or refresh token. " +
+                        "For a bound grant, use the key already associated with it."
             }
         }
         response {
@@ -238,7 +270,11 @@ object OpenId4VciRoutesDocs {
                 body<JsonObject>()
             }
             HttpStatusCode.BadRequest to {
-                description = "Invalid token request, or use_attestation_challenge with OAuth-Client-Attestation-Challenge header"
+                description = "Invalid token request. For use_attestation_challenge, retry with a newly signed attestation PoP containing " +
+                        "the challenge from the OAuth-Client-Attestation-Challenge response header. An invalid DPoP proof, or a missing " +
+                        "proof with requireDpop=true, fails before grant consumption. A valid proof from the wrong key for a bound " +
+                        "authorization code consumes the code. A missing proof for a bound code with requireDpop=false also consumes " +
+                        "it. Start authorization again after either case."
                 header<String>(ClientAttestationHeaders.CLIENT_ATTESTATION_CHALLENGE) {
                     description = "Fresh challenge for a retry with a newly signed attestation PoP"
                 }
@@ -252,6 +288,7 @@ object OpenId4VciRoutesDocs {
                 description = "Client authentication failed"
                 body<OAuthError>()
             }
+            HttpStatusCode.ServiceUnavailable to replayUnavailable
             HttpStatusCode.InternalServerError to {
                 description = "Token processing failed"
                 body<OAuthError>()
@@ -337,6 +374,12 @@ object OpenId4VciRoutesDocs {
             `credential_configuration_id` is ambiguous and returns `invalid_credential_request`.
             Request `authorization_details` during authorization or token exchange to obtain dataset
             identifiers, then send a separate request using `credential_identifier` for each dataset.
+
+            The mdoc and its document signer must both have time remaining at the actual issuance instant,
+            even when the MSO records a rounded signing time. An exhausted window or an expiry beyond the
+            signer's validity returns HTTP 400 with `credential_request_denied`.
+            The same denial applies if the signer is not yet active or a fixed `validFrom` precedes
+            the signing time recorded at redemption.
         """.trimIndent()
         request {
             headerParameter<String>("Authorization") {
@@ -400,13 +443,10 @@ object OpenId4VciRoutesDocs {
                 }
             }
             HttpStatusCode.BadRequest to {
-                description = "Invalid credential request"
+                description = "Invalid credential request or issuance denied by the issuer"
                 body<CredentialError>()
             }
-            HttpStatusCode.Unauthorized to {
-                description = "Credential authorization failed"
-                body<OAuthError>()
-            }
+            HttpStatusCode.Unauthorized to protectedResourceUnauthorized
             HttpStatusCode.Forbidden to {
                 description = "Credential access is insufficiently scoped"
                 body<OAuthError>()
@@ -419,6 +459,7 @@ object OpenId4VciRoutesDocs {
                 description = "Credential processing failed"
                 body<OAuthError>()
             }
+            HttpStatusCode.ServiceUnavailable to replayUnavailable
         }
     }
 
@@ -450,10 +491,8 @@ object OpenId4VciRoutesDocs {
                 description = "Invalid notification request or notification id"
                 body<NotificationError>()
             }
-            HttpStatusCode.Unauthorized to {
-                description = "Access token is missing or invalid. The response body is an OAuth error and WWW-Authenticate challenges with the presented scheme, Bearer or DPoP."
-                body<OAuthError>()
-            }
+            HttpStatusCode.Unauthorized to protectedResourceUnauthorized
+            HttpStatusCode.ServiceUnavailable to replayUnavailable
         }
     }
 

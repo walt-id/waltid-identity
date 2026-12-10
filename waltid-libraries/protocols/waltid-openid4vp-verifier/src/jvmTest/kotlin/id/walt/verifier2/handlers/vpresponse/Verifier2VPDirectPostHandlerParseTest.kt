@@ -171,9 +171,10 @@ class Verifier2VPDirectPostHandlerParseTest {
     }
 
     @Test
-    fun walletErrorResponse_returnsErrorRedirectWhenConfigured() = kotlinx.coroutines.test.runTest {
+    fun plainWalletErrorOnEncryptedRequest_returnsErrorRedirectWhenConfigured() = runTest {
         val session = directPostSession(
             expectedState = "expected-state",
+            responseMode = OpenID4VPResponseMode.DIRECT_POST_JWT,
             redirects = Verification2Session.VerificationSessionRedirects(
                 errorRedirectUri = Url("https://verifier.example/error"),
             ),
@@ -293,15 +294,38 @@ class Verifier2VPDirectPostHandlerParseTest {
         assertEquals(Verification2Session.VerificationSessionStatus.FAILED, session.status)
     }
 
+    @Test
+    fun walletErrorsPublishTheAccountingIdOfEachAcceptedAttempt() = runTest {
+        val session = directPostSession("expected-state").copy(reattemptable = true)
+        val publishedIds = mutableListOf<String>()
+        val accountingIds = listOf("first-attempt", "second-attempt")
+
+        for (accountingId in accountingIds) {
+            handleDirectPost(
+                verificationSession = session,
+                responseData = ErrorResponseDirectPost("access_denied", null, "expected-state"),
+                presentationId = accountingId,
+                updateSessionCallback = { current, event, update ->
+                    current.update()
+                    assertEquals(SessionEvent.wallet_error_response_received, event)
+                    publishedIds += assertNotNull(current.presentationId)
+                },
+                failSessionCallback = { _, _, _ -> error("Unexpected processing failure") },
+            )
+        }
+        assertEquals(accountingIds, publishedIds)
+    }
+
     private fun directPostSession(
         expectedState: String,
         redirects: Verification2Session.VerificationSessionRedirects? = null,
+        responseMode: OpenID4VPResponseMode = OpenID4VPResponseMode.DIRECT_POST,
     ) = Verification2Session(
         setup = CrossDeviceFlowSetup.EXAMPLE_SDJWT_PID,
         status = Verification2Session.VerificationSessionStatus.ACTIVE,
         authorizationRequest = AuthorizationRequest(
             state = expectedState,
-            responseMode = OpenID4VPResponseMode.DIRECT_POST,
+            responseMode = responseMode,
             responseUri = "https://verifier.example/response",
         ),
         authorizationRequestUrl = null,

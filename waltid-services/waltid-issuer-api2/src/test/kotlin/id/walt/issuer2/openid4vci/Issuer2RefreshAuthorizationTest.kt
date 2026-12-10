@@ -13,6 +13,7 @@ import id.walt.issuer2.models.MultiCredentialOfferCreateRequest
 import id.walt.issuer2.repository.ConfiguredIssuanceSessionRepository
 import id.walt.issuer2.repository.openid4vci.ConfiguredAuthorizationCodeRepository
 import id.walt.issuer2.testsupport.*
+import id.walt.openid4vci.dpop.DPoPBinding
 import id.walt.openid4vci.DefaultSession
 import id.walt.openid4vci.TokenType
 import id.walt.openid4vci.clientauth.attestation.ClientAttestationHeaders
@@ -100,7 +101,9 @@ class Issuer2RefreshAuthorizationTest {
         // Start at the persisted authorization-code boundary; no external login/browser is needed.
         val code = UUID.randomUUID().toString()
         authorizationCodes.save(DefaultAuthorizationCodeRecord(
+            issuedAt = kotlin.time.Clock.System.now(),
             pkceBinding = id.walt.openid4vci.pkce.PkceBinding.NotUsed,
+            dpopBinding = DPoPBinding.Unbound,
             code = code, clientId = "issuer2-wallet-test", redirectUri = "https://wallet.example/callback",
             grantedScopes = setOf("openid", a.authorizationScope, b.authorizationScope), grantedAudience = emptySet(),
             session = DefaultSession(subject = offer.offerId, expiresAt = mapOf(TokenType.ACCESS_TOKEN to session.expiresAt)),
