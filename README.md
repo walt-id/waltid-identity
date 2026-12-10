@@ -41,6 +41,12 @@ line. Like the Enterprise Stack, it is self-managed and runs entirely on-premise
 with no vendor lock-in. See [Product Editions](#product-editions) below for how it compares to the
 commercial **Enterprise Stack**.
 
+## Legacy stack retirement
+
+Issuer1, Verifier1, Wallet1 and the old web wallet have been removed together with the draft OpenID4VC core, legacy wallet core, old verification-policy engine and old mdoc implementation. Use Issuer2, Verifier2, Wallet2, policies2 and mdocs2. The current CLI, mobile wallets, wallet-migration tool and API2 test suites remain available.
+
+These removals are a breaking change. Migrate deployments and persisted legacy wallets before upgrading; the wallet-migration tool remains in `waltid-services/waltid-wallet-migration`. The old endpoints and draft-protocol configuration are no longer supported.
+
 ## Architecture
 
 ![walt.id architecture](assets/OSS-Architecture.png)
