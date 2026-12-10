@@ -19,6 +19,7 @@ import id.walt.did.dids.DidService
 import id.walt.openid4vci.errors.CredentialError
 import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
+import id.walt.wallet2.trust.IssuerNotTrustedException
 import id.walt.wallet2.data.*
 import id.walt.wallet2.handlers.*
 import id.walt.wallet2.server.WalletResolver
@@ -234,8 +235,8 @@ object Wallet2RouteHandler {
 
 
         post("", Wallet2OpenApiDocs.createWallet()) {
-            val req = runCatching { call.receive<CreateWalletRequest>() }
-                .getOrElse { CreateWalletRequest() }
+            val body = call.receiveText()
+            val req = if (body.isEmpty()) CreateWalletRequest() else Json.decodeFromString<CreateWalletRequest>(body)
             if (getAccountId != null &&
                 (req.keyStoreIds != null || req.credentialStoreIds != null || req.didStoreId != null)
             ) {
@@ -468,7 +469,9 @@ object Wallet2RouteHandler {
                     }) {
                         val wallet = call.resolveOrRespond(resolver, getAccountId) ?: return@put
                         val keyId = call.parameters["keyId"]!!
-                        require(wallet.findKey(keyId) != null) { "Key '$keyId' not found in wallet '${wallet.id}'" }
+                        if (wallet.findKey(keyId) == null) {
+                            return@put call.respond(HttpStatusCode.NotFound, "Key '$keyId' not found in wallet '${wallet.id}'")
+                        }
                         resolver.setWalletDefaults(wallet.id, defaultKeyId = keyId, defaultDidId = null)
                         call.respond(HttpStatusCode.NoContent)
                     }
@@ -511,7 +514,12 @@ object Wallet2RouteHandler {
                 post("/import", {
                     summary = "Import a DID and its document"
                     request { pathParameter<String>("walletId"); body<ImportDidRequest>() }
-                    response { HttpStatusCode.Created to { body<WalletDidEntry>() } }
+                    response {
+                        HttpStatusCode.Created to { body<WalletDidEntry>() }
+                        HttpStatusCode.BadRequest to {
+                            description = "Invalid import request or missing DID store. The document field must be a string containing a JSON object."
+                        }
+                    }
                 }) {
                     val wallet = call.resolveOrRespond(resolver, getAccountId) ?: return@post
                     val req = call.receive<ImportDidRequest>()
@@ -519,9 +527,7 @@ object Wallet2RouteHandler {
                         ?: return@post call.respond(HttpStatusCode.BadRequest, "Wallet has no DID store")
                     val entry = WalletDidEntry(
                         did = req.did,
-                        document = runCatching {
-                            Json.parseToJsonElement(req.document).jsonObject
-                        }.getOrElse { JsonObject(emptyMap()) }
+                        document = Json.parseToJsonElement(req.document).jsonObject
                     )
                     didStore.addDid(entry)
                     call.respond(HttpStatusCode.Created, entry)
@@ -567,7 +573,9 @@ object Wallet2RouteHandler {
                     }) {
                         val wallet = call.resolveOrRespond(resolver, getAccountId) ?: return@put
                         val did = call.parameters["did"]!!
-                        require(wallet.didStore?.getDid(did) != null) { "DID '$did' not found in wallet '${wallet.id}'" }
+                        if (wallet.didStore?.getDid(did) == null) {
+                            return@put call.respond(HttpStatusCode.NotFound, "DID '$did' not found in wallet '${wallet.id}'")
+                        }
                         resolver.setWalletDefaults(wallet.id, defaultKeyId = null, defaultDidId = did)
                         call.respond(HttpStatusCode.NoContent)
                     }
@@ -767,6 +775,7 @@ object Wallet2RouteHandler {
                         request { pathParameter<String>("walletId"); body<MatchCredentialsRequest>() }
                         response { HttpStatusCode.OK to { body<MatchCredentialsResult>() } }
                     }) {
+                        call.resolveOrRespond(resolver, getAccountId) ?: return@post
                         val req = call.receive<MatchCredentialsRequest>()
                         call.respond(WalletPresentationHandler.matchCredentials(req))
                     }
@@ -905,6 +914,7 @@ object Wallet2RouteHandler {
                         request { pathParameter<String>("walletId"); body<RejectPresentationByRequestUrlRequest>() }
                         response { HttpStatusCode.OK to { body<WalletPresentResult>() }; HttpStatusCode.ServiceUnavailable to { description = Wallet2OpenApiDocs.REQUEST_TRUST_SOURCE_UNAVAILABLE } }
                     }) {
+                        call.resolveOrRespond(resolver, getAccountId) ?: return@post
                         val req = call.receive<RejectPresentationByRequestUrlRequest>()
                         call.respond(
                             WalletPresentationHandler.rejectPresentationByRequestUrl(
@@ -1059,6 +1069,14 @@ object Wallet2RouteHandler {
                     HttpStatusCode.Conflict to { body<FetchCredentialsResult>() }
                     HttpStatusCode.MultiStatus to { body<FetchCredentialsResult>() }
                     HttpStatusCode.InternalServerError to { body<FetchCredentialsResult>() }
+                    HttpStatusCode.UnprocessableEntity to {
+                        description = "Issuance trust refused the issuer (reason ISSUER_NOT_TRUSTED); no credentials from this issuer response were stored"
+                        body<IssuerTrustErrorResponse>()
+                    }
+                    HttpStatusCode.BadGateway to {
+                        description = "Issuance trust could not judge the issuer (reason ISSUER_TRUST_UNAVAILABLE); no credentials from this issuer response were stored"
+                        body<IssuerTrustErrorResponse>()
+                    }
                     HttpStatusCode.BadRequest to {
                         description = "The issuer rejected the credential request; preserves its error code and error_description"
                         body<CredentialError>()
@@ -1079,6 +1097,8 @@ object Wallet2RouteHandler {
                     call.respondFetchCredentialResult(WalletIssuanceHandler.fetchCredentials(wallet, req), req)
                 } catch (error: CredentialEndpointException) {
                     call.respondCredentialEndpointError(error)
+                } catch (error: IssuerNotTrustedException) {
+                    call.respondIssuerNotTrusted(error)
                 }
             }
 
@@ -1243,6 +1263,14 @@ object Wallet2RouteHandler {
                     HttpStatusCode.Conflict to { body<PollDeferredResult>() }
                     HttpStatusCode.MultiStatus to { body<PollDeferredResult>() }
                     HttpStatusCode.InternalServerError to { body<PollDeferredResult>() }
+                    HttpStatusCode.UnprocessableEntity to {
+                        description = "Issuance trust refused the issuer (reason ISSUER_NOT_TRUSTED); no credentials from this issuer response were stored"
+                        body<IssuerTrustErrorResponse>()
+                    }
+                    HttpStatusCode.BadGateway to {
+                        description = "Issuance trust could not judge the issuer (reason ISSUER_TRUST_UNAVAILABLE); no credentials from this issuer response were stored"
+                        body<IssuerTrustErrorResponse>()
+                    }
                     HttpStatusCode.BadRequest to {
                         description = "The issuer rejected the deferred request (for example credential_request_denied or invalid_transaction_id); preserves its error code and optional error_description"
                         body<CredentialError>()
@@ -1267,6 +1295,8 @@ object Wallet2RouteHandler {
                     call.respondPollDeferredResult(WalletIssuanceHandler.pollDeferred(wallet, req), req)
                 } catch (error: CredentialEndpointException) {
                     call.respondCredentialEndpointError(error)
+                } catch (error: IssuerNotTrustedException) {
+                    call.respondIssuerNotTrusted(error)
                 }
             }
             post("/authorized", {

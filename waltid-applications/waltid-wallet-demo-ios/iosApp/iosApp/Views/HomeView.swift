@@ -23,8 +23,7 @@ struct HomeView: View {
         Group {
             if !viewModel.isReady {
                 if let model = viewModel.identityScreen {
-                    NavigationView { WalletSetupView(viewModel: viewModel, model: model) }
-                        .navigationViewStyle(.stack)
+                    WalletNavigationContainer { WalletSetupView(viewModel: viewModel, model: model) }
                 } else {
                     VStack(spacing: 16) {
                         if viewModel.isLoading {

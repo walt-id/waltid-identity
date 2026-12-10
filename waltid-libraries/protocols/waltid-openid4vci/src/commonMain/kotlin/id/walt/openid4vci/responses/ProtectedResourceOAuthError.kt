@@ -37,7 +37,7 @@ internal fun protectedResourceOAuthErrorHttp(
     )
 }
 
-internal fun protectedResourceOAuthStatus(error: OAuthError): Int = when (error.error) {
+internal fun protectedResourceOAuthStatus(error: OAuthError): Int = error.httpStatus ?: when (error.error) {
     OAuthErrorCodes.INVALID_TOKEN,
     OAuthErrorCodes.INVALID_DPOP_PROOF,
     OAuthErrorCodes.INVALID_CLIENT,

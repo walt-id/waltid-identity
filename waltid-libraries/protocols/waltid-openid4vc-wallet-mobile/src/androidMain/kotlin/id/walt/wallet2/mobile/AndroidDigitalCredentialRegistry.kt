@@ -69,6 +69,7 @@ public class AndroidDigitalCredentialRegistry(
 ) : MobileWalletCredentialRegistry {
     private val applicationContext: Context = context.applicationContext
     private val registryManager: RegistryManager = RegistryManager.create(applicationContext)
+    private val pickerDisplay = AndroidCredentialPickerDisplay(applicationContext)
     /** Host app icon shown in the Credential Manager wallet / credential picker. */
     private val applicationIcon: Bitmap = loadApplicationIcon(applicationContext)
     private val applicationIconPng: ByteArray = applicationIcon.toPngBytes()
@@ -453,7 +454,10 @@ public class AndroidDigitalCredentialRegistry(
                         identifier = field.path[1],
                         fieldValue = value?.toPlatformValue(),
                         fieldDisplayPropertySet = setOf(
-                            VerificationFieldDisplayProperties(field.path[1], value?.registryDisplayValue())
+                            VerificationFieldDisplayProperties(
+                                pickerDisplay.label(field.path[1]),
+                                pickerDisplay.value(field.valueJson, value),
+                            )
                         ),
                     )
                 },
@@ -469,7 +473,10 @@ public class AndroidDigitalCredentialRegistry(
                         path = field.path,
                         value = value?.toPlatformValue(),
                         fieldDisplayPropertySet = setOf(
-                            VerificationFieldDisplayProperties(field.path.last(), value?.registryDisplayValue())
+                            VerificationFieldDisplayProperties(
+                                pickerDisplay.label(field.path),
+                                pickerDisplay.value(field.valueJson, value),
+                            )
                         ),
                         isSelectivelyDisclosable = field.selectivelyDisclosable,
                     )
@@ -504,8 +511,8 @@ public class AndroidDigitalCredentialRegistry(
                                         val value = field.valueJson.registryScalar()
                                         val rawValue = value?.content.orEmpty()
                                         field.path[1] to listOf(
-                                            field.path[1],
-                                            value?.registryDisplayValue().orEmpty(),
+                                            pickerDisplay.label(field.path[1]),
+                                            pickerDisplay.value(field.valueJson, value).orEmpty(),
                                             rawValue.takeIf { it.length < MAX_MATCHER_VALUE_LENGTH }.orEmpty(),
                                         )
                                     }
@@ -545,9 +552,6 @@ public class AndroidDigitalCredentialRegistry(
         else -> content
     }
 
-    private fun JsonPrimitive.registryDisplayValue(): String =
-        content.take(MAX_FIELD_DISPLAY_LENGTH)
-
     internal fun advertisedOpenId4VpProtocols(): List<String> = listOf(
         OpenId4VpRegistry.PROTOCOL_OPENID4VP_1_0_SIGNED,
         OpenId4VpRegistry.PROTOCOL_OPENID4VP_1_0_UNSIGNED,
@@ -567,7 +571,6 @@ public class AndroidDigitalCredentialRegistry(
         // Vendored, not a dependency. See OPENID4VP-MATCHER.md.
         internal const val OPENID4VP_MATCHER_ASSET = "id/walt/wallet2/mobile/openid4vpmatcher.wasm"
         private const val MAX_MATCHER_VALUE_LENGTH = 128
-        private const val MAX_FIELD_DISPLAY_LENGTH = 128
         private val EncodedImagePrefixes = listOf("iVBORw0KGgo", "/9j/", "_9j_", "R0lGOD", "UklGR")
         /** Credential Manager selector icons are small; keep registry PNG payloads modest. */
         private const val REGISTRY_ICON_MAX_EDGE_PX = 128

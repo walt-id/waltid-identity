@@ -7,17 +7,23 @@ import id.walt.commons.featureflag.FeatureManager
 import id.walt.commons.featureflag.OptionalFeature
 import id.walt.commons.featureflag.ServiceFeatureCatalog
 import id.walt.commons.web.plugins.configureStatusPages
+import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.DcqlQuery
 import id.walt.dcql.models.meta.NoMeta
+import id.walt.ktornotifications.SseNotifier
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier2.data.CrossDeviceFlowSetup
 import id.walt.verifier2.data.GeneralFlowConfig
+import id.walt.verifier2.data.SessionEvent
+import id.walt.verifier2.data.SessionFailure
 import id.walt.verifier2.data.Verification2Session
 import id.walt.verifier2.data.VerificationSessionSetup
 import id.walt.verifier2.data.VerificationSessionUsage
 import id.walt.verifier2.handlers.sessioncreation.VerificationSessionCreationResponse
+import io.klogging.events.LogEvent
+import io.klogging.sending.EventSender
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
@@ -37,12 +43,15 @@ import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.io.path.deleteIfExists
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class SessionUsageHttpTest {
     private val files = mutableListOf<Path>()
@@ -125,6 +134,83 @@ class SessionUsageHttpTest {
     }
 
     @Test
+    fun `only a valid encrypted wallet error claims a strict session`() = testApplication {
+        val http = service()
+        val setup: VerificationSessionSetup = CrossDeviceFlowSetup(core = GeneralFlowConfig(
+            clientId = "redirect_uri",
+            encryptedResponse = true,
+            sessionUsage = VerificationSessionUsage.SINGLE_ATTEMPT,
+        ))
+        val id = http.post("/verification-session/create") { contentType(ContentType.Application.Json); setBody(setup) }
+            .body<VerificationSessionCreationResponse>().sessionId
+        val request = http.get("/verification-session/$id/request").body<AuthorizationRequest>()
+        val state = requireNotNull(request.state)
+        val jwk = requireNotNull(request.clientMetadata?.jwks).keys.single()
+        val key = JWKKey.importJWK(jwk.toString()).getOrThrow()
+        val events = SseNotifier.getSseFlow(id)
+        val walletErrorEvent = SessionEvent.wallet_error_response_received.name
+        suspend fun encrypted(json: String) = "response=" + key.encryptJwe(json.encodeToByteArray(), "A128GCM")
+        suspend fun submit(form: String) = http.post("/verification-session/$id/response") {
+            contentType(ContentType.Application.FormUrlEncoded)
+            setBody(form)
+        }
+
+        val refusal = encrypted("""{"error":"access_denied","state":"$state"}""")
+        val tag = refusal.substringAfterLast('.')
+        val badTag = (if (tag.first() == 'A') "B" else "A") + tag.drop(1)
+        for ((reason, form) in listOf(
+            "wrong inner state" to (encrypted("""{"error":"access_denied","state":"other"}""") + "&state=$state"),
+            "missing state" to encrypted("""{"error":"access_denied"}"""),
+            "non-string error" to encrypted("""{"error":false,"state":"$state"}"""),
+            "empty error" to encrypted("""{"error":"","state":"$state"}"""),
+            "invalid error characters" to encrypted("""{"error":"access_denied\n","state":"$state"}"""),
+            "invalid description" to encrypted("""{"error":"access_denied","error_description":{},"state":"$state"}"""),
+            "duplicate error with valid value last" to encrypted(
+                """{"error":false,"error":"access_denied","state":"$state"}"""
+            ),
+            "duplicate state with matching value first" to encrypted(
+                """{"error":"access_denied","state":"$state","\u0073tate":"other"}"""
+            ),
+            "duplicate state with matching value last" to encrypted(
+                """{"error":"access_denied","\u0073tate":"other","state":"$state"}"""
+            ),
+            "mixed inner result" to encrypted("""{"error":"access_denied","vp_token":{},"state":"$state"}"""),
+            "mixed outer result" to "$refusal&error=access_denied&state=$state",
+            "duplicate envelope" to "$refusal&$refusal",
+            "invalid authentication tag" to refusal.replaceAfterLast('.', badTag),
+        )) {
+            assertEquals(HttpStatusCode.BadRequest, submit(form).status, reason)
+            assertFalse(stored(id).attempted, reason)
+            assertTrue(events.replayCache.none { it.event == walletErrorEvent }, reason)
+        }
+
+        val marker = "synthetic-decrypted-marker"
+        val debugEvents = ConcurrentLinkedQueue<LogEvent>()
+        val malformed = try {
+            SessionUsageDebugSink.events = debugEvents
+            submit(encrypted("""{"error":"access_denied","error_description":"$marker","state":"$state",}"""))
+        } finally {
+            SessionUsageDebugSink.events = null
+        }
+        assertEquals(HttpStatusCode.BadRequest, malformed.status)
+        assertEquals(
+            mapOf("error" to "invalid_request", "error_description" to "Invalid presentation response"),
+            malformed.body<Map<String, String>>(),
+        )
+        val stackTrace = assertNotNull(debugEvents.single { it.message == "Invalid presentation response" }.stackTrace)
+        assertTrue("IllegalArgumentException: Invalid JSON in encrypted response" in stackTrace)
+        assertFalse("Caused by:" in stackTrace)
+        assertTrue(debugEvents.none { marker in it.message || marker in it.stackTrace.orEmpty() })
+        assertFalse(stored(id).attempted)
+        assertTrue(events.replayCache.none { it.event == walletErrorEvent })
+
+        assertEquals(HttpStatusCode.OK, submit(refusal).status)
+        assertEquals("access_denied", assertIs<SessionFailure.WalletErrorResponse>(stored(id).failure).error)
+        assertEquals(1, events.replayCache.count { it.event == walletErrorEvent })
+        assertEquals(HttpStatusCode.Conflict, submit(refusal).status)
+    }
+
+    @Test
     fun `an admitted invalid credential consumes a strict session`() = testApplication {
         val http = service()
         val setup: VerificationSessionSetup = CrossDeviceFlowSetup(core = GeneralFlowConfig(
@@ -152,5 +238,14 @@ class SessionUsageHttpTest {
             setBody("""{"flow_type":"cross_device","core_flow":{"session_usage":"unknown"}}""")
         }.status)
         assertEquals(HttpStatusCode.NotFound, http.post("/verification-session/missing/response").status)
+    }
+}
+
+internal object SessionUsageDebugSink : EventSender {
+    @Volatile
+    var events: ConcurrentLinkedQueue<LogEvent>? = null
+
+    override fun invoke(batch: List<LogEvent>) {
+        events?.addAll(batch)
     }
 }

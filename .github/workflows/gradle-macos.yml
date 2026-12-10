@@ -561,7 +561,7 @@ jobs:
             fi
             python3 waltid-identity/.github/scripts/mobile-ci/verify_test_results.py \
               --require-suite "${targets[@]}" \
-              --require-class BatchIssuanceE2ETests \
+              --require-class BatchIssuanceE2ETests WalletProviderJourneyTests \
               --reports "waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-reports/xcresult/$report"
           done
 
@@ -585,7 +585,7 @@ jobs:
           name: enterprise-ios-mobile-test-results
           path: |
             waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-reports/**
-            waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-results/**
+            waltid-identity-enterprise/waltid-enterprise-integration-tests/build/ios-test-results/**/*.xcresult/**
           retention-days: 7
 
       - name: Retain Enterprise iOS phase logs

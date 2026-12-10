@@ -13,13 +13,13 @@ import id.waltid.openid4vci.wallet.attestation.WalletAttestationProvider
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import io.ktor.client.HttpClient
-import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.sync.Mutex
@@ -45,24 +45,38 @@ object EnterpriseDemoWalletProvider {
     const val SERVICE_PATH = "org4.demo.wallet-provider"
 }
 
+private val log = KotlinLogging.logger {}
+
+internal class WalletProviderAuthenticationException : IllegalStateException(
+    "The Wallet Provider rejected authentication. Refresh the provider session and request a new offer.",
+)
+
 /**
  * Calls one Enterprise Wallet Provider over HTTP for a wallet instance attestation and a key attestation.
  *
  * The unit binding is kept for this client instance. A later receipt of a new holder key refreshes that
  * unit instead of presenting another key's attestation.
  */
-private val log = KotlinLogging.logger {}
-
 class WalletProviderHttpClient(
     private val baseUrl: String,
     private val servicePath: String,
-    private val bearerToken: String = "",
+    private val bearerToken: suspend () -> String?,
     private val hostHeader: String = "",
     /** `wia`, `ka`, or `wia_ka`. Must be a composition this provider is configured to mint. */
     private val composition: String = "wia_ka",
     private val httpClient: HttpClient,
     private val verificationKeyFromJwt: suspend (String) -> Key,
 ) : WalletAttestationProvider, KeyAttestationProvider {
+    constructor(
+        baseUrl: String,
+        servicePath: String,
+        bearerToken: String = "",
+        hostHeader: String = "",
+        composition: String = "wia_ka",
+        httpClient: HttpClient,
+        verificationKeyFromJwt: suspend (String) -> Key,
+    ) : this(baseUrl, servicePath, { bearerToken }, hostHeader, composition, httpClient, verificationKeyFromJwt)
+
     private val mutex = Mutex()
     private var binding: Binding? = null
     private var learnedVerificationKey: Key? = null
@@ -179,16 +193,18 @@ class WalletProviderHttpClient(
     }
 
     private suspend fun post(path: String, body: JsonObject): ProviderTokens {
+        val token = bearerToken()?.trim()
         val response = httpClient.post(endpoint(path)) {
             contentType(ContentType.Application.Json)
             setBody(body.toString())
-            authenticate()
+            token?.takeIf(String::isNotEmpty)?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+            hostHeader.trim().takeIf(String::isNotEmpty)?.let { header(HttpHeaders.Host, it) }
         }
-        val text = response.bodyAsText()
-        if (!response.status.isSuccess()) {
-            error("Wallet provider ${endpoint(path)} returned HTTP ${response.status.value}: $text")
+        if (response.status == HttpStatusCode.Unauthorized || response.status == HttpStatusCode.Forbidden) {
+            throw WalletProviderAuthenticationException()
         }
-        val json = Json.parseToJsonElement(text).jsonObject
+        check(response.status.isSuccess()) { "Wallet Provider returned HTTP ${response.status.value}" }
+        val json = Json.parseToJsonElement(response.bodyAsText()).jsonObject
         rememberVerificationKey(json["wia"]?.jsonPrimitive?.contentOrNull)
         rememberVerificationKey(json["ka"]?.jsonPrimitive?.contentOrNull)
         return ProviderTokens(
@@ -208,11 +224,6 @@ class WalletProviderHttpClient(
         } catch (error: Exception) {
             log.debug(error) { "Could not read a verification key from the wallet provider attestation" }
         }
-    }
-
-    private fun HttpRequestBuilder.authenticate() {
-        bearerToken.trim().takeIf { it.isNotEmpty() }?.let { header(HttpHeaders.Authorization, "Bearer $it") }
-        hostHeader.trim().takeIf { it.isNotEmpty() }?.let { header(HttpHeaders.Host, it) }
     }
 
     private fun endpoint(path: String): String =

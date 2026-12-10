@@ -41,12 +41,20 @@ Apply the [shared deployment controls](../README.md#production-deployment) and c
 
 - **Protect wallet data and keys.** Keep `wallet2-persistence` enabled. Use a durable volume for SQLite on a single node, or a protected PostgreSQL database for multiple replicas. Encrypt storage and backups, restrict database access, and test restores of keys, credentials, DIDs, and ownership links together with accounts. Software private keys can be stored in the wallet database. If non-exportable keys are required, integrate a compatible managed key backend for wallet keys; the JWT signing configuration is separate.
 - **Control signup and sensitive operations.** Decide whether to expose `/auth/register`. Apply rate limits and abuse protection to registration, login, and costly wallet operations. Provide account recovery and deletion procedures. If you use your own authentication layer, enforce wallet ownership there and keep global named-store routes private.
-- **Configure trust and outbound access.** Set `publicBaseUrl` in [`wallet-service.conf`](config/wallet-service.conf) to the deployed HTTPS URL. In `clientIdTrust`, configure the verifier trust anchors or registered clients your ecosystem uses and remove demo trust material. The wallet follows URLs in offers and presentation requests, so keep the [outbound fetch guard](config/network-fetch-guard.conf) restrictive. Review the origins and redirects used by your wallet frontend.
+- **Configure trust and outbound access.** Set `publicBaseUrl` in [`wallet-service.conf`](config/wallet-service.conf) to the deployed HTTPS URL. In `clientIdTrust`, configure the verifier trust anchors or registered clients your ecosystem uses and remove demo trust material. To accept credentials only from issuers your trust registry lists, set `issuanceTrust.trustRegistry`; it is off by default. With it on, a credential is stored only when its signing key is the leaf key of an X.509 chain it carries (`x5c`, or the mdoc `x5chain`) and the registry trusts that chain for the role its credential type requires. An issuer that names a DID passes when the `x5c` leaf holds the DID's key; without such a chain its credentials are rejected. The wallet follows URLs in offers and presentation requests, so keep the [outbound fetch guard](config/network-fetch-guard.conf) restrictive. Review the origins and redirects used by your wallet frontend.
 - **Protect holders' data.** Have your frontend show what will be shared and get the holder's approval before sending a presentation. Keep credentials, private key material, and login tokens out of logs and traces. Define how to export or delete wallet data and how long backups retain it.
 
 Before launch, test account isolation and a complete receive-and-present flow, including access to the same wallet and credentials after a restart or restore.
 
 With `auth` and `wallet2-persistence` enabled, Wallet2 stores account IDs, email identifiers, and password hashes in the same database as wallet ownership. Startup adds the account tables to an existing database and keeps each wallet linked to its original account ID. Older versions held logins only in memory, so the database contains no email or password hash to restore them. Registering the same email creates a new account ID, and the original wallets stay linked to the original ID.
+
+## Request validation
+
+Wallet routes resolve exact wallet and resource IDs and enforce ownership when authentication is enabled. Unknown keys and DIDs return 404, including when setting a default. IDs are not treated as patterns or templates.
+
+`POST /wallet` accepts an omitted body or `{}` for a default wallet. A supplied malformed body returns 400 and creates no wallet. For DID imports, send `document` as a string containing a JSON object. The response returns the parsed object. Invalid JSON and non-object values return 400 without storing a replacement document. Request models and the credential, key and protocol handlers validate their respective inputs on the server.
+
+JSON error messages may contain the rejected value. Browser clients must render messages as text rather than inserting them as HTML or templates.
 
 ## Features
 

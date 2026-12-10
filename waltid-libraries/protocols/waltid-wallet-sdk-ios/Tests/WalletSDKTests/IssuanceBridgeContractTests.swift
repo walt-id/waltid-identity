@@ -66,6 +66,23 @@ final class IssuanceBridgeContractTests: XCTestCase {
         }
     }
 
+    func testIssuerTrustRefusalAndUnavailableTrustKeepTheirOwnCodes() throws {
+        let codes: [(Waltid_openid4vc_walletWalletIssuanceErrorCode, IssuanceErrorCode)] = [
+            (.issuerNotTrusted, .issuerNotTrusted), (.issuerTrustUnavailable, .issuerTrustUnavailable),
+        ]
+        for (coreCode, swiftCode) in codes {
+            let core = Waltid_openid4vc_walletWalletIssuanceOutcomeFailed(sessionId: "session",
+                error: .init(code: coreCode, message: "No credentials from this issuer response were stored"),
+                storedCredentialIds: [], deferredCredentials: [], failure: nil)
+            guard case let .failed(_, error, stored, deferred) = try core.toSwiftIssuanceOutcome() else {
+                return XCTFail("Expected an explicit failure outcome")
+            }
+            XCTAssertEqual(error.code, swiftCode)
+            XCTAssertTrue(stored.isEmpty)
+            XCTAssertTrue(deferred.isEmpty)
+        }
+    }
+
     func testConfiguredDeferredOutcomePreservesTheReleasedReference() throws {
         let pending = Waltid_openid4vc_walletWalletDeferredCredential(id: "pending",
             credentialConfigurationId: "identity", intervalSeconds: .init(longLong: 7), credentialIdentifier: "dataset-a")

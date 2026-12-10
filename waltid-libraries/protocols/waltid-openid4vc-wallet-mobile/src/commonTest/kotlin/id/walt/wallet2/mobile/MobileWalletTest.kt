@@ -1566,13 +1566,12 @@ class MobileWalletTest {
             managedKey = holderSigner,
         )
         val registry = RecordingMetadataRegistry()
+        val mdl = annexCBoundMdl(holderSigner, holderKeyStore)
         val wallet = MobileWallet(
             walletId = "annex-c-reader-auth-wallet",
             keyStore = holderKeyStore,
             didStore = PreloadedDidStore(WalletDidEntry(did = "did:key:custom", document = JsonObject(emptyMap()))),
-            credentialStore = RecordingCredentialStore(
-                annexCBoundMdl(holderSigner, holderKeyStore),
-            ),
+            credentialStore = RecordingCredentialStore(mdl, mdl.copy(id = "mdl-2")),
             credentialRegistry = registry,
             registrationProjection = MobileWalletRegistryProjection.MdocIdentity,
             readerTrustEvaluator = ReaderTrustEvaluator { evidence ->
@@ -1583,7 +1582,8 @@ class MobileWalletTest {
             },
         )
         wallet.refreshDigitalCredentialRegistration()
-        assertTrue(registry.replacements.single().second.single().fields.isEmpty())
+        val entries = registry.replacements.single().second
+        assertTrue(entries.all { it.fields.isEmpty() })
         val parsedRequest = wallet.parseAnnexCDeviceRequest(signedRequest.encodeToBase64Url())
 
         val preview = wallet.previewAnnexCPresentation(
@@ -1592,21 +1592,21 @@ class MobileWalletTest {
                 verifiedOrigin = origin,
                 deviceRequestBase64Url = SIGNED_READER_REQUEST,
                 encryptionInfoBase64Url = READER_ENCRYPTION_INFO,
-                selectedRegistryEntryIds = listOf(registry.replacements.single().second.single().registryEntryId),
+                selectedRegistryEntryIds = entries.reversed().map { it.registryEntryId },
             )
         )
 
         assertEquals(MobileWalletReaderAuthentication.VERIFIED, preview.readerAuthentication)
         assertEquals(ReaderTrustDecision(ReaderTrustState.TRUSTED, displayName = "CN=Example"), preview.readerTrust)
-        assertEquals("Ada", preview.credentialOptions.single().disclosures.single().displayValue)
+        assertEquals(listOf(mdl.id, "mdl-2"), preview.credentialOptions.map { it.credentialId })
+        val selected = preview.credentialOptions.first()
+        assertEquals("Ada", selected.disclosures.single().displayValue)
         val submission = MobileWalletAnnexCSubmission(
             requestId = preview.requestId,
             verifiedOrigin = origin,
             deviceRequestBase64Url = SIGNED_READER_REQUEST,
             encryptionInfoBase64Url = READER_ENCRYPTION_INFO,
-            selectedCredentialOptions = preview.credentialOptions.map {
-                MobileWalletPresentationCredentialSelection(it.queryId, it.credentialId)
-            },
+            selectedCredentialOptions = listOf(MobileWalletPresentationCredentialSelection(selected.queryId, selected.credentialId)),
         )
         assertFailsWith<IllegalArgumentException> {
             wallet.submitAnnexCPresentation(submission.copy(verifiedOrigin = "https://other.example"))

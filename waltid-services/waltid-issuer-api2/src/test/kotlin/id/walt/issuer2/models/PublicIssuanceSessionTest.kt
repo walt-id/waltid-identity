@@ -1,10 +1,13 @@
 package id.walt.issuer2.models
 
 import id.walt.mdoc.issuance.MdlBirthYear
+import id.walt.issuer2.domain.ExternalLoginVisit
 import id.walt.issuer2.domain.IssuanceSessionStatus
 import id.walt.issuer2.repository.IssuanceSessionStorageCodec
 import id.walt.issuer2.repository.fixtures.PreBatchIssuanceSession
 import id.walt.issuer2.testsupport.decodePublicSession
+import id.walt.openid4vci.DefaultClient
+import id.walt.openid4vci.requests.authorization.DefaultAuthorizationRequest
 import id.walt.openid4vci.offers.AuthenticationMethod
 import id.walt.openid4vci.requests.notification.IssuedCredentialNotification
 import id.walt.openid4vci.requests.notification.NotificationEvent
@@ -18,20 +21,43 @@ class PublicIssuanceSessionTest {
     private val redactedIssuerKey = buildJsonObject { put("type", "redacted") }
 
     @Test
-    fun `external login flag stays private after authorization state is cleared`() {
+    fun `public sessions omit the PAR reference and external login visits`() {
         val original = IssuanceSessionStorageCodec.decode(Json.encodeToString(baseline()))
-        val single = original.copy(externalAuthorizationState = null, externalLoginStarted = true)
+        val request = DefaultAuthorizationRequest(
+            client = DefaultClient("wallet", listOf("https://wallet.example/cb"), setOf("authorization_code"), setOf("code")),
+            responseTypes = setOf("code"), redirectUri = "https://wallet.example/cb", state = "wallet-state", pushedRequestId = "stored-par",
+        )
+        val single = original.copy(
+            authorizationRequest = request, externalLoginStarted = true,
+            externalLoginVisits = mapOf("visit" to ExternalLoginVisit(original.expiresAt, "upstream-state")),
+        )
         val batch = single.copy(issuanceRequests = single.issuanceRequests + single.issuanceRequests.single().copy(credentialIdentifier = "B"))
         for (session in listOf(single, batch)) {
-            val restored = IssuanceSessionStorageCodec.decode(Json.encodeToString(session))
+            val oldSnapshot = JsonObject(Json.encodeToJsonElement(session).jsonObject +
+                ("externalLoginExpiresAt" to JsonPrimitive(original.expiresAt.toString())))
+            val restored = IssuanceSessionStorageCodec.decode(oldSnapshot.toString())
             assertNull(restored.externalAuthorizationState)
             assertTrue(restored.externalLoginStarted)
+            assertEquals(single.externalLoginVisits, restored.externalLoginVisits)
+            assertEquals(request.pushedRequestId, restored.authorizationRequest?.pushedRequestId)
             for (json in listOf(Json, Json { encodeDefaults = true })) {
-                assertFalse("externalLoginStarted" in restored.toPublicJson(json))
+                val public = restored.toPublicJson(json)
+                assertFalse("externalLoginStarted" in public)
+                assertFalse("externalLoginExpiresAt" in public)
+                assertFalse("externalLoginVisits" in public)
+                val publicRequest = public.getValue("authorizationRequest").jsonObject
+                assertFalse("pushedRequestId" in publicRequest)
+                assertEquals(JsonPrimitive("wallet-state"), publicRequest["state"])
             }
         }
-        assertFalse("externalLoginStarted" in singleIssuanceSessionDescriptor.elementNames)
-        assertFalse("externalLoginStarted" in multiIssuanceSessionDescriptor.elementNames)
+        for (descriptor in listOf(singleIssuanceSessionDescriptor, multiIssuanceSessionDescriptor)) {
+            assertFalse("externalLoginStarted" in descriptor.elementNames)
+            assertFalse("externalLoginExpiresAt" in descriptor.elementNames)
+            assertFalse("externalLoginVisits" in descriptor.elementNames)
+            val authorization = descriptor.getElementDescriptor(descriptor.getElementIndex("authorizationRequest"))
+            assertFalse("pushedRequestId" in authorization.elementNames)
+            assertTrue("state" in authorization.elementNames)
+        }
     }
 
     @Test
