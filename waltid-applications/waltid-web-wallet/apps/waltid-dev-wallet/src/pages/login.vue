@@ -607,6 +607,5 @@ if (isOidcLogin.value) {
 
 .zoom-out {
     animation: zoom-out 0.5s normal forwards;
-    //animation: none;
 }
 </style>

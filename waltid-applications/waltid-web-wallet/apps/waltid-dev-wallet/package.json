@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@nuxt/content": "^2.13.4",
+    "@nuxt/icon": "^1.11.0",
     "@nuxtjs/color-mode": "3.5.2",
     "@nuxtjs/i18n": "10.6.0",
     "@sidebase/nuxt-auth": "^1.1.0",
@@ -33,8 +34,12 @@
     "@vite-pwa/nuxt": "^1.0.4",
     "@vueuse/core": "^13.6.0",
     "@vueuse/nuxt": "13.9.0",
-    "nuxt": "3.19.0",
-    "nuxt-icon": "^1.0.0-beta.7",
+    "nuxt": "4.6.4",
     "typescript": "5.9.3"
+  },
+  "overrides": {
+    "@nuxt/content": {
+      "@vueuse/nuxt": "$@vueuse/nuxt"
+    }
   }
 }
