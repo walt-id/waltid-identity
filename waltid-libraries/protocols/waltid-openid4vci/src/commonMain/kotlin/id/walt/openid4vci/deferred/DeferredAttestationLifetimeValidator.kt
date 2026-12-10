@@ -1,5 +1,6 @@
 package id.walt.openid4vci.deferred
 
+import id.walt.openid4vci.attestation.AttestationTrustMatch
 import id.walt.openid4vci.attestation.VerifiedAttestationStatus
 
 import id.walt.crypto2.jose.Jwk
@@ -8,14 +9,27 @@ import id.walt.openid4vci.attestation.VerifiedAttestationLifetime
 import id.walt.openid4vci.proofs.ProofType
 import id.walt.openid4vci.proofs.attestation.restoreAttestedKey
 import id.walt.openid4vci.requests.credential.AcceptedCredentialRequest
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonIgnoreUnknownKeys
 import kotlin.time.Instant
 
+/**
+ * Verified key attestation evidence kept for deferred delivery. The assurance fields are null when the
+ * attestation omits them or the transaction was accepted before they were captured.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
 @Serializable
 data class AcceptedKeyAttestation(
     val lifetime: VerifiedAttestationLifetime,
     val attestedKeyThumbprints: Set<String>,
     val status: VerifiedAttestationStatus? = null,
+    val keyStorage: List<String>? = null,
+    val userAuthentication: List<String>? = null,
+    val certification: String? = null,
+    /** The registry entry that admitted the attester; null when a configured key or anchor did. */
+    val trust: AttestationTrustMatch? = null,
 )
 
 @Serializable

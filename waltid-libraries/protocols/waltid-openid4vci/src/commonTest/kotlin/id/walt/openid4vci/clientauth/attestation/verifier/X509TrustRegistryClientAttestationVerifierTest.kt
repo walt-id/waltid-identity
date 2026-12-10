@@ -6,6 +6,7 @@ import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.jose.exportPublicJwkObject
 import id.walt.crypto2.keys.Key
+import id.walt.openid4vci.attestation.AttestationTrustMatch
 import id.walt.openid4vci.attestation.RecordingTrustEvaluator
 import id.walt.openid4vci.attestation.TestAttesterPki
 import id.walt.openid4vci.attestation.generateTestP256Key
@@ -61,6 +62,14 @@ class X509TrustRegistryClientAttestationVerifierTest {
 
         val verified = assertIs<ClientAttestationVerificationResult.VerifiedWithSigner>(result)
         assertEquals(pki.leafKey.exportPublicJwkObject(), verified.publicJwk)
+        assertEquals(
+            AttestationTrustMatch(
+                decision = TrustDecisionCode.TRUSTED, sourceId = "wallet-provider-lote",
+                sourceAuthenticity = AuthenticityState.AUTHENTICATED, entityId = "wallet-provider",
+                entityName = "Wallet Provider", entityType = TrustedEntityType.WALLET_PROVIDER,
+            ),
+            verified.trust,
+        )
         val request = evaluator.requests.single()
         assertEquals(TrustPurpose.ISSUER_WUA_SIGNER, request.purpose)
         assertEquals(TrustSubject.CertificateChain(pki.chainBase64), request.subject)
@@ -152,6 +161,7 @@ class X509TrustRegistryClientAttestationVerifierTest {
 
         val authenticated = assertIs<ClientAuthenticationResult.Authenticated>(authenticate { registryDecision() })
         assertEquals(CLIENT_ID, authenticated.client.id)
+        assertEquals("wallet-provider", authenticated.client.attestation?.trust?.entityId)
         val denied = assertIs<ClientAuthenticationResult.Failure>(authenticate { TrustDecision(TrustDecisionCode.NOT_TRUSTED) })
         assertEquals("invalid_client", denied.error.error)
         val outages = listOf(
@@ -195,6 +205,8 @@ class X509TrustRegistryClientAttestationVerifierTest {
         for (verifier in verifiers) {
             val verified = assertIs<ClientAttestationVerificationResult.VerifiedWithSigner>(verify(verifier, jwt), "$verifier")
             assertEquals(pki.leafKey.exportPublicJwkObject(), verified.publicJwk)
+            // Only a registry names a match: a configured trust anchor admits the signer without one.
+            assertEquals(verifier is X509TrustRegistryClientAttestationVerifier, verified.trust != null, "$verifier")
         }
     }
 

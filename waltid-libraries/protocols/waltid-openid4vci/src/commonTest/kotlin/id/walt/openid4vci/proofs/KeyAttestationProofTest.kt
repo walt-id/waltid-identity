@@ -24,6 +24,7 @@ import id.walt.crypto2.serialization.BinaryData
 import id.walt.did.dids.DidService
 import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.openid4vci.*
+import id.walt.openid4vci.attestation.AttestationTrustMatch
 import id.walt.openid4vci.core.buildOAuth2Provider
 import id.walt.openid4vci.errors.CredentialErrorCodes
 import id.walt.openid4vci.handlers.credential.MdocCredentialSigner
@@ -39,6 +40,7 @@ import id.walt.openid4vci.responses.credential.CredentialResponseResult
 import id.walt.openid4vci.responses.credential.CredentialResponse
 import id.walt.openid4vci.responses.credential.IssuedCredential
 import id.walt.sdjwt.SDJwtVC
+import id.walt.trust.model.TrustDecisionCode
 import kotlin.test.*
 import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
@@ -665,6 +667,87 @@ class KeyAttestationProofTest {
             verifier.verify(request(proof(holder, attestation(attester, listOf(holder)))), configuration, rejecting)
         }
         assertEquals(1, policyCalls)
+    }
+
+    @Test
+    fun `a policy reports the registry match it accepted with and accepted evidence keeps the assurances`() = runTest {
+        val attester = key()
+        val holder = key()
+        val context = context(attester)
+        val match = AttestationTrustMatch(TrustDecisionCode.TRUSTED, sourceId = "wallet-provider-lote", entityId = "wallet-provider")
+        val evaluating = object : KeyAttestationPolicy {
+            override suspend fun accepts(
+                attestation: VerifiedKeyAttestation, context: CredentialProofValidationContext, configuration: CredentialConfiguration,
+            ): Boolean = error("evaluate decides")
+
+            override suspend fun evaluate(
+                attestation: VerifiedKeyAttestation, context: CredentialProofValidationContext, configuration: CredentialConfiguration,
+            ) = KeyAttestationPolicyDecision.Accepted(match)
+        }
+        val claims = mapOf(
+            "key_storage" to JsonArray(listOf(JsonPrimitive("iso_18045_high"))),
+            "user_authentication" to JsonArray(listOf(JsonPrimitive("iso_18045_moderate"))),
+            "certification" to JsonPrimitive("https://certification.example/wscd"),
+        )
+        val request = request(proof(holder, attestation(attester, listOf(holder), claims)))
+
+        val reported = verifier.verify(request, configuration, context.copy(keyAttestation = context.keyAttestation!!.copy(policy = evaluating)))
+
+        val attestation = assertNotNull(assertIs<VerifiedJwtProof>(reported.proofs.single()).keyAttestation)
+        assertEquals(match, attestation.trust)
+        val accepted = attestation.toAccepted()
+        assertEquals(listOf("iso_18045_high"), accepted.keyStorage)
+        assertEquals(listOf("iso_18045_moderate"), accepted.userAuthentication)
+        assertEquals("https://certification.example/wscd", accepted.certification)
+        assertEquals(match, accepted.trust)
+        assertEquals(setOf(Jwk.sha256Thumbprint(holder.exportPublicJwk())), accepted.attestedKeyThumbprints)
+
+        // A policy written against accepts() still decides; a configured key admits the attester without a match.
+        val legacy = verifier.verify(
+            request, configuration, context.copy(keyAttestation = context.keyAttestation.copy(policy = KeyAttestationPolicy { _, _, _ -> true })),
+        )
+        assertNull(assertNotNull(assertIs<VerifiedJwtProof>(legacy.proofs.single()).keyAttestation).trust)
+        val rejecting = object : KeyAttestationPolicy {
+            override suspend fun accepts(
+                attestation: VerifiedKeyAttestation, context: CredentialProofValidationContext, configuration: CredentialConfiguration,
+            ): Boolean = true
+
+            override suspend fun evaluate(
+                attestation: VerifiedKeyAttestation, context: CredentialProofValidationContext, configuration: CredentialConfiguration,
+            ) = KeyAttestationPolicyDecision.Rejected
+        }
+        assertFailsWith<CredentialProofValidationException> {
+            verifier.verify(request, configuration, context.copy(keyAttestation = context.keyAttestation.copy(policy = rejecting)))
+        }
+    }
+
+    @Test
+    fun `immediate issuance reports the accepted key attestation and nothing without one`() = runTest {
+        val attester = key()
+        val holders = List(2) { key() }
+        val attestation = attestation(attester, holders, mapOf("key_storage" to JsonArray(listOf(JsonPrimitive("iso_18045_high")))))
+        val provider = buildOAuth2Provider(createTestConfig(credentialProofVerifier = verifier))
+        val inputs = CredentialIssuanceInputProvider { count -> List(count) { CredentialIssuanceInput(buildJsonObject { put("name", "Alice") }) } }
+
+        val attested = assertIs<CredentialResponseResult.Success>(provider.createCredentialResponse(
+            request = request(proof(holders[0], attestation)), configuration = configuration,
+            issuerKey = Crypto2CredentialSigningKey.select(key(), configuration), issuerId = issuer, issuanceInputData = inputs,
+            proofValidationContext = context(attester),
+        ))
+
+        val evidence = assertNotNull(attested.attestationEvidence)
+        assertNull(evidence.clientAttestation)
+        val reported = evidence.keyAttestations.single()
+        assertEquals(listOf("iso_18045_high"), reported.keyStorage)
+        assertEquals(holders.map { Jwk.sha256Thumbprint(it.exportPublicJwk()) }.toSet(), reported.attestedKeyThumbprints)
+
+        val optional = configuration.copy(proofTypesSupported = mapOf(ProofType.JWT.value to ProofTypeMetadata(setOf("ES256"))))
+        val plain = assertIs<CredentialResponseResult.Success>(provider.createCredentialResponse(
+            request = request(proof(holders[0], null)), configuration = optional,
+            issuerKey = Crypto2CredentialSigningKey.select(key(), optional), issuerId = issuer, issuanceInputData = inputs,
+            proofValidationContext = context(attester),
+        ))
+        assertNull(plain.attestationEvidence)
     }
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)

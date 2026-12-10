@@ -1,6 +1,7 @@
 package id.walt.openid4vci.proofs.attestation
 
 import id.walt.openid4vci.attestation.AttestationStatusPolicy
+import id.walt.openid4vci.attestation.AttestationTrustMatch
 import id.walt.openid4vci.attestation.AttestationStatusResolver
 
 import id.walt.certificate.x509.X509Certificate
@@ -52,8 +53,11 @@ internal interface SignatureFirstKeyAttestationTrustResolver : KeyAttestationTru
     /** The signer keys the attestation itself names. Implies no trust and does no I/O. */
     suspend fun candidateKeys(header: JsonObject): List<Key>
 
-    /** Throws unless the signer is trusted. Called only after a [candidateKeys] key verified the signature. */
-    suspend fun authorizeSigner(header: JsonObject)
+    /**
+     * Throws unless the signer is trusted, and returns the registry entry that admitted it, if any.
+     * Called only after a [candidateKeys] key verified the signature.
+     */
+    suspend fun authorizeSigner(header: JsonObject): AttestationTrustMatch?
 
     override suspend fun resolve(
         header: JsonObject,
@@ -76,6 +80,24 @@ fun interface KeyAttestationPolicy {
         context: CredentialProofValidationContext,
         configuration: CredentialConfiguration,
     ): Boolean
+
+    /**
+     * The decision [KeyAttestationVerifier] applies. Override it to report the registry entry that admitted the
+     * attester. The default delegates to [accepts].
+     */
+    suspend fun evaluate(
+        attestation: VerifiedKeyAttestation,
+        context: CredentialProofValidationContext,
+        configuration: CredentialConfiguration,
+    ): KeyAttestationPolicyDecision =
+        if (accepts(attestation, context, configuration)) KeyAttestationPolicyDecision.Accepted()
+        else KeyAttestationPolicyDecision.Rejected
+}
+
+sealed interface KeyAttestationPolicyDecision {
+    /** [trust] names the registry entry that admitted the attester, when the policy consulted one. */
+    data class Accepted(val trust: AttestationTrustMatch? = null) : KeyAttestationPolicyDecision
+    data object Rejected : KeyAttestationPolicyDecision
 }
 
 data class KeyAttestationVerificationOptions(
@@ -153,7 +175,7 @@ private class X509TrustRegistryResolver(
         listOf(leafFirstX5cChain(header).first().restoreSubjectPublicKey(CryptoRuntime(defaultSoftwareKeyProviders())))
     }
 
-    override suspend fun authorizeSigner(header: JsonObject) {
+    override suspend fun authorizeSigner(header: JsonObject): AttestationTrustMatch {
         val chain = attestationInput { leafFirstX5cChain(header) }
         // Outside attestationInput: an issuer that cannot decide trust must not report an invalid proof.
         val evaluator = trustEvaluator
@@ -163,8 +185,8 @@ private class X509TrustRegistryResolver(
             subject = TrustSubject.CertificateChain(chain.map { Base64.encode(it.encodedDer.toByteArray()) }),
             expectedEntityTypes = method.expectedEntityTypes,
         )
-        when (val check = evaluator.check(request, TrustRequirement.RegistryFresh(method.requireAuthenticatedSource))) {
-            is TrustCheck.Accepted -> Unit
+        return when (val check = evaluator.check(request, TrustRequirement.RegistryFresh(method.requireAuthenticatedSource))) {
+            is TrustCheck.Accepted -> AttestationTrustMatch.from(check.decision)
             is TrustCheck.Rejected -> {
                 if (check.decision?.decision == TrustDecisionCode.UNKNOWN) {
                     log.warn { "Key attestation trust source is unavailable: ${check.decision?.warnings}" }

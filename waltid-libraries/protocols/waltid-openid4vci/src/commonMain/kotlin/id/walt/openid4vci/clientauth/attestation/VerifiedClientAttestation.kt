@@ -4,18 +4,24 @@ import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.keys.EncodedKey
 import id.walt.crypto2.serialization.BinaryData
 import id.walt.openid4vci.Session
+import id.walt.openid4vci.attestation.AttestationTrustMatch
 import id.walt.openid4vci.attestation.VerifiedAttestationLifetime
 import id.walt.openid4vci.attestation.VerifiedAttestationStatus
 import id.walt.openid4vci.clientauth.AuthenticatedClient
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
 @Serializable
 data class VerifiedClientAttestation(
     val subject: String,
     val confirmationJwk: JsonObject,
     val lifetime: VerifiedAttestationLifetime,
     val status: VerifiedAttestationStatus? = null,
+    /** The registry entry that admitted the attester; null when a configured key or anchor did. */
+    val trust: AttestationTrustMatch? = null,
 ) {
     internal suspend fun confirmationKeyThumbprint(): String =
         Jwk.sha256Thumbprint(

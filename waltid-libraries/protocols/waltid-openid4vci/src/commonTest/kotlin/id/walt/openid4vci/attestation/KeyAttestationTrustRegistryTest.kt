@@ -22,6 +22,10 @@ import id.walt.trust.decision.TrustPurpose
 import id.walt.trust.decision.TrustSubject
 import id.walt.trust.model.AuthenticityState
 import id.walt.trust.model.FreshnessState
+import id.walt.trust.model.SourceFamily
+import id.walt.trust.model.TrustSource
+import id.walt.trust.model.TrustStatus
+import id.walt.trust.model.TrustedService
 import id.walt.trust.model.TrustDecision
 import id.walt.trust.model.TrustDecisionCode
 import id.walt.trust.model.TrustedEntityType
@@ -45,10 +49,22 @@ class KeyAttestationTrustRegistryTest {
     @Test
     fun `registry trust accepts the chain and verifies with the leaf key`() = runTest {
         val pki = TestAttesterPki.create()
-        val evaluator = RecordingTrustEvaluator { registryDecision() }
+        val decision = registryDecision().copy(
+            matchedSource = TrustSource("wallet-provider-lote", SourceFamily.LOTE, "Wallet providers"),
+            matchedService = TrustedService("wallet-service", "wallet-provider-lote", "wallet-provider", "WalletProvider", TrustStatus.GRANTED),
+        )
+        val evaluator = RecordingTrustEvaluator { decision }
 
-        verify(attestation(pki), method(), evaluator)
+        val verified = verify(attestation(pki), method(), evaluator)
 
+        assertEquals(
+            AttestationTrustMatch(
+                decision = TrustDecisionCode.TRUSTED, sourceId = "wallet-provider-lote", sourceFamily = SourceFamily.LOTE,
+                sourceAuthenticity = AuthenticityState.AUTHENTICATED, entityId = "wallet-provider", entityName = "Wallet Provider",
+                entityType = TrustedEntityType.WALLET_PROVIDER, serviceId = "wallet-service",
+            ),
+            verified.trust,
+        )
         val request = evaluator.requests.single()
         assertEquals(TrustPurpose.ISSUER_WUA_SIGNER, request.purpose)
         assertEquals(TrustSubject.CertificateChain(pki.chainBase64), request.subject)
