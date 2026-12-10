@@ -315,18 +315,20 @@ class ETSITrustListPolicyTest {
     // ---------------------------------------------------------------------------
     // verify() alongside the `signature` policy: trust must be decided for the key
     // that verified the signature. With a DID `iss`, that is the DID key, even when
-    // an `x5c` chain is present (WAL-1637).
+    // an `x5c` chain is present (WAL-1637). A chain whose leaf does not hold that key
+    // fails the `signature` policy itself (WAL-1956).
     // ---------------------------------------------------------------------------
 
     @ParameterizedTest
     @CsvSource(
-        "wal-1638, sd-jwt-x5c-ds.txt, true",
-        "wal-1637, sd-jwt-didjwk-iss.txt, false",
-        "wal-1637, sd-jwt-didjwk-iss-ds-x5c.txt, false",
+        "wal-1638, sd-jwt-x5c-ds.txt, true, true",
+        "wal-1637, sd-jwt-didjwk-iss.txt, true, false",
+        "wal-1637, sd-jwt-didjwk-iss-ds-x5c.txt, false, false",
     )
     fun `verify trusts only the key the signature policy verified with`(
         directory: String,
         fixture: String,
+        signatureValid: Boolean,
         trusted: Boolean,
     ) = runTest {
         DidService.minimalInit()
@@ -336,7 +338,7 @@ class ETSITrustListPolicyTest {
         val signature = CredentialSignaturePolicy().verify(credential, PolicyExecutionContext.Empty)
         val trust = policy.verify(credential, PolicyExecutionContext.Empty)
 
-        assertTrue(signature.isSuccess, signature.exceptionOrNull()?.message)
+        assertEquals(signatureValid, signature.isSuccess, signature.exceptionOrNull()?.message)
         assertEquals(trusted, trust.isSuccess, trust.exceptionOrNull()?.message)
     }
 
@@ -412,7 +414,9 @@ class ETSITrustListPolicyTest {
             didWeb.jwk = publicJwk(listedKey)
             val trust = policy.verify(credential, PolicyExecutionContext.Empty)
 
-            assertTrue(signature.isSuccess, signature.exceptionOrNull()?.message)
+            // An x5c leaf that does not hold the signing key already fails the signature policy (WAL-1956);
+            // the trust policy must reject the credential on its own either way.
+            assertEquals(!signerCertificateInX5c, signature.isSuccess, signature.exceptionOrNull()?.message)
             assertTrue(trust.isFailure)
             assertTrue(
                 trust.exceptionOrNull()!!.message!!.contains("does not verify the credential signature"),

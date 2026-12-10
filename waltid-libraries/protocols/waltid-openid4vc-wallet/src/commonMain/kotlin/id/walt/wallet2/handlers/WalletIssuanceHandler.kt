@@ -1832,8 +1832,8 @@ object WalletIssuanceHandler {
         providerClientId: String? = clientId,
     ): Proofs {
         val requirements = configuration.proofTypesSupported?.get("jwt")?.keyAttestationsRequired
-        val provider = if (requirements != null) requireNotNull(wallet.keyAttestationProviderFor(issuer)) {
-            "No key-attestation provider is configured for this credential issuer"
+        val provider = if (requirements != null) {
+            wallet.keyAttestationProviderFor(issuer) ?: throw WalletProviderRequiredException()
         } else null
         val algorithms = requireNotNull(supportedJwtProofAlgorithms(configuration.proofTypesSupported, provider != null)) {
             "Credential configuration does not support JWT proofs"
@@ -3206,10 +3206,38 @@ data class CredentialIssuanceFailure(
     val target: CredentialIssuanceTarget,
     val stage: CredentialIssuanceStage,
     val notAttempted: List<CredentialIssuanceTarget> = emptyList(),
-)
+    /** Why the target failed, where the stage alone does not tell. Absent for every other failure. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val reason: CredentialIssuanceFailureReason? = null,
+) {
+    /** Retains the released constructor, which Swift and compiled Kotlin callers cannot reach through a default. */
+    constructor(
+        target: CredentialIssuanceTarget,
+        stage: CredentialIssuanceStage,
+        notAttempted: List<CredentialIssuanceTarget> = emptyList(),
+    ) : this(target, stage, notAttempted, reason = null)
+
+    /** Retains the released copy contract and the [reason]. */
+    fun copy(
+        target: CredentialIssuanceTarget = this.target,
+        stage: CredentialIssuanceStage = this.stage,
+        notAttempted: List<CredentialIssuanceTarget> = this.notAttempted,
+    ): CredentialIssuanceFailure = CredentialIssuanceFailure(target, stage, notAttempted, reason)
+}
 
 @Serializable
 enum class CredentialIssuanceStage { PROOF, REQUEST, RESPONSE, STORAGE, OBSERVER }
+
+@Serializable
+enum class CredentialIssuanceFailureReason {
+    /** The wallet's issuance trust rejected the issuer of a received credential. No credentials from this issuer response were stored. */
+    ISSUER_NOT_TRUSTED,
+
+    /**
+     * The wallet's issuance trust could not judge the issuer: its trust source is not configured, failed or gave no
+     * answer. No credentials from this issuer response were stored.
+     */
+    ISSUER_TRUST_UNAVAILABLE,
+}
 
 class CredentialIssuanceException(
     val failure: CredentialIssuanceFailure,

@@ -122,7 +122,7 @@ final class SDKWalletClient: WalletClient {
         try await wallet().reviewPresentation(previewHandle: previewHandle, selectedCredentialOptions: selectedCredentialOptions,
             selectedDisclosureOptions: selectedDisclosureOptions, did: did)
     }
-    private let configuration: WalletConfiguration
+    private var configuration: WalletConfiguration
     private var cachedWallet: Wallet?
 
     init(configuration: WalletConfiguration) {
@@ -257,6 +257,7 @@ final class SDKWalletClient: WalletClient {
 
     func deleteLocalData() async throws {
         try await wallet().deleteLocalData()
+        if configuration.walletProviderSource != nil { configuration.attestation = nil }
         cachedWallet = nil
     }
 

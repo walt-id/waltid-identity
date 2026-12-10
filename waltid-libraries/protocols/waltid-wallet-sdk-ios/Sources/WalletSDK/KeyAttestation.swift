@@ -16,12 +16,13 @@ public protocol KeyAttestationProvider: KeyAttestationProviderResolver {
 
 /// Selects the provider and independently trusted verification key for a credential issuer.
 ///
-/// Called only when the selected credential requires key attestation. Return `nil` to reject
-/// an unsupported issuer. Supply the resolver again when recreating the wallet.
+/// Called only when the selected credential requires key attestation. Return `nil` to delegate
+/// to the configured Wallet Provider if it supports key attestation. Throw to reject an issuer.
+/// Supply the resolver again when recreating the wallet.
 public protocol KeyAttestationProviderResolver: Sendable {
     /// Resolves a provider without trusting a signer declared in the returned attestation.
     /// - Parameter credentialIssuer: Credential issuer from the resolved issuer metadata.
-    /// - Returns: A provider with a fixed verification key, or `nil` for an unsupported issuer.
+    /// - Returns: A provider with a fixed verification key, or `nil` when there is no issuer-specific route.
     func resolve(credentialIssuer: String) async throws -> (any KeyAttestationProvider)?
 }
 

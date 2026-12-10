@@ -2,6 +2,7 @@ package id.walt.walletdemo.compose.logic
 
 sealed interface WalletSessionState {
     data object NotBootstrapped : WalletSessionState
+    data class Resetting(val failure: String? = null) : WalletSessionState
     data object Bootstrapping : WalletSessionState
     data class IdentitySetup(val setup: WalletDemoIdentitySetup) : WalletSessionState
 
