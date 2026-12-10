@@ -218,6 +218,13 @@ class EudiTestBackendTest {
     }
 
     @Test
+    fun pidQueryStaysWithinTheReferenceVerifierRegistration() {
+        val query = EudiTestBackend.buildDcqlQuery("eu.europa.ec.eudi.pid_vc_sd_jwt").jsonObject
+        val meta = query.getValue("credentials").jsonArray.single().jsonObject.getValue("meta").jsonObject
+        assertEquals(listOf("urn:eudi:pid:1"), meta.getValue("vct_values").jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test
     fun buildsEhicSdJwtVerifierQuery() {
         val query = EudiTestBackend.buildDcqlQuery("eu.europa.ec.eudi.ehic_sd_jwt_vc").jsonObject
         val credentialQuery = query.getValue("credentials").jsonArray.single().jsonObject
