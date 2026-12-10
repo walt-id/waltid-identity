@@ -561,8 +561,9 @@ public enum IssuanceErrorCode : Equatable, Sendable {
     case invalidInput
     case authorizationFailed
     case issuerMetadata
+    case issuerNotTrusted
+    case issuerTrustUnavailable
     case issuerResponse
-    case issuerTrust
     case network
     case remoteOutcomeUncertain
     case storageOutcomeUncertain

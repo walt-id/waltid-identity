@@ -58,7 +58,7 @@ public enum IssuanceErrorCode: Equatable, Sendable {
     /// Issuer or authorization server metadata is invalid or unsupported.
     case issuerMetadata
 
-    /// The issuer failed the configured certificate or registry checks.
+    /// The credential failed a configured issuer check, such as a pinned key or registry policy.
     case issuerNotTrusted
 
     /// The configured trust source could not provide a decision.
@@ -66,8 +66,6 @@ public enum IssuanceErrorCode: Equatable, Sendable {
 
     /// The issuer or authorization server rejected a protocol request.
     case issuerResponse
-    /// The issued credential did not match a configured receipt authority.
-    case issuerTrust
 
     /// A transport failed. Check retained work and recent results before starting another exchange.
     case network

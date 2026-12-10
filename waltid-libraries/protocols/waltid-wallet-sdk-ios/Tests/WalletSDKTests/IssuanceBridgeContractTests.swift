@@ -56,22 +56,11 @@ final class IssuanceBridgeContractTests: XCTestCase {
         }
     }
 
-    func testReceiptTrustDenialIsDistinctFromAnOrdinaryIssuerRejection() throws {
-        for denied in [false, true] {
-            let core = Waltid_openid4vc_walletWalletIssuanceOutcomeFailed(sessionId: "session",
-                error: .init(code: .issuerResponse, message: "Rejected", canRetryOffer: false, issuerTrustFailed: denied),
-                storedCredentialIds: [], deferredCredentials: [], failure: nil)
-            guard case let .failed(_, error, _, _) = try core.toSwiftIssuanceOutcome() else {
-                return XCTFail("Expected an issuer rejection")
-            }
-            XCTAssertEqual(error.code, denied ? .issuerTrust : .issuerResponse)
-        }
-    }
-
     func testIssuanceFailureReasonsPreserveRecoveryAndPartialProgress() throws {
         let codes: [(Waltid_openid4vc_walletWalletIssuanceErrorCode, IssuanceErrorCode)] = [
             (.network, .network), (.storage, .storage), (.authorizationFailed, .authorizationFailed),
-            (.walletUnitRevoked, .walletUnitRevoked),
+            (.issuerResponse, .issuerResponse), (.issuerNotTrusted, .issuerNotTrusted),
+            (.issuerTrustUnavailable, .issuerTrustUnavailable), (.walletUnitRevoked, .walletUnitRevoked),
             (.remoteOutcomeUncertain, .remoteOutcomeUncertain), (.storageOutcomeUncertain, .storageOutcomeUncertain),
         ]
         let pending = Waltid_openid4vc_walletWalletIssuanceContinuation(id: "handle",
@@ -88,23 +77,6 @@ final class IssuanceBridgeContractTests: XCTestCase {
             XCTAssertNil(error.retry)
             XCTAssertEqual(stored.map(\.id), ["stored"])
             XCTAssertEqual(deferred.map(\.id.rawValue), ["handle"])
-        }
-    }
-
-    func testIssuerTrustRefusalAndUnavailableTrustKeepTheirOwnCodes() throws {
-        let codes: [(Waltid_openid4vc_walletWalletIssuanceErrorCode, IssuanceErrorCode)] = [
-            (.issuerNotTrusted, .issuerNotTrusted), (.issuerTrustUnavailable, .issuerTrustUnavailable),
-        ]
-        for (coreCode, swiftCode) in codes {
-            let core = Waltid_openid4vc_walletWalletIssuanceOutcomeFailed(sessionId: "session",
-                error: .init(code: coreCode, message: "No credentials from this issuer response were stored"),
-                storedCredentialIds: [], deferredCredentials: [], failure: nil)
-            guard case let .failed(_, error, stored, deferred) = try core.toSwiftIssuanceOutcome() else {
-                return XCTFail("Expected an explicit failure outcome")
-            }
-            XCTAssertEqual(error.code, swiftCode)
-            XCTAssertTrue(stored.isEmpty)
-            XCTAssertTrue(deferred.isEmpty)
         }
     }
 

@@ -6,6 +6,7 @@ import id.walt.crypto2.jose.JwsAlgorithm
 import id.walt.crypto2.keys.*
 import id.walt.crypto2.providers.GenerateSoftwareKeyRequest
 import id.walt.crypto2.providers.cryptography.defaultSoftwareKeyProviders
+import id.walt.wallet2.trust.IssuerNotTrustedException
 import id.walt.wallet2.data.*
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
 import id.walt.wallet2.stores.inmemory.InMemoryKeyStore
@@ -819,7 +820,8 @@ class WalletBatchIssuanceTest {
         val preview = WalletIssuanceHandler.previewOffer(fixture.wallet, ResolveOfferRequest(offerJson = batchTestOffer()), httpClient = http)
         val request = ReceiveCredentialFromPreviewRequest(preview.previewHandle, credentials = listOf(fixture.selection(2)))
         val result = WalletIssuanceHandler.receiveCredentials(fixture.wallet, request, httpClient = http,
-            onCredentialStored = { error("Observer unavailable") })
+            // An observer's own trust decision must not discard the unfinished local save.
+            onCredentialStored = { throw IssuerNotTrustedException("Observer rejected the issuer") })
         assertEquals(CredentialIssuanceStage.OBSERVER, assertNotNull(result.failure).stage)
         assertEquals(1, result.credentialIds.size)
         assertEquals(result.credentialIds.single(), fixture.store.listCredentials().toList().single().id)

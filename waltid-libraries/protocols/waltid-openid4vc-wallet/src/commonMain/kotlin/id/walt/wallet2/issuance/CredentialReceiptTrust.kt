@@ -19,6 +19,7 @@ import id.walt.mdoc.verification.verifyIssuerAuthentication
 import id.walt.mdoc.verification.verifyIssuerSignedItemDigests
 import id.walt.sdjwt.SDJwt
 import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.trust.IssuerNotTrustedException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -64,10 +65,6 @@ sealed class CredentialReceiptAuthority {
     ) : CredentialReceiptAuthority()
 }
 
-/** The configured receipt profile could not authenticate an issued credential. */
-class CredentialReceiptTrustException internal constructor() :
-    IllegalArgumentException("Credential issuer trust could not be established")
-
 /**
  * Authenticate received credentials against pinned issuer keys. Configure every permitted
  * issuer and format. A missing match fails verification. Credential status is checked separately.
@@ -81,7 +78,7 @@ class CredentialReceiptTrust(authorities: List<CredentialReceiptAuthority>) {
     suspend fun permitsRegistration(stored: StoredCredential): Boolean = try {
         verify(stored.receiptOrigin(), stored.credential)
         true
-    } catch (_: CredentialReceiptTrustException) {
+    } catch (_: IssuerNotTrustedException) {
         false
     }
 
@@ -92,12 +89,12 @@ class CredentialReceiptTrust(authorities: List<CredentialReceiptAuthority>) {
             when (credential) {
                 is SdJwtCredential -> verifySdJwt(credential, candidates)
                 is MdocsCredential -> verifyMdoc(credential, candidates)
-                else -> throw CredentialReceiptTrustException()
+                else -> error("Unsupported credential format")
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            throw CredentialReceiptTrustException()
+            throw IssuerNotTrustedException("The credential did not match a configured receipt authority.")
         }
     }
 
