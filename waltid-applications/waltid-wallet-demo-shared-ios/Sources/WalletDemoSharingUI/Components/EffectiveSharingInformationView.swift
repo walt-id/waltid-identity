@@ -5,6 +5,7 @@ struct EffectiveSharingInformationView: View {
     let state: ClaimReviewState
     let enabled: Bool
     let readOnly: Bool
+    let hasCredentialChoice: Bool
     let onToggle: (PresentationDisclosureSelection) -> Void
     let onRetry: () -> Void
 
@@ -23,6 +24,9 @@ struct EffectiveSharingInformationView: View {
                     }.padding(16).accessibilityIdentifier("review-claims-error")
                 }
                 if let review = state.previous {
+                    let allRetentionUnspecified = review.contributions.reduce(into: Set<ClaimRetentionIntent>()) {
+                        $0.formUnion($1.retentionIntents)
+                    } == [.unspecified]
                     if let identity = review.idTokenSubject {
                         ReviewInformationGroup(title: String(localized: "Self-Issued ID Token", bundle: .module)) {
                             Text("Sharing also sends this identifier and signing key information. The verifier can use them to recognize you across presentations.", bundle: .module)
@@ -42,13 +46,21 @@ struct EffectiveSharingInformationView: View {
                         }
                         .fixedSize(horizontal: false, vertical: true)
                     }
-                    ForEach(review.groups) { group in
-                        ReviewInformationGroup(title: group.title) {
+                    let groups = review.groups
+                    ForEach(groups) { group in
+                        let showsTitle = hasCredentialChoice || review.idTokenSubject != nil || groups.count > 1 || group.contributions.count > 1
+                        ReviewInformationGroup(title: showsTitle ? group.title : nil) {
                             ForEach(Array(group.contributions.enumerated()), id: \.element.id) { index, contribution in
                                 if group.contributions.count > 1 { Text("Selected requirement \(index + 1)").font(.subheadline.weight(.semibold)) }
-                                contributionBody(contribution)
+                                contributionBody(contribution, allRetentionUnspecified: allRetentionUnspecified)
                             }
                         }
+                    }
+                    if allRetentionUnspecified {
+                        MetadataDisclosure(title: String(localized: "Retention details", bundle: .module), initiallyExpanded: false) {
+                            Text("Retention not specified", bundle: .module).font(.footnote)
+                        }
+                        .padding(.horizontal, 16)
                     }
                 }
             }
@@ -56,7 +68,7 @@ struct EffectiveSharingInformationView: View {
             .accessibilityIdentifier("review-information-to-share")
     }
     private var controlsEnabled: Bool { enabled && state.canConfirm }
-    @ViewBuilder private func contributionBody(_ contribution: EffectiveClaimContribution) -> some View {
+    @ViewBuilder private func contributionBody(_ contribution: EffectiveClaimContribution, allRetentionUnspecified: Bool) -> some View {
         if contribution.separatesAlwaysShared {
             let ordinary = contribution.nodes.filter { !$0.technical }
             let always = ordinary.sharingSection(always: true)
@@ -68,26 +80,47 @@ struct EffectiveSharingInformationView: View {
                 }
             }
             if !requested.isEmpty || !contribution.detachedChoices.isEmpty {
-                MetadataDisclosure(title: "Requested information", initiallyExpanded: true,
-                    accessibilityIdentifier: "review-requested-information", indicatorColor: .secondary) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(contribution.detachedChoices) { choice in
-                            EffectiveClaimChoiceView(choice: choice, enabled: controlsEnabled, readOnly: readOnly,
-                                showValue: !choice.included, onToggle: onToggle)
-                        }
-                        EffectiveClaimChildren(nodes: requested, enabled: controlsEnabled, readOnly: readOnly, onToggle: onToggle)
+                let requestedInformation = VStack(alignment: .leading, spacing: 10) {
+                    ForEach(contribution.detachedChoices) { choice in
+                        EffectiveClaimChoiceView(choice: choice, enabled: controlsEnabled, readOnly: readOnly,
+                            showValue: !choice.included, onToggle: onToggle)
                     }
+                    EffectiveClaimChildren(nodes: requested, enabled: controlsEnabled, readOnly: readOnly, onToggle: onToggle)
+                }
+                if always.isEmpty {
+                    requestedInformation
+                } else {
+                    MetadataDisclosure(title: "Requested information", initiallyExpanded: true,
+                        accessibilityIdentifier: "review-requested-information", indicatorColor: .secondary) { requestedInformation }
                 }
             }
             EffectiveClaimChildren(nodes: contribution.nodes.filter(\.technical), enabled: controlsEnabled,
                 readOnly: readOnly, onToggle: onToggle)
         } else {
+            let intents = contribution.retentionIntents
+            let nodes = contribution.nodes
+            let namespace = nodes.first
+            let collapsesNamespace = !intents.isEmpty && nodes.count == 1 && namespace?.kind == .object &&
+                namespace?.path.count == 1 && namespace?.value == nil && namespace?.reason == nil &&
+                namespace?.choice == nil && namespace?.retentionIntent == nil && namespace?.technical == false &&
+                namespace?.hasDisplayLabel == false
+            if !allRetentionUnspecified, intents.count == 1, let intent = intents.first {
+                Text("Verifier retention: \(intent.label)", bundle: .module)
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if contribution.wholeCredential { Text("This credential is shared in full").font(.footnote) }
             ForEach(contribution.detachedChoices) { choice in
                 EffectiveClaimChoiceView(choice: choice, enabled: controlsEnabled, readOnly: readOnly,
                     showValue: !choice.included, onToggle: onToggle)
             }
-            EffectiveClaimChildren(nodes: contribution.nodes, enabled: controlsEnabled, readOnly: readOnly, onToggle: onToggle)
+            EffectiveClaimChildren(nodes: collapsesNamespace ? namespace?.children ?? nodes : nodes,
+                enabled: controlsEnabled, readOnly: readOnly, onToggle: onToggle,
+                showsRetention: intents.count > 1)
+            if collapsesNamespace, case let .key(name)? = namespace?.path.first {
+                MetadataDisclosure(title: String(localized: "Technical details", bundle: .module), initiallyExpanded: false) {
+                    MetadataDetailList(items: [.init(label: String(localized: "Namespace", bundle: .module), value: name)])
+                }
+            }
         }
     }
 }
@@ -98,18 +131,21 @@ private struct EffectiveClaimChildren: View {
     let readOnly: Bool
     let onToggle: (PresentationDisclosureSelection) -> Void
     var technicalContext = false
+    var showsRetention = false
     @State private var count = 25
     private var ordinary: [EffectiveClaimNode] { technicalContext ? nodes : nodes.filter { !$0.technical } }
     private var technical: [EffectiveClaimNode] { technicalContext ? [] : nodes.filter(\.technical) }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(ordinary.prefix(count))) { node in
-                EffectiveClaimNodeView(node: node, enabled: enabled, readOnly: readOnly, onToggle: onToggle, technicalContext: technicalContext)
+                EffectiveClaimNodeView(node: node, enabled: enabled, readOnly: readOnly, onToggle: onToggle,
+                    technicalContext: technicalContext, showsRetention: showsRetention)
             }
             if ordinary.count > count { Button("Show more") { count += 25 } }
             if !technical.isEmpty {
                 MetadataDisclosure(title: "Technical details", initiallyExpanded: false) {
-                    EffectiveClaimChildren(nodes: technical, enabled: enabled, readOnly: readOnly, onToggle: onToggle, technicalContext: true)
+                    EffectiveClaimChildren(nodes: technical, enabled: enabled, readOnly: readOnly, onToggle: onToggle,
+                        technicalContext: true, showsRetention: showsRetention)
                 }
             }
         }
@@ -122,16 +158,17 @@ private struct EffectiveClaimNodeView: View {
     let readOnly: Bool
     let onToggle: (PresentationDisclosureSelection) -> Void
     var technicalContext = false
+    var showsRetention = false
     @State private var count = 25
     private var status: String? {
         let value = node.choice?.status ?? (technicalContext ? nil : node.reason)
         let choiceShowsStatus = node.choice != nil && (node.kind == .scalar || node.label.isEmpty)
         let inclusion = value == "Included" || choiceShowsStatus ? nil : value
-        guard let retain = node.retentionNotice else { return inclusion }
-        let notice = retain
-            ? String(localized: "The verifier says it intends to keep this information.", bundle: .module)
-            : String(localized: "The verifier says it does not intend to keep this information.", bundle: .module)
-        return [inclusion, notice].compactMap { $0 }.joined(separator: "\n")
+        guard showsRetention else { return inclusion }
+        let retention = node.retentionIntent?.label ?? (!node.label.isEmpty && node.retentionIntents.contains(.keep)
+            ? String(localized: "Includes fields the verifier intends to keep", bundle: .module) : nil)
+        let labels = [inclusion, retention].compactMap { $0 }
+        return labels.isEmpty ? nil : labels.joined(separator: "\n")
     }
     private var selectionControl: AnyView? {
         guard let choice = node.choice, choice.forcedReason == nil, !readOnly else { return nil }
@@ -162,20 +199,33 @@ private struct EffectiveClaimNodeView: View {
     @ViewBuilder private var containerBody: some View {
         if node.children.isEmpty { Text(node.kind == .object ? "No fields" : "No items").font(.footnote) }
         if node.kind == .object {
-            EffectiveClaimChildren(nodes: node.children, enabled: enabled, readOnly: readOnly, onToggle: onToggle, technicalContext: technicalContext)
+            EffectiveClaimChildren(nodes: node.children, enabled: enabled, readOnly: readOnly, onToggle: onToggle,
+                technicalContext: technicalContext, showsRetention: showsRetention)
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(node.children.prefix(count))) { child in
                     if node.usesCards {
-                        EffectiveClaimNodeView(node: child, enabled: enabled, readOnly: readOnly, onToggle: onToggle, technicalContext: technicalContext)
+                        EffectiveClaimNodeView(node: child, enabled: enabled, readOnly: readOnly, onToggle: onToggle,
+                            technicalContext: technicalContext, showsRetention: showsRetention)
                             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.25)))
                     } else {
-                        EffectiveClaimNodeView(node: child, enabled: enabled, readOnly: readOnly, onToggle: onToggle, technicalContext: technicalContext)
+                        EffectiveClaimNodeView(node: child, enabled: enabled, readOnly: readOnly, onToggle: onToggle,
+                            technicalContext: technicalContext, showsRetention: showsRetention)
                     }
                 }
                 if node.children.count > count { Button("Show more") { count += 25 } }
             }
+        }
+    }
+}
+
+private extension ClaimRetentionIntent {
+    var label: String {
+        switch self {
+        case .keep: String(localized: "Intends to keep", bundle: .module)
+        case .doNotKeep: String(localized: "Does not intend to keep", bundle: .module)
+        case .unspecified: String(localized: "Not specified", bundle: .module)
         }
     }
 }

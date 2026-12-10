@@ -98,7 +98,7 @@ public struct SharingReviewView: View {
             let names = paths.map { path in option.disclosures.first { $0.path == path }?.name ?? path }
             let details = names.isEmpty ? "Required information only" : names.joined(separator: ", ")
             let title = "Option \(index + 1) · \(details)"
-            if isReadOnly || option.disclosureChoices.count == 1 {
+            if isReadOnly {
                 if current == choice { Text(verbatim: title).padding() }
             } else {
                 Button {
@@ -192,7 +192,7 @@ public struct SharingReviewView: View {
                                     review.credentialOptions.filter { $0.queryID == option.queryID }.count > 1,
                                 showsCredentialStatus: showsCredentialStatus,
                                 showAdditionalInformationHint: usesLegacyClaimReview)
-                            if option.groupedChoices && selection.credentials.contains(option.selection) {
+                            if option.groupedChoices && option.disclosureChoices.count > 1 && selection.credentials.contains(option.selection) {
                                 disclosureChoices(option)
                             }
                         }
@@ -228,6 +228,7 @@ public struct SharingReviewView: View {
                 .accessibilityIdentifier("review-information-to-share")
             } else {
                 EffectiveSharingInformationView(state: claimReview, enabled: !isLoading, readOnly: isReadOnly,
+                    hasCredentialChoice: review.credentialOptions.count > 1,
                     onToggle: { onToggleDisclosure([$0]) }, onRetry: onRetryClaimReview)
             }
 

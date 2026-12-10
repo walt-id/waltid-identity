@@ -816,9 +816,9 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
 
         val request = fixture.startCredentialRequest(session.requestJson)
         fixture.enterProviderReview(request, candidateText = MDL_DOC_TYPE)
-        assertTextContainingVisibleAfterScrolling(fixture.device, "The verifier intends to keep this information.",
+        assertTextContainingVisibleAfterScrolling(fixture.device, "Intends to keep",
             "The verifier's retention request must appear before sharing")
-        assertTextContainingVisibleAfterScrolling(fixture.device, "does not intend to keep this information",
+        assertTextContainingVisibleAfterScrolling(fixture.device, "Does not intend to keep",
             "The other element has a different retention statement")
         clickByTag(fixture.device, WalletDemoSharingReviewTestTags.CancelButton)
 

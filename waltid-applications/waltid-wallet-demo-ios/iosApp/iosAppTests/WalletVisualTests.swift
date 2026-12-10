@@ -623,7 +623,7 @@ final class WalletVisualTests: XCTestCase {
                 !rendered.isEmpty && rendered == model.presentationSharingReview?.credentialOptions
         }, failure: "The remote request did not reach a review with the selected credential")
         XCTAssertEqual(model.presentationSharingReview?.request.requestEvidence,
-            "The wallet verified the request signature. The requester supplied the verifier details.")
+            .init(authentication: .signatureVerified, metadataSource: .requester))
     }
 
     func testProviderSharingReview() async throws { try await providerSharingReview() }

@@ -39,7 +39,7 @@ public struct SharingRequest: Equatable {
     /// Requester details to display, when available. Their source is described separately.
     public let requester: SharingRequester?
     /// Signature and source of verifier details, when the transport reports them.
-    public let requestEvidence: String?
+    public let requestEvidence: SharingRequestEvidence?
     /// Reader-authentication state, or `nil` when the protocol has no reader authentication.
     public let readerTrust: SharingReaderTrust?
     /// Protection applied to the response the wallet is about to produce.
@@ -54,9 +54,9 @@ public struct SharingRequest: Equatable {
     /// Creates a sharing request description.
     public init(
         requester: SharingRequester?,
-        requestEvidence: String? = nil,
+        requestEvidence: SharingRequestEvidence? = nil,
         readerTrust: SharingReaderTrust? = nil,
-        responseProtection: SharingResponseProtection = .none,
+        responseProtection: SharingResponseProtection = .unknown,
         responseDestination: URL? = nil,
         transactionData: [ClaimGroup] = [],
         technicalDetails: [SharingDetail] = []
@@ -68,6 +68,70 @@ public struct SharingRequest: Equatable {
         self.responseDestination = responseDestination
         self.transactionData = transactionData
         self.technicalDetails = technicalDetails
+    }
+
+    var replyDestination: SharingReplyDestination? {
+        guard let responseDestination else { return nil }
+        let website = requester?.verifiedOrigin.flatMap { URL(string: $0) } ?? requester?.website
+        return SharingReplyDestination(address: responseDestination, verifierWebsite: website)
+    }
+}
+
+public struct SharingRequestEvidence: Equatable {
+    public enum Authentication: Equatable { case signatureVerified, unauthenticated }
+    public enum MetadataSource: Equatable { case registration, requester }
+
+    public let authentication: Authentication
+    public let metadataSource: MetadataSource?
+
+    public init(authentication: Authentication, metadataSource: MetadataSource? = nil) {
+        self.authentication = authentication
+        self.metadataSource = metadataSource
+    }
+}
+
+struct SharingReplyDestination: Equatable {
+    let address: URL
+    let httpsOrigin: String?
+    let differsFromVerifierWebsite: Bool
+
+    var usesHTTPS: Bool { address.scheme?.lowercased() == "https" }
+    var summary: String {
+        if differsFromVerifierWebsite { return address.absoluteString }
+        return httpsOrigin ?? address.absoluteString
+    }
+
+    init(address: URL, verifierWebsite: URL?) {
+        self.address = address
+        let origin = Self.webOrigin(address)
+        httpsOrigin = address.scheme?.lowercased() == "https" ? origin?.label : nil
+        differsFromVerifierWebsite = origin.map { origin in
+            verifierWebsite.flatMap(Self.webOrigin).map { $0.key != origin.key } ?? false
+        } ?? false
+    }
+
+    // Compare display origins only. This never establishes a verifier's identity or authorization.
+    private static func webOrigin(_ url: URL) -> (label: String, key: String)? {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let spelling = parts.scheme, let host = parts.percentEncodedHost,
+              ["https", "http"].contains(spelling.lowercased()),
+              parts.user == nil, parts.password == nil,
+              host.count <= 253,
+              parts.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
+        let domains = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard domains.last?.range(of: #"^[a-zA-Z]"#, options: .regularExpression) != nil,
+              domains.allSatisfy({ !$0.lowercased().hasPrefix("xn--") &&
+                  $0.range(of: #"^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$"#, options: .regularExpression) != nil }) else { return nil }
+        let authority = host + (parts.port.map { ":\($0)" } ?? "")
+        let prefix = "\(spelling)://"
+        let address = url.absoluteString
+        guard address.hasPrefix(prefix), !address.contains("\\"),
+              address.dropFirst(prefix.count).prefix(while: { !"/?#".contains($0) }) == authority else { return nil }
+        let scheme = spelling.lowercased()
+        let defaultPort = scheme == "https" ? 443 : 80
+        let port = parts.port == defaultPort ? nil : parts.port
+        let suffix = port.map { ":\($0)" } ?? ""
+        return (prefix + authority, "\(scheme)://\(host.lowercased())\(suffix)")
     }
 }
 
@@ -84,6 +148,8 @@ public struct SharingRequester: Equatable {
     public let fallbackName: String?
     /// Origin authenticated outside the request itself, when there is one.
     public let verifiedOrigin: String?
+    /// Website supplied with verifier metadata. It describes the requester and grants no trust.
+    public let website: URL?
     /// Additional requester-published links, such as privacy policy or terms.
     public let details: [SharingDetail]
 
@@ -92,11 +158,13 @@ public struct SharingRequester: Equatable {
         display: MetadataDisplay? = nil,
         fallbackName: String? = nil,
         verifiedOrigin: String? = nil,
+        website: URL? = nil,
         details: [SharingDetail] = []
     ) {
         self.display = display
         self.fallbackName = fallbackName
         self.verifiedOrigin = verifiedOrigin
+        self.website = website
         self.details = details
     }
 
@@ -185,6 +253,8 @@ public enum SharingReaderTrust: Equatable {
 
 /// Protection applied to the response the wallet is about to produce.
 public enum SharingResponseProtection: Equatable {
+    /// The transport did not supply message-level protection information.
+    case unknown
     /// The response is returned without message-level encryption.
     case none
     /// The response is encrypted to a key the request supplied.

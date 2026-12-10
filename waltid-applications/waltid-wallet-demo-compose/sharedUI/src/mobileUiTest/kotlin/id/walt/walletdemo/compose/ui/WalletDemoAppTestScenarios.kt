@@ -1007,8 +1007,7 @@ class WalletDemoAppTestScenarios(
     }
 
     fun invalidPresentationCanBeDismissedLocallyOrReportedToVerifier() = runComposeUiTest {
-        val evidence = "The wallet could not authenticate this request. The requester supplied the verifier details."
-        val destination = "https://errors.example/notify?request=abc"
+        val destination = "https://errors.example:8443/notify?request=" + "abc%2F".repeat(18)
         val error = WalletDemoPresentationError(
             requestEvidence = WalletDemoRequestEvidence(signatureVerified = false, detailsFromRegistration = false),
             previewHandle = samplePresentationPreview.previewHandle,
@@ -1033,12 +1032,15 @@ class WalletDemoAppTestScenarios(
         waitUntil(timeoutMillis = 5_000) { controller.state.value.presentationError == error }
 
         onNodeWithTag(WalletUiTestTags.PresentationError).performScrollToContent(this).assertIsDisplayed()
-        onNodeWithText(evidence).performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Request not authenticated").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Example Verifier").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Unsupported transaction data type").performScrollToContent(this).assertIsDisplayed()
-        onNodeWithText("https://errors.example/notify?request=abc").performScrollToContent(this).assertIsDisplayed()
-        onNodeWithText("The wallet encrypts the reply for the verifier.").performScrollToContent(this).assertIsDisplayed()
-        onNodeWithText("Dismiss to close without replying.", substring = true).performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Different reply destination").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Reply to $destination").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithTag(WalletUiTestTags.PresentationRequesterDetailsToggle).performClick()
+        onNodeWithText("Encrypted").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Supplied by requester").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Dismissing sends no reply.", substring = true).performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("OpenID4VP error: invalid_transaction_data").performScrollToContent(this).assertIsDisplayed()
         onNodeWithTag("wallet.presentationInput").assertDoesNotExist()
         onNodeWithTag(WalletUiTestTags.PresentationErrorNotifyButton).assertIsEnabled()
@@ -1067,7 +1069,6 @@ class WalletDemoAppTestScenarios(
     }
 
     internal fun ComposeUiTest.openSignedPresentation(): Pair<WalletUiTestWallet, WalletDemoController> {
-        val evidence = "The wallet verified the request signature. The requester supplied the verifier details."
         val wallet = WalletUiTestWallet(
             credentials = listOf(sampleCredential),
             presentationResult = WalletDemoOperationResult.Success("Presentation sent"),
@@ -1084,7 +1085,6 @@ class WalletDemoAppTestScenarios(
 
         openWalletLink("openid4vp://example")
         awaitSharingInformation(controller)
-        onNodeWithText(evidence).assertIsDisplayed()
         return wallet to controller
     }
 
@@ -1097,8 +1097,12 @@ class WalletDemoAppTestScenarios(
         onNodeWithText("Example Verifier").performScrollToContent(this).assertIsDisplayed()
         onAllNodesWithTag(WalletUiTestTags.PresentationResponseProtectionSection).assertCountEquals(0)
         onAllNodesWithTag(WalletUiTestTags.PresentationTechnicalDetailsSection).assertCountEquals(0)
+        onNodeWithText("Reply to https://verifier.example").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("https://verifier.example/response").assertDoesNotExist()
+        onNodeWithTag(WalletUiTestTags.PresentationRequesterDetailsToggle).performClick()
         onNodeWithText("https://verifier.example/response").performScrollToContent(this).assertIsDisplayed()
-        onNodeWithText("Declining sends a refusal", substring = true).performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Request signature verified").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Closing sends no reply.", substring = true).performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Additional sign-in identity").assertDoesNotExist()
         onNodeWithTag(WalletUiTestTags.presentationCredential(samplePresentationCredentialOption.selection.id), useUnmergedTree = true).performScrollToContent(this).assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.presentationCredentialToggle(samplePresentationCredentialOption.selection.id)).performScrollToContent(this).assertIsDisplayed()
@@ -1138,13 +1142,13 @@ class WalletDemoAppTestScenarios(
         openWalletLink("openid4vp://example")
         awaitSharingInformation(controller)
 
-        onNodeWithTag("wallet.external.close").performClick()
+        onNodeWithContentDescription("Close without replying").performClick()
         onNodeWithTag(WalletUiTestTags.ScanButton).assertIsDisplayed()
         assertEquals(null, wallet.rejectedRequestUrl)
         openWalletLink("openid4vp://example")
         awaitSharingInformation(controller)
 
-        onNodeWithTag(WalletUiTestTags.PresentationRejectButton).performClick()
+        onNodeWithTag(WalletUiTestTags.PresentationRejectButton).assertTextEquals("Send refusal").performClick()
         waitUntil(timeoutMillis = 5_000) { controller.state.value.statusText == "Presentation declined" }
 
         assertEquals("openid4vp://example", wallet.rejectedRequestUrl)
@@ -1171,7 +1175,7 @@ class WalletDemoAppTestScenarios(
         awaitSharingInformation(controller)
 
         onAllNodesWithTag(WalletUiTestTags.PresentationResponseProtectionSection).assertCountEquals(0)
-        onNodeWithText("The reply has no message-level encryption.").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("No message-level encryption").performScrollToContent(this).assertIsDisplayed()
         onAllNodesWithText("Key management algorithm").assertCountEquals(0)
         onAllNodesWithText("Verifier key thumbprint").assertCountEquals(0)
     }
@@ -1214,6 +1218,8 @@ class WalletDemoAppTestScenarios(
             presentationPreview = samplePresentationPreview.copy(
                 verifierMetadata = null,
                 clientId = sampleDidClientId,
+                responseUri = null,
+                responseEncryption = WalletDemoResponseEncryption.Unreported,
             ),
         )
         val controller = WalletDemoController(wallet, InMemoryDemoPinStore())
@@ -1226,6 +1232,9 @@ class WalletDemoAppTestScenarios(
         awaitSharingInformation(controller)
 
         onNodeWithTag(WalletUiTestTags.PresentationVerifierSection).performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Reply destination unknown").assertIsDisplayed()
+        onNodeWithText("Message encryption unknown").assertIsDisplayed()
+        onNodeWithText("No message-level encryption").assertDoesNotExist()
         onAllNodesWithText(sampleDidClientId).assertCountEquals(0)
         onNodeWithTag(WalletUiTestTags.PresentationRequesterDetailsToggle).performClick()
         onNodeWithText(sampleDidClientId).performScrollToContent(this).assertIsDisplayed()

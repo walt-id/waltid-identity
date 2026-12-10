@@ -519,9 +519,9 @@
       "composeTest": "remoteSharingReview",
       "swiftTest": "testRemoteSharingReview",
       "requirements": [
-        "Verified request signature, requester-supplied verifier details and reply destination before sharing or declining"
+        "Verifier, reply destination and distinct actions to share, send a refusal or close"
       ],
-      "note": "The demos review a synthetic OpenID4VP request. Separate SDK tests cover signature verification."
+      "note": "Expand the verifier to inspect the full address, request signature and source of the displayed details."
     },
     {
       "id": "sharing.provider.review",

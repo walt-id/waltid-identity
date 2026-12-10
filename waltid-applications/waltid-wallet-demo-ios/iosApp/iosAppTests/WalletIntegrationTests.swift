@@ -192,7 +192,7 @@ final class WalletIntegrationTests: XCTestCase {
         }
         let request = preview.sharingReview().request
         XCTAssertNil(request.requester)
-        XCTAssertEqual(request.requestEvidence, "The wallet verified the request signature.")
+        XCTAssertEqual(request.requestEvidence, .init(authentication: .signatureVerified))
         XCTAssertTrue(preview.credentialOptions.isEmpty)
         XCTAssertEqual(preview.credentialRequirements, [
             try PresentationCredentialRequirement(options: [["test_credential"]], required: false)

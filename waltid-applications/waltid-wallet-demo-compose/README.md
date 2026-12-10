@@ -64,14 +64,13 @@ outcomes refresh saved credentials and retain the remaining handles.
 
 ## Sharing credentials
 
-For remote OpenID4VP requests, check the full reply destination and message encryption before
-sharing or declining. Notifying the verifier of an invalid request also sends a reply. Close or
-dismiss the request to leave without replying. A refusal or error can identify the request even
-when it carries no credentials. In the browser these details depend on the server preview.
-The browser marks encryption as unknown when the server omits it.
+Check who will receive the reply. Expand the verifier to inspect the full address and
+request details. A refusal or error can identify the request even when it contains no
+credentials. Close the request to leave without replying. The browser marks encryption
+as unknown when the server omits it.
 
-On Android and iOS, the wallet shows what the current selection will share. For each mdoc
-element it shows whether the verifier intends to keep the information or made no statement.
+On Android and iOS, the review groups mdoc fields with the same retention intent.
+When the verifier gives no retention information, the details say so.
 If the verifier also asks for a signed ID token, the review includes the exact identifier and
 signing key reference or public key. Reusing that identity can link presentations. Changing
 the selection or a reviewed advisory requires a fresh decision.

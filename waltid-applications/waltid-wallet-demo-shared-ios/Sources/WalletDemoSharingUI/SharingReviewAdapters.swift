@@ -2,22 +2,20 @@ import Foundation
 import WalletSDK
 
 private extension PresentationRequestAuthentication {
-    func reviewRequester(_ metadata: VerifierMetadata?) -> (requester: SharingRequester?, evidence: String) {
-        let signature = switch self {
-        case .authenticated: String(localized: "The wallet verified the request signature.", bundle: .module)
-        case .unauthenticated: String(localized: "The wallet could not authenticate this request.", bundle: .module)
+    func reviewRequester(_ metadata: VerifierMetadata?) -> (requester: SharingRequester?, evidence: SharingRequestEvidence) {
+        let authentication: SharingRequestEvidence.Authentication = switch self {
+        case .authenticated: .signatureVerified
+        case .unauthenticated: .unauthenticated
         }
-        guard let metadata else { return (nil, signature) }
-        let requester = SharingRequester(display: metadata.display, details: [
+        guard let metadata else { return (nil, SharingRequestEvidence(authentication: authentication)) }
+        let requester = SharingRequester(display: metadata.display, website: metadata.clientURI.flatMap { URL(string: $0) }, details: [
             SharingDetail(label: "Client URI", value: metadata.clientURI, linkURI: metadata.clientURI),
             SharingDetail(label: "Privacy policy", value: metadata.policyURI, linkURI: metadata.policyURI),
             SharingDetail(label: "Terms of service", value: metadata.termsOfServiceURI, linkURI: metadata.termsOfServiceURI),
         ])
-        guard requester.hasContent else { return (nil, signature) }
-        let source = metadata.fromRegistration
-            ? String(localized: "Verifier details come from the wallet’s registration.", bundle: .module)
-            : String(localized: "The requester supplied the verifier details.", bundle: .module)
-        return (requester, signature + " " + source)
+        guard requester.hasContent else { return (nil, SharingRequestEvidence(authentication: authentication)) }
+        return (requester, SharingRequestEvidence(authentication: authentication,
+            metadataSource: metadata.fromRegistration ? .registration : .requester))
     }
 }
 
