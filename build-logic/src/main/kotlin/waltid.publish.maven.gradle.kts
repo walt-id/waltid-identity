@@ -5,6 +5,9 @@ plugins {
 
 publishing {
     repositories {
+        // A mobile rehearsal configures its own file repository. Leave the stack remote out.
+        if (providers.gradleProperty("walletStagingRepository").isPresent) return@repositories
+
         maven {
             name = "Maven"
             val releasesRepoUrl = uri("https://maven.waltid.dev/releases")

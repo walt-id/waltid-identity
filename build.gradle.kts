@@ -1,4 +1,7 @@
 import com.github.benmanes.gradle.versions.updates.DependencyUpdatesTask
+import org.jetbrains.kotlin.gradle.dsl.KotlinJsCompilerOptions
+import org.jetbrains.kotlin.gradle.dsl.KotlinNativeCompilerOptions
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 
 plugins {
     alias(identityLibs.plugins.android.application) apply false
@@ -34,4 +37,25 @@ tasks.withType<DependencyUpdatesTask>().configureEach {
         it.attributes.getAttribute(Usage.USAGE_ATTRIBUTE)?.name != "kotlin-commonized-cinterop"
     }
     rejectPreReleases = true
+}
+
+if (providers.gradleProperty("walletStagingRepository").isPresent) {
+    // Our serialization fork embeds its checkout path in inline code shared by JS and Native.
+    // Read it from the pinned KLIB. The final archive scan catches any other absolute home paths.
+    val version = identityLibs.kotlinx.serialization.json.get().version
+    val core = dependencies.create("org.jetbrains.kotlinx:kotlinx-serialization-core-js:$version@klib")
+    val klib = configurations.detachedConfiguration(core).apply {
+        attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named("kotlin-api"))
+    }.singleFile
+    val paths = zipTree(klib).matching { include("**/strings.knt") }
+    val checkout = Regex("""/home/[\w./-]+/kotlinx\.serialization(?=/core/commonMain/)""")
+    val bases = paths.mapNotNull { checkout.find(it.readText(Charsets.ISO_8859_1))?.value }.distinct()
+    allprojects {
+        tasks.withType<KotlinCompilationTask<*>>().configureEach {
+            if (compilerOptions is KotlinJsCompilerOptions || compilerOptions is KotlinNativeCompilerOptions) {
+                compilerOptions.freeCompilerArgs.addAll(bases.map { "-Xklib-relative-path-base=$it" })
+            }
+        }
+    }
+    apply(from = "scripts/stage-mobile-wallet.gradle.kts")
 }
