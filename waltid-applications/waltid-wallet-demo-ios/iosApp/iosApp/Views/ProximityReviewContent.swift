@@ -115,7 +115,7 @@ struct ProximityProofDetails: View {
     let selectedIDs: [String]
 
     var body: some View {
-        Text("The reader also gets the issuer’s signature and signed security data, including the device public key, and proof that this wallet holds the matching key.")
+        Text("The reader also gets the issuer’s signature, your device public key and proof that this wallet holds the matching key.")
             .font(.footnote)
         ForEach(review.applicationAuthorizations, id: \.profileID) { authorization in
             ReviewMetadataSection(title: authorization.displayTitle) {
@@ -123,17 +123,19 @@ struct ProximityProofDetails: View {
                 MetadataDetailList(items: authorization.details.map { MetadataDetailItem(label: $0.label, value: $0.value) })
                 ForEach(Array(authorization.deviceSignedElements.enumerated()), id: \.offset) { _, field in
                     if selectedIDs.contains(field.credentialID) {
-                        Text("Required device field (CBOR, Base64URL)")
+                        Text("Required device field").font(.subheadline.weight(.semibold))
                         if let label = review.documents.flatMap(\.credentialOptions)
                             .first(where: { $0.credentialID == field.credentialID })?.label {
                             Text(verbatim: label)
                         }
                         Text(verbatim: "\(field.namespace) / \(field.elementIdentifier)")
-                        Text(verbatim: field.valueCBOR.base64EncodedString()
-                            .replacingOccurrences(of: "+", with: "-")
-                            .replacingOccurrences(of: "/", with: "_")
-                            .replacingOccurrences(of: "=", with: ""))
-                            .font(.footnote)
+                        MetadataDisclosure(title: "Encoded value (CBOR, Base64URL)", initiallyExpanded: false) {
+                            Text(verbatim: field.valueCBOR.base64EncodedString()
+                                .replacingOccurrences(of: "+", with: "-")
+                                .replacingOccurrences(of: "/", with: "_")
+                                .replacingOccurrences(of: "=", with: ""))
+                                .font(.footnote).textSelection(.enabled)
+                        }
                     }
                 }
             }

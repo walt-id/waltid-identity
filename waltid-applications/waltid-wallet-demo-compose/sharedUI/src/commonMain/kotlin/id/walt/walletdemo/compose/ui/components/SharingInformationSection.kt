@@ -40,6 +40,8 @@ private fun SharingInformationContent(
 ) {
     ReviewInformationGroup(group.summary.title.takeIf { showCredentialTitle }) {
         if (group.fields.isEmpty()) Text("No additional information to share.", style = MaterialTheme.typography.bodySmall)
+        val commonIntent = group.fields.filter { it.included }.map { it.retention }.distinct().singleOrNull()
+        commonIntent?.let { Text(it.label(), style = MaterialTheme.typography.bodyMedium) }
         group.fields.forEachIndexed { index, field ->
             if (index > 0) MetadataRowDivider()
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -53,6 +55,9 @@ private fun SharingInformationContent(
                     ClaimValueRow(field.item)
                     field.annexCElement?.let { element ->
                         Text(element, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (commonIntent == null && field.included) field.retention?.let {
+                        Text(it.label(), style = MaterialTheme.typography.bodySmall)
                     }
                     if (field.alwaysIncluded || field.optionalSelections.isNotEmpty()) Text(
                         when { !field.included -> "Not shared"; field.alwaysIncluded -> "Always included by this credential"; else -> "Optional" },

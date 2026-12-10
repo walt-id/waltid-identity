@@ -465,6 +465,26 @@ final class SharingReviewModelTests: XCTestCase {
         XCTAssertTrue(optional.initialSelection().credentials.isEmpty)
     }
 
+    func testAuthorizerCardNumberUsesSelectorOrderAndCountsEachStoredCardOnce() throws {
+        func card(_ id: String, _ query: String, issuer: String? = nil) throws -> PresentationCredentialOption {
+            try .init(queryID: query, credential: .init(id: id, format: "mso_mdoc", issuer: issuer, label: "Photo ID"))
+        }
+        let first = try card("z-card", "photo")
+        let second = try card("a-card", "photo")
+        let sameAsFirst = try card("z-card", "proof")
+        let knownIssuer = try card("b-card", "photo", issuer: "Example Issuer")
+        let options = [first, second, sameAsFirst, knownIssuer]
+        let details = options.map { CredentialDisplayNormalizer.sharingDetails(for: $0, includeDisclosures: false) }
+        let cards = SharingAuthorizerCard.forOptions(options, details: details)
+
+        XCTAssertEqual(cards[first.selection]?.number, 1)
+        XCTAssertEqual(cards[sameAsFirst.selection]?.number, 1)
+        XCTAssertEqual(cards[second.selection]?.number, 2)
+        XCTAssertTrue(cards[second.selection]?.label.contains("card 2") == true)
+        XCTAssertEqual(cards[knownIssuer.selection]?.number, 3)
+        XCTAssertTrue(cards[knownIssuer.selection]?.label.contains("card 3") == true)
+    }
+
     // MARK: - Requester identity
 
     func testNormalOpenIDReviewIsHeadedByVerifierMetadataAndNotByAVerifiedOrigin() throws {

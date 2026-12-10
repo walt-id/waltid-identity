@@ -35,7 +35,7 @@ struct ProximityDisclosureSummary: View {
 
     var body: some View {
         Text(review.readerLabel).font(.headline)
-        MetadataDisclosure(title: "Selected data", initiallyExpanded: initiallyExpanded) {
+        MetadataDisclosure(title: "Included data", initiallyExpanded: initiallyExpanded) {
             ForEach(submission.documents, id: \.requestIndex) { selected in
                 if let document = review.documents.first(where: { $0.requestIndex == selected.requestIndex }),
                    let credential = document.credentialOptions.first(where: { $0.credentialID == selected.credentialID }) {

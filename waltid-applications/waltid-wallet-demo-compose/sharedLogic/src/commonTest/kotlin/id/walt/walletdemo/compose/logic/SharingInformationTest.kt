@@ -32,6 +32,7 @@ class SharingInformationTest {
             mapOf("org.example / person.name" to "Ada", "org.example.person / name" to "Grace"),
             fields.associate { requireNotNull(it.annexCElement) to requireNotNull(it.item.rawValue).trim('"') },
         )
+        assertEquals(listOf(RetentionIntent.Keep, RetentionIntent.DoNotKeep), fields.map { it.retention })
     }
 
     @Test fun sameCredentialUnionIsShownOnceAndRequiredDisclosureCannotBeDeselectedThroughAnotherQuery() {

@@ -969,7 +969,7 @@ internal class WalletVisualScenarios(
             if (kind == "receipt") ReviewScaffold(actions = {
                 ProximityOutcomeActions(state, { it }, {}, {}, {}, {})
             }) {
-                ProximityTerminalContent("Presentation complete", "The approved credential data was sent to the reader.") {
+                ProximityTerminalContent("Sent to reader") {
                     ProximitySharingReceiptContent(fixtures.review, fixtures.submission,
                         id.walt.wallet2.mobile.proximity.ProximityApprovalTiming.BeforeConnection, fixtures.completedAt, fixtures.details)
                 }
@@ -1052,7 +1052,7 @@ internal class WalletVisualScenarios(
         onNodeWithText("Reader not authenticated").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Required document").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("org.iso.18013.5.1 / given_name").performScrollToContent(this).assertIsDisplayed()
-        onNodeWithText("The reader intends to keep this value.", substring = true).performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Intends to keep").performScrollToContent(this).assertIsDisplayed()
     }
 
     fun sharingInformation(alternative: Boolean = false, multiple: Boolean = false, dates: Boolean = false) = with(test) {

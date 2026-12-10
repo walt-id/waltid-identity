@@ -54,6 +54,9 @@ import id.walt.wallet2.mobile.proximity.ProximityReaderTrustState
 import id.walt.wallet2.mobile.proximity.ProximityRequestedElement
 import id.walt.wallet2.mobile.proximity.ProximityProfile
 import id.walt.wallet2.mobile.proximity.ProximityRemediationAction
+import id.walt.wallet2.mobile.proximity.ProximityApplicationAuthorization
+import id.walt.wallet2.mobile.proximity.ProximityApplicationAuthorizationDetail
+import id.walt.wallet2.mobile.proximity.ProximityDeviceSignedElement
 import id.walt.wallet2.mobile.proximity.ProximityReview
 import id.walt.wallet2.mobile.proximity.ProximityRicalState
 import id.walt.wallet2.mobile.proximity.ProximitySessionConfiguration
@@ -289,7 +292,7 @@ class WalletDemoProximityTestScenarios {
                     onRemediate = { _, _ -> }, onCancel = {}, onDismiss = {}, onRestart = {})
             }
         }
-        onNodeWithText("Presentation complete").assertIsDisplayed()
+        onNodeWithText("Sent to reader").assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.ProximityDone).assertIsDisplayed()
         onAllNodesWithText("Connection settings").assertCountEquals(0)
         onAllNodesWithTag("proximity-show-Qr").assertCountEquals(0)
@@ -301,7 +304,7 @@ class WalletDemoProximityTestScenarios {
         ))) }
         onNodeWithText("Request could not be satisfied").assertIsDisplayed()
         onNodeWithText("No credential data was shared for this request.").assertIsDisplayed()
-        onAllNodesWithText("Presentation complete").assertCountEquals(0)
+        onAllNodesWithText("Sent to reader").assertCountEquals(0)
         onNodeWithTag(WalletUiTestTags.ProximityDone).assertIsDisplayed()
     }
 
@@ -311,7 +314,14 @@ class WalletDemoProximityTestScenarios {
         var declined = false
         var cancelled = false
         var continued = false
-        val review = proximityReview()
+        val authorization = ProximityApplicationAuthorization(
+            profileId = "example", displayTitle = "Membership",
+            details = listOf(ProximityApplicationAuthorizationDetail("level", "Level", "Gold")),
+            compatibleCredentialIds = setOf("credential-1"),
+            resultBindingDigestBase64Url = "A".repeat(43),
+            deviceSignedElements = listOf(ProximityDeviceSignedElement("credential-1", "membership", "level", "ZEdvbGQ")),
+        )
+        val review = proximityReview().copy(applicationAuthorizations = listOf(authorization))
         val element = ProximityElementReference(namespace, "portrait")
         setProximityContent {
             WalletDemoProximityScreen(
@@ -374,6 +384,11 @@ class WalletDemoProximityTestScenarios {
         onNodeWithText("Portrait").performScrollTo().assertIsDisplayed()
         onNodeWithText("Portrait available").performScrollTo().assertIsDisplayed()
         onNodeWithTag(WalletUiTestTags.proximityCredential(1, "proof-credential")).performScrollTo().assertIsDisplayed()
+        onNodeWithText("Gold").performScrollTo().assertIsDisplayed()
+        onNodeWithText("membership / level").performScrollTo().assertIsDisplayed()
+        onAllNodesWithText("ZEdvbGQ").assertCountEquals(0)
+        onNodeWithText("Encoded value (CBOR, Base64URL)").performScrollToContent(this).assertIsDisplayed().performClick()
+        onNodeWithText("ZEdvbGQ").performScrollToContent(this).assertIsDisplayed()
         onNodeWithText("Share").assertIsDisplayed()
         onNodeWithText("Cancel").assertIsDisplayed()
         onNodeWithText("Decline").assertIsDisplayed()

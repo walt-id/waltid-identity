@@ -2250,7 +2250,7 @@ class WalletDemoAppTestScenarios(
         onNodeWithTag("wallet.presentationActions").assertIsDisplayed()
         onAllNodesWithTag(WalletUiTestTags.PresentationResponseProtectionSection).assertCountEquals(0)
         onAllNodesWithTag(WalletUiTestTags.PresentationTechnicalDetailsSection).assertCountEquals(0)
-        onAllNodesWithTag(WalletUiTestTags.PresentationReaderTrustSection).assertCountEquals(0)
+        onAllNodesWithTag(WalletUiTestTags.PresentationReaderTrustSection, useUnmergedTree = true).assertCountEquals(0)
     }
 
     private fun ComposeUiTest.assertVerifierTechnicalDetailsCollapsedUntilRequested() {
